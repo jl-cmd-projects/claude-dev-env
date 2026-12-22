@@ -297,6 +297,8 @@ const answers = checkedAnswers(load(CONFIG.storageKey));
 let sent = load(SENT_KEY);
 let comments = null;
 let db = null;
+let database = Promise.resolve();
+let isSending = false;
 let selected = 0;
 
 const answerOf = item => answers[item.id] || {};
@@ -374,7 +376,7 @@ const draw = () => {
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = (count === 0 && !sent) || (isSent && canSend());
+  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && canSend());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
@@ -447,16 +449,13 @@ const copyAnswers = async text => {
   receipt("Copied. Paste it into the chat.");
 };
 const saveAnswers = async text => {
+  try { await database; } catch { return false; }
   if (!db) return true;
   try { await db.doc("answers/latest").set({ answers, text, sent_at: new Date().toISOString() }); return true; } catch { return false; }
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
-const sendAnswers = async text => {
-  $("send").disabled = true;
-  if (!await saveAnswers(text)) {
-    draw();
-    return receipt(NOT_SAVED, text);
-  }
+const deliver = async text => {
+  if (!await saveAnswers(text)) return receipt(NOT_SAVED, text);
   if (!comments) {
     markSent(text, "saved");
     return receipt("Saved. Tell Claude your answers are in.");
@@ -465,10 +464,14 @@ const sendAnswers = async text => {
     markSent(text, "sent", (await post(text)).threadId);
     receipt("Sent. Claude replies in this page's comments.");
   } catch (error) {
-    draw();
     if (error?.code === "consent_required") return receipt("Allow this page to comment for you, then press Send again.");
     receipt(db ? "Saved, but Claude was not told. Paste this text into the chat." : NOT_SAVED, text);
   }
+};
+const sendAnswers = async text => {
+  isSending = true;
+  draw();
+  try { await deliver(text); } finally { isSending = false; draw(); }
 };
 $("send").addEventListener("click", () => canSend() ? sendAnswers(answerText()) : copyAnswers(answerText()));
 const useDatabase = async namespace => {
@@ -488,7 +491,8 @@ const useComments = async namespace => {
   draw();
 };
 if (window.claude?.use) {
-  window.claude.use("db").then(useDatabase).catch(() => {});
+  database = window.claude.use("db").catch(() => null).then(useDatabase);
+  database.catch(() => {});
   window.claude.use("comments").then(useComments).catch(() => {});
 }
 

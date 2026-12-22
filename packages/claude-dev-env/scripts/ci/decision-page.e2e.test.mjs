@@ -18,11 +18,13 @@ test('should save the picked answers for the owner and restore only choices the 
     const page = await (await browser.newContext()).newPage();
     await page.addInitScript(earlier => {
       window.all_writes = [];
+      window.all_comments = [];
       const answers = {
         get: async () => { if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier), data: () => earlier }; },
-        set: async record => { window.all_writes.push(record); },
+        set: async record => { window.all_writes.push(record); await window.slow_save; },
       };
-      window.claude = { use: async name => (name === 'db' ? { doc: () => answers } : null) };
+      const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
+      window.claude = { use: async name => (name === 'db' ? { doc: () => answers } : comments) };
     }, saved);
     await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
     await page.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
@@ -58,5 +60,16 @@ test('should save the picked answers for the owner and restore only choices the 
   await unread.locator('.option[data-id="date"]').first().click();
   await unread.click('#send');
   await unread.waitForSelector('#receipt:not([hidden])');
-  assert.deepEqual(await unread.evaluate(() => window.all_writes), []);
+  assert.match(await unread.innerText('#receipt'), /were not saved/);
+  assert.deepEqual(await unread.evaluate(() => [window.all_writes, window.all_comments]), [[], []]);
+
+  const busy = await openPage(null);
+  await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
+  await busy.locator('.option[data-id="date"]').first().click();
+  await busy.click('#send');
+  await busy.locator('[data-note="date"]').fill('One more thought');
+  assert.equal(await busy.isDisabled('#send'), true);
+  await busy.evaluate(() => window.finish_save());
+  await busy.waitForSelector('#send:not([disabled])');
+  assert.deepEqual(await busy.evaluate(() => [window.all_writes.length, window.all_comments.length]), [1, 1]);
 });
