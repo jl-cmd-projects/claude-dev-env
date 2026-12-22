@@ -35,7 +35,6 @@ from hooks_constants.followup_pr_dedupe_constants import (
     STANDARD_INPUT_PATH,
 )
 from hooks_constants.merge_review_gate_constants import (
-    LAUNCHER_SCRIPT_FILE_NAME,
     ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
@@ -181,9 +180,7 @@ def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
     """
     for each_line in quote_aware_lines(command) or []:
         all_words = operator_aware_tokens(each_line, True) or []
-        if LAUNCHER_SCRIPT_FILE_NAME in each_line:
-            all_words = with_launcher_home_written(each_line, all_words)
-        yield each_line, all_words
+        yield each_line, with_launcher_home_written(each_line, all_words)
 
 
 def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
