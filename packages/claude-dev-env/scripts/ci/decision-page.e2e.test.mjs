@@ -65,6 +65,8 @@ test('should save the picked answers for the owner and restore only choices the 
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
   assert.equal(await restored.locator('img').count(), 0);
+  assert.match(await restored.innerText('#status'), /^1 of 4 answered/);
+  assert.equal(await restored.locator('#tab-email.done').count(), 0);
 
   for (const reader of [page, restored]) {
     await reader.click('#clear');
