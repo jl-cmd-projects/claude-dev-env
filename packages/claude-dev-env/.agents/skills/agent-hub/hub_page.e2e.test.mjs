@@ -29,7 +29,7 @@ async function openHub(context, board) {
 
 test('should say what a waiting agent needs and what is wrong with a bad status in every sort', async context => {
   const page = await openHub(context, {
-    sessions: [session('session_waiting', 'Launch checklist', 'BLOCKED', { post_turn_summary: { needs_action: 'Pick the launch week.' } }), session('session_broken', 'Nightly build', 'WORKING')],
+    sessions: [session('session_waiting', 'Launch checklist', 'BLOCKED', { task_summary: 'Drafting the launch list', post_turn_summary: { needs_action: 'Pick the launch week.' } }), session('session_broken', 'Nightly build', 'WORKING'), session('session_done', 'Label cleanup', 'COMPLETED', { task_summary: 'Renamed every label' })],
     statuses: { session_broken: { schema: 'agent-status/1', title: 'Nightly build' } },
     sessions_fetched_at: new Date().toISOString(),
   });
@@ -40,6 +40,8 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
     await page.selectOption('#sorts', sort);
     const list_text = await page.textContent('#list');
     assert.match(list_text, /Pick the launch week\./, sort);
+    assert.match(list_text, /Drafting the launch list/, sort);
+    assert.match(list_text, /Renamed every label/, sort);
     assert.match(list_text, /Its status failed the checks: \S/, sort);
   }
 });
