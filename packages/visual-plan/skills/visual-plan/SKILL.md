@@ -119,7 +119,7 @@ Text in Details is the source text. It keeps the words of the source.
 4. **Pack.** `node <skill dir>/runtime/pack.mjs plan.html`. It reports errors and warnings by line. Fix them. It writes `plan.packed.html`.
 5. **Look at it** in a browser if you can: at full width and at phone width, with a card open and a fold open.
 6. **Hand it over.** Give one line, such as "Three decisions. The defaults are what I would build."
-   - **As a published page.** Pack with `--artifact` and publish `plan.artifact.html` with the Artifact tool. Declare the `db` capability, so answers and notes are shared and stay with the page.
+   - **As a published page.** Pack with `--artifact` and publish `plan.artifact.html` with the Artifact tool. Declare the `db` capability with `{"rules":[{"path":"answers","read":"view","write":"owner"},{"path":"itemnotes","read":"view","write":"owner"}]}`, so answers and notes stay with the page and only its owner can write them.
    - **As a file.** Give the user `plan.packed.html`. It keeps answers and notes in the browser.
 7. **Act on the response.** Apply the answers and each note. If the answers change the shape of the plan, update the page and send it again. Then do the work.
 
