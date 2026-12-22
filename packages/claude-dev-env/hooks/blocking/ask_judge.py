@@ -25,6 +25,7 @@ from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
     ANSWER_QUOTING_RULE,
     ASK_CHECK_NAME,
+    BROKEN_ANSWER_TAIL_PATTERN,
     BROKEN_REASON_PATTERN,
     CHECK_NO_ANSWER_TEMPLATE,
     CLAIM_CHECK_NAME,
@@ -35,6 +36,8 @@ from hooks_constants.ask_judge_constants import (
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
+    REVERSIBLE_ASK_PATTERN,
+    REVERSIBLE_ASK_REASON,
     SELF_CHECK_REMINDER,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
@@ -57,6 +60,10 @@ def failure_reason(answer_text: str | None) -> str | None:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
+def _unjudged_ask_reason(hook_input: str) -> str | None:
+    return REVERSIBLE_ASK_REASON if re.search(REVERSIBLE_ASK_PATTERN, hook_input) else None
+
+
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
     if answer_text is None:
         log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=check_name))
@@ -72,6 +79,7 @@ def _broken_reason(answer_text: str) -> str:
 def _final_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
     final_verdict = None
+    final_end = 0
     all_decoded_spans: list[range] = []
     decoded_end = 0
     for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
@@ -83,7 +91,9 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
             continue
         all_decoded_spans.append(range(each_start, decoded_end))
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
-            final_verdict = candidate
+            final_verdict, final_end = candidate, decoded_end
+    if final_verdict and not re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_text[final_end:]):
+        return final_verdict
     has_broken_failure = any(
         not any(each_match.start() in each_span for each_span in all_decoded_spans)
         for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
@@ -109,10 +119,10 @@ def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, o
 def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
     claude_path = judge_executable()
-    if claude_path is None:
-        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
-        return
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    if claude_path is None:
+        sys.stdout.write(json.dumps(hook_answer(_unjudged_ask_reason(hook_input), SELF_CHECK_REMINDER)))
+        return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
             lambda each_prompt: model_answer(

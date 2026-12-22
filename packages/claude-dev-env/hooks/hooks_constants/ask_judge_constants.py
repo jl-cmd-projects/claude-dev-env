@@ -17,6 +17,14 @@ CHECK_NO_ANSWER_TEMPLATE = "ask judge: the {check} check gave no answer"
 NO_VERDICT_LOG_MESSAGE = "ask judge: a judge answer held no verdict, so that check passed"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
+BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
+REVERSIBLE_ASK_PATTERN = (
+    r"(?i)\b(?:should I|shall I|want me to|would you like me to)\s+(?:also\s+)?"
+    r"(?:push|commit|continue|proceed|fix|run|rerun|retry|check|open|update|keep going)\b"
+)
+REVERSIBLE_ASK_REASON = (
+    "Needless ask: that step can be undone, so take it yourself and say that you did."
+)
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "

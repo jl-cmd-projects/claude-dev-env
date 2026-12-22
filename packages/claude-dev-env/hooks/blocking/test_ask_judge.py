@@ -20,7 +20,7 @@ PASS = '{"ok": true}'
 
 
 def _run_hook(
-    folder: Path, ask_verdict: str, claim_verdict: str, signed_in: str = "yes"
+    folder: Path, ask_verdict: str, claim_verdict: str, signed_in: str = "yes", message: str = ""
 ) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
@@ -28,7 +28,7 @@ def _run_hook(
     (folder / "claude.cmd").write_text(f'@"{sys.executable}" "{stub}" %*\n', encoding="utf-8")
     completed = subprocess.run(
         [sys.executable, str(HOOK_PATH)],
-        input=json.dumps({"tool_name": "AskUserQuestion", "tool_input": {}}),
+        input=json.dumps({"tool_name": "AskUserQuestion", "tool_input": {"text": message}}),
         capture_output=True,
         text=True,
         check=True,
@@ -95,3 +95,13 @@ def test_a_quoted_pass_before_a_broken_refusal_still_denies(tmp_path: Path) -> N
     broken = 'Like {"ok": true}. {"ok": false, "reason": "Needless ask: "Should I push?""}'
     answer = json.loads(_run_hook(tmp_path, broken, PASS))
     assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_without_a_signed_in_judge_a_reversible_go_ahead_is_denied(tmp_path: Path) -> None:
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message="Should I push the fix?")
+    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_passing_answer_after_a_broken_example_passes(tmp_path: Path) -> None:
+    quoted = 'Not {"ok": false, "reason": "say "this""}. {"ok": true}'
+    assert _run_hook(tmp_path, quoted, PASS) == ""
