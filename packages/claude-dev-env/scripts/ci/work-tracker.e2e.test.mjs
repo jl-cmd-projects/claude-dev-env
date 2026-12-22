@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { chromium } from 'playwright';
+
+const page_html = readFileSync(new URL('../../docs/templates/artifact-page/template.html', import.meta.url), 'utf8');
+const DATA_BLOCK = /(id="tracker-data">)[\s\S]*?(<\/script>)/;
+const tracker = {
+  title: 'Launch work',
+  updated: '2026-01-15T17:30:00Z',
+  owners: [{ key: 'web', name: 'Web app' }, { key: 'docs', name: 'Documentation' }],
+  items: {
+    date: { title: 'Pick a date', owner: 'web', status: 'open', needs_you: true, card: true, next: 'choose one of two dates.', added: '2026-01-14T15:00:00Z' },
+    login: { title: 'Login test', owner: 'web', status: 'blocked', added: '2026-01-13T15:00:00Z' },
+    guide: { title: 'Setup guide', owner: 'docs', status: 'done', done_at: '2026-01-12T15:00:00Z', added: '2026-01-10T15:00:00Z' },
+  },
+};
+
+test('should lead with what needs the reader, show each item once and find a finished one', async context => {
+  const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+  context.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+  await page.setContent(page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(tracker) + close));
+
+  assert.equal(await page.innerText('h1'), '1 thing needs you');
+  assert.deepEqual((await page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item))), ['date', 'login', 'guide']);
+  assert.equal(await page.locator('[data-item="guide"]').isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  await page.fill('#search', 'setup');
+  assert.equal(await page.locator('[data-item="guide"]').isVisible(), true);
+  assert.equal(await page.locator('[data-item]').count(), 1);
+});
