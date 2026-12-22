@@ -56,7 +56,7 @@ const rowFor = item => {
   const is_shown = { next: item.next, links: links.length, steps: owner_steps.length, summary: points.length };
   const removed = isUnread(item) ? changedParts(item).filter(part => REMOVED_WORDS[part] && !is_shown[part]) : [];
   return {
-    id: item.key, group: lane, title: item.title, state: lane === "done" ? "done" : lane, label: LANES.find(([key]) => key === lane)[1],
+    id: item.key, group: lane, title: item.title, state: lane, label: LANES.find(([key]) => key === lane)[1],
     needs_you: lane === "you", is_done: lane === "done", stamps,
     doing: item.next ? sentence(item.next) : "", place: OWNERS[item.owner] || item.owner || "",
     progress: lane === "done" ? null : { percent: (step + 1) * 25, label: lane === "idle" ? (item.card ? "Card made, waiting for a builder" : "No card yet") : `${TRACK[step]}, step ${step + 1} of ${TRACK.length}` },
