@@ -119,6 +119,11 @@ TAB_SELECTOR = "[role=tab]"
 PANEL_WORDS_SELECTOR = ".drawer .content > p"
 STEP_MAP_SELECTOR = ".drawer svg.detail-map"
 STEP_MAP_TEXT_SELECTOR = ".drawer svg.detail-map text"
+HOLD_FONTS_EXPRESSION = (
+    "() => { const ready = new Promise(resolve => { window.finishFonts = resolve; }); "
+    "Object.defineProperty(Document.prototype, 'fonts', { configurable: true, get: () => ({ ready }) }); }"
+)
+FINISH_FONTS_EXPRESSION = "async () => { window.finishFonts(); await new Promise(requestAnimationFrame); }"
 PANEL_PARTS_SELECTOR = ".drawer .content > *"
 STACKED_PARTS_EXPRESSION = (
     "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "

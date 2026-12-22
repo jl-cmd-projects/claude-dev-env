@@ -92,6 +92,19 @@ def _check_board_text(root: Locator, selector: str) -> None:
         assert _contrast(background, each_text["color"]) >= c.MINIMUM_BOARD_CONTRAST, each_text
 
 
+def _late_fonts(page: Page, root: Locator) -> None:
+    first_node = root.locator(c.NODE_SELECTOR).first
+    canvas = root.locator(c.CANVAS_SELECTOR)
+    root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
+    first_node.focus()
+    zoomed_width = canvas.bounding_box()["width"]
+    page.evaluate(c.FINISH_FONTS_EXPRESSION)
+    assert first_node.evaluate("(n)=>n===document.activeElement"), "Fonts that load late must not take the focus"
+    assert canvas.bounding_box()["width"] == zoomed_width, "Fonts that load late must not reset the zoom"
+    first_node.blur()
+    root.get_by_role("button", name="Fit", exact=True).click()
+
+
 def _keyboard_and_zoom(page: Page, root: Locator) -> None:
     first_node = root.locator(c.NODE_SELECTOR).first
     first_node.focus()
@@ -262,8 +275,10 @@ def verify(path: Path, proof_directory: Path, browser_path: str | None = None, s
         page = browser.new_page(viewport=c.ALL_DESKTOP_VIEWPORT, device_scale_factor=1)
         all_errors = []
         page.on("pageerror", lambda each_error: all_errors.append(str(each_error)))
+        page.evaluate(c.HOLD_FONTS_EXPRESSION)
         page.set_content(path.read_text(encoding="utf-8"))
         root = page.locator(c.ROOT_SELECTOR)
+        _late_fonts(page, root)
         all_scenes = root.locator(c.DATA_SCENES_SELECTOR).evaluate(c.READ_SCENES_EXPRESSION)
         _dashboard(page, root, all_scenes, proof_directory)
         all_verdicts = [_verify_scene(page, root, each_scene, each_index, proof_directory) for each_index, each_scene in enumerate(all_scenes)]

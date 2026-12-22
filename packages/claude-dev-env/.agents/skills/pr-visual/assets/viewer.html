@@ -120,7 +120,7 @@ const scenes = JSON.parse($('[data-scenes]').textContent), icons = `__ICONS__`, 
 const SANS = '"IBM Plex Sans","Helvetica Neue",Arial,sans-serif', LINE = 22, MARGIN = 28;
 const isIssue = scene => scene.pr.kind === 'issue', refName = scene => (isIssue(scene) ? 'Issue' : 'Pull request');
 const canvas = $('.canvas'), tabs = $('.tabs'), drawer = $('.drawer'), workspace = $('.workspace'), content = $('.content');
-let active = 0, map_width = 1440, last_focus;
+let active = 0, map_width = 1440, last_focus, fitMap;
 canvas.id = prefix + 'diagram'; drawer.id = prefix + 'details';
 
 function el(tag, attributes = {}, value) {
@@ -378,10 +378,13 @@ function draw(index) {
   defs.innerHTML = icons.replace(/id="([^"]+)"/g, (_, id) => `id="${prefix}${id}"`);
   svg.append(el('desc', {}, scene.alt), defs, drawing); canvas.replaceChildren(svg);
   (scene.board ? drawBoard : scene.chart ? drawChart : drawFlow)(drawing, scene);
-  const box = drawing.getBBox();
-  map_width = Math.ceil(box.width + MARGIN * 2);
-  svg.setAttribute('viewBox', `${box.x - MARGIN} ${box.y - MARGIN} ${map_width} ${box.height + MARGIN * 2}`);
-  canvas.style.setProperty('--map', `${map_width}px`);
+  fitMap = () => {
+    const box = drawing.getBBox();
+    map_width = Math.ceil(box.width + MARGIN * 2);
+    svg.setAttribute('viewBox', `${box.x - MARGIN} ${box.y - MARGIN} ${map_width} ${box.height + MARGIN * 2}`);
+    canvas.style.setProperty('--map', `${map_width}px`);
+  };
+  fitMap();
   setZoom(1, true);
 }
 
@@ -402,6 +405,6 @@ const showWords = (title, field) => event => { resetSelection(); const scene = s
 $('[data-compare]').onclick = showWords('Summary vs code', 'comparison');
 $('[data-review]').onclick = showWords('Review notes', 'review');
 draw(0);
-document.fonts?.ready.then(() => { if (drawer.hidden) draw(active); });
+document.fonts?.ready.then(() => fitMap());
 })();
 </script></main></body></html>
