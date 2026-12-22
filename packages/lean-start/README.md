@@ -4,7 +4,7 @@ Every request in Claude Code carries the same fixed text: tool definitions, the 
 
 - Rarely used tools (the desktop app's browser tools, `Workflow`, `ScheduleWakeup`, `ReadNotifications`, `SearchPlugins`, `SuggestPluginInstall` and `SuggestSkills`) wait behind `ToolSearch`. The agent loads one when it needs it.
 - A one-line skill description over 100 characters is cut to its opening words. One that sets a rule, such as "never call it yourself", stays whole.
-- `## In Plain Words` sections leave the rules, because they say again what the rule above them says.
+- `## In Plain Words` sections leave the rules, because they say again what the rule above them says. A section with a link or a code block stays.
 
 ## Install
 

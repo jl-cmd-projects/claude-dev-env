@@ -32,6 +32,6 @@ test('only the restating section leaves the instructions', async ($, on) => {
   expect((await $.prompt.attachment(attachment('instructions', before))).text).toBe(`${rule('a.md')}${rule('b.md')}## Boundaries\nStay.\n</system-reminder>`)
   const memory = `${rule('a.md')}## In Plain Words\nAgain.\n\nAuto-memory is shown below.\n`
   expect((await $.prompt.attachment(attachment('instructions', memory))).text).toBe(`${rule('a.md')}Auto-memory is shown below.\n`)
-  const fenced = `Template:\n\n\`\`\`md\n## In Plain Words\nText\n\`\`\`\n\nNever push to main.\n\n${rule('b.md')}`
+  const fenced = `Template:\n\n\`\`\`md\n## In Plain Words\nText\n\n## Limits\n\`\`\`\n\nNever push to main.\n\n${rule('b.md')}## In Plain Words\nOpen [the guide](guide.md).\n`
   expect((await $.prompt.attachment(attachment('instructions', fenced))).text).toBe(fenced)
 })
