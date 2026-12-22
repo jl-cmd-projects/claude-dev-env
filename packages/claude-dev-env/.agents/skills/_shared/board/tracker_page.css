@@ -1,0 +1,3 @@
+:root { --change: var(--ink); --change-ink: var(--paper); }
+.changed { box-shadow: inset 4px 0 0 var(--change); padding-inline-start: 12px; }
+.pill-changed { display: inline-block; flex: none; white-space: nowrap; padding: 1px 10px; border-radius: 99px; background: var(--change); color: var(--change-ink); font: 600 16px/1.5 var(--sans); margin-inline-end: var(--s2); }
