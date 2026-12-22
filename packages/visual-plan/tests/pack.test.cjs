@@ -23,7 +23,7 @@ test('the packed example asks no other site for anything', () => {
   const packed_path = path.join(directory, 'example.html');
   const run = runPack(path.join(SKILL_DIRECTORY, 'examples/flaky-tests.html'), '--out', packed_path, '--quiet');
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.doesNotMatch(fs.readFileSync(packed_path, 'utf8'), /<link[^>]*href="https?:/);
+  assert.doesNotMatch(fs.readFileSync(packed_path, 'utf8'), /<link[^>]*href=["']?https?:|<(?:script|img|iframe)[^>]*\ssrc=["']?https?:|@import|url\(["']?https?:/i);
 });
 
 test('pack inlines the runtime and writes the artifact copy without its document shell', () => {

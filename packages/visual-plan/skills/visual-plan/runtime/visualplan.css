@@ -1,11 +1,11 @@
-:root{color-scheme:light dark;
---bg:light-dark(#f7f7f4,#12151a);--surface:light-dark(#fff,#1b1f27);--sunk:light-dark(#eceeed,#0c0e12);--fg:light-dark(#14181d,#eef1f4);--dim:var(--fg);--line:light-dark(#cfd5db,#39414d);--edge:light-dark(#6a7480,#7d8998);
---ok:light-dark(#0b5030,#86dcab);--ok-soft:light-dark(#ddf1e5,#14301f);--bad:light-dark(#8a1c13,#ffb3a9);--bad-soft:light-dark(#fde5e1,#3a1d1b);--warn:light-dark(#6b3d00,#f3c277);--warn-soft:light-dark(#fdeccb,#33260f);
---here:light-dark(#12437f,#a9caff);--here-soft:light-dark(#e4edfa,#1a2a42);--neutral:light-dark(#3c4758,#c3ccda);--neutral-soft:light-dark(#e9ecf0,#252b35);--note:var(--fg);--note-soft:var(--sunk);--band:light-dark(#0f2f57,#0b1f3a);
+:root{color-scheme:light dark;--light: initial; --dark: ;
+--bg:var(--light, #f7f7f4) var(--dark, #12151a);--surface:var(--light, #fff) var(--dark, #1b1f27);--sunk:var(--light, #eceeed) var(--dark, #0c0e12);--fg:var(--light, #14181d) var(--dark, #eef1f4);--dim:var(--fg);--line:var(--light, #cfd5db) var(--dark, #39414d);--edge:var(--light, #6a7480) var(--dark, #7d8998);
+--ok:var(--light, #0b5030) var(--dark, #86dcab);--ok-soft:var(--light, #ddf1e5) var(--dark, #14301f);--bad:var(--light, #8a1c13) var(--dark, #ffb3a9);--bad-soft:var(--light, #fde5e1) var(--dark, #3a1d1b);--warn:var(--light, #6b3d00) var(--dark, #f3c277);--warn-soft:var(--light, #fdeccb) var(--dark, #33260f);
+--here:var(--light, #12437f) var(--dark, #a9caff);--here-soft:var(--light, #e4edfa) var(--dark, #1a2a42);--neutral:var(--light, #3c4758) var(--dark, #c3ccda);--neutral-soft:var(--light, #e9ecf0) var(--dark, #252b35);--note:var(--fg);--note-soft:var(--sunk);--band:var(--light, #0f2f57) var(--dark, #0b1f3a);
 --serif:"Newsreader",Georgia,"Times New Roman",serif;--sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
 :root[data-theme="light"]{color-scheme:light}
-:root[data-theme="dark"]{color-scheme:dark}
-@supports not (color:light-dark(red,red)){:root{--band:#0f2f57}}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
+:root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
 body{background:var(--bg);color:var(--fg);margin:0;padding:0 max(5vw,16px) 32px;overflow-x:clip;font:400 17px/1.45 var(--sans)}
 .wrap{max-width:1000px;margin:0 auto;display:grid;gap:20px}
 h1{font:500 clamp(28px,4vw,40px)/1.1 var(--serif);margin:0;text-wrap:balance}
