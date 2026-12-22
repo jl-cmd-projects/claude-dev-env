@@ -146,7 +146,7 @@ caption { text-align: start; padding-bottom: var(--s2); }
 .count { display: grid; gap: 6px; width: min(100%, 280px); }
 #receipt { flex-basis: 100%; display: grid; gap: var(--s2); }
 #receipt-text { flex-basis: 100%; }
-#receipt-text:empty { margin-top: calc(-1 * var(--s3)); }
+#receipt-text:empty { position: absolute; margin: 0; }
 #receipt textarea { height: 140px; font-family: var(--mono); }
 #footnote { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: var(--s3); max-width: none; }
 .empty { padding: var(--s5); text-align: center; border: 1.5px dashed var(--edge); border-radius: var(--round); }
@@ -451,10 +451,10 @@ $("next").addEventListener("click", () => {
   select(ITEMS.indexOf(order.find(item => isQuestion(item) && !isAnswered(item))), true);
 });
 
-const hideReceipt = () => { $("receipt").hidden = true; $("receipt-text").textContent = ""; };
+const hideReceipt = () => { if (isSending) return; $("receipt").hidden = true; $("receipt-text").textContent = ""; };
 const holdFocus = () => { const held = document.activeElement; if (held === document.body || held === $("clear") && held.hidden || held === $("send") && held.disabled) (!$("send").disabled ? $("send") : $("receipt-text").textContent ? $("receipt-text") : document.querySelector(".tab[aria-selected=true]")).focus(); };
 const receipt = (message, text = "") => {
-  $("receipt").hidden = false;
+  $("receipt").hidden = !text;
   $("receipt-text").textContent = message;
   $("out").hidden = !text;
   $("out").value = text;
@@ -536,7 +536,7 @@ const sendAnswers = async () => {
   draw();
   try { await deliver(); } finally { isSending = false; draw(); holdFocus(); }
 };
-$("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()));
+$("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()).then(holdFocus));
 const useDatabase = async namespace => {
   if (!namespace) return;
   record = await readRecord(namespace);
