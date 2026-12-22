@@ -21,6 +21,7 @@
 }
 :root[data-theme="light"] [data-pr-visual] { color-scheme: light; }
 :root[data-theme="dark"] [data-pr-visual] { color-scheme: dark; }
+@supports not (color: light-dark(red, red)) { [data-pr-visual] { --band: #0f2f57; } }
 [data-pr-visual] * { box-sizing: border-box; min-width: 0; color: inherit; }
 [data-pr-visual] [hidden] { display: none !important; }
 [data-pr-visual] :is(h1, h2, h3, p, figure, pre) { margin: 0; }
