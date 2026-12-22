@@ -467,7 +467,11 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     all_texts = [
         each_text
         for each_text, _ in _script_texts(command)
-        if each_text == command or openings.DISPATCH_TEXT in each_text
+        if each_text == command
+        or any(
+            openings.ALL_WORKFLOW_RUN_WORDS[0] in each_segment
+            for each_segment in _script_segments(each_text)
+        )
     ]
     if len(all_texts) == 1 or is_read_by_outer_shell:
         return False
