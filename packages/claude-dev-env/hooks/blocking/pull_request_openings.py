@@ -37,6 +37,7 @@ from hooks_constants.followup_pr_dedupe_constants import (
 from hooks_constants.merge_review_gate_constants import (
     ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
+    LAUNCHER_SCRIPT_FILE_NAME,
     MERGE_BASE_SETTING_TEMPLATE,
 )
 from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
@@ -177,10 +178,13 @@ def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
     """Yield each logical line and its words, split the same way for both body readers.
 
     A managed launcher word whose home bash expands comes with that home written out.
+    A command whose quotes or groups never close yields no lines.
     """
     for each_line in quote_aware_lines(command) or []:
         all_words = operator_aware_tokens(each_line, True) or []
-        yield each_line, with_launcher_home_written(each_line, all_words)
+        if any(LAUNCHER_SCRIPT_FILE_NAME in each_word for each_word in all_words):
+            all_words = with_launcher_home_written(each_line, all_words)
+        yield each_line, all_words
 
 
 def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
