@@ -216,8 +216,10 @@ test('should say how long each running task has run, when the page last updated 
     assert.match(running_text, /Running for 1 hour 50 minutes\. Checked 1 minute ago/);
     assert.match(running_text, /Running for 30 minutes\. Checked 1 minute ago/);
     assert.match(running_text, /Updated at 9:49 PM, 1 minute ago, by Build helper\. Next update due by 10:04 PM\./);
-    const stale_text = await readPage({ ...sample_run, updated_at: minutes_ago(12) });
+    const readStale = checked_minutes_ago => readPage({ ...withTasks(sample_run, { shards: { checked_at: minutes_ago(checked_minutes_ago) } }), updated_at: minutes_ago(12) });
+    const stale_text = await readStale(13);
     assert.match(stale_text, /\d+ of \d+ tasks, \d+ running, (\d+ blocked, )?\d+ to do/);
-    assert.match(stale_text, /(Checked|Not checked for) \d+ minutes/);
+    assert.match(stale_text, /Last checked at 9:37 PM/);
+    assert.match(await readStale(5), /Last checked at 9:45 PM/);
     assert.match(stale_text, /last report, from 9:38 PM\. The next one was due by 9:43 PM, so it is overdue by 7 minutes\./);
 });
