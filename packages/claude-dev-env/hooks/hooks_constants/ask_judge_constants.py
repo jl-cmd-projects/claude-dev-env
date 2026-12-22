@@ -8,15 +8,21 @@ HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
 MISSING_REASON = "The message check failed it and gave no reason."
-ANSWER_QUOTING_RULE = "\n\nInside the JSON, quote with single quotes, never double quotes."
+ANSWER_QUOTING_RULE = (
+    "\n\nWrite valid JSON: keep double quotes around its keys and string values. "
+    "Inside the reason text, quote with single quotes."
+)
 FAILING_ANSWER_PATTERN = r'"ok"\s*:\s*false'
-BROKEN_REASON_PATTERN = r'"reason"\s*:\s*"(.+?)"?\s*(?:,\s*"ok"\s*:\s*false\s*)?\}'
+BROKEN_REASON_PATTERN = (
+    r'"reason"\s*:\s*["\'](.+?)["\']?\s*(?:,\s*"ok"\s*:\s*false\s*)?\}'
+)
 ASK_CHECK_NAME = "needed ask"
 CLAIM_CHECK_NAME = "claim source"
 CHECK_NO_ANSWER_TEMPLATE = "ask judge: the {check} check gave no answer"
 NO_VERDICT_LOG_MESSAGE = "ask judge: a judge answer held no verdict, so that check passed"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
+ANSWER_END_PATTERN = r"[\s`.]*"
 BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "

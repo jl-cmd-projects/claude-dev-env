@@ -100,3 +100,15 @@ def test_a_quoted_pass_before_a_broken_refusal_still_denies(tmp_path: Path) -> N
 def test_a_passing_answer_after_a_broken_example_passes(tmp_path: Path) -> None:
     quoted = 'Not {"ok": false, "reason": "say "this""}. {"ok": true}'
     assert _run_hook(tmp_path, quoted, PASS) == ""
+
+
+def test_a_failing_example_with_no_verdict_after_it_passes(tmp_path: Path) -> None:
+    quoted = 'The example verdict is {"ok": false}. I could not decide.'
+    assert _run_hook(tmp_path, quoted, PASS) == ""
+
+
+def test_a_single_quoted_reason_is_still_read(tmp_path: Path) -> None:
+    broken = """{"ok": false, "reason": 'Needless ask: push it'}"""
+    answer = json.loads(_run_hook(tmp_path, broken, PASS))
+    reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+    assert reason == "Needless ask: push it"

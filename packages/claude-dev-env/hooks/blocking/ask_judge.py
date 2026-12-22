@@ -23,6 +23,7 @@ from closing_reply_judge import judge_command, log_no_verdict, model_answer
 
 from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
+    ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
     ASK_CHECK_NAME,
     BROKEN_ANSWER_TAIL_PATTERN,
@@ -86,8 +87,12 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
         all_decoded_spans.append(range(each_start, decoded_end))
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
             final_verdict, final_end = candidate, decoded_end
-    if final_verdict and not re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_text[final_end:]):
-        return final_verdict
+    answer_tail = answer_text[final_end:]
+    if final_verdict and not re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_tail):
+        is_quoted_failure = final_verdict[VERDICT_PASS_KEY] is False and not re.fullmatch(
+            ANSWER_END_PATTERN, answer_tail
+        )
+        return None if is_quoted_failure else final_verdict
     has_broken_failure = any(
         not any(each_match.start() in each_span for each_span in all_decoded_spans)
         for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
