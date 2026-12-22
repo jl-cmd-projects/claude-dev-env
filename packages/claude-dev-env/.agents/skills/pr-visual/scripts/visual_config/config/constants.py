@@ -128,7 +128,7 @@ FINISH_FONTS_EXPRESSION = (
     "CanvasRenderingContext2D.prototype.measureText = function (words) { return { width: own.call(this, words).width * 1.4 }; }; "
     "window.finishFonts(); await new Promise(requestAnimationFrame); }"
 )
-STEP_MAP_MARKUP_EXPRESSION = "(n)=>n.outerHTML"
+PANEL_CONTENT_SELECTOR = ".drawer .content"
 PANEL_PARTS_SELECTOR = ".drawer .content > *"
 STACKED_PARTS_EXPRESSION = (
     "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "

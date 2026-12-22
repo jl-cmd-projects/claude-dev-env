@@ -92,22 +92,22 @@ def _check_board_text(root: Locator, selector: str) -> None:
         assert _contrast(background, each_text["color"]) >= c.MINIMUM_BOARD_CONTRAST, each_text
 
 
-def _late_fonts(page: Page, root: Locator) -> None:
-    first_node = root.locator(c.NODE_SELECTOR).first
+def _late_fonts(page: Page, root: Locator, opener_selector: str) -> None:
+    opener = root.locator(opener_selector).first
     canvas = root.locator(c.CANVAS_SELECTOR)
+    panel = root.locator(c.PANEL_CONTENT_SELECTOR)
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
-    first_node.focus()
     zoomed_width = canvas.bounding_box()["width"]
-    first_node.press("Enter")
-    first_node.focus()
+    opener.press("Enter")
+    opener.focus()
     page.evaluate(c.FINISH_FONTS_EXPRESSION)
-    assert first_node.evaluate("(n)=>n===document.activeElement"), "Fonts that load late must not take the focus"
-    assert first_node.get_attribute("aria-expanded") == "true"
-    open_map = root.locator(c.STEP_MAP_SELECTOR).evaluate(c.STEP_MAP_MARKUP_EXPRESSION)
+    assert opener.evaluate("(n)=>n===document.activeElement"), "Fonts that load late must not take the focus"
     assert canvas.bounding_box()["width"] == zoomed_width, "Fonts that load late must not reset the zoom"
-    first_node.press("Enter")
-    fresh_map = root.locator(c.STEP_MAP_SELECTOR).evaluate(c.STEP_MAP_MARKUP_EXPRESSION)
-    assert open_map == fresh_map, "An open step map must fit the fonts that loaded late"
+    open_panel = panel.inner_html()
+    root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL, exact=True).click()
+    assert opener.evaluate("(n)=>n===document.activeElement"), "Closing must return the focus after fonts load late"
+    opener.press("Enter")
+    assert open_panel == panel.inner_html(), "An open panel must fit the fonts that loaded late"
 
 
 def _keyboard_and_zoom(page: Page, root: Locator) -> None:
@@ -288,9 +288,10 @@ def verify(path: Path, proof_directory: Path, browser_path: str | None = None, s
         _verify_mobile(page, root, proof_directory)
         _verify_isolation(page, path.read_text(encoding="utf-8"))
         page.set_viewport_size(c.ALL_DESKTOP_VIEWPORT)
-        page.evaluate(c.HOLD_FONTS_EXPRESSION)
-        page.set_content(path.read_text(encoding="utf-8"))
-        _late_fonts(page, root)
+        for each_selector in [c.NODE_SELECTOR, *([c.BOARD_CARD_SELECTOR] if all_scenes[0].get("board") else [])]:
+            page.evaluate(c.HOLD_FONTS_EXPRESSION)
+            page.set_content(path.read_text(encoding="utf-8"))
+            _late_fonts(page, root, each_selector)
         assert not all_errors, all_errors
         browser.close()
     report = {"input": str(path), "diagrams": all_verdicts, "browser_errors": all_errors, "mobile_stacked_panel": "pass", "multiple_widget_isolation": "pass", "dark_host_contrast": "pass"}

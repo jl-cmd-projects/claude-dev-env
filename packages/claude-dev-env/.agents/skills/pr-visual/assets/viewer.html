@@ -120,7 +120,8 @@ const scenes = JSON.parse($('[data-scenes]').textContent), icons = `__ICONS__`, 
 const SANS = '"IBM Plex Sans","Helvetica Neue",Arial,sans-serif', LINE = 22, MARGIN = 28;
 const isIssue = scene => scene.pr.kind === 'issue', refName = scene => (isIssue(scene) ? 'Issue' : 'Pull request');
 const canvas = $('.canvas'), tabs = $('.tabs'), drawer = $('.drawer'), workspace = $('.workspace'), content = $('.content');
-let active = 0, map_width = 1440, last_focus, paintMap;
+let active = 0, map_width = 1440, last_focus, paintMap, all_fitted = [];
+const fitted = make => { const node = make(); all_fitted.push({ node, make }); return node; };
 canvas.id = prefix + 'diagram'; drawer.id = prefix + 'details';
 
 function el(tag, attributes = {}, value) {
@@ -271,7 +272,7 @@ function showNode(id) {
     button.dataset.detailTarget = each.id; symbol.append(icon(each.icon, 0, 0, 48)); button.append(symbol, dom('span', each.label.join(' '))); button.onclick = () => showNode(each.id); jumps.append(button);
   });
   const all_sources = node.sources.flatMap(source => [outside(dom('a', `${source.path}, lines ${source.line} to ${source.end || source.line}`), source.url), source.excerpt ? dom('pre', source.excerpt) : null]).filter(Boolean);
-  openPanel(node.label.join(' '), trigger, node.chart && embeddedChart(node.chart), dom('h3', node.drilldown.title), mini(node.drilldown), fold('Explanation and sources', ...node.detail.map(each => dom('p', each)), ...all_sources), jumps.children.length && dom('h3', 'Next to this step'), jumps.children.length && jumps);
+  openPanel(node.label.join(' '), trigger, node.chart && fitted(() => embeddedChart(node.chart)), dom('h3', node.drilldown.title), fitted(() => mini(node.drilldown)), fold('Explanation and sources', ...node.detail.map(each => dom('p', each)), ...all_sources), jumps.children.length && dom('h3', 'Next to this step'), jumps.children.length && jumps);
   keepInView(trigger);
 }
 function cardFlow(steps) {
@@ -290,7 +291,7 @@ function cardFlow(steps) {
 function showCard(card, lane, trigger) {
   const state = scenes[active].nodes.find(node => node.id === lane.node);
   resetSelection();
-  openPanel(card.title, trigger, dom('p', [state.label.join(' '), card.note].filter(Boolean).join('. ')), cardFlow(card.steps), outside(dom('a', card.number ? `Open issue ${card.number} on GitHub` : 'Open it on GitHub', 'card-link'), card.url));
+  openPanel(card.title, trigger, dom('p', [state.label.join(' '), card.note].filter(Boolean).join('. ')), fitted(() => cardFlow(card.steps)), outside(dom('a', card.number ? `Open issue ${card.number} on GitHub` : 'Open it on GitHub', 'card-link'), card.url));
 }
 
 function drawNode(svg, node) {
@@ -389,16 +390,13 @@ function draw(index) {
   setZoom(1, true);
 }
 function refit() {
-  const focused = canvas.contains(document.activeElement) && document.activeElement.dataset.node, opened = $('[data-node][aria-expanded="true"]')?.dataset.node;
-  const nodeOf = id => all('[data-node]').find(each => each.dataset.node === id);
+  const pressables = () => [...canvas.querySelectorAll('[role="button"]')], opened = $('[data-node][aria-expanded="true"]')?.dataset.node;
+  const [opener, focused] = [last_focus, document.activeElement].map(node => pressables().indexOf(node));
   paintMap();
-  if (opened) {
-    const { chart, drilldown } = scenes[active].nodes.find(each => each.id === opened);
-    last_focus = nodeOf(opened); last_focus.setAttribute('aria-expanded', 'true');
-    $('.content .detail-map').replaceWith(mini(drilldown));
-    if (chart) $('.content .embedded-chart').replaceWith(embeddedChart(chart));
-  }
-  if (focused) nodeOf(focused).focus({ preventScroll: true });
+  all('[data-node]').forEach(node => { if (node.dataset.node === opened) node.setAttribute('aria-expanded', 'true'); });
+  last_focus = pressables()[opener] ?? last_focus;
+  pressables()[focused]?.focus({ preventScroll: true });
+  all_fitted = all_fitted.filter(({ node }) => node.isConnected).map(({ node, make }) => { const fresh = make(); node.replaceWith(fresh); return { node: fresh, make }; });
 }
 
 scenes.forEach((scene, index) => {
