@@ -51,7 +51,7 @@ Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board
 
 | Promise | How it holds |
 | --- | --- |
-| It never looks current when it is not | Past `heartbeat_seconds` with no write, the headline reads "Not updating" and nothing moves. |
+| It never looks current when it is not | Past `heartbeat_seconds` with no write, the headline reads "Not updating", the status animation stops and the snapshot stays as it was, while elapsed times keep counting. |
 | A stopped thread shows | A working thread with no activity for longer than `quiet_seconds` before the snapshot is flagged "Not updating". |
 | Silence is measured from what was seen | Quiet time runs to the snapshot time, never to the viewer's clock, so opening the board later does not change any flag. |
 | Every button opens its own item | The core builds each link from the item's own ids, and a record that brings its own link is refused. Everything that needs the person is listed first. |
