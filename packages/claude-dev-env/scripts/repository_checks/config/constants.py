@@ -64,12 +64,14 @@ DESIGN_KIT_BLOCK_PATTERN_TEXT = (
     r"""|<(?P<raw>script|textarea|title|iframe|noembed|noframes|xmp)"""
     r"""(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r""".*?</(?P=raw)\s*>"""
+    r"""|<(?P<template>/?template)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r"""|</?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>"""
 )
 DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT = (
     r"""(?P<name>[^\s=/>]+)(?:\s*=\s*"""
     r"""(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s>]*)))?"""
 )
+TEMPLATE_CLOSE_TAG_NAME = "/template"
 DESIGN_KIT_ATTRIBUTE_NAME = "data-kit"
 STYLE_TYPE_ATTRIBUTE_NAME = "type"
 ALL_APPLIED_STYLE_TYPES = ("", "text/css")

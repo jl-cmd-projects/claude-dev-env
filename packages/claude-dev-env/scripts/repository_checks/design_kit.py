@@ -20,6 +20,7 @@ from repository_checks.config.constants import (
     DESIGN_KIT_PAGE_SUFFIX,
     DESIGN_KIT_RELATIVE_PATH,
     STYLE_TYPE_ATTRIBUTE_NAME,
+    TEMPLATE_CLOSE_TAG_NAME,
 )
 from repository_checks.models import RepositoryFinding
 
@@ -47,6 +48,26 @@ def _is_kit_style(attributes_text: str) -> bool:
     )
 
 
+def _applied_kit_blocks(page_text: str) -> list[str]:
+    """Return the text of each kit style block outside every ``<template>``."""
+    all_blocks: list[str] = []
+    template_depth = 0
+    for each_token in re.finditer(
+        DESIGN_KIT_BLOCK_PATTERN_TEXT, page_text, re.DOTALL | re.IGNORECASE
+    ):
+        template_tag = each_token["template"]
+        if template_tag is not None:
+            is_closing = template_tag.lower() == TEMPLATE_CLOSE_TAG_NAME
+            template_depth = max(0, template_depth + (-1 if is_closing else 1))
+        elif (
+            template_depth == 0
+            and each_token["style"] is not None
+            and _is_kit_style(each_token["attributes"])
+        ):
+            all_blocks.append(each_token["style"])
+    return all_blocks
+
+
 def collect_design_kit_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
@@ -57,7 +78,7 @@ def collect_design_kit_findings(
         <style data-kit="docket">{kit.css}</style>        -> ok
         <style data-kit="docket">{an edited copy}</style> -> flag
         a page with no data-kit block                     -> ok
-        a block inside a comment, script or attribute     -> ok
+        a block inside a comment, script or template      -> ok
 
     Args:
         repository_root: Git repository root that holds the tracked files.
@@ -66,20 +87,12 @@ def collect_design_kit_findings(
     Returns:
         One finding for each page that carries a differing block.
     """
-    block_pattern = re.compile(
-        DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL | re.IGNORECASE
-    )
     all_blocks_by_page = {
-        each_path: [
-            each_token["style"]
-            for each_token in block_pattern.finditer(
-                (repository_root / each_path).read_text(
-                    encoding=UTF8_ENCODING, errors="replace"
-                )
+        each_path: _applied_kit_blocks(
+            (repository_root / each_path).read_text(
+                encoding=UTF8_ENCODING, errors="replace"
             )
-            if each_token["style"] is not None
-            and _is_kit_style(each_token["attributes"])
-        ]
+        )
         for each_path in all_tracked_paths
         if each_path.lower().endswith(DESIGN_KIT_PAGE_SUFFIX)
         and (repository_root / each_path).is_file()
