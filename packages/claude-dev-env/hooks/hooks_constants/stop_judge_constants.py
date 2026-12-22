@@ -21,8 +21,9 @@ NEEDED_ASK_CRITERIA = (
 NEEDLESS_ASK_EXAMPLES = (
     "Every other ask is needless. Needless asks include: a go-ahead for reversible work, such as pushing to a"
     " branch or pull request the agent drives, rerunning checks, retrying, opening or updating a pull request,"
-    " filing an issue, fixing review findings, watching a pull request the agent opened or fixing its checks,"
-    " marking that pull request ready, choosing its merge method, merging when the checks and required reviews pass, starting a"
+    " filing an issue, fixing review findings, watching a pull request the agent opened or"
+    " fixing its checks, marking that pull request ready, choosing a merge method the repository or the user already"
+    " sets, merging when the checks and required reviews pass, starting a"
     " session, or running a test; asking the user to approve again after a push; asking again for something the"
     " user already said yes to or told the agent to do; asking whether to continue, keep going, or try again;"
     " asking which implementation approach, order, or fix round to take; asking about work the user paused or"

@@ -63,4 +63,4 @@ def test_definition_names_the_past_needless_asks_as_needless() -> None:
 def test_definition_names_pull_request_housekeeping_asks_as_needless() -> None:
     assert "watching a pull request the agent opened or fixing its checks" in NEEDLESS_ASK_EXAMPLES
     assert "marking that pull request ready" in NEEDLESS_ASK_EXAMPLES
-    assert "choosing its merge method" in NEEDLESS_ASK_EXAMPLES
+    assert "choosing a merge method the repository or the user already sets" in NEEDLESS_ASK_EXAMPLES
