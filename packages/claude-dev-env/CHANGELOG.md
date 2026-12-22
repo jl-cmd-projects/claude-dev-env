@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.2...claude-dev-env-v8.201.3) (2026-12-22)
+
+
+### Documentation
+
+* **orchestrator:** put the seat brief and completion rules in tables ([#3075](https://github.com/jl-cmd-projects/claude-dev-env/issues/3075)) ([6610205](https://github.com/jl-cmd-projects/claude-dev-env/commit/6610205c927dd05dd7a68dd3e7e708485d5d5fc8))
+
 ## [8.201.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.1...claude-dev-env-v8.201.2) (2026-12-22)
 
 
