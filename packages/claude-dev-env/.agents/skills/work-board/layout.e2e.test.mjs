@@ -169,3 +169,11 @@ test('should apply the web font stylesheet once it arrives', { skip: is_switched
     await page.setContent(buildPage({ title: 'Arrived fonts', state: working_board }));
     await page.waitForFunction(() => document.querySelector('link[rel="stylesheet"]').media === 'all', null, { timeout: 15000 });
 });
+
+test('should keep the close note in the accessibility tree before it says anything', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser);
+    await page.setContent(buildPage({ title: 'Every channel', state: working_board }), { waitUntil: 'load' });
+    assert.notEqual(await page.locator('#closenote').evaluate(node => getComputedStyle(node).display), 'none');
+});
