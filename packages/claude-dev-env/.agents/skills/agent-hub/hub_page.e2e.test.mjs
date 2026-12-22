@@ -79,6 +79,11 @@ test('should show the time left, the last update and the last finish in every so
     assert.match(await page.textContent('#list'), /left\. Updated \S/, sort);
   }
   assert.match(await page.textContent('#next'), /All agents with an estimate finish around \d/);
+
+  const late = timedStatus('Slower search');
+  await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
+  await page.locator('#list').getByText('Past its estimate.').waitFor();
+  assert.match(await page.textContent('#next'), /1 agent is past its estimate\. Next to finish: Faster search.*The others finish around \d/);
 });
 
 test('should show a status posted to the running hub without a reload', async context => {

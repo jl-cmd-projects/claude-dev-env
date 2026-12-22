@@ -307,8 +307,14 @@ const paint = () => {
   const timed = open.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds);
   const next = timed[0];
   const last_finish_ms = Math.max(0, ...timed.map(item => item.finish_ms ?? 0));
-  $("next").hidden = !next || link !== "live";
-  if (next) put("next", `Next to finish: ${next.title}, ${next.eta_is_lower_bound ? "at least" : "about"} ${duration(next.eta_seconds)} left.${last_finish_ms ? ` All agents with an estimate finish around ${clock(last_finish_ms)}.` : ""}`);
+  const overdue = open.filter(item => item.eta_seconds === 0 && item.eta_is_lower_bound).length;
+  const finish_lines = [
+    overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
+    next ? `Next to finish: ${next.title}, ${next.eta_is_lower_bound ? "at least" : "about"} ${duration(next.eta_seconds)} left.` : "",
+    last_finish_ms ? `${overdue ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
+  ].filter(Boolean);
+  $("next").hidden = !finish_lines.length || link !== "live";
+  put("next", finish_lines.join(" "));
 
   $("tools").hidden = !all_rows.length;
   putMarkup("counts", ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => `<button type="button" class="${STATE_CLASS[bucket]}" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><span class="mark"></span>${BUCKET_LABELS[bucket]} ${tally[bucket] ?? 0}</button>`).join(""));
