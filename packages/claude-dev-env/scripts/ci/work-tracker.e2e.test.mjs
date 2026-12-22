@@ -11,7 +11,8 @@ const tracker = {
   updated: '2026-01-15T17:30:00Z',
   owners: [{ key: 'web', name: 'Web app' }, { key: 'docs', name: 'Documentation' }],
   items: {
-    date: { title: 'Pick a date', owner: 'web', status: 'open', needs_you: true, card: true, next: 'choose one of two dates.', added: '2026-01-14T15:00:00Z' },
+    date: { title: 'Pick a date', owner: 'web', status: 'open', needs_you: true, card: true, next: 'choose one of two dates.', added: '2026-01-14T15:00:00Z', links: [{ label: 'Plan', url: 'plan.html' }, { label: 'Notes', url: 'https://example.com/notes' }, { label: 'Script', url: 'javascript:alert(1)' }] },
+    site: { title: 'Status site', owner: 'web', status: 'open', added: '2026-01-14T15:00:00Z', proposal: { name: 'Status Page' }, owner_steps: ['Create it.', 'Hand it the brief.'] },
     login: { title: 'Login test', owner: 'web', status: 'blocked', added: '2026-01-13T15:00:00Z' },
     guide: { title: 'Setup guide', owner: 'docs', status: 'done', done_at: '2026-01-12T15:00:00Z', added: '2026-01-10T15:00:00Z' },
   },
@@ -29,9 +30,12 @@ test('should lead with what needs the reader, show each item once and find a fin
   await page.setContent(page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(tracker) + close));
 
   assert.equal(await page.innerText('h1'), '1 thing needs you');
-  assert.deepEqual((await page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item))), ['date', 'login', 'guide']);
+  assert.deepEqual((await page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item))), ['date', 'login', 'site', 'guide']);
   assert.equal(await page.locator('[data-item="guide"]').isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  assert.deepEqual(await page.locator('[data-item="date"] a').allInnerTexts(), ['Plan', 'Notes']);
+  assert.equal(await page.getByText('Your 2 steps to create Status Page').count(), 1);
 
   await page.fill('#search', 'setup');
   assert.equal(await page.locator('[data-item="guide"]').isVisible(), true);

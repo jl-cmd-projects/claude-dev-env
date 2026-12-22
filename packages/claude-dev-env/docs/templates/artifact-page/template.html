@@ -27,7 +27,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
 h2 { font: 500 28px/1.2 var(--serif); }
@@ -327,6 +327,9 @@ function details(item) {
   box.append(el("p", "", item.status === "done" ? `Done ${when(item.done_at)}` : `Added ${when(item.added)}`));
   return box;
 }
+function isWebAddress(address) {
+  try { return ["http:", "https:"].includes(new URL(address, "https://page.invalid/").protocol); } catch { return false; }
+}
 function card(item) {
   const lane = laneOf(item);
   const node = el("article", "card " + lane);
@@ -336,7 +339,7 @@ function card(item) {
   if (item.next) node.append(stamp(el("p", "", sentence(item.next)), item, "next"));
   if (lane !== "done") node.append(track(item));
   const actions = stamp(el("div", "row"), item, "links");
-  for (const link of item.links || []) {
+  for (const link of (item.links || []).filter(each => isWebAddress(each.url))) {
     const anchor = el("a", "button", link.label);
     anchor.href = link.url; anchor.target = "_blank"; anchor.rel = "noopener";
     actions.append(anchor);
@@ -344,7 +347,7 @@ function card(item) {
   if (lane !== "done") actions.append(copyButton(item));
   if (actions.childNodes.length) node.append(actions);
   if (item.proposal && lane !== "done" && (item.owner_steps || []).length) {
-    node.append(stamp(el("details", "", el("summary", "", `Your ${item.owner_steps.length} steps`), el("ol", "", ...item.owner_steps.map(text => el("li", "", text)))), item, "steps"));
+    node.append(stamp(el("details", "", el("summary", "", `Your ${item.owner_steps.length} steps to create ${item.proposal.name}`), el("ol", "", ...item.owner_steps.map(text => el("li", "", text)))), item, "steps"));
   }
   node.append(details(item));
   return node;

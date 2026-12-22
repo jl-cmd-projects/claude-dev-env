@@ -23,4 +23,4 @@ When a revision answers feedback, set `round` to the new number and stamp each i
 
 Stamp the smallest element that changed with `data-changed-round="N"`; it takes the bar and the "Changed" label, and a `<details>` element takes the label in its summary. Never stamp a whole card or section.
 
-The `--change` and `--change-ink` tokens hold the mark colors. They follow the kit's ink and paper, so they keep their contrast in light and dark.
+The `--change` and `--change-ink` tokens hold the mark colors. They follow the kit's ink and paper in light and dark. Keep the label text at 7:1 or better against `--change`, and the bar at 3:1 or better against the card and the page behind it.
