@@ -66,5 +66,5 @@ cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 - [`board_core.test.mjs`](board_core.test.mjs): property tests with fast-check and a worked example.
 - [`board_links.test.mjs`](board_links.test.mjs): every link opens its own item, a core that sends items to their channel page fails, and the Dec 18 record that did so is refused.
 - [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
-- [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use no short forms.
+- [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use none of the short forms the test lists.
 - [`layout.e2e.test.mjs`](layout.e2e.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It fails when Chrome cannot start, and runs on GitHub. The repository variable `CI_TESTS_DISABLED` set to `work-board-layout` takes it out of CI.
