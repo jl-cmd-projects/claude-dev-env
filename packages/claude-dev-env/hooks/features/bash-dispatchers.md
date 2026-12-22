@@ -16,7 +16,7 @@ This family rewrites a Git Bash command when path conversion would change a revi
 - When a hosted hook exits 2, both dispatchers exit 2. Its stderr reaches the host as written. Before a call, exit 2 blocks the call. After a call, exit 2 shows that stderr to Claude.
 - `advisory/pr_done_reminder.py` adds a pull request checklist after a successful push or pull request creation.
 - `advisory/owned_pr_review_loop.py` routes pull requests in owned repositories without automated review to the review and shipping skills. Its reminder preserves the delivery handoff and requires live acceptance of live job fixes before merge. It records the pull request in `owned_pr_session_record.py`.
-- `advisory/cleanup_label.py` adds the `cleanup: ran` label to the pull request that holds a cleanup record's commit, then writes the pull request URL into the record as `labeled_pull_request`. GitHub creates the label where a repository lacks it. A record stays pending for a week until its pull request exists. An amended or rebased commit needs a new `write-record`.
+- `advisory/cleanup_label.py` adds the `cleanup: ran` label to the pull request that holds a cleanup record's commit, then writes the pull request URL into the record as `labeled_pull_request`. GitHub creates the label where a repository lacks it. A record stays pending for a week until its pull request exists. An amended or rebased commit needs a new `write-record`. So does a commit that `push-as-app.yml` made on its runner: fetch the branch, then run `write-record --commit <pushed sha>`.
 
 ## When it fires
 

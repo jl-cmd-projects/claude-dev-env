@@ -10,11 +10,11 @@ request URL back into the record::
     {"commit": "4f1c...", "repository": "acme/widgets", "mode": "full-mode",
      "labeled_pull_request": "https://github.com/acme/widgets/pull/42"}
 
-The commit finds the pull request, so the label arrives however the pull
-request opened. A record with no pull request yet stays pending for a week.
-Each call checks the three pending records that waited longest since their last
-check. A refused label is
-reported once and retried. This hook never blocks.
+The commit finds the pull request, so GitHub must hold the recorded commit. A
+commit remade by an amend, a rebase or ``push-as-app.yml`` needs a new record.
+A record with no pull request yet stays pending for a week. Each call checks the
+three pending records that waited longest since their last check. A refused label
+is reported once and retried. This hook never blocks.
 """
 
 from __future__ import annotations
