@@ -53,18 +53,18 @@ const all_cases = [
     ['empty', null],
 ];
 
-const LAMP_WORDS = { working: 'All moving', attention: 'Needs you', stale: 'Not updating', invalid: "Can't trust this data", quiet: 'Nothing running', empty: 'Waiting for the first update' };
+const LAMP_WORDS = { working: 'All moving', attention: '3 items need you', stale: 'Not updating', invalid: 'Cannot trust this data', quiet: 'Nothing running', empty: 'Waiting for the first update' };
 
 function measureLayout() {
     const viewport_width = document.documentElement.clientWidth;
-    const all_offenders = [...document.querySelectorAll('main *')].filter(element => {
+    const all_offenders = [...document.querySelectorAll('body *')].filter(element => {
         const box = element.getBoundingClientRect();
         if (!box.width || !box.height || element.closest('details:not([open])') && element.tagName !== 'SUMMARY') return false;
         const is_clipped = getComputedStyle(element).display !== 'inline' && element.scrollWidth > Math.ceil(box.width) + 1 && getComputedStyle(element).overflowX === 'visible';
         return box.left < -0.5 || box.right > viewport_width + 0.5 || is_clipped;
     }).map(element => `${element.tagName.toLowerCase()}#${element.id || ''}.${element.className || ''}`);
     const topOf = id => { const node = document.getElementById(id); return node && !node.hidden ? node.getBoundingClientRect().top : null; };
-    const all_small_targets = [...document.querySelectorAll('main a, main summary, main button')].filter(element => {
+    const all_small_targets = [...document.querySelectorAll('body a, body summary, body button')].filter(element => {
         const box = element.getBoundingClientRect();
         return box.width && (box.height < 44 || box.width < 44);
     }).map(element => element.textContent.trim());
@@ -105,6 +105,7 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
                 assert.ok(layout.tally_bottom <= layout.viewport_height, `${where}: the counts are below the first screen`);
                 if (case_name === 'attention') assert.ok(layout.needs_top !== null && layout.needs_top < layout.viewport_height - 60, `${where}: the waiting-on-you list does not start on the first screen`);
                 if (case_name === 'stale' || case_name === 'invalid') assert.ok(layout.alert_top !== null && layout.alert_top < layout.viewport_height / 2, `${where}: the alert is not near the top`);
+                if (case_name === 'quiet') assert.match(await page.innerText('#channels'), /Make the nightly build ten times faster\./, `${where}: a channel with nothing open lost its focus`);
                 if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44 pixels`);
                 if (screens_directory) await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}${can_close ? "-close" : ""}.png`), fullPage: true });
                 await page.close();
@@ -113,4 +114,58 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
     } finally {
         await browser.close();
     }
+});
+
+const openBoardPage = async (browser, options) => {
+    const page = await browser.newPage(options);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    return page;
+};
+
+test('should say how long an item has waited and how overdue the board is', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser, { timezoneId: 'UTC', locale: 'en-US' });
+    const readBoard = async minutes_later => {
+        await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
+        await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
+        return (await page.innerText('main')).replace(/\s+/g, ' ');
+    };
+    assert.match(await readBoard(0), /Order history tests ?, Needs your review, last activity 10 hours ago/);
+    assert.match(await page.innerText('#needlist'), /, Needs your answer, last activity/);
+    assert.match(await readBoard(12), /The next update was due by \d+:\d\d [AP]M, so it is overdue by 8 minutes\./);
+});
+
+test('should keep the focused link and an open list while the last activity times move on', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser);
+    await page.clock.install({ time: new Date(now_ms) });
+    await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
+    assert.match(await page.innerText('#needlist'), /last activity 10 hours ago/);
+    await page.locator('#needlist a').first().focus();
+    await page.locator('#channels details summary').first().click();
+    await page.locator('#needlist a').first().focus();
+    await page.clock.fastForward(3 * 3_600_000);
+    assert.match(await page.innerText('#needlist'), /last activity 13 hours ago/);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
+    assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
+});
+
+test('should draw the board while the web font request is still open', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, () => {});
+    page.setContent(buildPage({ title: 'Held fonts', state: working_board }), { waitUntil: 'commit' }).catch(() => {});
+    await page.waitForFunction(() => document.body?.dataset.status && document.body.dataset.status !== 'empty', null, { timeout: 15000 });
+});
+
+test('should apply the web font stylesheet once it arrives', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.fulfill({ contentType: 'text/css', body: '' }));
+    await page.setContent(buildPage({ title: 'Arrived fonts', state: working_board }));
+    await page.waitForFunction(() => document.querySelector('link[rel="stylesheet"]').media === 'all', null, { timeout: 15000 });
 });
