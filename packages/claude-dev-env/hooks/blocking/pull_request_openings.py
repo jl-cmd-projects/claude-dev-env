@@ -450,7 +450,24 @@ def _reads_a_relative_file(text: str) -> bool:
 
 def _may_move_folder(command: str) -> bool:
     """Return whether a command that can run before the workflow run may change folder."""
-    return any(_moves_folder_before_run(each_text) for each_text, _ in _script_texts(command))
+    return any(
+        _moves_folder_before_run(each_text)
+        for each_text, _ in _script_texts(command)
+        if _can_move_the_run(each_text, command)
+    )
+
+
+def _can_move_the_run(script: str, command: str) -> bool:
+    """Return whether a folder change in one script can reach the workflow run.
+
+    A child shell that does not hold the run exits without moving its caller. ``eval``
+    runs in the caller, so any script counts when the command uses it.
+    """
+    return (
+        script == command
+        or openings.RUN_SCRIPT_MARK in script
+        or openings.CALLER_SHELL_PROGRAM_NAME in command
+    )
 
 
 def _moves_folder_before_run(script: str) -> bool:
@@ -517,6 +534,8 @@ def _command_position_names(all_segment_words: list[str]) -> set[str]:
             or each_word.startswith(openings.OPTION_OPENER)
             or each_word.isdigit()
         )
+        if is_command_position and not openings.ALL_UNRESOLVED_MARKS.isdisjoint(each_word):
+            all_names.update(openings.ALL_FOLDER_MOVE_PROGRAM_NAMES)
         if is_command_position and not is_prefix:
             all_names.add(name)
         is_command_position = is_prefix or each_word.endswith(openings.ALL_GROUP_EDGES)

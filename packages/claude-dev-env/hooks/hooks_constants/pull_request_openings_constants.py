@@ -66,9 +66,12 @@ ALL_GROUP_EDGES = ("(", ")", "{")
 ALL_LEADING_KEYWORDS = frozenset(
     {"if", "elif", "else", "then", "do", "while", "until", "!", "time", "command", "builtin", "{"}
 )
-ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
-LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<<<|<|>)")
+ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=|\{\w+\}$")
+LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<>|<<<|<<-|<<|<|>)")
 OPTION_OPENER = "-"
+RUN_SCRIPT_MARK = "workflow"
+CALLER_SHELL_PROGRAM_NAME = "eval"
+ALL_UNRESOLVED_MARKS = frozenset("$`")
 ALL_COMPOUND_WORDS = frozenset(
     {"for", "while", "until", "select", "function", "do", "(", ")", "{", "}"}
 )

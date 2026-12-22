@@ -608,6 +608,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """ls sl popd; {run}-F body=@../body.md""",
             "New output.\n\n",
         ),
+        (
+            """bash -c 'cd sub'; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -656,6 +660,11 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        """eval 'cd sub'; {run}-F body=@../body.md""",
+        """X+=1 cd sub && {run}-F body=@../body.md""",
+        """a[0]=1 cd sub && {run}-F body=@../body.md""",
+        """<>f cd sub && {run}-F body=@../body.md""",
+        """$UNSET cd sub && {run}-F body=@../body.md""",
         """echo gh workflow run; cd sub; bash -c '{run}-F body=@../body.md'""",
         """echo() {{ cd sub; }}; echo; {run}-F body=@../body.md""",
         """select x in a; do {run}-F body=@../body.md; cd sub; done""",
