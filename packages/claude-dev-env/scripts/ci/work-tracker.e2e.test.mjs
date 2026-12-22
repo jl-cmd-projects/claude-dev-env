@@ -53,13 +53,16 @@ test('should lead with what needs the reader, show each item once and find a fin
   await visit(returning, one_project);
   assert.equal(await returning.locator('[data-item="date"]').count(), 1);
 
-  const next_round = { ...tracker, round: 2, items: { ...others, guide: { ...guide, owner: 'web', changed_round: 2, changed_parts: ['title'] } } };
+  const next_round = { ...tracker, round: 2, items: { ...others, guide: { ...guide, changed_round: 2, changed_parts: ['title'] } } };
   await visit(returning, next_round);
   assert.equal(await returning.getByText('Changed', { exact: true }).isVisible(), true);
 
-  const links_gone = { ...next_round, round: 3, items: { ...next_round.items, guide: { ...next_round.items.guide, changed_round: 3, changed_parts: ['links'] } } };
+  const links_gone = { ...next_round, round: 3, items: { ...next_round.items, login: { ...others.login, changed_round: 3, changed_parts: ['links'] }, guide: { ...guide, changed_round: 3, changed_parts: ['links'] } } };
   await visit(returning, links_gone);
-  assert.equal(await returning.getByText('Links removed').isVisible(), true);
+  for (const key of ['login', 'guide']) {
+    assert.equal(await returning.locator(`[data-item="${key}"]`).getByText('Links removed').isVisible(), true, key);
+    assert.equal(await returning.locator(`[data-item="${key}"]`).getByText('Changed', { exact: true }).count(), 1, key);
+  }
 
   await visit(returning, tracker);
   const project = returning.getByRole('button', { name: 'Documentation' });

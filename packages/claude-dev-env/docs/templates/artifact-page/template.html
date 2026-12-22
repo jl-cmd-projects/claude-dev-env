@@ -290,8 +290,10 @@ function stamp(node, item, part) {
   return node;
 }
 const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed" };
+const isUnread = item => Number(item.changed_round) > CHANGE_BASELINE && [].concat(item.changed_parts || []).length > 0;
+if (ITEMS.some(item => isUnread(item) && item.owner !== state.owner)) state.owner = "all";
 function removedParts(item, node) {
-  if (!(Number(item.changed_round) > CHANGE_BASELINE)) return [];
+  if (!isUnread(item)) return [];
   return [].concat(item.changed_parts || []).filter(part => REMOVED_WORDS[part] && !node.querySelector(`[data-changed-part="${part}"]`))
     .map(part => stamp(el("p", "", REMOVED_WORDS[part]), item, part));
 }
@@ -342,12 +344,13 @@ function card(item) {
   node.append(el("p", "project", OWNERS[item.owner] || item.owner || ""), stamp(el("h3", "", item.title), item, "title"));
   if (item.next) node.append(stamp(el("p", "", sentence(item.next)), item, "next"));
   if (lane !== "done") node.append(track(item));
-  const actions = stamp(el("div", "row"), item, "links");
+  const actions = el("div", "row");
   for (const link of (item.links || []).filter(each => isWebAddress(each.url))) {
     const anchor = el("a", "button", link.label);
     anchor.href = link.url; anchor.target = "_blank"; anchor.rel = "noopener";
     actions.append(anchor);
   }
+  if (actions.childNodes.length) stamp(actions, item, "links");
   if (lane !== "done") actions.append(copyButton(item));
   if (actions.childNodes.length) node.append(actions);
   if (item.proposal && lane !== "done" && (item.owner_steps || []).length) {
