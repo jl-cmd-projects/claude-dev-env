@@ -5,7 +5,6 @@ import {
     CURSOR_HOOK_TIMEOUT_SECONDS,
     CURSOR_OPEN_TASKS_HOOK_RELATIVE_PATH,
     CURSOR_SESSION_START_EVENT,
-    CURSOR_STOP_EVENT,
 } from './install-constants.mjs';
 import { updateCursorHooksFile, withOwnedCursorHooks, withoutOwnedCursorHooks } from './cursor-native-hooks.mjs';
 
@@ -23,7 +22,7 @@ function quotedPath(pathValue) {
  * True for a Cursor hook command this module owns.
  *
  * @param {string} forwardSlashedCommand A hook command with forward slashes.
- * @returns {boolean} True when the command runs the guidance hook or the open tasks gate.
+ * @returns {boolean} True when the command runs the guidance hook, or the open tasks gate an earlier install registered.
  */
 export function isAgentsGuidanceCommand(forwardSlashedCommand) {
     return OWNED_SCRIPT_NAMES.some(eachName => forwardSlashedCommand.includes(eachName));
@@ -40,25 +39,25 @@ export function withoutCursorAgentsGuidanceHooks(configuration) {
 }
 
 /**
- * Return the Cursor hooks configuration with one guidance `sessionStart` entry and one open tasks `stop` entry.
+ * Return the Cursor hooks configuration with one guidance `sessionStart` entry and no open tasks `stop` entry.
  *
  * The `sessionStart` hook returns the installed AGENTS.md as `additional_context`,
- * which Cursor adds to the session's context. The `stop` hook runs the open
- * tasks gate, which holds no turn and prints nothing.
+ * which Cursor adds to the session's context. Cursor registers no prompt hook,
+ * so a `stop` note could never reach the agent; an earlier install's open tasks
+ * `stop` entry is removed.
  *
  * @param {object} configuration The parsed ~/.cursor/hooks.json.
- * @param {{guidanceCommand: string, openTasksCommand: string}} commands The two hook commands.
+ * @param {{guidanceCommand: string}} commands The guidance hook command.
  * @returns {object} The merged native configuration.
  */
 export function mergeCursorAgentsGuidanceHooks(configuration, commands) {
     return withOwnedCursorHooks(configuration, isAgentsGuidanceCommand, {
         [CURSOR_SESSION_START_EVENT]: [{ command: commands.guidanceCommand, timeout: CURSOR_HOOK_TIMEOUT_SECONDS }],
-        [CURSOR_STOP_EVENT]: [{ command: commands.openTasksCommand, timeout: CURSOR_HOOK_TIMEOUT_SECONDS }],
     });
 }
 
 /**
- * Register the agents guidance and open tasks hooks in the Cursor home.
+ * Register the agents guidance hook in the Cursor home.
  *
  * The commands use the interpreter the installer detected, the same one the
  * Claude and Codex hooks use, so a Windows install runs the resolved
@@ -71,10 +70,8 @@ export function writeCursorAgentsGuidanceHooks(options) {
     const pythonCommand = options.pythonCommand ?? DEFAULT_PYTHON_COMMAND;
     const formatPathArgument = options.formatPathArgument ?? quotedPath;
     const guidanceScript = join(options.hooksDirectory, ...CURSOR_GUIDANCE_HOOK_RELATIVE_PATH);
-    const openTasksScript = join(options.hooksDirectory, ...CURSOR_OPEN_TASKS_HOOK_RELATIVE_PATH);
     const commands = {
         guidanceCommand: `${pythonCommand} ${formatPathArgument(guidanceScript)} ${formatPathArgument(options.guidancePath)}`,
-        openTasksCommand: `${pythonCommand} ${formatPathArgument(openTasksScript)}`,
     };
     return updateCursorHooksFile(
         options.cursorDirectory,
@@ -84,7 +81,7 @@ export function writeCursorAgentsGuidanceHooks(options) {
 }
 
 /**
- * Remove the agents guidance and open tasks hooks from the Cursor home.
+ * Remove the agents guidance hook, and any open tasks hook an earlier install wrote, from the Cursor home.
  *
  * @param {string} cursorDirectory The Cursor home.
  * @returns {string|null} The hooks.json path when this run changed it.

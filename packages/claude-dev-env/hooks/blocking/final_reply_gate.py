@@ -5,7 +5,8 @@ This gate checks the reply the session ends its turn with, which reaches the
 user with no tool call. It flags a path outside code whose backslash the
 terminal drops, such as ``D:\\Reports\\.claude``. The user has already read
 the reply when a Stop hook runs, so the gate holds no turn: it saves each
-finding as a note for the next prompt, prints nothing and exits 0.
+finding as a note for the next prompt, prints nothing and exits 0. Each fault
+the reply has gets its own note.
 
 It also notes a reply whose last paragraph ends with a question mark, or says a question still stands, when the
 turn sent no AskUserQuestion, hearthbot decision card, or Codex
@@ -50,7 +51,6 @@ from reply_findings import ReplyFinding, record_reply_findings
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_note import defer_stop_finding
 from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.final_reply_gate_constants import (
@@ -400,23 +400,24 @@ def main() -> int:
     if not isinstance(reply_text, str):
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
-    violation = final_reply_violation(reply_text, transcript_path)
     replay = replayed_transcript(transcript_path)
-    if violation is not None:
-        block_reason = violation + REWRITE_INSTRUCTION
-    elif judge_owns_closing_question(hook_input, replay):
-        block_reason = None
-    else:
-        block_reason = unbriefed_question_violation(reply_text, transcript_path)
-    if block_reason is None:
-        budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
-        record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, [budget_finding] if budget_finding else [])
-        return ALLOW_EXIT_CODE
-    log_hook_block(
-        Path(__file__).name, HOOK_EVENT_NAME, block_reason, offending_input_preview=reply_text
-    )
-    return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
-
+    gate_rule = Path(__file__).stem
+    all_block_reasons: list[str] = []
+    path_violation = final_reply_violation(reply_text, transcript_path)
+    if path_violation is not None:
+        all_block_reasons.append(path_violation + REWRITE_INSTRUCTION)
+    if not judge_owns_closing_question(hook_input, replay):
+        question_violation = unbriefed_question_violation(reply_text, transcript_path)
+        if question_violation is not None:
+            all_block_reasons.append(question_violation)
+    for each_reason in all_block_reasons:
+        log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, each_reason, offending_input_preview=reply_text)
+    all_findings = [ReplyFinding(gate_rule, "", each_reason) for each_reason in all_block_reasons]
+    budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
+    if budget_finding is not None:
+        all_findings.append(budget_finding)
+    record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, all_findings)
+    return ALLOW_EXIT_CODE
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -202,7 +202,7 @@ def _record_prompt_baselines(
         now = time.time()
         _take_prompt_baselines(review_state, all_roots)
         review_state.open_turn_prompt_at = now if review_state.is_turn_open else None
-        if not _is_wake_prompt(review_state, prompt_text, now):
+        if not _is_wake_prompt(prompt_text):
             review_state.blocks_in_a_row = 0
         review_state.is_turn_open = True
         _save_state(session_id, review_state)

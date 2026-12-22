@@ -111,7 +111,6 @@ from hooks_constants.turn_review_gate_constants import (
     SENTENCE_END_CHARACTERS,
     UNKNOWN_FINDING_LABEL,
     WAKE_PART_SEPARATOR,
-    WAKE_PROMPT_WINDOW_SECONDS,
     WORD_SEPARATOR,
 )
 from turn_review_findings import JudgeVerdict
@@ -137,12 +136,8 @@ from turn_review_state import (
 )
 
 
-def _is_wake_prompt(review_state: _ReviewState, prompt_text: object, now: float) -> bool:
-    if isinstance(prompt_text, str) and prompt_text.lstrip().startswith(MACHINE_PROMPT_PREFIX):
-        return True
-    if review_state.last_wake_at is None:
-        return False
-    return now - review_state.last_wake_at < WAKE_PROMPT_WINDOW_SECONDS
+def _is_wake_prompt(prompt_text: object) -> bool:
+    return isinstance(prompt_text, str) and prompt_text.lstrip().startswith(MACHINE_PROMPT_PREFIX)
 
 
 def _record_baseline_place(review_state: _ReviewState, repository_root: Path) -> None:

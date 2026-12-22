@@ -98,7 +98,7 @@ once per turn::
 Each of these findings names what it found and the steps, then one line for
 the next reply, then when the reply may stay as it is::
 
-    promise only   -> "The user has already read that reply, so do not send it again. In your next reply, send only the corrected lines. Leave the promise as it is only when ..."
+    promise only   -> "The user has already read that reply, so leave it as it is and apply this rule in your next reply. Leave the promise as it is only when ..."
     list present   -> "In your next reply, name what you did in one short line. Leave the list as it is only when ..."
 
 One reason carries every finding.
@@ -670,6 +670,8 @@ def main() -> int:
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)
+    if is_child_stop:
+        return ALLOW_EXIT_CODE
     return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
 
 

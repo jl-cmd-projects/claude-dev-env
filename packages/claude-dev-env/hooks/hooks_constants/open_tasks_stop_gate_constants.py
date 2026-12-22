@@ -245,7 +245,7 @@ GOVERNANCE_BREAK_PATTERN = re.compile(
 )
 PROMISED_REPORT_REASON_TEMPLATE = (
     'The closing reply promises the user a later report ("{phrase}"), and no typed prompt in this turn asked'
-    " for one. Drop the promise and carry the work to completion. If work is still open, do it now. If the"
+    " for one. Make no such promise in a later reply, and carry the work to completion. If work is still open, do it now. If the"
     " turn waits on a run or a wake you armed, say in one sentence what runs and what you do when it ends."
 )
 PROMISED_REPORT_KEEP_CONDITION = (
@@ -267,8 +267,7 @@ OPEN_ITEM_LIST_KEEP_CONDITION = (
     " that answer still go out as question cards."
 )
 REWORKED_REPLY_INSTRUCTION = (
-    "The user has already read that reply, so do not send it again. In your next reply, send only the"
-    " corrected lines."
+    "The user has already read that reply, so leave it as it is and apply this rule in your next reply."
 )
 SHORT_REPLY_INSTRUCTION = "In your next reply, name what you did in one short line."
 CLOSING_REPLY_HOLD_MARKER_NAME = "closing_reply_hold"

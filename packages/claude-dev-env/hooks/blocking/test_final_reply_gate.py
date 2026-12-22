@@ -266,7 +266,7 @@ def test_should_block_a_closing_question_no_question_tool_sent(
     finding = run_gate(monkeypatch, capsys, reply_text, transcript_path)
     assert finding is not None
     assert "AskUserQuestion" in finding
-    assert "Rewrite the reply without it." not in finding
+    assert "leave it as it is" not in finding
 
 
 @pytest.mark.parametrize(
@@ -412,3 +412,31 @@ def test_should_save_the_finding_for_the_next_prompt_and_print_nothing(
     [finding] = take_reply_notes(SESSION_ID)
     assert finding.startswith(str(final_reply_gate.final_reply_violation(INSIGHTS_REPLY, None)))
     assert take_reply_notes(SESSION_ID) == []
+
+
+def test_should_save_a_note_for_each_fault_in_one_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    reply_text = (
+        "The report is at D:\\Reports\\.claude now. "
+        + "The build passed on every runner today. " * 14
+        + "\n\nKeep it merged, or revert it?"
+    )
+    transcript_path = write_records(
+        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(reply_text)]
+    )
+    hook_input = {
+        "hook_event_name": "Stop",
+        "session_id": SESSION_ID,
+        "transcript_path": str(transcript_path),
+        "last_assistant_message": reply_text,
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert final_reply_gate.main() == 0
+    all_notes = take_reply_notes(SESSION_ID)
+    assert len(all_notes) == 3
+    assert "Wrap the path in backticks" in all_notes[0]
+    assert "AskUserQuestion" in all_notes[1]
+    assert "words outside code" in all_notes[2]

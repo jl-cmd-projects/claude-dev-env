@@ -798,8 +798,7 @@ WAKE_CALL = tool_call_record("mcp__scheduler__send_later", {"delay_minutes": 30}
 PROMISE_REASON_START = "The closing reply promises the user a later report"
 LIST_REASON_START = "The closing reply lists"
 REWORKED_REPLY_INSTRUCTION = (
-    "The user has already read that reply, so do not send it again. In your next reply, send only the"
-    " corrected lines."
+    "The user has already read that reply, so leave it as it is and apply this rule in your next reply."
 )
 SHORT_REPLY_INSTRUCTION = "In your next reply, name what you did in one short line."
 PROMISE_KEEP_CONDITION = (
@@ -971,8 +970,8 @@ def test_should_name_the_steps_then_end_the_turn_then_the_keep_condition_for_a_p
     block_reason = run_gate(monkeypatch, capsys, transcript_path, reply_text=PROMISE_REPLY)["reason"]
     assert block_reason == (
         'The closing reply promises the user a later report ("when you get back"), and no typed prompt in this'
-        " turn asked for one. Drop the promise and carry the work to completion. If work is still open, do it"
-        " now. If the turn waits on a run or a wake you armed, say in one sentence what runs and what you do"
+        " turn asked for one. Make no such promise in a later reply, and carry the work to completion. If work"
+        " is still open, do it now. If the turn waits on a run or a wake you armed, say in one sentence what runs and what you do"
         f" when it ends. {REWORKED_REPLY_INSTRUCTION} {PROMISE_KEEP_CONDITION}"
     )
 

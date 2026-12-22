@@ -1014,7 +1014,7 @@ def test_should_end_the_prompt_inside_its_run_budget_when_git_add_hangs(
     assert time.monotonic() - started_at < 1.5
 
 
-def test_should_keep_counting_holds_when_each_wake_fires_a_prompt_event(
+def test_should_reset_the_count_on_each_quick_user_prompt_after_a_noted_stop(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -1025,11 +1025,11 @@ def test_should_keep_counting_holds_when_each_wake_fires_a_prompt_event(
         )
         all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
         run_hook(gate_environment, "UserPromptSubmit")
-    assert all_decisions == [True, True, True, False]
-    assert len(review_calls(gate_environment)) == 3
+    assert all_decisions == [True, True, True, True]
+    assert len(review_calls(gate_environment)) == 4
 
 
-def test_should_stay_capped_on_a_prompt_that_comes_right_after_the_third_hold(
+def test_should_review_again_on_a_user_prompt_that_comes_right_after_the_third_note(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -1040,8 +1040,8 @@ def test_should_stay_capped_on_a_prompt_that_comes_right_after_the_third_hold(
         run_hook(gate_environment, "Stop")
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop") == {}
-    assert len(review_calls(gate_environment)) == 3
+    assert "reason" in run_hook(gate_environment, "Stop")
+    assert len(review_calls(gate_environment)) == 4
 
 
 def test_should_review_a_range_once_when_a_second_stop_comes_during_the_review(

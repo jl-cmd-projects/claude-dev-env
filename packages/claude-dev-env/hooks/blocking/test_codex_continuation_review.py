@@ -77,7 +77,10 @@ def test_protocol_notes_the_review_and_lets_the_stop_go_ahead(
     first = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, check=False)
     assert first.returncode == 0 and not first.stdout
     finding = take_stop_finding("codex-note", HOOK.stem, tmp_path / "notes")
-    assert finding and "full assignment" in finding and "required approvals" in finding
+    if is_child:
+        assert finding is None
+    else:
+        assert finding and "full assignment" in finding and "required approvals" in finding
 
 
 @pytest.mark.parametrize("is_child", [False, True])
@@ -105,4 +108,4 @@ def test_completed_native_user_message_governs_each_stop(
     argv = [sys.executable, str(HOOK), *(["--codex-child-stop"] if is_child else [])]
     first = subprocess.run(argv, input=json.dumps(event), text=True, capture_output=True)
     assert first.returncode == 0 and not first.stdout
-    assert bool(take_stop_finding("codex-turn", HOOK.stem, tmp_path / "notes")) is is_noted
+    assert bool(take_stop_finding("codex-turn", HOOK.stem, tmp_path / "notes")) is (is_noted and not is_child)

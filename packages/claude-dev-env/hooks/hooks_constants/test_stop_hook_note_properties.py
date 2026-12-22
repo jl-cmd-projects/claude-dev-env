@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -14,8 +16,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from hooks_constants.reply_findings_constants import FINDINGS_FILE_TEMPLATE, NOTE_KEY
 from hooks_constants.stop_hook_note import defer_stop_finding
-from reply_findings import take_reply_notes
+from reply_findings import ReplyFinding, record_reply_findings, take_reply_notes
 
 HOOKS_DIRECTORY = Path(__file__).resolve().parents[1]
 STOP_EVENTS = ("Stop", "SubagentStop")
@@ -30,9 +33,20 @@ REPLY_TEXTS = st.one_of(
             "Once #12 merges, I'll open two more small PRs.",
             "Run this on your computer and paste the token here.",
             "I will post the table when you get back.",
+            "See C:\\Reports\\.claude now. " + "The build passed on every runner today. " * 14 + "Keep it?",
         ]
     ),
 )
+PAST_REPLY_REWORK_PATTERN = re.compile(
+    r"\brewrit|\bresend|\bre-send"
+    r"|\bsend (?:it|that reply|the reply|the same reply|your reply) again"
+    r"|\bcorrected (?:lines|reply|version)"
+    r"|\bcorrect (?:the|that|your) (?:last |earlier )?reply"
+    r"|\bend the reply without|\bdrop the promise"
+    r"|\b(?:edit|fix|revise|redo|repeat) (?:the|that|your) (?:last |earlier |closing )?reply",
+    re.IGNORECASE,
+)
+EXTRA_NOTE_MODULES = ("stop_judge_constants", "closing_reply_judge_constants", "closing_question_round_gate_constants")
 
 
 def _stop_hooks() -> list[dict[str, object]]:
@@ -48,6 +62,45 @@ def _stop_hooks() -> list[dict[str, object]]:
 def _script_of(hook: dict[str, object]) -> Path:
     last_word = shlex.split(str(hook["command"]))[-1]
     return HOOKS_DIRECTORY.parent / last_word.replace("${CLAUDE_PLUGIN_ROOT}/", "")
+
+
+def _note_text_modules() -> list[str]:
+    all_gate_modules = [f"{_script_of(each_hook).stem}_constants" for each_hook in _stop_hooks()]
+    return sorted(
+        each_name
+        for each_name in {*all_gate_modules, *EXTRA_NOTE_MODULES}
+        if (HOOKS_DIRECTORY / "hooks_constants" / f"{each_name}.py").is_file()
+    )
+
+
+def _strings_in(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [each_text for each_item in value.values() for each_text in _strings_in(each_item)]
+    if isinstance(value, (list, tuple, frozenset, set)):
+        return [each_text for each_item in value for each_text in _strings_in(each_item)]
+    return []
+
+
+def _saved_notes(notes_directory: str) -> list[str]:
+    return [
+        json.loads(each_line)[NOTE_KEY]
+        for each_file in Path(notes_directory).glob(FINDINGS_FILE_TEMPLATE.format(session="*"))
+        for each_line in each_file.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+@pytest.mark.parametrize("module_name", _note_text_modules())
+def test_no_note_text_asks_to_rework_a_reply_the_user_read(module_name: str) -> None:
+    module = importlib.import_module(f"hooks_constants.{module_name}")
+    all_offending = [
+        each_text
+        for each_value in vars(module).values()
+        for each_text in _strings_in(each_value)
+        if PAST_REPLY_REWORK_PATTERN.search(each_text)
+    ]
+    assert all_offending == []
 
 
 @pytest.mark.parametrize("hook", _stop_hooks(), ids=lambda hook: _script_of(hook).name)
@@ -90,6 +143,8 @@ def test_no_stop_hook_holds_any_reply(
             timeout=60,
             check=False,
         )
+        all_notes = _saved_notes(home)
+    assert [each_note for each_note in all_notes if PAST_REPLY_REWORK_PATTERN.search(each_note)] == []
     assert completed.returncode == 0
     if completed.stdout.strip():
         assert not set(FORBIDDEN_OUTPUT_KEYS) & set(json.loads(completed.stdout))
@@ -107,3 +162,14 @@ def test_a_finding_never_holds_and_reaches_the_next_prompt_once(
     assert all_codes == [0] * repeats
     assert take_reply_notes(session_id) == [finding]
     assert take_reply_notes(session_id) == []
+
+
+@given(all_notes=st.lists(st.text(min_size=1), min_size=1, max_size=5, unique=True), reply=st.text())
+@settings(max_examples=60, deadline=None)
+def test_every_different_note_on_one_reply_text_reaches_the_next_prompt(all_notes: list[str], reply: str) -> None:
+    session_id = f"note-dedupe-property-{os.getpid()}"
+    take_reply_notes(session_id)
+    for each_note in all_notes:
+        record_reply_findings(session_id, reply, [ReplyFinding("gate", "", each_note)])
+        record_reply_findings(session_id, reply, [ReplyFinding("gate", "", each_note)])
+    assert take_reply_notes(session_id) == all_notes

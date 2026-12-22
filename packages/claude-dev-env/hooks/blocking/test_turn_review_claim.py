@@ -59,15 +59,10 @@ def log_text(home_directory: Path) -> str:
     return log_path.read_text() if log_path.exists() else ""
 
 
-def test_should_count_a_prompt_inside_the_wake_window_or_a_task_notification_as_the_wake() -> None:
-    woken_state = _ReviewState(last_wake_at=1000.0)
-    assert _is_wake_prompt(woken_state, "next task", 1009.9) is True
-    assert _is_wake_prompt(woken_state, "next task", 1010.0) is False
-    assert (
-        _is_wake_prompt(_ReviewState(), "  <task-notification>done</task-notification>", 0.0)
-        is True
-    )
-    assert _is_wake_prompt(_ReviewState(), "next task", 0.0) is False
+def test_should_count_only_a_task_notification_as_the_wake() -> None:
+    assert _is_wake_prompt("  <task-notification>done</task-notification>") is True
+    assert _is_wake_prompt("next task") is False
+    assert _is_wake_prompt(None) is False
 
 
 def test_should_keep_the_saved_baseline_only_while_the_turn_is_open(repository: Path) -> None:
