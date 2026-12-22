@@ -292,6 +292,20 @@ for (const eachLayout of [
     });
 }
 
+test('a core install ships the page kit at the place each page guide names', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-page-kit-'));
+    try {
+        runInstaller(homeDirectory, ['--only', 'core']);
+        for (const eachGuide of ['artifact-page', 'html-plan']) {
+            const guideText = readFileSync(join(homeDirectory, '.claude', 'docs', 'templates', eachGuide, 'README.md'), 'utf8');
+            const [, kitPath] = /`~\/([^`]+kit\.css)`/.exec(guideText);
+            assert.match(readFileSync(join(homeDirectory, kitPath), 'utf8'), /^:root \{/, eachGuide);
+        }
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
 test('an upgrade moves the guidance copy an earlier install left in the Claude home into the run backup', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-hub-upgrade-'));
     const claudeHome = join(homeDirectory, '.claude');
