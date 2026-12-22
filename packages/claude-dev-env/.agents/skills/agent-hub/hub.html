@@ -336,7 +336,7 @@ const paint = () => {
   const overdue = open.filter(item => item.eta_seconds === 0 && item.eta_is_lower_bound).length;
   const finish_lines = [
     overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
-    next ? `${partial.length ? "Earliest full estimate" : "Next to finish"}: ${next.title}, about ${duration(next.eta_seconds)} left.` : "",
+    next ? `Earliest full estimate: ${next.title}, about ${duration(next.eta_seconds)} left.` : "",
     partial.length ? `${count(partial.length, "agent")} ${partial.length === 1 ? "has a partial estimate and finishes" : "have a partial estimate, and the last finishes"} no earlier than ${clock(lastOf(partial))}.` : "",
     last_finish_ms ? `${overdue || partial.length ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
   ].filter(Boolean);
