@@ -1,50 +1,21 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { buildBoard, runWhenMain } from '../_shared/board/build_page.mjs';
 import { BOARD_CORE_PATH } from './board_core.mjs';
 
-export const PAGE_SOURCE_PATH = fileURLToPath(new URL('./page.html', import.meta.url));
-const CORE_SLOT = '<script id="work-board-core"></script>';
-const STATE_SLOT = /<script type="application\/json" id="work-board-state">[\s\S]*?<\/script>/;
-const TITLE_SLOT = /<title>[\s\S]*?<\/title>/;
+export const PAGE_SCRIPT_PATH = fileURLToPath(new URL('./board_page.js', import.meta.url));
 
-const escapeHtml = text => text.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-const scriptSafeJson = state => JSON.stringify(state, null, 2).replace(/</g, '\\u003c');
+const PAGE_METAS = {
+    'claude:search': 'A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it says so when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.',
+    'work-board:schema': 'work-board/1',
+};
 
 export function buildPage({ title = 'Every channel', state = null } = {}) {
-    const page_source = readFileSync(PAGE_SOURCE_PATH, 'utf8');
-    const core_source = readFileSync(BOARD_CORE_PATH, 'utf8').trimEnd();
-    if (/<\/script/i.test(core_source)) throw new Error('board_core.js must not contain a closing script tag');
-    if (page_source.split(CORE_SLOT).length !== 2) throw new Error(`page.html must hold exactly one ${CORE_SLOT}`);
-    return page_source
-        .replace(TITLE_SLOT, () => `<title>${escapeHtml(title)}</title>`)
-        .replace(CORE_SLOT, () => `<script id="work-board-core">\n${core_source}\n</script>`)
-        .replace(STATE_SLOT, () => `<script type="application/json" id="work-board-state">\n${scriptSafeJson(state)}\n</script>`);
+    const parts = { corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH };
+    const build = createHash('sha256').update(buildBoard({ ...parts, title: '', metas: PAGE_METAS })).digest('hex');
+    return buildBoard({ ...parts, title, state, metas: { ...PAGE_METAS, 'work-board:build': build } });
 }
 
-function optionsFrom(all_raw) {
-    const options = {};
-    for (let index = 0; index < all_raw.length; index += 2) {
-        if (!all_raw[index].startsWith('--') || all_raw[index + 1] === undefined) throw new Error(`expected --name value, got "${all_raw[index]}"`);
-        options[all_raw[index].slice(2)] = all_raw[index + 1];
-    }
-    return options;
-}
-
-export function runCli(all_raw) {
-    const options = optionsFrom(all_raw);
-    if (!options.out) throw new Error('usage: build_page.mjs --out page.html [--title "Page title"] [--state board.json]');
-    const state = options.state ? JSON.parse(readFileSync(options.state, 'utf8')) : null;
-    writeFileSync(options.out, buildPage({ title: options.title, state }));
-    return options.out;
-}
-
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-    try {
-        process.stdout.write(`${runCli(process.argv.slice(2))}\n`);
-    } catch (error) {
-        process.stderr.write(`${error.message}\n`);
-        process.exitCode = 1;
-    }
-}
+runWhenMain(import.meta.url, buildPage, 'build_page.mjs --out page.html [--title "Page title"] [--state board.json]');
