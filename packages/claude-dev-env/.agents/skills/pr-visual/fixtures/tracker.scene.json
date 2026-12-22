@@ -75,7 +75,7 @@
     "strip": ["^Synthetic "],
     "wording": {"synthetic": "sample"},
     "steps": [
-      {"heading": "Today", "label": "Today", "kind": "orange"},
+      {"heading": "Today", "label": "Today, before the follow-up branch was opened", "kind": "orange"},
       {"heading": "Fix", "label": "Build", "kind": "lime", "inline": true},
       {"heading": "Proof", "label": "Proof", "kind": "green"}
     ],

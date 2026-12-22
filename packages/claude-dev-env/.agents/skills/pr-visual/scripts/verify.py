@@ -85,6 +85,7 @@ def _check_board(root: Locator, scene: dict) -> None:
         all_cards.nth(first_card).click()
         assert root.locator(c.DETAIL_TITLE_SELECTOR).text_content() == card["title"]
         assert root.locator(c.CARD_STEP_SELECTOR).count() == len(card["steps"])
+        assert not root.locator(c.CARD_FLOW_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Card step text is cut off"
         assert all(each_step["text"] in c.SPACE_SEPARATOR.join(root.locator(c.CARD_FLOW_TEXT_SELECTOR).all_text_contents()) for each_step in card["steps"])
         _check_board_text(root, c.CARD_FLOW_TEXT_SELECTOR)
         root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL).click()

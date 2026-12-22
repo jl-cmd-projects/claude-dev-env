@@ -176,7 +176,7 @@
         "caption": "Synthetic fixture values for renderer verification.",
         "x_label": "Run of the synthetic measurement, in the order it was recorded",
         "y_label": "Change against the first recorded measurement (milliseconds)",
-        "unit": "ms",
+        "unit": "milliseconds per run",
         "points": [
           {
             "label": "Run 1",

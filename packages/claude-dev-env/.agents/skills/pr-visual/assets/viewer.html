@@ -248,11 +248,12 @@ function slotLabels(points) {
   const all_labels = all_words.map(words => words.slice(shared).join(' '));
   return all_labels.every(label => widthOf(label) < room) ? all_labels : points.map((_, index) => String(index + 1));
 }
+const unitLines = chart => wrap([chart.unit, basisWord(chart)].filter(Boolean).join(', '), 196);
 const riseOf = node => 20 * (wrap(node.label.join(' '), 150, 600).length - 1);
 function stepCard(group, node) {
   const { x, y, chart } = node, box = { left: x - CARD_PLOT / 2, right: x + CARD_PLOT / 2, top: y - 2, bottom: y + 66 }, points = chart.points, scale = scales(chart, points, box), marks = el('g', { 'data-step-chart': chart.kind });
-  const title_lines = wrap(node.label.join(' '), 150, 600), rise = riseOf(node);
-  group.append(el('rect', { x: x - 106, y: y - 80 - rise, width: 212, height: 201 + rise, rx: 12, class: 'step-card' }), icon(node.icon, x - 94, y - 66 - rise, 28));
+  const title_lines = wrap(node.label.join(' '), 150, 600), rise = riseOf(node), unit_lines = unitLines(chart);
+  group.append(el('rect', { x: x - 106, y: y - 80 - rise, width: 212, height: 181 + rise + 20 * unit_lines.length, rx: 12, class: 'step-card' }), icon(node.icon, x - 94, y - 66 - rise, 28));
   lines(group, x - 58, y - 46 - rise, title_lines, 'step-title', 'start', 20);
   group.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'grid' }));
   if (chart.kind === 'line') marks.append(trace(scale, points));
@@ -263,12 +264,12 @@ function stepCard(group, node) {
     if (chart.kind === 'bar') { if (has_values) text(marks, px, Math.min(py, scale.y(0)) - 6, String(point.values.y), 'step-value', 'middle'); text(marks, px, box.bottom + 20, all_labels[index], 'tick', 'middle'); }
   });
   group.append(marks);
-  text(group, x, y + 110, [chart.unit, basisWord(chart)].filter(Boolean).join(', '), 'tick', 'middle');
+  lines(group, x, y + 110, unit_lines, 'tick', 'middle', 20);
 }
 function cardArrow(svg, path, node, kind) {
-  const rise = riseOf(node);
+  const rise = riseOf(node), bottom = node.y + 104 + 20 * unitLines(node.chart).length;
   let position = path.getTotalLength(), point = path.getPointAtLength(position);
-  while (position > 0 && point.x >= node.x - 109 && point.x <= node.x + 109 && point.y >= node.y - 83 - rise && point.y <= node.y + 124) { position -= 2; point = path.getPointAtLength(Math.max(0, position)); }
+  while (position > 0 && point.x >= node.x - 109 && point.x <= node.x + 109 && point.y >= node.y - 83 - rise && point.y <= bottom) { position -= 2; point = path.getPointAtLength(Math.max(0, position)); }
   const before = path.getPointAtLength(Math.max(0, position - 12));
   svg.append(el('path', { d: `M${before.x} ${before.y}L${point.x} ${point.y}`, class: `wire ${kind}`, 'marker-end': arrowFor(kind) }));
 }
@@ -307,10 +308,10 @@ function cardFlow(steps) {
   const width = 340, pad = 14, flow = el('svg', { class: 'card-flow', role: 'img', 'aria-label': steps.map(step => step.label).join(', then ') });
   let y = 4;
   steps.forEach((step, index) => {
-    const body = wrap(step.text, width - pad * 2 - 4), height = pad * 2 + LINE + body.length * LINE;
+    const heading = wrap(step.label, width - pad * 2 - 4, 600), body = wrap(step.text, width - pad * 2 - 4), height = pad * 2 + (heading.length + body.length) * LINE;
     if (index) flow.append(el('path', { d: `M${width / 2} ${y - 30} L${width / 2} ${y - 4}`, class: 'wire green', 'marker-end': arrowFor('green') }));
     flow.append(el('rect', { x: 2, y, width: width - 4, height, rx: 10, class: `card-step ${step.kind || ''}` }));
-    text(flow, pad + 2, y + pad + 15, step.label, 'card-step-label'); lines(flow, pad + 2, y + pad + 15 + LINE, body, 'card-step-text');
+    lines(flow, pad + 2, y + pad + 15, heading, 'card-step-label'); lines(flow, pad + 2, y + pad + 15 + heading.length * LINE, body, 'card-step-text');
     y += height + 34;
   });
   flow.setAttribute('viewBox', `0 0 ${width} ${y - 30}`);
