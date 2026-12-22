@@ -23,7 +23,7 @@ test('should save the picked answers for the owner and restore only choices the 
       const recordAt = path => {
         const [, id, field] = path.match(/^answers\/(.+)-(choice|note)$/);
         return {
-          get: async () => { await window.slow_read; if (earlier === 'unreadable' || window.is_offline) throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
+          get: async () => { await window.slow_read; if (earlier === 'unreadable' || window.is_offline || window.is_unreadable) throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
           set: async record => { await window.slow_save; if (path === window.refused_path || window.is_offline) throw new Error('refused'); window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
         };
       };
@@ -208,6 +208,16 @@ test('should save the picked answers for the owner and restore only choices the 
   await second_tab.waitForFunction(() => window.all_comments.length === 2);
   assert.equal(await second_tab.inputValue('[data-note="email"]'), 'Theirs, a moment later');
   await second_tab.locator('#send[disabled]').waitFor();
+
+  await second_tab.evaluate(() => { window.is_unreadable = true; window.slow_read = null; window.slow_save = null; });
+  await second_tab.locator('[data-note="email"]').fill('Third');
+  await second_tab.click('#send');
+  await second_tab.getByText('Saved, but not read back.').waitFor();
+  assert.deepEqual(await second_tab.evaluate(() => [window.records.email.note, window.all_comments.length]), ['Third', 2]);
+  await second_tab.evaluate(record => { window.records.date = record; window.is_unreadable = false; }, { choice: '', note: 'Newest elsewhere' });
+  await second_tab.click('#send');
+  await second_tab.waitForFunction(() => window.all_comments.length === 3);
+  assert.match(await second_tab.evaluate(() => window.all_comments[2].text), /Newest elsewhere/);
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
