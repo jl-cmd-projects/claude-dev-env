@@ -595,7 +595,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
 ) -> None:
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
-    (checkout.parent / "body.md").write_text("New output.", encoding="utf-8")
+    (checkout.parent / "body.md").write_text("New output.\n\n", encoding="utf-8")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     command = command_tail.replace("{run}", run)
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
@@ -620,6 +620,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """{run}-f body=$(cat ../body.md)""",
         """eval {run} ">" "/dev/null -f body='$BODY'" """,
         """cmd /c '{run}-f body=%BODY%' """,
+        """bash -c 'cd sub && {run}-f body="$(cat ../body.md)"' """,
         """bash -c "{run}-f body=$(cat ../body.md)" """,
         """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
     ],

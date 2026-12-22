@@ -118,6 +118,7 @@ class BodyWord:
         is_unescaped: The words read a double-quoted ``\\$`` as ``$``.
         outer_script: The script whose text the outer line expands, or None.
         is_mixed: Bash expands only part of the script, so no expansion in it is readable.
+        is_wrapped: A wrapper or substitution runs the command, so its folder may move.
     """
 
     all_command_words: tuple[str, ...]
@@ -127,6 +128,7 @@ class BodyWord:
     is_unescaped: bool = False
     outer_script: str | None = None
     is_mixed: bool = False
+    is_wrapped: bool = False
 
 
 @dataclass(frozen=True)
@@ -479,6 +481,9 @@ def resolved_body(
             return None
     if any(each_text is None for _, _, each_text in all_parts):
         return None
+    is_wrapped = body_word is not None and body_word.is_wrapped
+    if all_parts and is_wrapped and openings.FOLDER_MOVE_PATTERN.search(command):
+        return None
     if body_word is not None and body_word.outer_script is not None:
         all_special = (
             openings.ALL_SINGLE_QUOTE_SPECIALS
@@ -503,7 +508,7 @@ def resolved_body(
     body_pieces = []
     end_of_last_part = 0
     for each_start, each_end, each_text in all_parts:
-        body_pieces += [submitted[end_of_last_part:each_start], each_text or ""]
+        body_pieces += [submitted[end_of_last_part:each_start], (each_text or "").rstrip("\n")]
         end_of_last_part = each_end
     return "".join([*body_pieces, submitted[end_of_last_part:]])
 
@@ -652,6 +657,7 @@ def workflow_body_word(command: str) -> BodyWord | None:
         True,
         script if quoting is ScriptQuoting.OUTER else None,
         quoting is ScriptQuoting.MIXED,
+        script != command,
     )
 
 
