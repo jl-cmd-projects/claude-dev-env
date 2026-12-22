@@ -48,7 +48,7 @@ test('should lead with what needs the reader, show each item once and find a fin
   };
   const one_project = { ...tracker, items: { ...others, date: { ...others.date, owner: 'unlisted' } } };
   const returning = await browser.newPage();
-  await returning.addInitScript(() => localStorage.setItem('work-tracker-view', JSON.stringify({ tab: 'open', owner: 'web' })));
+  await returning.addInitScript(() => { localStorage['work-tracker-view'] ??= JSON.stringify({ tab: 'open', owner: 'web' }); });
   await returning.route('**', route => route.abort());
   await visit(returning, one_project);
   assert.equal(await returning.locator('[data-item="date"]').count(), 1);
@@ -64,6 +64,17 @@ test('should lead with what needs the reader, show each item once and find a fin
     assert.equal(await returning.locator(`[data-item="${key}"]`).getByText('Changed', { exact: true }).count(), key === 'login' ? 2 : 1, key);
   }
   assert.equal(await returning.getByText('Summary removed').isVisible(), true);
+
+  const finished_proposal = { ...tracker, round: 4, items: { guide: { ...guide, proposal: { name: 'Guide' }, owner_steps: ['Read it.'], changed_round: 4, changed_parts: ['steps'] } } };
+  await visit(returning, finished_proposal);
+  assert.equal(await returning.getByText('Your 1 steps to create Guide').isVisible(), true);
+  assert.equal(await returning.getByText('Steps removed').count(), 0);
+  const finished_list = returning.locator('#done');
+  await finished_list.locator('> summary').click();
+  await returning.reload();
+  assert.equal(await finished_list.getAttribute('open'), null);
+  await returning.fill('#search', 'setup');
+  assert.equal(await finished_list.getAttribute('open'), '');
 
   await visit(returning, { ...tracker, owners: [{ key: 'web', name: 'Shared name' }, { key: 'docs', name: 'Shared name' }] });
   const project = returning.getByRole('button', { name: 'Shared name' }).nth(1);

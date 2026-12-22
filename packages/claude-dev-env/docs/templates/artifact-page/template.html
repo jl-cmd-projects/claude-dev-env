@@ -257,9 +257,9 @@ const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 const ITEMS = Object.entries(TRACKER.items).map(([key, item]) => ({ key, ...item }));
 const OWNERS = Object.fromEntries((TRACKER.owners || []).map(owner => [owner.key, owner.name]));
-const state = { tab: "open", owner: "all", query: "" };
+const state = { tab: "", tab_round: 0, owner: "all", query: "", is_search_folded: false };
 try { Object.assign(state, JSON.parse(localStorage.getItem("work-tracker-view") || "{}")); } catch {}
-const save = () => { try { localStorage.setItem("work-tracker-view", JSON.stringify({ tab: state.tab, owner: state.owner })); } catch {} };
+const save = () => { try { localStorage.setItem("work-tracker-view", JSON.stringify({ tab: state.tab, tab_round: state.tab_round, owner: state.owner })); } catch {} };
 
 const laneOf = item => {
   if (item.status === "done") return "done";
@@ -270,6 +270,7 @@ const laneOf = item => {
 const stepOf = item => item.status === "doing" ? 2 : item.card ? 1 : 0;
 
 const REVIEW_ROUND = Number(TRACKER.round) || 0;
+if (state.tab === "open" && state.tab_round !== REVIEW_ROUND) state.tab = "";
 const CHANGE_BASELINE = changeBaseline();
 function changeBaseline() {
   try {
@@ -291,6 +292,7 @@ function stamp(node, item, part) {
 }
 const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed", summary: "Summary removed" };
 const isUnread = item => Number(item.changed_round) > CHANGE_BASELINE && [].concat(item.changed_parts || []).length > 0;
+const hasNewSteps = item => isUnread(item) && [].concat(item.changed_parts).includes("steps");
 if (ITEMS.some(item => isUnread(item) && item.owner !== state.owner)) state.owner = "all";
 function removedParts(item, node) {
   if (!isUnread(item)) return [];
@@ -354,7 +356,7 @@ function card(item) {
   if (actions.childNodes.length) stamp(actions, item, "links");
   if (lane !== "done") actions.append(copyButton(item));
   if (actions.childNodes.length) node.append(actions);
-  if (item.proposal && lane !== "done" && (item.owner_steps || []).length) {
+  if (item.proposal && (lane !== "done" || hasNewSteps(item)) && (item.owner_steps || []).length) {
     node.append(stamp(el("details", "", el("summary", "", `Your ${item.owner_steps.length} steps to create ${item.proposal.name}`), el("ol", "", ...item.owner_steps.map(text => el("li", "", text)))), item, "steps"));
   }
   const about = details(item);
@@ -403,14 +405,18 @@ function render() {
   if (!all_lanes.length && !finished.length) all_lanes.push(el("div", "empty", el("p", "", ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.")));
   $("board").replaceChildren(...all_lanes);
   $("done").hidden = !finished.length;
-  $("done").open = state.tab === "done" || Boolean(query) || !all_lanes.length;
   $("done").querySelector("summary").textContent = `Done, ${finished.length}`;
   $("done").querySelector(".list").replaceChildren(...finished);
   markChanges();
-  $("done").open ||= Boolean($("done").querySelector(".changed"));
+  const opens_itself = !all_lanes.length || Boolean($("done").querySelector(".changed"));
+  $("done").open = query ? !state.is_search_folded : state.tab ? state.tab === "done" : opens_itself;
 }
-$("done").querySelector("summary").onclick = () => { state.tab = $("done").open ? "open" : "done"; save(); };
-$("search").oninput = event => { state.query = event.target.value; render(); };
+$("done").querySelector("summary").onclick = () => {
+  if (state.query.trim()) { state.is_search_folded = $("done").open; return; }
+  Object.assign(state, { tab: $("done").open ? "open" : "done", tab_round: REVIEW_ROUND });
+  save();
+};
+$("search").oninput = event => { Object.assign(state, { query: event.target.value, is_search_folded: false }); render(); };
 render();
 </script>
 </body>
