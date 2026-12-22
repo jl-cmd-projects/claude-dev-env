@@ -1,8 +1,0 @@
-{
-  "rule_id": "package-inventory",
-  "file_path": "packages/claude-dev-env/.agents/skills/work-board/board_page.js",
-  "message": "production file is absent from package inventory",
-  "check_id": "package-inventory",
-  "severity": "smell",
-  "origin_commit": "122bca1cecb3bc0b930e42effb0fdce9eb7e7449"
-}

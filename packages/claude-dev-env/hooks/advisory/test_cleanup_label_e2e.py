@@ -21,8 +21,10 @@ if "/labels" in sys.argv[2] and (state / "refuse").exists():
 if "/labels" in sys.argv[2] or "/absent/" in sys.argv[2] or not (state / "opened").exists():
     print("[]")
 else:
-    print(json.dumps([{"number": 51, "html_url": "stacked"},
-                      {"number": 42, "html_url": "https://github.com/acme/widgets/pull/42"}]))
+    print(json.dumps([{"number": 51, "state": "open", "html_url": "stacked"},
+                      {"number": 12, "state": "closed", "html_url": "merged"},
+                      {"number": 42, "state": "open",
+                       "html_url": "https://github.com/acme/widgets/pull/42"}]))
 """
 
 
@@ -119,4 +121,15 @@ def test_records_with_no_pull_request_do_not_starve_a_later_one(home_with_record
     (home_with_record / "opened").touch()
 
     assert _run_dispatcher("gh api user") == ""
+    assert _PULL_REQUEST_URL in _run_dispatcher("gh api user")
+
+
+@pytest.mark.parametrize("broken_text", ["null", '{"repository": "acme/widgets"}'])
+def test_a_broken_record_does_not_stop_the_others(
+    home_with_record: Path, broken_text: str
+) -> None:
+    record_directory = home_with_record / ".claude" / "cleanup-full-mode"
+    (record_directory / "broken.json").write_text(broken_text, encoding="utf-8")
+    (home_with_record / "opened").touch()
+
     assert _PULL_REQUEST_URL in _run_dispatcher("gh api user")

@@ -12,6 +12,7 @@ request URL back into the record::
 
 The commit finds the pull request, so GitHub must hold the recorded commit. A
 commit remade by an amend, a rebase or ``push-as-app.yml`` needs a new record.
+When several pull requests hold it, the lowest numbered open one gets the label.
 A record with no pull request yet stays pending for a week. Each call checks the
 three pending records that waited longest since their last check. A refused label
 is reported once and retried. This hook never blocks.
@@ -97,8 +98,14 @@ def _pending_record(record_path: Path) -> dict[str, object] | None:
     oldest_recorded_at = time.strftime(
         RECORDED_AT_FORMAT, time.gmtime(time.time() - MAXIMUM_PENDING_RECORD_AGE_SECONDS)
     )
-    is_pending = record.get("repository") and LABELED_PULL_REQUEST_KEY not in record
-    return record if is_pending and record["recorded_at"] > oldest_recorded_at else None
+    is_pending = (
+        isinstance(record, dict)
+        and record.get("repository")
+        and record.get("commit")
+        and LABELED_PULL_REQUEST_KEY not in record
+        and str(record.get("recorded_at") or "") > oldest_recorded_at
+    )
+    return record if is_pending else None
 
 
 def _save_record(record_path: Path, all_record_fields: dict[str, object]) -> None:
@@ -122,7 +129,8 @@ def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) 
     )
     if not all_pull_requests:
         return None
-    pull_request = min(all_pull_requests, key=itemgetter("number"))
+    all_open_pull_requests = [each for each in all_pull_requests if each["state"] == "open"]
+    pull_request = min(all_open_pull_requests or all_pull_requests, key=itemgetter("number"))
     url = pull_request["html_url"]
     added_labels, label_error = _run_gh_api(
         ISSUE_LABELS_ENDPOINT_TEMPLATE.format(repository=repository, number=pull_request["number"]),
