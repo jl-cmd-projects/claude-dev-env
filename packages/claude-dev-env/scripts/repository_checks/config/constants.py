@@ -59,13 +59,18 @@ DESIGN_KIT_RELATIVE_PATH = (
 )
 DESIGN_KIT_BLOCK_PATTERN_TEXT = (
     r"""<!--.*?-->"""
-    r"""|<style(?=\s)(?=(?:[^>"']|"[^"]*"|'[^']*')*?\s"""
-    r"""data-kit\s*=\s*(?:"docket"|'docket'|docket[\s>]))"""
-    r"""(?:[^>"']|"[^"]*"|'[^']*')*>(?P<kit>.*?)</style\s*>"""
-    r"""|<(?P<raw>script|style|textarea|title)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
+    r"""|<style(?=[\s>])(?P<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>"""
+    r"""(?P<style>.*?)</style\s*>"""
+    r"""|<(?P<raw>script|textarea|title)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r""".*?</(?P=raw)\s*>"""
     r"""|</?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>"""
 )
+DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT = (
+    r"""(?P<name>[^\s=/>]+)(?:\s*=\s*"""
+    r"""(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s>]*)))?"""
+)
+DESIGN_KIT_ATTRIBUTE_NAME = "data-kit"
+DESIGN_KIT_ATTRIBUTE_VALUE = "docket"
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
     'the <style data-kit="docket"> block differs from docs/templates/artifact-page/'

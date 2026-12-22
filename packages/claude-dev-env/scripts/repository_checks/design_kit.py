@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,12 +11,32 @@ from policy_lint.config.constants import UTF8_ENCODING
 
 from repository_checks.config.constants import (
     CHECK_ID_DESIGN_KIT,
+    DESIGN_KIT_ATTRIBUTE_NAME,
+    DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT,
+    DESIGN_KIT_ATTRIBUTE_VALUE,
     DESIGN_KIT_BLOCK_PATTERN_TEXT,
     DESIGN_KIT_MESSAGE,
     DESIGN_KIT_PAGE_SUFFIX,
     DESIGN_KIT_RELATIVE_PATH,
 )
 from repository_checks.models import RepositoryFinding
+
+
+def _is_kit_style(attributes_text: str) -> bool:
+    """Tell whether a style tag's decoded ``data-kit`` value names the kit."""
+    all_kit_names = [
+        html.unescape(
+            each_attribute["double"]
+            or each_attribute["single"]
+            or each_attribute["bare"]
+            or ""
+        )
+        for each_attribute in re.finditer(
+            DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT, attributes_text
+        )
+        if each_attribute["name"].lower() == DESIGN_KIT_ATTRIBUTE_NAME
+    ]
+    return all_kit_names[:1] == [DESIGN_KIT_ATTRIBUTE_VALUE]
 
 
 def collect_design_kit_findings(
@@ -42,13 +63,14 @@ def collect_design_kit_findings(
     )
     all_blocks_by_page = {
         each_path: [
-            each_token["kit"]
+            each_token["style"]
             for each_token in block_pattern.finditer(
                 (repository_root / each_path).read_text(
                     encoding=UTF8_ENCODING, errors="replace"
                 )
             )
-            if each_token["kit"] is not None
+            if each_token["style"] is not None
+            and _is_kit_style(each_token["attributes"])
         ]
         for each_path in all_tracked_paths
         if each_path.endswith(DESIGN_KIT_PAGE_SUFFIX)
