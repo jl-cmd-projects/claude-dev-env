@@ -42,7 +42,7 @@ PAST_REPLY_REWORK_PATTERN = re.compile(
     r"|\bsend (?:it|that reply|the reply|the same reply|your reply) again"
     r"|\bcorrected (?:lines|reply|version)"
     r"|\bcorrect (?:the|that|your) (?:last |earlier )?reply"
-    r"|\bend the reply without|\bdrop the promise"
+    r"|\bend the reply without|\bdrop the promise|\btake (?:out the|the ask out)"
     r"|\b(?:edit|fix|revise|redo|repeat) (?:the|that|your) (?:last |earlier |closing )?reply",
     re.IGNORECASE,
 )
