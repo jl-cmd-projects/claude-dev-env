@@ -65,3 +65,9 @@ def test_a_failing_verdict_amid_prose_and_without_a_reason_still_denies(tmp_path
 
 def test_a_quoted_failing_verdict_before_a_passing_answer_passes(tmp_path: Path) -> None:
     assert _run_hook(tmp_path, 'It quotes {"ok": false} only. {"ok": true}', PASS) == ""
+
+
+def test_a_failing_answer_with_broken_quoting_still_denies(tmp_path: Path) -> None:
+    broken = '{"ok": false, "reason": "Needless ask: "Should I push?""}'
+    answer = json.loads(_run_hook(tmp_path, broken, PASS))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"

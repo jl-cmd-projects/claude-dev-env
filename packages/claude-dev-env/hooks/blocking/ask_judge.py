@@ -12,7 +12,6 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 from __future__ import annotations
 
 import json
-import logging
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -20,11 +19,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from closing_reply_judge import judge_command, model_answer
+from closing_reply_judge import judge_command, log_no_verdict, model_answer
 
 from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
+    ANSWER_QUOTING_RULE,
     CLAIM_SOURCE_PROMPT,
+    FAILING_ANSWER_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
@@ -42,7 +43,9 @@ def failure_reason(answer_text: str | None) -> str | None:
         return None
     verdict = _final_verdict(answer_text)
     if verdict is None:
-        logging.getLogger(__name__).warning(NO_VERDICT_LOG_MESSAGE)
+        if re.search(FAILING_ANSWER_PATTERN, answer_text):
+            return MISSING_REASON
+        log_no_verdict(NO_VERDICT_LOG_MESSAGE)
         return None
     if verdict.get(VERDICT_PASS_KEY) is not False:
         return None
@@ -90,7 +93,7 @@ def main() -> None:
         all_answers = each_pool.map(
             lambda each_prompt: model_answer(
                 judge_command(claude_path),
-                each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
+                each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input) + ANSWER_QUOTING_RULE,
                 JUDGE_TIMEOUT_SECONDS,
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
