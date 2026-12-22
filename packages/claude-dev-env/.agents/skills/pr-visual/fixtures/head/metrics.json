@@ -12,5 +12,8 @@
       "size": 3,
       "duration_ms": 17
     }
+  ],
+  "changes_ms": [
+    -14
   ]
 }

@@ -182,7 +182,7 @@
             "metrics": {
               "y": {
                 "source": 0,
-                "pointer": "/samples/0/duration_ms"
+                "pointer": "/changes_ms/0"
               }
             }
           },

@@ -132,6 +132,14 @@ PANEL_CONTENT_SELECTOR = ".drawer .content"
 ALL_DRAWN_TEXT_SELECTOR = ".canvas svg text, .drawer:not([hidden]) svg text"
 SHRUNK_TEXT_EXPRESSION = "(nodes)=>nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)*n.getScreenCTM().a<15.9).map(n=>n.textContent)"
 BOARD_LINK_SELECTOR = ".canvas a"
+ALL_BAR_CHARTS_SELECTOR = '[data-step-chart="bar"], .drawer [data-embedded-chart="bar"]'
+VALUES_ON_BARS_EXPRESSION = (
+    "charts => charts.some(chart => [...chart.querySelectorAll('.step-value')].some(value => { "
+    "const words = value.getBBox(); return [...chart.querySelectorAll('rect.datum')].some(bar => { const box = bar.getBBox(); "
+    "return Math.min(words.x + words.width, box.x + box.width) - Math.max(words.x, box.x) > 1 "
+    "&& Math.min(words.y + words.height, box.y + box.height) - Math.max(words.y, box.y) > 4; }); }))"
+)
+ALL_CARD_LABELS_EXPRESSION = "n=>[...n.querySelectorAll('[data-step-chart] .tick')].map(t=>t.textContent)"
 PANEL_CHART_TEXT_SELECTOR = ".drawer .embedded-chart svg text"
 INLINE_BARS_SELECTOR = '[data-step-chart="bar"]'
 UNNAMED_BARS_EXPRESSION = "(charts)=>charts.some(n=>n.querySelectorAll('.tick').length!==n.querySelectorAll('.step-value').length)"

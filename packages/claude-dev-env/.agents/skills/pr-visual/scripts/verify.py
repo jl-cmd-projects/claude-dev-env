@@ -29,6 +29,10 @@ def _check_node(root: Locator, node: dict) -> None:
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Step map text overlaps"
     assert not root.locator(c.PANEL_CHART_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Panel chart text overlaps"
+    assert not root.locator(c.ALL_BAR_CHARTS_SELECTOR).evaluate_all(c.VALUES_ON_BARS_EXPRESSION), "A value must stay off its bar"
+    panel_text = root.locator(c.PANEL_CONTENT_SELECTOR).text_content()
+    all_card_labels = root.locator(c.NODE_TARGET_SELECTOR.format(target=node["id"])).evaluate(c.ALL_CARD_LABELS_EXPRESSION)
+    assert all(each_label in panel_text if not each_label.isdigit() else f"{each_label}: " in panel_text for each_label in all_card_labels), "The panel must explain the labels on its card"
     assert all(each_point["label"] in root.locator(c.PANEL_CONTENT_SELECTOR).text_content() for each_point in node["chart"]["points"]) if node.get("chart", {}).get("kind") == "bar" else True, "The panel must name every bar in full"
     assert not root.locator(c.PANEL_PARTS_SELECTOR).evaluate_all(c.STACKED_PARTS_EXPRESSION), "Panel parts overlap"
     _panel_layout(root)
