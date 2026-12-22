@@ -7,7 +7,6 @@ from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_A
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
-TEXT_VALUE_SEPARATOR = "\n"
 MISSING_REASON = "The message check failed it and gave no reason."
 ANSWER_QUOTING_RULE = (
     "\n\nWrite valid JSON: keep double quotes around its keys and string values. "
@@ -23,7 +22,7 @@ JUDGE_NAME_TEMPLATE = "ask judge {check} check"
 NO_VERDICT_LOG_MESSAGE = "the answer held no verdict, so that check passed"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
-ASK_WORDING_PATTERN = r"(?i)\?|\b(?:want me to|should I|let me know|needs your|waiting on you)\b"
+ASK_WORDING_PATTERN = r"(?i)\?|\b(?:want me to|should I|let me know|needs your|waiting on you|please|can you|could you)\b"
 HELD_ASKS_FOLDER_NAME = "claude-ask-judge"
 QUOTED_OR_LINKED_PATTERN = r"```.*?```|`[^`]*`|https?://[^\s)\"\\]+(?<![?.!,])"
 HELD_ASK_REASON = (

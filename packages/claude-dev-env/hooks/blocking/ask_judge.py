@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
 
 from harness.model_judge import judge_executable
+from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
     ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
@@ -47,7 +48,6 @@ from hooks_constants.ask_judge_constants import (
     OBJECT_AT_END_PATTERN,
     QUOTED_OR_LINKED_PATTERN,
     SELF_CHECK_REMINDER,
-    TEXT_VALUE_SEPARATOR,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -67,21 +67,11 @@ def failure_reason(answer_text: str, check_name: str) -> str | None:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
-def _text_values(tool_input: object) -> list[str]:
-    if isinstance(tool_input, str):
-        return [tool_input]
-    if isinstance(tool_input, dict):
-        tool_input = list(tool_input.values())
-    if not isinstance(tool_input, list):
-        return []
-    return [each_text for each_part in tool_input for each_text in _text_values(each_part)]
-
-
 def _held_ask_reason(hook_input: str) -> str | None:
     try:
         payload = json.loads(hook_input)
         message = json.dumps(payload["tool_input"], sort_keys=True)
-        typed_text = TEXT_VALUE_SEPARATOR.join(_text_values(payload["tool_input"]))
+        typed_text = user_facing_text(payload["tool_input"])
         prose = re.sub(QUOTED_OR_LINKED_PATTERN, " ", typed_text, flags=re.DOTALL)
         if not re.search(ASK_WORDING_PATTERN, prose):
             return None

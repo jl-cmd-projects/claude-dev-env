@@ -26,6 +26,7 @@ def _run_hook(
     message: str = "",
     script_path: Path = HOOK_PATH,
     tool_name: str = "AskUserQuestion",
+    tool_input: dict[str, object] | None = None,
 ) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
@@ -33,7 +34,7 @@ def _run_hook(
     (folder / "claude.cmd").write_text(f'@"{sys.executable}" "{stub}" %*\n', encoding="utf-8")
     completed = subprocess.run(
         [sys.executable, str(script_path)],
-        input=json.dumps({"tool_name": tool_name, "tool_input": {"text": message}}),
+        input=json.dumps({"tool_name": tool_name, "tool_input": tool_input or {"text": message}}),
         capture_output=True,
         text=True,
         check=True,
@@ -199,3 +200,15 @@ def test_a_refusal_on_its_own_line_stands_between_prose(tmp_path: Path) -> None:
 def test_a_broken_example_inside_a_sentence_with_no_verdict_passes(tmp_path: Path) -> None:
     quoted = 'The shape is {"ok": false, "reason": "say "this""}. I could not decide.'
     assert _run_hook(tmp_path, quoted, PASS) == ""
+
+
+def test_without_a_judge_a_polite_request_is_held(tmp_path: Path) -> None:
+    for each_message in ("Please rerun the checks.", "Could you merge it."):
+        printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=each_message)
+        assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_without_a_judge_a_file_name_is_no_ask(tmp_path: Path) -> None:
+    attachment = {"text": "Report attached.", "attached_outputs": [{"path": "should I push.txt"}]}
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_input=attachment)
+    assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]
