@@ -32,7 +32,7 @@ HELD_ASK_REASON = (
 )
 LINE_OPENING_PATTERN = r"(?:\A|\n)[ \t]*(?:```(?:json)?\s*)?"
 LINE_OPENING_VERDICT_PATTERN = LINE_OPENING_PATTERN + r"\{"
-OBJECT_AT_END_PATTERN = r"\}[\s`.]*\Z"
+OBJECT_AT_END_PATTERN = r"\}[\s`]*\Z"
 BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "

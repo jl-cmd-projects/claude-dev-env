@@ -240,3 +240,8 @@ def test_without_a_judge_a_question_card_with_no_question_mark_is_held(tmp_path:
 def test_a_verdict_example_ending_a_sentence_is_no_refusal(tmp_path: Path) -> None:
     quoted = 'No verdict. The failure format is {"ok": false}.'
     assert _run_hook(tmp_path, quoted, PASS, message="Done.") == ""
+
+
+def test_a_broken_example_ending_a_sentence_is_no_refusal(tmp_path: Path) -> None:
+    quoted = 'No verdict. The format is {"ok": false, "reason": "say "x""}.'
+    assert _run_hook(tmp_path, quoted, PASS, message="Done.") == ""
