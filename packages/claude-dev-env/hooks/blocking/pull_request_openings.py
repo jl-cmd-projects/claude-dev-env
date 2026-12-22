@@ -468,11 +468,7 @@ def _moves_folder_before_run(script: str) -> bool:
         index for index, each_segment in enumerate(all_segments) if _is_workflow_run(each_segment)
     ]
     end = all_run_indexes[-1] + 1 if all_run_indexes else len(all_segments)
-    return any(
-        _is_folder_move(each_segment)
-        for each_segment in all_segments[:end]
-        if _program_name(each_segment[0]) not in openings.ALL_INERT_PROGRAM_NAMES
-    )
+    return any(_is_folder_move(each_segment) for each_segment in all_segments[:end])
 
 
 def _is_plain_word(word: str) -> bool:
@@ -492,10 +488,39 @@ def _is_workflow_run(all_segment_words: list[str]) -> bool:
 
 
 def _is_folder_move(all_segment_words: list[str]) -> bool:
-    all_names = {_program_name(each_word) for each_word in all_segment_words}
+    all_names = _command_position_names(all_segment_words)
     if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_names):
         return True
     return _has_folder_move_flag(all_segment_words)
+
+
+def _command_position_names(all_segment_words: list[str]) -> set[str]:
+    """Return the name of each word bash can run as a command in one segment.
+
+    A keyword, an assignment, a redirection with its target, a prefix option and a group
+    or function edge all leave the next word in command position.
+    """
+    all_names: set[str] = set()
+    is_command_position, is_redirect_target = True, False
+    for each_word in all_segment_words:
+        if is_redirect_target:
+            is_redirect_target = False
+            continue
+        redirect = openings.LEADING_REDIRECTION_PATTERN.match(each_word)
+        if is_command_position and redirect is not None:
+            is_redirect_target = redirect.end() == len(each_word)
+            continue
+        name = _program_name(each_word)
+        is_prefix = is_command_position and (
+            name in openings.ALL_LEADING_KEYWORDS
+            or openings.ASSIGNMENT_PATTERN.match(each_word) is not None
+            or each_word.startswith(openings.OPTION_OPENER)
+            or each_word.isdigit()
+        )
+        if is_command_position and not is_prefix:
+            all_names.add(name)
+        is_command_position = is_prefix or each_word.endswith(openings.ALL_GROUP_EDGES)
+    return all_names
 
 
 def _program_name(word: str) -> str:

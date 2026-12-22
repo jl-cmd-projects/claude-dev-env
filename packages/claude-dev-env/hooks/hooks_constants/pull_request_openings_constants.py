@@ -62,7 +62,13 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 GROUP_CHARACTERS = "(){};"
-ALL_INERT_PROGRAM_NAMES = frozenset({"echo", "printf"})
+ALL_GROUP_EDGES = ("(", ")", "{")
+ALL_LEADING_KEYWORDS = frozenset(
+    {"if", "elif", "else", "then", "do", "while", "until", "!", "time", "command", "builtin", "{"}
+)
+ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
+LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<<<|<|>)")
+OPTION_OPENER = "-"
 ALL_COMPOUND_WORDS = frozenset(
     {"for", "while", "until", "select", "function", "do", "(", ")", "{", "}"}
 )
