@@ -20,7 +20,7 @@ test('should save the picked answers for the owner and restore only choices the 
       window.all_writes = [];
       window.all_comments = [];
       const answers = {
-        get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier?.answers), data: () => earlier }; },
+        get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); window.read_count = (window.read_count ?? 0) + 1; const record = window.latest ?? earlier; return { exists: Boolean(record?.answers), data: () => record }; },
         set: async record => { window.all_writes.push(record); await window.slow_save; },
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
@@ -115,6 +115,17 @@ test('should save the picked answers for the owner and restore only choices the 
   assert.equal(await hasty.evaluate(() => window.all_writes[0].answers.date.note), 'As sent');
   assert.equal(await hasty.inputValue('[data-note="date"]'), 'Typed later');
   await hasty.waitForSelector('#send:not([disabled])');
+
+  const second_tab = await openPage(null);
+  await second_tab.waitForFunction(() => window.read_count === 1);
+  await second_tab.evaluate(record => { window.latest = record; }, saved);
+  await second_tab.click('#tab-email');
+  await second_tab.locator('.option[data-id="email"]').first().click();
+  await second_tab.click('#send:text("Send answers")');
+  await second_tab.waitForFunction(() => window.all_comments.length);
+  assert.deepEqual(await second_tab.evaluate(() => [window.all_writes[0].answers.date, window.all_writes[0].answers.email.choice]), [saved.answers.date, email_choice]);
+  assert.equal(await second_tab.inputValue('[data-note="date"]'), saved.answers.date.note);
+  await second_tab.locator('#send[disabled]').waitFor();
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });

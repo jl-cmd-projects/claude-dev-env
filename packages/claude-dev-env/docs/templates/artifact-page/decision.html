@@ -299,7 +299,6 @@ const missingFrom = (base, edits) => Object.fromEntries(questions.map(({ id }) =
 
 let answers = checkedAnswers(load(CONFIG.storageKey));
 let unsaved = checkedAnswers(load(UNSAVED_KEY) ?? answers);
-let baseline = {};
 let sent = load(SENT_KEY);
 let comments = null;
 let db = null;
@@ -461,22 +460,35 @@ const copyAnswers = async text => {
   markSent(text, "copied");
   receipt("Copied. Paste it into the chat.");
 };
-const saveAnswers = async (all, text) => {
-  if (!db) return true;
-  const record = { answers: Object.fromEntries(Object.entries(all).filter(([, entry]) => holdsAnswer(entry))), text, sent_at: new Date().toISOString() };
-  try { await db.doc("answers/latest").set(record); } catch { return false; }
-  baseline = all;
-  unsaved = missingFrom(baseline, unsaved);
+const showNotes = () => {
+  for (const field of document.querySelectorAll("[data-note]")) {
+    const note = answers[field.dataset.note]?.note || "";
+    if (field.value !== note) field.value = note;
+  }
+};
+const saveAnswers = async pressed => {
+  const place = db.doc("answers/latest");
+  const latest = await place.get();
+  const all = latest.exists ? overlay(checkedAnswers(latest.data().answers), pressed.unsaved) : pressed.answers;
+  await place.set({ answers: Object.fromEntries(Object.entries(all).filter(([, entry]) => holdsAnswer(entry))), text: answerText(all), sent_at: new Date().toISOString() });
+  unsaved = missingFrom(all, unsaved);
+  answers = overlay(all, unsaved);
   store(UNSAVED_KEY, unsaved);
-  return true;
+  store(CONFIG.storageKey, answers);
+  showNotes();
+  return all;
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
 const deliver = async () => {
   const pressed = { answers, unsaved };
-  const isRead = await database.then(() => true, () => false);
-  const all = db ? overlay(baseline, pressed.unsaved) : pressed.answers;
+  let all = pressed.answers;
+  try {
+    await database;
+    if (db) all = await saveAnswers(pressed);
+  } catch {
+    return receipt(NOT_SAVED, answerText(pressed.answers));
+  }
   const text = answerText(all);
-  if (!isRead || !await saveAnswers(all, text)) return receipt(NOT_SAVED, text);
   if (!comments) {
     markSent(text, "saved");
     return receipt("Saved. Tell Claude your answers are in.");
@@ -503,10 +515,9 @@ const useDatabase = async namespace => {
     unsaved = overlay(answers, unsaved);
     return draw();
   }
-  baseline = checkedAnswers(snapshot.data().answers);
-  answers = overlay(baseline, unsaved);
+  answers = overlay(checkedAnswers(snapshot.data().answers), unsaved);
   sent ??= { text: null };
-  for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
+  showNotes();
   draw();
 };
 const useComments = async namespace => {
