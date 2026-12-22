@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.206.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.0...claude-dev-env-v8.206.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** leave a body unread when a command moves home ([#3130](https://github.com/jl-cmd-projects/claude-dev-env/issues/3130)) ([63ceed7](https://github.com/jl-cmd-projects/claude-dev-env/commit/63ceed7b24a4810e5a445417862dcf3e253ca3e2))
+
 ## [8.206.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.4...claude-dev-env-v8.206.0) (2026-12-22)
 
 
