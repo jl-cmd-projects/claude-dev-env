@@ -441,7 +441,9 @@ def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | Non
 def _reads_a_relative_file(text: str) -> bool:
     all_names = (
         each_read.group("name") or each_read.group("quoted")
-        for each_read in openings.FILE_READ_PATTERN.finditer(text)
+        for each_read in openings.FILE_READ_PATTERN.finditer(
+            openings.HERE_DOCUMENT_READ_PATTERN.sub("", text)
+        )
     )
     return any(openings.FIXED_PATH_PATTERN.match(each_name) is None for each_name in all_names)
 

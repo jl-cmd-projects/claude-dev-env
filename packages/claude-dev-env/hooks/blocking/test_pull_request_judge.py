@@ -585,6 +585,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             "Old output",
         ),
         (
+            """cd . && {run}-f body="$(cat <<'EOF'\nHeredoc text.\nEOF\n)" """,
+            "Heredoc text.",
+        ),
+        (
             """bash -c '{run}-f title="Fix cd handling" -f body="$(cat ../body.md)"'""",
             "New output.",
         ),
