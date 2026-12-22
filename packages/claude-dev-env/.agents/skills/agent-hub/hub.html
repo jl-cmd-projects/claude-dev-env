@@ -305,7 +305,7 @@ const announce = all_items => {
   const now_waiting = all_items.filter(item => ["needs_you", "failed"].includes(item.bucket)).map(item => ({ key: `${item.id} ${item.bucket}`, words: `${item.title} ${item.bucket === "failed" ? "is stuck" : "needs you"}.` }));
   const all_keys = now_waiting.map(({ key }) => key);
   if (all_keys.length === all_waiting.length && all_keys.every(key => all_waiting.includes(key))) return;
-  put("news", now_waiting.filter(({ key }) => !all_waiting.includes(key)).map(({ words }) => words).join(" "));
+  $("news").textContent = now_waiting.filter(({ key }) => !all_waiting.includes(key)).map(({ words }) => words).join(" ");
   all_waiting = all_keys;
 };
 
@@ -336,7 +336,7 @@ const paint = () => {
   const overdue = open.filter(item => item.eta_seconds === 0 && item.eta_is_lower_bound).length;
   const finish_lines = [
     overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
-    next ? `Next to finish: ${next.title}, about ${duration(next.eta_seconds)} left.` : "",
+    next ? `${partial.length ? "Earliest full estimate" : "Next to finish"}: ${next.title}, about ${duration(next.eta_seconds)} left.` : "",
     partial.length ? `${count(partial.length, "agent")} ${partial.length === 1 ? "has a partial estimate and finishes" : "have a partial estimate, and the last finishes"} no earlier than ${clock(lastOf(partial))}.` : "",
     last_finish_ms ? `${overdue || partial.length ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
   ].filter(Boolean);

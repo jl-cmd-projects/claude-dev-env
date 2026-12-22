@@ -101,6 +101,9 @@ test('should show a status posted to the running hub without a reload', async co
     await page.getByText(activity, { exact: true }).waitFor();
   }
   assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.']);
+  await post(new URL('/api/status/session_namesake', page.url()), { ...waiting, activity: 'Same title', tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a day' }] });
+  await page.getByText('Same title', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.', 'Launch checklist needs you.']);
 });
 
 test('should keep a waiting agent in view and the keyboard in place while a filter is on', async context => {
@@ -119,7 +122,7 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   assert.equal(await agent.evaluate(link => link === document.activeElement), true);
   await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
   await page.locator('#next').getByText('The others finish around').waitFor();
-  assert.match(await page.textContent('#next'), /^Next to finish: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
+  assert.match(await page.textContent('#next'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
   await page.click('[data-bucket="working"]');
   assert.equal(await page.isVisible('#hidden-waiting'), false);
   assert.equal(await page.innerText('#headline'), 'All moving');
