@@ -52,7 +52,8 @@ def _make_gh_stub(
         recorded_calls.append(all_command_arguments)
         is_release_view = "view" in all_command_arguments
         is_asset_read_back = is_release_view and "assets" in all_command_arguments
-        if is_asset_read_back:
+        is_created = any("create" in each_call for each_call in recorded_calls)
+        if is_asset_read_back and (view_return_code == 0 or is_created):
             return types.SimpleNamespace(
                 returncode=0,
                 stdout=json.dumps({"assets": readback_assets}),

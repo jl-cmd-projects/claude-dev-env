@@ -219,6 +219,14 @@ def _release_assets(repository: str, release_tag: str) -> list[object]:
     )
 
 
+def _assets_of_ensured_release(repository: str, release_tag: str) -> list[object]:
+    try:
+        return _release_assets(repository, release_tag)
+    except ArtifactUploadError:
+        ensure_artifacts_release(repository, release_tag)
+        return _release_assets(repository, release_tag)
+
+
 def _release_tag_with_room(repository: str) -> str:
     """Return the first artifacts release that can take one more file.
 
@@ -239,15 +247,14 @@ def _release_tag_with_room(repository: str) -> str:
     """
     release_tag = ARTIFACTS_RELEASE_TAG
     ordinal = 1
-    ensure_artifacts_release(repository, release_tag)
     while (
-        len(_release_assets(repository, release_tag)) >= ARTIFACTS_RELEASE_ASSET_LIMIT
+        len(_assets_of_ensured_release(repository, release_tag))
+        >= ARTIFACTS_RELEASE_ASSET_LIMIT
     ):
         ordinal += 1
         release_tag = ARTIFACTS_ROLLOVER_TAG_TEMPLATE.format(
             tag=ARTIFACTS_RELEASE_TAG, ordinal=ordinal
         )
-        ensure_artifacts_release(repository, release_tag)
     return release_tag
 
 
