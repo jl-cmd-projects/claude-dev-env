@@ -354,8 +354,7 @@
       "packages/claude-dev-env/.agents/skills/second-account-workers/SKILL.md": {
         "lines": null,
         "sections": [
-          "Configure extra profiles",
-          "Write a standalone brief"
+          "Configure extra profiles"
         ]
       },
       "packages/claude-dev-env/.agents/skills/sync-dev-env/SKILL.md": {

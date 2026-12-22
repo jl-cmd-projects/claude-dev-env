@@ -1,39 +1,49 @@
-# Agent Spawn Protocol
+# Worker brief
 
-Full protocol for briefing a subagent. It applies before any Agent or Task tool invocation — Explore, implementation, research, or team subagents.
+The one brief for a subagent, thread, session, or headless worker, and the one report it sends back.
+The worker sees only this text, so a phrase such as "as above" means nothing to it.
 
-## Step 1: Context sufficiency check
+## Before you write
 
-Before writing any agent prompt, confirm you can answer all of these:
+Name the files, the limits, and the check that ends the work. When one is missing, read the code first. Ask the user only for what the code and their messages cannot settle.
+Set the model and effort from [Subagent model and effort](rule-guides/subagent-model-effort.md). A search or log read goes to a cheaper model, as [Subagents and fan-out](model-choice/subagents-and-fan-out.md) says.
+Give each worker one closed task. Two workers never own the same file.
 
-- What specific files, directories, or areas of the codebase are involved?
-- What constraints apply — patterns to follow, things to leave untouched, boundaries?
-- What does success look like — expected output, acceptance criteria?
-- Is the task unambiguous enough to delegate?
+## The brief
 
-When any answer is "I don't know", investigate first (read files, search code) or ask the user. Do not spawn with incomplete context.
+Keep the labels as written, each at the start of its line. Spawn hooks read `Outcome:`, `Scope settled:`, and `On a blocker:`.
 
-## Step 2: Write the prompt
+```text
+Outcome: <what the user can do when this passes its check>
+Scope settled: <what the user authorized, in their words, and why the scope is clear>
+Work in: <absolute folder, and the branch or worktree>
+May change: <exact files, or none for read-only work>
+Leave alone: <files and actions out of scope>
+Checked so far: <facts you confirmed, with file:line or commit>
+Suggested route: <a starting point the worker may change>
+On a blocker: Try another permitted route, then report the obstacle and its evidence. Hand the user only a step that needs them.
 
-Write the brief yourself. Include:
+Done when:
+1. <what anyone can observe, and the command that shows it>
+2. <the next one>
 
-- The task description and goal
-- Target files and directories found in Step 1
-- Constraints and boundaries
-- Expected output format
-- Acceptance criteria
+Report back in this shape, in 40 lines or fewer, and stop.
+Verdict: <done, partly done, or blocked>
+Changed: <each file and what changed in it, or none>
+Proof: <for each Done when line: met or not met, with the command, its exit code and last lines, or file:line>
+Open: <unverified claims, scope gaps, and what blocks you, or none>
+```
 
-Use the brief as the agent's `prompt` parameter.
+For a worker that writes code, add:
 
-## Step 3: Spawn the agent
+```text
+Make the smallest change that meets Done when: one item, based on main. Aim for 400 changed lines or fewer with tests, and say under Open why a change needs more.
+Prove it through the entry point a user or caller uses, before and after. Add a unit test only for what that proof cannot reach.
+Do not commit, push, or call gh. The lead session reviews the diff and owns every Git step.
+```
 
-Pass the structured prompt from Step 2 to the Agent or Task tool. Set the model and the effort from [Subagent model and effort](rule-guides/subagent-model-effort.md). The work decides the model, as [Which model for which job](model-choice/which-model.md) says, and a side task such as search or log reading goes to a cheaper model, as [Subagents and fan-out](model-choice/subagents-and-fan-out.md) says.
+Drop the last line when the worker owns its own branch and pull request.
 
-## Why
+## When the report comes back
 
-An agent that receives a vague prompt wastes tokens exploring in circles, produces code that misses constraints, and needs a second pass. A small investment in prompt quality saves a long agent failure. This holds for Explore agents, which waste context on unfocused searches, and for execution agents, which write wrong code.
-
-## Relationship to other rules
-
-- Acting when intent is ambiguous goes to investigation or a user question first, never straight to a subagent; this protocol extends that guard to the spawn decision itself.
-- Project-specific rules or `~/.claude/CLAUDE.md` may decide whether to use subagents at all; this protocol governs how to craft the prompt once you delegate.
+Read the diff, run the named checks again, and match each `Done when` line to its proof before you accept the verdict.
