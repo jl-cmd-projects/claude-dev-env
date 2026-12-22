@@ -5,9 +5,8 @@ const TRACKER = JSON.parse($("board-state").textContent) ?? {};
 const LANES = [["you", "Needs you"], ["stuck", "Stuck"], ["moving", "Moving"], ["idle", "Not started"], ["done", "Done"]];
 const TRACK = ["Card", "Builder", "Pull request", "Merged"];
 const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed", summary: "Summary removed" };
-const ROW_PARTS = { title: "title", next: "doing", links: "links" };
+const ROW_PARTS = { next: "doing" };
 const when = iso => (iso ? clock(Date.parse(iso)) : "");
-const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 const ITEMS = Object.entries(TRACKER.items ?? {}).map(([key, item]) => ({ key, ...item }));
 const OWNERS = Object.fromEntries((TRACKER.owners || []).map(owner => [owner.key, owner.name]));
@@ -28,7 +27,7 @@ if (state.tab === "open" && state.tab_round !== REVIEW_ROUND) state.tab = "";
 const changeBaseline = () => {
   try {
     const held = JSON.parse(sessionStorage.getItem("work-tracker-baseline") || "null");
-    if (held && held.round === REVIEW_ROUND) return held.baseline;
+    if (held?.round === REVIEW_ROUND) return held.baseline;
   } catch {}
   let baseline = REVIEW_ROUND - 1;
   try {
@@ -41,31 +40,31 @@ const changeBaseline = () => {
 };
 const CHANGE_BASELINE = changeBaseline();
 const changedParts = item => [].concat(item.changed_parts || []);
-const isUnread = item => Number(item.changed_round) > CHANGE_BASELINE && changedParts(item).length > 0;
-if (ITEMS.some(item => isUnread(item) && item.owner !== state.owner)) state.owner = "all";
+const newParts = item => (Number(item.changed_round) > CHANGE_BASELINE ? changedParts(item) : []);
+if (ITEMS.some(item => newParts(item).length && item.owner !== state.owner)) state.owner = "all";
 
 const isWebAddress = address => { try { return ["http:", "https:"].includes(new URL(address, "https://page.invalid/").protocol); } catch { return false; } };
 
 const rowFor = item => {
   const lane = laneOf(item);
   const step = item.status === "doing" ? 2 : item.card ? 1 : 0;
-  const stamps = Object.fromEntries((item.changed_round ? changedParts(item) : []).map(part => [ROW_PARTS[part] ?? part, item.changed_round]));
+  const stamps = Object.fromEntries(changedParts(item).map(part => [ROW_PARTS[part] ?? part, item.changed_round]));
+  const all_new = newParts(item);
   const points = [].concat(item.summary || []);
-  const owner_steps = item.proposal && (lane !== "done" || (isUnread(item) && changedParts(item).includes("steps"))) ? item.owner_steps || [] : [];
+  const owner_steps = item.proposal && (lane !== "done" || all_new.includes("steps")) ? item.owner_steps || [] : [];
   const links = (item.links || []).filter(each => isWebAddress(each.url));
   const is_shown = { next: item.next, links: links.length, steps: owner_steps.length, summary: points.length };
-  const removed = isUnread(item) ? changedParts(item).filter(part => REMOVED_WORDS[part] && !is_shown[part]) : [];
   return {
     id: item.key, group: lane, title: item.title, state: lane, label: LANES.find(([key]) => key === lane)[1],
     needs_you: lane === "you", is_done: lane === "done", stamps,
-    doing: item.next ? sentence(item.next) : "", place: OWNERS[item.owner] || item.owner || "",
+    doing: item.next ? item.next.charAt(0).toUpperCase() + item.next.slice(1) : "", place: OWNERS[item.owner] || item.owner || "",
     progress: lane === "done" ? null : { percent: (step + 1) * 25, label: lane === "idle" ? (item.card ? "Card made, waiting for a builder" : "No card yet") : `${TRACK[step]}, step ${step + 1} of ${TRACK.length}` },
     links: links.map(each => ({ ...each, is_button: true })),
     actions: lane === "done" ? [] : [{ key: "copy", label: copy_words.get(item.key) ?? "Copy starter", aria: `Copy the starter for ${item.title}` }],
     more: [
       ...(owner_steps.length ? [{ summary: `Your ${owner_steps.length} steps to create ${item.proposal.name}`, items: owner_steps, ordered: true, part: "steps" }] : []),
-      ...removed.map(part => ({ text: REMOVED_WORDS[part], part: ROW_PARTS[part] ?? part })),
-      { summary: "What it delivers", items: points, text: lane === "done" ? `Done ${when(item.done_at)}` : `Added ${when(item.added)}`, part: points.length ? "summary" : "", open: points.length > 0 && isUnread(item) && changedParts(item).includes("summary") },
+      ...all_new.filter(part => REMOVED_WORDS[part] && !is_shown[part]).map(part => ({ text: REMOVED_WORDS[part], part: ROW_PARTS[part] ?? part })),
+      { summary: "What it delivers", items: points, text: lane === "done" ? `Done ${when(item.done_at)}` : `Added ${when(item.added)}`, part: points.length ? "summary" : "", open: points.length > 0 && all_new.includes("summary") },
     ],
   };
 };
@@ -99,7 +98,7 @@ const render = () => {
     && (!query || [item.title, item.next || "", ...[].concat(item.summary || [])].join(" ").toLowerCase().includes(query)))
     .sort((a, b) => (laneOf(a) === "done" && laneOf(b) === "done" ? (b.done_at || "").localeCompare(a.done_at || "") : (a.added || "").localeCompare(b.added || "")));
   const finished = shown.filter(item => laneOf(item) === "done");
-  const opens_itself = finished.length === shown.length || finished.some(isUnread);
+  const opens_itself = finished.length === shown.length || finished.some(item => newParts(item).length);
   BoardView.draw({
     stamp: { text: `${TRACKER.title || document.title}, updated ${when(TRACKER.updated)}` },
     headline: headline(counts),
