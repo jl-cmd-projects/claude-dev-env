@@ -13,9 +13,9 @@ const PAGE_METAS = {
 };
 
 export function buildPage({ title = 'Every channel', state = null } = {}) {
-    const parts = { corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH };
-    const build = createHash('sha256').update(buildBoard({ ...parts, title: '', metas: PAGE_METAS })).digest('hex');
-    return buildBoard({ ...parts, title, state, metas: { ...PAGE_METAS, 'work-board:build': build } });
+    const page_html = buildBoard({ title, state, corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH, metas: { ...PAGE_METAS, 'work-board:build': 'pending' } });
+    const fixed_html = page_html.replace(/<title>[\s\S]*?<\/title>/, '').replace(/(id="board-state">)[\s\S]*?(<\/script>)/, '$1$2');
+    return page_html.replace('content="pending"', `content="${createHash('sha256').update(fixed_html).digest('hex')}"`);
 }
 
 runWhenMain(import.meta.url, buildPage, 'build_page.mjs --out page.html [--title "Page title"] [--state board.json]');
