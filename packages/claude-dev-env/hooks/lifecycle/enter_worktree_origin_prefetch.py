@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -100,9 +101,9 @@ def prompting_path_decision(payload_by_field: dict[str, object]) -> dict[str, ob
     if not isinstance(path, str) or not path or not is_cloud_session():
         return None
     full_path = os.path.normpath(os.path.join(str(payload_by_field.get("cwd") or ""), path))
-    if MANAGED_WORKTREES_FOLDER in full_path:
+    if MANAGED_WORKTREES_FOLDER in Path(full_path).as_posix():
         return None
-    deny_reason = PROMPTING_PATH_DENY_REASON.format(path=path)
+    deny_reason = PROMPTING_PATH_DENY_REASON.format(path=shlex.quote(path))
     log_hook_block(
         Path(__file__).name,
         HOOK_EVENT_NAME,

@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 
@@ -206,12 +207,13 @@ def _decision_for(path: str, is_cloud: bool, cwd: str = "/home/user/app") -> dic
         "/tmp/session/scratchpad/ship/keyword-threads",
         "../ship/kit",
         "/home/user/app/.claude/worktrees/../../../kit",
+        "/tmp/my work/kit",
     ],
 )
 def test_should_refuse_a_cloud_move_that_would_ask_the_person(path: str) -> None:
     decision = _decision_for(path, is_cloud=True)
     assert decision["permissionDecision"] == "deny"
-    assert f"cd {path}" in str(decision["permissionDecisionReason"])
+    assert f"cd {shlex.quote(path)}" in str(decision["permissionDecisionReason"])
 
 
 @pytest.mark.parametrize(
