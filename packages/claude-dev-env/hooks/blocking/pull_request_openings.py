@@ -530,7 +530,7 @@ def _count_dispatches(script: str) -> int:
         elif program == openings.EVAL_PROGRAM_NAME:
             dispatch_count += _count_dispatches(openings.WORD_SEPARATOR.join(all_words[1:]))
         elif program in openings.ALL_SCRIPT_LAUNCHER_NAMES:
-            dispatch_count += sum(_count_dispatches(each_word) for each_word in all_words[1:])
+            dispatch_count += _count_dispatches(string_exec_inner_command(all_words) or "")
     return dispatch_count
 
 
@@ -549,7 +549,13 @@ def _command_words(all_segment_words: list[str]) -> tuple[str, ...]:
 
 
 def _keeps_folder_until_run(script: str) -> bool:
-    for each_segment in _script_segments(script):
+    all_segments = list(_script_segments(script))
+    for each_index, each_segment in enumerate(all_segments):
+        is_workflow_named_later = any(
+            openings.ALL_WORKFLOW_RUN_WORDS[0] in each_word
+            for each_later_segment in all_segments[each_index + 1 :]
+            for each_word in each_later_segment
+        )
         all_words = _words_from_the_program(each_segment)
         if not all_words or _command_words(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
             continue
@@ -557,10 +563,10 @@ def _keeps_folder_until_run(script: str) -> bool:
         if program == openings.EVAL_PROGRAM_NAME:
             evaluated_script = openings.WORD_SEPARATOR.join(all_words[1:])
             return (
-                _count_dispatches(script) == 1
+                not is_workflow_named_later
                 and not any(each in evaluated_script for each in openings.ALL_EXPANSION_OPENERS)
                 and _keeps_folder_until_run(evaluated_script)
-                and _count_dispatches(evaluated_script) == 1
+                and _count_dispatches(evaluated_script) > 0
             )
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
             return False
@@ -570,8 +576,8 @@ def _keeps_folder_until_run(script: str) -> bool:
             return False
         if (
             program in openings.ALL_SCRIPT_LAUNCHER_NAMES
-            and _count_dispatches(script) == 1
-            and any(_count_dispatches(each_word) for each_word in all_words[1:])
+            and not is_workflow_named_later
+            and _count_dispatches(string_exec_inner_command(all_words) or "")
         ):
             return True
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]

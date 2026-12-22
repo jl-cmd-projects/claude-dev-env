@@ -662,6 +662,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """bash -c '{run}-F body=@../workflow.md'; cd sub""",
             "New output.\n\n",
         ),
+        (
+            """bash -c true 'gh workflow run x'; bash -c '{run}-F body=@../body.md'; cd sub""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
