@@ -163,15 +163,19 @@ def _is_named_again(file_name: str, command: str) -> bool:
     return len(re.findall(name_pattern, command)) > 1
 
 
-def _file_text(name: str, folder: str | None, command: str) -> str | None:
+def _file_text(
+    name: str, folder: str | None, command: str, is_line_end_kept: bool = False
+) -> str | None:
     file_name = unquoted_token(name)
     if file_name == STANDARD_INPUT_PATH or _is_named_again(file_name, command):
         return None
     body_file = Path(folder or "", os.path.expanduser(file_name))
     try:
-        return (
-            body_file.read_text(encoding="utf-8", errors="replace") if body_file.is_file() else None
-        )
+        if not body_file.is_file():
+            return None
+        newline = "" if is_line_end_kept else None
+        with body_file.open(encoding="utf-8", errors="replace", newline=newline) as body_stream:
+            return body_stream.read()
     except OSError:
         return None
 
@@ -197,7 +201,7 @@ def _read_parts(
         (
             each.start(),
             each.end(),
-            _file_text(each.group("name") or each.group("quoted"), folder, command),
+            _file_text(each.group("name") or each.group("quoted"), folder, command, True),
         )
         for each in openings.FILE_READ_PATTERN.finditer(submitted)
         if not any(
@@ -513,9 +517,9 @@ def _keeps_folder_until_body(script: str, all_chain_texts: Sequence[str]) -> boo
 
 def _sends_body(all_words: list[str]) -> bool:
     all_command_words = list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
+    run_words = [openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS]
     return (
-        all_command_words[:1] == [openings.GH_PROGRAM]
-        and openings.ALL_WORKFLOW_RUN_WORDS[0] in all_command_words
+        all_command_words[: len(run_words)] == run_words
         and _holds_body(all_command_words)
     )
 

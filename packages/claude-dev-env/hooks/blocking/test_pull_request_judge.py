@@ -725,6 +725,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """BASH_ENV=./move.sh bash -c '{run}-F body=@../body.md' """,
         """env --chdir=sub/bash bash -c '{run}-F body=@../body.md' """,
         """env -Csub/git bash -c '{run}-F body=@../body.md' """,
+        """bash -c 'gh workflow list body=x; cd sub; {run}-F body=@../body.md' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
@@ -761,7 +762,9 @@ def _bash_executable() -> str:
         """bash -c '{run}-f body="Run \\$5"' """,
     ],
 )
+@pytest.mark.parametrize("file_text", [b"New output.\n\n", b"New\r\noutput.\r\n"])
 def test_the_judged_body_is_the_one_bash_hands_gh(
+    file_text: bytes,
     judge_stub: JudgeStub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -769,7 +772,7 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
 ) -> None:
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
-    (checkout.parent / "body.md").write_text("New output.\n\n", encoding="utf-8")
+    (checkout.parent / "body.md").write_bytes(file_text)
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     command = command_tail.strip().replace("{run}", run)
     sent_path = tmp_path / "sent_body"
@@ -791,7 +794,7 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
         check=True,
     )
     _hook(JUDGE_PATH, _bash_payload(checkout, command))
-    written_as = "\"body\": " + json.dumps(sent_path.read_text(encoding="utf-8")) + ", "
+    written_as = "\"body\": " + json.dumps(sent_path.read_bytes().decode("utf-8")) + ", "
     assert all(written_as in each["stdin"] for each in judge_stub.calls())
     assert judge_stub.calls()
 
