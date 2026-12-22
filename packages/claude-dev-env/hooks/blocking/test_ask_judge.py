@@ -128,3 +128,10 @@ def test_without_a_judge_a_question_mark_in_a_link_or_code_is_no_ask(tmp_path: P
     message = "Passed: https://example.org/runs?status=passed and `grep -c 'a?' log`."
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
     assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]
+
+
+def test_a_refusal_that_opens_the_answer_stands_when_prose_follows_it(tmp_path: Path) -> None:
+    refusal = '{"ok": false, "reason": "Needless ask: x"}'
+    for each_answer in (f"{refusal}\nThe agent can push.", f"```json\n{refusal}\n```\nIt can push."):
+        answer = json.loads(_run_hook(tmp_path, each_answer, PASS))
+        assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"

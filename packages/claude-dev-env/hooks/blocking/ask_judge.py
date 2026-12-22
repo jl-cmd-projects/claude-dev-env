@@ -27,6 +27,7 @@ from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
     ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
+    ANSWER_START_PATTERN,
     ASK_CHECK_NAME,
     ASK_WORDING_PATTERN,
     BROKEN_ANSWER_TAIL_PATTERN,
@@ -50,10 +51,8 @@ from hooks_constants.ask_judge_constants import (
 )
 
 
-def failure_reason(answer_text: str | None) -> str | None:
+def failure_reason(answer_text: str) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
-    if answer_text is None:
-        return None
     verdict = _final_verdict(answer_text)
     if verdict is None:
         log_no_verdict(NO_VERDICT_LOG_MESSAGE)
@@ -76,7 +75,7 @@ def _held_ask_reason(hook_input: str) -> str | None:
         held_asks_folder = Path(tempfile.gettempdir()) / HELD_ASKS_FOLDER_NAME
         held_asks_folder.mkdir(exist_ok=True)
         (held_asks_folder / fingerprint).touch(exist_ok=False)
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError):
+    except (ValueError, KeyError, TypeError, RecursionError, OSError):
         return None
     return HELD_ASK_REASON
 
@@ -84,6 +83,7 @@ def _held_ask_reason(hook_input: str) -> str | None:
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
     if answer_text is None:
         log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=check_name))
+        return None
     return failure_reason(answer_text)
 
 
@@ -96,6 +96,7 @@ def _broken_reason(answer_text: str) -> str:
 def _final_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
     final_verdict = None
+    final_start = 0
     final_end = 0
     all_decoded_spans: list[range] = []
     decoded_end = 0
@@ -108,11 +109,13 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
             continue
         all_decoded_spans.append(range(each_start, decoded_end))
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
-            final_verdict, final_end = candidate, decoded_end
+            final_verdict, final_start, final_end = candidate, each_start, decoded_end
     answer_tail = answer_text[final_end:]
     if final_verdict and not re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_tail):
-        is_quoted_failure = final_verdict[VERDICT_PASS_KEY] is False and not re.fullmatch(
-            ANSWER_END_PATTERN, answer_tail
+        is_quoted_failure = (
+            final_verdict[VERDICT_PASS_KEY] is False
+            and not re.fullmatch(ANSWER_START_PATTERN, answer_text[:final_start])
+            and not re.fullmatch(ANSWER_END_PATTERN, answer_tail)
         )
         return None if is_quoted_failure else final_verdict
     has_broken_failure = any(

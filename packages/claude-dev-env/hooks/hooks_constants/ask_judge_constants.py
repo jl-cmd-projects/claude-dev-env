@@ -30,6 +30,7 @@ HELD_ASK_REASON = (
     "If only the user can answer it, send the same message again and it posts."
 )
 ANSWER_END_PATTERN = r"[\s`.]*"
+ANSWER_START_PATTERN = r"\s*(?:```(?:json)?\s*)?"
 BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "
