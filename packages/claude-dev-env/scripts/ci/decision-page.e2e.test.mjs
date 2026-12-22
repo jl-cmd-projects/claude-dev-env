@@ -57,6 +57,9 @@ test('should save the picked answers for the owner and restore only choices the 
   await page.locator('[data-note="date"]').fill('Check with support first');
   await page.click('#send');
   await page.waitForFunction(() => window.all_writes.length);
+  await page.waitForFunction(() => document.querySelector('#receipt-text').textContent);
+  assert.equal(await page.getAttribute('#receipt-text', 'role'), 'status');
+  await page.waitForFunction(() => document.activeElement.id === 'receipt-text');
   const saved = await page.evaluate(() => window.records);
   assert.equal(saved.date.choice, await picked.getAttribute('data-choice'));
   assert.equal(saved.date.note, 'Check with support first');
@@ -65,6 +68,7 @@ test('should save the picked answers for the owner and restore only choices the 
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
   assert.equal(await restored.locator('img').count(), 0);
+  assert.equal(await restored.locator('#tab-email .answer').textContent(), '');
   assert.match(await restored.innerText('#status'), /^1 of 4 answered/);
   assert.equal(await restored.locator('#tab-email.done').count(), 0);
 
@@ -230,12 +234,19 @@ test('should save the picked answers for the owner and restore only choices the 
   await undone.click('#send');
   await undone.waitForFunction(() => window.all_comments.length);
   assert.equal(await undone.evaluate(() => window.records.date.note), 'From the other tab');
+  const offline = await openPage('refused');
+  await offline.locator('.option[data-id="date"]').first().click();
+  await offline.locator('#send:text("Copy answers")').click();
+  await offline.waitForFunction(() => document.querySelector('#receipt-text').textContent);
+  await offline.waitForFunction(() => document.activeElement !== document.body);
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
   await busy.locator('.option[data-id="date"]').first().click();
   await busy.click('#send');
+  assert.equal(await busy.evaluate(() => document.activeElement.id), 'receipt-text');
   await busy.locator('[data-note="date"]').fill('One more thought');
+  assert.equal(await busy.textContent('#receipt-text'), 'Sending your answers.');
   assert.equal(await busy.isDisabled('#send'), true);
   await busy.evaluate(() => window.finish_save());
   await busy.setViewportSize({ width: 390, height: 844 });
