@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-CLEANUP_LABEL_NAME: str = "cleanup: ran"
+CLEANUP_LABEL_FIELD: str = "labels[]=cleanup: ran"
 LABELED_PULL_REQUEST_KEY: str = "labeled_pull_request"
 PULL_REQUEST_COMMAND_PATTERN: re.Pattern[str] = re.compile(r"\b(?:gh|push|pull_request)\b")
 RECORD_FILE_GLOB: str = "*.json"
@@ -13,7 +13,8 @@ GH_API_TIMEOUT_SECONDS: int = 5
 MAXIMUM_RECORDS_PER_CALL: int = 3
 COMMIT_PULLS_ENDPOINT_TEMPLATE: str = "repos/{repository}/commits/{commit}/pulls"
 ISSUE_LABELS_ENDPOINT_TEMPLATE: str = "repos/{repository}/issues/{number}/labels"
-LABEL_FIELD_TEMPLATE: str = "labels[]={label}"
 NOTE_SEPARATOR: str = "\n"
-LABEL_ADDED_TEMPLATE: str = 'Added the "{label}" label to {url} from the cleanup record {record}.'
-LABEL_REFUSED_TEMPLATE: str = 'Could not add the "{label}" label to {url}: {error}'
+LABEL_ADDED_TEMPLATE: str = (
+    'Added the "cleanup: ran" label to {url} from the cleanup record {record}.'
+)
+LABEL_REFUSED_TEMPLATE: str = 'Could not add the "cleanup: ran" label to {url}: {error}'

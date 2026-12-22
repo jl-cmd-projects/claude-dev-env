@@ -21,12 +21,11 @@ import json
 import subprocess
 import sys
 import time
+from operator import itemgetter
 from pathlib import Path
 
 _hooks_root_directory = Path(__file__).resolve().parent.parent
-for each_import_directory in (_hooks_root_directory / "git-hooks", _hooks_root_directory):
-    if str(each_import_directory) not in sys.path:
-        sys.path.insert(0, str(each_import_directory))
+sys.path[:0] = [str(_hooks_root_directory), str(_hooks_root_directory / "git-hooks")]
 
 from atomic_file_writer import write_text_atomically
 from git_hooks_constants.cleanup_push_gate_constants import (
@@ -35,12 +34,11 @@ from git_hooks_constants.cleanup_push_gate_constants import (
 )
 from hooks_constants.atomic_file_writer_constants import ATOMIC_WRITE_TEMPORARY_SUFFIX
 from hooks_constants.cleanup_label_constants import (
-    CLEANUP_LABEL_NAME,
+    CLEANUP_LABEL_FIELD,
     COMMIT_PULLS_ENDPOINT_TEMPLATE,
     GH_API_TIMEOUT_SECONDS,
     ISSUE_LABELS_ENDPOINT_TEMPLATE,
     LABEL_ADDED_TEMPLATE,
-    LABEL_FIELD_TEMPLATE,
     LABEL_REFUSED_TEMPLATE,
     LABELED_PULL_REQUEST_KEY,
     MAXIMUM_PENDING_RECORD_AGE_SECONDS,
@@ -68,12 +66,11 @@ def _may_change_pull_requests(all_payload_fields: dict[str, object]) -> bool:
     )
 
 
-def _run_gh_api(*all_arguments: str) -> tuple[object, str]:
+def _run_gh_api(*all_arguments: str) -> tuple[list[dict[str, object]] | None, str]:
     try:
         completed = subprocess.run(
             ["gh", "api", *all_arguments],
             capture_output=True,
-            text=True,
             encoding="utf-8",
             errors="replace",
             timeout=GH_API_TIMEOUT_SECONDS,
@@ -83,7 +80,7 @@ def _run_gh_api(*all_arguments: str) -> tuple[object, str]:
         if completed.returncode != 0:
             return None, completed.stderr.strip()
         return json.loads(completed.stdout), ""
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as gh_error:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as gh_error:
         return None, str(gh_error)
 
 
@@ -92,10 +89,9 @@ def _pending_record(record_path: Path) -> dict[str, object] | None:
         if time.time() - record_path.stat().st_mtime > MAXIMUM_PENDING_RECORD_AGE_SECONDS:
             return None
         record = json.loads(record_path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
-    is_pending = bool(record.get("repository")) and LABELED_PULL_REQUEST_KEY not in record
-    return record if is_pending else None
+    return record if record.get("repository") and LABELED_PULL_REQUEST_KEY not in record else None
 
 
 def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) -> str | None:
@@ -105,27 +101,27 @@ def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) 
             repository=repository, commit=all_record_fields["commit"]
         )
     )
-    if not isinstance(all_pull_requests, list) or not all_pull_requests:
+    if not all_pull_requests:
         return None
-    pull_request = min(all_pull_requests, key=lambda each_pull: each_pull["number"])
+    pull_request = min(all_pull_requests, key=itemgetter("number"))
     url = pull_request["html_url"]
     added_labels, label_error = _run_gh_api(
         ISSUE_LABELS_ENDPOINT_TEMPLATE.format(repository=repository, number=pull_request["number"]),
         "-f",
-        LABEL_FIELD_TEMPLATE.format(label=CLEANUP_LABEL_NAME),
+        CLEANUP_LABEL_FIELD,
     )
     if added_labels is None:
-        return LABEL_REFUSED_TEMPLATE.format(label=CLEANUP_LABEL_NAME, url=url, error=label_error)
+        return LABEL_REFUSED_TEMPLATE.format(url=url, error=label_error)
+    all_labeled_fields = {**all_record_fields, LABELED_PULL_REQUEST_KEY: url}
     write_text_atomically(
         record_path,
-        json.dumps({**all_record_fields, LABELED_PULL_REQUEST_KEY: url}, indent=JSON_INDENT_SPACES)
-        + "\n",
+        json.dumps(all_labeled_fields, indent=JSON_INDENT_SPACES) + "\n",
         "utf-8",
         record_path.stem,
         ATOMIC_WRITE_TEMPORARY_SUFFIX,
         False,
     )
-    return LABEL_ADDED_TEMPLATE.format(label=CLEANUP_LABEL_NAME, url=url, record=record_path)
+    return LABEL_ADDED_TEMPLATE.format(url=url, record=record_path)
 
 
 def main() -> None:
@@ -137,16 +133,12 @@ def main() -> None:
     all_pending = [
         (each_path, record)
         for each_path in all_record_paths
-        if (record := _pending_record(each_path)) is not None
+        if (record := _pending_record(each_path))
     ]
     all_pending.sort(key=lambda each_pending: str(each_pending[1]["recorded_at"]), reverse=True)
-    all_notes = [
-        label_note
-        for each_path, each_record in all_pending[:MAXIMUM_RECORDS_PER_CALL]
-        if (label_note := _label_from_record(each_path, each_record)) is not None
-    ]
-    if all_notes:
-        write_post_tool_use_context_to_stdout(NOTE_SEPARATOR.join(all_notes))
+    all_notes = [_label_from_record(*each) for each in all_pending[:MAXIMUM_RECORDS_PER_CALL]]
+    if joined_notes := NOTE_SEPARATOR.join(filter(None, all_notes)):
+        write_post_tool_use_context_to_stdout(joined_notes)
 
 
 if __name__ == "__main__":
