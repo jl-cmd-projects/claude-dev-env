@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.205.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.1...claude-dev-env-v8.205.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **work-board:** announce the first close confirmation ([#3115](https://github.com/jl-cmd-projects/claude-dev-env/issues/3115)) ([cc9c6b9](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc9c6b963133773a4c630e55df3c1934fcc0d7fb))
+
 ## [8.205.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.0...claude-dev-env-v8.205.1) (2026-12-22)
 
 
