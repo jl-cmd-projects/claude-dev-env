@@ -73,6 +73,8 @@ const BoardView = (() => {
   const draw = model => {
     const all_rows = model.rows ?? [];
     const focused_key = document.activeElement?.dataset?.key;
+    const focused_row = document.activeElement?.closest?.("[data-item], [data-alert-item]")?.dataset;
+    const focused_item = focused_row?.item ?? focused_row?.alertItem;
     const urgent = model.arrange === "flat" ? [] : all_rows.filter(item => item.needs_you);
     document.body.dataset.status = model.status ?? "";
     $("stamp").className = `stamp ${model.stamp.state ?? ""}`;
@@ -83,9 +85,9 @@ const BoardView = (() => {
     $("alert").hidden = !model.alert;
     if (model.alert) {
       $("alert").className = `callout ${model.alert.state}`;
-      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.url ?? each.text}`)}</li>`).join("");
+      const items = (model.alert.items ?? []).map(each => `<li${each.id ? ` data-alert-item="${esc(each.id)}"` : ""}>${linked(each.url, each.text, "", `alert|${each.url ?? each.text}`)}</li>`).join("");
       put("alert", `<h3>${esc(model.alert.title ?? "")}</h3>${paragraph(model.alert.text)}${items ? `<ul>${items}</ul>` : ""}`);
-    }
+    } else put("alert", "");
     $("tools").hidden = !model.tools;
     put("filters", (model.tools?.filters ?? []).map(filter => `<button type="button"${filter.state ? ` class="${filter.state}" data-state="${filter.state}"` : ""} data-filter="${esc(filter.key)}" data-key="filter|${esc(filter.key)}" aria-pressed="${Boolean(filter.pressed)}">${filter.state ? `<span class="mark"></span>` : ""}${esc(filter.label)}</button>`).join(""));
     put("urgent", urgent.length ? `<h2 class="you"><span class="mark"></span>Needs you</h2>${list(urgent)}` : "");
@@ -97,7 +99,8 @@ const BoardView = (() => {
     put("buttons", (model.buttons ?? []).map(action => button(action, "")).join(""));
     text("source", model.source ?? "");
     if (focused_key && document.activeElement.dataset.key !== focused_key) {
-      const again = [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key);
+      const moved = () => [...document.querySelectorAll("[data-item], [data-alert-item]")].find(node => focused_item && (node.dataset.item ?? node.dataset.alertItem) === focused_item)?.querySelector("a[data-key]");
+      const again = [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key) ?? moved();
       (again?.closest("details:not([open])")?.querySelector("summary") ?? again)?.focus({ preventScroll: true });
     }
   };

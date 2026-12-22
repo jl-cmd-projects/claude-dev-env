@@ -106,7 +106,7 @@ const paint = () => {
     headline: headlineFor(tally, open.length),
     figures: open.length ? [{ value: open.length, label: `open agent${open.length === 1 ? "" : "s"}` }] : [],
     lines: finish_line ? [finish_line] : [],
-    alert: hidden_waiting.length ? { state: "you", title: `Your filter hides ${count(hidden_waiting.length, "agent")} that need${hidden_waiting.length === 1 ? "s" : ""} you.`, items: hidden_waiting.map(item => ({ text: [item.title, needFor(item)].filter(Boolean).join(": "), url: pageFor(item) })) } : null,
+    alert: hidden_waiting.length ? { state: "you", title: `Your filter hides ${count(hidden_waiting.length, "agent")} that need${hidden_waiting.length === 1 ? "s" : ""} you.`, items: hidden_waiting.map(item => ({ id: item.id, text: [item.title, needFor(item)].filter(Boolean).join(": "), url: pageFor(item) })) } : null,
     tools: all_rows.length ? { filters: ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => ({ key: bucket, label: `${BUCKET_LABELS[bucket]} ${tally[bucket] ?? 0}`, state: STATE_CLASS[bucket], pressed: ui.buckets?.includes(bucket) })) } : null,
     arrange: ui.sort === "attention" ? "state" : "flat",
     groups: ALL_BUCKETS.map(bucket => ({ key: bucket, title: BUCKET_LABELS[bucket], state: STATE_CLASS[bucket] })),
