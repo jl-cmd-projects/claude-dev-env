@@ -460,6 +460,15 @@ def _reads_a_relative_file(text: str) -> bool:
     return any(not _is_fixed_path(each_name) for each_name in all_names)
 
 
+def _has_live_read(submitted: str, command: str, body_word: BodyWord | None) -> bool:
+    """Return whether bash runs a file read in the body, even one that changes no text."""
+    all_live_indexes = _live_indexes(submitted, command, body_word) or set()
+    return any(
+        each_read.start() in all_live_indexes
+        for each_read in openings.FILE_READ_PATTERN.finditer(submitted)
+    )
+
+
 def _is_fixed_path(name: str) -> bool:
     bare_name = unquoted_token(name)
     if bare_name != name and bare_name.startswith(openings.HOME_MARK):
@@ -969,7 +978,11 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         run_opening = _opening(all_fields, folder, shell_command, body_file, body_word)
         submitted_body = str(all_fields.get(openings.BODY_INPUT_NAME) or "")
         is_relative_read = (
-            run_opening.body != submitted_body and _reads_a_relative_file(submitted_body)
+            _reads_a_relative_file(submitted_body)
+            and (
+                run_opening.body != submitted_body
+                or _has_live_read(submitted_body, command, body_word)
+            )
             if body_file is None
             else openings.TYPED_FIXED_PATH_PATTERN.match(body_file) is None
         )

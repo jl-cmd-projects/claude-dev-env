@@ -730,6 +730,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env --chdir=sub/bash bash -c '{run}-F body=@../body.md' """,
         """env -Csub/git bash -c '{run}-F body=@../body.md' """,
         """bash -c 'gh workflow list body=x; cd sub; {run}-F body=@../body.md' """,
+        """bash -c 'cd sub && {run}-f body="$(cat ../same.md)"' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
@@ -742,6 +743,7 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
     (checkout.parent / "marks.md").write_text("Costs `date` $5", encoding="utf-8")
     (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
+    (checkout.parent / "same.md").write_text("$(cat ../same.md)", encoding="utf-8")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
     assert judge_stub.calls() == []
