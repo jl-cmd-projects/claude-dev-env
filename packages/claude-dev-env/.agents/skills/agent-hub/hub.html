@@ -58,7 +58,6 @@ img { max-width: 100%; height: auto; display: block; }
 .done { --tone: var(--done); --wash: var(--done-wash); }
 .idle { --tone: var(--idle); --wash: var(--idle-wash); }
 
-.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .mark { flex: none; width: 14px; height: 14px; border: 3px solid var(--tone); }
 .you > .mark { border-radius: 50%; }
 .stuck > .mark { transform: rotate(45deg) scale(.85); background: var(--tone); }
@@ -105,6 +104,7 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 @media (max-width: 600px) { .figure b { font-size: 32px; } .page { gap: var(--s4); } }
 </style>
 <style>
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 [hidden] { display: none !important; }
 body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
 .masthead { padding-block: var(--s4); }
