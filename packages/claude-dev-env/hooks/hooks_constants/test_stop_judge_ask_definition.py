@@ -58,3 +58,9 @@ def test_definition_names_the_past_needless_asks_as_needless() -> None:
     assert "already said yes to" in NEEDLESS_ASK_EXAMPLES
     assert "work the user paused or stopped" in NEEDLESS_ASK_EXAMPLES
     assert "which implementation approach, order, or fix round" in NEEDLESS_ASK_EXAMPLES
+
+
+def test_definition_names_pull_request_housekeeping_asks_as_needless() -> None:
+    assert "watching a pull request the agent opened or fixing its checks" in NEEDLESS_ASK_EXAMPLES
+    assert "marking that pull request ready" in NEEDLESS_ASK_EXAMPLES
+    assert "choosing its merge method" in NEEDLESS_ASK_EXAMPLES
