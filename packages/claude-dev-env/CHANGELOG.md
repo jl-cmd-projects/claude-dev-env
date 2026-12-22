@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.206.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.4...claude-dev-env-v8.206.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** draw every status, flow and map from one picture page ([#3122](https://github.com/jl-cmd-projects/claude-dev-env/issues/3122)) ([ca8cff9](https://github.com/jl-cmd-projects/claude-dev-env/commit/ca8cff982aa3c4f0aca66e519ee5ae23e4069316))
+
+
+### Refactoring
+
+* **work-board:** draw the board with one shared list view ([#3124](https://github.com/jl-cmd-projects/claude-dev-env/issues/3124)) ([3635056](https://github.com/jl-cmd-projects/claude-dev-env/commit/3635056662c3cf60849fde5803436e1412edc2e4))
+
 ## [8.205.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.3...claude-dev-env-v8.205.4) (2026-12-22)
 
 
