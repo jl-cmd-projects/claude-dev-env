@@ -92,6 +92,7 @@ def test_label_waits_for_the_pull_request_then_lands_once(home_with_record: Path
     (home_with_record / "opened").touch()
     (home_with_record / "refuse").touch()
     assert "HTTP 403" in _run_dispatcher("gh api user")
+    assert _run_dispatcher("gh api user") == ""
 
     (home_with_record / "refuse").unlink()
     calls_path.unlink()

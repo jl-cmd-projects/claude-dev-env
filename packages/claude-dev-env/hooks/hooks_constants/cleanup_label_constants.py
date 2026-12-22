@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 CLEANUP_LABEL_FIELD: str = "labels[]=cleanup: ran"
+LABEL_ERROR_KEY: str = "label_error"
 LABELED_PULL_REQUEST_KEY: str = "labeled_pull_request"
 PULL_REQUEST_COMMAND_PATTERN: re.Pattern[str] = re.compile(r"\b(?:gh|push|pull_request)\b")
 RECORD_FILE_GLOB: str = "*.json"

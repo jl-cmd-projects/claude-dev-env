@@ -13,7 +13,8 @@ request URL back into the record::
 The commit finds the pull request, so the label arrives however the pull
 request opened. A record with no pull request yet stays pending for a week.
 Each call checks the three pending records that waited longest since their last
-check. This hook never blocks.
+check. A refused label is
+reported once and retried. This hook never blocks.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from hooks_constants.cleanup_label_constants import (
     GH_API_TIMEOUT_SECONDS,
     ISSUE_LABELS_ENDPOINT_TEMPLATE,
     LABEL_ADDED_TEMPLATE,
+    LABEL_ERROR_KEY,
     LABEL_REFUSED_TEMPLATE,
     LABELED_PULL_REQUEST_KEY,
     MAXIMUM_PENDING_RECORD_AGE_SECONDS,
@@ -99,6 +101,17 @@ def _pending_record(record_path: Path) -> dict[str, object] | None:
     return record if is_pending and record["recorded_at"] > oldest_recorded_at else None
 
 
+def _save_record(record_path: Path, all_record_fields: dict[str, object]) -> None:
+    write_text_atomically(
+        record_path,
+        json.dumps(all_record_fields, indent=JSON_INDENT_SPACES) + "\n",
+        "utf-8",
+        record_path.stem,
+        ATOMIC_WRITE_TEMPORARY_SUFFIX,
+        False,
+    )
+
+
 def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) -> str | None:
     os.utime(record_path)
     repository = all_record_fields["repository"]
@@ -117,16 +130,12 @@ def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) 
         CLEANUP_LABEL_FIELD,
     )
     if added_labels is None:
+        if all_record_fields.get(LABEL_ERROR_KEY) == label_error:
+            return None
+        _save_record(record_path, {**all_record_fields, LABEL_ERROR_KEY: label_error})
         return LABEL_REFUSED_TEMPLATE.format(url=url, error=label_error)
-    all_labeled_fields = {**all_record_fields, LABELED_PULL_REQUEST_KEY: url}
-    write_text_atomically(
-        record_path,
-        json.dumps(all_labeled_fields, indent=JSON_INDENT_SPACES) + "\n",
-        "utf-8",
-        record_path.stem,
-        ATOMIC_WRITE_TEMPORARY_SUFFIX,
-        False,
-    )
+    all_record_fields.pop(LABEL_ERROR_KEY, None)
+    _save_record(record_path, {**all_record_fields, LABELED_PULL_REQUEST_KEY: url})
     return LABEL_ADDED_TEMPLATE.format(url=url, record=record_path)
 
 
