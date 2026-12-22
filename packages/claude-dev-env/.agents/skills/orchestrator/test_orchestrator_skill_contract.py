@@ -7,7 +7,6 @@ _REFRESH_PATH = _SKILL_DIR / "reference" / "refresh.md"
 _ORCHESTRATOR_PATHS = (
     _SKILL_DIR / "SKILL.md",
     _SKILL_DIR / "reference" / "consult-the-orchestrator.md",
-    _SKILL_DIR / "reference" / "executor-consult-block.md",
     _SKILL_DIR / "reference" / "host-detect.md",
     _REFRESH_PATH,
 )
@@ -32,7 +31,6 @@ def test_orchestrator_skill_points_at_local_consult_files() -> None:
     text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     assert "Bind the shared advisor" not in text
     assert "reference/consult-the-orchestrator.md" in text
-    assert "reference/executor-consult-block.md" in text
     assert "This session is the advisor" in text
 
 
@@ -51,8 +49,8 @@ def test_consult_contract_names_human_as_next_hop() -> None:
     assert "human operating that session" in text
 
 
-def test_executor_consult_block_names_orchestrating_session() -> None:
-    text = (_SKILL_DIR / "reference" / "executor-consult-block.md").read_text(
+def test_consult_guide_names_orchestrating_session() -> None:
+    text = (_SKILL_DIR / "reference" / "consult-the-orchestrator.md").read_text(
         encoding="utf-8"
     )
     assert "<orchestrator-name>" in text
