@@ -3,11 +3,11 @@
 
 This gate checks the reply the session ends its turn with, which reaches the
 user with no tool call. It flags a path outside code whose backslash the
-terminal drops, such as ``D:\\Reports\\.claude``. A block exits with
-code 2 and sends the reason back so the model rewrites the reply. Claude Code
-ends the turn after eight blocks in a row.
+terminal drops, such as ``D:\\Reports\\.claude``. The user has already read
+the reply when a Stop hook runs, so the gate holds no turn: it saves each
+finding as a note for the next prompt, prints nothing and exits 0.
 
-It also blocks a reply whose last paragraph ends with a question mark, or says a question still stands, when the
+It also notes a reply whose last paragraph ends with a question mark, or says a question still stands, when the
 turn sent no AskUserQuestion, hearthbot decision card, or Codex
 request_user_input call. A Claude Code stop the stop judge reads leaves that
 question to the judge, so one Stop hook speaks on it. Fences, HTML blocks, quoted paragraphs, and code spans
@@ -20,8 +20,8 @@ are left out first, and the check is skipped when the transcript cannot be read:
     ok:   Both branches are rebuilt.
 
 It also keeps each fact on the screen once. The user has already read the
-reply when this hook runs, so these two findings let the stop go ahead and
-leave a note for the next prompt through ``reply_findings``. When the turn
+reply when this hook runs, so these two findings leave a note for the next
+prompt through ``reply_findings`` too. When the turn
 sent a desktop ``wrap_up`` recap or ask, a reply clause that restates one of
 its clauses gets a note. A reply with more than 80 words outside fences gets a
 note unless the user's last typed message asked for detail or an explanation.
@@ -50,7 +50,7 @@ from reply_findings import ReplyFinding, record_reply_findings
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.stop_hook_note import defer_stop_finding
 from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.final_reply_gate_constants import (
@@ -415,7 +415,7 @@ def main() -> int:
     log_hook_block(
         Path(__file__).name, HOOK_EVENT_NAME, block_reason, offending_input_preview=reply_text
     )
-    return hold_stop(hook_input, block_reason)
+    return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
 
 
 if __name__ == "__main__":

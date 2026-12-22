@@ -25,6 +25,8 @@ from test_closing_question_round_gate import (
 from test_closing_question_round_gate_work import LEDGER_SUBJECT, LIST_READER_SUBJECT, edit_records, write_tasks
 from test_closing_question_round_quiet_wake import hand_back_record
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 LIST_READER_TASK = {"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress", "description": "Tests fail."}
 LEDGER_TASK = {"id": "29", "subject": LEDGER_SUBJECT, "status": "in_progress", "description": "Waiting on the export."}
 LIST_READER_LINE = "- I am fixing the list reader in pull request 8801."

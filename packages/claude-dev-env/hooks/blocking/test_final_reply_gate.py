@@ -5,7 +5,13 @@ from pathlib import Path
 import pytest
 
 import final_reply_gate
+from reply_findings import take_reply_notes
+from stop_note_test_support import take_stop_finding
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
+SESSION_ID = "final-reply-session"
+GATE_RULE = "final_reply_gate"
 GUESSED_REPLY = "My guess is one to two hours if those builds pass first time."
 UNCONFIRMED_REPLY = "Merge queue: I didn\u2019t confirm this one."
 MEASURED_REPLY = "The last queue build took 39 minutes, run 18239174012."
@@ -21,9 +27,10 @@ def run_gate(
     reply_text: str,
     transcript_path: Path | None = None,
     is_stop_hook_active: bool = False,
-) -> tuple[int, str]:
+) -> str | None:
     hook_input: dict[str, object] = {
         "hook_event_name": "Stop",
+        "session_id": SESSION_ID,
         "stop_hook_active": is_stop_hook_active,
         "last_assistant_message": reply_text,
     }
@@ -32,8 +39,9 @@ def run_gate(
     monkeypatch.setattr(
         "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
     )
-    exit_code = final_reply_gate.main()
-    return exit_code, capsys.readouterr().out
+    assert final_reply_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    return take_stop_finding(SESSION_ID, GATE_RULE)
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +55,7 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def test_should_allow_a_closing_reply_the_removed_claim_checks_once_blocked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reply_text: str
 ) -> None:
-    assert run_gate(monkeypatch, capsys, reply_text) == (0, "")
+    assert run_gate(monkeypatch, capsys, reply_text) is None
 
 
 def test_should_allow_a_closing_reply_with_no_message(
@@ -110,11 +118,9 @@ def test_should_block_a_windows_path_markdown_mangles(
     reply_text: str,
     quoted_text: str,
 ) -> None:
-    exit_code, stdout_text = run_gate(monkeypatch, capsys, reply_text)
-    decision = json.loads(stdout_text)
-    assert exit_code == 2
-    assert decision["decision"] == "block"
-    assert quoted_text in decision["reason"]
+    finding = run_gate(monkeypatch, capsys, reply_text)
+    assert finding is not None
+    assert quoted_text in finding
 
 
 @pytest.mark.parametrize(
@@ -135,7 +141,7 @@ def test_should_block_a_windows_path_markdown_mangles(
 def test_should_allow_a_windows_path_inside_code(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reply_text: str
 ) -> None:
-    assert run_gate(monkeypatch, capsys, reply_text) == (0, "")
+    assert run_gate(monkeypatch, capsys, reply_text) is None
 
 
 @pytest.mark.parametrize(
@@ -257,12 +263,10 @@ def test_should_block_a_closing_question_no_question_tool_sent(
     all_turn_records: list[dict[str, object]],
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", all_turn_records)
-    exit_code, stdout_text = run_gate(monkeypatch, capsys, reply_text, transcript_path)
-    decision = json.loads(stdout_text)
-    assert exit_code == 2
-    assert decision["decision"] == "block"
-    assert "AskUserQuestion" in decision["reason"]
-    assert "Rewrite the reply without it." not in decision["reason"]
+    finding = run_gate(monkeypatch, capsys, reply_text, transcript_path)
+    assert finding is not None
+    assert "AskUserQuestion" in finding
+    assert "Rewrite the reply without it." not in finding
 
 
 @pytest.mark.parametrize(
@@ -337,16 +341,13 @@ def test_should_pass_a_reply_whose_question_went_through_the_tool_or_that_asks_n
     all_turn_records: list[dict[str, object]],
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", all_turn_records)
-    exit_code, stdout_text = run_gate(monkeypatch, capsys, reply_text, transcript_path)
-    assert exit_code == 0
-    assert stdout_text == ""
+    assert run_gate(monkeypatch, capsys, reply_text, transcript_path) is None
 
 
 def test_should_pass_a_closing_question_when_the_transcript_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    _, stdout_text = run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, tmp_path / "missing.jsonl")
-    assert stdout_text == ""
+    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, tmp_path / "missing.jsonl") is None
 
 
 def test_should_list_each_prose_paragraph_without_fences_quotes_or_code_spans() -> None:
@@ -374,7 +375,7 @@ def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_sto
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
     keyed_prompt = {**prompt_record("what now"), "uuid": "prompt-1"}
     transcript_path = write_records(tmp_path / "s.jsonl", [keyed_prompt, assistant_text_record(BARE_QUESTION_REPLY)])
-    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) == (0, "")
+    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) is None
 
 
 def test_should_block_a_closing_question_on_an_unattended_adapter_stop_the_judge_skips(
@@ -388,9 +389,7 @@ def test_should_block_a_closing_question_on_an_unattended_adapter_stop_the_judge
     transcript_path = write_records(
         tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
     )
-    exit_code, stdout_text = run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path)
-    assert exit_code == 2
-    assert "AskUserQuestion" in json.loads(stdout_text)["reason"]
+    assert "AskUserQuestion" in str(run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path))
 
 
 def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodable_byte(
@@ -398,18 +397,18 @@ def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodabl
 ) -> None:
     transcript_path = tmp_path / "s.jsonl"
     transcript_path.write_bytes(b"\xff\n")
-    exit_code, stdout_text = run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path)
-    assert exit_code == 2
-    assert "AskUserQuestion" in json.loads(stdout_text)["reason"]
+    assert "AskUserQuestion" in str(run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path))
 
 
-def test_should_write_the_block_reason_to_stderr_as_well(
+def test_should_save_the_finding_for_the_next_prompt_and_print_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    hook_input = {"hook_event_name": "Stop", "last_assistant_message": INSIGHTS_REPLY}
+    hook_input = {"hook_event_name": "Stop", "session_id": SESSION_ID, "last_assistant_message": INSIGHTS_REPLY}
     monkeypatch.setattr(
         "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
     )
-    assert final_reply_gate.main() == 2
-    captured = capsys.readouterr()
-    assert captured.err == json.loads(captured.out)["reason"]
+    assert final_reply_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    [finding] = take_reply_notes(SESSION_ID)
+    assert finding.startswith(str(final_reply_gate.final_reply_violation(INSIGHTS_REPLY, None)))
+    assert take_reply_notes(SESSION_ID) == []

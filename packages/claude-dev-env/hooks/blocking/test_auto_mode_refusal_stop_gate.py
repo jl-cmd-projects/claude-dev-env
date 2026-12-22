@@ -7,12 +7,16 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 import auto_mode_refusal_ledger as ledger
 import auto_mode_refusal_stop_gate as stop_gate
+from stop_note_test_support import take_stop_finding
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
 
 GIT_QUESTION = "Auto mode refused 1 Bash step under the Git Destructive rule. Should auto mode have refused it?"
 
@@ -275,7 +279,7 @@ def test_should_let_the_turn_end_with_no_entry_with_the_flow_off_or_in_print_mod
     assert _hold_reason(tmp_path) is None
 
 
-def test_should_hold_with_exit_two_and_a_block_object_and_skip_a_bad_ledger_file(
+def test_should_save_the_finding_for_the_next_prompt_and_skip_a_bad_ledger_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _refuse(tmp_path, "git push -f")
@@ -284,12 +288,9 @@ def test_should_hold_with_exit_two_and_a_block_object_and_skip_a_bad_ledger_file
         encoding="utf-8",
     )
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_stop_payload(tmp_path))))
-    assert stop_gate.main() == 2
-    captured = capsys.readouterr()
-    stop_output = json.loads(captured.out)
-    assert stop_output["decision"] == "block"
-    assert GIT_QUESTION in stop_output["reason"]
-    assert GIT_QUESTION in captured.err
+    assert stop_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    assert GIT_QUESTION in str(take_stop_finding("s1", "auto_mode_refusal_stop_gate"))
 
 
 def test_should_exit_zero_when_the_reader_closes_stdout_before_the_hold(
@@ -304,6 +305,7 @@ def test_should_exit_zero_when_the_reader_closes_stdout_before_the_hold(
         env={
             "PATH": os.defpath,
             "HOME": str(tmp_path),
+            "TMPDIR": tempfile.gettempdir(),
             "CLAUDE_CONFIG_DIR": str(tmp_path / "config"),
             "CLAUDE_AUTO_MODE_RULE_PLAYBOOK": str(
                 tmp_path / "agent-channels" / "docs" / "auto-mode-rule.md"
@@ -331,6 +333,7 @@ def test_should_let_the_turn_end_on_any_ledger_error(
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_stop_payload(tmp_path))))
     assert stop_gate.main() == 0
     assert capsys.readouterr().out == ""
+    assert take_stop_finding("s1", "auto_mode_refusal_stop_gate") is None
 
 
 @pytest.mark.parametrize(

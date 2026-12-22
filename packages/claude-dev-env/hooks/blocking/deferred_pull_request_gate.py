@@ -63,7 +63,7 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.stop_hook_note import defer_stop_finding
 
 def _readable_lines(message_text: str) -> str:
     all_kept_lines: list[str] = []
@@ -170,7 +170,7 @@ def main() -> int:
     """Refuse a message that holds a pull request back, or stay quiet.
 
     Returns:
-        Zero for a pass or a PreToolUse deny, and the hold exit code for a Stop hold.
+        Zero for a pass, a PreToolUse deny, or a Stop finding saved for the next prompt.
     """
     all_hook_payload = read_hook_input_dictionary_from_stdin()
     if all_hook_payload is None:
@@ -182,7 +182,7 @@ def main() -> int:
     tool_name = all_hook_payload.get(TOOL_NAME_KEY)
     log_hook_block(Path(__file__).name, hook_event, refusal_reason, tool_name if isinstance(tool_name, str) else None)
     if hook_event == STOP_EVENT_NAME:
-        return hold_stop(all_hook_payload, refusal_reason)
+        return defer_stop_finding(all_hook_payload, Path(__file__).stem, refusal_reason)
     sys.stdout.write(
         json.dumps(
             {

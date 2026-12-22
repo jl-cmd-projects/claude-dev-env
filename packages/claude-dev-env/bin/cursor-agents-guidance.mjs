@@ -44,7 +44,7 @@ export function withoutCursorAgentsGuidanceHooks(configuration) {
  *
  * The `sessionStart` hook returns the installed AGENTS.md as `additional_context`,
  * which Cursor adds to the session's context. The `stop` hook runs the open
- * tasks gate, whose `followup_message` Cursor submits as the next user message.
+ * tasks gate, which holds no turn and prints nothing.
  *
  * @param {object} configuration The parsed ~/.cursor/hooks.json.
  * @param {{guidanceCommand: string, openTasksCommand: string}} commands The two hook commands.

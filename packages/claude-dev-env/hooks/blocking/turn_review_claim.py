@@ -64,11 +64,11 @@ one sent at the hold cap, is logged and not judged.
 
 After the review, each new finding gets the next id of the session and is
 saved as open. An approved dismissal marks its finding dismissed. A rejection
-marks it upheld and adds one line to the wake. A stop with a wake adds one to
-the hold count. A stop below the cap with no
+marks it upheld and adds one line to the note. A stop with a note adds one to
+the count. A stop below the cap with no
 finding, no rejection and no dismissal to judge resets the count. A prompt within 10 seconds
-of the last wake, or one that starts with ``<task-notification``, belongs to
-the wake.
+of the last note, or one that starts with ``<task-notification``, keeps the
+count.
 """
 
 from __future__ import annotations

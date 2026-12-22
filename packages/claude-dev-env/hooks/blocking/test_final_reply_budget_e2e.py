@@ -126,8 +126,9 @@ def test_should_leave_no_note_for_a_link_line_an_explanation_or_a_subagent_reply
     assert "Your last closing reply" not in next_context
 
 
-def test_should_leave_no_note_for_a_reply_another_check_holds(tmp_path: Path) -> None:
+def test_should_carry_only_the_other_check_finding_for_a_reply_it_catches(tmp_path: Path) -> None:
     garbled_path_report = PAST_REPORT + " The log is at D:\\Reports\\.claude now."
     stop_run, next_context = stop_then_next_prompt(tmp_path, garbled_path_report, [prompt_record(REPORT_PROMPT)])
-    assert stop_run.returncode == 2
+    assert (stop_run.returncode, stop_run.stdout, stop_run.stderr) == (0, "", "")
+    assert 'Path "D:\\Reports' in next_context
     assert "Your last closing reply" not in next_context

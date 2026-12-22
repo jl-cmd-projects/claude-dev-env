@@ -36,9 +36,9 @@ reply::
     next prompt, any text                            -> the operator route note
     the prompt after that                            -> no reply note
 
-The note never blocks. The Stop gate ``open_tasks_stop_gate.py`` holds the turn
-once only when the agent skipped the task list. No hook holds a turn for the
-title. All three title notes need the title tool in the transcript, and the no title
+The note never blocks. The Stop gate ``open_tasks_stop_gate.py`` saves a note
+for the next prompt when the agent skipped the task list, and no hook holds a
+turn. All three title notes need the title tool in the transcript, and the no title
 note shows at most once in a session, compactions included.
 """
 

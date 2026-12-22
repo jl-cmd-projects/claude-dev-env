@@ -116,11 +116,11 @@ test('registers the turn review Stop hook in the background on Claude Code only'
         );
         const [stopHook] = turnReviewHooks('Stop');
         assert.equal(turnReviewHooks('Stop').length, 1);
-        assert.equal(stopHook.asyncRewake, true);
+        assert.equal(stopHook.async, true);
         assert.equal(stopHook.timeout, 300);
-        assert.equal(typeof stopHook.rewakeSummary, 'string');
+        assert.equal(stopHook.asyncRewake, undefined);
         const [promptHook] = turnReviewHooks('UserPromptSubmit');
-        assert.equal(promptHook.asyncRewake, undefined);
+        assert.equal(promptHook.async, undefined);
         const codexHooksText = readFileSync(join(homeDirectory, '.codex', 'hooks.json'), 'utf8');
         assert.equal(codexHooksText.includes('turn_review_gate.py'), false, 'Codex gets no turn review');
         const cursorHooksPath = join(homeDirectory, DEFAULT_CURSOR_DIRECTORY_NAME, 'hooks.json');

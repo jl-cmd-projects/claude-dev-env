@@ -19,10 +19,14 @@ from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_
 from hooks_constants.stop_judge_constants import NUDGE_BY_KIND
 from hooks_constants.final_reply_gate_constants import UNBRIEFED_QUESTION_MESSAGE
 from open_tasks_transcript import TaskItem, replayed_transcript
+from stop_note_test_support import take_stop_finding
 
 if TYPE_CHECKING:
     from conftest import JudgeStub
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
+GATE_RULE = "open_tasks_stop_gate"
 GATE_PATH = Path(open_tasks_stop_gate.__file__)
 SESSION_ID = "s-123"
 WORK_PROMPT = "Export the APKs and submit them"
@@ -97,12 +101,10 @@ def run_gate(
     if transcript_path is not None:
         hook_input["transcript_path"] = str(transcript_path)
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
-    exit_code = open_tasks_stop_gate.main()
-    captured = capsys.readouterr()
-    block_output = json.loads(captured.out) if captured.out else {}
-    assert exit_code == (2 if block_output else 0)
-    assert captured.err == block_output.get("reason", "")
-    return block_output
+    assert open_tasks_stop_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    finding = take_stop_finding(SESSION_ID, GATE_RULE)
+    return {} if finding is None else {"reason": finding}
 
 
 def test_should_block_a_work_turn_that_left_the_task_list_unchanged(
@@ -110,9 +112,8 @@ def test_should_block_a_work_turn_that_left_the_task_list_unchanged(
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record(WORK_PROMPT), tool_call_record("Bash")])
     block_output = run_gate(monkeypatch, capsys, transcript_path)
-    assert block_output["decision"] == "block"
+    assert "reason" in block_output
     assert "task list" in block_output["reason"]
-    assert "followup_message" not in block_output
 
 
 def prompt_snapshot_record(all_tool_names: list[str]) -> dict[str, object]:
@@ -175,7 +176,7 @@ def test_should_block_an_untracked_work_turn_unless_the_session_lists_no_task_to
         tmp_path / "s.jsonl", [*all_listing_records, user_prompt_record(WORK_PROMPT), tool_call_record("Bash")]
     )
     block_output = run_gate(monkeypatch, capsys, transcript_path)
-    assert block_output["decision"] == "block"
+    assert "reason" in block_output
     assert "left the task list unchanged" in block_output["reason"]
 
 
@@ -228,7 +229,7 @@ def test_should_block_when_the_only_tracker_call_came_in_an_earlier_turn(
             tool_call_record("Bash"),
         ],
     )
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
 
 
 def test_should_count_a_tracker_call_made_after_stop_hook_feedback(
@@ -303,13 +304,16 @@ def test_should_block_through_a_subprocess_with_the_documented_contract(tmp_path
         input=json.dumps(hook_input),
         capture_output=True,
         text=True,
-        env={"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PATH": ""},
+        env={
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "PATH": "",
+            "TMPDIR": tempfile.gettempdir(),
+        },
         check=False,
     )
-    block_output = json.loads(completed_process.stdout)
-    assert completed_process.returncode == 2
-    assert block_output["decision"] == "block"
-    assert completed_process.stderr == block_output["reason"]
+    assert (completed_process.returncode, completed_process.stdout, completed_process.stderr) == (0, "", "")
+    assert "task list" in str(take_stop_finding(SESSION_ID, GATE_RULE))
 
 
 def codex_record(payload: dict[str, object]) -> dict[str, object]:
@@ -325,7 +329,7 @@ def test_should_block_a_codex_work_turn_with_no_update_plan_call(
 ) -> None:
     shell_call = codex_record({"type": "function_call", "name": "shell", "arguments": "{}"})
     transcript_path = write_records(tmp_path / "rollout.jsonl", [codex_prompt(WORK_PROMPT), shell_call])
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
 
 
 def test_should_allow_a_codex_work_turn_with_an_update_plan_call(
@@ -357,10 +361,18 @@ def run_cursor_gate(
         "transcript_path": str(transcript_path),
     }
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
-    assert open_tasks_stop_gate.main() == 0
-    captured = capsys.readouterr()
-    assert captured.err == ""
-    return json.loads(captured.out) if captured.out else {}
+    all_findings: list[str] = []
+    defer_stop_finding = open_tasks_stop_gate.defer_stop_finding
+
+    def keep_finding(all_stop_fields: dict[str, object], rule: str, finding: str) -> int:
+        all_findings.append(finding)
+        return defer_stop_finding(all_stop_fields, rule, finding)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(open_tasks_stop_gate, "defer_stop_finding", keep_finding)
+        assert open_tasks_stop_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    return {"reason": all_findings[0]} if all_findings else {}
 
 
 def write_cursor_work_turn(tmp_path: Path, all_tool_blocks: list[dict[str, object]]) -> Path:
@@ -368,12 +380,11 @@ def write_cursor_work_turn(tmp_path: Path, all_tool_blocks: list[dict[str, objec
     return write_records(tmp_path / "cursor.jsonl", [cursor_prompt, cursor_record(all_tool_blocks)])
 
 
-def test_should_send_a_cursor_followup_for_an_untracked_work_turn(
+def test_should_print_no_cursor_followup_for_an_untracked_work_turn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     transcript_path = write_cursor_work_turn(tmp_path, [{"type": "tool_use", "name": "Shell", "input": {}}])
-    block_output = run_cursor_gate(monkeypatch, capsys, transcript_path)
-    assert block_output["followup_message"] == block_output["reason"]
+    assert "reason" in run_cursor_gate(monkeypatch, capsys, transcript_path)
 
 
 def test_should_count_a_todowrite_the_cursor_cli_wraps_in_call_dynamic_tool(
@@ -463,7 +474,7 @@ def test_should_block_a_turn_that_leaves_completed_items_beside_open_ones(
     write_task_store(tmp_path, [COMPLETED_TASK, OPEN_TASK])
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record("did the export fail?")])
     block_output = run_gate(monkeypatch, capsys, transcript_path)
-    assert block_output["decision"] == "block"
+    assert "reason" in block_output
     assert "1 of 2 items are completed" in block_output["reason"]
     assert block_output["reason"].endswith("Leave the reply as it stands.")
 
@@ -765,7 +776,7 @@ def test_should_block_a_work_turn_whose_transcript_holds_an_undecodable_byte(
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record(WORK_PROMPT), tool_call_record("Bash")])
     with transcript_path.open("ab") as transcript_file:
         transcript_file.write(b"\n\xff\n")
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
 
 
 BED_PROMPT = "heading out now. handle whatever the nightly job returns"
@@ -787,10 +798,10 @@ WAKE_CALL = tool_call_record("mcp__scheduler__send_later", {"delay_minutes": 30}
 PROMISE_REASON_START = "The closing reply promises the user a later report"
 LIST_REASON_START = "The closing reply lists"
 REWORKED_REPLY_INSTRUCTION = (
-    "The user has already read the held reply, so do not send it again. Then send a short reply that holds"
-    " only the corrected lines and end the turn."
+    "The user has already read that reply, so do not send it again. In your next reply, send only the"
+    " corrected lines."
 )
-SHORT_REPLY_INSTRUCTION = "Then send a short reply that names what you did and end the turn."
+SHORT_REPLY_INSTRUCTION = "In your next reply, name what you did in one short line."
 PROMISE_KEEP_CONDITION = (
     "Leave the promise as it is only when the reply already says that in one sentence, or when the user's"
     " typed words in this turn asked for a report later."
@@ -800,7 +811,7 @@ ASKED_ANSWER_SENTENCE = (
     'A question such as "what did you defer?" asks for an answer, and the open decisions in that answer'
     " still go out as question cards."
 )
-END_THE_TURN = "end the turn"
+NEXT_REPLY = "in your next reply"
 
 
 def closing_turn(prompt_text: str, *all_turn_calls: dict[str, object]) -> list[dict[str, object]]:
@@ -851,9 +862,9 @@ def test_should_hold_a_closing_reply_that_promises_a_report_or_lists_open_items(
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", all_records)
     block_output = run_gate(monkeypatch, capsys, transcript_path, reply_text=reply_text)
-    assert block_output["decision"] == "block"
+    assert "reason" in block_output
     assert block_output["reason"].startswith(reason_start)
-    assert block_output["reason"].lower().count(END_THE_TURN) == 1
+    assert block_output["reason"].lower().count(NEXT_REPLY) == 1
     assert block_output["reason"].endswith((PROMISE_KEEP_CONDITION, ASKED_ANSWER_SENTENCE))
 
 
@@ -973,7 +984,7 @@ def test_should_keep_question_cards_for_a_list_sent_in_answer_to_what_was_deferr
     transcript_path = write_records(tmp_path / "s.jsonl", closing_turn(deferred_question, READ_CALL))
     block_reason = run_gate(monkeypatch, capsys, transcript_path, reply_text=DEFERRED_REPLY)["reason"]
     assert block_reason.startswith('The closing reply lists 5 items under "What I deferred, checked')
-    assert block_reason.lower().count(END_THE_TURN) == 1
+    assert block_reason.lower().count(NEXT_REPLY) == 1
     assert block_reason.index(SHORT_REPLY_INSTRUCTION) < block_reason.index(LIST_KEEP_START)
     assert "asked for the items as a list or a table in chat" in block_reason
     assert block_reason.endswith(ASKED_ANSWER_SENTENCE)
@@ -999,7 +1010,7 @@ def test_should_keep_question_cards_for_a_list_sent_in_answer_to_what_was_deferr
         ),
     ],
 )
-def test_should_end_the_turn_once_when_findings_combine(
+def test_should_name_the_next_reply_once_when_findings_combine(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -1009,7 +1020,7 @@ def test_should_end_the_turn_once_when_findings_combine(
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", all_records)
     block_reason = run_gate(monkeypatch, capsys, transcript_path, reply_text=reply_text)["reason"]
-    assert block_reason.lower().count(END_THE_TURN) == 1
+    assert block_reason.lower().count(NEXT_REPLY) == 1
     all_positions = [block_reason.index(each_part) for each_part in all_reason_parts]
     assert all_positions == sorted(all_positions)
 
@@ -1140,11 +1151,11 @@ def test_stop_judge_sends_only_its_fixed_sentence_whatever_text_the_model_adds(
         "transcript_path": str(transcript_path),
     }
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
-    assert open_tasks_stop_gate.main() == 2
-    captured = capsys.readouterr()
-    assert json.loads(captured.out)["reason"] == NUDGE_BY_KIND[kind]
-    assert captured.err == NUDGE_BY_KIND[kind]
-    assert "push" not in captured.out + captured.err
+    assert open_tasks_stop_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    finding = take_stop_finding(SESSION_ID, GATE_RULE)
+    assert finding == NUDGE_BY_KIND[kind]
+    assert "push" not in finding
 
 
 CLOSING_QUESTION = "The disk was full. Should I clear it?"
@@ -1190,11 +1201,15 @@ def both_stop_hook_holds(
         "transcript_path": str(transcript_path),
     }
     all_holding_hooks = []
-    for each_name, each_main in [("judge", open_tasks_stop_gate.main), ("gate", final_reply_gate.main)]:
+    for each_name, each_rule, each_main in [
+        ("judge", GATE_RULE, open_tasks_stop_gate.main),
+        ("gate", "final_reply_gate", final_reply_gate.main),
+    ]:
         monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
-        if each_main() == 2:
+        assert each_main() == 0
+        assert capsys.readouterr() == ("", "")
+        if take_stop_finding(SESSION_ID, each_rule) is not None:
             all_holding_hooks.append(each_name)
-        capsys.readouterr()
     return all_holding_hooks
 
 
@@ -1250,8 +1265,7 @@ def test_should_not_call_the_judge_on_codex_or_cursor_payloads(
         PROMISE_REASON_START
     )
     cursor_path = write_cursor_work_turn(tmp_path, [{"type": "tool_use", "name": "Shell", "input": {}}])
-    cursor_output = run_cursor_gate(monkeypatch, capsys, cursor_path)
-    assert cursor_output["followup_message"]
+    assert "reason" in run_cursor_gate(monkeypatch, capsys, cursor_path)
     assert judge_stub.calls() == []
 
 
@@ -1279,7 +1293,7 @@ def test_should_block_an_untracked_work_turn_in_an_unattended_run_without_the_op
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
 
-    assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))
 
 
 def test_should_block_an_untracked_work_turn_in_an_attended_session_with_the_opt_in(
@@ -1289,7 +1303,7 @@ def test_should_block_an_untracked_work_turn_in_an_attended_session_with_the_opt
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "1")
     monkeypatch.delenv("CLAUDE_PID", raising=False)
 
-    assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))
 
 
 def test_should_hold_a_promised_report_when_the_claude_on_path_is_signed_out(

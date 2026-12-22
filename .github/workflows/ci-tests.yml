@@ -101,6 +101,7 @@ jobs:
             -r packages/claude-dev-env/scripts/pr_verification/requirements.txt \
             pytest \
             pytest-xdist \
+            hypothesis \
             pyyaml \
             psycopg \
             Pillow \
@@ -155,6 +156,7 @@ jobs:
           pip install -e packages/claude-dev-env/ \
             pytest \
             pytest-xdist \
+            hypothesis \
             pyyaml \
             psycopg \
             Pillow \

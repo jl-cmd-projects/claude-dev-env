@@ -28,6 +28,8 @@ from test_closing_question_round_gate import (
     write_records,
 )
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 DECLARATION = "Open items: none."
 LIST_READER_SUBJECT = "Fix list reader lint finding"
 LEDGER_SUBJECT = "Watch discount ledger scheduled wake"

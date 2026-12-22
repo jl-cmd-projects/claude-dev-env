@@ -8,16 +8,19 @@ Each case is a list of events played in order in a fresh scratch home::
     {"stop": {...}}                    -> Stop payload to the Stop gate
 
 A refusal event that adds one ledger file binds that file to its ``name``.
-Expectations read only hook output (stdout JSON and exit code) and the
-``answer`` field of the ledger files, so a case never depends on the ledger's
-id rule. A ledger file is any JSON object with an ``answer`` key under
+Expectations read only hook output (stdout JSON and exit code), the reply
+notes a Stop gate saved, and the ``answer`` field of the ledger files, so a
+case never depends on the ledger's id rule. A Stop event is ``held`` when the
+gate saved a note for the next prompt; the reason checks read that note. A ledger file is any JSON object with an ``answer`` key under
 ``<config>/state/auto-mode-refusals/<session_id>/``.
 
 A case passes when every expectation holds, fails when one does not, and is an
 error when a hook is missing, times out, exits with an unexpected code, or
-prints output that is not a JSON object. ``HOME`` and ``CLAUDE_CONFIG_DIR``
-always point into the scratch folder. Of the calling shell's variables, only
-``PATH``, ``LANG``, ``SYSTEMROOT``, ``TEMP`` and ``TMP`` reach a hook.
+prints output that is not a JSON object. A Stop gate that prints anything is an
+error too, since no Stop gate holds a turn. ``HOME``, ``CLAUDE_CONFIG_DIR``,
+``TMPDIR``, ``TEMP`` and ``TMP`` always point into the scratch folder. Of the
+calling shell's variables, only ``PATH``, ``LANG`` and ``SYSTEMROOT`` reach a
+hook.
 """
 
 from __future__ import annotations
@@ -44,7 +47,6 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     ALL_LEDGER_RELATIVE_PARTS,
     ALL_QUESTION_OPTIONS,
     ALL_REFUSAL_EXPECT_KEYS,
-    ALL_STOP_EXIT_CODES,
     ALL_STOP_EXPECT_KEYS,
     ANSWER_FIELD,
     ANSWER_PAIR_SEPARATOR,
@@ -54,7 +56,6 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     BASH_RESULT_TEXT,
     BASH_TOOL_NAME,
     BASH_TRANSCRIPT_KIND,
-    BLOCK_DECISION,
     CALIBRATED_LINE,
     CALIBRATION_PROBLEM_TEMPLATE,
     CARD_RESULT_TEXT,
@@ -74,7 +75,6 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     FLOW_MISSING_FILE,
     FLOW_OFF,
     FLOW_ON,
-    HOLD_EXIT_CODE,
     HOLD_STUB_FILE_NAME,
     HOME_VARIABLE,
     HOOK_TIMEOUT_SECONDS,
@@ -109,7 +109,10 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     SHOULD_STAY_QUIET_PASSED_KEY,
     STOP_EVENT_KEY,
     STOP_EVENT_NAME,
+    STOP_PASS_EXIT_CODE,
     SUMMARY_LINE_TEMPLATE,
+    TEMPORARY_DIRECTORY_NAME,
+    ALL_TEMPORARY_DIRECTORY_VARIABLES,
     TIMED_OUT_EXIT_CODE,
     TIMED_OUT_STDOUT,
     TIMESTAMP_FORMAT,
@@ -117,6 +120,8 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     TRANSCRIPT_FILE_NAME,
     UNBOUND_LEDGER_TEMPLATE,
 )
+from hooks_constants.reply_findings_constants import FINDINGS_FILE_TEMPLATE, NOTE_KEY
+from hooks_constants.session_file_id import session_file_id
 from hooks_constants.windows_filesystem import force_rmtree
 
 JsonObject = dict[str, object]
@@ -170,6 +175,10 @@ class _Scratch:
     @property
     def config_directory(self) -> Path:
         return self.root / CONFIG_DIRECTORY_NAME
+
+    @property
+    def temporary_directory(self) -> Path:
+        return self.root / TEMPORARY_DIRECTORY_NAME
 
     @property
     def transcript_path(self) -> Path:
@@ -252,6 +261,10 @@ def _hook_environment(event: JsonObject, scratch: _Scratch) -> dict[str, str]:
         if each_name in os.environ
     }
     all_variables[HOME_VARIABLE] = str(scratch.root)
+    scratch.temporary_directory.mkdir(exist_ok=True)
+    all_variables.update(
+        dict.fromkeys(ALL_TEMPORARY_DIRECTORY_VARIABLES, str(scratch.temporary_directory))
+    )
     all_variables[CONFIG_DIRECTORY_VARIABLE] = str(scratch.config_directory)
     all_variables[NO_BYTECODE_VARIABLE] = NO_BYTECODE_VALUE
     flow_setting = event.get("flow", FLOW_ON)
@@ -393,6 +406,17 @@ def _play_refusal(event: JsonObject, label: str, scratch: _Scratch) -> None:
     _check_ledger(expect, session_id, label, scratch)
 
 
+def _take_stop_notes(scratch: _Scratch, session_id: str) -> list[str]:
+    findings_path = scratch.temporary_directory / FINDINGS_FILE_TEMPLATE.format(
+        session=session_file_id(session_id)
+    )
+    if not findings_path.is_file():
+        return []
+    all_lines = findings_path.read_text(encoding="utf-8").splitlines()
+    findings_path.unlink()
+    return [str(json.loads(each_line)[NOTE_KEY]) for each_line in all_lines]
+
+
 def _play_stop(event: JsonObject, label: str, scratch: _Scratch) -> None:
     stop_fields = _substituted(event[STOP_EVENT_KEY], scratch)
     if not isinstance(stop_fields, dict):
@@ -411,16 +435,10 @@ def _play_stop(event: JsonObject, label: str, scratch: _Scratch) -> None:
     if hook_run.exit_code is None:
         scratch.all_errors.append(f"{label}: Stop gate missing at {scratch.stop_hook}")
         return
-    parsed_stdout = _parsed_stdout(hook_run)
-    is_held = parsed_stdout is not None and parsed_stdout.get("decision") == BLOCK_DECISION
-    hold_reason = parsed_stdout.get("reason", "") if parsed_stdout else ""
-    is_broken = (
-        parsed_stdout is None
-        or hook_run.exit_code not in ALL_STOP_EXIT_CODES
-        or (hook_run.exit_code == HOLD_EXIT_CODE and not is_held)
-        or not isinstance(hold_reason, str)
-    )
-    if is_broken:
+    all_notes = _take_stop_notes(scratch, session_id)
+    is_held = bool(all_notes)
+    hold_reason = "\n".join(all_notes)
+    if hook_run.exit_code != STOP_PASS_EXIT_CODE or hook_run.stdout.strip():
         scratch.all_errors.append(
             f"{label}: Stop gate exit {hook_run.exit_code}, stdout {hook_run.stdout[:200]!r}"
         )
@@ -432,11 +450,11 @@ def _play_stop(event: JsonObject, label: str, scratch: _Scratch) -> None:
         scratch.all_failures.append(f"{label}: turn {'held' if is_held else 'ended'}")
     if expect.get("stdout_empty") and hook_run.stdout.strip():
         scratch.all_failures.append(f"{label}: Stop gate printed {hook_run.stdout[:120]!r}")
-    _check_text(str(hold_reason), expect, "reason_contains", "reason_excludes", label, scratch)
+    _check_text(hold_reason, expect, "reason_contains", "reason_excludes", label, scratch)
     count_rule = expect.get("reason_holds_count_of")
     if isinstance(count_rule, dict):
         all_candidate_texts = count_rule.get("texts", [])
-        found_count = sum(1 for each_text in all_candidate_texts if each_text in str(hold_reason))
+        found_count = sum(1 for each_text in all_candidate_texts if each_text in hold_reason)
         if found_count != count_rule.get("count"):
             scratch.all_failures.append(
                 f"{label}: hold holds {found_count} of the listed texts, expected {count_rule.get('count')}"

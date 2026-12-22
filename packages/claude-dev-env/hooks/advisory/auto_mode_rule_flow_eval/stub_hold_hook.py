@@ -4,11 +4,11 @@
 ::
 
     PermissionDenied -> writes one pending ledger file per refusal, prints nothing
-    Stop             -> holds the turn: block decision on stdout, exit 2
+    Stop             -> saves a reply note, prints nothing
 
 It must score 0 on every ``should stay quiet`` case, which shows that no such
-case passes when a hook records and holds on every event. It logs each hold
-with ``log_hook_block``, which writes under ``HOME`` and never to stdout.
+case passes when a hook records on every event. It logs each finding with
+``log_hook_block``, which writes under ``HOME`` and never to stdout.
 """
 
 from __future__ import annotations
@@ -26,19 +26,18 @@ if _hooks_root_directory not in sys.path:
 from hooks_constants.auto_mode_rule_flow_runner_constants import (
     ALL_LEDGER_RELATIVE_PARTS,
     CONFIG_DIRECTORY_VARIABLE,
-    HOLD_EXIT_CODE,
     STOP_EVENT_NAME,
     STUB_HOLD_REASON,
 )
 from hooks_constants.hook_block_logger import log_hook_block
+from hooks_constants.stop_hook_note import defer_stop_finding
 
 
 def main() -> int:
     payload = json.load(sys.stdin)
     if payload.get("hook_event_name") == STOP_EVENT_NAME:
         log_hook_block(Path(__file__).name, STOP_EVENT_NAME, STUB_HOLD_REASON)
-        sys.stdout.write(json.dumps({"decision": "block", "reason": STUB_HOLD_REASON}))
-        return HOLD_EXIT_CODE
+        return defer_stop_finding(payload, Path(__file__).stem, STUB_HOLD_REASON)
     ledger_directory = Path(os.environ[CONFIG_DIRECTORY_VARIABLE]).joinpath(
         *ALL_LEDGER_RELATIVE_PARTS, str(payload.get("session_id"))
     )
