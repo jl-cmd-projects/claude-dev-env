@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.202.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.3...claude-dev-env-v8.202.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** record Stop hook findings as next-prompt notes ([#3090](https://github.com/jl-cmd-projects/claude-dev-env/issues/3090)) ([b7c6afc](https://github.com/jl-cmd-projects/claude-dev-env/commit/b7c6afc933c411a4d0ca24ff27698155c8f82041))
+
 ## [8.202.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.2...claude-dev-env-v8.202.3) (2026-12-22)
 
 
