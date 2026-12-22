@@ -48,7 +48,7 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
     HOOK_EVENT_NAME,
 )
 from hooks_constants.cloud_session import is_cloud_session
-from hooks_constants.enter_worktree_prefetch_constants import (  # noqa: E402
+from hooks_constants.enter_worktree_prefetch_constants import (
     ENTER_WORKTREE_PATH_INPUT_KEY,
     ENTER_WORKTREE_TOOL_NAME,
     GIT_FETCH_TIMEOUT_SECONDS,
@@ -103,7 +103,7 @@ def prompting_path_decision(payload_by_field: dict[str, object]) -> dict[str, ob
     full_path = os.path.normpath(os.path.join(str(payload_by_field.get("cwd") or ""), path))
     if MANAGED_WORKTREES_FOLDER in Path(full_path).as_posix():
         return None
-    deny_reason = PROMPTING_PATH_DENY_REASON.format(path=shlex.quote(path))
+    deny_reason = PROMPTING_PATH_DENY_REASON.format(path=shlex.quote(full_path))
     log_hook_block(
         Path(__file__).name,
         HOOK_EVENT_NAME,

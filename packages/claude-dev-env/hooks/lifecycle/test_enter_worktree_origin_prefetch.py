@@ -202,18 +202,23 @@ def _decision_for(path: str, is_cloud: bool, cwd: str = "/home/user/app") -> dic
 
 
 @pytest.mark.parametrize(
-    "path",
+    ("path", "destination"),
     [
-        "/tmp/session/scratchpad/ship/keyword-threads",
-        "../ship/kit",
-        "/home/user/app/.claude/worktrees/../../../kit",
-        "/tmp/my work/kit",
+        (
+            "/tmp/session/scratchpad/ship/keyword-threads",
+            "/tmp/session/scratchpad/ship/keyword-threads",
+        ),
+        ("../ship/kit", "/home/user/ship/kit"),
+        ("/home/user/app/.claude/worktrees/../../../kit", "/home/user/kit"),
+        ("/tmp/my work/kit", "/tmp/my work/kit"),
+        ("-fix", "/home/user/app/-fix"),
     ],
 )
-def test_should_refuse_a_cloud_move_that_would_ask_the_person(path: str) -> None:
+def test_should_refuse_a_cloud_move_that_would_ask_the_person(path: str, destination: str) -> None:
     decision = _decision_for(path, is_cloud=True)
     assert decision["permissionDecision"] == "deny"
-    assert f"cd {shlex.quote(path)}" in str(decision["permissionDecisionReason"])
+    command = f"cd {shlex.quote(os.path.normpath(destination))}"
+    assert command in str(decision["permissionDecisionReason"])
 
 
 @pytest.mark.parametrize(
