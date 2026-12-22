@@ -91,9 +91,9 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const current = await read($, state)
-    const lines = view(current, e.props.isWorking, e.props.maxRows)
     const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
     const told = await read($, notice)
+    const lines = view(current, e.props.isWorking, e.props.maxRows - (isArchivable ? 1 : 0) - (told ? 1 : 0))
     const below = await next(e)
 
     return (
