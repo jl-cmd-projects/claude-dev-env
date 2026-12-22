@@ -79,7 +79,7 @@ def main() -> None:
     claude_path = judge_executable()
     if claude_path is None:
         return
-    hook_input = sys.stdin.read()
+    hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
             lambda each_prompt: model_answer(
