@@ -11,11 +11,7 @@ remembered answer, unanswered ones included::
     answer_once(("origin", "/repo"), read_origin)      -> runs read_origin: no run is open
 
 The gate process starts its read deadlines first, so every read fits the
-host's timeout. Two deadlines are fixed points from that start::
-
-    start            start + 12 s                 start + 20 s
-      |-- proof and look reads --|-- follow-up reads only --|
-      |-------------- follow-up reads ----------------------|
+host's timeout. The deadline is a fixed point, 20 s from that start.
 
 A read gets the smaller of its own timeout and the time left in its
 slice. A read with no time left is skipped and comes back unanswered. A
@@ -26,40 +22,28 @@ own timeout. With no deadlines started, as in a library call or a
 unit test, each read keeps its own timeout. The run also counts every read
 that stopped at a timeout, its own or the shared deadline, which tells a
 read that gave no answer in time apart from one that failed fast.
-
-A transcript scan answers to the same deadlines through
-``transcript_lines_within_slice``, which reads the clock before each line
-and before each file block, so one long line cannot hold the gate. The run
-counts each scan the deadline stopped, apart from the reads it cut short.
 """
 
 from __future__ import annotations
 
-import functools
-import math
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import BinaryIO, TypeVar, cast
+from typing import TypeVar, cast
 
 hooks_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking.gate_child_process import close_job, job_holding, started_child, stop_child
-from hooks_constants.gate_run_reads_constants import (
-    FOLLOWUP_READS_SECONDS,
-    PROOF_AND_LOOK_READS_SECONDS,
-)
-from hooks_constants.transcript_skill_scan_constants import TRANSCRIPT_BLOCK_BYTES, TRANSCRIPT_LINE_BYTE_CAP
-from transcript_skill_scan import ScanCaps, transcript_lines_newest_first
+from hooks_constants.gate_run_reads_constants import FOLLOWUP_READS_SECONDS
 
 AnswerType = TypeVar("AnswerType")
 
@@ -70,8 +54,7 @@ class ReadSlice(Enum):
     The lifecycle gate reads in ``FOLLOWUP``.
     """
 
-    PROOF_AND_LOOK = PROOF_AND_LOOK_READS_SECONDS
-    FOLLOWUP = PROOF_AND_LOOK_READS_SECONDS + FOLLOWUP_READS_SECONDS
+    FOLLOWUP = FOLLOWUP_READS_SECONDS
 
 
 @dataclass
@@ -83,13 +66,11 @@ class GateRun:
         answer_by_question     every answer read in the run, unanswered ones included
         was_read_cut_short     a deadline skipped a read or stopped one below its own timeout
         timed_out_read_count   reads that stopped at a timeout, their own or the shared deadline
-        cut_scan_count         transcript scans the deadline stopped
     """
 
     answer_by_question: dict[Hashable, object] = field(default_factory=dict)
     was_read_cut_short: bool = False
     timed_out_read_count: int = 0
-    cut_scan_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -168,9 +149,9 @@ def read_allowance(own_timeout_seconds: float, read_slice: ReadSlice) -> float |
 
     ::
 
-        no deadlines started, own timeout 5          -> 5
-        3 s left in the proof and look slice, own 5  -> 3
-        the slice's deadline passed                  -> None
+        no deadlines started, own timeout 5   -> 5
+        3 s left in the slice, own timeout 5  -> 3
+        the slice's deadline passed           -> None
 
     Args:
         own_timeout_seconds: The timeout the read carries on its own.
@@ -195,71 +176,6 @@ def _note_read_timed_out() -> None:
     run = open_gate_run.get()
     if run is not None:
         run.timed_out_read_count += 1
-
-
-def _note_scan_cut_short() -> None:
-    run = open_gate_run.get()
-    if run is not None:
-        run.cut_scan_count += 1
-
-
-def lines_within_slice(all_lines: Iterable[str], read_slice: ReadSlice) -> Iterator[str]:
-    """Yield each line until the slice's deadline passes, then stop and count the scan as cut.
-
-    ::
-
-        no deadlines started                  -> every line
-        the deadline passes after line 3      -> lines 1 to 3; the open run counts one cut scan
-        the deadline passed before the scan   -> no line; the open run counts one cut scan
-
-    A scan that reads through this answers to the same clock as the reads, so
-    a long transcript cannot hold the gate past its slice.
-
-    Args:
-        all_lines: The lines the scan reads, in the order it reads them.
-        read_slice: The slice whose deadline the scan answers to.
-    """
-    for each_line in all_lines:
-        if not _scan_may_continue(read_slice):
-            return
-        yield each_line
-
-
-def _scan_may_continue(read_slice: ReadSlice) -> bool:
-    if read_allowance(math.inf, read_slice) is not None:
-        return True
-    _note_scan_cut_short()
-    return False
-
-
-def transcript_lines_within_slice(
-    transcript: BinaryIO,
-    encoding: str,
-    errors: str,
-    read_slice: ReadSlice,
-    block_size: int = TRANSCRIPT_BLOCK_BYTES,
-    line_byte_cap: int = TRANSCRIPT_LINE_BYTE_CAP,
-) -> Iterator[str]:
-    """Yield the transcript's lines newest first until the slice's deadline passes.
-
-    ::
-
-        b"one\\r\\ntwo\\n", time left              -> "two", "one"
-        a 2 GB newest line, deadline in 3 s    -> stops between blocks at the deadline; one cut scan
-        a line over the cap, time left         -> the newer lines, then stops; one cut scan
-
-    Args:
-        transcript: The transcript opened in binary mode.
-        encoding: The text encoding of the transcript.
-        errors: The decode errors policy, such as ``"replace"``.
-        read_slice: The slice whose deadline the scan answers to.
-        block_size: The bytes read from the file at a time.
-        line_byte_cap: The most bytes one line may hold.
-    """
-    keeps_reading = functools.partial(_scan_may_continue, read_slice)
-    caps = ScanCaps(line_byte_cap, on_cap_passed=_note_scan_cut_short)
-    all_lines = transcript_lines_newest_first(transcript, encoding, errors, block_size, keeps_reading, caps)
-    return lines_within_slice(all_lines, read_slice)
 
 
 def child_stdout(
