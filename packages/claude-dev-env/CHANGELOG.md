@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.3...claude-dev-env-v8.201.4) (2026-12-22)
+
+
+### Documentation
+
+* **handoff:** turn the handoff skill into seven steps ([#3078](https://github.com/jl-cmd-projects/claude-dev-env/issues/3078)) ([242a31b](https://github.com/jl-cmd-projects/claude-dev-env/commit/242a31baabc9b858e0ebf6cbfdad3d987e217b67))
+
 ## [8.201.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.2...claude-dev-env-v8.201.3) (2026-12-22)
 
 
