@@ -1,26 +1,55 @@
-:root { color-scheme: light dark; --ink-2: var(--ink); --ink-3: var(--ink); --accent: #7a2e14; --green: #1c5426; --amber: #5f3f06; --red: #8f1d17; --on-accent: #ffffff; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ink-2: var(--ink); --ink-3: var(--ink); --accent: #f6bba5; --green: #9fdcaa; --amber: #f2cc80; --red: #f7b3ab; --on-accent: #1f1e1d; } }
-:root[data-theme="dark"] { --ink-2: var(--ink); --ink-3: var(--ink); --accent: #f6bba5; --green: #9fdcaa; --amber: #f2cc80; --red: #f7b3ab; --on-accent: #1f1e1d; }
-body { background: var(--paper); color: var(--ink); font: 430 16px/1.6 var(--sans); }
-small, code, bdi, .mk-cap, .mk-label, .mk-bar, .fig-cap, .c-lang, .c-lines, .c-body td,
-.pl-num, .pl-chev, .pl-bdg, p.pl-claim, doc-claim > .pl-row > .pl-claim, .pl-body > p, .pl-body > ul, .pl-body > doc-note,
+:root { color-scheme: light dark; --light: initial; --dark: ; }
+:root[data-theme="light"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
+:root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
+:root:root:root {
+  --paper: var(--light, #f7f7f4) var(--dark, #12151a); --card: var(--light, #ffffff) var(--dark, #1b1f27); --sunk: var(--light, #eceeed) var(--dark, #0c0e12);
+  --ink: var(--light, #14181d) var(--dark, #eef1f4); --ink-2: var(--ink); --ink-3: var(--ink);
+  --line: var(--light, #cfd5db) var(--dark, #39414d); --line-2: var(--line);
+  --band: var(--light, #0f2f57) var(--dark, #0b1f3a);
+  --accent: var(--light, #12437f) var(--dark, #a9caff); --accent-soft: var(--light, #e4edfa) var(--dark, #1a2a42); --on-accent: var(--light, #ffffff) var(--dark, #0a1220);
+  --blue: var(--accent); --blue-soft: var(--accent-soft);
+  --amber: var(--light, #6b3d00) var(--dark, #f3c277); --amber-soft: var(--light, #fdeccb) var(--dark, #33260f);
+  --red: var(--light, #8a1c13) var(--dark, #ffb3a9); --red-soft: var(--light, #fde5e1) var(--dark, #3a1d1b);
+  --green: var(--light, #0b5030) var(--dark, #86dcab); --green-soft: var(--light, #ddf1e5) var(--dark, #14301f);
+  --purple: var(--light, #3c4758) var(--dark, #c3ccda); --purple-soft: var(--light, #e9ecf0) var(--dark, #252b35);
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --r: 10px; --float: 0 4px 14px rgb(0 0 0 / .18);
+}
+body { padding-top: 0; font: 400 17px/1.55 var(--sans); }
+h1 { margin: 0 0 20px; padding: 32px 0; font-size: clamp(32px, 5vw, 48px); line-height: 1.08; color: #ffffff; background: var(--band); box-shadow: 0 0 0 100vmax var(--band); clip-path: inset(0 -100vmax); }
+h2 { font-size: 28px; }
+doc-claim[data-l="1"] > .pl-row > .pl-claim { font: 500 22px/1.25 var(--serif) !important; }
+@media (min-width: 1180px) { .nw-toc.rail { inset: 0 auto 0 0; width: 250px; padding: 32px 10px 90px 14px; background: var(--paper); border-right: 1px solid var(--line); z-index: 40; } }
+.pl-body > p, .pl-body > ul { font-size: 17px !important; }
+
+small, code, bdi, h4, th, table, dl.kv, dl.kv dt, pre, figcaption, details > summary, .caption, .dek, .kicker, .meta, .pill,
+.mk-cap, .mk-label, .mk-bar, .fig-cap, .fig-zoom, .mc-to, .mc-hint, .mc-now, .mc-now *,
+.pl-num, .pl-chev, .pl-bdg, p.pl-claim, doc-note, doc-note > strong:first-child,
 doc-ask::before, doc-ask label small, doc-ask label .sug, doc-ask label > span,
-.nw-askrow .s, .nw-askrow .q small, .nw-btn, .nw-next, .nw-respond, .nw-cbtn, .fig-zoom, .tr-name, .tr-guide, .tr-note, .cl-note, .cl-loc, .mc-to, .mc-hint { font-size: 16px !important; }
-.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
-.nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on, .nw-askrow.todo .s, .nw-asks .ttl b.todo, .nw-pop.note .k { color: var(--on-accent) !important; }
-.mk-frame.terminal .mk-bar { color: #e6e3dc; }
-doc-note, doc-note > strong:first-child { font-size: 16px !important; }
-:root { --blue: #1d4a85; --purple: #4f2f96; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --blue: #b9d3f5; --purple: #d3c3f5; } }
-:root[data-theme="dark"] { --blue: #b9d3f5; --purple: #d3c3f5; }
-doc-note, doc-note > strong:first-child, .pill, .kicker, .dek, .meta, h4, th, table, figcaption, .caption, details > summary, pre,
-.nw-toc, .nw-toc a, .nw-toc a.h3, .nw-toc a.ask, .nw-toc .ttl, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-sheet .hint, .nw-send-state,
-.nw-sheet .body pre, .nw-asks .ttl, .nw-asks .ttl b, .nw-askrow, .nw-askrow .k, .nw-toast, .nw-pin-list, .nw-err, .nw-bar .nw-respond .n,
-doc-claim[data-l="1"] > .pl-row > .pl-num, doc-claim[data-l="2"] > .pl-row > .pl-claim { font-size: 16px !important; }
-.has-comment > .nw-cbtn, .nw-cbtn.on, .nw-bar .nw-respond .n, .nw-bar .nw-next { background: var(--accent); }
-.nw-bar .nw-respond .n.ok { background: var(--green); color: var(--on-accent); }
-.nw-bar .nw-respond .n { color: var(--on-accent); }
-doc-changes, doc-changes b, .ch-tag, .ch-n, .q-head, .q-via, .q-from, .q-at, .q-body { font-size: 16px !important; }
-.cl-head, .cl-kind, .cl-title, .cl-counts, .cl-counts b, .cl-nm, .cl-rail, .cl-tg, .c-cap, .c-pin b, .mc-now, .mc-now b, .mc-now i, .mc-now span, .nw-pin-dot, svg.nw text, svg.nw .node text.sub, svg.nw .node text.more, svg.nw .edge text, svg.nw .group text { font-size: 16px !important; }
+doc-changes, doc-changes b, .ch-tag, .ch-n, .q-head, .q-via, .q-from, .q-at, .q-body,
+.c-lang, .c-lines, .c-cap, .c-pin b, .c-body td, .cl-head, .cl-kind, .cl-title, .cl-counts, .cl-counts b, .cl-nm, .cl-rail, .cl-tg, .cl-note, .cl-loc, .tr-name, .tr-guide, .tr-note,
+.nw-askrow, .nw-askrow .k, .nw-askrow .s, .nw-askrow .q small, .nw-asks .ttl, .nw-asks .ttl b, .nw-bar .nw-respond .n, .nw-btn, .nw-cbtn, .nw-err, .nw-next, .nw-pin-dot, .nw-pin-list, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-respond, .nw-send-state, .nw-sheet .hint, .nw-toast, .nw-toc, .nw-toc a, .nw-toc .ttl,
+.sc-ent td, .sc-ent tr.pk td.f::before, .cl-row .cl-nm::before, .cl-row .cl-nm::after, .cl-det doc-code, .cl-ex-kind, .cl-ex-note, .cl-files, .cl-file,
+.tr-row .tr-name::after, doc-ask label doc-code, .mc-kind, .mc-events .lbl::after, .mc-path .lbl, .mc-log td, .mc-desc,
+h2 .sec-n, kbd, samp, ol.steps > li::before, doc-note::before, .c-head, .c-body, .c-pin, doc-code .c-edit, .fig-cap .legend, .sc-ent, .sc-ent h5,
+doc-calls, .cl-acts button, .cl-det, .cl-ex-hd, .cl-files-h, doc-tree, doc-claim[data-l="2"] > .pl-row > .pl-claim, .mk-frame.browser .mk-bar .url,
+doc-ask.changed::after, doc-ask textarea, doc-ask input[type="text"], doc-ask select, doc-ask .range-row, doc-ask ol.rank li::before,
+doc-ask ol.rank li button, h3 .anchor, .nw-pop.note .k, .mc-head, .mc-btn, .mc-say, .mc-say .now,
+.mc-events .lbl, .mc-ev, .mc-path, .mc-log, .mc-card, .mc-name, .mc-here, .mc-go, .mc-stage > .stage-h, .stage-h,
+svg.nw:not(.machine) text { font-size: 16px !important; }
+
+.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text,
+.card.drop, .c-body tr.rem td.ln, .sc-ent.gone, .sc-ent h5 small { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }
-.nw-pin-dot { color: var(--on-accent); }
+.mk-frame.terminal .mk-bar { color: #e6e3dc; }
+.mk-frame.desktop .mk-bar { color: #333333; }
+.mk-frame.browser .mk-bar .url { color: #4d4d4d; }
+.nw-bar .nw-respond .n, .nw-bar .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on { background: var(--accent); }
+.nw-bar .nw-respond .n.ok { background: var(--green); }
+.nw-bar .nw-respond .n, .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on, .nw-askrow.todo .s, .nw-asks .ttl b.todo, .nw-pop.note .k, .nw-pin-dot { color: var(--on-accent) !important; }
+.mc-say .now { color: var(--paper); }
+.mc-kind { color: var(--on-accent); }
+.nw-pin-dot.nw-cmark, .nw-pin-dot.lost { color: var(--paper) !important; }

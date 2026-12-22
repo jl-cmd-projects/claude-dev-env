@@ -100,7 +100,7 @@ def prompting_path_decision(payload_by_field: dict[str, object]) -> dict[str, ob
     path = tool_input.get(ENTER_WORKTREE_PATH_INPUT_KEY)
     if not isinstance(path, str) or not path or not is_cloud_session():
         return None
-    full_path = os.path.normpath(os.path.join(str(payload_by_field.get("cwd") or ""), path))
+    full_path = os.path.realpath(os.path.join(str(payload_by_field.get("cwd") or ""), path))
     if MANAGED_WORKTREES_FOLDER in Path(full_path).as_posix():
         return None
     deny_reason = PROMPTING_PATH_DENY_REASON.format(path=shlex.quote(full_path))
