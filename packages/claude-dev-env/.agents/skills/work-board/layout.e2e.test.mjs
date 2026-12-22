@@ -124,22 +124,22 @@ test('should say how long an item has waited and how overdue the board is', { sk
         await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
         return (await page.innerText('main')).replace(/\s+/g, ' ');
     };
-    assert.match(await readBoard(0), /Order history tests ?, waiting 10 hours/);
+    assert.match(await readBoard(0), /Order history tests ?, last activity 10 hours ago/);
     assert.match(await readBoard(12), /The next update was due by \d+:\d\d [AP]M, so it is overdue by 8 minutes\./);
 });
 
-test('should keep the focused link and an open list while the waiting times move on', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+test('should keep the focused link and an open list while the last activity times move on', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
     const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     context.after(() => browser.close());
     const page = await browser.newPage();
     await page.clock.install({ time: new Date(now_ms) });
     await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
-    assert.match(await page.innerText('#needlist'), /waiting 10 hours/);
+    assert.match(await page.innerText('#needlist'), /last activity 10 hours ago/);
     await page.locator('#needlist a').first().focus();
     await page.locator('#channels details summary').first().click();
     await page.locator('#needlist a').first().focus();
     await page.clock.fastForward(3 * 3_600_000);
-    assert.match(await page.innerText('#needlist'), /waiting 13 hours/);
+    assert.match(await page.innerText('#needlist'), /last activity 13 hours ago/);
     assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
     assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
 });

@@ -216,7 +216,7 @@ const draw = (id, html) => {
 const STATE_CLASS = { working: "moving", attention: "you", quiet: "idle", stale: "stuck", invalid: "stuck", empty: "idle" };
 const ITEM_CLASS = { failed: "stuck", waiting: "you", review: "you", silent: "stuck", working: "moving", done: "done" };
 const STATE_WORDS = { failed: "Stuck", waiting: "Needs you", review: "Needs you", silent: "Not updating", working: "Moving", done: "Done" };
-const waitFor = (item, now_ms) => (item.last_activity_ms === null ? "" : `waiting ${span((now_ms - item.last_activity_ms) / 1000)}`);
+const waitFor = (item, now_ms) => (item.last_activity_ms === null ? "" : `last activity ${ago((now_ms - item.last_activity_ms) / 1000)}`);
 const right = (item, now_ms) => {
   if (item.needs_you) return [STATE_WORDS[item.flag], waitFor(item, now_ms)].filter(Boolean).join(", ");
   if (item.flag === "silent") return `Not updating for ${span(item.silent_seconds)}`;
