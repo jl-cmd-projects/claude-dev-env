@@ -6,7 +6,7 @@
 <title>Agent status</title>
 <meta name="claude:search" content="A live status board for one AI agent's run. It shows time left, overall progress, what the agent is doing now, the remaining tasks and what needs a person, and it says so when updates stop arriving. Like a mission control readout or a build monitor.">
 <meta name="agent-status:schema" content="agent-status/1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap" media="print" onload="this.media=\'all\'">
 <style id="page-kit"></style>
 <style>
 .masthead p { max-width: 72ch; }
@@ -19,6 +19,7 @@
 .lead { font: 500 24px/1.3 var(--serif); }
 .fact-pills { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .fact-pill { padding: 3px 12px; border-radius: 99px; background: var(--idle-wash); font-size: 16px; max-width: 100%; overflow-wrap: anywhere; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tasks { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); overflow: clip; }
 .tasks ol { list-style: none; padding: 0; }
 .tasks li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px var(--s3); align-items: baseline; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
@@ -74,7 +75,8 @@ body[data-status="working"] .now.moving > .mark { animation: pulse 1.6s ease-in-
   <p id="nudge" hidden></p>
 </header>
 <main class="page">
-  <div class="callout" id="alert" hidden role="alert"><h3 id="alerttitle"></h3><p id="alerttext"></p><p id="alertflag" hidden></p><ul id="alertlist" hidden></ul><details id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
+  <p class="unseen" id="alertsay" role="alert"></p>
+  <div class="callout" id="alert" hidden><h3 id="alerttitle"></h3><p id="alerttext"></p><p id="alertflag" hidden></p><ul id="alertlist" hidden></ul><details id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
   <div class="split">
     <section class="section work" aria-label="Tasks">
       <p class="lead" id="activity" hidden></p>
@@ -270,6 +272,7 @@ const paint = () => {
   if (watch.flagged_at_ms !== null) put("alertflag", `You were flagged at ${clock(watch.flagged_at_ms)}.`);
   const alert = alertFor(status_view);
   $("alert").hidden = !alert;
+  put("alertsay", alert ? headlineFor(status_view, "") : "");
   if (alert) { $("alert").className = `callout ${alert.state}`; put("alerttitle", alert.title); put("alerttext", alert.text); }
   $("alertlist").hidden = $("alertwhy").hidden = status !== "invalid";
   if (status === "invalid") {
@@ -283,7 +286,7 @@ const paint = () => {
   const open_tasks = status_view.tasks.filter(task => TASK_ORDER.includes(task.state)).sort((a, b) => rankOf(a) - rankOf(b));
   const finished_tasks = status_view.tasks.filter(task => !TASK_ORDER.includes(task.state));
   const [resting_state, resting_text] = status === "invalid" ? ["idle", "Tasks return when the data passes its checks."]
-    : finished_tasks.length ? ["done", finished_tasks.some(task => task.state === "done") ? "Every task is done." : "Every task was skipped."]
+    : finished_tasks.length ? ["done", finished_tasks.every(task => task.state === "done") ? "Every task is done." : finished_tasks.every(task => task.state === "skipped") ? "Every task was skipped." : "Every task is done or skipped."]
     : ["idle", "Tasks and time left appear here when the agent writes its first status."];
   putMarkup("list", open_tasks.map(task => rowFor(task, is_stale, status_view.eta, status_view.current?.id)).join("") || `<li class="${resting_state}"><span class="mark"></span><span class="t">${resting_text}</span></li>`);
   $("done-tasks-fold").hidden = !finished_tasks.length;

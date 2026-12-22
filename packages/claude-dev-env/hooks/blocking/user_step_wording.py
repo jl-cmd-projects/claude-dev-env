@@ -42,7 +42,7 @@ such as "I couldn't reproduce" or "I can't tell"::
     ok:   I couldn't reproduce the failure on main.
 
 The rule behind every shape below: a wrong hold costs the agent one step, and
-a wrong skip hides a step from the user. So an unclear line is held, and a
+a wrong skip hides a step from the user. So an unclear line is flagged, and a
 match is skipped only in the shapes this text names. The open tasks gate does
 not call this reader for a quiet wake turn, as
 ``open_tasks_stop_gate.is_quiet_wake_turn`` reads one.
@@ -51,9 +51,9 @@ A match is skipped when its clause negates it. The clause is the text before
 the match on the same line, back to a sentence mark, a comma, a semicolon, a
 colon, a table bar, or one of the words and, but, so, then, and while. The read
 looks 240 characters back for it. A line break always ends a clause, so
-"Nothing on this list" wrapped onto "needs you." is held. A carriage return
+"Nothing on this list" wrapped onto "needs you." is flagged. A carriage return
 counts as a line break. A paragraph that holds another character that ends a
-line for ``str.splitlines``, such as a form feed or U+2028, is held at every
+line for ``str.splitlines``, such as a form feed or U+2028, is flagged at every
 match, since readers do not agree on where its lines end.
 
 The clause is read as words. A word is a run of characters with white space,
@@ -61,7 +61,7 @@ or an end of the paragraph, on each side. It counts only when all of it sits
 inside the clause and it ends before the match. The asterisks and underscores
 at its two ends are removed, and the rest must equal a negating word. So
 "**No** item needs you." is skipped, and "No-reply inbox needs your record",
-"(Nothing here needs you.)", and "Nothing*needs you." are held. Three shapes
+"(Nothing here needs you.)", and "Nothing*needs you." are flagged. Three shapes
 negate a match:
 
 - nothing, none, or nobody anywhere in the clause;
@@ -97,7 +97,7 @@ form is closed, it sits on one line, and it reads in this order::
 Up to eight spaces, tabs, or Markdown emphasis marks may sit on each side of
 the colon or dash, and up to three emphasis marks on each side of the closing
 mark, as in ``**Action required:** none.`` Every other wording after a match is
-held: "Action required: NO_PROXY must list the host", "blocked on you - nothing
+flagged: "Action required: NO_PROXY must list the host", "blocked on you - nothing
 else is holding it", "Action required: none. Merge item 12 first.", "Action
 required: no", where a bare no can be an answer or an abbreviation, a
 "What needs you" heading over a paragraph that says "Nothing.", and a match
@@ -134,13 +134,13 @@ character entity between two words of a phrase breaks it.
 These shapes read words. They do not read grammar, so a line can hold a
 negating word in the same clause and still hand over a step, and that line is
 skipped. The gate reads the whole reply and every sent file, and one phrase
-outside the shapes is enough to hold the turn.
+outside the shapes is enough to flag the line.
 
 Fences, HTML blocks, quoted paragraphs, and code spans are left out of Markdown
 and plain text first, and each paragraph is read on its own. A code span reads
 as a space between the words of a phrase. Everywhere else it reads as U+FFFC,
 a character that is no letter and no white space, and one in the text itself
-reads the same way. A match is held when a run of characters with no white
+reads the same way. A match is flagged when a run of characters with no white
 space holds that character joined to others, as in ``Not`-`e`` and "api`/`web".
 That rule comes before the three negating shapes and the "say when" rule, so
 it holds a match they would skip. The label form is read first, so a joined
@@ -152,7 +152,7 @@ does a word that touches the match, as in ``It isn't a b c d`x`needs you.``
 The asterisks and underscores at the two ends of a run are removed first, so
 ``No **`x`** item needs you.`` is skipped. The label form does not reach
 across a code span, so "Action required: none." with a code span after it is
-held.
+flagged.
 
 An HTML file is read as its text, one block at a time, with every tag removed
 and the contents of script, style, template, title, textarea, noscript, code,

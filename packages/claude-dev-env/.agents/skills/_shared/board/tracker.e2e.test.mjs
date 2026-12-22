@@ -34,6 +34,7 @@ test('should lead with what needs the reader, show each item once and find a fin
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
   assert.deepEqual(await page.locator('[data-item="date"] a').allInnerTexts(), ['Plan', 'Notes']);
+  assert.equal(await page.getByText('Script', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Your 2 steps to create Status Page').count(), 1);
 
   await page.fill('#search', 'setup');

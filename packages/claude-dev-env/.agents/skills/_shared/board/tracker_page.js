@@ -44,13 +44,15 @@ const changedParts = item => [].concat(item.changed_parts || []);
 const isUnread = item => Number(item.changed_round) > CHANGE_BASELINE && changedParts(item).length > 0;
 if (ITEMS.some(item => isUnread(item) && item.owner !== state.owner)) state.owner = "all";
 
+const isWebAddress = address => { try { return ["http:", "https:"].includes(new URL(address, "https://page.invalid/").protocol); } catch { return false; } };
+
 const rowFor = item => {
   const lane = laneOf(item);
   const step = item.status === "doing" ? 2 : item.card ? 1 : 0;
   const stamps = Object.fromEntries((item.changed_round ? changedParts(item) : []).map(part => [ROW_PARTS[part] ?? part, item.changed_round]));
   const points = [].concat(item.summary || []);
   const owner_steps = item.proposal && (lane !== "done" || (isUnread(item) && changedParts(item).includes("steps"))) ? item.owner_steps || [] : [];
-  const links = item.links || [];
+  const links = (item.links || []).filter(each => isWebAddress(each.url));
   const is_shown = { next: item.next, links: links.length, steps: owner_steps.length, summary: points.length };
   const removed = isUnread(item) ? changedParts(item).filter(part => REMOVED_WORDS[part] && !is_shown[part]) : [];
   return {

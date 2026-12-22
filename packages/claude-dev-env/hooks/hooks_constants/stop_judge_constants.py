@@ -114,10 +114,10 @@ PROMISE_KIND = "promise"
 ALL_TROUBLE_KINDS = (UNNEEDED_ASK_KIND, UNFINISHED_KIND, PROMISE_KIND, TASK_LIST_KIND)
 NUDGE_BY_KIND = {
     UNNEEDED_ASK_KIND: (
-        "The user does not need to answer that ask. Take the step yourself when it is part of the request, or take"
-        " the ask out, and do not ask for it in another way. Then end the turn."
+        "The user does not need to answer that ask. Take the step yourself when it is part of the request, and do"
+        " not ask for it again in any way."
     ),
-    UNFINISHED_KIND: "Part of the request is still open and you can do it yourself, so do it now, then end the turn.",
-    PROMISE_KIND: "Take out the later check, note, or report the user did not ask for, then end the turn.",
-    TASK_LIST_KIND: "Bring the task list in step with the work: close what is done, add what is still open, then end the turn.",
+    UNFINISHED_KIND: "Part of the request is still open and you can do it yourself, so do it now.",
+    PROMISE_KIND: "In later replies, offer no check, note, or report the user did not ask for.",
+    TASK_LIST_KIND: "Bring the task list in step with the work: close what is done, add what is still open.",
 }

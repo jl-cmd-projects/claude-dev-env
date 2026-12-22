@@ -149,3 +149,17 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   await page.locator('main').getByText('Old draft').waitFor();
   assert.equal(await page.innerText('#headline'), '2 of 3 agents moving');
 });
+
+test('should show finished agents at once when a filter or a search asks for them', async context => {
+  const page = await openHub(context, { sessions: [session('session_done', 'Label cleanup', 'COMPLETED'), session('session_rest', 'Old draft', 'REVIEW_READY')] });
+  if (!page) return;
+  const finished = page.getByRole('link', { name: 'Label cleanup' });
+  await page.locator('#done summary').waitFor();
+  assert.equal(await finished.isVisible(), false);
+  await page.click('[data-filter="done"]');
+  assert.equal(await finished.isVisible(), true);
+  await page.click('[data-filter="done"]');
+  assert.equal(await finished.isVisible(), false);
+  await page.fill('#search', 'label');
+  assert.equal(await finished.isVisible(), true);
+});

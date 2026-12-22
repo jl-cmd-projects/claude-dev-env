@@ -10,6 +10,8 @@ from test_closing_question_round_gate import (
     typed_prompt_record,
 )
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 PULL_REQUEST_LINE = (
     "I updated the title and description of pull request 10037. It is waiting on you to approve it."
 )

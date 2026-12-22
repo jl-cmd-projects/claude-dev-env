@@ -39,6 +39,18 @@ export const USAGE_WRAPUP_PLUGIN_SPEC = Object.freeze({
     optOutVariable: 'CDE_INSTALL_USAGE_WRAPUP',
 });
 
+export const SESSION_STRIP_PLUGIN_SPEC = Object.freeze({
+    name: 'session-strip',
+    label: 'Session-strip',
+    marketplaceRepository: 'jl-cmd-projects/claude-dev-env',
+    marketplaceName: 'claude-dev-env',
+    sparsePaths: Object.freeze([]),
+    pluginIdentifier: 'session-strip@claude-dev-env',
+    hosts: Object.freeze(['claude']),
+    optOutFlag: '--no-session-strip',
+    optOutVariable: 'CDE_INSTALL_SESSION_STRIP',
+});
+
 /**
  * Plugins this installer used to install and now removes from each Claude home
  * that still holds them, so an update leaves none behind.

@@ -64,11 +64,10 @@ one sent at the hold cap, is logged and not judged.
 
 After the review, each new finding gets the next id of the session and is
 saved as open. An approved dismissal marks its finding dismissed. A rejection
-marks it upheld and adds one line to the wake. A stop with a wake adds one to
-the hold count. A stop below the cap with no
-finding, no rejection and no dismissal to judge resets the count. A prompt within 10 seconds
-of the last wake, or one that starts with ``<task-notification``, belongs to
-the wake.
+marks it upheld and adds one line to the note. A stop with a note adds one to
+the count. A stop below the cap with no
+finding, no rejection and no dismissal to judge resets the count. A prompt that starts
+with ``<task-notification`` keeps the count.
 """
 
 from __future__ import annotations
@@ -111,7 +110,6 @@ from hooks_constants.turn_review_gate_constants import (
     SENTENCE_END_CHARACTERS,
     UNKNOWN_FINDING_LABEL,
     WAKE_PART_SEPARATOR,
-    WAKE_PROMPT_WINDOW_SECONDS,
     WORD_SEPARATOR,
 )
 from turn_review_findings import JudgeVerdict
@@ -137,12 +135,8 @@ from turn_review_state import (
 )
 
 
-def _is_wake_prompt(review_state: _ReviewState, prompt_text: object, now: float) -> bool:
-    if isinstance(prompt_text, str) and prompt_text.lstrip().startswith(MACHINE_PROMPT_PREFIX):
-        return True
-    if review_state.last_wake_at is None:
-        return False
-    return now - review_state.last_wake_at < WAKE_PROMPT_WINDOW_SECONDS
+def _is_wake_prompt(prompt_text: object) -> bool:
+    return isinstance(prompt_text, str) and prompt_text.lstrip().startswith(MACHINE_PROMPT_PREFIX)
 
 
 def _record_baseline_place(review_state: _ReviewState, repository_root: Path) -> None:
@@ -416,7 +410,6 @@ def _locked_stop_wake(
         )
     if all_wake_parts:
         review_state.blocks_in_a_row += 1
-        review_state.last_wake_at = time.time()
     elif review_state.blocks_in_a_row < MAXIMUM_BLOCKS_IN_A_ROW:
         review_state.blocks_in_a_row = 0
     _save_state(session_id, review_state)
