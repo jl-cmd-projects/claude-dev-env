@@ -39,8 +39,7 @@
           },
           {
             "label": [
-              "Measured",
-              "duration"
+              "Download workflow YAML"
             ],
             "icon": "ledger"
           },

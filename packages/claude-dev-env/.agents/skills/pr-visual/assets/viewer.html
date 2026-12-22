@@ -110,7 +110,7 @@
 <nav class="tabs" role="tablist" aria-label="Diagrams"></nav>
 <div class="change"><div><h3>Before</h3><p data-before></p></div><div><h3>After</h3><p data-after></p></div></div>
 <div class="tools"><button data-compare>Summary vs code</button><button data-review>Review notes</button><button data-minus aria-label="Zoom out">&#8722;</button><button data-plus aria-label="Zoom in">+</button><button data-fit>Fit</button></div>
-<div class="workspace"><div class="stage"><div class="canvas" role="tabpanel"></div></div><aside class="drawer" aria-label="Diagram details" hidden><header><h2 data-detail-title></h2><button class="close" aria-label="Close details">Close</button></header><div class="content"></div></aside></div>
+<div class="workspace"><div class="stage"><div class="canvas"></div></div><aside class="drawer" aria-label="Diagram details" hidden><header><h2 data-detail-title></h2><button class="close" aria-label="Close details">Close</button></header><div class="content"></div></aside></div>
 <div class="notes"></div>
 <p class="stamp" data-stamp></p>
 <script type="application/json" data-scenes>__SCENES__</script><script>
@@ -170,7 +170,8 @@ function mini(flow) {
   all_lanes.forEach((edge, index) => { edge.offset = (index % 2 ? 4 : -4) * (index + index % 2); });
   all_edges.forEach(edge => { edge.shift = all_edges.some(other => other.isLevel && other.from.row === edge.from.row && other.from.isLeft !== edge.from.isLeft) ? (edge.from.isLeft ? -6 : 6) : 0; });
   const reach = Math.max(0, ...all_lanes.map(edge => Math.abs(edge.offset)));
-  const spread = Math.max(0, Math.ceil(Math.max(0, ...all_labeled.flatMap(edge => edge.label.split(' ')).map(word => widthOf(word))) + reach - 78)), middle = 196 + spread;
+  const half_label = Math.ceil(Math.max(...flow.steps.flatMap(step => [step.label].flat()).map(line => widthOf(line, 600))) / 2) + 6, column = Math.max(98, half_label);
+  const spread = Math.max(0, half_label - 98, Math.ceil(Math.max(0, ...all_labeled.flatMap(edge => edge.label.split(' ')).map(word => widthOf(word))) + reach - 78)), middle = column + 98 + spread;
   const row_lines = Array(row_count).fill(0);
   all_labeled.forEach(edge => {
     const row = Math.max(edge.from.row, edge.to.row);
@@ -180,7 +181,7 @@ function mini(flow) {
   });
   const label_gap = 20 * Math.max(0, ...row_lines.map(count => count - 1)), row_height = 88 + label_height + label_gap, top = 34 + 20 * row_lines[0];
   const svg = el('svg', { viewBox: `0 0 ${2 * middle} ${top - 34 + row_count * row_height}`, class: 'detail-map', role: 'img', 'aria-label': flow.title });
-  const pointAt = ({ row, isLeft }) => ({ x: isLeft ? 98 : 2 * middle - 98, y: top + row_height * row });
+  const pointAt = ({ row, isLeft }) => ({ x: isLeft ? column : 2 * middle - column, y: top + row_height * row });
   const edge_labels = el('g');
   all_edges.forEach(edge => {
     const from = pointAt(edge.from), to = pointAt(edge.to), dx = Math.sign(to.x - from.x), kind = edge.kind || 'green', lane = middle + (edge.offset ?? 0);
@@ -374,6 +375,7 @@ function draw(index) {
   const scene = scenes[index], { pr } = scene, svg = el('svg', { role: 'img', 'aria-label': `${scene.title}. ${scene.subtitle}` }), defs = el('defs'), drawing = el('g');
   const state = pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open', unit = isIssue(scene) ? 'tracked issue' : 'changed file';
   [...tabs.children].forEach((tab, tab_index) => { tab.setAttribute('aria-selected', tab_index === index); tab.tabIndex = tab_index === index ? 0 : -1; });
+  if (tabs.children.length > 1) { canvas.setAttribute('role', 'tabpanel'); canvas.setAttribute('aria-labelledby', tabs.children[index].id); }
   outside($('[data-ref]'), pr.url).textContent = `${refName(scene)} ${pr.number}, ${state}, ${pr.changed_files} ${unit}${pr.changed_files === 1 ? '' : 's'}`;
   $('[data-title]').textContent = scene.title; $('[data-subtitle]').textContent = scene.subtitle;
   for (const side of ['before', 'after']) $(`[data-${side}]`).textContent = scene[side].replace(new RegExp(`^${side}\\s*:?\\s*`, 'i'), '');

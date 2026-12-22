@@ -49,6 +49,7 @@ def _open_scene(root: Locator, scene_index: int) -> None:
     all_tabs = root.locator(c.TAB_SELECTOR)
     if all_tabs.count() > 1:
         all_tabs.nth(scene_index).click()
+        assert root.get_by_role("tabpanel", name=all_tabs.nth(scene_index).text_content()).is_visible(), "The open tab must name the map area"
     assert all_tabs.nth(scene_index).get_attribute("aria-selected") == "true"
 
 
