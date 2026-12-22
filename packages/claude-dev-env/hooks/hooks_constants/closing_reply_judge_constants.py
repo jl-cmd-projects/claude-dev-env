@@ -132,6 +132,7 @@ LIST_SPAN_KEY = "list_span"
 ALL_VERDICT_KEYS = frozenset({PROMISED_REPORT_KEY, PROMISE_SPAN_KEY, DECISIONS_AS_LIST_KEY, LIST_SPAN_KEY})
 ANSWER_FENCE_PATTERN = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 ANSWER_RESULT_KEY = "result"
+ANSWER_STRUCTURED_KEY = "structured_output"
 ANSWER_IS_ERROR_KEY = "is_error"
 CHILD_TEXT_ENCODING = "utf-8"
 CHILD_DECODE_ERRORS = "replace"

@@ -18,7 +18,12 @@ prompt = sys.stdin.read()
 if "--json-schema" not in sys.argv:
     sys.exit(1)
 name = "ASK_VERDICT" if "Needless asks include" in prompt else "CLAIM_VERDICT"
-print(json.dumps({"result": os.environ[name]}))
+try:
+    verdict = json.loads(os.environ[name])
+except ValueError:
+    print(json.dumps({"result": os.environ[name]}))
+else:
+    print(json.dumps({"result": "Verdict given.", "structured_output": verdict}))
 """
 PASS = '{"ok": true}'
 

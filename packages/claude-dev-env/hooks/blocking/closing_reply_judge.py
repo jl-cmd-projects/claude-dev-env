@@ -59,6 +59,7 @@ from hooks_constants.closing_reply_judge_constants import (
     ANSWER_FENCE_PATTERN,
     ANSWER_IS_ERROR_KEY,
     ANSWER_RESULT_KEY,
+    ANSWER_STRUCTURED_KEY,
     CHILD_DECODE_ERRORS,
     CHILD_TEXT_ENCODING,
     CLOSING_REPLY_JUDGE_NAME,
@@ -205,11 +206,16 @@ def _answer_result(stdout_text: str, judge_name: str) -> str | None:
     except (ValueError, RecursionError):
         log_no_verdict(NOT_JSON_REASON, judge_name)
         return None
-    if not isinstance(answer, dict) or not isinstance(answer.get(ANSWER_RESULT_KEY), str):
+    if not isinstance(answer, dict):
         log_no_verdict(NOT_JSON_REASON, judge_name)
         return None
     if answer.get(ANSWER_IS_ERROR_KEY) is True:
         log_no_verdict(ERROR_ANSWER_REASON, judge_name)
+        return None
+    if isinstance(answer.get(ANSWER_STRUCTURED_KEY), dict):
+        return json.dumps(answer[ANSWER_STRUCTURED_KEY])
+    if not isinstance(answer.get(ANSWER_RESULT_KEY), str):
+        log_no_verdict(NOT_JSON_REASON, judge_name)
         return None
     return answer[ANSWER_RESULT_KEY]
 
