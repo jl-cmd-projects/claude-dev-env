@@ -115,8 +115,8 @@ const render = () => {
 };
 
 const copyStarter = async (_, key) => {
-  const item = ITEMS.find(each => each.key === key);
-  const text = item.starter || item.title;
+  const copied = ITEMS.find(each => each.key === key);
+  const text = copied.starter || copied.title;
   let words = "Copied";
   try { await navigator.clipboard.writeText(text); } catch {
     const area = document.createElement("textarea"); area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
