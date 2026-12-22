@@ -70,6 +70,7 @@ UNCLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='auto';n.style.maxHeight='no
 RECLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='';n.style.maxHeight='';n.firstElementChild.style.overflow=''}"
 EXACT_SELECTOR = ".exact-source"
 DISCLOSURE_SELECTOR = ".exact-source summary"
+DESCRIPTION_TEXT_SELECTOR = ".drawer .exact-source pre"
 DETAIL_TITLE_SELECTOR = "[data-detail-title]"
 NODE_SELECTOR = "[data-node]"
 NODE_OUTLINE_EXPRESSION = "(n)=>[n,...n.querySelectorAll('*')].map(e=>{const s=getComputedStyle(e);return [s.stroke,s.strokeWidth,s.outlineStyle].join()}).join(';')"

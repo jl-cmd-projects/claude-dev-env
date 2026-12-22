@@ -68,7 +68,16 @@ def _toolbar_details(root: Locator, scene: dict) -> None:
         root.get_by_role("button", name=each_label, exact=True).click()
         assert root.locator(c.DETAIL_TITLE_SELECTOR).text_content() == each_label
         assert root.locator(c.PANEL_WORDS_SELECTOR).all_text_contents() == scene[each_field]
+        _check_description(root, scene, each_field)
         root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL).click()
+
+
+def _check_description(root: Locator, scene: dict, field: str) -> None:
+    expected_descriptions = [scene["summary"]] if field == "comparison" and scene.get("summary") else []
+    if expected_descriptions:
+        root.locator(c.DISCLOSURE_SELECTOR).click()
+    description = root.locator(c.DESCRIPTION_TEXT_SELECTOR)
+    assert description.all_inner_texts() == expected_descriptions, "The captured description must open with its full text"
 
 
 def _check_board(root: Locator, scene: dict) -> None:
