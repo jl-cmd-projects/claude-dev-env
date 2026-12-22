@@ -110,10 +110,17 @@ TurnFinished ==
 WorkCounted ==
   \E n \in {0, 1} : waits' = n /\ UNCHANGED <<steps, ask, outcome, open, owed>>
 
+Unfinished == {n \in DOMAIN steps : steps[n].text # "" /\ steps[n].status # "completed"}
+OnLastStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n])
+CheckedOff ==
+  [n \in DOMAIN steps |->
+     IF InProgress(steps[n]) THEN [steps[n] EXCEPT !.status = "completed"] ELSE steps[n]]
+
 AnswerJudged ==
   \E verdict \in {"left", "unknown", "done"} :
     /\ outcome' = (IF outcome = "checking" THEN verdict ELSE outcome)
-    /\ UNCHANGED <<steps, ask, waits, open, owed>>
+    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastStep THEN CheckedOff ELSE steps)
+    /\ UNCHANGED <<ask, waits, open, owed>>
 
 Next ==
   \/ ListWritten \/ PlanMoved \/ TaskCreated \/ TaskChanged

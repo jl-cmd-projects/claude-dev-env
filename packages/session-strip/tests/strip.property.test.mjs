@@ -154,13 +154,14 @@ test('a question near the end of a reply is never reported as done', () => {
   }
 })
 
-test('done is never claimed while a shown step is unfinished', () => {
+test('done needs every step finished but the one the agent ended on', () => {
   fc.assert(
     fc.property(fc.array(fc.constantFrom('pending', 'in_progress', 'completed'), { minLength: 1 }), statuses => {
       const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ content: `step ${index}`, status })) })
       const ended = [{ kind: 'finished', answer: 'Merged.', reason: 'answer' }, { kind: 'judged', outcome: 'done' }].reduce(reduce, state)
       const isDone = view(ended, false, 40)[0].text === HEADLINES.done
-      assert.equal(isDone, statuses.every(status => status === 'completed'))
+      const rest = statuses.filter(status => status !== 'completed')
+      assert.equal(isDone, rest.length === 0 || (rest.length === 1 && rest[0] === 'in_progress'))
     }),
     { numRuns: 3000 },
   )

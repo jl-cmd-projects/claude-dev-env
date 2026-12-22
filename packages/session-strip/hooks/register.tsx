@@ -6,12 +6,33 @@ import type { Event, ToolCall } from './strip'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
+const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
+const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
+
+const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const label = answer.trim() ? await $.model.classify(answer, [FINISHED, LEFT]).catch(() => undefined) : undefined
-  if (isCurrent()) await apply($, { kind: 'judged', outcome: verdictFrom(label) })
+  if (!isCurrent()) return
+  const outcome = verdictFrom(label)
+  if (outcome === 'done') {
+    const tools = await $.tool.list().catch(() => [])
+    await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
+  }
+  if (isCurrent()) await apply($, { kind: 'judged', outcome })
+}
+
+async function archive($: EngineInterface): Promise<void> {
+  await update($, notice, () => '')
+  const said = await $.tool
+    .call({ tool: ARCHIVE_TOOL, session_id: 'self', reason: 'The person pressed Archive on the strip' } as never)
+    .then(
+      ran => (ran.deny ? `Not archived: ${ran.deny}` : (ran.text ?? '')),
+      (error: Error) => `Not archived: ${error.message}`,
+    )
+  if (said) await update($, notice, () => said)
 }
 
 export const register: Register = on => {
@@ -45,7 +66,10 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await apply($, { kind: 'started' })
+    if (e.agentId === undefined) {
+      await apply($, { kind: 'started' })
+      await update($, notice, () => '')
+    }
     return next(e)
   })
 
@@ -65,8 +89,11 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
-    const lines = view(await read($, state), e.props.isWorking, e.props.maxRows)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const current = await read($, state)
+    const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
+    const told = await read($, notice)
+    const lines = view(current, e.props.isWorking, e.props.maxRows - (isArchivable ? 1 : 0) - (told ? 1 : 0))
     const below = await next(e)
 
     return (
@@ -76,6 +103,8 @@ export const register: Register = on => {
             {line.text}
           </Text>
         ))}
+        {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
+        {told && <Text color="warning">{told}</Text>}
         {below}
       </Box>
     )
