@@ -449,25 +449,56 @@ def _reads_a_relative_file(text: str) -> bool:
 
 
 def _may_move_folder(command: str) -> bool:
-    """Return whether any unquoted word of any script the command runs can change folder."""
-    all_word_lists = (
-        operator_aware_tokens(each_line, True) or []
-        for each_text, _ in _script_texts(command)
-        for each_line in quote_aware_lines(each_text) or []
+    """Return whether a command that can run before the workflow run may change folder."""
+    return any(_moves_folder_before_run(each_text) for each_text, _ in _script_texts(command))
+
+
+def _moves_folder_before_run(script: str) -> bool:
+    all_segments = (
+        each_segment
+        for each_line in quote_aware_lines(script) or []
+        for each_segment, _ in segments_with_following_operator(
+            operator_aware_tokens(each_line, True) or []
+        )
     )
-    return any(_holds_a_folder_move(each_words) for each_words in all_word_lists)
+    for each_segment in all_segments:
+        all_programs = _command_position_names(each_segment)
+        if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_programs):
+            return True
+        if _has_folder_move_flag(each_segment):
+            return True
+        if openings.GH_PROGRAM in all_programs and tuple(openings.ALL_WORKFLOW_RUN_WORDS) in zip(
+            each_segment, each_segment[1:]
+        ):
+            return False
+    return False
 
 
-def _holds_a_folder_move(all_words: list[str]) -> bool:
-    all_names = {
-        each_word.strip(openings.GROUP_CHARACTERS).replace("\\", "").rpartition("/")[2].lower()
-        for each_word in all_words
-    }
-    if not all_names.isdisjoint(openings.ALL_FOLDER_MOVE_PROGRAM_NAMES):
-        return True
+def _command_position_names(all_segment_words: list[str]) -> set[str]:
+    all_names: set[str] = set()
+    is_command_position = True
+    for each_word in all_segment_words:
+        name = _program_name(each_word)
+        if is_command_position:
+            all_names.add(name)
+        is_command_position = (
+            each_word.endswith(openings.ALL_GROUP_EDGES)
+            or (is_command_position and name in openings.ALL_LEADING_KEYWORDS)
+            or (is_command_position and openings.ASSIGNMENT_PATTERN.match(each_word) is not None)
+        )
+    return all_names
+
+
+def _program_name(word: str) -> str:
+    bare_word = word.strip(openings.GROUP_CHARACTERS).replace("\\", "")
+    return bare_word.rpartition("/")[2].lower() or word
+
+
+def _has_folder_move_flag(all_segment_words: list[str]) -> bool:
+    all_names = {_program_name(each_word) for each_word in all_segment_words}
     return any(
         flag_pattern.match(each_word) and (not owner or owner in all_names)
-        for each_word in all_words
+        for each_word in all_segment_words
         for flag_pattern, owner in openings.ALL_FOLDER_MOVE_FLAGS
     )
 
