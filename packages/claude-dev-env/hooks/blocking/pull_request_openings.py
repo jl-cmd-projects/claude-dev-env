@@ -951,7 +951,21 @@ def opening_from_words(
         ]
         if all_starts:
             body_word = BodyWord(all_command_words, all_starts[-1] + body_index)
-    return _opening(all_fields, folder, command, body_file, body_word)
+    opening = _opening(all_fields, folder, command, body_file, body_word)
+    if _is_home_lost(command, str(body_file or all_fields["body"] or "")):
+        return replace(opening, body="", is_body_read=False)
+    return opening
+
+
+def _is_home_lost(command: str, submitted: str) -> bool:
+    """Return whether the command rewrites the home folder and the body names a path under it."""
+    all_command_text = openings.WORD_QUOTING_PATTERN.sub(
+        "", command.replace(openings.LINE_CONTINUATION, "")
+    )
+    return (
+        openings.HOME_WRITE_PATTERN.search(all_command_text) is not None
+        and openings.HOME_PATH_MARK in submitted
+    )
 
 
 def _repository_name(repository_value: str) -> str:
@@ -1029,14 +1043,9 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        is_home_lost = openings.HOME_WRITE_PATTERN.search(
-            openings.WORD_QUOTING_PATTERN.sub("", command.replace(openings.LINE_CONTINUATION, ""))
-        ) is not None and (
-            openings.HOME_PATH_MARK in (body_file or submitted_body)
-        )
+        is_home_lost = _is_home_lost(command, body_file or submitted_body)
         if is_run and (
-            is_home_lost
-            or (is_relative_read and _may_move_folder(command, is_read_by_outer_shell))
+            is_home_lost or (is_relative_read and _may_move_folder(command, is_read_by_outer_shell))
         ):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))

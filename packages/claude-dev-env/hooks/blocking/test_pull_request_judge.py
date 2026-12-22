@@ -788,6 +788,23 @@ def test_a_home_path_stays_unread_when_the_command_moves_home(
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
 
 
+@pytest.mark.parametrize("option", ["--body-file ~/body.md", '--body "$(cat ~/body.md)"'])
+def test_a_create_leaves_a_home_path_unread_when_the_command_moves_home(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    option: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    monkeypatch.setenv("HOME", str(checkout.parent))
+    (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
+    command = f"export HOME=sub && gh pr create --base main --head feature --title t {option}"
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
 def _bash_executable() -> str:
     """Return the bash to run, skipping the Windows WSL launcher named bash."""
     if sys.platform != "win32":
