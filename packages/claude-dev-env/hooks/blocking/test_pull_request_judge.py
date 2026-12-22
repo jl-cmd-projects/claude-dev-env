@@ -756,6 +756,7 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
         '#!/bin/sh\nfor each in "$@"; do case "$each" in body=*) '
         f'printf %s "${{each#body=}}" > "{sent_path}";; esac; done\n',
         encoding="utf-8",
+        newline="\n",
     )
     stand_in.chmod(0o755)
     search_path = f"{stand_in_folder}{os.pathsep}{os.environ['PATH']}"
