@@ -224,3 +224,14 @@ def test_without_a_judge_a_direct_request_is_held(tmp_path: Path) -> None:
     message = "Run the checks and tell me what failed."
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
     assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_verdict_that_is_not_true_or_false_holds_the_ask(tmp_path: Path) -> None:
+    printed = _run_hook(tmp_path, '{"ok": null}', PASS, message="Should I push?")
+    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_without_a_judge_a_question_card_with_no_question_mark_is_held(tmp_path: Path) -> None:
+    card = {"questions": [{"question": "Pick a merge method", "options": [{"label": "Squash"}]}]}
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_input=card)
+    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"

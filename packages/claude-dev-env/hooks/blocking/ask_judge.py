@@ -46,6 +46,7 @@ from hooks_constants.ask_judge_constants import (
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
     OBJECT_AT_END_PATTERN,
+    QUESTION_FIELD_NAMES,
     QUOTED_OR_LINKED_PATTERN,
     SELF_CHECK_REMINDER,
     REASON_WORD_SEPARATOR,
@@ -73,7 +74,8 @@ def _held_ask_reason(hook_input: str) -> str | None:
         message = json.dumps(payload["tool_input"], sort_keys=True)
         typed_text = user_facing_text(payload["tool_input"])
         prose = re.sub(QUOTED_OR_LINKED_PATTERN, " ", typed_text, flags=re.DOTALL)
-        if not re.search(ASK_WORDING_PATTERN, prose):
+        is_question_call = not QUESTION_FIELD_NAMES.isdisjoint(payload["tool_input"])
+        if not is_question_call and not re.search(ASK_WORDING_PATTERN, prose):
             return None
         fingerprint = hashlib.sha256(f"{payload.get('session_id')}{message}".encode()).hexdigest()
         held_asks_folder = Path(tempfile.gettempdir()) / HELD_ASKS_FOLDER_NAME
@@ -128,7 +130,7 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
         except (ValueError, RecursionError):
             continue
         all_decoded_spans.append(range(each_start, decoded_end))
-        if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
+        if isinstance(candidate, dict) and isinstance(candidate.get(VERDICT_PASS_KEY), bool):
             final_verdict, final_start, final_end = candidate, each_start, decoded_end
     answer_tail = answer_text[final_end:]
     is_quoted_failure = (
