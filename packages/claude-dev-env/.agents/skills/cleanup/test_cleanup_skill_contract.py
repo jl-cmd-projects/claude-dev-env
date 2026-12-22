@@ -17,3 +17,8 @@ def test_skill_fixes_and_pushes_valid_findings_in_the_same_run() -> None:
 def test_report_asks_for_the_pushed_fix_of_each_finding() -> None:
     text = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
     assert "with its pushed fix commit and test" in text
+
+
+def test_a_finding_filed_under_the_review_round_cap_stays_filed() -> None:
+    text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "review round cap already filed in its one issue stays there" in text
