@@ -115,10 +115,16 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
     }
 });
 
+const openBoardPage = async (browser, options) => {
+    const page = await browser.newPage(options);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    return page;
+};
+
 test('should say how long an item has waited and how overdue the board is', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
     const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     context.after(() => browser.close());
-    const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-US' });
+    const page = await openBoardPage(browser, { timezoneId: 'UTC', locale: 'en-US' });
     const readBoard = async minutes_later => {
         await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
         await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
@@ -131,7 +137,7 @@ test('should say how long an item has waited and how overdue the board is', { sk
 test('should keep the focused link and an open list while the last activity times move on', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
     const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     context.after(() => browser.close());
-    const page = await browser.newPage();
+    const page = await openBoardPage(browser);
     await page.clock.install({ time: new Date(now_ms) });
     await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
     assert.match(await page.innerText('#needlist'), /last activity 10 hours ago/);
