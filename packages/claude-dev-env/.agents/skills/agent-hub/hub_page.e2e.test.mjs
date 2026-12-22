@@ -124,6 +124,16 @@ test('should put a waiting agent in its place by name, and first in the attentio
   assert.deepEqual(await page.locator('main h3').allInnerTexts(), ['Alpha', 'Zebra']);
 });
 
+test('should keep the keyboard on an agent that starts to need the person', async context => {
+  const working = timedStatus('Alpha');
+  const page = await openHub(context, { statuses: { session_alpha: working } });
+  if (!page) return;
+  await page.locator('#rest h3 a').focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...working, tasks: [{ ...working.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+  await page.locator('#urgent h3 a').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Alpha');
+});
+
 test('should show a status posted to the running hub without a reload', async context => {
   const page = await openHub(context);
   if (!page) return;

@@ -23,14 +23,12 @@ const BoardView = (() => {
       all_waits.forEach((node, index) => { node.innerHTML = all_words[index]; });
       return;
     }
-    const focused_key = host.contains?.(document.activeElement) ? document.activeElement.dataset.key : null;
     const all_folds = new Map([...(host.querySelectorAll?.("details[data-key]") ?? [])].map(node => [node.dataset.key, node]));
     host.innerHTML = markup;
     for (const node of host.querySelectorAll?.("details[data-key]") ?? []) {
       const before = all_folds.get(node.dataset.key);
       if (before && before.dataset.open === node.dataset.open) node.open = before.open;
     }
-    if (focused_key) [...host.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key)?.focus({ preventScroll: true });
   };
 
   const openState = is_open => (is_open ? ` data-open="true" open` : "");
@@ -74,6 +72,7 @@ const BoardView = (() => {
 
   const draw = model => {
     const all_rows = model.rows ?? [];
+    const focused_key = document.activeElement?.dataset?.key;
     const urgent = model.arrange === "flat" ? [] : all_rows.filter(item => item.needs_you);
     document.body.dataset.status = model.status ?? "";
     $("stamp").className = `stamp ${model.stamp.state ?? ""}`;
@@ -97,6 +96,7 @@ const BoardView = (() => {
     put("done", model.empty ? `<div class="empty"><p>${esc(model.empty)}</p></div>` : doneFold(finished, "all", `Done, ${finished.length}`, model.is_done_open));
     put("buttons", (model.buttons ?? []).map(action => button(action, "")).join(""));
     text("source", model.source ?? "");
+    if (focused_key && document.activeElement.dataset.key !== focused_key) [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key)?.focus({ preventScroll: true });
   };
 
   const start = ({ guide, onAction, onFilter, onQuery, onSort, sorts, sort }) => {
