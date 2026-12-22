@@ -222,7 +222,7 @@ function cardArrow(svg, path, node, kind) {
   svg.append(el('path', { d: `M${before.x} ${before.y}L${point.x} ${point.y}`, class: `wire ${kind}`, 'marker-end': arrowFor(kind) }));
 }
 
-function resetSelection() { all('[data-node]').forEach(node => { node.setAttribute('aria-expanded', 'false'); node.setAttribute('aria-controls', drawer.id); }); }
+function resetSelection() { all('[data-node]').forEach(node => node.setAttribute('aria-expanded', 'false')); }
 function close(should_restore = true) {
   drawer.hidden = true; workspace.classList.remove('open'); resetSelection();
   if (should_restore && last_focus?.isConnected) last_focus.focus({ preventScroll: true });
@@ -355,7 +355,6 @@ function draw(index) {
   $('[data-stamp]').textContent = `${isIssue(scene) ? 'Tracker read' : 'Code reviewed'} ${new Date(pr.observed_at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} Eastern time, at ${pr.head.slice(0, 10)}.`;
   defs.innerHTML = icons.replace(/id="([^"]+)"/g, (_, id) => `id="${prefix}${id}"`);
   svg.append(el('desc', {}, scene.alt), defs, drawing); canvas.replaceChildren(svg);
-  if (scene.board) svg.classList.add('board');
   (scene.board ? drawBoard : scene.chart ? drawChart : drawFlow)(drawing, scene);
   const box = drawing.getBBox();
   map_width = Math.ceil(box.width + MARGIN * 2);
