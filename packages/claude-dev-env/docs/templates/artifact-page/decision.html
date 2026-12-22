@@ -299,6 +299,7 @@ const missingFrom = (base, edits) => Object.fromEntries(questions.map(({ id }) =
 
 let answers = checkedAnswers(load(CONFIG.storageKey));
 let unsaved = checkedAnswers(load(UNSAVED_KEY) ?? answers);
+let record = {};
 let sent = load(SENT_KEY);
 let comments = null;
 let db = null;
@@ -367,6 +368,7 @@ const answerText = (all = answers) => {
 };
 const canSend = () => Boolean(db || comments);
 const isDelivered = () => comments ? sent.how === "sent" : Boolean(db) && sent.how !== "copied";
+const hasUnsaved = () => Boolean(db) && Object.values(missingFrom(record, unsaved)).some(fields => Object.keys(fields).length);
 const chosenTitle = item => item.options.find(option => option.decision === answerOf(item).choice)?.title;
 
 const draw = () => {
@@ -390,7 +392,7 @@ const draw = () => {
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && isDelivered());
+  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && isDelivered() && !hasUnsaved());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
@@ -466,13 +468,19 @@ const showNotes = () => {
     if (field.value !== note) field.value = note;
   }
 };
+const placeOf = (namespace, { id }) => namespace.doc(`answers/${encodeURIComponent(id)}`);
+const readRecord = async namespace => {
+  const all_saved = await Promise.all(questions.map(item => placeOf(namespace, item).get()));
+  return checkedAnswers(Object.fromEntries(questions.flatMap(({ id }, index) => all_saved[index].exists ? [[id, all_saved[index].data()]] : [])));
+};
 const saveAnswers = async pressed => {
-  const place = db.doc("answers/latest");
-  const latest = await place.get();
-  const all = latest.exists ? overlay(checkedAnswers(latest.data().answers), pressed.unsaved) : pressed.answers;
-  await place.set({ answers: Object.fromEntries(Object.entries(all).filter(([, entry]) => holdsAnswer(entry))), text: answerText(all), sent_at: new Date().toISOString() });
-  unsaved = missingFrom(all, unsaved);
-  answers = overlay(all, unsaved);
+  const all = overlay(await readRecord(db), pressed.unsaved);
+  const all_changed = questions.filter(({ id }) => Object.keys(pressed.unsaved[id] || {}).length);
+  const sent_at = new Date().toISOString();
+  await Promise.all(all_changed.map(item => placeOf(db, item).set({ choice: "", note: "", ...all[item.id], sent_at })));
+  record = all;
+  unsaved = missingFrom(record, unsaved);
+  answers = overlay(record, unsaved);
   store(UNSAVED_KEY, unsaved);
   store(CONFIG.storageKey, answers);
   showNotes();
@@ -509,14 +517,11 @@ const sendAnswers = async () => {
 $("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()));
 const useDatabase = async namespace => {
   if (!namespace) return;
-  const snapshot = await namespace.doc("answers/latest").get();
+  record = await readRecord(namespace);
   db = namespace;
-  if (!snapshot.exists) {
-    unsaved = overlay(answers, unsaved);
-    return draw();
-  }
-  answers = overlay(checkedAnswers(snapshot.data().answers), unsaved);
-  sent ??= { text: null };
+  unsaved = overlay(Object.fromEntries(Object.entries(answers).filter(([id]) => !record[id])), unsaved);
+  answers = overlay(record, unsaved);
+  if (Object.keys(record).length) sent ??= { text: null };
   showNotes();
   draw();
 };

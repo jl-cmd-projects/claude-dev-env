@@ -19,9 +19,13 @@ test('should save the picked answers for the owner and restore only choices the 
     await page.addInitScript(earlier => {
       window.all_writes = [];
       window.all_comments = [];
-      const answers = {
-        get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); window.read_count = (window.read_count ?? 0) + 1; const record = window.latest ?? earlier; return { exists: Boolean(record?.answers), data: () => record }; },
-        set: async record => { window.all_writes.push(record); await window.slow_save; },
+      window.records = { ...earlier?.answers };
+      const recordAt = path => {
+        const id = path.split('/')[1];
+        return {
+          get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); const record = window.records[id]; return { exists: Boolean(record), data: () => record }; },
+          set: async record => { await window.slow_save; window.records[id] = record; window.all_writes.push(id); },
+        };
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
       const connected = earlier?.is_late ? new Promise(resolve => { window.connect = resolve; }) : Promise.resolve();
@@ -29,7 +33,7 @@ test('should save the picked answers for the owner and restore only choices the 
         await connected;
         if (name !== 'db') return comments;
         if (earlier === 'refused') throw new Error('no database');
-        return { doc: () => answers };
+        return { doc: recordAt };
       } };
     }, saved);
     await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
@@ -53,21 +57,19 @@ test('should save the picked answers for the owner and restore only choices the 
   await page.locator('[data-note="date"]').fill('Check with support first');
   await page.click('#send');
   await page.waitForFunction(() => window.all_writes.length);
-  const [saved] = await page.evaluate(() => window.all_writes);
-  assert.equal(saved.answers.date.choice, await picked.getAttribute('data-choice'));
-  assert.equal(saved.answers.date.note, 'Check with support first');
+  const saved = await page.evaluate(() => window.records);
+  assert.equal(saved.date.choice, await picked.getAttribute('data-choice'));
+  assert.equal(saved.date.note, 'Check with support first');
 
-  const restored = await openPage({ answers: { ...saved.answers, email: { choice: '<img src=x onerror=alert(1)>', note: '' } } });
+  const restored = await openPage({ answers: { ...saved, email: { choice: '<img src=x onerror=alert(1)>', note: '' } } });
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
   assert.equal(await restored.locator('img').count(), 0);
 
   for (const reader of [page, restored]) {
-    const already_saved = await reader.evaluate(() => window.all_writes.length);
     await reader.click('#clear');
     await reader.click('#send');
-    await reader.waitForFunction(count => window.all_writes.length > count, already_saved);
-    assert.deepEqual(await reader.evaluate(() => window.all_writes.at(-1).answers), {});
+    await reader.waitForFunction(() => Object.values(window.records).every(({ choice, note }) => !choice && !note));
     assert.equal(await reader.isDisabled('#send'), true);
   }
 
@@ -95,14 +97,19 @@ test('should save the picked answers for the owner and restore only choices the 
   await early.evaluate(() => window.connect());
   await early.click('#send:text("Send answers")');
   await early.waitForFunction(() => window.all_writes.length);
-  assert.deepEqual(await early.evaluate(() => [window.all_writes[0].answers.date.note, window.all_writes[0].answers.email]), ['Typed before the saved answers came', { choice: email_choice, note: 'Saved before' }]);
+  assert.deepEqual(await early.evaluate(() => [window.records.date.note, window.records.email]), ['Typed before the saved answers came', { choice: email_choice, note: 'Saved before' }]);
 
-  const newer = { answers: { ...saved.answers, date: { choice: '', note: 'Changed in another browser' } } };
+  const newer = { answers: { ...saved, date: { choice: '', note: 'Changed in another browser' } } };
   const older = await openPage(newer);
   await older.evaluate(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value); }, await returning_storage());
   await older.reload();
   await older.waitForFunction(() => document.querySelector('[data-note="date"]').value === 'Changed in another browser');
   assert.equal(await older.locator('[aria-pressed="true"]').count(), 0);
+
+  await older.click('#tab-date');
+  await older.locator('.option[data-id="date"]').first().click();
+  await older.locator('[data-note="date"]').fill('');
+  assert.equal(await older.isDisabled('#send'), false);
 
   const hasty = await openPage(null);
   await hasty.addInitScript(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); });
@@ -112,19 +119,21 @@ test('should save the picked answers for the owner and restore only choices the 
   await hasty.locator('[data-note="date"]').fill('Typed later');
   await hasty.evaluate(() => window.finish_read());
   await hasty.waitForFunction(() => window.all_comments.length);
-  assert.equal(await hasty.evaluate(() => window.all_writes[0].answers.date.note), 'As sent');
+  assert.equal(await hasty.evaluate(() => window.records.date.note), 'As sent');
   assert.equal(await hasty.inputValue('[data-note="date"]'), 'Typed later');
   await hasty.waitForSelector('#send:not([disabled])');
 
   const second_tab = await openPage(null);
-  await second_tab.waitForFunction(() => window.read_count === 1);
-  await second_tab.evaluate(record => { window.latest = record; }, saved);
+  await second_tab.locator('#send:text("Send answers")').waitFor();
+  await second_tab.evaluate(record => { window.records.date = record; window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); }, saved.date);
   await second_tab.click('#tab-email');
   await second_tab.locator('.option[data-id="email"]').first().click();
-  await second_tab.click('#send:text("Send answers")');
+  await second_tab.click('#send');
+  await second_tab.evaluate(record => { window.records.date = record; }, newer.answers.date);
+  await second_tab.evaluate(() => window.finish_save());
   await second_tab.waitForFunction(() => window.all_comments.length);
-  assert.deepEqual(await second_tab.evaluate(() => [window.all_writes[0].answers.date, window.all_writes[0].answers.email.choice]), [saved.answers.date, email_choice]);
-  assert.equal(await second_tab.inputValue('[data-note="date"]'), saved.answers.date.note);
+  assert.deepEqual(await second_tab.evaluate(() => [window.records.date, window.records.email.choice]), [newer.answers.date, email_choice]);
+  assert.equal(await second_tab.inputValue('[data-note="date"]'), saved.date.note);
   await second_tab.locator('#send[disabled]').waitFor();
 
   const busy = await openPage(null);
