@@ -494,12 +494,13 @@ def _names_a_workflow(script: str) -> bool:
 def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
     """Return a segment from its program on, past assignments and option-free wrappers."""
     all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_segment_words))
-    while (
-        len(all_words) > 1
-        and all_words[0] in openings.ALL_FOLDER_KEEPING_WRAPPER_NAMES
-        and not all_words[1].startswith(openings.OPTION_OPENER)
-    ):
-        all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_words[1:]))
+    while len(all_words) > 1 and all_words[0] in openings.ALL_FOLDER_KEEPING_WRAPPER_NAMES:
+        all_later_words = all_words[1:]
+        if all_later_words[0] == openings.END_OF_OPTIONS_WORD:
+            all_later_words = all_later_words[1:]
+        elif all_later_words[0].startswith(openings.OPTION_OPENER):
+            break
+        all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_later_words))
     return all_words
 
 

@@ -64,6 +64,7 @@ TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 ALL_STAY_IN_FOLDER_WORDS = ["cd", "."]
 HOME_MARK = "~"
 WINDOWS_PROGRAM_SUFFIX = ".exe"
+END_OF_OPTIONS_WORD = "--"
 OPTION_OPENER = "-"
 ALL_FOLDER_KEEPING_WRAPPER_NAMES = frozenset({"env", "sudo"})
 POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(r"-(?:wd|wo\w*)$", re.IGNORECASE)
