@@ -24,7 +24,7 @@ test('should save the picked answers for the owner and restore only choices the 
         set: async record => { window.all_writes.push(record); await window.slow_save; },
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
-      const connected = earlier === 'late' ? new Promise(resolve => { window.connect = resolve; }) : Promise.resolve();
+      const connected = earlier?.is_late ? new Promise(resolve => { window.connect = resolve; }) : Promise.resolve();
       window.claude = { use: async name => {
         await connected;
         if (name !== 'db') return comments;
@@ -71,13 +71,22 @@ test('should save the picked answers for the owner and restore only choices the 
     assert.deepEqual(await unread.evaluate(() => [window.all_writes, window.all_comments]), [[], []], fault);
   }
 
-  const late = await openPage('late');
+  const late = await openPage({ is_late: true });
   await late.locator('.option[data-id="date"]').first().click();
   await late.click('#send:text("Copy answers")');
   await late.getByText('Copied. Paste it into the chat.').waitFor();
   await late.evaluate(() => window.connect());
   await late.locator('#send:text("Send answers")').waitFor();
   assert.equal(await late.isDisabled('#send'), false);
+
+  const email_choice = await page.locator('.option[data-id="email"]').first().getAttribute('data-choice');
+  const early = await openPage({ is_late: true, answers: { email: { choice: email_choice, note: 'Saved before' } } });
+  await early.locator('[data-note="date"]').fill('Typed before the saved answers came');
+  await early.reload();
+  await early.evaluate(() => window.connect());
+  await early.click('#send:text("Send answers")');
+  await early.waitForFunction(() => window.all_writes.length);
+  assert.deepEqual(await early.evaluate(() => [window.all_writes[0].answers.date.note, window.all_writes[0].answers.email]), ['Typed before the saved answers came', { choice: email_choice, note: 'Saved before' }]);
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });

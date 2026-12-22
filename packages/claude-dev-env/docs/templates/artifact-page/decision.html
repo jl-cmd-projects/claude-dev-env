@@ -287,11 +287,11 @@ const picture = markup => keep(parsed(markup), PICTURE_TAGS);
 
 const isQuestion = item => !item.readingOnly && (item.options || []).length > 0;
 const questions = ITEMS.filter(isQuestion);
-const checkedAnswers = saved => Object.fromEntries(questions.map(item => {
-  const entry = saved?.[item.id];
-  const choice = item.options.some(option => option.decision === entry?.choice) ? entry.choice : "";
-  return [item.id, { choice, note: typeof entry?.note === "string" ? entry.note : "" }];
-}).filter(([, entry]) => entry.choice || entry.note));
+const checkedAnswers = saved => Object.fromEntries(questions.filter(item => saved?.[item.id]).map(item => {
+  const { choice, note } = saved[item.id];
+  const isOffered = choice === "" || item.options.some(option => option.decision === choice);
+  return [item.id, { ...(isOffered && { choice }), ...(typeof note === "string" && { note }) }];
+}));
 
 const answers = checkedAnswers(load(CONFIG.storageKey));
 let sent = load(SENT_KEY);
@@ -415,7 +415,7 @@ $("queue").addEventListener("keydown", event => {
   select(target, true);
 });
 $("clear").addEventListener("click", () => {
-  for (const id of Object.keys(answers)) delete answers[id];
+  for (const item of questions) answers[item.id] = { choice: "", note: "" };
   for (const field of document.querySelectorAll("[data-note]")) field.value = "";
   store(CONFIG.storageKey, answers);
   $("receipt").hidden = true;
@@ -450,14 +450,15 @@ const copyAnswers = async text => {
   receipt("Copied. Paste it into the chat.");
 };
 const saveAnswers = async text => {
-  const record = { answers: { ...answers }, text, sent_at: new Date().toISOString() };
-  try { await database; } catch { return false; }
   if (!db) return true;
+  const record = { answers: Object.fromEntries(questions.filter(isAnswered).map(item => [item.id, answerOf(item)])), text, sent_at: new Date().toISOString() };
   try { await db.doc("answers/latest").set(record); return true; } catch { return false; }
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
-const deliver = async text => {
-  if (!await saveAnswers(text)) return receipt(NOT_SAVED, text);
+const deliver = async () => {
+  const isRead = await database.then(() => true, () => false);
+  const text = answerText();
+  if (!isRead || !await saveAnswers(text)) return receipt(NOT_SAVED, text);
   if (!comments) {
     markSent(text, "saved");
     return receipt("Saved. Tell Claude your answers are in.");
@@ -470,20 +471,19 @@ const deliver = async text => {
     receipt(db ? "Saved, but Claude was not told. Paste this text into the chat." : NOT_SAVED, text);
   }
 };
-const sendAnswers = async text => {
+const sendAnswers = async () => {
   isSending = true;
   draw();
-  try { await deliver(text); } finally { isSending = false; draw(); }
+  try { await deliver(); } finally { isSending = false; draw(); }
 };
-$("send").addEventListener("click", () => canSend() ? sendAnswers(answerText()) : copyAnswers(answerText()));
+$("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()));
 const useDatabase = async namespace => {
   if (!namespace) return;
   const snapshot = await namespace.doc("answers/latest").get();
   db = namespace;
-  draw();
-  if (!snapshot.exists || load(CONFIG.storageKey) !== null || Object.keys(answers).length) return;
-  Object.assign(answers, checkedAnswers(snapshot.data().answers));
-  sent = { text: null };
+  if (!snapshot.exists) return draw();
+  for (const [id, saved] of Object.entries(checkedAnswers(snapshot.data().answers))) answers[id] = { ...saved, ...answers[id] };
+  sent ??= { text: null };
   for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
   draw();
 };
