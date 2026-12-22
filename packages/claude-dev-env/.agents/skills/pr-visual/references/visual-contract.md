@@ -20,7 +20,7 @@ Give the viewer the changed behavior within a glance. `assets/viewer.html` owns 
 - A node's panel starts with its chart, if any, and a mini-diagram of that step's mechanism. Author its two to six labels from the reviewed code. Do not infer steps from the node title or force alternative branches into a sequence.
 - Exact explanation and sources sit in a fold that closes again on every new view. Buttons lead to neighboring nodes in the main graph.
 - Summary vs code and Review notes show their paragraphs at once. Put missing source and incomplete coverage in the review notes.
-- Local output holds source excerpts and the original summary. Hosted output keeps the source links only.
+- Local output holds source excerpts and the original summary. Hosted output (`--links-only`) drops both and keeps the source links.
 - Closing returns focus to what opened the panel, and Escape closes it.
 
 ## Inside a host page
