@@ -119,10 +119,20 @@ TAB_SELECTOR = "[role=tab]"
 PANEL_WORDS_SELECTOR = ".drawer .content > p"
 STEP_MAP_SELECTOR = ".drawer svg.detail-map"
 STEP_MAP_TEXT_SELECTOR = ".drawer svg.detail-map text"
+PANEL_PARTS_SELECTOR = ".drawer .content > *"
+STACKED_PARTS_EXPRESSION = (
+    "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "
+    "< parts[index - 1].getBoundingClientRect().bottom - 1)"
+)
 SHARED_ROUTE_EXPRESSION = (
-    "maps => maps.some(map => { const all_routes = [...map.querySelectorAll('path.wire')]"
-    ".map(wire => wire.getBBox()).filter(box => box.height === 0).map(box => box.y); "
-    "return new Set(all_routes).size < all_routes.length; })"
+    "maps => maps.some(map => { const all_parts = [...map.querySelectorAll('path.wire')].flatMap((wire, index) => { "
+    "let [x, y] = wire.getAttribute('d').match(/-?[\\d.]+/g).map(Number); "
+    "return [...wire.getAttribute('d').matchAll(/([HV])(-?[\\d.]+)/g)].map(([, way, end]) => { "
+    "const is_level = way === 'H', first = is_level ? x : y, at = is_level ? y : x; "
+    "if (is_level) x = Number(end); else y = Number(end); "
+    "return { index, way, at, low: Math.min(first, Number(end)), high: Math.max(first, Number(end)) }; }); }); "
+    "return all_parts.some(one => all_parts.some(two => one.index < two.index && one.way === two.way "
+    "&& Math.abs(one.at - two.at) < 4 && Math.min(one.high, two.high) - Math.max(one.low, two.low) > 1)); })"
 )
 STACKED_TEXT_EXPRESSION = (
     "nodes => nodes.some((node, index) => { const first = node.getBoundingClientRect(); "

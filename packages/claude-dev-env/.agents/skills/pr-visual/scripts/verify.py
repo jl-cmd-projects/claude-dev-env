@@ -28,6 +28,7 @@ def _check_node(root: Locator, node: dict) -> None:
     assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.SHARED_ROUTE_EXPRESSION), "Two arrows share one line"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Step map text overlaps"
+    assert not root.locator(c.PANEL_PARTS_SELECTOR).evaluate_all(c.STACKED_PARTS_EXPRESSION), "Panel parts overlap"
     _panel_layout(root)
     assert root.locator(".drawer [data-embedded-chart]").count() == int(bool(node.get("chart")))
     root.locator(c.DISCLOSURE_SELECTOR).click()
