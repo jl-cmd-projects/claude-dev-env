@@ -1,4 +1,6 @@
-"""No Stop hook holds a turn, whatever the closing reply says.
+"""No command Stop hook holds a turn, whatever the closing reply says.
+
+The one prompt Stop hook, the needless-ask judge, holds a turn so the agent takes the step.
 
 The user reads the closing reply before any Stop hook runs. A hold makes the
 agent send a second reply, so the user reads two. A wording fault goes to the
@@ -49,6 +51,7 @@ def _stop_hook_commands() -> dict[str, list[str]]:
         for each_event in ALL_STOP_EVENTS
         for each_matcher in all_hook_events.get(each_event, [])
         for each_hook in each_matcher["hooks"]
+        if each_hook["type"] != "prompt"
     ]
     return {
         Path(all_parts[1]).relative_to(PLUGIN_ROOT / "hooks").as_posix(): [sys.executable, *all_parts[1:]]

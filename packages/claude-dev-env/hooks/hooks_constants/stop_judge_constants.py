@@ -25,10 +25,12 @@ NEEDLESS_ASK_EXAMPLES = (
     " session, or running a test; asking the user to approve again after a push; asking again for something the"
     " user already said yes to or told the agent to do; asking whether to continue, keep going, or try again;"
     " asking which implementation approach, order, or fix round to take; asking about work the user paused or"
-    " stopped; asking the user to run, check, or look up something the agent can; and offering optional extra"
-    " work."
+    " stopped; asking the user to run, check, or look up something the agent can; watching a pull request or"
+    " marking it ready; tracing a fault or archiving a session; picking an option on a card whose recommended"
+    " option can be undone; and offering optional extra work."
 )
 ASK_JUDGE_STATUS_MESSAGE = "claude-dev-env: checking each ask needs the user"
+REPLY_ASK_JUDGE_STATUS_MESSAGE = "claude-dev-env: checking the closing reply for a needless ask"
 
 JUDGE_RULES = (
     "You decide whether an agent may end its turn now. You get the user's last message, the agent's closing reply, and"

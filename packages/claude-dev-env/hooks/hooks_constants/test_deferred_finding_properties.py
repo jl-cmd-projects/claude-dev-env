@@ -1,4 +1,8 @@
-"""Property tests: no Stop hook makes the user read anything twice."""
+"""Property tests: no Stop hook makes the user read anything twice.
+
+The one prompt Stop hook, the needless-ask judge, continues a turn with new work and is covered by
+test_stop_judge_ask_definition.py.
+"""
 
 from __future__ import annotations
 
@@ -55,6 +59,7 @@ def _stop_hooks() -> list[dict[str, object]]:
         for each_event in STOP_EVENTS
         for each_group in registry["hooks"].get(each_event, [])
         for each_hook in each_group["hooks"]
+        if each_hook["type"] != "prompt"
     ]
 
 

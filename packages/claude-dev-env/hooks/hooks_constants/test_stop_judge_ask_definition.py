@@ -8,6 +8,7 @@ from hooks_constants.stop_judge_constants import (
     JUDGE_RULES,
     NEEDED_ASK_CRITERIA,
     NEEDLESS_ASK_EXAMPLES,
+    REPLY_ASK_JUDGE_STATUS_MESSAGE,
 )
 
 HOOKS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "hooks.json"
@@ -43,6 +44,17 @@ def test_one_prompt_hook_judges_every_tool_that_can_ask_the_user() -> None:
 def test_chat_message_judge_reads_the_tool_input_and_the_shared_definition() -> None:
     judge_prompt = _ask_judge_groups()[0][1]["prompt"]
     assert "$ARGUMENTS" in judge_prompt
+    assert NEEDED_ASK_CRITERIA in judge_prompt
+    assert NEEDLESS_ASK_EXAMPLES in judge_prompt
+
+
+def test_one_prompt_stop_hook_judges_the_closing_reply() -> None:
+    all_groups = json.loads(HOOKS_CONFIG_PATH.read_text(encoding="utf-8-sig"))["hooks"]["Stop"]
+    all_judges = [each_hook for each_group in all_groups for each_hook in each_group["hooks"] if each_hook["type"] == "prompt"]
+    assert [each_judge["statusMessage"] for each_judge in all_judges] == [REPLY_ASK_JUDGE_STATUS_MESSAGE]
+    judge_prompt = all_judges[0]["prompt"]
+    assert "$ARGUMENTS" in judge_prompt
+    assert "stop_hook_active is true" in judge_prompt
     assert NEEDED_ASK_CRITERIA in judge_prompt
     assert NEEDLESS_ASK_EXAMPLES in judge_prompt
 
