@@ -1,6 +1,6 @@
 # html-plan page template
 
-Build a complex visual, such as a multi-part plan or evidence, from the html-plan skill. A status or progress report prefers the [status flowchart](../artifact-page/status-flowchart.html), unless the person asks for another shape. Load [`house.css`](house.css) from this folder after the plugin's `htmlplan.css`. The older [artifact page template](../artifact-page/README.md) stays available; use it when the request names it.
+Build a multi-part plan or evidence from the html-plan skill. Every other page picks its template from the [page chooser](../artifact-page/README.md). Load [`house.css`](house.css) from this folder after the plugin's `htmlplan.css`.
 
 ## Get the skill
 
@@ -21,15 +21,13 @@ Codex reads the same `SKILL.md` from the clone in step 2.
 
 ## House layer
 
-`house.css` loads after `htmlplan.css`. It:
+`house.css` loads after `htmlplan.css` and gives the page the [kit's](../artifact-page/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast. The labels inside a `doc-machine` diagram keep the plugin's size, because it draws the boxes and arrows to fit them.
 
-- sets the body text color and background from the theme tokens, so text keeps its contrast in dark mode,
-- maps the gray text tokens to the full text color,
-- sets accent and status colors that hold 7:1 contrast in light and dark,
-- raises small text to 16px,
-- removes opacity dimming on text.
+Add this font link before it, then paste it into a `<style>` block after the plugin stylesheet, or link it beside the page:
 
-Paste it into a `<style>` block after the plugin stylesheet, or link it beside the page.
+```html
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+```
 
 ## Republish a page
 
@@ -37,4 +35,4 @@ A page a person reads more than once follows [Republish a page](../artifact-page
 
 ## Check before publishing
 
-Render the page at 390px in light and dark. Every text node is 16px or larger and holds 7:1 contrast against its painted background. The page has no console errors and no horizontal scroll.
+Render the page at 390px in light and dark. Every text node holds 7:1 contrast against its painted background, and is 16px or larger outside a `doc-machine` diagram. The page has no console errors and no horizontal scroll.
