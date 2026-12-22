@@ -171,11 +171,18 @@ ALL_SCENARIOS = [
         id="under 15 percent remaining allows none",
     ),
     pytest.param(
-        _usage_payload(10.0, weekly_used=95.0),
+        _usage_payload(10.0, weekly_used=100.0),
         NOW_AT_60_PERCENT_ELAPSED,
         [],
-        ["weekly usage window is at 95%"],
-        id="weekly window near its cap allows none",
+        ["weekly usage window is at 100%"],
+        id="spent weekly window allows none",
+    ),
+    pytest.param(
+        _usage_payload(10.0, weekly_used=99.0),
+        NOW_AT_60_PERCENT_ELAPSED,
+        [],
+        None,
+        id="weekly window with 1 percent left leaves the 5-hour cap in charge",
     ),
     pytest.param(None, NOW_AT_60_PERCENT_ELAPSED, [("launch", "a1")], None, id="unreadable usage allows 1 live agent"),
     pytest.param(
@@ -275,7 +282,7 @@ def test_the_hook_allows_spawns_under_antigravity_hook_bridge_even_at_weekly_cap
 ) -> None:
     completed = _run_hook(
         tmp_path,
-        _usage_payload(10.0, weekly_used=95.0),
+        _usage_payload(10.0, weekly_used=100.0),
         NOW_AT_60_PERCENT_ELAPSED,
         [],
         all_extra_env={"ANTIGRAVITY_HOOK_BRIDGE": "1"},

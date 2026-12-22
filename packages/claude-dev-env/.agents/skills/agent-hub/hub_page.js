@@ -99,17 +99,19 @@ const paint = () => {
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
   const hidden_waiting = open.filter(item => WAITING.includes(item.bucket) && !shown.includes(item));
   const finish_line = link === "live" ? finishLine(open) : "";
+  const is_done_filter = Boolean(ui.buckets?.includes("done"));
+  const query = ui.query.trim();
   BoardView.draw({
     stamp: { text: link === "live" ? `Agent hub, live${fetched ? `, sessions read ${sinceWords(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.` },
     headline: headlineFor(tally, open.length),
     figures: open.length ? [{ value: open.length, label: `open agent${open.length === 1 ? "" : "s"}` }] : [],
     lines: finish_line ? [finish_line] : [],
-    alert: hidden_waiting.length ? { state: "you", title: `Your filter hides ${count(hidden_waiting.length, "agent")} that need${hidden_waiting.length === 1 ? "s" : ""} you.`, items: hidden_waiting.map(item => ({ text: [item.title, needFor(item)].filter(Boolean).join(": "), url: pageFor(item) })) } : null,
+    alert: hidden_waiting.length ? { state: "you", title: `Your filter hides ${count(hidden_waiting.length, "agent")} that need${hidden_waiting.length === 1 ? "s" : ""} you.`, items: hidden_waiting.map(item => ({ id: item.id, text: [item.title, needFor(item)].filter(Boolean).join(": "), url: pageFor(item) })) } : null,
     tools: all_rows.length ? { filters: ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => ({ key: bucket, label: `${BUCKET_LABELS[bucket]} ${tally[bucket] ?? 0}`, state: STATE_CLASS[bucket], pressed: ui.buckets?.includes(bucket) })) } : null,
     arrange: ui.sort === "attention" ? "state" : "flat",
     groups: ALL_BUCKETS.map(bucket => ({ key: bucket, title: BUCKET_LABELS[bucket], state: STATE_CLASS[bucket] })),
     rows: shown.map(rowFor),
-    is_done_open: [ui.buckets?.includes("done") && "filter", ui.query.trim()].filter(Boolean).join(" ") || false,
+    is_done_open: (is_done_filter || query !== "") && JSON.stringify([is_done_filter, query]),
     empty: shown.length ? "" : all_rows.length ? "No agent matches." : "Agents appear here as soon as a session runs on this machine.",
     buttons,
   });

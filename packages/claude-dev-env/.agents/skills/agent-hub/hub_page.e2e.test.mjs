@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -13,7 +13,7 @@ const session = (id, title, bucket, more = {}) => ({ id, title, session_status: 
 const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
 const timedStatus = title => ({ schema: 'agent-status/1', title, goal: 'Goal', activity: 'Doing', updater: 'agent', updated_at: ago(30), heartbeat_seconds: 300, tasks: [{ id: 'a', title: 'A', state: 'active', started_at: ago(60), checked_at: ago(30), estimate_seconds: 1200 }] });
 
-async function openHub(context, { sessions = [], statuses = {} } = {}) {
+async function openHub(context, { sessions = [], statuses = {}, more_environment = {} } = {}) {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
     if (process.env.CI) throw error;
     return null;
@@ -23,7 +23,7 @@ async function openHub(context, { sessions = [], statuses = {} } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'agent-hub-page-'));
   for (const folder of ['status', 'claude/projects']) mkdirSync(join(directory, folder), { recursive: true });
   for (const [id, status] of Object.entries(statuses)) writeFileSync(join(directory, 'status', `${id}.json`), JSON.stringify(status));
-  const environment = { ...process.env, HOME: directory, USERPROFILE: directory, AGENT_HUB_TOKEN: undefined, CLAUDE_CONFIG_DIR: undefined, LLM_SETTINGS_PROFILES_ROOT: undefined };
+  const environment = { ...process.env, HOME: directory, USERPROFILE: directory, AGENT_HUB_TOKEN: undefined, CLAUDE_CONFIG_DIR: undefined, LLM_SETTINGS_PROFILES_ROOT: undefined, ...more_environment };
   const server = spawn(process.execPath, [fileURLToPath(new URL('./hub_server.mjs', import.meta.url)), '--dir', directory, '--claude-dir', join(directory, 'claude'), '--port', '0', '--host', '127.0.0.1'], { env: environment });
   context.after(() => { server.kill(); rmSync(directory, { recursive: true, force: true }); });
   const address = await new Promise((resolve, reject) => {
@@ -174,8 +174,15 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
   await page.locator('main').getByText('Timing again').waitFor();
   assert.equal(await agent.evaluate(link => link === document.activeElement), true);
+  await alert_link.focus();
   await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
   await page.locator('#lines').getByText('The others finish around').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Launch checklist');
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick an hour' }] });
+  await page.locator('#alert').getByText('Pick an hour').waitFor();
+  assert.equal(await alert_link.evaluate(link => link === document.activeElement), true);
+  await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
+  await page.locator('#rest').getByText('Launch checklist').waitFor();
   assert.match(await page.textContent('#lines'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
   await page.click('[data-filter="working"]');
   assert.equal(await page.isVisible('#alert'), false);
@@ -228,14 +235,50 @@ test('should open the finished agents again when the search changes', async cont
   await page.click('#done summary');
   await page.getByRole('button', { name: /^Done/ }).click();
   await page.locator('#done').getByText('Price check').waitFor();
+  await page.click('#done summary');
+  await page.fill('#search', '');
+  await page.locator('#done').getByText('Price check').waitFor();
+});
+
+test('should bring a focused agent into view when it moves down the page', async context => {
+  const waiting = timedStatus('Launch checklist');
+  const page = await openHub(context, {
+    sessions: Array.from({ length: 12 }, (_, index) => session(`session_rest${index}`, `Agent ${index}`, 'WORKING')),
+    statuses: { session_waiting: { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] } },
+  });
+  if (!page) return;
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.locator('#urgent h3 a').focus();
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'done', finished_at: ago(5) }] });
+  await page.locator('#urgent h3 a').waitFor({ state: 'detached' });
+  const place = await page.evaluate(() => { const { top, bottom } = document.activeElement.getBoundingClientRect(); return { tag: document.activeElement.tagName, top, bottom }; });
+  assert.notEqual(place.tag, 'BODY');
+  assert.ok(place.top >= 0 && place.bottom <= 500, JSON.stringify(place));
 });
 
 test('should send a nudge for the agent whose button is pressed', async context => {
-  const page = await openHub(context, { sessions: [session('session_one', 'Faster search', 'WORKING'), session('session_two', 'Price check', 'WORKING')] });
+  const directory = mkdtempSync(join(tmpdir(), 'agent-hub-relay-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const [log_path, relay_path] = [join(directory, 'argv.log'), join(directory, 'relay.mjs')];
+  writeFileSync(relay_path, [
+    "import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';",
+    "import { join } from 'node:path';",
+    "const all_args = process.argv.slice(2);",
+    `appendFileSync(${JSON.stringify(log_path)}, JSON.stringify(all_args) + '\\n');`,
+    "const folder = join(process.cwd(), '..', 'claude', 'projects', 'demo');",
+    "mkdirSync(folder, { recursive: true });",
+    "writeFileSync(join(folder, 'relay-session.jsonl'), JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Sent: Delivered.' }] } }));",
+    "if (all_args[0] === '--bg') console.log('backgrounded · fake01 · hub-relay');",
+    "if (all_args[0] === 'agents') console.log(JSON.stringify([{ id: 'fake01', sessionId: 'relay-session', state: 'done' }]));",
+  ].join('\n'));
+  const page = await openHub(context, {
+    sessions: [session('session_one', 'Faster search', 'WORKING'), session('session_two', 'Price check', 'WORKING')],
+    more_environment: { AGENT_HUB_CLAUDE: JSON.stringify([process.execPath, relay_path]) },
+  });
   if (!page) return;
-  const all_sent = [];
-  await page.route('**/api/nudge', route => { all_sent.push(route.request().postDataJSON()); return route.fulfill({ json: { delivered: true } }); });
   await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudge' }).click();
   await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudged' }).waitFor();
-  assert.deepEqual(all_sent, [{ id: 'session_two' }]);
+  const all_sent = readFileSync(log_path, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(call => call[0] === '--bg');
+  assert.equal(all_sent.length, 1);
+  assert.match(all_sent[0].at(-1), /titled "Price check"[\s\S]*Nudge from the agent hub/);
 });
