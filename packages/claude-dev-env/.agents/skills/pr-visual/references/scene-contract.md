@@ -23,7 +23,7 @@ Each node contains `id`, `x`, `y`, `label` as an array of short lines, `icon`, `
 
 Each source contains `path`, one-based `line`, optional inclusive `end`, and optional `side`, either `head` or `base`. Source lines come from captured files. Store additional unchanged caller source in the snapshot's matching side directory. Record its retrieval and hash when adding it. The renderer derives immutable GitHub links and embeds the excerpt. Never put raw HTML in a label or detail.
 
-Every node also needs a `drilldown` object with a `title` and two to six `steps`. Each step has `label` as an array of short lines, `icon` from the icon symbols, and optional `kind`. The labels explain the mechanism supported by that node's sources. The renderer lays out the steps in a three-column snake. By default it connects consecutive steps. Optional `edges` can replace that sequence with explicit zero-based `from` and `to` indices, optional `kind`, and an optional short `label`. Do not connect alternative outcomes as if both execute in sequence. Related-step buttons come from neighboring nodes in the main graph.
+Every node also needs a `drilldown` object with a `title` and two to six `steps`. Each step has `label` as an array of short lines, `icon` from the icon symbols, and optional `kind`. The labels explain the mechanism supported by that node's sources. The renderer lays out the steps two to a row. By default it connects consecutive steps. Optional `edges` can replace that sequence with explicit zero-based `from` and `to` indices, optional `kind`, and an optional short `label`. Do not connect alternative outcomes as if both execute in sequence. Related-step buttons come from neighboring nodes in the main graph.
 
 The panel shows the drilldown first. Its `detail` paragraphs and `sources` remain in a collapsed disclosure. Changing nodes resets that disclosure. Mini-diagram wording is authored interpretation and needs the same source review as the main diagram.
 
@@ -39,10 +39,10 @@ Each chart node has `metrics.y: {"source": 0, "pointer": "/samples/0/duration_ms
 
 ## Charts inside step cards
 
-The top dashboard contains compact PR selectors. Flow nodes with `chart` render a small chart inside their step card. Opening the step shows a fuller chart in its expansion, followed by the mechanism diagram and evidence. Other nodes keep the visual contract's circles and decisions.
+Flow nodes with `chart` render a small chart inside their step card. Opening the step shows a fuller chart in its expansion, followed by the mechanism diagram and evidence. Other nodes keep the visual contract's circles and decisions.
 
 Embedded charts contain `kind`, `title`, `basis`, `caption`, `x_label`, `y_label`, and nonempty `points`. Optional `unit` supplies the short unit label on the flow card. Each point has `label` and `metrics.y`; numeric x is optional and defaults to the one-based point order. Use explicit numeric x references for scatter. Metric source indices refer to the owning node's sources.
 
 Set `basis` to `captured` for observed data or `source-example` for configured values and test fixtures. Keep that distinction in the caption. Numbers can use JSON pointers or passive Python literal references: `{"source": 1, "python_line": 75}` reads an assertion's literal expected number; `argument` selects a call's literal argument; `element` selects a tuple's literal element. The Python line must fall inside its cited source range. The extractor parses syntax without running PR code.
 
-See `fixtures/integrated.scene.json` for a flow with a chart-bearing step and its expansion. Keep the dashboard, flow, charts, and review details in the same artifact and Page.
+See `fixtures/integrated.scene.json` for a flow with a chart-bearing step and its expansion.

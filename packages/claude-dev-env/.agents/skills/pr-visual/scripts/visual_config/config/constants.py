@@ -65,8 +65,8 @@ DRAWER_SELECTOR = ".drawer"
 STAGE_SELECTOR = ".stage"
 CANVAS_SELECTOR = ".canvas"
 WORKSPACE_SELECTOR = ".workspace"
-UNCLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='auto';n.firstElementChild.style.overflow='visible'}"
-RECLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='';n.firstElementChild.style.overflow=''}"
+UNCLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='auto';n.style.maxHeight='none';n.firstElementChild.style.overflow='visible'}"
+RECLIP_WORKSPACE_EXPRESSION = "(n)=>{n.style.height='';n.style.maxHeight='';n.firstElementChild.style.overflow=''}"
 EXACT_SELECTOR = ".exact-source"
 DISCLOSURE_SELECTOR = ".exact-source summary"
 DETAIL_TITLE_SELECTOR = "[data-detail-title]"
@@ -78,7 +78,6 @@ CARD_FLOW_TEXT_SELECTOR = ".drawer .card-flow text"
 CARD_STEP_SELECTOR = ".drawer .card-flow rect"
 MINIMUM_BOARD_FONT_SIZE = 16
 MINIMUM_BOARD_CONTRAST = 7
-PAGE_BACKGROUND_COLOR = "rgb(246, 245, 239)"
 BOARD_TEXT_EXPRESSION = "(nodes)=>nodes.map(n=>({size:parseFloat(getComputedStyle(n).fontSize),color:getComputedStyle(n).fill}))"
 CARD_FIT_EXPRESSION = "(cards)=>cards.filter(a=>{const r=a.querySelector('rect').getBBox();return [...a.querySelectorAll('text')].some(t=>{const b=t.getBBox();return b.x<r.x||b.x+b.width>r.x+r.width||b.y<r.y||b.y+b.height>r.y+r.height})}).map(a=>a.textContent)"
 DATA_SCENES_SELECTOR = "[data-scenes]"
@@ -102,18 +101,20 @@ DEFAULT_PROOF_DIRECTORY = "proof"
 SPACE_SEPARATOR = " "
 ZOOM_BUTTON_LABEL = "Zoom in"
 CLOSE_BUTTON_LABEL = "Close details"
-ALL_TOOLBAR_DETAIL_LABELS = ("Summary vs code", "Review notes")
-OVERFLOW_EXPRESSION = "(nodes)=>nodes.filter(n=>{const b=n.getBBox(),v=n.ownerSVGElement.viewBox.baseVal; return b.x<0||b.x+b.width>v.width||b.y<0||b.y+b.height>v.height}).map(n=>n.textContent)"
+ALL_PANEL_FIELDS_BY_LABEL = {"Summary vs code": "comparison", "Review notes": "review"}
+OVERFLOW_EXPRESSION = "(nodes)=>nodes.filter(n=>{const b=n.getBBox(),v=n.ownerSVGElement.viewBox.baseVal; return b.x<v.x||b.x+b.width>v.x+v.width||b.y<v.y||b.y+b.height>v.y+v.height}).map(n=>n.textContent)"
 MAIN_FRAGMENT_PATTERN = r"<main data-pr-visual>.*?</main>"
 STYLE_FRAGMENT_PATTERN = r"<style>.*?</style>"
 HOST_FIXTURE_HTML = '<div class="toolbar" id="host-toolbar">Host toolbar</div>'
 HOST_FIXTURE_SELECTOR = "#host-toolbar"
 HOST_THEME_STYLES = 'body{color-scheme:dark;color:white;background:#121212}button{color:white;opacity:.45;text-shadow:0 0 2px white}span{color:#cccccc}'
 CONTROL_STYLES_EXPRESSION = '(n)=>{const s=getComputedStyle(n);return {color:s.color,background:s.backgroundColor,opacity:s.opacity,shadow:s.textShadow,scheme:s.colorScheme,border:s.borderTopColor,outline:s.outlineColor}}'
-TEAL_COLOR = "rgb(23, 53, 63)"
 WHITE_COLOR = "rgb(255, 255, 255)"
-LIME_COLOR = "rgb(216, 246, 135)"
-CONTROL_BORDER_COLOR = "rgb(135, 155, 142)"
+ALL_COLOR_SCHEMES = ("light", "dark")
+WIDGET_COLOR_SCHEME = "light dark"
+MINIMUM_OUTLINE_CONTRAST = 3
+TAB_SELECTOR = "[role=tab]"
+PANEL_WORDS_SELECTOR = ".drawer .content > p"
 MINIMUM_TEXT_CONTRAST = 4.5
 RGB_COMPONENT_PATTERN = r"\d+"
 RGB_CHANNEL_MAXIMUM = 255

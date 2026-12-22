@@ -41,13 +41,18 @@ def _navigate_related(root: Locator) -> None:
         assert not root.locator(c.EXACT_SELECTOR).evaluate(c.DISCLOSURE_OPEN_EXPRESSION)
 
 
-def _toolbar_details(root: Locator, node_count: int) -> None:
-    for each_label in c.ALL_TOOLBAR_DETAIL_LABELS:
+def _open_scene(root: Locator, scene_index: int) -> None:
+    all_tabs = root.locator(c.TAB_SELECTOR)
+    if all_tabs.count() > 1:
+        all_tabs.nth(scene_index).click()
+    assert all_tabs.nth(scene_index).get_attribute("aria-selected") == "true"
+
+
+def _toolbar_details(root: Locator, scene: dict) -> None:
+    for each_label, each_field in c.ALL_PANEL_FIELDS_BY_LABEL.items():
         root.get_by_role("button", name=each_label, exact=True).click()
-        assert root.locator(".drawer .detail-map").is_visible()
-        assert root.locator(c.JUMP_SELECTOR).count() == node_count
-        root.locator(c.DISCLOSURE_SELECTOR).click()
-        assert root.locator(".exact-source p").count() > 0
+        assert root.locator(c.DETAIL_TITLE_SELECTOR).inner_text() == each_label
+        assert root.locator(c.PANEL_WORDS_SELECTOR).all_inner_texts() == scene[each_field]
         root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL).click()
 
 
@@ -75,10 +80,10 @@ def _check_board(root: Locator, scene: dict) -> None:
 
 
 def _check_board_text(root: Locator, selector: str) -> None:
-    background = _luminance(c.PAGE_BACKGROUND_COLOR)
+    background = root.evaluate(c.BACKGROUND_EXPRESSION)
     for each_text in root.locator(selector).evaluate_all(c.BOARD_TEXT_EXPRESSION):
         assert each_text["size"] >= c.MINIMUM_BOARD_FONT_SIZE, each_text
-        assert (background + c.CONTRAST_OFFSET) / (_luminance(each_text["color"]) + c.CONTRAST_OFFSET) >= c.MINIMUM_BOARD_CONTRAST, each_text
+        assert _contrast(background, each_text["color"]) >= c.MINIMUM_BOARD_CONTRAST, each_text
 
 
 def _keyboard_and_zoom(page: Page, root: Locator) -> None:
@@ -110,7 +115,7 @@ def _scene_screenshots(page: Page, root: Locator, scene: dict, proof_directory: 
 
 
 def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proof_directory: Path) -> dict:
-    root.get_by_role("tab").nth(scene_index).click()
+    _open_scene(root, scene_index)
     all_nodes = root.locator(c.NODE_SELECTOR)
     for each_node in scene["nodes"]:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=each_node["id"])).click()
@@ -119,7 +124,7 @@ def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proo
         page.keyboard.press("Escape")
         assert root.locator(c.DRAWER_SELECTOR).is_hidden()
         assert root.locator(c.SELECTED_NODE_SELECTOR).count() == 0
-    _toolbar_details(root, len(scene["nodes"]))
+    _toolbar_details(root, scene)
     _check_board(root, scene)
     _keyboard_and_zoom(page, root)
     _scene_screenshots(page, root, scene, proof_directory, scene_index)
@@ -127,23 +132,23 @@ def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proo
 
 
 def _dashboard(page: Page, root: Locator, all_scenes: list[dict], proof_directory: Path) -> None:
-    tabs = root.get_by_role("tab")
-    assert tabs.count() == len(all_scenes)
+    assert root.locator(c.TAB_SELECTOR).count() == len(all_scenes)
     assert root.locator(".tabs svg").count() == 0
-    assert root.locator(c.DASHBOARD_SELECTOR).bounding_box()["height"] <= c.MAXIMUM_DASHBOARD_HEIGHT
+    assert root.locator(c.DASHBOARD_SELECTOR).is_visible() == (len(all_scenes) > 1)
+    if len(all_scenes) > 1:
+        assert root.locator(c.DASHBOARD_SELECTOR).bounding_box()["height"] <= c.MAXIMUM_DASHBOARD_HEIGHT
     for each_index, each_scene in enumerate(all_scenes):
-        tabs.nth(each_index).click()
-        assert tabs.nth(each_index).get_attribute("aria-selected") == "true"
+        _open_scene(root, each_index)
         assert root.locator(c.DRAWER_SELECTOR).is_hidden()
         assert root.locator("[data-step-chart]").count() == (0 if each_scene.get("chart") else sum(bool(each_node.get("chart")) for each_node in each_scene["nodes"]))
-    tabs.first.click()
+    _open_scene(root, 0)
     root.screenshot(path=str(proof_directory / c.DASHBOARD_SCREENSHOT_NAME))
 
 
 def _verify_mobile(page: Page, root: Locator, proof_directory: Path) -> None:
-    all_tabs = root.get_by_role("tab")
-    all_tabs.first.focus()
+    all_tabs = root.locator(c.TAB_SELECTOR)
     if all_tabs.count() > 1:
+        all_tabs.first.focus()
         page.keyboard.press("ArrowRight")
         assert all_tabs.nth(1).get_attribute("aria-selected") == "true"
     page.set_viewport_size(c.ALL_MOBILE_VIEWPORT)
@@ -175,11 +180,14 @@ def _verify_isolation(page: Page, source: str) -> None:
     assert all_roots.nth(1).locator(c.DRAWER_SELECTOR).is_hidden()
     all_roots.nth(1).get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
     assert all_roots.nth(0).locator(c.CANVAS_SELECTOR).evaluate(c.CANVAS_WIDTH_EXPRESSION) == ""
-    assert all_roots.nth(0).get_by_role("tab").first.get_attribute("aria-selected") == "true"
+    assert all_roots.nth(0).locator(c.TAB_SELECTOR).first.get_attribute("aria-selected") == "true"
     assert page.locator(c.HOST_FIXTURE_SELECTOR).evaluate(c.BACKGROUND_EXPRESSION) == background
     all_ids = page.locator("[id]").evaluate_all(c.READ_IDS_EXPRESSION)
     assert len(all_ids) == len(set(all_ids)), "Widget instances share SVG or control IDs"
-    _verify_host_contrast(page, all_roots.nth(0))
+    page.add_style_tag(content=c.HOST_THEME_STYLES)
+    for each_scheme in c.ALL_COLOR_SCHEMES:
+        page.emulate_media(color_scheme=each_scheme)
+        _verify_host_contrast(page, all_roots.nth(0))
 
 
 def _luminance(color: str) -> float:
@@ -188,29 +196,32 @@ def _luminance(color: str) -> float:
     return sum(each_channel * each_weight for each_channel, each_weight in zip(linear, c.ALL_LUMINANCE_WEIGHTS, strict=True))
 
 
+def _contrast(first_color: str, second_color: str) -> float:
+    darker, lighter = sorted((_luminance(first_color), _luminance(second_color)))
+    return (lighter + c.CONTRAST_OFFSET) / (darker + c.CONTRAST_OFFSET)
+
+
 def _verify_host_contrast(page: Page, root: Locator) -> None:
-    page.add_style_tag(content=c.HOST_THEME_STYLES)
     assert page.locator("body").evaluate(c.CONTROL_STYLES_EXPRESSION)["scheme"] == "dark"
     assert page.locator(c.HOST_FIXTURE_SELECTOR).evaluate(c.CONTROL_STYLES_EXPRESSION)["color"] == c.WHITE_COLOR
-    assert root.evaluate(c.CONTROL_STYLES_EXPRESSION)["scheme"] == "light"
+    assert root.evaluate(c.CONTROL_STYLES_EXPRESSION)["scheme"] == c.WIDGET_COLOR_SCHEME
     all_controls = root.locator("button")
     for each_index in range(all_controls.count()):
         control = all_controls.nth(each_index)
         styles = control.evaluate(c.CONTROL_STYLES_EXPRESSION)
         assert styles["opacity"] == "1" and styles["shadow"] == "none"
-        foreground, background = sorted((_luminance(styles["color"]), _luminance(styles["background"])))
-        assert (background + c.CONTRAST_OFFSET) / (foreground + c.CONTRAST_OFFSET) >= c.MINIMUM_TEXT_CONTRAST
+        assert _contrast(styles["color"], styles["background"]) >= c.MINIMUM_TEXT_CONTRAST
         children = control.locator("span")
         for each_child in range(children.count()):
             assert children.nth(each_child).evaluate(c.CONTROL_STYLES_EXPRESSION)["color"] == styles["color"]
-    close = root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL)
-    assert close.evaluate(c.CONTROL_STYLES_EXPRESSION)["color"] == c.TEAL_COLOR
-    assert close.evaluate(c.CONTROL_STYLES_EXPRESSION)["border"] == c.CONTROL_BORDER_COLOR
+    page_color = root.evaluate(c.BACKGROUND_EXPRESSION)
     page.keyboard.press("Tab")
-    close.focus()
-    assert close.evaluate(c.CONTROL_STYLES_EXPRESSION)["outline"] == c.TEAL_COLOR
-    root.get_by_role("button", name="Fit", exact=True).focus()
-    assert root.get_by_role("button", name="Fit", exact=True).evaluate(c.CONTROL_STYLES_EXPRESSION)["outline"] == c.LIME_COLOR
+    for each_label in (c.CLOSE_BUTTON_LABEL, "Fit"):
+        control = root.get_by_role("button", name=each_label, exact=True)
+        control.focus()
+        styles = control.evaluate(c.CONTROL_STYLES_EXPRESSION)
+        assert _contrast(styles["outline"], page_color) >= c.MINIMUM_OUTLINE_CONTRAST
+        assert _contrast(styles["border"], page_color) >= c.MINIMUM_OUTLINE_CONTRAST
 
 
 def verify(path: Path, proof_directory: Path, browser_path: str | None = None, should_disable_sandbox: bool = False) -> None:
