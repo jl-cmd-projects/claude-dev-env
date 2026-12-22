@@ -572,6 +572,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """eval '{run}-f body="Old output.\nNew output."'""",
             "Old output.\nNew output.",
         ),
+        (
+            """(cd . && ls)| cat; bash -c '{run}-f body="Old output.\nNew output."'""",
+            "Old output.\nNew output.",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -593,13 +597,23 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
     assert written_as in all_calls[0]["stdin"], all_calls
 
 
-def test_a_powershell_script_with_an_escaped_dollar_stays_unread(
+@pytest.mark.parametrize(
+    "command",
+    [
+        """pwsh -Command '{run}-f body="C:\\$name"'""",
+        """pwsh -Command "{run}-f body='$BODY'" """,
+        """eval {run}-f "body='$BODY'" """,
+    ],
+)
+def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     judge_stub: JudgeStub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    command: str,
 ) -> None:
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
-    command = """pwsh -Command 'gh workflow run open.yml -f head=feature -f title=t -f body="C:\\$name"'"""
-    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
     assert judge_stub.calls() == []
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout

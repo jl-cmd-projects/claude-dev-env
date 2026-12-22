@@ -53,6 +53,7 @@ from hooks_constants.shell_command_evaluation_constants import (
     MAXIMUM_UNWRAP_DEPTH,
 )
 from hooks_constants.shell_command_pipeline import (
+    all_operator_split_tokens,
     operator_aware_tokens,
     segments_with_following_operator,
 )
@@ -257,16 +258,19 @@ def _segment_quoting(
         bash -c "echo $X \\$Y"       -> MIXED
     """
     program_name = segment_program_and_arguments(all_segment_words)[0].lower()
+    word_index = _script_word_index(all_segment_words, inner_text)
+    is_joined = program_name in openings.ALL_ARGUMENT_JOINING_PROGRAM_NAMES
+    end_index = None if word_index is None or is_joined else word_index + 1
+    span = slice(word_index or 0, end_index)
+    is_live = any(
+        not ALL_EXPANSION_MARKS.isdisjoint(each_word) for each_word in all_marked_words[span]
+    )
     if program_name in ALL_POWERSHELL_PROGRAM_NAMES:
         is_escaped = openings.ESCAPED_EXPANSION_PATTERN.search(inner_text)
-        return ScriptQuoting.MIXED if is_escaped else ScriptQuoting.OWN
-    word_index = _script_word_index(all_segment_words, inner_text)
-    all_judged_words = (
-        all_marked_words if word_index is None else all_marked_words[word_index : word_index + 1]
-    )
-    if all(ALL_EXPANSION_MARKS.isdisjoint(each_word) for each_word in all_judged_words):
+        return ScriptQuoting.MIXED if is_live or is_escaped else ScriptQuoting.OWN
+    if not is_live:
         return ScriptQuoting.OWN
-    if word_index is None or all_typed_words[word_index] != all_segment_words[word_index]:
+    if word_index is None or all_typed_words[span] != all_segment_words[span]:
         return ScriptQuoting.MIXED
     return ScriptQuoting.OUTER
 
@@ -276,24 +280,23 @@ def _wrapped_line_scripts(
 ) -> Iterator[tuple[str, ScriptQuoting]]:
     """Yield each script a wrapper on this line runs, as bash hands it over."""
     unescaped_line = _double_quoted_expansions_unescaped(line)
-    all_script_words = (
-        all_words if unescaped_line == line else operator_aware_tokens(unescaped_line, True)
+    all_typed_words = all_operator_split_tokens(all_words)
+    all_script_words = all_operator_split_tokens(operator_aware_tokens(unescaped_line, True) or [])
+    all_marked_words = all_operator_split_tokens(
+        operator_aware_tokens(expansion_marked_line(line), True) or []
     )
-    all_marked_words = operator_aware_tokens(expansion_marked_line(line), True) or []
-    if not all_script_words or len(all_script_words) != len(all_words):
-        all_script_words = all_words
-    if len(all_marked_words) != len(all_words):
-        all_marked_words = all_words
+    if unescaped_line == line or len(all_script_words) != len(all_typed_words):
+        all_script_words = all_typed_words
+    if len(all_marked_words) != len(all_typed_words):
+        all_marked_words = all_typed_words
     start = 0
     for each_segment, _ in segments_with_following_operator(all_script_words):
-        while all_script_words[start : start + len(each_segment)] != each_segment:
-            start += 1
         span = slice(start, start + len(each_segment))
-        start = span.stop
+        start = span.stop + 1
         inner_text = _inner_text(each_segment)
         if inner_text is not None:
             yield inner_text, _segment_quoting(
-                each_segment, all_words[span], all_marked_words[span], inner_text
+                each_segment, all_typed_words[span], all_marked_words[span], inner_text
             )
 
 

@@ -50,3 +50,6 @@ ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
 GITHUB_HOST = "github.com"
 DOUBLE_QUOTED_PART_PATTERN = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", re.DOTALL)
 ESCAPED_EXPANSION_PATTERN = re.compile(r"\\([$`])")
+ALL_ARGUMENT_JOINING_PROGRAM_NAMES = frozenset(
+    {"eval", "invoke-expression", "iex", "pwsh", "powershell", "cmd"}
+)
