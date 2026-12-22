@@ -836,7 +836,7 @@ def test_a_command_that_moves_home_and_uses_a_tilde_is_denied_unjudged(
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
 
 
-def test_a_literal_body_that_mentions_home_is_still_judged(
+def test_a_variable_name_ending_in_home_does_not_move_home(
     judge_stub: JudgeStub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -844,7 +844,7 @@ def test_a_literal_body_that_mentions_home_is_still_judged(
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
     command = (
-        'gh pr create --base main --head feature --title "Keep HOME fixed"'
+        'gh pr create --base main --head feature --title "Read JAVA_HOME"'
         ' --body "The hook reads ~/.claude once."'
     )
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
