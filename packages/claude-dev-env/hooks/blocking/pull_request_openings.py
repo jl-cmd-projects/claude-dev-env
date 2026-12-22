@@ -445,19 +445,28 @@ def _reads_a_relative_file(text: str) -> bool:
             openings.HERE_DOCUMENT_READ_PATTERN.sub("", text)
         )
     )
-    return any(openings.FIXED_PATH_PATTERN.match(each_name) is None for each_name in all_names)
+    return any(not _is_fixed_path(each_name) for each_name in all_names)
 
 
-def _may_move_folder(command: str) -> bool:
+def _is_fixed_path(name: str) -> bool:
+    bare_name = unquoted_token(name)
+    if bare_name != name and bare_name.startswith(openings.HOME_MARK):
+        return False
+    return openings.FIXED_PATH_PATTERN.match(bare_name) is not None
+
+
+def _may_move_folder(command: str, is_read_by_outer_shell: bool = False) -> bool:
     """Return whether the run may read a relative file from another folder.
 
     Only commands known to keep the folder may come before the run. They are checked in
-    the command itself and in each script that holds the run.
+    the command itself and in each script that holds the run. An expansion the outer
+    shell performs happens before any inner script starts.
     """
     all_judged_texts = (
         each_text
         for each_text, _ in _script_texts(command)
-        if each_text == command or _names_a_workflow(each_text)
+        if each_text == command
+        or (not is_read_by_outer_shell and _names_a_workflow(each_text))
     )
     return any(not _keeps_folder_until_run(each_text) for each_text in all_judged_texts)
 
@@ -904,7 +913,10 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
             if body_file is None
             else openings.TYPED_FIXED_PATH_PATTERN.match(body_file) is None
         )
-        if is_run and is_relative_read and _may_move_folder(command):
+        is_read_by_outer_shell = (
+            body_file is None and body_word is not None and body_word.is_expanded_outside
+        )
+        if is_run and is_relative_read and _may_move_folder(command, is_read_by_outer_shell):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [

@@ -61,6 +61,7 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
+HOME_MARK = "~"
 ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {

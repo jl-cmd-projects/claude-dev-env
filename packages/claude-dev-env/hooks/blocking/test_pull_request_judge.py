@@ -620,6 +620,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """cd . && {run}-f body="$(cat <<'EOF'\nRun \\`make\\` for \\$5\nEOF\n)" """,
             "Run \\`make\\` for \\$5",
         ),
+        (
+            """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
+            "New output.",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -704,3 +708,46 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
     assert judge_stub.calls() == []
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
+@pytest.mark.parametrize(
+    "command_tail",
+    [
+        """bash -c '{run}-f body="Summary\\n$(cat ../body.md)"' """,
+        """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
+        """cd . && {run}-f body="$(cat <<'EOF'\nRun \\`make\\` for \\$5\nEOF\n)" """,
+        """bash -c '{run}-f body="Run \\$5"' """,
+    ],
+)
+def test_the_judged_body_is_the_one_bash_hands_gh(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_tail: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_text("New output.\n\n", encoding="utf-8")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command = command_tail.strip().replace("{run}", run)
+    sent_path = tmp_path / "sent_body"
+    stand_in_folder = tmp_path / "stand_in"
+    stand_in_folder.mkdir()
+    stand_in = stand_in_folder / "gh"
+    stand_in.write_text(
+        '#!/bin/sh\nfor each in "$@"; do case "$each" in body=*) '
+        f'printf %s "${{each#body=}}" > "{sent_path}";; esac; done\n',
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    search_path = f"{stand_in_folder}{os.pathsep}{os.environ['PATH']}"
+    subprocess.run(
+        ["bash", "-c", command],
+        cwd=checkout,
+        env={**os.environ, "PATH": search_path},
+        check=True,
+    )
+    _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    written_as = "\"body\": " + json.dumps(sent_path.read_text(encoding="utf-8")) + ", "
+    assert all(written_as in each["stdin"] for each in judge_stub.calls())
+    assert judge_stub.calls()
