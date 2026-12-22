@@ -458,31 +458,29 @@ def _is_fixed_path(name: str) -> bool:
     return openings.FIXED_PATH_PATTERN.match(bare_name) is not None
 
 
-def _may_move_folder(
-    command: str, is_read_by_outer_shell: bool = False, is_bash_call: bool = False
-) -> bool:
-    """Return whether the run may read a relative file from another folder.
+def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
+    """Return whether a wrapped run may read a relative file from another folder.
 
-    Only commands known to keep the folder may come before the run. They are checked in
-    the command itself and in each script that holds the run. An expansion the outer
-    shell performs happens before any inner script starts.
+    An inner shell's read is trusted only when the command and each script it wraps is
+    one simple command, so nothing can change folder before the read.
     """
-    all_judged_texts = (
-        each_text
-        for each_text, each_quoting in _script_texts(command)
-        if each_text == command
-        or (
-            not (is_read_by_outer_shell and each_quoting is ScriptQuoting.OUTER)
-            and _names_a_workflow(each_text)
-        )
-    )
+    all_texts = [each_text for each_text, _ in _script_texts(command)]
+    if len(all_texts) == 1 or is_read_by_outer_shell:
+        return False
     return any(
-        not _keeps_folder_until_run(
-            openings.BASH_SUBSHELL_PATTERN.sub(openings.SUBSHELL_STAND_IN, each_text)
-            if is_bash_call and each_text == command and "<<" not in command
-            else each_text
-        )
-        for each_text in all_judged_texts
+        not _is_one_plain_command(each_text)
+        for each_text in all_texts
+    )
+
+
+def _is_one_plain_command(script: str) -> bool:
+    all_segments = list(_script_segments(script))
+    if len(all_segments) != 1:
+        return False
+    all_words = all_segments[0]
+    program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
+    return program in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES and not any(
+        openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
     )
 
 
@@ -493,100 +491,6 @@ def _script_segments(script: str) -> Iterator[list[str]]:
         ):
             if each_segment:
                 yield each_segment
-
-
-def _names_a_workflow(script: str) -> bool:
-    return any(
-        openings.ALL_WORKFLOW_RUN_WORDS[0] in each_word
-        for each_segment in _script_segments(script)
-        for each_word in each_segment
-    )
-
-
-def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
-    """Return a segment from its program on, past assignments and option-free wrappers."""
-    all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_segment_words))
-    while len(all_words) > 1 and all_words[0] in openings.ALL_FOLDER_KEEPING_WRAPPER_NAMES:
-        all_later_words = all_words[1:]
-        if all_later_words[0] == openings.END_OF_OPTIONS_WORD:
-            all_later_words = all_later_words[1:]
-        elif all_later_words[0].startswith(openings.OPTION_OPENER):
-            break
-        all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_later_words))
-    return all_words
-
-
-def _count_dispatches(script: str) -> int:
-    """Return how many workflow runs a script dispatches, through shells and eval."""
-    dispatch_count = 0
-    for each_segment in _script_segments(script):
-        all_words = _words_from_the_program(each_segment)
-        if not all_words:
-            continue
-        program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
-        action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
-        if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:
-            dispatch_count += 1
-        elif program == openings.EVAL_PROGRAM_NAME:
-            dispatch_count += _count_dispatches(openings.WORD_SEPARATOR.join(all_words[1:]))
-        elif program in openings.ALL_SCRIPT_LAUNCHER_NAMES:
-            dispatch_count += _count_dispatches(string_exec_inner_command(all_words) or "")
-    return dispatch_count
-
-
-def _command_words(all_segment_words: list[str]) -> tuple[str, ...]:
-    """Return a segment's words apart from its redirections and their targets."""
-    all_kept_words: list[str] = []
-    is_target = False
-    for each_word in all_segment_words:
-        redirection = openings.LEADING_REDIRECTION_PATTERN.match(each_word)
-        if redirection is None and not is_target:
-            all_kept_words.append(each_word)
-        elif redirection is not None and all_kept_words and all_kept_words[-1].isdigit():
-            all_kept_words.pop()
-        is_target = redirection is not None and redirection.end() == len(each_word)
-    return tuple(all_kept_words)
-
-
-def _keeps_folder_until_run(script: str) -> bool:
-    all_lines = quote_aware_lines(script)
-    if all_lines is None or any(operator_aware_tokens(each, True) is None for each in all_lines):
-        return False
-    all_segments = list(_script_segments(script))
-    for each_index, each_segment in enumerate(all_segments):
-        is_workflow_named_later = any(
-            openings.ALL_WORKFLOW_RUN_WORDS[0] in each_word
-            for each_later_segment in all_segments[each_index + 1 :]
-            for each_word in each_later_segment
-        )
-        all_words = _words_from_the_program(each_segment)
-        if not all_words or _command_words(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
-            continue
-        program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
-        if program == openings.EVAL_PROGRAM_NAME:
-            evaluated_script = openings.WORD_SEPARATOR.join(all_words[1:])
-            return (
-                not is_workflow_named_later
-                and not any(each in evaluated_script for each in openings.ALL_EXPANSION_OPENERS)
-                and _keeps_folder_until_run(evaluated_script)
-                and _count_dispatches(evaluated_script) > 0
-            )
-        if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
-            return False
-        if program in ALL_POWERSHELL_PROGRAM_NAMES and any(
-            openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
-        ):
-            return False
-        if (
-            program in openings.ALL_SCRIPT_LAUNCHER_NAMES
-            and not is_workflow_named_later
-            and _count_dispatches(string_exec_inner_command(all_words) or "")
-        ):
-            return True
-        action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
-        if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:
-            return True
-    return True
 
 
 def resolved_body(
@@ -1001,12 +905,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        is_bash_call = all_payload_fields.get("tool_name") == openings.BASH_TOOL_NAME
-        if (
-            is_run
-            and is_relative_read
-            and _may_move_folder(command, is_read_by_outer_shell, is_bash_call)
-        ):
+        if is_run and is_relative_read and _may_move_folder(command, is_read_by_outer_shell):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [

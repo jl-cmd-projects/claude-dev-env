@@ -26,10 +26,6 @@ BRANCH_MOVE_PATTERN = re.compile(
     r"git (?:commit|switch|checkout|merge|cherry-pick|reset|rebase|pull|am|revert)(?![\w-])"
     r"|gh pr checkout\b"
 )
-OWN_CALL_REASON = (
-    "This command also commits or changes the branch, so the check cannot read the pull request yet."
-    " Run those steps first, then open the pull request or mark it ready in a call of its own."
-)
 ALL_HELP_OPTIONS = frozenset({"--help", "-h"})
 ALL_FIELD_NAMES = ("base", "head", "title")
 ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
@@ -61,26 +57,15 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
-ALL_STAY_IN_FOLDER_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
-EVAL_PROGRAM_NAME = "eval"
-LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<>|<<<|<<-|<<|<|>)")
-WORD_SEPARATOR = " "
-BASH_TOOL_NAME = "Bash"
-SUBSHELL_STAND_IN = r"\1 true"
-BASH_SUBSHELL_PATTERN = re.compile(r"""(^|[;&|\n])[ \t]*\((?![^)]*workflow)[^()'"`$\\#<\n]*\)""")
-ALL_SCRIPT_LAUNCHER_NAMES = frozenset(
-    {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"}
-)
 HOME_MARK = "~"
+POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(
+    r"(?:[-\u2013\u2014\u2015]{1,2}|/)(?:wd|wo\w*)$", re.IGNORECASE
+)
+OWN_CALL_REASON = (
+    "This command also commits or changes the branch, so the check cannot read the pull request yet."
+    " Run those steps first, then open the pull request or mark it ready in a call of its own."
+)
 WINDOWS_PROGRAM_SUFFIX = ".exe"
-END_OF_OPTIONS_WORD = "--"
-OPTION_OPENER = "-"
-ALL_FOLDER_KEEPING_WRAPPER_NAMES = frozenset({"env", "sudo"})
-POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(r"-(?:wd|wo\w*)$", re.IGNORECASE)
-ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
-    {
-        "bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "git", "echo",
-        "printf", "cat", "ls", "pwd", "test", "true", "mkdir", "grep", "head", "tail", "jq", "set",
-    }
+    {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "cat", "eval"}
 )
