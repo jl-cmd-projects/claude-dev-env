@@ -16,7 +16,7 @@ Show a diagram whole when the page opens, scaled to the page width. Never put a 
 
 ## The kit
 
-[`kit.css`](kit.css) is the one look for every page here: colors, type, buttons, cards and the five states. A page inlines it in `<style data-kit="docket">` and puts its own styles in a second `<style>`. `scripts/repository_policy.py` fails when an inlined copy differs from the file.
+[`kit.css`](kit.css) is the shared look for these pages: colors, type, buttons, cards and the five states. A page inlines it in `<style data-kit="docket">` and puts its own styles in a second `<style>`. `scripts/repository_policy.py` fails when an inlined copy differs from the file.
 
 The five states keep one name, class and shape on every page: `you` (Needs you), `stuck` (Stuck), `moving` (Moving), `done` (Done), `idle` (Not started).
 

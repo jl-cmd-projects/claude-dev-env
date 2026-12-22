@@ -21,7 +21,7 @@ Codex reads the same `SKILL.md` from the clone in step 2.
 
 ## House layer
 
-`house.css` loads after `htmlplan.css` and gives the page the same look as every other template: the [kit's](../artifact-page/kit.css) colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast.
+`house.css` loads after `htmlplan.css` and gives the page the [kit's](../artifact-page/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast.
 
 Add this font link before it, then paste it into a `<style>` block after the plugin stylesheet, or link it beside the page:
 

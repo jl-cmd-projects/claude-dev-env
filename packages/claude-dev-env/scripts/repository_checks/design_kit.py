@@ -36,21 +36,23 @@ def collect_design_kit_findings(
     Returns:
         One finding for each page that carries a differing block.
     """
-    kit_path = repository_root / DESIGN_KIT_RELATIVE_PATH
     block_pattern = re.compile(DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL)
-    all_findings: list[RepositoryFinding] = []
-    for each_path in all_tracked_paths:
-        page_path = repository_root / each_path
-        if not each_path.endswith(DESIGN_KIT_PAGE_SUFFIX) or not page_path.is_file():
-            continue
-        all_blocks = block_pattern.findall(
-            page_path.read_text(encoding=UTF8_ENCODING, errors="replace")
-        )
-        if not all_blocks:
-            continue
-        kit_text = kit_path.read_text(encoding=UTF8_ENCODING).strip()
-        if any(each_block.strip() != kit_text for each_block in all_blocks):
-            all_findings.append(
-                RepositoryFinding(CHECK_ID_DESIGN_KIT, each_path, DESIGN_KIT_MESSAGE)
+    all_blocks_by_page = {
+        each_path: block_pattern.findall(
+            (repository_root / each_path).read_text(
+                encoding=UTF8_ENCODING, errors="replace"
             )
-    return all_findings
+        )
+        for each_path in all_tracked_paths
+        if each_path.endswith(DESIGN_KIT_PAGE_SUFFIX)
+        and (repository_root / each_path).is_file()
+    }
+    if not any(all_blocks_by_page.values()):
+        return []
+    kit_path = repository_root / DESIGN_KIT_RELATIVE_PATH
+    kit_text = kit_path.read_text(encoding=UTF8_ENCODING).strip()
+    return [
+        RepositoryFinding(CHECK_ID_DESIGN_KIT, each_path, DESIGN_KIT_MESSAGE)
+        for each_path, all_blocks in all_blocks_by_page.items()
+        if any(each_block.strip() != kit_text for each_block in all_blocks)
+    ]

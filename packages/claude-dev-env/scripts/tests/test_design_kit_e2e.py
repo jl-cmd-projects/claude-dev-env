@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from repository_policy_test_support import (
     write_text,
 )
 
+_TEMPLATES_DIRECTORY = _TESTS_DIRECTORY.parents[1] / "docs" / "templates"
 _KIT_TEXT = ":root { --ink: #111; }\nbody { margin: 0; }\n"
 
 
@@ -71,5 +73,18 @@ def test_should_fail_an_edited_block_however_its_tag_is_written(tmp_path: Path) 
 def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) -> None:
     repository_root = _repository_with_page(tmp_path, "")
     (repository_root / DESIGN_KIT_RELATIVE_PATH).unlink()
-    exit_code, _stdout_text, _stderr_text = run_policy(repository_root)
+    exit_code, stdout_text, stderr_text = run_policy(repository_root)
     assert exit_code != SUCCESS_EXIT_CODE
+    assert CHECK_ID_DESIGN_KIT in stdout_text + stderr_text
+
+
+def test_should_take_every_plan_page_color_from_the_kit() -> None:
+    all_kit_colors, all_plan_colors = (
+        set(re.findall(r"light-dark\([^)]*\)", each_path.read_text(encoding="utf-8")))
+        for each_path in (
+            _TEMPLATES_DIRECTORY / "artifact-page" / "kit.css",
+            _TEMPLATES_DIRECTORY / "html-plan" / "house.css",
+        )
+    )
+    assert all_plan_colors
+    assert all_plan_colors <= all_kit_colors

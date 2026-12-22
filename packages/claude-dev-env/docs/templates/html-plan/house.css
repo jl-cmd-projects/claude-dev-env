@@ -4,7 +4,7 @@
 :root:root:root {
   --paper: light-dark(#f7f7f4, #12151a); --card: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
   --ink: light-dark(#14181d, #eef1f4); --ink-2: var(--ink); --ink-3: var(--ink);
-  --line: light-dark(#cfd5db, #39414d); --line-2: light-dark(#e1e5e9, #2a313b);
+  --line: light-dark(#cfd5db, #39414d); --line-2: var(--line);
   --band: light-dark(#0f2f57, #0b1f3a);
   --accent: light-dark(#12437f, #a9caff); --accent-soft: light-dark(#e4edfa, #1a2a42); --on-accent: light-dark(#ffffff, #0a1220);
   --blue: var(--accent); --blue-soft: var(--accent-soft);
