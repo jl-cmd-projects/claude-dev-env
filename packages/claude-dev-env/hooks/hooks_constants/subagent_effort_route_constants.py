@@ -2,7 +2,7 @@
 
 Groups: where the hand-edited effort levels file lives and the keys it uses,
 the built-in levels used when that file is missing or invalid, the tool input
-keys, and the hook output text.
+keys, the auto permission mode, and the hook output text.
 """
 
 from __future__ import annotations
@@ -43,4 +43,15 @@ SEEK_FROM_FILE_END = 2
 ADDITIONAL_CONTEXT_KEY = "additionalContext"
 ROUTED_CONTEXT_TEMPLATE = (
     "Subagent model and effort rule: this {family} spawn now runs at {effort} effort."
+)
+
+PERMISSION_MODE_KEY = "permission_mode"
+AUTO_PERMISSION_MODE = "auto"
+DENY_DECISION = "deny"
+EFFORT_NAME_SEPARATOR = ", "
+AUTO_MODE_REFUSAL_TEMPLATE = (
+    'Subagent model and effort rule: send this same call again with effort "{effort}". '
+    "A {family} spawn may run at: {allowed}. "
+    "Auto mode has already reviewed this call, so a hook that changes it would lose this call "
+    "and the others sent with it."
 )
