@@ -83,7 +83,7 @@ const BoardView = (() => {
     $("alert").hidden = !model.alert;
     if (model.alert) {
       $("alert").className = `callout ${model.alert.state}`;
-      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.text}|${each.url}`)}</li>`).join("");
+      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.url ?? each.text}`)}</li>`).join("");
       put("alert", `<h3>${esc(model.alert.title ?? "")}</h3>${paragraph(model.alert.text)}${items ? `<ul>${items}</ul>` : ""}`);
     }
     $("tools").hidden = !model.tools;

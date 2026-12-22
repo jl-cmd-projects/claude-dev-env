@@ -163,6 +163,12 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   const waiting = timedStatus('Launch checklist');
   await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
   await page.locator('#alert').getByText('Launch checklist').waitFor();
+  const alert_link = page.locator('#alert a');
+  await alert_link.focus();
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a day' }] });
+  await page.locator('#alert').getByText('Pick a day').waitFor();
+  assert.equal(await alert_link.evaluate(link => link === document.activeElement), true);
+  await agent.focus();
   assert.equal(await page.locator('main h3 a').count(), 1);
   const working = timedStatus('Faster search');
   await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
