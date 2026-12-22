@@ -118,7 +118,6 @@ class BodyWord:
         is_unescaped: The words read a double-quoted ``\\$`` as ``$``.
         outer_script: The script whose text the outer line expands, or None.
         is_mixed: Bash expands only part of the script, so no expansion in it is readable.
-        is_wrapped: A wrapper or substitution runs the command, so its folder may move.
     """
 
     all_command_words: tuple[str, ...]
@@ -128,7 +127,6 @@ class BodyWord:
     is_unescaped: bool = False
     outer_script: str | None = None
     is_mixed: bool = False
-    is_wrapped: bool = False
 
 
 @dataclass(frozen=True)
@@ -440,6 +438,14 @@ def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | Non
     )
 
 
+def _is_relative_file_read(substitution: str) -> bool:
+    file_read = openings.FILE_READ_PATTERN.fullmatch(substitution)
+    if file_read is None:
+        return False
+    name = file_read.group("name") or file_read.group("quoted")
+    return not name.startswith(openings.ALL_FIXED_PATH_PREFIXES)
+
+
 def resolved_body(
     submitted: str, folder: str | None, command: str, body_word: BodyWord | None = None
 ) -> str | None:
@@ -481,8 +487,11 @@ def resolved_body(
             return None
     if any(each_text is None for _, _, each_text in all_parts):
         return None
-    is_wrapped = body_word is not None and body_word.is_wrapped
-    if all_parts and is_wrapped and openings.FOLDER_MOVE_PATTERN.search(command):
+    is_relative_read = any(
+        _is_relative_file_read(submitted[start:end]) for start, end, _ in all_parts
+    )
+    is_workflow_run = body_word is not None and body_word.is_unescaped
+    if is_relative_read and is_workflow_run and openings.FOLDER_MOVE_PATTERN.search(command):
         return None
     if body_word is not None and body_word.outer_script is not None:
         all_special = (
@@ -657,7 +666,6 @@ def workflow_body_word(command: str) -> BodyWord | None:
         True,
         script if quoting is ScriptQuoting.OUTER else None,
         quoting is ScriptQuoting.MIXED,
-        script != command,
     )
 
 
@@ -727,7 +735,10 @@ def _opening(
     )
     body: str | None = str(all_fields.get("body") or "")
     if body_file is not None:
-        body = _file_text(body_file, folder, command)
+        is_moved = not body_file.startswith(openings.ALL_FIXED_PATH_PREFIXES) and bool(
+            openings.FOLDER_MOVE_PATTERN.search(command)
+        )
+        body = None if is_moved else _file_text(body_file, folder, command)
     elif command and body:
         body = resolved_body(body, folder, command, body_word)
     return Opening(

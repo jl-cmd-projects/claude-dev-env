@@ -60,4 +60,10 @@ CMD_PROGRAM_NAME = "cmd"
 VARIABLE_OPENER = "$"
 PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
-FOLDER_MOVE_PATTERN = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
+FOLDER_MOVE_PATTERN = re.compile(
+    r"""(?:^|[;&|({\n'"`]|\bdo|\bthen)\s*(?:cd|pushd|popd)(?![\w./-])"""
+    r"|(?<![\w-])(?:-execdir|-okdir|--chdir)(?![\w-])"
+    r"|\benv\s+(?:\S+\s+)*?-C"
+    r"|\bsudo\s+(?:\S+\s+)*?-D"
+)
+ALL_FIXED_PATH_PREFIXES = ("/", "~")

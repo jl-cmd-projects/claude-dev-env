@@ -584,6 +584,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """find . -maxdepth 0 -exec bash -c "{run}-f body='Old output'" \\;""",
             "Old output",
         ),
+        (
+            """bash -c '{run}-f title="Fix cd handling" -f body="$(cat ../body.md)"'""",
+            "New output.",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -621,6 +625,9 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """eval {run} ">" "/dev/null -f body='$BODY'" """,
         """cmd /c '{run}-f body=%BODY%' """,
         """bash -c 'cd sub && {run}-f body="$(cat ../body.md)"' """,
+        """env -C sub bash -c '{run}-f body="$(cat ../body.md)"' """,
+        """cd sub && {run}-f body="$(cat ../body.md)" """,
+        """cd sub && {run}-F body=@../body.md""",
         """bash -c "{run}-f body=$(cat ../body.md)" """,
         """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
     ],
