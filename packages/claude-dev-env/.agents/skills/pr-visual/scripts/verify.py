@@ -24,7 +24,7 @@ def _check_node(root: Locator, node: dict) -> None:
     assert root.locator(".drawer .detail-map").is_visible()
     assert root.locator(".drawer .detail-map use").count() == len(node["drilldown"]["steps"])
     assert not root.locator(c.EXACT_SELECTOR).evaluate(c.DISCLOSURE_OPEN_EXPRESSION)
-    assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.CROSSED_LABELS_EXPRESSION), "An arrow crosses a step label"
+    assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.CROSSED_LABELS_EXPRESSION), "An arrow crosses a step map label"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Step map text overlaps"
     _panel_layout(root)

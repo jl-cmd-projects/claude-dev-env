@@ -125,7 +125,7 @@ STACKED_TEXT_EXPRESSION = (
     "return Math.min(first.right, next.right) - Math.max(first.left, next.left) > 1 "
     "&& Math.min(first.bottom, next.bottom) - Math.max(first.top, next.top) > 4; }); })"
 )
-CROSSED_LABELS_EXPRESSION = "(maps)=>maps.flatMap(m=>{const boxes=[...m.querySelectorAll('.mini-label')].map(t=>[t.textContent,t.getBBox()]);return [...m.querySelectorAll('path.wire')].flatMap(w=>Array.from({length:101},(_,i)=>w.getPointAtLength(w.getTotalLength()*i/100)).flatMap(p=>boxes.filter(([,b])=>p.x>b.x&&p.x<b.x+b.width&&p.y>b.y&&p.y<b.y+b.height).map(([t])=>t)))})"
+CROSSED_LABELS_EXPRESSION = "(maps)=>maps.flatMap(m=>{const boxes=[...m.querySelectorAll('.mini-label, .mini-edge')].map(t=>[t.textContent,t.getBBox()]);return [...m.querySelectorAll('path.wire')].flatMap(w=>Array.from({length:101},(_,i)=>w.getPointAtLength(w.getTotalLength()*i/100)).flatMap(p=>boxes.filter(([,b])=>p.x>b.x&&p.x<b.x+b.width&&p.y>b.y&&p.y<b.y+b.height).map(([t])=>t)))})"
 MINIMUM_TEXT_CONTRAST = 4.5
 RGB_COMPONENT_PATTERN = r"\d+"
 RGB_CHANNEL_MAXIMUM = 255
