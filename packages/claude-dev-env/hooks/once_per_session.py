@@ -14,8 +14,6 @@ gives a new name, and the next event shows the text again::
 Claude Code marks a compaction with a ``compact_boundary`` system entry, and a
 Codex rollout with a ``compacted`` entry.
 
-``claim_only_showing`` leaves the compaction count out of the marker name, so
-its text shows once in the whole session, compactions included.
 ``claim_turn_showing`` puts a turn key in the marker name and reports a marker
 it cannot keep as None, so a caller can fall back to its own behavior.
 ``is_turn_claimed`` reads whether that turn marker exists and creates nothing.
@@ -37,7 +35,6 @@ from hooks_constants.once_per_session_constants import (
     ONCE_MARKER_FILE_SUFFIX,
     ONCE_MARKER_NAME_SEPARATOR,
     SESSION_ID_KEY,
-    WHOLE_SESSION_MARKER_PART,
     TRANSCRIPT_PATH_KEY,
     TRANSCRIPT_READ_MODE,
 )
@@ -45,7 +42,6 @@ from hooks_constants.session_file_id import session_file_id
 
 __all__ = [
     "claim_first_showing",
-    "claim_only_showing",
     "claim_turn_showing",
     "clear_showings",
     "compaction_count",
@@ -102,22 +98,6 @@ def claim_first_showing(hook_name: str, all_hook_fields: Mapping[str, object]) -
     """
     showing_part = str(compaction_count(all_hook_fields.get(TRANSCRIPT_PATH_KEY)))
     return _claim_marker(hook_name, all_hook_fields, showing_part)
-
-
-def claim_only_showing(hook_name: str, all_hook_fields: Mapping[str, object]) -> bool:
-    """Return True the first time in the whole session, compactions included, and record it.
-
-    ::
-
-        session s1, first event                 -> True
-        session s1, event after a compaction    -> False
-        payload with no session id              -> True on every event
-
-    Args:
-        hook_name: A short name that keeps each hook's marker apart.
-        all_hook_fields: The hook payload, read for its session id and agent id.
-    """
-    return _claim_marker(hook_name, all_hook_fields, WHOLE_SESSION_MARKER_PART)
 
 
 def claim_turn_showing(hook_name: str, all_hook_fields: Mapping[str, object], turn_key: str) -> bool | None:

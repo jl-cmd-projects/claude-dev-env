@@ -1,43 +1,25 @@
 # Consult format
 
-Detail behind the **Consulting the warm agent** section of [`advisor-protocol.md`](../advisor-protocol.md).
-Open this when composing a consult or handling its reply.
+What a consult carries and how the lead session handles the reply. [`advisor-protocol.md`](../advisor-protocol.md) says when to send one.
 
 ## Packet
 
-The first consult is complete and self-contained. It carries:
+| Consult | Carries |
+|---|---|
+| First | Assignment and desired outcome. Constraints and exclusions. Actions taken, in order. Output and current state. The live decision or blocker. Validation evidence. Unresolved risks. The paths or excerpts the advice depends on. |
+| Later | Only what changed: actions, output, decision, validation, new risks. After a CORRECTION or PLAN, open with what happened when you followed it. |
+| Completion | The durable deliverable, test output, unresolved risks, evidence gaps, and any claim that the task is ready to close. |
 
-- Assignment and desired outcome
-- Constraints and exclusions
-- Actions taken in order
-- Real output and current state
-- Live decision or blocker
-- Validation evidence
-- Unresolved risks
-- Load-bearing paths or excerpts
+Open with who is asking when more than one party consults the same advisor. A `/team-advisor` session is the only one, so it starts at the assignment.
+Add the **Brevity cue** line from [`docs/references/advisor-tool.md`](../../../docs/references/advisor-tool.md), sized as that section says.
 
-If more than one party consults the same advisor, open with who is asking and the assignment. A `/team-advisor` session talks to its advisor alone, so it may omit that identity opener while keeping the assignment.
+Ask an answered question again only with something new to attach: the result of the advised step, fresh tool output, or a changed constraint. Without it, act on the standing answer.
 
-Later consults carry only the delta: changed actions, new output, changed decisions, new validation, and newly discovered risks.
+## Reply
 
-The completion consult carries the durable deliverable, test output, unresolved risks, evidence gaps, and any claim that the task is ready to close.
+Settle a CORRECTION before you treat the plan or the work as done, whether it names a wrong step or a risk worth closing.
 
-Consult briefs embed the [`docs/references/advisor-tool.md`](../../../docs/references/advisor-tool.md) **Brevity cue** line, sized per that section.
+The lead session of `/team-advisor` sends every consult, and the bound advisor (`team-advisor-agent` on Claude) replies only to it. Workers that session spawns later do not consult that advisor.
+On STOP, or when the advisor cannot be reached, the lead session tells the human. It has no parent session to report to.
 
-## New-evidence rule
-
-Re-raise a question the advisor already answered only when you have something new to attach — the result of trying the advised step, fresh tool output, or a changed constraint.
-Without new evidence, act on the standing answer.
-
-## Report-back rule
-
-After a CORRECTION or PLAN, your next consult on that topic opens with what happened when you followed it.
-
-## Handling the reply
-
-Address a CORRECTION before treating the plan or the work as done, whether it names a wrong step or a risk worth closing.
-
-`/team-advisor` is the skill that binds one warm advisor for the session that ran it. That lead session sends every consult. The bound advisor (`team-advisor-agent` on Claude) replies only to the lead session. If the lead session later spawns worker subagents, those workers do not consult the bound advisor, and the bound advisor does not reply to them. When the reply is STOP, or the bound advisor cannot be reached, the lead session tells the human. The lead session has no parent session to report to.
-
-When the advisor becomes unreachable, report that to the session that owns its lifecycle ([`lifecycle.md`](lifecycle.md)); that session alone decides whether to respawn (Claude Agent, Codex native Astra, or third-party CLI re-bind).
-A third-party host that cannot re-bind follows the fail-closed rule in [`third-party-bind.md`](third-party-bind.md).
+Every other consumer reports an unreachable advisor to the session that owns its lifecycle ([`lifecycle.md`](lifecycle.md)). That session alone decides whether to bind again. A third-party host that cannot follows the fail-closed rule in [`third-party-bind.md`](third-party-bind.md).

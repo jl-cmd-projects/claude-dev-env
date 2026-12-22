@@ -119,17 +119,11 @@ On a **third-party host**, bind per [`reference/third-party-bind.md`](reference/
 Send a consult at the trigger points `docs/references/advisor-tool.md` **When to call** defines: plan lock-in, believed completion, hard-to-reverse actions, repeated failure or stalled progress, and reconsidered approach.
 The paste parts in [`reference/advisor-block.md`](reference/advisor-block.md) restate them for executors.
 
-Each consult carries the sender's identity and assignment, the delta since the last consult, the live decision or blocker, and the paths or excerpts needed to answer well. Full packet shape plus the new-evidence and report-back rules: [`reference/consult-format.md`](reference/consult-format.md).
-Consult briefs embed the `docs/references/advisor-tool.md` **Brevity cue** line, sized per that section.
-
-A CORRECTION names a wrong step or a risk worth closing. Address it before treating the plan or the work as done.
-Route a STOP, or an unreachable advisor, upward per [`reference/consult-format.md`](reference/consult-format.md).
+[`reference/consult-format.md`](reference/consult-format.md) holds the packet, the rule for asking again, and what to do with a CORRECTION, a STOP, or an unreachable advisor.
 
 ## Advisor block
 
-Assemble each executor's block from the parts in [`reference/advisor-block.md`](reference/advisor-block.md), in order: one transport preamble picked by host profile, then the shared core, then the weak-executor add-on for an executor at Sonnet or below.
-Paste the assembled block at the **top** of the spawn prompt, ahead of any other sentence that mentions the advisor.
-The assembled block is self-contained. The executor receives this text alone.
+[`reference/advisor-block.md`](reference/advisor-block.md) holds the text each executor's spawn prompt opens with, and a table of the parts each host takes.
 
 ## Lifecycle ownership
 
