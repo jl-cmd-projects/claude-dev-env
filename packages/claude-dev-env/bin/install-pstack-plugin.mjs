@@ -23,8 +23,9 @@ export const PSTACK_PLUGIN_SPEC = Object.freeze({
     optOutVariable: PSTACK_PLUGIN_OPT_OUT_VARIABLE,
 });
 
-export const MODS_FRAMEWORK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/claude-mods-framework';
-export const MODS_FRAMEWORK_MARKETPLACE_NAME = 'claude-mods-framework';
+export const MODS_FRAMEWORK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/mod-deck';
+export const MODS_FRAMEWORK_MARKETPLACE_NAME = 'mod-deck';
+const RENAMED_MODS_FRAMEWORK_MARKETPLACE_NAME = 'claude-mods-framework';
 
 export const USAGE_WRAPUP_PLUGIN_SPEC = Object.freeze({
     name: 'usage-wrapup',
@@ -51,7 +52,8 @@ export const ALL_RETIRED_PLUGIN_SPECS = Object.freeze([
 ]);
 
 /**
- * The usage-wrapup and subagent-models copies this repository once shipped.
+ * The usage-wrapup and subagent-models copies this repository once shipped,
+ * and the copies installed under the mods framework marketplace's former name.
  * The mods framework marketplace now supplies each one, and an install
  * removes an old copy only after its replacement installs, so a home that
  * cannot reach that marketplace keeps the copy it has.
@@ -67,6 +69,11 @@ export const ALL_REPLACED_PLUGIN_SPECS = Object.freeze([
         marketplaceName: 'claude-dev-env',
         pluginIdentifier: 'subagent-models@claude-dev-env',
     }),
+    ...['drawer-core', 'usage-wrapup', 'subagent-models'].map(eachName => Object.freeze({
+        name: eachName,
+        marketplaceName: RENAMED_MODS_FRAMEWORK_MARKETPLACE_NAME,
+        pluginIdentifier: `${eachName}@${RENAMED_MODS_FRAMEWORK_MARKETPLACE_NAME}`,
+    })),
 ]);
 
 /**

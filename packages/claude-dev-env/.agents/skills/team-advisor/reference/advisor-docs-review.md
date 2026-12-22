@@ -85,7 +85,7 @@ advisor achieves intelligence comparable to Sonnet at default effort, at
 lower cost. For maximum intelligence, keep the executor at default effort.
 ```
 
-The docs pair Sonnet at medium. Here Sonnet runs at high only, per
+The docs pair Sonnet at medium. Here Sonnet runs at low or medium, per
 [Subagent model and effort](~/.claude/docs/rule-guides/subagent-model-effort.md).
 In the model choice article's advisor runs, no pairing clearly beat the executor alone.
 Measure the consult rate first, per

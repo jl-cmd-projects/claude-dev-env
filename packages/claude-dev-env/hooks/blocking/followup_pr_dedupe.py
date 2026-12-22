@@ -7,7 +7,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from http import HTTPStatus
@@ -66,7 +66,10 @@ from hooks_constants.pull_request_command_constants import (
 )
 from hooks_constants.pytest_invocation import all_tokens_after_wrappers, unquoted_token
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY, UTF8_ENCODING
-from hooks_constants.shell_command_pipeline import pipeline_segments_for_command
+from hooks_constants.shell_command_pipeline import (
+    pipeline_segments_for_command,
+    segments_with_following_operator,
+)
 from hooks_constants.shell_command_segments import token_basename
 from hooks_constants.shell_command_wrappers import (
     all_wrapped_command_texts,
@@ -416,6 +419,35 @@ def all_pull_request_argument_lists(
             continue
         all_seen_arguments.add(all_unquoted_arguments)
         yield all_arguments
+
+
+def all_quoted_line_argument_lists(
+    all_line_words: Iterable[list[str]], all_gh_words: list[str]
+) -> Iterator[tuple[tuple[str, ...], list[str]]]:
+    """Return each gh call of one action among the lines bash reads, with a quoted line break kept.
+
+    ::
+
+        ["time", "gh", "workflow", "run", "f.yml", "-f", "body=a<line break>b"]
+            -> the segment's words from "time" on, and ["f.yml", "-f", "body=a<line break>b"]
+        the words of gh pr view 7, for the workflow run action  -> nothing
+
+    Each call comes as its segment's words and the action's arguments.
+
+    Args:
+        all_line_words: The words of each logical line, shell quotes already removed.
+        all_gh_words: The gh words that name the action.
+    """
+    all_call_arguments = (
+        (tuple(each_segment), _command_arguments(each_segment, all_gh_words, ""))
+        for each_words in all_line_words
+        for each_segment, _ in segments_with_following_operator(each_words)
+    )
+    return (
+        (each_segment, each_arguments)
+        for each_segment, each_arguments in all_call_arguments
+        if each_arguments is not None
+    )
 
 
 def all_create_argument_lists(command: str) -> Iterator[list[str]]:

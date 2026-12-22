@@ -25,7 +25,7 @@ Each family page starts with a title and an agent-facing behavior summary. Its f
 - [Write and Edit blocking](./write-edit-blocking.md) covers the mutation dispatcher, edit advisors, and description gate.
 - [Bash dispatchers](./bash-dispatchers.md) covers command rewriting and the post-call reminder.
 - [Post-write validation](./post-write-validation.md) covers the after-write dispatcher and formatter.
-- [Conduct gates](./conduct-gates.md) covers chat replies, edit markers, step notes, checked claims, and the pull request lifecycle skill.
+- [Conduct gates](./conduct-gates.md) covers chat replies, edit markers, step notes, checked claims, and pull request openings.
 - [Session context](./session-context.md) covers skill reminders, startup guidance, the npx_pele_guidance hook, the pieces_per_level_note hook, the auto mode denial quick fix, and the refusal Stop gate that notes for the next prompt, twice at most for each kind, the refusal to file and, after `Allow it`, the durable rule to add.
 - [Spawn routing](./spawn-routing.md) covers spawn readiness, pacing, and model selection.
 - [Observability](./observability.md) covers instruction loads and edited files.

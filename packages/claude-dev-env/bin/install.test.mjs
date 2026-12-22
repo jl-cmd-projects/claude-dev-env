@@ -3635,16 +3635,16 @@ test('a pstack install after a --no-pstack install seeds the Codex model sheet',
 });
 
 const USAGE_WRAPUP_CLAUDE_COMMANDS = Object.freeze([
-    'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
-    'claude plugin marketplace update claude-mods-framework',
-    'claude plugin install drawer-core@claude-mods-framework --scope user',
-    'claude plugin install usage-wrapup@claude-mods-framework --scope user',
-    'claude plugin update drawer-core@claude-mods-framework --scope user',
-    'claude plugin update usage-wrapup@claude-mods-framework --scope user',
+    'claude plugin marketplace add jl-cmd-projects/mod-deck',
+    'claude plugin marketplace update mod-deck',
+    'claude plugin install drawer-core@mod-deck --scope user',
+    'claude plugin install usage-wrapup@mod-deck --scope user',
+    'claude plugin update drawer-core@mod-deck --scope user',
+    'claude plugin update usage-wrapup@mod-deck --scope user',
 ]);
 
 function usageWrapupCommands(allRecordedCommands) {
-    return allRecordedCommands.filter(eachCommand => eachCommand.includes('claude-mods-framework'));
+    return allRecordedCommands.filter(eachCommand => eachCommand.includes('mod-deck') || eachCommand.includes('claude-mods-framework'));
 }
 
 test('a full install adds the mods framework marketplace and installs usage-wrapup with drawer-core on Claude only', t => {
@@ -3716,14 +3716,14 @@ test('the help output names the usage-wrapup opt-out beside the pstack one', () 
 });
 
 const MODS_FRAMEWORK_PLUGIN_CLAUDE_COMMANDS = Object.freeze([
-    'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
-    'claude plugin marketplace update claude-mods-framework',
-    'claude plugin install drawer-core@claude-mods-framework --scope user',
-    'claude plugin install usage-wrapup@claude-mods-framework --scope user',
-    'claude plugin install subagent-models@claude-mods-framework --scope user',
-    'claude plugin update drawer-core@claude-mods-framework --scope user',
-    'claude plugin update usage-wrapup@claude-mods-framework --scope user',
-    'claude plugin update subagent-models@claude-mods-framework --scope user',
+    'claude plugin marketplace add jl-cmd-projects/mod-deck',
+    'claude plugin marketplace update mod-deck',
+    'claude plugin install drawer-core@mod-deck --scope user',
+    'claude plugin install usage-wrapup@mod-deck --scope user',
+    'claude plugin install subagent-models@mod-deck --scope user',
+    'claude plugin update drawer-core@mod-deck --scope user',
+    'claude plugin update usage-wrapup@mod-deck --scope user',
+    'claude plugin update subagent-models@mod-deck --scope user',
 ]);
 
 test('should install drawer-core and subagent-models beside usage-wrapup with one marketplace add on a full install', t => {

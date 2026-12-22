@@ -1,5 +1,49 @@
 # Changelog
 
+## [8.201.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.0...claude-dev-env-v8.201.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** share one command parse in the pull request body check ([#3066](https://github.com/jl-cmd-projects/claude-dev-env/issues/3066)) ([3aac59d](https://github.com/jl-cmd-projects/claude-dev-env/commit/3aac59d2d13e18426e33209f1746efa38806cab2))
+
+## [8.201.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.3...claude-dev-env-v8.201.0) (2026-12-21)
+
+
+### Features
+
+* **pr-lifecycle:** stop forcing the skill and keep only the parts that help ([#3064](https://github.com/jl-cmd-projects/claude-dev-env/issues/3064)) ([0450477](https://github.com/jl-cmd-projects/claude-dev-env/commit/0450477cc728dddb5e9b2150a01dc94a234ee5af))
+
+## [8.200.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.2...claude-dev-env-v8.200.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **hooks:** read a create body through a home-folder script path ([#3062](https://github.com/jl-cmd-projects/claude-dev-env/issues/3062)) ([c96c8c6](https://github.com/jl-cmd-projects/claude-dev-env/commit/c96c8c61507176be77f4f82141c78877cc48a885))
+
+## [8.200.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.1...claude-dev-env-v8.200.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **hooks:** read a multi-line workflow run body whole ([#3058](https://github.com/jl-cmd-projects/claude-dev-env/issues/3058)) ([175b57c](https://github.com/jl-cmd-projects/claude-dev-env/commit/175b57c4d8901405550c1ee76620e36bffee2064))
+
+## [8.200.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.0...claude-dev-env-v8.200.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **installer:** name the mods marketplace mod-deck so its plugins install ([#3054](https://github.com/jl-cmd-projects/claude-dev-env/issues/3054)) ([64f54b6](https://github.com/jl-cmd-projects/claude-dev-env/commit/64f54b6967bcdbe768c4c2c67fa23d3a55de0e3e))
+* **installer:** remove plugin copies left under the old store name ([#3059](https://github.com/jl-cmd-projects/claude-dev-env/issues/3059)) ([9de7588](https://github.com/jl-cmd-projects/claude-dev-env/commit/9de75885900f5ebeda67845f7b58cabb6994149d))
+
+## [8.200.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.199.0...claude-dev-env-v8.200.0) (2026-12-21)
+
+
+### Features
+
+* **hooks:** lower subagent effort defaults for the 5.6 models ([#3057](https://github.com/jl-cmd-projects/claude-dev-env/issues/3057)) ([4039a5c](https://github.com/jl-cmd-projects/claude-dev-env/commit/4039a5cb4c3089cc96a338bdf97f8c8855dfa751))
+* **rules:** remove five outdated rules and trim background runs ([#3055](https://github.com/jl-cmd-projects/claude-dev-env/issues/3055)) ([48b45a6](https://github.com/jl-cmd-projects/claude-dev-env/commit/48b45a6e1fe27cffa4963cb74a63631bd128faf2))
+
 ## [8.199.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.198.0...claude-dev-env-v8.199.0) (2026-12-21)
 
 

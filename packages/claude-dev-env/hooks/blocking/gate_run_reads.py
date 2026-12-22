@@ -67,7 +67,7 @@ AnswerType = TypeVar("AnswerType")
 class ReadSlice(Enum):
     """Which deadline a read answers to, as seconds from the start of the gate process.
 
-    The lifecycle gate reads in ``PROOF_AND_LOOK`` and then ``FOLLOWUP``.
+    The lifecycle gate reads in ``FOLLOWUP``.
     """
 
     PROOF_AND_LOOK = PROOF_AND_LOOK_READS_SECONDS

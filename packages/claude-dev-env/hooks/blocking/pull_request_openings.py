@@ -10,6 +10,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from itertools import product
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from blocking.merge_review_gate_parts.open_request import (
     open_request_for,
 )
 from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
+from blocking.merge_review_gate_parts.settled_steps import with_launcher_home_written
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import (
@@ -35,6 +37,7 @@ from hooks_constants.followup_pr_dedupe_constants import (
 from hooks_constants.merge_review_gate_constants import (
     ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
+    LAUNCHER_SCRIPT_FILE_NAME,
     MERGE_BASE_SETTING_TEMPLATE,
 )
 from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
@@ -44,7 +47,10 @@ from hooks_constants.shell_command_pipeline import (
     segments_with_following_operator,
 )
 from hooks_constants.shell_command_segments import git_subcommand_tokens
-from hooks_constants.shell_command_wrappers import segment_program_and_arguments
+from hooks_constants.shell_command_wrappers import (
+    all_wrapped_command_texts,
+    segment_program_and_arguments,
+)
 
 
 @dataclass(frozen=True)
@@ -168,12 +174,24 @@ def _read_parts(
     return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
 
 
-def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
+def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
+    """Yield each logical line and its words, split the same way for both body readers.
+
+    A managed launcher word whose home bash expands comes with that home written out.
+    A command whose quotes or groups never close yields no lines.
+    """
     for each_line in quote_aware_lines(command) or []:
         all_words = operator_aware_tokens(each_line, True) or []
+        if any(LAUNCHER_SCRIPT_FILE_NAME in each_word for each_word in all_words):
+            all_words = with_launcher_home_written(each_line, all_words)
+        yield each_line, all_words
+
+
+def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
+    for each_line, each_words in _command_lines(command):
         all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
-        if len(all_words) == len(all_marked_words):
-            yield all_words, all_marked_words
+        if len(each_words) == len(all_marked_words):
+            yield each_words, all_marked_words
 
 
 def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
@@ -226,6 +244,8 @@ def resolved_body(
         'Costs $5.' in single quotes   -> "Costs $5."
         a here-document tag the command opens twice -> None
         a file the command names again, as when it writes the file -> None
+        'Run `cat a`' in single quotes  -> "Run `cat a`", with no file read
+        a multi-line value with a file read, in a word the hook cannot place -> None
         "$BODY", "Summary: $BODY", "${X}", "`date`", or a file that is missing -> None
 
     Args:
@@ -236,6 +256,14 @@ def resolved_body(
             place it, so any expansion in the value leaves the body unread.
     """
     all_parts = _read_parts(submitted, folder, command)
+    if all_parts and command:
+        all_part_live_indexes = _live_indexes(submitted, command, body_word)
+        if all_part_live_indexes is not None:
+            all_parts = [each for each in all_parts if each[0] in all_part_live_indexes]
+        elif "\n" in submitted and [(start, end) for start, end, _ in all_parts] != [
+            (0, len(submitted))
+        ]:
+            return None
     if any(each_text is None for _, _, each_text in all_parts):
         return None
     all_read_indexes = {
@@ -291,10 +319,9 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
             --input request.json                                       -> its inputs, repo o/r
         either one whose inputs name no head or no title               -> None
     """
-    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    all_run_words = next(all_runs, [])
+    all_run_words = list(_first_run_arguments(command) or ())
     all_inputs = [
-        openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)
+        openings.FIELD_OPTION_PATTERN.sub("", each_word).split("=", 1)
         for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
@@ -327,9 +354,34 @@ class _BodyField:
     index: int
 
 
-def _run_words(command: str) -> tuple[str, ...]:
+@lru_cache(maxsize=1)
+def _first_quoted_run(command: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Return the first workflow run's segment words and arguments, parsed once per command."""
+    all_line_words = (
+        each_words
+        for each_text in all_wrapped_command_texts(command)
+        for _, each_words in _command_lines(each_text)
+    )
+    all_runs = dedupe.all_quoted_line_argument_lists(
+        all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
+    )
+    first_run = next(all_runs, None)
+    return None if first_run is None else (first_run[0], tuple(first_run[1]))
+
+
+def _first_run_arguments(command: str) -> tuple[str, ...] | None:
+    """Return the words after the first workflow run with their shell quotes removed, or None."""
+    quoted_run = _first_quoted_run(command)
+    if quoted_run is not None:
+        return quoted_run[1]
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
+    line_run = next(all_runs, None)
+    return None if line_run is None else tuple(unquoted_token(each_word) for each_word in line_run)
+
+
+def _run_words(command: str) -> tuple[str, ...]:
+    all_arguments = _first_run_arguments(command) or ()
+    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *all_arguments)
 
 
 def _effective_body_field(command: str) -> _BodyField | None:
@@ -341,7 +393,7 @@ def _effective_body_field(command: str) -> _BodyField | None:
         -F body=@notes.md -f body=x   -> the field with @notes.md, as gh reads raw fields first
         -f body=x                     -> the field with x
     """
-    all_words = [unquoted_token(each_word) for each_word in _run_words(command)]
+    all_words = list(_run_words(command))
     all_body_fields = [
         _BodyField(each_is_typed, each_value, each_index)
         for each_is_typed, each_value, each_index in _all_field_values(all_words)
@@ -360,7 +412,17 @@ def workflow_body_text(command: str) -> str | None:
 def workflow_body_word(command: str) -> BodyWord | None:
     """Return the word of the workflow run's effective body field, or None when none sets the body."""
     body_field = _effective_body_field(command)
-    return BodyWord(_run_words(command), body_field.index) if body_field else None
+    if not body_field:
+        return None
+    run_words = _run_words(command)
+    quoted_run = _first_quoted_run(command)
+    if quoted_run is None:
+        return BodyWord(run_words, body_field.index)
+    all_segment_words, _ = quoted_run
+    body_word = run_words[body_field.index]
+    all_places = [each for each, word in enumerate(all_segment_words) if word == body_word]
+    later_twins = run_words[body_field.index + 1 :].count(body_word)
+    return BodyWord(all_segment_words, all_places[-1 - later_twins])
 
 
 def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:
@@ -541,10 +603,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     tool_fields = dedupe.create_tool_fields(all_payload_fields)
     all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
-        all_runs = dedupe.all_pull_request_argument_lists(
-            command, openings.ALL_WORKFLOW_RUN_WORDS, ""
-        )
-        is_run = not tool_fields and next(all_runs, None) is not None
+        is_run = not tool_fields and _first_run_arguments(command) is not None
         body_file = workflow_body_file(command) if is_run else None
         body_word = workflow_body_word(command) if is_run else None
         shell_command = command if is_run else ""

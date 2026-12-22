@@ -7,7 +7,7 @@ unchanged::
 
     python session_spawn.py build --role worker --title "CI 10x: warm pool proof" \\
         --handle warm-pool --goal "Prove a warm session pool halves CI time." \\
-        --model claude-opus-5-5 --effort high --worker-md C:/.../poteto-mode/worker.md \\
+        --model claude-opus-5-6 --effort high --worker-md C:/.../poteto-mode/worker.md \\
         --cwd C:/dev/repo --background-file bg.txt --deepstack-file ds.txt \\
         --state-file state.txt --team-file track.txt --limits-file limits.txt \\
         --done-file done.txt

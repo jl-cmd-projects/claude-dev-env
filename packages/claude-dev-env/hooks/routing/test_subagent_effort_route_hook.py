@@ -47,41 +47,41 @@ def _hook_specific_output(stdout: str) -> dict[str, object]:
     return json.loads(stdout)["hookSpecificOutput"]
 
 
-def test_should_move_an_opus_spawn_at_xhigh_to_medium() -> None:
+def test_should_move_an_opus_spawn_at_xhigh_to_low() -> None:
     spawn_input = {"subagent_type": "general-purpose", "model": "opus", "effort": "xhigh", "prompt": "Do X."}
     decision = _hook_specific_output(_run_hook(spawn_input))
     assert decision["hookEventName"] == "PreToolUse"
-    assert decision["updatedInput"] == {**spawn_input, "effort": "medium"}
+    assert decision["updatedInput"] == {**spawn_input, "effort": "low"}
     assert decision["additionalContext"] == (
-        "Subagent model and effort rule: this opus spawn now runs at medium effort."
+        "Subagent model and effort rule: this opus spawn now runs at low effort."
     )
     assert "permissionDecision" not in decision
 
 
-def test_should_give_a_sonnet_spawn_with_no_effort_high() -> None:
+def test_should_give_a_sonnet_spawn_with_no_effort_low() -> None:
     decision = _hook_specific_output(_run_hook({"model": "sonnet", "prompt": "Do X."}))
-    assert decision["updatedInput"]["effort"] == "high"
+    assert decision["updatedInput"]["effort"] == "low"
 
 
 def test_should_use_the_last_parent_model_when_the_spawn_names_none(tmp_path: Path) -> None:
     decision = _hook_specific_output(
         _run_hook({"subagent_type": "Explore", "prompt": "Find X."}, _write_transcript(tmp_path, "claude-opus-5-5"))
     )
-    assert decision["updatedInput"] == {"subagent_type": "Explore", "prompt": "Find X.", "effort": "medium"}
+    assert decision["updatedInput"] == {"subagent_type": "Explore", "prompt": "Find X.", "effort": "low"}
 
 
 def test_should_print_nothing_for_an_allowed_pair() -> None:
-    assert _run_hook({"model": "haiku", "effort": "max", "prompt": "Do X."}) == ""
+    assert _run_hook({"model": "haiku", "effort": "medium", "prompt": "Do X."}) == ""
 
 
 def test_should_print_nothing_for_an_opus_spawn_at_high() -> None:
     assert _run_hook({"model": "opus", "effort": "high", "prompt": "Do X."}) == ""
 
 
-def test_should_move_an_opus_spawn_at_max_to_medium() -> None:
+def test_should_move_an_opus_spawn_at_max_to_low() -> None:
     spawn_input = {"model": "claude-opus-5-5", "effort": "max", "prompt": "Do X."}
     decision = _hook_specific_output(_run_hook(spawn_input))
-    assert decision["updatedInput"] == {**spawn_input, "effort": "medium"}
+    assert decision["updatedInput"] == {**spawn_input, "effort": "low"}
 
 
 def _levels_text(opus_fields: dict[str, object]) -> str:
@@ -121,7 +121,7 @@ def test_should_route_with_the_built_in_levels_when_the_file_is_broken(
     monkeypatch.setattr(subagent_effort_route_hook, "EFFORT_LEVELS_PATH", levels_path)
     decision = subagent_effort_route_hook.decide_hook_output(_payload({"model": "opus", "effort": "max"}))
     assert decision is not None
-    assert json.loads(json.dumps(decision))["hookSpecificOutput"]["updatedInput"]["effort"] == "medium"
+    assert json.loads(json.dumps(decision))["hookSpecificOutput"]["updatedInput"]["effort"] == "low"
     assert subagent_effort_route_hook.decide_hook_output(_payload({"model": "opus", "effort": "high"})) is None
     assert capsys.readouterr().err.count(str(levels_path)) == 2
 

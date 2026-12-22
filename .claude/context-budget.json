@@ -337,24 +337,6 @@
           "Close the sub-issue through the PR (required when a fix ships)"
         ]
       },
-      "packages/claude-dev-env/.agents/skills/pr-lifecycle/SKILL.md": {
-        "lines": 468,
-        "sections": [
-          "Confirm the required checks fired, and let CI run them",
-          "Each stack level stands on its own",
-          "Responding to review feedback",
-          "Why",
-          "Running a gate locally",
-          "The verdict belongs to CI",
-          "A repository that runs no CI",
-          "Rule",
-          "Optimize every image before it reaches GitHub",
-          "Volatile paths that must not appear in a post body",
-          "Validation",
-          "Put body content in a file",
-          "Paginated reads slurp before they filter"
-        ]
-      },
       "packages/claude-dev-env/.agents/skills/recovering-codex-startup/SKILL.md": {
         "lines": null,
         "sections": [

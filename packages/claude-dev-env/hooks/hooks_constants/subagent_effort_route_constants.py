@@ -18,12 +18,12 @@ EFFORT_LEVELS_FALLBACK_DIAGNOSTIC = (
 ALL_KNOWN_EFFORT_NAMES = ("low", "medium", "high", "xhigh", "max")
 
 ALL_BUILT_IN_EFFORT_LEVELS_BY_FAMILY: dict[str, dict[str, object]] = {
-    "opus": {ALLOWED_EFFORTS_KEY: ("medium", "high"), DEFAULT_EFFORT_KEY: "medium"},
-    "sonnet": {ALLOWED_EFFORTS_KEY: ("high",), DEFAULT_EFFORT_KEY: "high"},
-    "fable": {ALLOWED_EFFORTS_KEY: ("low", "medium", "high"), DEFAULT_EFFORT_KEY: "high"},
+    "opus": {ALLOWED_EFFORTS_KEY: ("low", "medium", "high"), DEFAULT_EFFORT_KEY: "low"},
+    "sonnet": {ALLOWED_EFFORTS_KEY: ("low", "medium"), DEFAULT_EFFORT_KEY: "low"},
+    "fable": {ALLOWED_EFFORTS_KEY: ("low",), DEFAULT_EFFORT_KEY: "low"},
     "haiku": {
-        ALLOWED_EFFORTS_KEY: ("low", "medium", "high", "xhigh", "max"),
-        DEFAULT_EFFORT_KEY: "medium",
+        ALLOWED_EFFORTS_KEY: ("low", "medium"),
+        DEFAULT_EFFORT_KEY: "low",
     },
 }
 

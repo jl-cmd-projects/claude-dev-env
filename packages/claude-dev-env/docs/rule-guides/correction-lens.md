@@ -99,7 +99,7 @@ Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessi
 | Destructive commands | None |
 | Filesystem search | `hooks/blocking/transcript_root_search_gate.py`, for transcript roots only |
 | Clean up temporary files | None |
-| Pull request lifecycle | A hook denies a commit, push, or PR action until the `pr-lifecycle` skill loads |
+| Pull request lifecycle | A hook denies a second follow-up pull request for one parent, and an oversize or off-`main` one with no stated reason |
 | Session title | `hooks/blocking/session_title_format_gate.py` denies a malformed title |
 | Durable facts only | None |
 

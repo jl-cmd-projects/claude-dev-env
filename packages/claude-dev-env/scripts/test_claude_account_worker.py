@@ -87,7 +87,7 @@ def test_should_send_prompt_and_flags_to_broker(
     assert captured["product"] is Product.CLAUDE
     assert captured["argv"] == [
         "claude", "-p", "--output-format", "json", "--permission-mode", "plan", "--model", "sonnet",
-        "--effort", "high",
+        "--effort", "low",
     ]
     assert captured["stdin_text"] == "standalone brief"
     assert captured["cwd"] == tmp_path
@@ -97,10 +97,10 @@ def test_should_send_prompt_and_flags_to_broker(
 @pytest.mark.parametrize(
     ("model", "effort", "expected_tail"),
     [
-        ("opus", "xhigh", ["--model", "opus", "--effort", "medium"]),
+        ("opus", "xhigh", ["--model", "opus", "--effort", "low"]),
         ("claude-fable-5-2", "low", ["--model", "claude-fable-5-2", "--effort", "low"]),
-        ("fable", "max", ["--model", "fable", "--effort", "high"]),
-        ("haiku", "max", ["--model", "haiku", "--effort", "max"]),
+        ("fable", "max", ["--model", "fable", "--effort", "low"]),
+        ("haiku", "medium", ["--model", "haiku", "--effort", "medium"]),
         (None, "low", ["--effort", "low"]),
     ],
 )
@@ -121,10 +121,11 @@ def test_should_run_the_worker_at_an_allowed_effort(
 @pytest.mark.parametrize(
     ("model", "effort", "expected_effort"),
     [
-        ("opus", "xhigh", "medium"),
+        ("opus", "xhigh", "low"),
         ("opus", "high", "high"),
-        ("sonnet", None, "high"),
-        ("haiku", "max", "max"),
+        ("sonnet", None, "low"),
+        ("haiku", "medium", "medium"),
+        ("haiku", "max", "low"),
         ("gpt-5", "xhigh", "xhigh"),
         (None, None, None),
     ],

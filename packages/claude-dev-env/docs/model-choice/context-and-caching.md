@@ -35,8 +35,8 @@ The API reads earlier thinking only when the new model can read the old model's 
 
 | New model | Reads thinking from |
 | --- | --- |
-| Opus 5.5 | Sonnet and Haiku |
-| Sonnet 5.5 | Haiku |
+| Opus 5.6 | Sonnet and Haiku |
+| Sonnet 5.6 | Haiku |
 | Fable 5.2 | Opus, Sonnet and Haiku |
 
 - A move down a tier loses the earlier reasoning.

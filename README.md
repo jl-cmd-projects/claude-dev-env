@@ -28,7 +28,7 @@ That's it. The installer will:
 7. Install the DeepStack plugin from `jl-cmd-projects/DeepStack` for Claude Code (`claude plugin install deepstack@DeepStack`) and Codex (`codex plugin add deepstack@DeepStack`), and copy that plugin into `~/.cursor/plugins/deepstack` with its SessionStart hook and the first-task command registered in `~/.cursor/hooks.json`
 8. Install Anthropic's security-guidance plugin from `anthropics/claude-plugins-official` for Claude Code (`claude plugin install security-guidance@claude-plugins-official`), which reviews each edit, turn, and commit the agent makes for security problems. `--no-security-guidance` or `CDE_INSTALL_SECURITY_GUIDANCE=0` skips it
 9. Install the Pele Mermaid renderer npm package into `~/.claude/tools/pele` (`npm install pele`), or update it when the registry holds a newer version. `--no-pele` or `CDE_INSTALL_PELE=0` skips it, and `--uninstall` removes the folder
-10. Install the drawer-core, usage-wrapup, and subagent-models plugins from the `jl-cmd-projects/claude-mods-framework` marketplace for Claude Code. Once each one installs, the older `usage-wrapup@claude-dev-env` or `subagent-models@claude-dev-env` copy is uninstalled, and a home that cannot reach the marketplace keeps its older copy. `--no-usage-wrapup` or `CDE_INSTALL_USAGE_WRAPUP=0` skips usage-wrapup, and `--no-subagent-models` or `CDE_INSTALL_SUBAGENT_MODELS=0` skips subagent-models. drawer-core installs whenever either of them does, and skipping both skips it
+10. Install the drawer-core, usage-wrapup, and subagent-models plugins from the `jl-cmd-projects/mod-deck` marketplace for Claude Code. Once each one installs, the older `usage-wrapup@claude-dev-env` or `subagent-models@claude-dev-env` copy is uninstalled, as is any copy installed under the former `claude-mods-framework` marketplace name, and a home that cannot reach the marketplace keeps its older copy. `--no-usage-wrapup` or `CDE_INSTALL_USAGE_WRAPUP=0` skips usage-wrapup, and `--no-subagent-models` or `CDE_INSTALL_SUBAGENT_MODELS=0` skips subagent-models. drawer-core installs whenever either of them does, and skipping both skips it
 11. Install the curated ibelick-skills plugin (`extract-taste`, `create-canvas`, `device-frames`, `baseline-ui`) from `jl-cmd-projects/ibelick-skills` for Claude Code (`claude plugin install ibelick-skills@ibelick-skills`) and Codex (`codex plugin add ibelick-skills@ibelick-skills`). `--no-ibelick-skills` or `CDE_INSTALL_IBELICK_SKILLS=0` skips it
 
 ### Selective Install
@@ -142,7 +142,6 @@ Behavioral rules loaded into every session.
 | `prompt-workflow-context-controls` | Prompt workflows stay low-context |
 | `research-mode` | Settle each fact with the first permitted tool that reaches it, cite sources, use direct quotes |
 | `shell-invocation` | Use pwsh, and keep shell substitution out of Bash commands |
-| `skill-pointers` | Load the pull request lifecycle skill before governed actions |
 | `testing` | Complete mocks, reference TEST_QUALITY.md |
 | `verify-before-asking` | Answer with a tool what a tool can answer |
 | `verify-runtime-state` | A runtime verdict rests on a live probe from this session |
@@ -239,7 +238,7 @@ that carry them.
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
 | `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents. `/orchestrator-refresh` routes to its refresh reference |
-| `pr-lifecycle` | Rules for commits, pushes, pull requests, review threads, and merges |
+| `pr-lifecycle` | Steps to open, split, review, publish, or merge a pull request |
 | `pr-visual` | Review a PR's summary and code, then display an interactive diagram or data chart with visual drilldowns. Ships with full and core installs |
 | `webgl-presents` | Build animated WebGL presentations as single HTML files that open offline. Ships with full and core installs |
 | `privacy-hygiene` | Full-repo sweep for personal data and secrets before a commit or post |
@@ -279,12 +278,12 @@ Automated enforcement that runs on Claude Code events. The installer detects you
 | Bash | `destructive-command-blocker` | Blocks rm -rf, git reset --hard, and other destructive commands |
 | Bash | `block-main-commit` | Blocks direct commits to main/master branch |
 | Bash | `test-preflight-check` | Validates server health and database before test runs |
-| Bash\|PowerShell\|GitHub PR tools | `pr_lifecycle_skill_gate` | Requires the pull request lifecycle skill before governed actions, and denies a second open `Follow-up to #N` pull request for one parent |
+| Bash\|PowerShell\|GitHub PR tools | `pr_lifecycle_skill_gate` | Denies a second open `Follow-up to #N` pull request for one parent, and an oversize or off-`main` one with no stated reason |
 | Bash\|PowerShell\|mcp__\*__resolve_review_thread\|mcp__\*__pull_request_review_write | `resolve_thread_reply_gate` | Denies a review thread resolve, through either MCP resolve route, a shell resolveReviewThread mutation, or a `ccr/comments/<id>/resolve` call, until a reply on that same thread posted after the last user prompt and the thread's last resolve |
 | Bash\|PowerShell\|GitHub PR tools | `pull_request_judge` | Has a model read a pull request before it opens, and denies a second functional item, unit test bloat, or a missing end-to-end proof |
 | Task\|Agent | `parallel-task-blocker` | Limits concurrent Task/Agent delegations |
 | AskUserQuestion | `attention-needed-notify` | Desktop notification when Claude needs your input |
-| mcp__hearthbot__start_thread_session | `thread_spawn_pace_hook` | When the five-hour (if the account has one) or seven-day usage window runs ahead of its clock after its first 10%, or usage cannot be read, moves the thread to Opus 5.5 at medium effort |
+| mcp__hearthbot__start_thread_session | `thread_spawn_pace_hook` | When the five-hour (if the account has one) or seven-day usage window runs ahead of its clock after its first 10%, or usage cannot be read, moves the thread to Opus 5.6 at low effort |
 | Agent\|Task\|mcp__hearthbot__start_thread_session\|multi_agent_v1__spawn_agent\|Workflow\|mcp__github__actions_run_trigger | `spawn_readiness_hook` | Adds a reminder to an agent spawn when the transcript shows no read step since the request or no answer to an interactive question (AskUserQuestion, a decision card, or a widget). The spawn runs with its normal permission flow. A brief line that starts `Scope settled:` passes the interview check, and the hook logs it. A workflow dispatch counts when its inputs carry a `prompt`. A Codex spawn gets one reminder, because Codex documents its transcript format as unstable for hooks |
 | Artifact\|Skill | `artifact_template_pointer` | Adds one paragraph routing by scope: the status flowchart template for a status or progress report unless the person asks for another shape, an inline SVG flowchart for one flow or one comparison, html-plan for a multi-part plan or evidence, and the artifact page template as the alternative, when a session starts an artifact page (an `Artifact` quickstart or the `artifact-design` skill) |
 | Bash\|PowerShell | `npx_pele_guidance` | When a command runs `npx pele`, which fails because pele is a library with no command, adds a Node snippet that renders with the installed copy, or points to the pele.run playground when no copy is installed. The command runs with its normal permission flow |
