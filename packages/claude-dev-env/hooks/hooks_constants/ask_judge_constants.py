@@ -24,7 +24,7 @@ VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
 ASK_WORDING_PATTERN = r"(?i)\?|\b(?:want me to|should I|let me know|needs your|waiting on you)\b"
 HELD_ASKS_FOLDER_NAME = "claude-ask-judge"
-QUOTED_OR_LINKED_PATTERN = r"```.*?```|`[^`]*`|https?://[^\s)\"\\]+"
+QUOTED_OR_LINKED_PATTERN = r"```.*?```|`[^`]*`|https?://[^\s)\"\\]+(?<![?.!,])"
 HELD_ASK_REASON = (
     "No signed-in judge can read this ask. Drop it and take the step yourself if you can. "
     "If only the user can answer it, send the same message again and it posts."
