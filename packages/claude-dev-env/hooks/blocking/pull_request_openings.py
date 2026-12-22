@@ -532,12 +532,27 @@ def _launches_the_run(word: str) -> bool:
     return False
 
 
+def _count_workflow_mentions(script: str) -> int:
+    return sum(
+        each_word.count(openings.ALL_WORKFLOW_RUN_WORDS[0])
+        for each_segment in _script_segments(script)
+        for each_word in each_segment
+    )
+
+
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
         if not all_words or tuple(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
             continue
         program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
+        if program == openings.EVAL_PROGRAM_NAME:
+            evaluated_script = openings.WORD_SEPARATOR.join(all_words[1:])
+            if not _keeps_folder_until_run(evaluated_script):
+                return False
+            if _launches_the_run(evaluated_script):
+                return True
+            continue
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
             return False
         if program in ALL_POWERSHELL_PROGRAM_NAMES and any(
@@ -546,10 +561,7 @@ def _keeps_folder_until_run(script: str) -> bool:
             return False
         if (
             program in openings.ALL_SCRIPT_LAUNCHER_NAMES
-            and openings.QUOTING_PATTERN.sub("", script).count(
-                openings.ALL_WORKFLOW_RUN_WORDS[0]
-            )
-            == 1
+            and _count_workflow_mentions(script) == 1
             and any(_launches_the_run(each_word) for each_word in all_words[1:])
         ):
             return True
