@@ -3,11 +3,12 @@
 
 This gate checks the reply the session ends its turn with, which reaches the
 user with no tool call. It flags a path outside code whose backslash the
-terminal drops, such as ``D:\\Reports\\.claude``. A block exits with
-code 2 and sends the reason back so the model rewrites the reply. Claude Code
-ends the turn after eight blocks in a row.
+terminal drops, such as ``D:\\Reports\\.claude``. The user has already read
+the reply when a Stop hook runs, so the gate holds no turn: it saves each
+finding as a note for the next prompt, prints nothing and exits 0. Each fault
+the reply has gets its own note.
 
-It also blocks a reply whose last paragraph ends with a question mark, or says a question still stands, when the
+It also notes a reply whose last paragraph ends with a question mark, or says a question still stands, when the
 turn sent no AskUserQuestion, hearthbot decision card, or Codex
 request_user_input call. A Claude Code stop the stop judge reads leaves that
 question to the judge, so one Stop hook speaks on it. Fences, HTML blocks, quoted paragraphs, and code spans
@@ -20,8 +21,8 @@ are left out first, and the check is skipped when the transcript cannot be read:
     ok:   Both branches are rebuilt.
 
 It also keeps each fact on the screen once. The user has already read the
-reply when this hook runs, so these two findings let the stop go ahead and
-leave a note for the next prompt through ``reply_findings``. When the turn
+reply when this hook runs, so these two findings leave a note for the next
+prompt through ``reply_findings`` too. When the turn
 sent a desktop ``wrap_up`` recap or ask, a reply clause that restates one of
 its clauses gets a note. A reply with more than 80 words outside fences gets a
 note unless the user's last typed message asked for detail or an explanation.
@@ -50,7 +51,6 @@ from reply_findings import ReplyFinding, record_reply_findings
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_hold import hold_stop
 from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.final_reply_gate_constants import (
@@ -400,23 +400,24 @@ def main() -> int:
     if not isinstance(reply_text, str):
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
-    violation = final_reply_violation(reply_text, transcript_path)
     replay = replayed_transcript(transcript_path)
-    if violation is not None:
-        block_reason = violation + REWRITE_INSTRUCTION
-    elif judge_owns_closing_question(hook_input, replay):
-        block_reason = None
-    else:
-        block_reason = unbriefed_question_violation(reply_text, transcript_path)
-    if block_reason is None:
-        budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
-        record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, [budget_finding] if budget_finding else [])
-        return ALLOW_EXIT_CODE
-    log_hook_block(
-        Path(__file__).name, HOOK_EVENT_NAME, block_reason, offending_input_preview=reply_text
-    )
-    return hold_stop(hook_input, block_reason)
-
+    gate_rule = Path(__file__).stem
+    all_block_reasons: list[str] = []
+    path_violation = final_reply_violation(reply_text, transcript_path)
+    if path_violation is not None:
+        all_block_reasons.append(path_violation + REWRITE_INSTRUCTION)
+    if not judge_owns_closing_question(hook_input, replay):
+        question_violation = unbriefed_question_violation(reply_text, transcript_path)
+        if question_violation is not None:
+            all_block_reasons.append(question_violation)
+    for each_reason in all_block_reasons:
+        log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, each_reason, offending_input_preview=reply_text)
+    all_findings = [ReplyFinding(gate_rule, "", each_reason) for each_reason in all_block_reasons]
+    budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
+    if budget_finding is not None:
+        all_findings.append(budget_finding)
+    record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, all_findings)
+    return ALLOW_EXIT_CODE
 
 if __name__ == "__main__":
     sys.exit(main())

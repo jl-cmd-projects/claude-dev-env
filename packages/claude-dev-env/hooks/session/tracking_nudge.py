@@ -26,8 +26,9 @@ reply::
     next prompt, any text                            -> the operator route note
     the prompt after that                            -> no reply note
 
-The note never blocks. The Stop gate ``open_tasks_stop_gate.py`` holds the turn
-once only when the agent skipped the task list.
+The note never blocks. The Stop gate ``open_tasks_stop_gate.py`` saves a note
+for the next prompt when the agent skipped the task list, and no hook holds a
+turn.
 """
 
 from __future__ import annotations

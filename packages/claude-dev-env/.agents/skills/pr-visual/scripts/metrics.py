@@ -76,6 +76,8 @@ def _embedded_chart(chart: dict, node: dict, snapshot_path: Path) -> None:
         raise MetricRunFatal("Embedded charts need a supported kind and evidence basis.")
     if not all(chart.get(each_field) for each_field in c.ALL_EMBEDDED_CHART_FIELDS):
         raise MetricRunFatal("Embedded charts need a title, caption, units, and points.")
+    if chart["kind"] == c.ALL_CHART_KINDS[0] and len(chart["points"]) > c.MAXIMUM_EMBEDDED_BARS:
+        raise MetricRunFatal(f"An embedded bar chart holds at most {c.MAXIMUM_EMBEDDED_BARS} bars so every number stays apart. Split the series.")
     try:
         for each_index, each_point in enumerate(chart["points"]):
             each_point["values"] = {c.CHART_Y_AXIS: _coordinate(each_point["metrics"][c.CHART_Y_AXIS], node, snapshot_path)}

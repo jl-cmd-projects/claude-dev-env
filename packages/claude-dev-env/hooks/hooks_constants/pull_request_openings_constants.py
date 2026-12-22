@@ -26,10 +26,6 @@ BRANCH_MOVE_PATTERN = re.compile(
     r"git (?:commit|switch|checkout|merge|cherry-pick|reset|rebase|pull|am|revert)(?![\w-])"
     r"|gh pr checkout\b"
 )
-OWN_CALL_REASON = (
-    "This command also commits or changes the branch, so the check cannot read the pull request yet."
-    " Run those steps first, then open the pull request or mark it ready in a call of its own."
-)
 ALL_HELP_OPTIONS = frozenset({"--help", "-h"})
 ALL_FIELD_NAMES = ("base", "head", "title")
 ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
@@ -48,3 +44,46 @@ HEAD_OWNER_SEPARATOR = ":"
 ALL_REMOTE_URL_WORDS = ("git", "remote", "get-url")
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
 GITHUB_HOST = "github.com"
+DOUBLE_QUOTED_PART_PATTERN = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", re.DOTALL)
+ESCAPED_EXPANSION_PATTERN = re.compile(r"\\([\\$`])")
+ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+REDIRECTION_OPERATOR_PATTERN = re.compile(r"&>>?|>>|>&|>\||>|<&|<<<|<")
+ALL_EXPANSION_OPENERS = ("$", "`")
+ALL_SINGLE_QUOTE_SPECIALS = ("'",)
+ALL_DOUBLE_QUOTE_SPECIALS = ("`", "$", "\\", '"')
+CMD_PROGRAM_NAME = "cmd"
+VARIABLE_OPENER = "$"
+PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
+ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
+FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
+TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
+HOME_MARK = "~"
+HOME_WRITE_PATTERN = re.compile(r"(?<!\$)(?<!\$\{)HOME(?!\w)|\$\{HOME:?=")
+LINE_CONTINUATION = "\\\n"
+HOME_PATH_MARK = "~/"
+CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<![$\\])\((?![^()]*body)[^()'"`\\#]*\)""")
+ALL_LEADING_SHELL_WORDS = frozenset({"{", "!", "if", "then", "elif", "else", "while", "until", "do"})
+ENV_PROGRAM_NAME = "env"
+EXPORT_PROGRAM_NAME = "export"
+SAFE_EXPORT_NAME_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)(?:=.*)?")
+POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(
+    r"(?:[-\u2013\u2014\u2015]{1,2}|/)(?:wd|wo\w*)$", re.IGNORECASE
+)
+OWN_CALL_REASON = (
+    "This command also commits or changes the branch, so the check cannot read the pull request yet."
+    " Run those steps first, then open the pull request or mark it ready in a call of its own."
+)
+BODY_ASSIGNMENT = "body="
+WINDOWS_PROGRAM_SUFFIX = ".exe"
+ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
+    {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "cat", "eval"}
+    | {"echo", "printf", "true", "false", ":", "ls", "pwd", "date", "sleep", "test", "["}
+    | {"set", "mkdir", "head", "tail", "grep", "wc", "git", "jq"}
+)
+ALL_STAY_PUT_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
+ASSIGNMENT_WORD_PATTERN = re.compile(r"[A-Za-z_]\w*\+?=")
+SAFE_ASSIGNMENT_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)=")
+ALL_PREFIX_PROGRAM_NAMES = frozenset({"env", "command", "builtin", "exec", "nohup", "time"})
+OPTION_TERMINATOR = "--"
+EVAL_PROGRAM_NAME = "eval"
+WORD_QUOTING_PATTERN = re.compile(r"""["'\\^`]""")

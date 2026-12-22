@@ -9,7 +9,9 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import pathlib
+import shlex
 import subprocess
 import sys
 
@@ -183,3 +185,74 @@ def test_main_exits_zero_on_fail_soft_stdin(
         hook_module.main()
 
     assert exit_info.value.code == 0
+
+
+def _decision_for(
+    path: str, is_cloud: bool, home: pathlib.Path, cwd: str = "/home/user/app"
+) -> dict[str, object]:
+    payload = {"tool_name": "EnterWorktree", "tool_input": {"path": path}, "cwd": cwd}
+    environment = {
+        **os.environ,
+        "CLAUDE_CODE_REMOTE": "true" if is_cloud else "",
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+    }
+    completed = subprocess.run(
+        [sys.executable, str(_HOOK_DIR / "enter_worktree_origin_prefetch.py")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=environment,
+    )
+    return json.loads(completed.stdout)["hookSpecificOutput"] if completed.stdout else {}
+
+
+@pytest.mark.parametrize(
+    ("path", "destination"),
+    [
+        (
+            "/tmp/session/scratchpad/ship/keyword-threads",
+            "/tmp/session/scratchpad/ship/keyword-threads",
+        ),
+        ("../ship/kit", "/home/user/ship/kit"),
+        ("/home/user/app/.claude/worktrees/../../../kit", "/home/user/kit"),
+        ("/tmp/my work/kit", "/tmp/my work/kit"),
+        ("-fix", "/home/user/app/-fix"),
+    ],
+)
+def test_should_refuse_a_cloud_move_that_would_ask_the_person(
+    path: str, destination: str, tmp_path: pathlib.Path
+) -> None:
+    decision = _decision_for(path, is_cloud=True, home=tmp_path)
+    assert decision["permissionDecision"] == "deny"
+    command = f"cd {shlex.quote(os.path.realpath(destination))}"
+    assert command in str(decision["permissionDecisionReason"])
+
+
+@pytest.mark.parametrize(
+    ("path", "is_cloud"),
+    [
+        ("/home/user/app/.claude/worktrees/fix", True),
+        (".claude/worktrees/fix", True),
+        ("/tmp/session/scratchpad/ship/kit", False),
+    ],
+)
+def test_should_leave_a_move_that_needs_no_prompt_alone(
+    path: str, is_cloud: bool, tmp_path: pathlib.Path
+) -> None:
+    assert _decision_for(path, is_cloud, home=tmp_path) == {}
+
+
+def test_should_name_the_folder_behind_a_symlink(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "scratch" / "nested").mkdir(parents=True)
+    (tmp_path / "repo").mkdir()
+    try:
+        (tmp_path / "repo" / "link").symlink_to(
+            tmp_path / "scratch" / "nested", target_is_directory=True
+        )
+    except OSError:
+        pytest.skip("this account cannot create symlinks")
+    decision = _decision_for("link/../fix", True, home=tmp_path, cwd=str(tmp_path / "repo"))
+    destination = os.path.realpath(tmp_path / "repo" / "link" / ".." / "fix")
+    assert f"cd {shlex.quote(destination)}" in str(decision["permissionDecisionReason"])

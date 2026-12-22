@@ -59,7 +59,7 @@ test('the command line writes a page with the given title and record, and refuse
 
 test('the page has no short time units or abbreviations in the words it shows', () => {
     const page_html = readFileSync(fileURLToPath(new URL('./page.html', import.meta.url)), 'utf8');
-    const shown_words = page_html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<pre[\s\S]*?<\/pre>/g, '');
+    const shown_words = page_html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '').replace(/<pre[\s\S]*?<\/pre>/g, '');
     for (const pattern of [/\d+\s?[hms]\b/, /\$\{[^}]+\}[hms]\b/, /~/, /\bETA\b/, /\bPRs?\b/, /\bCI\b/, /(?<!\.)\bmin\b/]) {
         assert.ok(!pattern.test(shown_words), `page text matches ${pattern}`);
     }

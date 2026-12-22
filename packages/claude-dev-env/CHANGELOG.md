@@ -1,5 +1,81 @@
 # Changelog
 
+## [8.205.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.204.0...claude-dev-env-v8.205.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** add a decision page that sends its answers back ([#3085](https://github.com/jl-cmd-projects/claude-dev-env/issues/3085)) ([51dbc1d](https://github.com/jl-cmd-projects/claude-dev-env/commit/51dbc1d4e8a99d4193ba1e15376d5005267b8e85))
+* **work-board:** open the board on what each item needs ([#3080](https://github.com/jl-cmd-projects/claude-dev-env/issues/3080)) ([661fcbf](https://github.com/jl-cmd-projects/claude-dev-env/commit/661fcbfeba788f519149aa219f5fbc5e4e19c463))
+
+
+### Bug Fixes
+
+* **hooks:** leave a body unread when the command moves folder or home first ([#3111](https://github.com/jl-cmd-projects/claude-dev-env/issues/3111)) ([68b5228](https://github.com/jl-cmd-projects/claude-dev-env/commit/68b52283e913102a85af357e8881a8ebb0d086ba))
+
+
+### Maintenance
+
+* **main:** release claude-dev-env 8.204.1 ([#3112](https://github.com/jl-cmd-projects/claude-dev-env/issues/3112)) ([ce50e54](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce50e5415f9b6ff36621f31424ac7da39ee94718))
+
+## [8.204.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.1...claude-dev-env-v8.204.0) (2026-12-22)
+
+
+### Features
+
+* **installer:** add the session strip to the full setup ([#3106](https://github.com/jl-cmd-projects/claude-dev-env/issues/3106)) ([c427d80](https://github.com/jl-cmd-projects/claude-dev-env/commit/c427d80bdc2c1649af5009e70e9d51b2418daffb))
+
+## [8.203.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.0...claude-dev-env-v8.203.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent-status-page:** announce a stopped run once ([#3103](https://github.com/jl-cmd-projects/claude-dev-env/issues/3103)) ([780d769](https://github.com/jl-cmd-projects/claude-dev-env/commit/780d7698108efdf2e344b83e9078d21522d5c9d5))
+
+## [8.203.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.4...claude-dev-env-v8.203.0) (2026-12-22)
+
+
+### Features
+
+* **agent-status-page:** lead with the time left and one task list ([#3097](https://github.com/jl-cmd-projects/claude-dev-env/issues/3097)) ([77a768a](https://github.com/jl-cmd-projects/claude-dev-env/commit/77a768a9eb3f3689a9263faf45a836f70c4fed2a))
+
+## [8.202.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.3...claude-dev-env-v8.202.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** record Stop hook findings as next-prompt notes ([#3090](https://github.com/jl-cmd-projects/claude-dev-env/issues/3090)) ([b7c6afc](https://github.com/jl-cmd-projects/claude-dev-env/commit/b7c6afc933c411a4d0ca24ff27698155c8f82041))
+
+## [8.202.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.2...claude-dev-env-v8.202.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** read a wrapped request description the way it is sent ([#3070](https://github.com/jl-cmd-projects/claude-dev-env/issues/3070)) ([352432a](https://github.com/jl-cmd-projects/claude-dev-env/commit/352432a000c36437316452d264757ae30c9a5202))
+
+
+### Refactoring
+
+* **pr-visual:** draw the change at reading size on the shared look ([#3081](https://github.com/jl-cmd-projects/claude-dev-env/issues/3081)) ([989644c](https://github.com/jl-cmd-projects/claude-dev-env/commit/989644c7334376e6d452192615ddc1bb35e23852))
+
+## [8.202.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.1...claude-dev-env-v8.202.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **templates:** show a hub status error beside its request ([f566f70](https://github.com/jl-cmd-projects/claude-dev-env/commit/f566f70a17956538edb8ed803d40c9269e40995f))
+
+
+### Documentation
+
+* **templates:** say search opens a folded Done list ([b6930fe](https://github.com/jl-cmd-projects/claude-dev-env/commit/b6930fe10dfb37d27e4d89dd140af943f980b8fb))
+* **templates:** say search opens a folded Done list ([23958a2](https://github.com/jl-cmd-projects/claude-dev-env/commit/23958a2fb78df97c61a6d2d25208bc1d79a560d5))
+
+
+### Reverts
+
+* **templates:** move the Done search line to its own change ([1506de1](https://github.com/jl-cmd-projects/claude-dev-env/commit/1506de152e8c43086896f4f837bcfb25ac1f3612))
+
 ## [8.202.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.0...claude-dev-env-v8.202.1) (2026-12-22)
 
 
