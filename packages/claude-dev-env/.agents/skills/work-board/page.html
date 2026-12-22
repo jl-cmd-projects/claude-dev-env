@@ -111,12 +111,9 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .masthead .mark { --tone: var(--band-ink); }
 #tally { gap: var(--s1) var(--s4); }
 #tally b { font-variant-numeric: tabular-nums; }
-.page, #board { gap: var(--s4); }
-.page { padding-top: var(--s4); }
-#board { display: grid; grid-template-columns: minmax(0, 1fr); }
+.page { gap: var(--s4); padding-top: var(--s4); }
 .rows { list-style: none; padding: 0; }
 .rows li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: center; }
-#needs { display: grid; gap: var(--s3); }
 #needlist { display: grid; gap: var(--s2); }
 #needlist li { background: var(--wash); border-radius: var(--round); padding: var(--s3) var(--s4); }
 .need { font: 500 22px/1.3 var(--serif); overflow-wrap: anywhere; }
@@ -133,7 +130,6 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .card .rows .you, .card .rows .stuck { --note: var(--tone); }
 .n, .r { grid-column: 2 / -1; font-size: 16px; overflow-wrap: anywhere; }
 .r { color: var(--note, inherit); padding-bottom: var(--s2); }
-.card details { margin-top: 0; }
 button.close { display: none; padding-inline: 12px; min-width: 64px; justify-content: center; }
 body.can-close button.close { display: inline-flex; }
 .quiet { border-top: 1px solid var(--line); }
@@ -142,7 +138,7 @@ body.can-close button.close { display: inline-flex; }
 #closenote:empty { display: none; }
 #alertlist { padding-left: var(--s4); overflow-wrap: anywhere; }
 #work-board-instructions ol { padding-left: var(--s4); display: grid; gap: var(--s2); }
-#work-board-instructions li, #work-board-instructions code { overflow-wrap: anywhere; }
+#work-board-instructions li { overflow-wrap: anywhere; }
 body[data-status="working"] .stamp > .mark { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (max-width: 600px) {
@@ -161,7 +157,7 @@ body[data-status="working"] .stamp > .mark { animation: pulse 1.6s ease-in-out i
 </header>
 <main class="page">
   <div class="callout stuck" id="alert" hidden role="alert"><h3 id="alerttitle"></h3><p id="alerttext"></p><ul id="alertlist"></ul></div>
-  <div id="board">
+  <div class="section" id="board">
     <section id="needs" aria-label="Needs you" hidden><ul class="rows" id="needlist"></ul></section>
     <section id="channels" aria-label="Channels"></section>
     <p class="dock" id="closenote" role="status"></p>
