@@ -33,6 +33,6 @@ Bounds, assumptions and what is not checked are in [reference/scope.md](referenc
 
 ## Sync commit
 
-The session-strip feat commit.
+The commit that `git log --diff-filter=A -- packages/session-strip/hooks/strip.ts` prints.
 
 The model was confirmed against `strip.ts`, `register.tsx` and `types/index.d.ts` at that commit. When `git log -- packages/session-strip` shows a later change to them, check again. Record a later commit here only after `ModelMatchesCode: yes` at that commit and a read of `register.tsx` against the assumptions.

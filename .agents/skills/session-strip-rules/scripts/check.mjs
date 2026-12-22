@@ -143,7 +143,7 @@ function model() {
     const out = `${run.stdout}${run.stderr}`
     if (!/\d+ states generated, \d+ distinct states found, 0 states left on queue/.test(out)) {
       console.error(out.slice(-4000))
-      process.exit(2)
+      return null
     }
     const broke = new Set([...out.matchAll(/Invariant (\w+) is violated/g)].map(match => match[1]))
     const nodes = new Map()
@@ -165,6 +165,7 @@ const describe = ({ event, note }) => `${JSON.stringify(event)}${note ? ` (${not
 
 const code = walk()
 const spec = model()
+if (!spec) process.exit(2)
 
 console.log(`code   ${stripPath}`)
 console.log(`states model ${spec.states.size}, code ${code.seen.size}; steps model ${spec.edges.size}, code ${code.edges.size}; MaxOpen ${maxOpen}`)
