@@ -109,7 +109,7 @@ const paint = () => {
     arrange: ui.sort === "attention" ? "state" : "flat",
     groups: ALL_BUCKETS.map(bucket => ({ key: bucket, title: BUCKET_LABELS[bucket], state: STATE_CLASS[bucket] })),
     rows: shown.map(rowFor),
-    is_done_open: Boolean(ui.buckets?.includes("done") || ui.query.trim()),
+    is_done_open: ui.query.trim() || Boolean(ui.buckets?.includes("done")),
     empty: shown.length ? "" : all_rows.length ? "No agent matches." : "Agents appear here as soon as a session runs on this machine.",
     buttons,
   });

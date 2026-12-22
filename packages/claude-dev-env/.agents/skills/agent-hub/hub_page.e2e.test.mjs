@@ -213,3 +213,26 @@ test('should move the keyboard to the Done line when the focused agent finishes'
     assert.equal(await page.evaluate(() => document.activeElement.matches('#done summary')), true, id);
   }
 });
+
+test('should open the finished agents again when the search changes', async context => {
+  const page = await openHub(context, { sessions: [session('session_one', 'Faster search', 'COMPLETED'), session('session_two', 'Price check', 'COMPLETED')] });
+  if (!page) return;
+  await page.fill('#search', 'Faster');
+  await page.locator('#done').getByText('Faster search').waitFor();
+  await page.click('#done summary');
+  await post(new URL('/api/sessions', page.url()), { sessions: [session('session_one', 'Faster search again', 'COMPLETED'), session('session_two', 'Price check', 'COMPLETED')] });
+  await page.waitForFunction(() => document.querySelector('#done').textContent.includes('Faster search again'));
+  assert.equal(await page.locator('#done details').evaluate(node => node.open), false);
+  await page.fill('#search', 'Price');
+  await page.locator('#done').getByText('Price check').waitFor();
+});
+
+test('should send a nudge for the agent whose button is pressed', async context => {
+  const page = await openHub(context, { sessions: [session('session_one', 'Faster search', 'WORKING'), session('session_two', 'Price check', 'WORKING')] });
+  if (!page) return;
+  const all_sent = [];
+  await page.route('**/api/nudge', route => { all_sent.push(route.request().postDataJSON()); return route.fulfill({ json: { delivered: true } }); });
+  await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudge' }).click();
+  await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudged' }).waitFor();
+  assert.deepEqual(all_sent, [{ id: 'session_two' }]);
+});

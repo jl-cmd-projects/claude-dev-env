@@ -31,7 +31,7 @@ const BoardView = (() => {
     }
   };
 
-  const openState = is_open => (is_open ? ` data-open="true" open` : "");
+  const openState = is_open => (is_open ? ` data-open="${esc(String(is_open))}" open` : "");
   const stamped = (item, part) => (item.stamps?.[part] ? ` data-changed-round="${esc(item.stamps[part])}" data-changed-part="${part}"` : "");
   const paragraph = (words, css, attributes = "") => (words ? `<p${css ? ` class="${css}"` : ""}${attributes}>${esc(words)}</p>` : "");
   const meter = progress => (progress ? `<div class="meter" role="img" aria-label="${esc(progress.label ?? `${progress.percent}% done`)}"><i style="width:${progress.percent}%"></i></div>${paragraph(progress.label)}` : "");
