@@ -34,9 +34,9 @@ The pages that readers kept have these things in common:
 
 - **One joke carries the page.** Pick an everyday scene that fits this work, such as laundry, a train or a bomb squad, and draw every part of the page inside it. Pick a new scene for each subject.
 - **The top is a drawing.** A large inline SVG with characters in it tells the story before anyone reads. Its headline says what happened.
-- **Three stops follow.** What is done, what is in progress, and life with it against life without it, side by side. For an explainer, the first two become how it was and how it is now.
+- **Three stops follow.** What is done, what is in progress or stuck, and life with it against life without it, side by side. For an explainer, the first two become how it was and how it is now.
 - **Numbers are drawn.** Show 48 as a big 48 or as 48 things.
-- **Each card holds one short line** in plain words, and a link to the item it names.
+- **Each card holds one short line** in plain words. A card that names an item links to it.
 - **Small print stays honest.** Say what is unfinished, unchecked or unmeasured, and put what needs the reader where they see it.
 
 Use bold flat colors and a heavy display font. Leave the kit off this page. The house rules below still apply.
