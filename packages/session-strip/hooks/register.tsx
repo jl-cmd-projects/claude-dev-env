@@ -12,9 +12,15 @@ const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
-async function judged($: EngineInterface, answer: string): Promise<Event> {
+async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const label = answer.trim() ? await $.model.classify(answer, [FINISHED, LEFT]).catch(() => undefined) : undefined
-  return { kind: 'judged', outcome: verdictFrom(label) }
+  if (!isCurrent()) return
+  const outcome = verdictFrom(label)
+  if (outcome === 'done') {
+    const tools = await $.tool.list().catch(() => [])
+    await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
+  }
+  if (isCurrent()) await apply($, { kind: 'judged', outcome })
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -60,11 +66,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') {
-        void judged($, e.answer).then(event => (turn === turns ? apply($, event) : undefined))
-      }
-      const tools = await $.tool.list().catch(() => [])
-      await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
     }
     return next(e)
   })
