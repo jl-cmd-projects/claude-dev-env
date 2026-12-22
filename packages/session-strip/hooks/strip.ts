@@ -30,7 +30,7 @@ export const HEADLINES = {
   stopped: '⏹️ I stopped before finishing',
   checking: '👀 Checking whether I am done',
   unknown: '❔ I stopped. I could not tell whether I am done',
-  none: '💬 Ready for your first message',
+  none: '💬 Ready for your message',
   done: '✅ Fully done. Nothing is left',
 } as const
 
