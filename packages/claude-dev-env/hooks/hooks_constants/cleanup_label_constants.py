@@ -8,6 +8,7 @@ CLEANUP_LABEL_FIELD: str = "labels[]=cleanup: ran"
 LABELED_PULL_REQUEST_KEY: str = "labeled_pull_request"
 PULL_REQUEST_COMMAND_PATTERN: re.Pattern[str] = re.compile(r"\b(?:gh|push|pull_request)\b")
 RECORD_FILE_GLOB: str = "*.json"
+RECORDED_AT_FORMAT: str = "%Y-%m-%dT%H:%M:%SZ"
 MAXIMUM_PENDING_RECORD_AGE_SECONDS: int = 7 * 24 * 60 * 60
 GH_API_TIMEOUT_SECONDS: int = 5
 MAXIMUM_RECORDS_PER_CALL: int = 3

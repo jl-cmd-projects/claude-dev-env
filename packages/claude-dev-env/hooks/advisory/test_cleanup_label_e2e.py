@@ -18,7 +18,7 @@ with (state / "calls").open("a") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
 if "/labels" in sys.argv[2] and (state / "refuse").exists():
     sys.exit("HTTP 403: Resource not accessible")
-if "/labels" in sys.argv[2] or not (state / "opened").exists():
+if "/labels" in sys.argv[2] or "/absent/" in sys.argv[2] or not (state / "opened").exists():
     print("[]")
 else:
     print(json.dumps([{"number": 51, "html_url": "stacked"},
@@ -105,3 +105,17 @@ def test_label_waits_for_the_pull_request_then_lands_once(home_with_record: Path
     assert f'"labeled_pull_request": "{_PULL_REQUEST_URL}"' in record_path.read_text(
         encoding="utf-8"
     )
+
+
+def test_records_with_no_pull_request_do_not_starve_a_later_one(home_with_record: Path) -> None:
+    record_directory = home_with_record / ".claude" / "cleanup-full-mode"
+    (record_path,) = record_directory.glob("*.json")
+    absent_record = {**json.loads(record_path.read_bytes()), "commit": "absent"}
+    for each_name in ("one", "two", "three"):
+        absent_path = record_directory / f"{each_name}.json"
+        absent_path.write_text(json.dumps(absent_record), encoding="utf-8")
+        os.utime(absent_path, (1, 1))
+    (home_with_record / "opened").touch()
+
+    assert _run_dispatcher("gh api user") == ""
+    assert _PULL_REQUEST_URL in _run_dispatcher("gh api user")

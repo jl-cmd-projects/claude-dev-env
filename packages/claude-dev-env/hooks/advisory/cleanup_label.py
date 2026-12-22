@@ -12,12 +12,14 @@ request URL back into the record::
 
 The commit finds the pull request, so the label arrives however the pull
 request opened. A record with no pull request yet stays pending for a week.
-Each call reads the three newest pending records. This hook never blocks.
+Each call checks the three pending records that waited longest since their last
+check. This hook never blocks.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -46,6 +48,7 @@ from hooks_constants.cleanup_label_constants import (
     NOTE_SEPARATOR,
     PULL_REQUEST_COMMAND_PATTERN,
     RECORD_FILE_GLOB,
+    RECORDED_AT_FORMAT,
 )
 from hooks_constants.owned_pr_review_loop_constants import (
     ALL_SHELL_COMMAND_INPUT_KEYS,
@@ -86,15 +89,18 @@ def _run_gh_api(*all_arguments: str) -> tuple[list[dict[str, object]] | None, st
 
 def _pending_record(record_path: Path) -> dict[str, object] | None:
     try:
-        if time.time() - record_path.stat().st_mtime > MAXIMUM_PENDING_RECORD_AGE_SECONDS:
-            return None
         record = json.loads(record_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    return record if record.get("repository") and LABELED_PULL_REQUEST_KEY not in record else None
+    oldest_recorded_at = time.strftime(
+        RECORDED_AT_FORMAT, time.gmtime(time.time() - MAXIMUM_PENDING_RECORD_AGE_SECONDS)
+    )
+    is_pending = record.get("repository") and LABELED_PULL_REQUEST_KEY not in record
+    return record if is_pending and record["recorded_at"] > oldest_recorded_at else None
 
 
 def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) -> str | None:
+    os.utime(record_path)
     repository = all_record_fields["repository"]
     all_pull_requests, _ = _run_gh_api(
         COMMIT_PULLS_ENDPOINT_TEMPLATE.format(
@@ -135,7 +141,7 @@ def main() -> None:
         for each_path in all_record_paths
         if (record := _pending_record(each_path))
     ]
-    all_pending.sort(key=lambda each_pending: str(each_pending[1]["recorded_at"]), reverse=True)
+    all_pending.sort(key=lambda each_pending: each_pending[0].stat().st_mtime)
     all_notes = [_label_from_record(*each) for each in all_pending[:MAXIMUM_RECORDS_PER_CALL]]
     if joined_notes := NOTE_SEPARATOR.join(filter(None, all_notes)):
         write_post_tool_use_context_to_stdout(joined_notes)
