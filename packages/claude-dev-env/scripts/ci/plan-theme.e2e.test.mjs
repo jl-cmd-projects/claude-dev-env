@@ -105,6 +105,7 @@ test('should keep the plugin\'s example plan readable in the kit\'s fallback fon
     await page.locator('svg.flow text').first().waitFor();
     await page.evaluate(() => { for (let row; (row = document.querySelector('doc-claim:not(.open) > .pl-row'));) row.click(); });
     await page.locator('.mc-kind').waitFor();
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(motion => motion.effect.getTiming().iterations !== Infinity).map(motion => motion.finished)));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: no horizontal scroll`);
     assert.deepEqual(await page.evaluate(readColors, Object.keys(KIT_NAME_BY_PLAN_NAME)), kit_colors, name);
     assert.deepEqual(await page.evaluate(findHardToRead), [], name);
