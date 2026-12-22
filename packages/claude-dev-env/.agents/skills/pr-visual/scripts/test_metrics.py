@@ -39,6 +39,15 @@ def test_ungrounded_embedded_numbers_are_rejected() -> None:
         prepare_embedded_charts(scene, FIXTURES / "snapshot.json")
 
 
+def test_more_bars_than_a_card_can_number_are_rejected() -> None:
+    """A bar chart too dense to number every bar stops at render time."""
+    scene = copy.deepcopy(prepare(FIXTURES / "integrated.scene.json"))
+    chart = scene["nodes"][0]["chart"]
+    chart["points"] = [copy.deepcopy(chart["points"][0]) for _ in range(30)]
+    with pytest.raises(MetricRunFatal, match="at most 8 bars"):
+        prepare_embedded_charts(scene, FIXTURES / "snapshot.json")
+
+
 def test_python_numbers_outside_cited_lines_are_rejected(tmp_path: Path) -> None:
     """A measurement must be covered by its displayed evidence link."""
     (tmp_path / "head").mkdir()

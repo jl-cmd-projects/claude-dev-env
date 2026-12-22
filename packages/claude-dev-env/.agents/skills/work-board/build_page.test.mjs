@@ -132,10 +132,10 @@ test('the owner can ask Claude to close a thread or a whole channel, by id and l
     };
     const all_nodes = renderPage(closeBoard(), { claude: { use: async name => (name === 'comments' ? comments : null) } });
     await new Promise(resolve => setImmediate(resolve));
-    assert.match(all_nodes.rest.innerHTML, /data-row="cmsg_t"[^>]*>Close</);
+    assert.match(all_nodes.rest.innerHTML, /data-row="chan_c\/cmsg_t"[^>]*>Close</);
     assert.doesNotMatch(all_nodes.urgent.innerHTML, /<button/);
     const press = dataset => all_nodes.click({ target: { closest: () => ({ dataset }) } });
-    press({ action: 'close', row: 'cmsg_t' });
+    press({ action: 'close', row: 'chan_c/cmsg_t' });
     await new Promise(resolve => setImmediate(resolve));
     press({ action: 'close', row: 'chan_c' });
     await new Promise(resolve => setImmediate(resolve));
@@ -152,4 +152,24 @@ test('viewers who cannot send to Claude see no close buttons', async () => {
     const all_nodes = renderPage(closeBoard(), { claude: { use: async name => (name === 'comments' ? comments : null) } });
     await new Promise(resolve => setImmediate(resolve));
     assert.doesNotMatch(all_nodes.rest.innerHTML, /<button/);
+});
+
+test('closing a thread that two channels list asks for the one in the row pressed', async () => {
+    const all_sent = [];
+    const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async target => { all_sent.push(target.text); return { threadId: 'thread_one' }; } };
+    const board = closeBoard();
+    board.channels.chan_d = { position: 1, name: 'Docs', items: { cmsg_t: board.channels.chan_c.items.cmsg_t } };
+    const all_nodes = renderPage(board, { claude: { use: async name => (name === 'comments' ? comments : null) } });
+    await new Promise(resolve => setImmediate(resolve));
+    const all_row_keys = [...all_nodes.rest.innerHTML.matchAll(/<li [^>]*data-row="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(all_row_keys, ['chan_c/cmsg_t', 'chan_d/cmsg_t']);
+    all_nodes.click({ target: { closest: () => ({ dataset: { action: 'close', row: 'chan_d/cmsg_t' } }) } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(all_sent[0], /Thread id cmsg_t, channel id chan_d/);
+});
+
+test('the built page keeps the description search reads and names its record schema', () => {
+    const page_html = buildPage();
+    assert.match(page_html, /<meta name="claude:search" content="A live board of every chat channel/);
+    assert.match(page_html, /<meta name="work-board:schema" content="work-board\/1">/);
 });

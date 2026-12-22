@@ -36,6 +36,7 @@ function runInstaller(context, installArguments) {
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
+            CDE_INSTALL_SESSION_STRIP: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             APPDATA: join(homeDirectory, 'AppData', 'Roaming'),
@@ -111,14 +112,23 @@ function sessionStartContext(install, extraEnvironment) {
     return hookRun.stdout.trim() ? JSON.parse(hookRun.stdout).hookSpecificOutput.additionalContext : null;
 }
 
-function stopGateExitCode(install, extraEnvironment) {
+function stopGateSavedNote(install, extraEnvironment) {
+    const notesDirectory = mkdtempSync(join(install.sandbox, 'notes-'));
     const transcriptPath = join(install.sandbox, 'transcript.jsonl');
     writeFileSync(transcriptPath, [
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'Export the APKs and submit them' } }),
         JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'id-Bash', name: 'Bash', input: {} }] } }),
     ].join('\n'));
     const payload = { hook_event_name: 'Stop', session_id: 's-unattended', turn_id: 'turn-unattended', transcript_path: transcriptPath, stop_hook_active: false };
-    return runInstalledHook(install, 'blocking/open_tasks_stop_gate.py', JSON.stringify(payload), extraEnvironment).status;
+    const hookRun = runInstalledHook(install, 'blocking/open_tasks_stop_gate.py', JSON.stringify(payload), {
+        TMPDIR: notesDirectory,
+        TEMP: notesDirectory,
+        TMP: notesDirectory,
+        ...extraEnvironment,
+    });
+    assert.equal(hookRun.status, 0, hookRun.stderr);
+    assert.equal(hookRun.stdout, '');
+    return existsSync(join(notesDirectory, 'claude-reply-findings-s-unattended.jsonl'));
 }
 
 function filesNamed(rootDirectory, fileName) {
@@ -146,7 +156,7 @@ test('a fresh install leaves the SessionStart notes and the Stop gate unchanged 
 
     assert.equal(sessionStartContext(install, unattended), sessionStartContext(install, attended));
     assert.notEqual(sessionStartContext(install, unattended), BATCHING_PARAGRAPH);
-    assert.equal(stopGateExitCode(install, unattended), 2);
+    assert.equal(stopGateSavedNote(install, unattended), true);
 });
 
 test('a run under the target folder loads the adapter once the opt-in file is there', (context) => {
@@ -158,9 +168,9 @@ test('a run under the target folder loads the adapter once the opt-in file is th
 
     writeFileSync(optInPath, JSON.stringify({ enabled: true }));
     assert.equal(sessionStartContext(install, unattended), null);
-    assert.equal(stopGateExitCode(install, unattended), 0);
+    assert.equal(stopGateSavedNote(install, unattended), false);
     assert.equal(sessionStartContext(install, attended), attendedNotes);
-    assert.equal(stopGateExitCode(install, attended), 2);
+    assert.equal(stopGateSavedNote(install, attended), true);
 
     writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
     assert.equal(sessionStartContext(install, unattended), BATCHING_PARAGRAPH);
@@ -174,13 +184,13 @@ test('a fresh install with no CLAUDE_CONFIG_DIR loads the adapter through the li
     const attendedNotes = sessionStartContext(install, attended);
 
     assert.ok(lstatSync(join(install.targetDirectory, 'hooks')).isSymbolicLink());
-    assert.equal(stopGateExitCode(install, unattended), 2);
+    assert.equal(stopGateSavedNote(install, unattended), true);
 
     writeFileSync(join(install.targetDirectory, OPT_IN_FILE_NAME), JSON.stringify({ enabled: true }));
     assert.equal(sessionStartContext(install, unattended), null);
-    assert.equal(stopGateExitCode(install, unattended), 0);
+    assert.equal(stopGateSavedNote(install, unattended), false);
     assert.equal(sessionStartContext(install, attended), attendedNotes);
-    assert.equal(stopGateExitCode(install, attended), 2);
+    assert.equal(stopGateSavedNote(install, attended), true);
 });
 
 function assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome) {
@@ -193,9 +203,9 @@ function assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome) {
     assert.notEqual(attendedNotes, null);
     writeFileSync(optInPath, JSON.stringify({ enabled: true }));
     assert.equal(sessionStartContext(account, unattended), null);
-    assert.equal(stopGateExitCode(account, unattended), 0);
+    assert.equal(stopGateSavedNote(account, unattended), false);
     assert.equal(sessionStartContext(account, attended), attendedNotes);
-    assert.equal(stopGateExitCode(account, attended), 2);
+    assert.equal(stopGateSavedNote(account, attended), true);
 }
 
 test('a run on an account home with no _shared, given the opt-in path the broker hands its child, loads the adapter through the linked hooks folder', (context) => {
@@ -228,7 +238,7 @@ function hookOutcomes(install, extraEnvironment) {
         const hookRun = runInstalledHook(install, eachHook, sessionStartPayload, extraEnvironment);
         return { hook: eachHook, status: hookRun.status, stdout: hookRun.stdout, stderr: hookRun.stderr };
     });
-    return [...allSessionStartOutcomes, { hook: 'blocking/open_tasks_stop_gate.py', status: stopGateExitCode(install, extraEnvironment) }];
+    return [...allSessionStartOutcomes, { hook: 'blocking/open_tasks_stop_gate.py', savedNote: stopGateSavedNote(install, extraEnvironment) }];
 }
 
 const ALL_ADAPTER_BREAKS = [
@@ -248,8 +258,8 @@ for (const [eachBreakName, eachBreak] of ALL_ADAPTER_BREAKS) {
         const intactUnattendedOutcomes = hookOutcomes(install, unattended);
         rmSync(optInPath);
 
-        assert.deepEqual(intactAttendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 2]);
-        assert.deepEqual(intactUnattendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 0]);
+        assert.deepEqual(intactAttendedOutcomes.map(eachOutcome => eachOutcome.status ?? eachOutcome.savedNote), [0, 0, true]);
+        assert.deepEqual(intactUnattendedOutcomes.map(eachOutcome => eachOutcome.status ?? eachOutcome.savedNote), [0, 0, false]);
         assert.notDeepEqual(intactUnattendedOutcomes, intactAttendedOutcomes);
         writeFileSync(adapterPath, eachBreak(readFileSync(adapterPath, 'utf8')));
         assert.deepEqual(hookOutcomes(install, attended), intactAttendedOutcomes);

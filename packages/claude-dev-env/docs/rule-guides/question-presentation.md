@@ -4,7 +4,7 @@ Full text behind [`rules/question-presentation.md`](../../rules/question-present
 
 ## A question that stays open
 
-The user may see only the question dialog or the closing line of a reply. Each time a question stays open, send it through the question tool again, with the context inside the question text and each option's effect in its description. A closing line that repeats the question reaches the user with no brief. The `final_reply_gate.py` Stop hook blocks a reply whose last paragraph ends with a question mark, or says a question still stands, when the turn sent no question tool call.
+The user may see only the question dialog or the closing line of a reply. Each time a question stays open, send it through the question tool again, with the context inside the question text and each option's effect in its description. Do not repeat the question or its brief in the closing line. The `final_reply_gate.py` Stop hook notes, for the next prompt, a reply whose last paragraph ends with a question mark when the turn sent no question tool call.
 
 ## A step that waits on the user
 
@@ -43,7 +43,7 @@ Write one list item per piece of work in the footer, in first person and plain w
 
 ## The stop judge
 
-On Claude Code, the `open_tasks_stop_gate.py` Stop hook asks one small model call whether the turn may end. Yes ends the turn with no output. No gives the agent one sentence that names the one thing to do, at most once per turn. The judge holds a needless ask, work the agent can go on with by itself, a promised report nobody asked for, and a task list that misleads the user. A free check skips the call for a turn that plainly needs none. `JUDGE_RULES` in `hooks_constants/stop_judge_constants.py` holds the judge's rules. A timeout, an error, or an unclear answer lets the stop go ahead.
+On Claude Code, the `open_tasks_stop_gate.py` Stop hook asks one small model call whether the turn may end. Yes ends the turn with no output. No also ends the turn, and the next prompt carries one sentence that names the one thing to do, at most once per turn. The judge notes a needless ask, work the agent can go on with by itself, a promised report nobody asked for, and a task list that misleads the user. A free check skips the call for a turn that plainly needs none. `JUDGE_RULES` in `hooks_constants/stop_judge_constants.py` holds the judge's rules. A timeout, an error, or an unclear answer lets the stop go ahead.
 
 ## Codex visual comparisons
 
@@ -51,4 +51,4 @@ For Codex visual comparisons, find Page creation, visualization upload, and Page
 
 ## Option cards
 
-When the user asks for option cards, build an Artifact page with the `html-plan:html-plan` skill and follow `~/.claude/docs/templates/html-plan/README.md`. Load the `artifact-capabilities` skill and declare the capability that saves the answer where you can read it. A tap selects a card, a second tap clears it, a picked card shows "Change it" with a notes field, and only Send delivers. After publishing, read the saved answer back before dependent work. If no capability can return the answer, use the native question tool with the same labels.
+When the user asks for option cards, build an Artifact page from `~/.claude/docs/templates/artifact-page/decision.html` and follow the README beside it. Load the `artifact-capabilities` skill and declare the capability that saves the answer where you can read it. A tap selects a card, a second tap clears it, each question has a notes field, and only Send delivers. After publishing, read the saved answer back before dependent work. If no capability can return the answer, use the native question tool with the same labels.

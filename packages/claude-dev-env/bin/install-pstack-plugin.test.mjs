@@ -16,6 +16,7 @@ import {
     IBELICK_SKILLS_PLUGIN_IDENTIFIER,
     IBELICK_SKILLS_PLUGIN_SPEC,
     PSTACK_PLUGIN_SPEC,
+    SESSION_STRIP_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     SUBAGENT_MODELS_PLUGIN_SPEC,
     USAGE_WRAPUP_PLUGIN_SPEC,
@@ -1061,3 +1062,12 @@ test(
         }
     },
 );
+
+test('the session strip installs for Claude from this repository marketplace and can be turned off', () => {
+    const plan = marketplacePluginsPlan([SESSION_STRIP_PLUGIN_SPEC], 'claude');
+    assert.ok(JSON.stringify(plan).includes('session-strip@claude-dev-env'));
+    assert.ok(JSON.stringify(plan).includes('jl-cmd-projects/claude-dev-env'));
+    assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], {}), true);
+    assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, ['--no-session-strip'], {}), false);
+    assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], { CDE_INSTALL_SESSION_STRIP: '0' }), false);
+});

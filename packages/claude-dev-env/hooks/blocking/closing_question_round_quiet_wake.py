@@ -1,9 +1,9 @@
-"""Hold a long reply in a turn that a background hand-back started while work is in progress.
+"""Note a long reply in a turn that a background hand-back started while work is in progress.
 
 A worker hands back, a task notification starts a turn, and the user should
 see no text until a milestone or until something needs them::
 
-    hand-back, 40 words of findings, footer, task #28 in_progress  -> hold
+    hand-back, 40 words of findings, footer, task #28 in_progress  -> note
     hand-back, no reply text                                       -> allow
     hand-back, footer alone                                        -> allow
     hand-back, 6 words, footer                                     -> allow, at most 25 words pass
@@ -12,8 +12,8 @@ see no text until a milestone or until something needs them::
     hand-back, "Milestone: the pull request is open." first line    -> allow, a milestone
     hand-back, 40 words, a Needs you: list                         -> allow, the user must act
     hand-back, an AskUserQuestion call, 40 words                   -> allow, the user must act
-    hand-back, a refused AskUserQuestion call, 40 words           -> hold
-    hand-back, a TaskUpdate completed call that errored, 40 words -> hold
+    hand-back, a refused AskUserQuestion call, 40 words           -> note
+    hand-back, a TaskUpdate completed call that errored, 40 words -> note
     hand-back, 40 words, nothing in progress                       -> allow
 
 The turn is the counted records after the last prompt, as

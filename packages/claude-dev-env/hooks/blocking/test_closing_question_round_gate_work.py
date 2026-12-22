@@ -1,5 +1,7 @@
+import gc
 import json
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,8 @@ from test_closing_question_round_gate import (
     typed_prompt_record,
     write_records,
 )
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
 
 DECLARATION = "Open items: none."
 LIST_READER_SUBJECT = "Fix list reader lint finding"
@@ -1459,6 +1463,15 @@ def test_should_hold_a_split_footer_that_leaves_out_a_task_when_the_payload_repl
     )
 
 
+@pytest.fixture
+def paused_collector() -> Iterator[None]:
+    """Keep a collector pass over the whole test run's objects out of a timed scan."""
+    gc.disable()
+    yield
+    gc.enable()
+
+
+@pytest.mark.usefixtures("paused_collector")
 def test_should_find_the_footers_of_many_messages_in_linear_time() -> None:
     message_count = 12000
     all_records = [
@@ -1479,6 +1492,7 @@ def long_reply_records(message_count: int, line_count: int) -> list[dict[str, ob
     ]
 
 
+@pytest.mark.usefixtures("paused_collector")
 def test_should_find_the_footers_of_a_long_session_of_long_replies_without_a_footer_quickly() -> None:
     all_records = [*long_reply_records(15000, 200), reply_record(FOOTER)]
     started_at = time.process_time()

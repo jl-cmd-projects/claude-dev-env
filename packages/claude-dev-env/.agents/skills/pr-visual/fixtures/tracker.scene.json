@@ -75,12 +75,12 @@
     "strip": ["^Synthetic "],
     "wording": {"synthetic": "sample"},
     "steps": [
-      {"heading": "Today", "label": "Today", "kind": "orange"},
+      {"heading": "Today", "label": "Today, before the follow-up branch was opened", "kind": "orange"},
       {"heading": "Fix", "label": "Build", "kind": "lime", "inline": true},
       {"heading": "Proof", "label": "Proof", "kind": "green"}
     ],
     "lanes": [
-      {"node": "epic", "groups": [{"title": "Follow-up branches", "cards": [{"title": "Task one follow-up", "source": {"path": "issues/1.md", "line": 5}, "steps": [{"label": "Today", "kind": "orange", "text": "Task one waits for a follow-up branch."}]}]}]},
+      {"node": "epic", "groups": [{"title": "Follow-up branches", "cards": [{"title": "Task one follow-up", "source": {"path": "issues/1.md", "line": 5}, "steps": [{"label": "Today", "kind": "orange", "text": "Task one waits for the branch follow-up_branch_for_the_first_synthetic_task."}]}]}]},
       {"node": "left", "progress": "no_pull"},
       {"node": "fixed", "progress": "merged_pull"}
     ]

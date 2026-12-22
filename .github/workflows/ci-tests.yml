@@ -39,6 +39,7 @@ jobs:
       root_suite: ${{ steps.filter.outputs.root_suite }}
       javascript: ${{ steps.filter.outputs.javascript }}
       visual_plan: ${{ steps.filter.outputs.visual_plan }}
+      session_strip: ${{ steps.filter.outputs.session_strip }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -77,6 +78,10 @@ jobs:
             visual_plan:
               - 'packages/visual-plan/**'
               - '.github/workflows/ci-tests.yml'
+            session_strip:
+              - 'packages/session-strip/**'
+              - '.claude-plugin/marketplace.json'
+              - '.github/workflows/ci-tests.yml'
 
   python:
     name: Python suite (ubuntu)
@@ -101,6 +106,7 @@ jobs:
             -r packages/claude-dev-env/scripts/pr_verification/requirements.txt \
             pytest \
             pytest-xdist \
+            hypothesis \
             pyyaml \
             psycopg \
             Pillow \
@@ -155,6 +161,7 @@ jobs:
           pip install -e packages/claude-dev-env/ \
             pytest \
             pytest-xdist \
+            hypothesis \
             pyyaml \
             psycopg \
             Pillow \
@@ -280,6 +287,31 @@ jobs:
       - name: Run the visual-plan tests
         working-directory: packages/visual-plan
         run: node --test tests/
+
+  session-strip:
+    name: session-strip plugin (ubuntu)
+    needs: changes
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.session_strip != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run the session-strip property tests
+        working-directory: packages/session-strip
+        run: |
+          npm install --no-package-lock --workspaces=false
+          node --test tests/*.test.mjs
+
+      - name: Run the session-strip plugin tests
+        run: |
+          npm install --global @anthropic-ai/claude-code@2.1.352
+          claude plugin validate packages/session-strip
+          claude plugin test packages/session-strip
 
   install-playtest:
     name: Install playtest (ubuntu)

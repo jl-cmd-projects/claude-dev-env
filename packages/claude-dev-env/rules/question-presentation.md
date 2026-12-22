@@ -1,8 +1,8 @@
 # Present questions clearly
 
-Before each ask, repeats too, brief in chat: context, each choice's effect, visuals.
+Before an ask, brief the context once in chat, with visuals. A denied or repeated ask reuses the brief already on screen.
 
-One question per item, no chat list: two or three choices, each a label and sentence. Reuse labels in brief, comparison, picker.
+One question per item, no chat list: two or three choices, each a label and sentence. The picker alone lists the choices and their effects.
 
 Question and choices go in the tool: Claude `AskUserQuestion`, Codex `request_user_input_async` or `request_user_input`. Honor mode rules; if unusable, ask in chat.
 

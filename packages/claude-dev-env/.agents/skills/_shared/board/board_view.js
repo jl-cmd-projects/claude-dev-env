@@ -49,7 +49,7 @@ const BoardView = (() => {
     const all_busy = all_groups.filter(group => openRows(group).length);
     const all_quiet = all_groups.filter(group => !openRows(group).length);
     const cards = all_busy.map(group => `<article class="card">${header(group)}${paragraph(group.focus)}${list(openRows(group))}${doneOf(group)}</article>`);
-    if (all_quiet.length) cards.push(`<article class="card"><h2>Nothing else open</h2>${all_quiet.map(group => `${header(group)}${doneOf(group)}`).join("")}</article>`);
+    if (all_quiet.length) cards.push(`<article class="card"><h2>Nothing else open</h2>${all_quiet.map(group => `<div>${header(group)}${paragraph(group.focus)}${doneOf(group)}</div>`).join("")}</article>`);
     return cards.length ? `<div class="cards">${cards.join("")}</div>` : "";
   };
   const lanes = (all_groups, all_rows) => all_groups.map(group => {

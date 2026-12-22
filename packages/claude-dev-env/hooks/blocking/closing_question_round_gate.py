@@ -1,37 +1,39 @@
 #!/usr/bin/env python3
 """Stop hook that ends a working reply with an In progress footer or a question card round.
 
-The gate holds the stop for these shapes, and only in a session it covers::
+The user has already read the reply when a Stop hook runs, so the gate holds no
+turn. It saves a note for the next prompt for these shapes, and only in a
+session it covers::
 
-    hold:  "The backoff setting is your call."      no question card after it
+    note:  "The backoff setting is your call."      no question card after it
     allow: "I deferred the backoff setting."        the agent's own step, no item for the user
     allow: "Needs you:" then "- Approve the deploy."   the reply is the brief
-    hold:  "Is the cache limit right?"              a question for the user
+    note:  "Is the cache limit right?"              a question for the user
     allow: a marker line, then an answered AskUserQuestion call
     allow: an Edit call, then "Done."               nothing in progress, no closing line owed
-    hold:  an Edit call, then "Done."               task #28 in_progress: the footer is owed
+    note:  an Edit call, then "Done."               task #28 in_progress: the footer is owed
     allow: an Edit call, then the footer naming task #28
     allow: the footer naming #28, a typed prompt, a Bash call, "Read it."   #28 unchanged since
-    hold:  the first footer of the session names #28 and leaves out in-progress task #29
+    note:  the first footer of the session names #28 and leaves out in-progress task #29
     allow: a later footer names only #29, whose description changed   #28 unchanged since
-    hold:  a later footer names #28 and leaves out #29, which started since the last footer
-    hold:  "Open items: none." beside task #28 in_progress
-    hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
-    hold:  a task notification, then 40 words and the footer   task #28 in_progress
+    note:  a later footer names #28 and leaves out #29, which started since the last footer
+    note:  "Open items: none." beside task #28 in_progress
+    note:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
+    note:  a task notification, then 40 words and the footer   task #28 in_progress
     allow: a task notification, then the footer alone
     allow: a task notification, TaskUpdate #29 in_progress, no reply text   the work only started
-    hold:  a task notification, TaskUpdate #28 completed, no footer   #29 in_progress, a milestone
+    note:  a task notification, TaskUpdate #28 completed, no footer   #29 in_progress, a milestone
     allow: the footer naming #28 and #29, a typed prompt, work, #29 back to pending   it only paused
 
 The stretch is every top-level record after the last question call that
 reached the user, then the payload's closing reply. The open-item scan reads
 the records of the stretch after the last typed prompt. A marker line that
-already stood in a record before that point is not held again, even when a
+already stood in a record before that point is not noted again, even when a
 later reply repeats it. A marker line is one that needs the user, as
 ``closing_question_round_open_items.user_open_lines`` reads it. A closing
 reply that already lists its items under a ``Needs you:`` heading, as
 ``lists_items_for_user`` reads it, is the brief, so the marker check does not
-hold it. The closing reply is the newest text after the last work call. Each
+note it. The closing reply is the newest text after the last work call. Each
 reply's In progress footer, as ``closing_question_round_footer.split_footer``
 reads it, is scanned with the status markers "pending", "blocked", "not done",
 and "not run" left out, so a footer may say where work stands while a
@@ -47,13 +49,13 @@ That task list is the one the user sees: a desktop plan item that a later list
 left out while it was unfinished is carried, and the footer never has to name
 it.
 
-- A marker line holds the stop with the closing round reason, unless
+- A marker line saves a note with the closing round reason, unless
   background work runs. The reason quotes the last 8 marker lines at most,
   each cut to 160 characters, and counts the earlier ones. Three dots in
   backticks stand where a code span sat.
 - A closing reply with no footer that ends with the old declaration ``Open
-  items: none.`` beside an in-progress task holds the stop.
-- Work with work in progress and no footer holds the stop, unless the
+  items: none.`` beside an in-progress task saves a note.
+- Work with work in progress and no footer saves a note, unless the
   newest footer of the session still shows the work, as
   ``is_footer_still_current`` reads it: no task in progress started or
   changed its id, subject, or description, no shown task finished, and the
@@ -61,7 +63,7 @@ it.
   paused and owes no footer. The user saw that footer, so it is not sent again, after a typed
   prompt too. The reason names only the tasks that started or changed.
 - A footer that leaves out a task in progress that started or changed since
-  the footer before it holds the stop, as ``unshown_tasks`` reads it and
+  the footer before it saves a note, as ``unshown_tasks`` reads it and
   ``closing_question_round_footer.left_out_tasks`` matches the tasks. The
   first footer of the session, or one with no kept snapshot before it, must
   name every task in progress. A footer the gate cannot tie to a snapshot of
@@ -72,10 +74,10 @@ it.
   read by its lines and must name every task. A file over the read limit is
   read as no snapshot.
 - In a turn the footer check covers (work, a footer, or the old declaration),
-  a carried ``in_progress`` task holds the stop in place of that check, with
+  a carried ``in_progress`` task saves a note in place of that check, with
   a reason that names each one and tells the agent to put it back on the
   list when it is still open, or to list it once as completed and then send
-  the list again without it. A carried ``pending`` task is not held.
+  the list again without it. A carried ``pending`` task gets no note.
 - Nothing in progress and no background work: the reply owes no closing line.
 - A turn that a prompt after the last typed prompt started, such as a task
   notification, a helper hand-back, or a scheduled wake, owes no footer
@@ -86,10 +88,10 @@ it.
   in the turn that succeeded owes the footer, as
   ``closing_question_round_quiet_wake.rewrites_task_list`` reads it.
   Work that only started, still runs, or changed where it stands does not
-  hold such a turn, whether its reply has a footer or none. The carried task
+  get such a turn a note, whether its reply has a footer or none. The carried task
   check and the ``Open items: none.`` check still run in it.
 - When no footer reason holds, a turn that a prompt after the last typed
-  prompt started, such as a task notification, holds the stop while work is
+  prompt started, such as a task notification, saves a note while work is
   in progress and the reply has more than 25 words before its footer, as
   ``closing_question_round_quiet_wake.quiet_wake_reason`` reads it. A
   question call or a closing ``TaskUpdate`` call in that turn that a tool
@@ -97,8 +99,8 @@ it.
   starts with ``Milestone:`` passes it. The footer check and this check
   share one read of the session's tasks.
 - A quiet wake reply, as ``closing_question_round_quiet_wake.is_quiet_wake_reply``
-  names it, is held for open-item lines only when a line its turn wrote ends
-  with a question mark, and a carried task does not hold it when no task
+  names it, is noted for open-item lines only when a line its turn wrote ends
+  with a question mark, and a carried task gets it no note when no task
   call in its turn changed a task, as ``changes_task_state`` reads it.
 
 The gate leaves a stop alone, with exit code 0 and no output, when:
@@ -114,20 +116,19 @@ The gate leaves a stop alone, with exit code 0 and no output, when:
   ``human`` and starts a turn, as ``claude_prompt_text`` reads it, is a prompt
   a person typed. When no record carries a ``turnOrigin`` key, any record that
   starts a turn counts when ``CLAUDE_CODE_SESSION_ATTENDED`` is ``1``;
-- this gate already held twice since the later of the last typed prompt and
-  the last question call that reached the user. A hold is a ``user`` record
-  whose text starts with "Stop hook feedback" and has a line that starts with
-  the first sentence of any of its reasons, after the bracketed hook command;
+- the transcript holds two records of this gate's reasons since the later of
+  the last typed prompt and the last question call that reached the user. Such
+  a record is a ``user`` record whose text starts with "Stop hook feedback" and
+  has a line that starts with the first sentence of any of its reasons, after
+  the bracketed hook command;
 - the payload is over 16 MiB, which the gate does not parse;
 - 7 seconds pass on a monotonic clock, checked before each transcript line
   read, and before each text, paragraph, line, and marker scan window;
 - 8 seconds pass, counted from the start of the stdin read. The check runs in
   a child process, which is killed then, and a watchdog thread ends a stdin
   read that never finishes at 8.5 seconds;
-- the child exits with a code other than 0 or 2;
+- the child exits with a code other than 0;
 - stdin, stdout, or stderr is closed;
-- stdout or stderr cannot be written, or the write has not finished 1
-  second after it starts;
 - any step raises.
 
 A transcript line over 16 MiB or a text over 2 MiB is skipped. The gate does
@@ -135,8 +136,9 @@ not read ``stop_hook_active``. The closing round reason tells the agent to
 read the task list, its notes, and the live state of each item, to write one
 short chat brief, and to send each item as its own ``AskUserQuestion`` question. Each footer reason
 lists the tasks that started or changed with their key words and asks for a
-footer in plain words for the user that names only those. A hold exits with code 2 and writes the reason to
-stdout and stderr.
+footer in plain words for the user that names only those. Each reason is saved
+for the next prompt through ``defer_stop_finding``, and the gate prints nothing
+and exits 0.
 """
 
 from __future__ import annotations
@@ -216,7 +218,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     MAXIMUM_QUOTED_LINE_COUNT,
     MAXIMUM_QUOTED_LINE_LENGTH,
     OPEN_ITEM_LINES_LABEL,
-    OUTPUT_WATCHDOG_SECONDS,
     QUOTED_LINE_TEMPLATE,
     REASON_PART_SEPARATOR,
     SCANNED_PARAGRAPH_SEPARATOR,
@@ -277,8 +278,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     USER_RECORD_TYPE,
     WORD_SEPARATOR,
 )
-from hooks_constants.stop_hook_hold import hold_stop
-from hooks_constants.stop_hook_hold_constants import BLOCK_EXIT_CODE
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.user_step_wording_constants import CODE_SPAN_STAND_IN, LINE_BREAK
 
 
@@ -347,7 +347,7 @@ def _reason_line_starts(reason_line: str) -> list[str]:
 
 
 def prior_hold_count(all_counted_records: list[dict[str, object]]) -> int:
-    """Return how many times this gate already held a stop among the records.
+    """Return how many of this gate's reasons the records carry as Stop hook feedback.
 
     A hold is a ``user`` record whose text starts with "Stop hook feedback" and
     has a line that starts with the first sentence of one of this gate's
@@ -1525,12 +1525,7 @@ def _stop_decision(deadline_at: float) -> int:
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, block_reason)
-    return hold_stop(all_hook_input_fields, block_reason)
-
-
-def _allow_now(output_lock: threading.Lock) -> None:
-    if output_lock.acquire(blocking=False):
-        os._exit(ALLOW_EXIT_CODE)
+    return defer_stop_finding(all_hook_input_fields, Path(__file__).stem, block_reason)
 
 
 def main() -> int:
@@ -1542,33 +1537,15 @@ def main() -> int:
         return ALLOW_EXIT_CODE
 
 
-def _decision_run(payload_bytes: bytes, deadline_at: float) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
+def _decision_run(payload_bytes: bytes, deadline_at: float) -> None:
+    subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), DECISION_PROCESS_FLAG],
         input=payload_bytes,
-        capture_output=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         timeout=max(deadline_at - time.monotonic(), 0.0),
         check=False,
     )
-
-
-def _relayed_exit_code(completed_decision: subprocess.CompletedProcess[bytes]) -> int:
-    output_watchdog = threading.Timer(OUTPUT_WATCHDOG_SECONDS, os._exit, args=(ALLOW_EXIT_CODE,))
-    output_watchdog.daemon = True
-    output_watchdog.start()
-    all_outputs = (
-        (sys.stderr, completed_decision.stderr),
-        (sys.stdout, completed_decision.stdout),
-    )
-    try:
-        for each_stream, each_output in all_outputs:
-            each_stream.buffer.write(each_output)
-            each_stream.buffer.flush()
-    except (OSError, ValueError):
-        return ALLOW_EXIT_CODE
-    finally:
-        output_watchdog.cancel()
-    return completed_decision.returncode
 
 
 def supervised_main() -> int:
@@ -1577,34 +1554,25 @@ def supervised_main() -> int:
     One C-level step, such as a JSON parse, can hold the interpreter for seconds,
     and no thread of the same process runs then. The child is killed at the
     deadline, and a watchdog thread here ends a stdin read that never finishes
-    at 8.5 seconds. A child that exits with a code other than 0 or 2 allows
-    the stop with no output, and so do a closed standard stream and output
-    that cannot be written. Both streams are written and flushed here, stderr
-    first, so stdout holds the hold only once the reason reached stderr, and a
-    write that has not finished 1 second after it starts, such as one to a
-    full pipe nobody reads, ends the process with 0.
+    at 8.5 seconds. The child saves its own note and its output is discarded,
+    so every stop goes ahead with no output. A closed standard stream allows
+    the stop before the child starts.
     """
     if sys.stdin is None or sys.stdout is None or sys.stderr is None:
         return ALLOW_EXIT_CODE
     deadline_at = time.monotonic() + STOP_DEADLINE_SECONDS + WATCHDOG_GRACE_SECONDS
-    output_lock = threading.Lock()
-    watchdog = threading.Timer(STDIN_WATCHDOG_SECONDS, _allow_now, args=(output_lock,))
+    watchdog = threading.Timer(STDIN_WATCHDOG_SECONDS, os._exit, args=(ALLOW_EXIT_CODE,))
     watchdog.daemon = True
     watchdog.start()
     try:
         payload_bytes = sys.stdin.buffer.read(MAXIMUM_PAYLOAD_BYTES + 1)
-        if len(payload_bytes) > MAXIMUM_PAYLOAD_BYTES:
-            return ALLOW_EXIT_CODE
-        completed_decision = _decision_run(payload_bytes, deadline_at)
+        if len(payload_bytes) <= MAXIMUM_PAYLOAD_BYTES:
+            _decision_run(payload_bytes, deadline_at)
     except (OSError, subprocess.SubprocessError):
         return ALLOW_EXIT_CODE
     finally:
         watchdog.cancel()
-    if completed_decision.returncode not in (ALLOW_EXIT_CODE, BLOCK_EXIT_CODE):
-        return ALLOW_EXIT_CODE
-    if not output_lock.acquire(blocking=False):
-        return ALLOW_EXIT_CODE
-    return _relayed_exit_code(completed_decision)
+    return ALLOW_EXIT_CODE
 
 
 if __name__ == "__main__":

@@ -17,6 +17,8 @@ from test_closing_question_round_gate import (
 )
 from test_closing_question_round_gate_work import DECLARATION
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 MAIN_GOAL_SUBJECT = "P1: 44/99 landed"
 SIDE_PROMPT = "Why is the lint check red on 8774?"
 NOTHING_OPEN_CARD_ANSWER = "The user chose No, nothing to add."
