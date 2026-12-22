@@ -89,3 +89,9 @@ def test_without_a_signed_in_judge_the_agent_is_told_to_check(tmp_path: Path) ->
     assert "permissionDecision" not in specific
     assert "check it yourself" in specific["additionalContext"]
     assert answer["suppressOutput"] is True
+
+
+def test_a_quoted_pass_before_a_broken_refusal_still_denies(tmp_path: Path) -> None:
+    broken = 'Like {"ok": true}. {"ok": false, "reason": "Needless ask: "Should I push?""}'
+    answer = json.loads(_run_hook(tmp_path, broken, PASS))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"

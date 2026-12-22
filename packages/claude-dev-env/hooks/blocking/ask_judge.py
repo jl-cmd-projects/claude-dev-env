@@ -48,8 +48,6 @@ def failure_reason(answer_text: str | None) -> str | None:
         return None
     verdict = _final_verdict(answer_text)
     if verdict is None:
-        if re.search(FAILING_ANSWER_PATTERN, answer_text):
-            return _broken_reason(answer_text)
         log_no_verdict(NO_VERDICT_LOG_MESSAGE)
         return None
     if verdict.get(VERDICT_PASS_KEY) is not False:
@@ -74,6 +72,7 @@ def _broken_reason(answer_text: str) -> str:
 def _final_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
     final_verdict = None
+    all_decoded_spans: list[range] = []
     decoded_end = 0
     for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
         if each_start < decoded_end:
@@ -82,8 +81,15 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
             candidate, decoded_end = decoder.raw_decode(answer_text, each_start)
         except (ValueError, RecursionError):
             continue
+        all_decoded_spans.append(range(each_start, decoded_end))
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
             final_verdict = candidate
+    has_broken_failure = any(
+        not any(each_match.start() in each_span for each_span in all_decoded_spans)
+        for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
+    )
+    if has_broken_failure:
+        return {VERDICT_PASS_KEY: False, VERDICT_REASON_KEY: _broken_reason(answer_text)}
     return final_verdict
 
 
