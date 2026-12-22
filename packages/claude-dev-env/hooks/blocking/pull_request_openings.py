@@ -455,7 +455,9 @@ def _is_fixed_path(name: str) -> bool:
     return openings.FIXED_PATH_PATTERN.match(bare_name) is not None
 
 
-def _may_move_folder(command: str, is_read_by_outer_shell: bool = False) -> bool:
+def _may_move_folder(
+    command: str, is_read_by_outer_shell: bool = False, is_bash_call: bool = False
+) -> bool:
     """Return whether the run may read a relative file from another folder.
 
     Only commands known to keep the folder may come before the run. They are checked in
@@ -471,7 +473,14 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool = False) -> bool
             and _names_a_workflow(each_text)
         )
     )
-    return any(not _keeps_folder_until_run(each_text) for each_text in all_judged_texts)
+    return any(
+        not _keeps_folder_until_run(
+            openings.BASH_SUBSHELL_PATTERN.sub(openings.SUBSHELL_STAND_IN, each_text)
+            if is_bash_call and each_text == command
+            else each_text
+        )
+        for each_text in all_judged_texts
+    )
 
 
 def _script_segments(script: str) -> Iterator[list[str]]:
@@ -934,7 +943,12 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        if is_run and is_relative_read and _may_move_folder(command, is_read_by_outer_shell):
+        is_bash_call = all_payload_fields.get("tool_name") == openings.BASH_TOOL_NAME
+        if (
+            is_run
+            and is_relative_read
+            and _may_move_folder(command, is_read_by_outer_shell, is_bash_call)
+        ):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [

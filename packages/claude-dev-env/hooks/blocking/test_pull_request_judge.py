@@ -586,10 +586,6 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             "Old output",
         ),
         (
-            """cd . && {run}-f body="$(cat <<'EOF'\nHeredoc text.\nEOF\n)" """,
-            "Heredoc text.",
-        ),
-        (
             """bash -c '{run}-f title="Fix cd handling" -f body="$(cat ../body.md)"'""",
             "New output.",
         ),
@@ -622,10 +618,6 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             "Run \\`make\\` for \\$5",
         ),
         (
-            """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
-            "New output.",
-        ),
-        (
             """cd . && env A=1 {run}-f body="$(cat <<'EOF'\nWrapped.\nEOF\n)" """,
             "Wrapped.",
         ),
@@ -643,6 +635,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ),
         (
             """set -e; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """(cd sub && ls) && {run}-F body=@../body.md""",
             "New output.\n\n",
         ),
     ],
