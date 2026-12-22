@@ -67,7 +67,7 @@ test('should tell an agent how to post its status', async context => {
   if (!page) return;
   await page.click('#agent-hub-instructions summary');
   const steps_text = await page.innerText('#agent-hub-instructions ol');
-  for (const wanted of ['POST /api/status/<your session id>', 'Authorization: Bearer <token>', '--hub-id']) assert.ok(steps_text.includes(wanted), wanted);
+  for (const wanted of ['POST /api/status/<your session id>', 'Authorization: Bearer <token>', '--hub-id', 'Either way, set AGENT_HUB_TOKEN']) assert.ok(steps_text.includes(wanted), wanted);
 });
 
 test('should show the time left, the last update and the last finish in every sort', async context => {
@@ -119,7 +119,11 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   assert.equal(await agent.evaluate(link => link === document.activeElement), true);
   await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
   await page.locator('#next').getByText('The others finish around').waitFor();
-  assert.match(await page.textContent('#next'), /1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
+  assert.match(await page.textContent('#next'), /^Next to finish: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
   await page.click('[data-bucket="working"]');
   assert.equal(await page.isVisible('#hidden-waiting'), false);
+  assert.equal(await page.innerText('#headline'), 'All moving');
+  await post(new URL('/api/sessions', page.url()), { sessions: [session('session_timed', 'Faster search', 'WORKING'), session('session_rest', 'Old draft', 'REVIEW_READY')] });
+  await page.locator('#list').getByText('Old draft').waitFor();
+  assert.equal(await page.innerText('#headline'), '2 of 3 agents moving');
 });

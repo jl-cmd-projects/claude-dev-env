@@ -164,7 +164,7 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
     <summary>For agents: how to show up here</summary>
     <ol>
       <li>Send your <code>agent-status/1</code> object, the one the agent status page uses, as JSON with <code>POST /api/status/&lt;your session id&gt;</code> and the header <code>Authorization: Bearer &lt;token&gt;</code>. The hub joins it to your session and shows your progress and time left.</li>
-      <li><code>status_update.mjs</code> sends it on each step when you pass <code>--hub</code> and <code>--hub-id</code>, or set <code>AGENT_HUB_URL</code>, <code>AGENT_HUB_ID</code> and <code>AGENT_HUB_TOKEN</code>.</li>
+      <li><code>status_update.mjs</code> sends it on each step when you pass <code>--hub</code> and <code>--hub-id</code>, or set <code>AGENT_HUB_URL</code> and <code>AGENT_HUB_ID</code>. Either way, set <code>AGENT_HUB_TOKEN</code> when the hub uses a token.</li>
       <li>A status that fails its checks is refused, and the answer lists each problem.</li>
       <li>A collector sends the <code>list_sessions</code> result with <code>POST /api/sessions</code> each round.</li>
     </ol>
@@ -290,12 +290,13 @@ const laneFor = (bucket, all_items) => {
   const body = state === "you" || state === "stuck" ? `<div class="cards">${all_items.map(cardFor).join("")}</div>` : `<div class="rows">${all_items.map(item => rowFor(item, false)).join("")}</div>`;
   return `<section class="lane ${state}"><h2 class="${state}"><span class="mark"></span>${BUCKET_LABELS[bucket]}</h2>${body}</section>`;
 };
-const headlineFor = tally => {
+const headlineFor = (tally, open_count) => {
   if (link !== "live") return "Not updating";
   const waiting = tally.needs_you + tally.failed;
   if (waiting) return `${count(waiting, "agent")} need${waiting === 1 ? "s" : ""} you`;
   const quiet = tally.stale + tally.unchecked;
   if (quiet) return `${count(quiet, "agent")} went quiet`;
+  if (tally.working && tally.working < open_count) return `${tally.working} of ${count(open_count, "agent")} moving`;
   return tally.working ? "All moving" : "Nothing running";
 };
 
@@ -321,20 +322,21 @@ const paint = () => {
   announce(open);
   const waiting = tally.needs_you + tally.failed;
   document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
-  put("headline", headlineFor(tally));
+  put("headline", headlineFor(tally, open.length));
   $("scope").hidden = !open.length;
   put("scope", `${count(open.length, "open agent")} on ${count(new Set(open.map(item => item.machine)).size, "machine")}`);
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
   put("stamp", link === "live" ? `Agent hub, live${fetched ? `, sessions read ${ago(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.`);
   const timed = open.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds);
-  const next = timed[0];
   const partial = timed.filter(item => item.eta_is_lower_bound);
   const lastOf = all_items => Math.max(0, ...all_items.map(item => item.finish_ms ?? 0));
-  const last_finish_ms = lastOf(timed.filter(item => !item.eta_is_lower_bound));
+  const full = timed.filter(item => !item.eta_is_lower_bound);
+  const next = full[0];
+  const last_finish_ms = lastOf(full);
   const overdue = open.filter(item => item.eta_seconds === 0 && item.eta_is_lower_bound).length;
   const finish_lines = [
     overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
-    next ? `Next to finish: ${next.title}, ${next.eta_is_lower_bound ? "at least" : "about"} ${duration(next.eta_seconds)} left.` : "",
+    next ? `Next to finish: ${next.title}, about ${duration(next.eta_seconds)} left.` : "",
     partial.length ? `${count(partial.length, "agent")} ${partial.length === 1 ? "has a partial estimate and finishes" : "have a partial estimate, and the last finishes"} no earlier than ${clock(lastOf(partial))}.` : "",
     last_finish_ms ? `${overdue || partial.length ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
   ].filter(Boolean);
