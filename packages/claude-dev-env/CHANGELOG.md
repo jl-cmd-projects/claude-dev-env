@@ -1,11 +1,29 @@
 # Changelog
 
-## [8.204.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.204.0...claude-dev-env-v8.204.1) (2026-12-22)
+## [8.205.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.0...claude-dev-env-v8.205.1) (2026-12-22)
+
+
+### Tests
+
+* **hooks:** keep memory cleanup out of the timed footer tests ([#3114](https://github.com/jl-cmd-projects/claude-dev-env/issues/3114)) ([7718806](https://github.com/jl-cmd-projects/claude-dev-env/commit/7718806aa8dd7a8ae4099b1810c08630fa2512fd))
+
+## [8.205.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.204.0...claude-dev-env-v8.205.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** add a decision page that sends its answers back ([#3085](https://github.com/jl-cmd-projects/claude-dev-env/issues/3085)) ([51dbc1d](https://github.com/jl-cmd-projects/claude-dev-env/commit/51dbc1d4e8a99d4193ba1e15376d5005267b8e85))
+* **work-board:** open the board on what each item needs ([#3080](https://github.com/jl-cmd-projects/claude-dev-env/issues/3080)) ([661fcbf](https://github.com/jl-cmd-projects/claude-dev-env/commit/661fcbfeba788f519149aa219f5fbc5e4e19c463))
 
 
 ### Bug Fixes
 
 * **hooks:** leave a body unread when the command moves folder or home first ([#3111](https://github.com/jl-cmd-projects/claude-dev-env/issues/3111)) ([68b5228](https://github.com/jl-cmd-projects/claude-dev-env/commit/68b52283e913102a85af357e8881a8ebb0d086ba))
+
+
+### Maintenance
+
+* **main:** release claude-dev-env 8.204.1 ([#3112](https://github.com/jl-cmd-projects/claude-dev-env/issues/3112)) ([ce50e54](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce50e5415f9b6ff36621f31424ac7da39ee94718))
 
 ## [8.204.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.1...claude-dev-env-v8.204.0) (2026-12-22)
 
