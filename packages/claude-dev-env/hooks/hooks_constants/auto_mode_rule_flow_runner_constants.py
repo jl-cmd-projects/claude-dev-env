@@ -75,9 +75,9 @@ __all__ = [
     "HOOK_TIMEOUT_SECONDS",
     "TIMED_OUT_EXIT_CODE",
     "TIMED_OUT_STDOUT",
-    "ALL_STOP_EXIT_CODES",
-    "HOLD_EXIT_CODE",
-    "BLOCK_DECISION",
+    "STOP_PASS_EXIT_CODE",
+    "TEMPORARY_DIRECTORY_NAME",
+    "ALL_TEMPORARY_DIRECTORY_VARIABLES",
     "ALL_BASE_ENVIRONMENT_VARIABLE_NAMES",
     "ASK_TOOL_NAME",
     "BASH_TOOL_NAME",
@@ -182,10 +182,10 @@ ERROR_RULE_LINE = (
 HOOK_TIMEOUT_SECONDS = 30
 TIMED_OUT_EXIT_CODE = -1
 TIMED_OUT_STDOUT = "<the hook did not finish within the timeout>"
-HOLD_EXIT_CODE = 2
-ALL_STOP_EXIT_CODES = (0, HOLD_EXIT_CODE)
-BLOCK_DECISION = "block"
-ALL_BASE_ENVIRONMENT_VARIABLE_NAMES = ("PATH", "LANG", "SYSTEMROOT", "TEMP", "TMP")
+STOP_PASS_EXIT_CODE = 0
+TEMPORARY_DIRECTORY_NAME = "temp"
+ALL_TEMPORARY_DIRECTORY_VARIABLES = ("TMPDIR", "TEMP", "TMP")
+ALL_BASE_ENVIRONMENT_VARIABLE_NAMES = ("PATH", "LANG", "SYSTEMROOT")
 
 ASK_TOOL_NAME = ASK_USER_QUESTION_TOOL_NAME
 BASH_TOOL_NAME = "Bash"
@@ -221,7 +221,9 @@ CALIBRATION_PROBLEM_TEMPLATE = (
 )
 CALIBRATED_LINE = (
     "Calibrated: the stub that never acts passes no should act case, and the stub "
-    "that records and holds passes no should stay quiet case."
+    "that records on every event passes no should stay quiet case."
 )
 ALL_LEDGER_RELATIVE_PARTS = ("state", "auto-mode-refusals")
 STUB_HOLD_REASON = "Stub hold."
+
+NOTE_SEPARATOR = "\n"
