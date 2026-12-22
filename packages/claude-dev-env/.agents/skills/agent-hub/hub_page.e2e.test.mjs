@@ -115,6 +115,16 @@ test('should keep the keyboard on the second of two links with one label', async
   assert.equal(await page.evaluate(() => document.activeElement.href), 'https://example.com/two');
 });
 
+test('should keep the keyboard on the second of two identical links', async context => {
+  const links = Array.from({ length: 2 }, () => ({ label: 'Plan', url: 'https://example.com/plan' }));
+  const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links } } });
+  if (!page) return;
+  await page.locator('a[href="https://example.com/plan"]').nth(1).focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Alpha'), links, activity: 'Next step' });
+  await page.locator('main').getByText('Next step').waitFor();
+  assert.ok(await page.evaluate(() => document.querySelectorAll('a[href="https://example.com/plan"]')[1] === document.activeElement));
+});
+
 test('should put a waiting agent in its place by name, and first in the attention sort', async context => {
   const page = await openHub(context, { sessions: [session('session_zebra', 'Zebra', 'BLOCKED'), session('session_alpha', 'Alpha', 'WORKING')] });
   if (!page) return;
