@@ -1,0 +1,9 @@
+{
+  "name": "lean-start",
+  "description": "Makes the fixed part of every request smaller: rarely used tools load on demand, and the skill list and rules get shorter",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": {
+    "name": "jl-cmd"
+  }
+}
