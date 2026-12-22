@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.203.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.0...claude-dev-env-v8.203.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent-status-page:** announce a stopped run once ([#3103](https://github.com/jl-cmd-projects/claude-dev-env/issues/3103)) ([780d769](https://github.com/jl-cmd-projects/claude-dev-env/commit/780d7698108efdf2e344b83e9078d21522d5c9d5))
+
 ## [8.203.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.4...claude-dev-env-v8.203.0) (2026-12-22)
 
 
