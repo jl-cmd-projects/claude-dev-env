@@ -737,6 +737,9 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """cd sub; {run}-F body=@../body.md""",
         """if true; then cd sub; fi; {run}-F body=@../body.md""",
         """env -C sub {run}-F body=@../body.md""",
+        """( cd sub && {run}-F body=@../body.md )""",
+        """case 1 in 1) cd sub;; esac; {run}-F body=@../body.md""",
+        """/usr/bin/env -C sub {run}-F body=@../body.md""",
         """cd sub && {run}-f body="$(cat ../body.md)" """,
     ],
 )
@@ -762,6 +765,7 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     [
         """HOME=sub; {run}-f body="$(cat ~/body.md)" """,
         """export HOME=sub && {run}-f body="$(cat ~/body.md)" """,
+        """read HOME < f; {run}-f body="$(cat ~/body.md)" """,
     ],
 )
 def test_a_home_path_stays_unread_when_the_command_moves_home(

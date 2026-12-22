@@ -451,19 +451,14 @@ def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | Non
     )
 
 
-def _reads_a_relative_file(text: str, command: str) -> bool:
+def _reads_a_relative_file(text: str) -> bool:
     all_names = (
         each_read.group("name") or each_read.group("quoted")
         for each_read in openings.FILE_READ_PATTERN.finditer(
             openings.HERE_DOCUMENT_READ_PATTERN.sub("", text)
         )
     )
-    is_home_moved = openings.HOME_ASSIGNMENT_PATTERN.search(command) is not None
-    return any(
-        not _is_fixed_path(each_name)
-        or (is_home_moved and unquoted_token(each_name).startswith(openings.HOME_MARK))
-        for each_name in all_names
-    )
+    return any(not _is_fixed_path(each_name) for each_name in all_names)
 
 
 def _has_live_read(submitted: str, command: str, body_word: BodyWord | None) -> bool:
@@ -493,8 +488,7 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     if quoted_run is None:
         return False
     if quoted_run[2] == command:
-        is_home_moved = openings.HOME_ASSIGNMENT_PATTERN.search(command) is not None
-        return is_home_moved or _moves_folder_before_body(command)
+        return _moves_folder_before_body(command)
     all_chain_texts = _script_chain(command, quoted_run[2])
     if all_chain_texts is None:
         return True
@@ -505,43 +499,40 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
 
 
 def _moves_folder_before_body(command: str) -> bool:
-    """Return whether an unwrapped command changes folder before it sends the body.
+    """Return whether an unwrapped command may change folder before it sends the body.
 
     ::
 
         cd sub && gh workflow run ... -F body=@notes.md    -> True
         (cd sub && ls) && gh workflow run ...              -> False, the subshell ends
         echo cd; gh workflow run ...                       -> False
+
+    Every command ahead of the send has to be one known to keep the folder.
     """
     outer_text = command
     subshell_count = 1
     while subshell_count:
         outer_text, subshell_count = openings.CLOSED_SUBSHELL_PATTERN.subn(" true ", outer_text)
     for each_segment in _script_segments(outer_text):
-        all_words = list(
-            dropwhile(
-                lambda word: word in openings.ALL_LEADING_SHELL_WORDS
-                or word in openings.ALL_PREFIX_PROGRAM_NAMES
-                or openings.ASSIGNMENT_WORD_PATTERN.match(word) is not None,
-                each_segment,
-            )
-        )
-        if "env" in each_segment[: len(each_segment) - len(all_words)] and any(
-            openings.ENV_CHDIR_OPTION_PATTERN.match(each_word) for each_word in all_words[:1]
-        ):
-            return True
+        all_words = _without_shell_prefix(each_segment)
         if _sends_body(all_words):
             return False
-        if _is_folder_move(all_words):
+        is_export = all_words[:1] == [openings.EXPORT_PROGRAM_NAME] and all(
+            map(openings.SAFE_EXPORT_NAME_PATTERN.fullmatch, all_words[1:])
+        )
+        if not is_export and not _keeps_folder(all_words, (command,)):
             return True
     return False
 
 
-def _is_folder_move(all_words: list[str]) -> bool:
-    if not all_words or all_words[0] not in openings.ALL_FOLDER_MOVING_PROGRAM_NAMES:
-        return False
-    all_operands = [each for each in _without_redirections(all_words) if not each.isdigit()]
-    return tuple(all_operands) not in openings.ALL_STAY_PUT_COMMANDS
+def _without_shell_prefix(all_words: list[str]) -> list[str]:
+    all_words = list(dropwhile(openings.ALL_LEADING_SHELL_WORDS.__contains__, all_words))
+    if all_words[:1] != [openings.ENV_PROGRAM_NAME]:
+        return all_words
+    all_env_words = all_words[1:]
+    if all_env_words[:1] == [openings.OPTION_TERMINATOR]:
+        all_env_words = all_env_words[1:]
+    return list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_env_words))
 
 
 def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
@@ -1027,7 +1018,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         run_opening = _opening(all_fields, folder, shell_command, body_file, body_word)
         submitted_body = str(all_fields.get(openings.BODY_INPUT_NAME) or "")
         is_relative_read = (
-            _reads_a_relative_file(submitted_body, command)
+            _reads_a_relative_file(submitted_body)
             and (
                 run_opening.body != submitted_body
                 or _has_live_read(submitted_body, command, body_word)
@@ -1038,7 +1029,13 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        if is_run and is_relative_read and _may_move_folder(command, is_read_by_outer_shell):
+        is_home_lost = openings.HOME_WRITE_PATTERN.search(command) is not None and (
+            openings.HOME_PATH_MARK in (body_file or submitted_body)
+        )
+        if is_run and (
+            is_home_lost
+            or (is_relative_read and _may_move_folder(command, is_read_by_outer_shell))
+        ):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [
