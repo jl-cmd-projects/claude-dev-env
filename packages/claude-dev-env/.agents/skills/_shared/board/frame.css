@@ -1,0 +1,5 @@
+[hidden] { display: none !important; }
+.stamp { display: flex; align-items: center; gap: var(--s2); }
+.masthead .mark { --tone: var(--band-ink); }
+body[data-status="working"] .stamp > .mark { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
