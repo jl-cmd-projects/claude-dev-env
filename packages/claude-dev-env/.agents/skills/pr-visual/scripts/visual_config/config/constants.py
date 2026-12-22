@@ -195,6 +195,7 @@ PYTHON_ARGUMENT_FIELD = "argument"
 PYTHON_ELEMENT_FIELD = "element"
 CHART_X_AXIS = "x"
 ALL_CHART_BASES = ("captured", "source-example")
+MAXIMUM_EMBEDDED_BARS = 8
 ALL_EMBEDDED_CHART_FIELDS = ("title", "caption", "x_label", "y_label", "points")
 
 DASHBOARD_SCREENSHOT_NAME = "dashboard.png"
