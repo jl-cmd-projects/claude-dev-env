@@ -44,7 +44,7 @@ const BoardView = (() => {
   const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
-    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}`)).join("");
+    const links = (item.links ?? []).map((each, place, all_links) => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}|${all_links.slice(0, place).filter(earlier => earlier.label === each.label && earlier.url === each.url).length}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
     return `<li class="${item.state}" data-item="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
