@@ -4,115 +4,179 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Every channel</title>
-<meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it turns red when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.">
+<meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it says so when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.">
 <meta name="work-board:schema" content="work-board/1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style data-kit="docket">
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f7f7f4, #12151a); --surface: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
+  --ink: light-dark(#14181d, #eef1f4); --line: light-dark(#cfd5db, #39414d); --edge: light-dark(#6a7480, #7d8998);
+  --band: light-dark(#0f2f57, #0b1f3a); --band-ink: #ffffff; --band-line: #6f93c2;
+  --accent: light-dark(#12437f, #a9caff); --accent-wash: light-dark(#e4edfa, #1a2a42); --accent-ink: light-dark(#ffffff, #0a1220);
+  --you: light-dark(#6b3d00, #f3c277); --you-wash: light-dark(#fdeccb, #33260f);
+  --stuck: light-dark(#8a1c13, #ffb3a9); --stuck-wash: light-dark(#fde5e1, #3a1d1b);
+  --moving: light-dark(#12437f, #a9caff); --moving-wash: light-dark(#e4edfa, #1a2a42);
+  --done: light-dark(#0b5030, #86dcab); --done-wash: light-dark(#ddf1e5, #14301f);
+  --idle: light-dark(#3c4758, #c3ccda); --idle-wash: light-dark(#e9ecf0, #252b35);
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 20px; --s5: 32px; --s6: 48px;
+  --gutter: max(5vw, 16px); --round: 10px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
+h2 { font: 500 28px/1.2 var(--serif); }
+h3 { font: 600 18px/1.35 var(--sans); }
+p, li { max-width: 68ch; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code { font: 500 16px/1.5 var(--mono); overflow-wrap: anywhere; }
+pre { margin: 0; padding: var(--s3) var(--s4); background: var(--sunk); border-radius: var(--round); overflow-x: auto; }
+img { max-width: 100%; height: auto; display: block; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.masthead { background: var(--band); color: var(--band-ink); padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
+.masthead a { color: inherit; }
+.masthead :focus-visible { outline-color: var(--band-ink); }
+.stamp { font-size: 16px; }
+.page { padding: var(--s5) var(--gutter) var(--s6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-width: 1360px; margin-inline: auto; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.scroll { overflow-x: auto; }
+
+.figures { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); }
+.figure b { display: block; font: 500 40px/1 var(--serif); font-variant-numeric: tabular-nums; }
+
+.you { --tone: var(--you); --wash: var(--you-wash); }
+.stuck { --tone: var(--stuck); --wash: var(--stuck-wash); }
+.moving { --tone: var(--moving); --wash: var(--moving-wash); }
+.done { --tone: var(--done); --wash: var(--done-wash); }
+.idle { --tone: var(--idle); --wash: var(--idle-wash); }
+
+.mark { flex: none; width: 14px; height: 14px; border: 3px solid var(--tone); }
+.you > .mark { border-radius: 50%; }
+.stuck > .mark { transform: rotate(45deg) scale(.85); background: var(--tone); }
+.moving > .mark { border-radius: 50%; background: linear-gradient(90deg, var(--tone) 50%, transparent 50%); }
+.done > .mark { border-radius: 50%; background: var(--tone); }
+.idle > .mark { height: 0; border-width: 0 0 3px; }
+
+.chip { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: 3px 12px 3px 10px; border-radius: 99px; background: var(--wash, var(--idle-wash)); color: var(--tone, var(--idle)); font-weight: 600; font-size: 16px; }
+
+button, .button { font: 600 16px/1.2 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 11px 16px; min-height: 44px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: var(--s2); touch-action: manipulation; }
+button:hover, .button:hover { border-color: var(--accent); }
+button[aria-pressed="true"], button[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { cursor: default; border-style: dashed; background: transparent; color: var(--ink); }
+input, select, textarea { font: 400 16px/1.4 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 10px 12px; min-height: 44px; width: 100%; }
+::placeholder { color: var(--ink); opacity: 1; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); padding: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; }
+.callout { background: var(--wash, var(--accent-wash)); border-radius: var(--round); padding: var(--s4); display: grid; gap: var(--s2); }
+.callout h3 { color: var(--tone, var(--accent)); }
+
+details { border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: var(--s2); list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(-45deg); flex: none; }
+details[open] > summary::before { transform: rotate(45deg); }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; border-bottom: 2px solid var(--ink); }
+.num { text-align: end; }
+
+.meter { height: 10px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--tone, var(--accent)); border-radius: inherit; }
+
+.dock { position: sticky; bottom: 0; z-index: 5; background: var(--surface); border-top: 2px solid var(--ink); padding: var(--s3) var(--gutter); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.dock > :first-child { margin-inline-end: auto; }
+
+svg text { font: 600 16px var(--sans); fill: var(--ink); }
+svg .node { fill: var(--wash, var(--surface)); stroke: var(--tone, var(--edge)); stroke-width: 2; }
+svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 600px) { .figure b { font-size: 32px; } .page { gap: var(--s4); } }
+</style>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#111111,#f3f1ee);--mut:light-dark(#555049,#a8a199);--line:light-dark(#d8d3cc,#36312c);--track:light-dark(#ece8e2,#2d2925);--live:#16a565;--alarm:#c8371e;--ask:#d98200;--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
-main{max-width:1240px;margin:0 auto;padding:clamp(14px,2.2vw,28px) max(14px,3vw) 32px}
-h1,h2,h3{margin:0;font-weight:700}
-header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 20px;border-top:5px solid var(--ink);padding-top:10px}
-header h1{font-size:clamp(30px,4vw,46px);line-height:1.05}
-.lamp{display:flex;align-items:center;gap:10px;font-size:15px}
-.lamp i{width:14px;height:14px;border-radius:50%;background:var(--mut);flex:none}
-.lamp b{font-weight:700}
-.lamp span{color:var(--mut)}
-.alert{margin-top:var(--gap);background:var(--alarm);color:#fff;border-radius:12px;padding:12px var(--pad)}
-.alert h2{font-size:20px}
-.alert p{margin:2px 0 0;font-size:15px}
-.alert ul{margin:6px 0 0;padding-left:20px;font-size:14px}
-.tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);margin-top:var(--gap)}
-@media(max-width:620px){.tally{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tally div{background:var(--panel);border-radius:12px;padding:10px var(--pad) 12px}
-.tally b{display:block;font-size:clamp(38px,5vw,56px);line-height:1;font-variant-numeric:tabular-nums}
-.tally span{color:var(--mut);font-size:14px}
-.tally .ask b{color:var(--ask)}.tally .quiet b{color:var(--alarm)}.tally .run b{color:var(--live)}
-.fresh{margin-top:var(--gap);display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;color:var(--mut);font-size:14px}
-.meter{height:5px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
-.meter b{display:block;height:100%;width:0;background:var(--live);transition:width 1s linear}
-section{margin-top:var(--gap)}
-.panel{background:var(--panel);border-radius:12px;padding:calc(var(--pad) - 4px) var(--pad)}
-.panel h2{font-size:20px;line-height:1.2}
-.sub{color:var(--mut);font-size:14px;margin:2px 0 4px}
-ul.rows{list-style:none;margin:0;padding:0}
-.rows li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
-.rows li:first-child{border-top:0}
-.rows i{width:12px;height:12px;border-radius:50%;margin-top:16px;background:var(--mut)}
-#needs .rows i{margin-top:4px}
-.rows .t{font-weight:600;overflow-wrap:anywhere}
-.rows a.t,.rows .t a{display:flex;align-items:center;min-height:44px;text-decoration:none}
-.rows a.t:hover,.rows .t a:hover{text-decoration:underline}
-.card h2{display:flex;align-items:center;justify-content:space-between;gap:10px}
-button.close{display:none;min-height:44px;min-width:64px;padding:0 12px;border:2px solid var(--line);border-radius:8px;background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:600;cursor:pointer;flex:none;align-self:center}
-body.can-close button.close{display:inline-flex;align-items:center;justify-content:center}
-body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto auto}
-@media(max-width:480px){body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto}.rows button.close{grid-column:2/-1;justify-self:start}}
-#closenote{font-size:14px;margin:4px 0 0}
-.rows .c{color:var(--mut);font-weight:400;font-size:13px;display:block}
-.rows .n{grid-column:2/-1;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
-.rows .need{grid-column:2/-1;font-size:14px;overflow-wrap:anywhere}
-.rows .r{font-size:13px;color:var(--mut);text-align:end;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center;justify-content:flex-end}
-.rows a.go{grid-column:3;grid-row:1/3;align-self:center;min-height:44px;min-width:64px;display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:8px;font-weight:600;text-decoration:none;padding:0 12px}
-li.waiting i,li.review i{background:var(--ask)}li.failed i,li.silent i{background:var(--alarm);border-radius:3px}li.working i{background:var(--live)}
-li.silent .r,li.failed .r{color:var(--alarm);font-weight:600}
-#needs{border-left:6px solid var(--ask)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:var(--gap)}
-.card h2 a{text-decoration:none;display:inline-flex;align-items:center;min-height:44px;min-width:44px}
-.card h2 a:hover{text-decoration:underline}
-details{margin-top:2px}
-summary{cursor:pointer;color:var(--mut);font-size:14px;font-weight:600;min-height:44px;display:flex;align-items:center}
-details.agents{background:var(--panel);border-radius:12px;padding:0 var(--pad);margin-top:var(--gap)}
-details.agents[open]{padding-bottom:12px}
-details.agents li{font-size:15px;margin:3px 0}
-pre{overflow-x:auto;font-size:13px;background:var(--track);padding:12px;border-radius:8px}
-.src{color:var(--mut);font-size:13px;margin-top:8px;min-height:44px;display:flex;align-items:center}
-a{color:inherit}
-:focus-visible{outline:3px solid var(--live);outline-offset:2px}
-body[data-status=working] .lamp i{background:var(--live);animation:pulse 1.4s ease-in-out infinite}
-body[data-status=attention] .lamp i{background:var(--ask)}
-body[data-status=quiet] .lamp i{background:var(--mut)}
-body[data-status=stale] .lamp i,body[data-status=invalid] .lamp i{background:var(--alarm)}
-body[data-status=stale] .lamp b,body[data-status=invalid] .lamp b{color:var(--alarm)}
-body[data-status=stale] .meter b{background:var(--alarm)}
-body[data-status=stale] #board{opacity:.7}
-@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.45}}
-@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+[hidden] { display: none !important; }
+.masthead { padding-block: var(--s4); }
+.stamp { display: flex; align-items: center; gap: var(--s2); }
+.masthead .mark { --tone: var(--band-ink); }
+#tally { gap: var(--s1) var(--s4); }
+#tally b { font-variant-numeric: tabular-nums; }
+.page, #board { gap: var(--s4); }
+.page { padding-top: var(--s4); }
+#board { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rows { list-style: none; padding: 0; }
+.rows li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: center; }
+#needs { display: grid; gap: var(--s3); }
+#needlist { display: grid; gap: var(--s2); }
+#needlist li { background: var(--wash); border-radius: var(--round); padding: var(--s3) var(--s4); }
+.need { font: 500 22px/1.3 var(--serif); overflow-wrap: anywhere; }
+.from { font-size: 16px; }
+.from a { color: inherit; }
+.t, .from a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; overflow-wrap: anywhere; }
+.t { font-weight: 600; color: inherit; text-decoration-color: var(--line); }
+#channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--s4); align-items: start; }
+.card { gap: var(--s2); }
+.card header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.card h2 { font-size: 24px; }
+.card h2 .t { font-weight: inherit; }
+.card .rows li { padding-block: var(--s1); border-top: 1px solid var(--line); }
+.card .rows .you, .card .rows .stuck { --note: var(--tone); }
+.n, .r { grid-column: 2 / -1; font-size: 16px; overflow-wrap: anywhere; }
+.r { color: var(--note, inherit); padding-bottom: var(--s2); }
+.card details { margin-top: 0; }
+button.close { display: none; padding-inline: 12px; min-width: 64px; justify-content: center; }
+body.can-close button.close { display: inline-flex; }
+.quiet { border-top: 1px solid var(--line); }
+.quiet details { border: 0; }
+#closenote { max-width: none; margin-inline: calc(-1 * var(--gutter)); }
+#closenote:empty { display: none; }
+#alertlist { padding-left: var(--s4); overflow-wrap: anywhere; }
+#work-board-instructions ol { padding-left: var(--s4); display: grid; gap: var(--s2); }
+#work-board-instructions li, #work-board-instructions code { overflow-wrap: anywhere; }
+body[data-status="working"] .stamp > .mark { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (max-width: 600px) {
+  #needlist li { grid-template-columns: 14px minmax(0, 1fr); padding-inline: var(--s3); }
+  #needlist .mark { align-self: start; margin-top: 8px; }
+  .go { grid-column: 2; justify-self: start; }
+}
 </style>
 </head>
 <body data-status="empty">
-<main>
-<header><h1 id="title">Every channel</h1><div class="lamp"><i></i><div><b id="lampword">Waiting for the first update</b> <span id="lampsub"></span></div></div></header>
-<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
-<div id="board">
-<div class="tally" id="tally">
-<div class="ask"><b id="n-needs">–</b><span>need you</span></div>
-<div class="quiet"><b id="n-silent">–</b><span>gone quiet</span></div>
-<div class="run"><b id="n-working">–</b><span>working</span></div>
-<div><b id="n-channels">–</b><span>channels</span></div>
-</div>
-<div class="fresh"><span id="freshword">No updates yet</span><span id="freshdue"></span></div>
-<div class="meter" aria-label="Time until the next update is due"><b id="freshfill"></b></div>
-<section class="panel" id="needs" hidden><h2>Waiting on you</h2><ul class="rows" id="needlist"></ul></section>
-<section class="grid" id="channels"></section>
-<p id="closenote" role="status"></p>
-</div>
-<div class="src" id="source">Snapshot inside this file</div>
-<details class="agents" id="work-board-instructions">
-<summary>For agents: how to keep this page current</summary>
-<ol>
-<li>This page shows one JSON (JavaScript Object Notation) record that follows <code>work-board/1</code>: <code>schema</code>, <code>title</code>, <code>updater</code>, <code>updated_at</code>, <code>heartbeat_seconds</code>, <code>quiet_seconds</code> and <code>channels</code>. Each channel sits under its id with <code>position</code>, <code>name</code>, an optional <code>main</code>, an optional <code>focus</code> and <code>items</code>. Each item sits under its thread or task id with <code>kind</code> (thread or task), <code>title</code>, <code>state</code> and optional <code>last_activity_at</code>, <code>stands</code> and <code>needs</code>. The page builds every link from those ids.</li>
-<li>One collector writes it. Each round, read every channel and its threads, then write the record with a new <code>updated_at</code>.</li>
-<li>Write at least once every <code>heartbeat_seconds</code>. Past that, the whole page turns red, because it can no longer vouch for the data.</li>
-<li>A thread marked working with no activity for longer than <code>quiet_seconds</code> before <code>updated_at</code> shows red as gone quiet.</li>
-<li>Every channel and every item carries its own link, a secure web address or an app link. Every item that is waiting, ready for review or failed must also say what it needs. The page refuses a record without them.</li>
-<li>On claude.ai, write the record to this page's database at <code>board/current</code> with the latest version: op set with the whole record the first time, then op merge with only the fields that changed. To remove a channel or item, merge <code>{"__delete__": true}</code> in its place, since a field left out of a merge stays. Anywhere else, replace the JSON in the script tag with id <code>work-board-state</code>.</li>
-</ol>
-</details>
+<header class="masthead">
+  <p class="stamp idle" id="stamp"><span class="mark"></span><span id="title">Every channel</span></p>
+  <h1 id="lampword">Waiting for the first update</h1>
+  <div class="row" id="tally" hidden><span><b id="n-silent"></b> not updating</span><span><b id="n-working"></b> moving</span><span><b id="n-channels"></b> channels</span></div>
+  <p id="freshword"></p>
+</header>
+<main class="page">
+  <div class="callout stuck" id="alert" hidden role="alert"><h3 id="alerttitle"></h3><p id="alerttext"></p><ul id="alertlist"></ul></div>
+  <div id="board">
+    <section id="needs" aria-label="Needs you" hidden><ul class="rows" id="needlist"></ul></section>
+    <section id="channels" aria-label="Channels"></section>
+    <p class="dock" id="closenote" role="status"></p>
+  </div>
+  <p id="source">Snapshot inside this file</p>
+  <details id="work-board-instructions">
+    <summary>For agents: how to keep this page current</summary>
+    <ol>
+      <li>The page shows one JSON record that follows <code>work-board/1</code>: <code>schema</code>, <code>title</code>, <code>updater</code>, <code>updated_at</code>, <code>heartbeat_seconds</code>, <code>quiet_seconds</code> and <code>channels</code>. Each channel sits under its id with <code>position</code>, <code>name</code>, an optional <code>main</code>, an optional <code>focus</code> and <code>items</code>. Each item sits under its thread or task id with <code>kind</code> (thread or task), <code>title</code>, <code>state</code> and optional <code>last_activity_at</code>, <code>stands</code> and <code>needs</code>.</li>
+      <li>One collector writes it. Each round, read every channel and its threads, then write the record with a new <code>updated_at</code>, at least once every <code>heartbeat_seconds</code>. Past that, the page says "Not updating".</li>
+      <li>A thread marked working with no activity for longer than <code>quiet_seconds</code> before <code>updated_at</code> shows as not updating.</li>
+      <li>Write no links: the page builds each one from the ids and refuses a record that carries a link. An item that is waiting, ready for review or failed must say what it needs.</li>
+      <li>On claude.ai, write the record to this page's database at <code>board/current</code> with the latest version: op set with the whole record the first time, then op merge with only the fields that changed. To remove a channel or item, merge <code>{"__delete__": true}</code> in its place. Anywhere else, replace the JSON in the script tag with id <code>work-board-state</code>.</li>
+    </ol>
+  </details>
 </main>
 <script type="application/json" id="work-board-state">null</script>
 <script id="work-board-core"></script>
@@ -144,66 +208,69 @@ let source = "embedded";
 let last_need_html = "";
 let last_channel_html = "";
 
+const STATE_CLASS = { working: "moving", attention: "you", quiet: "idle", stale: "stuck", invalid: "stuck", empty: "idle" };
+const ITEM_CLASS = { failed: "stuck", waiting: "you", review: "you", silent: "stuck", working: "moving", done: "done" };
+const STATE_WORDS = { failed: "Stuck", waiting: "Needs you", review: "Needs you", silent: "Not updating", working: "Moving", done: "Done" };
+const waitFor = (item, now_ms) => (item.last_activity_ms === null ? "" : `waiting ${span((now_ms - item.last_activity_ms) / 1000)}`);
 const right = (item, now_ms) => {
-  if (item.flag === "silent") return `quiet for ${span(item.silent_seconds)}`;
-  if (item.last_activity_ms === null) return item.kind === "task" ? "task" : "";
-  return `active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
+  if (item.needs_you) return [STATE_WORDS[item.flag], waitFor(item, now_ms)].filter(Boolean).join(", ");
+  if (item.flag === "silent") return `Not updating for ${span(item.silent_seconds)}`;
+  return item.last_activity_ms === null ? "" : `Active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
 };
-const STATE_WORDS = { failed: "Stopped", waiting: "Needs your answer", review: "Ready for you to look at", silent: "Gone quiet", working: "Working", done: "Done" };
-const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-hidden="true"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
-const closeButton = (item, channel_id) => (item.kind === "thread" && item.flag !== "done" ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
-const itemRow = (item, now_ms, channel_id) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${closeButton(item, channel_id)}${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
-const cardFor = (channel, now_ms) => {
-  const all_open = channel.items.filter(item => item.flag !== "done");
-  const all_done = channel.items.filter(item => item.flag === "done");
-  const tally = [[channel.counts.needs_you, "need you"], [channel.counts.silent, "gone quiet"], [channel.counts.working, "working"], [channel.counts.done, "done"]].filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(" · ") || "Nothing open";
-  return `<article class="panel card"><h2>${link(channel.url, channel.name, "")}${channel.items.some(item => item.kind === "thread" && item.flag !== "done") ? `<button class="close" type="button" data-channel="${esc(channel.id)}" aria-label="Close every open thread in ${esc(channel.name)}">Close all</button>` : ""}</h2>${channel.focus ? `<p class="sub">${esc(channel.focus)}</p>` : ""}<p class="sub">${esc(tally)}</p>${all_open.length ? `<ul class="rows">${all_open.map(item => itemRow(item, now_ms, channel.id)).join("")}</ul>` : ""}${all_done.length ? `<details><summary>Finished (${all_done.length})</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms, channel.id)).join("")}</ul></details>` : ""}</article>`;
+const markFor = item => `<span class="mark" role="img" aria-label="${STATE_WORDS[item.flag]}"></span>`;
+const needRow = (item, now_ms) => `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}<div><p class="need">${esc(item.needs)}</p><p class="from">${esc(item.channel_name)}: ${link(item.url, item.title, "")}${waitFor(item, now_ms) ? `<span>, ${waitFor(item, now_ms)}</span>` : ""}</p></div>${link(item.url, "Open", "button go")}</li>`;
+const isClosable = item => item.kind === "thread" && item.flag !== "done";
+const closeButton = (item, channel_id) => (isClosable(item) ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
+const itemRow = (item, now_ms, channel_id) => {
+  const when = right(item, now_ms);
+  return `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}${link(item.url, item.title, "t")}${closeButton(item, channel_id)}${item.stands && !item.needs_you ? `<span class="n">${esc(item.stands)}</span>` : ""}${when ? `<span class="r">${esc(when)}</span>` : ""}</li>`;
 };
+const doneFold = (all_done, now_ms, channel_id) => (all_done.length ? `<details><summary>${all_done.length} done</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms, channel_id)).join("")}</ul></details>` : "");
+const isOpen = item => item.flag !== "done";
+const doneIn = channel => channel.items.filter(item => !isOpen(item));
+const cardFor = (channel, now_ms) => `<article class="card"><header><h2>${link(channel.url, channel.name, "t")}</h2>${channel.items.some(isClosable) ? `<button class="close" type="button" data-channel="${esc(channel.id)}" aria-label="Close every open thread in ${esc(channel.name)}">Close all</button>` : ""}</header>${channel.focus ? `<p>${esc(channel.focus)}</p>` : ""}<ul class="rows">${channel.items.filter(isOpen).map(item => itemRow(item, now_ms, channel.id)).join("")}</ul>${doneFold(doneIn(channel), now_ms, channel.id)}</article>`;
+const restCard = (all_channels, now_ms) => (all_channels.length ? `<article class="card"><h2>Nothing open</h2>${all_channels.map(channel => `<div class="quiet">${link(channel.url, channel.name, "t")}${doneFold(doneIn(channel), now_ms, channel.id)}</div>`).join("")}</article>` : "");
 
-const lampFor = board_view => {
+const headlineFor = board_view => {
   const counts = board_view.counts;
   switch (board_view.status) {
-    case "attention": return ["Needs you", [counts.needs_you ? `${counts.needs_you} waiting on you` : "", counts.silent ? `${counts.silent} gone quiet` : ""].filter(Boolean).join(" and ")];
-    case "working": return ["All moving", `${unit(counts.working, "thread")} working`];
-    case "quiet": return ["Nothing running", "No thread is working right now"];
-    case "stale": return ["Not updating", `Last heard ${ago(board_view.age_seconds)}`];
-    case "invalid": return ["Can't trust this data", "The latest record failed its checks"];
-    default: return ["Waiting for the first update", ""];
+    case "attention": return counts.needs_you ? `${unit(counts.needs_you, "item")} need${counts.needs_you === 1 ? "s" : ""} you` : `${unit(counts.silent, "thread")} not updating`;
+    case "working": return "All moving";
+    case "quiet": return "Nothing running";
+    case "stale": return "Not updating";
+    case "invalid": return "Cannot trust this data";
+    default: return "Waiting for the first update";
   }
 };
 
 const paint = () => {
   const now_ms = Date.now();
   const board_view = WorkBoardCore.view(live_state ?? embedded_state, now_ms);
-  document.body.dataset.status = board_view.status;
-  const [word, sub] = lampFor(board_view);
-  put("lampword", word); put("lampsub", sub);
+  const { status, counts } = board_view;
+  document.body.dataset.status = status;
+  $("stamp").className = `stamp ${STATE_CLASS[status]}`;
+  put("lampword", headlineFor(board_view));
   put("title", board_view.title || page_title);
   if (document.title !== (board_view.title || page_title)) document.title = board_view.title || page_title;
-  const counts = board_view.counts;
-  put("n-needs", counts ? String(counts.needs_you) : "–"); put("n-silent", counts ? String(counts.silent) : "–");
-  put("n-working", counts ? String(counts.working) : "–"); put("n-channels", counts ? String(counts.channels) : "–");
-  if (board_view.updated_ms !== null) {
-    put("freshword", `Updated ${ago(board_view.age_seconds)} by ${board_view.updater}`);
-    put("freshdue", now_ms > board_view.stale_at_ms ? `Overdue by ${span((now_ms - board_view.stale_at_ms) / 1000)}` : `Next update due by ${clock(board_view.stale_at_ms)}`);
-    $("freshfill").style.width = `${Math.max(0, Math.min(100, 100 - (100 * board_view.age_seconds) / board_view.heartbeat_seconds))}%`;
-  } else { put("freshword", board_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; }
-  $("alert").hidden = !(board_view.status === "stale" || board_view.status === "invalid");
-  if (board_view.status === "invalid") {
+  $("tally").hidden = !counts;
+  if (counts) { put("n-silent", String(counts.silent)); put("n-working", String(counts.working)); put("n-channels", String(counts.channels)); }
+  put("freshword", status === "stale" || status === "invalid" ? "" : board_view.updated_ms === null ? "Channels and threads appear here when the collector writes its first record." : `Updated ${ago(board_view.age_seconds)} by ${board_view.updater}. Next update due by ${clock(board_view.stale_at_ms)}.`);
+  $("alert").hidden = !(status === "stale" || status === "invalid");
+  if (status === "invalid") {
     put("alerttitle", "This record failed its checks");
-    put("alerttext", "The page shows nothing it cannot trust. The collector needs to fix:");
+    put("alerttext", "The board stays hidden until the collector fixes:");
     $("alertlist").innerHTML = board_view.problems.slice(0, 12).map(problem => `<li>${esc(problem.message)}</li>`).join("");
-  } else if (board_view.status === "stale") {
+  } else if (status === "stale") {
     put("alerttitle", `No update for ${span(board_view.age_seconds)}`);
-    put("alerttext", `The board should update at least every ${span(board_view.heartbeat_seconds)}. Below is what it last saw, at ${clock(board_view.updated_ms)}. The collector may have stopped.`);
+    put("alerttext", `${board_view.updater} should write at least every ${span(board_view.heartbeat_seconds)}. This is what it last saw, at ${clock(board_view.updated_ms)}. The next update was due by ${clock(board_view.stale_at_ms)}, so it is overdue by ${span((now_ms - board_view.stale_at_ms) / 1000)}.`);
     $("alertlist").innerHTML = "";
   }
   $("needs").hidden = board_view.needs_you.length === 0;
   const need_html = board_view.needs_you.map(item => needRow(item, now_ms)).join("");
-  const channel_html = board_view.channels.map(channel => cardFor(channel, now_ms)).join("");
+  const channel_html = board_view.channels.filter(channel => channel.items.some(isOpen)).map(channel => cardFor(channel, now_ms)).join("") + restCard(board_view.channels.filter(channel => !channel.items.some(isOpen)), now_ms);
   if (need_html !== last_need_html) { $("needlist").innerHTML = need_html; last_need_html = need_html; }
   if (channel_html !== last_channel_html) { $("channels").innerHTML = channel_html; last_channel_html = channel_html; }
-  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, showing the last data received" }[source]);
+  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates", lost: "Live connection lost, showing the last data received" }[source]);
 };
 
 let comments = null;
