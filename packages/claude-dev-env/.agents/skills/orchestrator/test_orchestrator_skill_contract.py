@@ -49,7 +49,7 @@ def test_consult_contract_names_human_as_next_hop() -> None:
     assert "human operating that session" in text
 
 
-def test_executor_consult_block_names_orchestrating_session() -> None:
+def test_consult_guide_names_orchestrating_session() -> None:
     text = (_SKILL_DIR / "reference" / "consult-the-orchestrator.md").read_text(
         encoding="utf-8"
     )

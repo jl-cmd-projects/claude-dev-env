@@ -20,7 +20,7 @@ Done means the question is answered with that evidence, or the exact gap that bl
 
 ```text
 Read the files you may change before you edit them.
-Write or update a test for each Done when line. For new behavior, run it red first.
+Prove each Done when line: by the end-to-end proof when it shows the line, otherwise by a test. For new behavior, run that proof red first.
 Under Proof, give the failing command and output from before the change for each test you added or changed, then the passing one.
 Make the smallest edit that passes, run the named test commands, and leave the tree ready to stage.
 Never change Git config. A file outside May change goes under Open, unedited.
