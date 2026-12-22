@@ -82,6 +82,7 @@ import {
     IBELICK_SKILLS_PLUGIN_SPEC,
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
+    SESSION_STRIP_PLUGIN_SPEC,
     installMarketplacePlugins,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
@@ -1492,7 +1493,6 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'blocking/question_to_user_enforcer.py',
     'blocking/session_handoff_blocker.py',
     'blocking/artifact_look_gate.py',
-    'blocking/session_title_format_gate.py',
     'blocking/session_title_stop_gate.py',
     'blocking/session_title_turn_gate.py',
     'session/issue_tracker_session_starter.py',
@@ -3561,6 +3561,13 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             ALL_REPLACED_PLUGIN_SPECS, allModsFrameworkPluginSpecs, modsFrameworkPlugins,
         ));
     }
+    if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
+        const sessionStripPlugin = installMarketplacePlugins([SESSION_STRIP_PLUGIN_SPEC], {
+            claudeRoot: CLAUDE_HOME,
+        });
+        summary.sessionStripPlugin = sessionStripPlugin;
+        printPluginHostOutcomes([SESSION_STRIP_PLUGIN_SPEC], sessionStripPlugin);
+    }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {
             claudeRoot: CLAUDE_HOME,
@@ -4340,6 +4347,7 @@ Usage:
   npx ${PACKAGE_NAME} --no-deepstack  Full install without the DeepStack plugin (also CDE_INSTALL_DEEPSTACK=0)
   npx ${PACKAGE_NAME} --no-usage-wrapup  Full install without the usage-wrapup plugin (also CDE_INSTALL_USAGE_WRAPUP=0)
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
+  npx ${PACKAGE_NAME} --no-session-strip  Full install without the session-strip plugin (also CDE_INSTALL_SESSION_STRIP=0)
   npx ${PACKAGE_NAME} --no-security-guidance  Full install without Anthropic's security-guidance plugin (also CDE_INSTALL_SECURITY_GUIDANCE=0)
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
   npx ${PACKAGE_NAME} --no-ibelick-skills  Full install without the curated ibelick-skills plugin (also CDE_INSTALL_IBELICK_SKILLS=0)
