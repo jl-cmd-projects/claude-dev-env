@@ -320,7 +320,10 @@ def _segment_quoting(
 def _inner_text_is_single_quoted(submitted: str, script: str) -> bool:
     return any(
         each_quoted in script
-        for each_quoted in (f"'{submitted}'", f"'{openings.BODY_INPUT_NAME}={submitted}'")
+        for each_quoted in (
+            f"{openings.BODY_INPUT_NAME}='{submitted}'",
+            f"'{openings.BODY_INPUT_NAME}={submitted}'",
+        )
     )
 
 
@@ -476,7 +479,7 @@ def _may_move_folder(
     return any(
         not _keeps_folder_until_run(
             openings.BASH_SUBSHELL_PATTERN.sub(openings.SUBSHELL_STAND_IN, each_text)
-            if is_bash_call and each_text == command
+            if is_bash_call and each_text == command and "<<" not in command
             else each_text
         )
         for each_text in all_judged_texts

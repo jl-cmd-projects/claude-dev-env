@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from blocking import pull_request_openings
 
 from hooks_constants import pull_request_judge_constants as judge
 
@@ -689,6 +690,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        "cat <<EOF\n; (\nEOF\ncd sub\ncat <<EOF\n)\nEOF\n{run}-F body=@../body.md",
         """bash -c 'cd sub && bash -c "{run}-f body=$(cat ../body.md)"' """,
         """pwsh -WorkingDirectory sub -Command '{run}-F body=@../body.md' """,
         """{{cd,sub}} && {run}-F body=@../body.md""",
@@ -780,3 +782,11 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
     written_as = "\"body\": " + json.dumps(sent_path.read_text(encoding="utf-8")) + ", "
     assert all(written_as in each["stdin"] for each in judge_stub.calls())
     assert judge_stub.calls()
+
+
+def test_quotes_around_another_argument_do_not_count_for_the_body() -> None:
+    script = """open.yml -f title='$(cat x.md)' -f body="$(cat x.md)" """
+    assert not pull_request_openings._inner_text_is_single_quoted("$(cat x.md)", script)
+    assert pull_request_openings._inner_text_is_single_quoted(
+        "$(cat x.md)", "open.yml -f body='$(cat x.md)'"
+    )
