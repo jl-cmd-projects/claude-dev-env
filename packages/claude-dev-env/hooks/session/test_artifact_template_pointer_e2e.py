@@ -20,7 +20,10 @@ def _registered_hooks_for(tool_name: str) -> list[list[str]]:
         if "artifact_template_pointer.py" in each_hook.get("command", "")
     ]
     return [
-        shlex.split(each_command.replace("${CLAUDE_PLUGIN_ROOT}", PACKAGE_ROOT.as_posix()))
+        [
+            each_part.replace("${CLAUDE_PLUGIN_ROOT}", PACKAGE_ROOT.as_posix())
+            for each_part in shlex.split(each_command)
+        ]
         for each_matcher, each_command in all_pointer_entries
         if re.fullmatch(each_matcher, tool_name)
     ]
@@ -44,5 +47,6 @@ def test_registered_hook_points_a_guide_call_at_the_page_readme() -> None:
         check=True,
     )
     pointer_text = json.loads(completed.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert str(PACKAGE_ROOT / "docs" / "templates" / "artifact-page" / "README.md") in pointer_text
     assert "Draw it fresh" in pointer_text
     assert "Let it update itself" in pointer_text

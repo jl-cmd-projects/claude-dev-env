@@ -76,11 +76,6 @@ def test_artifact_design_skill_gets_the_template_pointer() -> None:
     assert str(ARTIFACT_TEMPLATE_PATH) in hook_output["hookSpecificOutput"]["additionalContext"]
 
 
-def test_artifacts_guide_tool_gets_the_template_pointer() -> None:
-    pointer_output = _run_hook(_payload("mcp__claude-artifacts__guide", {"intent": "other"}))
-    assert str(ARTIFACT_TEMPLATE_PATH) in pointer_output
-
-
 def test_artifact_publish_stays_quiet() -> None:
     assert _run_hook(_payload("Artifact", {"action": "publish", "file_path": "page.html"})) == ""
 
