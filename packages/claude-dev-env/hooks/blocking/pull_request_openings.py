@@ -169,7 +169,8 @@ def _file_text(
     file_name = unquoted_token(name)
     if file_name == STANDARD_INPUT_PATH or _is_named_again(file_name, command):
         return None
-    body_file = Path(folder or "", os.path.expanduser(file_name))
+    is_quoted_home = file_name != name and file_name.startswith(openings.HOME_MARK)
+    body_file = Path(folder or "", file_name if is_quoted_home else os.path.expanduser(file_name))
     try:
         if not body_file.is_file():
             return None

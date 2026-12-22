@@ -766,6 +766,7 @@ def _bash_executable() -> str:
         """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
         """cd . && {run}-f body="$(cat <<'EOF'\nRun \\`make\\` for \\$5\nEOF\n)" """,
         """bash -c '{run}-f body="Run \\$5"' """,
+        """bash -c '{run}-f body="$(cat "~/body.md")"' """,
     ],
 )
 @pytest.mark.parametrize("file_text", [b"New output.\n\n", b"New\r\noutput.\r\n"])
@@ -779,6 +780,8 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
     (checkout.parent / "body.md").write_bytes(file_text)
+    (checkout / "~").mkdir()
+    (checkout / "~" / "body.md").write_bytes(b"Tilde output.\n")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     command = command_tail.strip().replace("{run}", run)
     sent_path = tmp_path / "sent_body"
