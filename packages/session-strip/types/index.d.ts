@@ -5,6 +5,6 @@ export type State = { steps: readonly Step[]; ask: string; waits: number; outcom
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State> }
+    'session-strip': { state: Shaped<State>; canArchive: boolean; notice: string }
   }
 }
