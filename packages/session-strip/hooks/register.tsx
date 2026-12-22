@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
+const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
 
@@ -25,14 +26,24 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
 
 async function archive($: EngineInterface): Promise<void> {
   await update($, notice, () => '')
-  const reason = await $.tool
+  const said = await $.tool
     .call({ tool: ARCHIVE_TOOL, session_id: 'self', reason: 'The person pressed Archive on the strip' } as never)
-    .then(ran => ('deny' in ran ? String(ran.deny) : ''), (error: Error) => error.message)
-  if (reason) await update($, notice, () => `Not archived: ${reason}`)
+    .then(
+      ran => (ran.deny ? `Not archived: ${ran.deny}` : (ran.text ?? '')),
+      (error: Error) => `Not archived: ${error.message}`,
+    )
+  if (said) await update($, notice, () => said)
 }
 
 export const register: Register = on => {
   let turns = 0
+
+  on('session.start', async ($, e, next) => {
+    const old = carried(await read($, before))
+    if (old) await update($, state, () => old)
+    await apply($, { kind: 'judged', outcome: 'unknown' })
+    return next(e)
+  })
 
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall

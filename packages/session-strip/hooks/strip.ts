@@ -19,6 +19,8 @@ export type Event =
 export type Verdict = 'left' | 'unknown' | 'done'
 export type ToolCall = { tool?: unknown; agentId?: unknown } & Record<string, unknown>
 
+export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean }
+
 export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
@@ -136,6 +138,9 @@ function fitted(steps: readonly Step[], room: number): Line[] {
   const from = Math.min(current, steps.length - size)
   return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
 }
+
+export const carried = (old: State | OldState): State | null =>
+  'isStopped' in old ? { steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' } : null
 
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
   if (state.ask) return 'needs'

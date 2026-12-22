@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, FINISHED, HEADLINES, LEFT, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, verdictFrom, view, waitsIn } from '../hooks/strip.ts'
+import { EMPTY, FINISHED, HEADLINES, LEFT, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, verdictFrom, view, waitsIn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -203,4 +203,11 @@ test('only the finished label reads as done', () => {
 test('running tasks and timed wakeups both count as waiting', () => {
   assert.equal(waitsIn({ background_tasks: [{}], session_crons: [{}] }), 2)
   assert.equal(waitsIn({}), 0)
+})
+
+test('an update keeps the open question and the steps of the older version', () => {
+  const steps = [{ id: '1', content: 'A', status: 'pending' }]
+  assert.deepEqual(carried({ steps, ask: 'Merge it?', isStopped: false }), { steps, ask: 'Merge it?', waits: 0, outcome: 'unknown' })
+  assert.equal(carried({ steps, ask: '', isStopped: true }).outcome, 'stopped')
+  assert.equal(carried(EMPTY), null)
 })

@@ -62,7 +62,7 @@ test('green and Archive show only once the closing answer is judged finished', a
   let label = 'left'
   on('tool.call', (_, e) => {
     calls.push(String(e.tool))
-    return { result: {} }
+    return { result: {}, text: 'This session is pinned' }
   })
   on('tool.list' as never, (() => ({ value: [{ name: ARCHIVE }] })) as never)
   on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[label === 'done' ? 0 : 1] })) as never)
@@ -81,5 +81,23 @@ test('green and Archive show only once the closing answer is judged finished', a
   expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
   await ui.press({ key: 'archive' })
   expect(calls).toContain(ARCHIVE)
+  expect(await ui.find({ type: 'Text', text: /This session is pinned/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a check cut off by a restart does not stay on screen', async ($, on) => {
+  on('model.classify' as never, (() => new Promise(() => {})) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('session.start', () => ({ cwd: '/work' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Checking/ })).toBeDefined()
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true } as never)
+  expect(await ui.find({ type: 'Text', text: /could not tell/ })).toBeDefined()
   await ui.unmount()
 })

@@ -6,7 +6,7 @@ One event is one step. That matches the code, where each event is one `update()`
 
 ## Bounds
 
-At most two steps, ids `1` and `2`, names `A` and `B`, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`. The walk calls `view()` with 2, 3, 4 and 6 rows.
+At most two steps, ids `1` and `2`, names `A` and `B`, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
 
 ## Assumptions
 
@@ -22,3 +22,4 @@ These mirror `register.tsx` by hand.
 - The `+N more` line, which needs three steps.
 - Questions that a helper agent asks, which the strip ignores by design.
 - Task tool calls that fail without a `deny`.
+- Whether the small model's verdict on the closing message is right.
