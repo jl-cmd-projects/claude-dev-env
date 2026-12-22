@@ -130,7 +130,8 @@ test('should say how long an item has waited and how overdue the board is', { sk
         await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
         return (await page.innerText('main')).replace(/\s+/g, ' ');
     };
-    assert.match(await readBoard(0), /Order history tests ?, last activity 10 hours ago/);
+    assert.match(await readBoard(0), /Order history tests ?, Needs your review, last activity 10 hours ago/);
+    assert.match(await page.innerText('#needlist'), /, Needs your answer, last activity/);
     assert.match(await readBoard(12), /The next update was due by \d+:\d\d [AP]M, so it is overdue by 8 minutes\./);
 });
 

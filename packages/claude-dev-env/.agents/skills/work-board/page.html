@@ -215,7 +215,7 @@ const draw = (id, html) => {
 
 const STATE_CLASS = { working: "moving", attention: "you", quiet: "idle", stale: "stuck", invalid: "stuck", empty: "idle" };
 const ITEM_CLASS = { failed: "stuck", waiting: "you", review: "you", silent: "stuck", working: "moving", done: "done" };
-const STATE_WORDS = { failed: "Stuck", waiting: "Needs you", review: "Needs you", silent: "Not updating", working: "Moving", done: "Done" };
+const STATE_WORDS = { failed: "Stuck", waiting: "Needs your answer", review: "Needs your review", silent: "Not updating", working: "Moving", done: "Done" };
 const waitFor = (item, now_ms) => (item.last_activity_ms === null ? "" : `last activity ${ago((now_ms - item.last_activity_ms) / 1000)}`);
 const right = (item, now_ms) => {
   if (item.needs_you) return [STATE_WORDS[item.flag], waitFor(item, now_ms)].filter(Boolean).join(", ");
@@ -224,7 +224,7 @@ const right = (item, now_ms) => {
 };
 const markFor = item => `<span class="mark" role="img" aria-label="${STATE_WORDS[item.flag]}"></span>`;
 const timed = (css, words) => `<span class="${css}" data-wait>${words}</span>`;
-const needRow = (item, now_ms) => `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}<div><p class="need">${esc(item.needs)}</p><p class="from">${esc(item.channel_name)}: ${link(item.url, item.title, "")}${waitFor(item, now_ms) ? timed("", `, ${waitFor(item, now_ms)}`) : ""}</p></div>${link(item.url, "Open", "button go")}</li>`;
+const needRow = (item, now_ms) => `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}<div><p class="need">${esc(item.needs)}</p><p class="from">${esc(item.channel_name)}: ${link(item.url, item.title, "")}, ${STATE_WORDS[item.flag]}${waitFor(item, now_ms) ? timed("", `, ${waitFor(item, now_ms)}`) : ""}</p></div>${link(item.url, "Open", "button go")}</li>`;
 const isClosable = item => item.kind === "thread" && item.flag !== "done";
 const closeButton = (item, channel_id) => (isClosable(item) ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
 const itemRow = (item, now_ms, channel_id) => {
