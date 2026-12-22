@@ -61,6 +61,7 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
+ALL_STAY_IN_FOLDER_WORDS = ["cd", "."]
 HOME_MARK = "~"
 WINDOWS_PROGRAM_SUFFIX = ".exe"
 OPTION_OPENER = "-"

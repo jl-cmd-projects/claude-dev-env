@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": ".claude/hillclimb/closing-question-round-gate/closing_round_eval_support/config/constants.py",
+  "message": "Changed production file has no changed matching test",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "479d3bf3a4bbe8ea74d98662bbca7f26fc29ac71"
+}

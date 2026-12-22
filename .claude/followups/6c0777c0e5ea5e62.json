@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/blocking/closing_question_round_open_items.py",
+  "message": "packages/claude-dev-env/hooks/blocking/closing_question_round_open_items.py:411: Function 'without_needs_you_list' is 31 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "9c06d0ab837fbedcd1a99c4a715be3c3ad356a18"
+}

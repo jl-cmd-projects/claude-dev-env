@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": ".claude/hillclimb/repeated-footer/replay.py",
+  "message": ".claude/hillclimb/repeated-footer/replay.py:339: Function 'replay_compliant' is 35 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "36052ad038279f9a8851d600ebff01f078b724b6"
+}

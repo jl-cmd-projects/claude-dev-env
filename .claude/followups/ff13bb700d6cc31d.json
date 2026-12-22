@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/lifecycle/nested_project_hooks_catch_up.py",
+  "message": "packages/claude-dev-env/hooks/lifecycle/nested_project_hooks_catch_up.py:1: File is 436 lines (max 400) - consider splitting",
+  "check_id": "validators/file-length",
+  "severity": "smell",
+  "origin_commit": "efbd8ed79a238c6c15184cdbeef348ba5365a32b"
+}

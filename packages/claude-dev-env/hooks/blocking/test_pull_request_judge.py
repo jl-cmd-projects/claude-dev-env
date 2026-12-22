@@ -632,6 +632,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """env A=1 {run}-F body=@../body.md""",
             "New output.\n\n",
         ),
+        (
+            """cd . && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(

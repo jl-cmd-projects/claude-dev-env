@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/lifecycle/nested_project_hooks.py",
+  "message": "packages/claude-dev-env/hooks/lifecycle/nested_project_hooks.py:403: Function 'forward_nested_hooks' is 39 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "efbd8ed79a238c6c15184cdbeef348ba5365a32b"
+}

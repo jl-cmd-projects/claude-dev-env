@@ -506,7 +506,7 @@ def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
-        if not all_words:
+        if not all_words or all_words == openings.ALL_STAY_IN_FOLDER_WORDS:
             continue
         program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:

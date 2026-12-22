@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": ".claude/hillclimb/rules-index/rules_eval_support/grading.py",
+  "message": "Changed production file has no changed matching test",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "d121b2f2dbf6aa6ccbb88f3186881e15b5ed7b99"
+}
