@@ -102,6 +102,10 @@ def _keyboard_and_zoom(page: Page, root: Locator) -> None:
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
     assert canvas.bounding_box()["width"] > fitted_width, "Zoom in must enlarge a map that already fits a wide screen"
     page.set_viewport_size(c.ALL_DESKTOP_VIEWPORT)
+    root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
+    page.emulate_media(media="print")
+    assert canvas.bounding_box()["width"] <= root.bounding_box()["width"], "A zoomed map must fit the printed page"
+    page.emulate_media(media="screen")
     root.get_by_role("button", name="Fit", exact=True).click()
     assert root.locator(c.CANVAS_SELECTOR).evaluate(c.CANVAS_WIDTH_EXPRESSION) == ""
     assert not root.locator(".canvas svg text").evaluate_all(c.OVERFLOW_EXPRESSION)
@@ -165,9 +169,7 @@ def _verify_mobile(page: Page, root: Locator, proof_directory: Path) -> None:
     page.set_viewport_size(c.ALL_MOBILE_VIEWPORT)
     root.locator(c.NODE_SELECTOR).first.click()
     _panel_layout(root, is_mobile=True)
-    assert root.locator(c.STAGE_SELECTOR).evaluate(c.SCROLLABLE_EXPRESSION)
-    root.locator(c.STAGE_SELECTOR).evaluate(c.SCROLL_MAP_EXPRESSION)
-    assert root.locator(c.STAGE_SELECTOR).evaluate(c.READ_SCROLL_EXPRESSION) > 0
+    assert root.locator(c.STAGE_SELECTOR).evaluate(c.REACHES_RIGHT_EDGE_EXPRESSION), "The whole map must fit the phone or scroll into view"
     page.screenshot(path=str(proof_directory / c.MOBILE_SCREENSHOT_NAME), full_page=True)
     page.keyboard.press("Escape")
 
