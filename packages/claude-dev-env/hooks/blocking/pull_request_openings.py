@@ -454,39 +454,41 @@ def _may_move_folder(command: str) -> bool:
 
 
 def _moves_folder_before_run(script: str) -> bool:
-    all_segments = (
+    all_segments = [
         each_segment
         for each_line in quote_aware_lines(script) or []
         for each_segment, _ in segments_with_following_operator(
             operator_aware_tokens(each_line, True) or []
         )
+    ]
+    is_order_unknown = any(
+        each_word in openings.ALL_REORDERING_WORDS or each_word.endswith(openings.FUNCTION_MARK)
+        for each_segment in all_segments
+        for each_word in each_segment
     )
-    for each_segment in all_segments:
-        all_programs = _command_position_names(each_segment)
-        if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_programs):
-            return True
-        if _has_folder_move_flag(each_segment):
-            return True
-        if openings.GH_PROGRAM in all_programs and tuple(openings.ALL_WORKFLOW_RUN_WORDS) in zip(
-            each_segment, each_segment[1:]
-        ):
-            return False
-    return False
+    all_run_indexes = [
+        index for index, each_segment in enumerate(all_segments) if _is_workflow_run(each_segment)
+    ]
+    end = len(all_segments)
+    if all_run_indexes and not is_order_unknown:
+        end = all_run_indexes[-1] + 1
+    return any(_is_folder_move(each_segment) for each_segment in all_segments[:end])
 
 
-def _command_position_names(all_segment_words: list[str]) -> set[str]:
-    all_names: set[str] = set()
-    is_command_position = True
-    for each_word in all_segment_words:
-        name = _program_name(each_word)
-        if is_command_position:
-            all_names.add(name)
-        is_command_position = (
-            each_word.endswith(openings.ALL_GROUP_EDGES)
-            or (is_command_position and name in openings.ALL_LEADING_KEYWORDS)
-            or (is_command_position and openings.ASSIGNMENT_PATTERN.match(each_word) is not None)
-        )
-    return all_names
+def _is_workflow_run(all_segment_words: list[str]) -> bool:
+    all_words = tuple(all_segment_words)
+    return openings.GH_PROGRAM in map(_program_name, all_words) and tuple(
+        openings.ALL_WORKFLOW_RUN_WORDS
+    ) in zip(all_words, all_words[1:])
+
+
+def _is_folder_move(all_segment_words: list[str]) -> bool:
+    all_names = [_program_name(each_word) for each_word in all_segment_words]
+    if all_names and all_names[0] in openings.ALL_INERT_PROGRAM_NAMES:
+        return False
+    if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_names):
+        return True
+    return _has_folder_move_flag(all_segment_words)
 
 
 def _program_name(word: str) -> str:
