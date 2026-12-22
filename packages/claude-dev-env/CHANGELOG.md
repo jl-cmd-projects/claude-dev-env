@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.202.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.6...claude-dev-env-v8.202.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** open the work tracker on what needs the reader ([#3084](https://github.com/jl-cmd-projects/claude-dev-env/issues/3084)) ([ce33f78](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce33f780f141a689cba64ac30421243d0f83c0e0))
+
+## [8.201.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.5...claude-dev-env-v8.201.6) (2026-12-22)
+
+
+### Refactoring
+
+* **hooks:** retire the session-rename hooks ([#3088](https://github.com/jl-cmd-projects/claude-dev-env/issues/3088)) ([9204eb9](https://github.com/jl-cmd-projects/claude-dev-env/commit/9204eb96df1015c45632f0315dd1d8fcb635903d))
+
+## [8.201.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.4...claude-dev-env-v8.201.5) (2026-12-22)
+
+
+### Documentation
+
+* **briefs:** give every worker one brief and one report ([#3079](https://github.com/jl-cmd-projects/claude-dev-env/issues/3079)) ([73988e8](https://github.com/jl-cmd-projects/claude-dev-env/commit/73988e8ae7b26f582a0d8575a1a761a972a887dd))
+
+## [8.201.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.3...claude-dev-env-v8.201.4) (2026-12-22)
+
+
+### Documentation
+
+* **handoff:** turn the handoff skill into seven steps ([#3078](https://github.com/jl-cmd-projects/claude-dev-env/issues/3078)) ([242a31b](https://github.com/jl-cmd-projects/claude-dev-env/commit/242a31baabc9b858e0ebf6cbfdad3d987e217b67))
+
+## [8.201.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.2...claude-dev-env-v8.201.3) (2026-12-22)
+
+
+### Documentation
+
+* **orchestrator:** put the seat brief and completion rules in tables ([#3075](https://github.com/jl-cmd-projects/claude-dev-env/issues/3075)) ([6610205](https://github.com/jl-cmd-projects/claude-dev-env/commit/6610205c927dd05dd7a68dd3e7e708485d5d5fc8))
+
+## [8.201.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.1...claude-dev-env-v8.201.2) (2026-12-22)
+
+
+### Refactoring
+
+* **hooks:** remove the unused transcript scan helpers ([#3071](https://github.com/jl-cmd-projects/claude-dev-env/issues/3071)) ([ae6bfd5](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae6bfd5ee6d3c1256078864d83084f37e9be1235))
+
 ## [8.201.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.0...claude-dev-env-v8.201.1) (2026-12-22)
 
 

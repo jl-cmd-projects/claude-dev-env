@@ -94,7 +94,7 @@ In the article's advisor runs, none of four executor and advisor pairings clearl
 
 When the consult path supports a free-text brief, append:
 
-`(Advisor: please keep your guidance under 80 words — I need a focused starting point, not a comprehensive plan.)`
+`(Advisor: please keep your guidance under 80 words. I need a focused starting point, not a comprehensive plan.)`
 
 Size the ask at roughly 80 percent of the ceiling; direct address to the advisor lands more reliably than a third-person description.
 
@@ -105,4 +105,4 @@ Size the ask at roughly 80 percent of the ceiling; direct address to the advisor
 | [Anthropic Advisor tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool) | API shape, model pairs, cost, caching, full best practices |
 | [`team-advisor-skill.md`](team-advisor-skill.md) | Standing warm advisor for this repository |
 | `~/.claude/_shared/advisor/advisor-protocol.md` | Host bind, floor walk, lifecycle — a read map routes each bind or consult moment to its `reference/` detail file |
-| [`weak-executor-advisor.md`](weak-executor-advisor.md) | Consult deltas for an executor spawned below the advisor's own tier |
+| `~/.claude/_shared/advisor/reference/advisor-block.md` | The text an executor's spawn prompt opens with, and the add-on for one at Sonnet or below |

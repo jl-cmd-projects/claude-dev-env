@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": ".claude/hillclimb/rules-index/rules_eval_support/config/constants.py",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "88be0daee240644417f0b21519a07b752caec193"
+}
