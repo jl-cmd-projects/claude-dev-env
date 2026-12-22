@@ -14,6 +14,14 @@ Show a diagram whole when the page opens, scaled to the page width. Never put a 
 
 `status-flowchart.html` reads left to right. Done steps are green boxes, each yes-or-no check is a diamond, a stuck step is an amber box under its check with a dashed recheck loop back to it, and the next step is a dashed box. A click on any shape opens its detail from the `detail-data` block below the chart. Replace the `<title>`, the `h1`, the svg `aria-label`, the shapes, the arrows and the `detail-data` entries with the work being reported. Keep each label to three words or fewer, in plain words with no abbreviations or item numbers.
 
+## The kit
+
+[`kit.css`](kit.css) is the one look for every page here: colors, type, buttons, cards and the five states. A page inlines it in `<style data-kit="docket">` and puts its own styles in a second `<style>`. `scripts/repository_policy.py` fails when an inlined copy differs from the file.
+
+The five states keep one name, class and shape on every page: `you` (Needs you), `stuck` (Stuck), `moving` (Moving), `done` (Done), `idle` (Not started).
+
+## Before you publish
+
 Render the page and look at the screenshot before you publish. Headless Chromium renders at least 500 pixels wide, so take the screenshot at 800 wide.
 
 `template.html` is the reference page for any artifact an agent builds: a tracker, a board, a review page, a dashboard. Start from it, keep its structure and house style, and replace the sample data and the parts the new page does not need.
