@@ -396,7 +396,7 @@ const paint = () => {
   const open_tasks = status_view.tasks.filter(task => TASK_ORDER.includes(task.state)).sort((a, b) => rankOf(a) - rankOf(b));
   const finished_tasks = status_view.tasks.filter(task => !TASK_ORDER.includes(task.state));
   const [resting_state, resting_text] = status === "invalid" ? ["idle", "Tasks return when the data passes its checks."]
-    : finished_tasks.length ? ["done", finished_tasks.some(task => task.state === "done") ? "Every task is done." : "Every task was skipped."]
+    : finished_tasks.length ? ["done", finished_tasks.every(task => task.state === "done") ? "Every task is done." : finished_tasks.every(task => task.state === "skipped") ? "Every task was skipped." : "Every task is done or skipped."]
     : ["idle", "Tasks and time left appear here when the agent writes its first status."];
   putMarkup("list", open_tasks.map(task => rowFor(task, is_stale, status_view.eta, status_view.current?.id)).join("") || `<li class="${resting_state}"><span class="mark"></span><span class="t">${resting_text}</span></li>`);
   $("done-tasks-fold").hidden = !finished_tasks.length;

@@ -225,6 +225,10 @@ test('should say how long each running task has run, when the page last updated 
     const withRunning = all_tasks => ({ ...sample_run, tasks: all_tasks.map(task => ({ state: 'active', started_at: minutes_ago(60), checked_at: minutes_ago(1), ...task })) });
     assert.match(await readPage(withRunning([{ id: 'rate', title: 'Land the queue', items: { done: 2, total: 10 } }])), /, at the measured pace\./);
     assert.match(await readPage(withRunning([{ id: 'late', title: 'Time the shards', estimate_seconds: 600 }, { id: 'open', title: 'Write the report' }, { id: 'more', title: 'Watch the checks', state: 'todo' }, { id: 'last', title: 'Close out', state: 'todo', estimate_seconds: 600 }])), /2 tasks untimed, 1 past estimate/);
+    const withFinished = (...all_states) => ({ ...sample_run, tasks: all_states.map((state, index) => ({ id: `end-${index}`, title: `Task ${index}`, state, started_at: minutes_ago(60), finished_at: minutes_ago(30) })) });
+    assert.match(await readPage(withFinished('done', 'done')), /Every task is done\./);
+    assert.match(await readPage(withFinished('skipped', 'skipped')), /Every task was skipped\./);
+    assert.match(await readPage(withFinished('done', 'skipped')), /Every task is done or skipped\./);
     const readStale = checked_minutes_ago => readPage({ ...withTasks(sample_run, { shards: { checked_at: minutes_ago(checked_minutes_ago) } }), updated_at: minutes_ago(12) });
     const stale_text = await readStale(13);
     assert.match(stale_text, /\d+ of \d+ tasks, \d+ running, (\d+ blocked, )?\d+ to do/);
