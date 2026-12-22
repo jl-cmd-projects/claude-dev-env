@@ -42,6 +42,7 @@ from hooks_constants.ask_judge_constants import (
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
+    QUOTED_OR_LINKED_PATTERN,
     SELF_CHECK_REMINDER,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
@@ -68,7 +69,8 @@ def _held_ask_reason(hook_input: str) -> str | None:
     try:
         payload = json.loads(hook_input)
         message = json.dumps(payload["tool_input"], sort_keys=True)
-        if not re.search(ASK_WORDING_PATTERN, message):
+        prose = re.sub(QUOTED_OR_LINKED_PATTERN, " ", message, flags=re.DOTALL)
+        if not re.search(ASK_WORDING_PATTERN, prose):
             return None
         fingerprint = hashlib.sha256(f"{payload.get('session_id')}{message}".encode()).hexdigest()
         held_asks_folder = Path(tempfile.gettempdir()) / HELD_ASKS_FOLDER_NAME

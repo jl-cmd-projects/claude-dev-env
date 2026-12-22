@@ -122,3 +122,9 @@ def test_without_a_judge_an_ask_is_held_once_then_posts(tmp_path: Path) -> None:
     second = json.loads(_run_hook(tmp_path, PASS, PASS, signed_in="no", message=message))
     assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "permissionDecision" not in second["hookSpecificOutput"]
+
+
+def test_without_a_judge_a_question_mark_in_a_link_or_code_is_no_ask(tmp_path: Path) -> None:
+    message = "Passed: https://example.org/runs?status=passed and `grep -c 'a?' log`."
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
+    assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]
