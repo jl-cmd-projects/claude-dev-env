@@ -462,7 +462,8 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     """Return whether a wrapped request may read its file from another folder.
 
     The read is trusted only when every command up to the one holding the body keeps
-    the folder, in the command and, for an inner read, in every script it wraps.
+    the folder, in the command and, for an inner read, in every script leading to it.
+    A sibling script runs in its own shell, and a bare ``eval`` is refused by name.
     """
     all_texts = [each_text for each_text, _ in _script_texts(command)]
     is_wrapped = any(
@@ -473,7 +474,13 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     )
     if not is_wrapped:
         return False
-    all_read_texts = [command] if is_read_by_outer_shell else all_texts
+    all_read_texts = [command] + [
+        each_text
+        for each_text in all_texts
+        if not is_read_by_outer_shell
+        and each_text != command
+        and any(map(_holds_body, _script_segments(each_text)))
+    ]
     return not all(_keeps_folder_until_body(each_text) for each_text in all_read_texts)
 
 
