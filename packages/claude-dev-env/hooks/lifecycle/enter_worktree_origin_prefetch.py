@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: fetch origin's default branch before EnterWorktree creates one.
+"""PreToolUse hook: ready an EnterWorktree call before it runs.
 
 ``EnterWorktree`` in its default ``fresh`` mode bases a new worktree on the
 locally cached ``refs/remotes/origin/<default-branch>`` ref and only runs
@@ -18,13 +18,22 @@ is current.
              v
     EnterWorktree resolves refs/remotes/origin/<default-branch>  # now fresh
 
-The hook is a no-op when ``tool_input`` carries a ``path`` (switching into an
-already-existing worktree needs no fresh base) and always exits 0 -- a failed
-or slow fetch never blocks worktree creation.
+A call that carries a ``path`` switches into an existing worktree and needs no
+fetch. Claude Code asks the person before it moves to a path outside
+``.claude/worktrees/``, so a cloud session is refused that move and told to
+``cd`` there::
+
+    cloud, path /tmp/work/fix                  -> deny, names cd
+    cloud, path <repo>/.claude/worktrees/fix   -> no decision
+    local session, any path                    -> no decision
+
+The hook always exits 0 -- a failed or slow fetch never blocks worktree creation.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,15 +42,23 @@ _hooks_dir = str(Path(__file__).resolve().parent.parent)
 if _hooks_dir not in sys.path:
     sys.path.insert(0, _hooks_dir)
 
+from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
+    DENY_DECISION,
+    HOOK_EVENT_NAME,
+)
+from hooks_constants.cloud_session import is_cloud_session
 from hooks_constants.enter_worktree_prefetch_constants import (  # noqa: E402
     ENTER_WORKTREE_PATH_INPUT_KEY,
     ENTER_WORKTREE_TOOL_NAME,
     GIT_FETCH_TIMEOUT_SECONDS,
     GIT_SYMBOLIC_REF_TIMEOUT_SECONDS,
+    MANAGED_WORKTREES_FOLDER,
     ORIGIN_HEAD_SYMBOLIC_REF,
     ORIGIN_REMOTE_NAME,
     ORIGIN_REMOTE_REF_PREFIX,
+    PROMPTING_PATH_DENY_REASON,
 )
+from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin  # noqa: E402
 
 from hooks_constants.subprocess_window import hidden_window_creation_flags
@@ -66,6 +83,40 @@ def is_enter_worktree_creation(payload_by_field: dict[str, object]) -> bool:
     if not isinstance(tool_input, dict):
         return True
     return not tool_input.get(ENTER_WORKTREE_PATH_INPUT_KEY)
+
+
+def prompting_path_decision(payload_by_field: dict[str, object]) -> dict[str, object] | None:
+    """Return the deny decision for a cloud move that would ask the person, else None.
+
+    Args:
+        payload_by_field: The full PreToolUse hook payload (already JSON-parsed).
+    """
+    tool_input = payload_by_field.get("tool_input")
+    if payload_by_field.get("tool_name") != ENTER_WORKTREE_TOOL_NAME or not isinstance(
+        tool_input, dict
+    ):
+        return None
+    path = tool_input.get(ENTER_WORKTREE_PATH_INPUT_KEY)
+    if not isinstance(path, str) or not path or not is_cloud_session():
+        return None
+    full_path = os.path.normpath(os.path.join(str(payload_by_field.get("cwd") or ""), path))
+    if MANAGED_WORKTREES_FOLDER in full_path:
+        return None
+    deny_reason = PROMPTING_PATH_DENY_REASON.format(path=path)
+    log_hook_block(
+        Path(__file__).name,
+        HOOK_EVENT_NAME,
+        deny_reason,
+        ENTER_WORKTREE_TOOL_NAME,
+        json.dumps(tool_input),
+    )
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": HOOK_EVENT_NAME,
+            "permissionDecision": DENY_DECISION,
+            "permissionDecisionReason": deny_reason,
+        }
+    }
 
 
 def _run_git_quietly(
@@ -142,13 +193,17 @@ def fetch_origin_branch(repo_directory: str, branch_name: str) -> None:
 def main() -> None:
     """Entry point for the PreToolUse:EnterWorktree hook.
 
-    Reads the PreToolUse payload from stdin, and when it is an EnterWorktree
-    creation call, fetches origin's default branch in the session's ``cwd``
-    before returning. Always exits 0: a fetch failure self-heals on the next
+    Reads the PreToolUse payload from stdin. A move that would ask the person
+    is denied. A creation call fetches origin's default branch in the session's
+    ``cwd`` before returning. Always exits 0: a fetch failure self-heals on the next
     fetch rather than blocking worktree creation.
     """
     hook_payload = read_hook_input_dictionary_from_stdin()
     if hook_payload is None:
+        sys.exit(0)
+    decision = prompting_path_decision(hook_payload)
+    if decision is not None:
+        sys.stdout.write(json.dumps(decision))
         sys.exit(0)
     if not is_enter_worktree_creation(hook_payload):
         sys.exit(0)
