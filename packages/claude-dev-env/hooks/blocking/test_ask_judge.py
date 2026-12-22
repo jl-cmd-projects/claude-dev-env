@@ -36,6 +36,8 @@ def _run_hook(
             **os.environ,
             "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
             "SIGNED_IN": signed_in,
+            "TMPDIR": str(folder),
+            "TEMP": str(folder),
             "ASK_VERDICT": ask_verdict,
             "CLAIM_VERDICT": claim_verdict,
         },
@@ -112,3 +114,11 @@ def test_a_single_quoted_reason_is_still_read(tmp_path: Path) -> None:
     answer = json.loads(_run_hook(tmp_path, broken, PASS))
     reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
     assert reason == "Needless ask: push it"
+
+
+def test_without_a_judge_an_ask_is_held_once_then_posts(tmp_path: Path) -> None:
+    message = "Should I push the fix?"
+    first = json.loads(_run_hook(tmp_path, PASS, PASS, signed_in="no", message=message))
+    second = json.loads(_run_hook(tmp_path, PASS, PASS, signed_in="no", message=message))
+    assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "permissionDecision" not in second["hookSpecificOutput"]

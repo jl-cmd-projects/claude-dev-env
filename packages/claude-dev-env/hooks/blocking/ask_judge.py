@@ -11,9 +11,11 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -26,12 +28,15 @@ from hooks_constants.ask_judge_constants import (
     ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
     ASK_CHECK_NAME,
+    ASK_WORDING_PATTERN,
     BROKEN_ANSWER_TAIL_PATTERN,
     BROKEN_REASON_PATTERN,
     CHECK_NO_ANSWER_TEMPLATE,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     FAILING_ANSWER_PATTERN,
+    HELD_ASK_REASON,
+    HELD_ASKS_FOLDER_NAME,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
@@ -57,6 +62,21 @@ def failure_reason(answer_text: str | None) -> str | None:
     reason = verdict.get(VERDICT_REASON_KEY)
     words = reason.split() if isinstance(reason, str) else []
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
+
+
+def _held_ask_reason(hook_input: str) -> str | None:
+    try:
+        payload = json.loads(hook_input)
+        message = json.dumps(payload["tool_input"], sort_keys=True)
+        if not re.search(ASK_WORDING_PATTERN, message):
+            return None
+        fingerprint = hashlib.sha256(f"{payload.get('session_id')}{message}".encode()).hexdigest()
+        held_asks_folder = Path(tempfile.gettempdir()) / HELD_ASKS_FOLDER_NAME
+        held_asks_folder.mkdir(exist_ok=True)
+        (held_asks_folder / fingerprint).touch(exist_ok=False)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError):
+        return None
+    return HELD_ASK_REASON
 
 
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
@@ -120,7 +140,7 @@ def main() -> None:
     claude_path = judge_executable()
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     if claude_path is None:
-        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
+        sys.stdout.write(json.dumps(hook_answer(_held_ask_reason(hook_input), SELF_CHECK_REMINDER)))
         return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
