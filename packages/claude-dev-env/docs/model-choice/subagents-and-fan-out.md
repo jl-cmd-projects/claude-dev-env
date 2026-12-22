@@ -23,7 +23,7 @@ The allowed pairs are in [Subagent model and effort](../rule-guides/subagent-mod
 - Name the model and the effort on every spawn.
 - Agent definitions carry no `model` key, and `effort` is no frontmatter key.
 - A Haiku spawn in a session uses `subagent_type` `lean-worker`. Other Haiku work runs headless through the account broker slim profile.
-- The effort route hook fills in an allowed effort when a spawn leaves it out or names one outside its model's list.
+- The effort route hook fills in an allowed effort when a spawn leaves it out or names one outside its model's list. In auto mode it refuses the spawn and names the effort to send.
 - A built-in agent such as Explore runs on the session's model unless the spawn names one. Name the model on every Explore spawn.
 
 The article sets `model: haiku` in agent frontmatter, defines a custom Explore agent on Haiku, and sets `CLAUDE_CODE_SUBAGENT_MODEL`. This repo uses none of them. For the same goal, spawn `lean-worker` with model `haiku` for search, log reading, test runs and summaries.

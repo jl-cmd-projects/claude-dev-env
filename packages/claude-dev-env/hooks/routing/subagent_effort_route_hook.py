@@ -12,6 +12,12 @@ session's last assistant model from the transcript. With the shipped file::
     model "haiku", effort "max"         -> updatedInput with effort "low"
     subagent_type "fork"                -> no output
     no model, unreadable transcript     -> no output
+
+In auto mode the harness reviews a call before this hook runs, and a call
+whose input changes after that review does not run. There the hook refuses the
+spawn and names the effort to send::
+
+    auto mode, model "opus", no effort  -> deny, send effort "low"
 """
 
 from __future__ import annotations
@@ -31,13 +37,20 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NA
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
+    PERMISSION_DECISION_KEY,
+    PERMISSION_DECISION_REASON_KEY,
     UPDATED_INPUT_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.subagent_effort_route_constants import (
     ADDITIONAL_CONTEXT_KEY,
+    AUTO_MODE_REFUSAL_TEMPLATE,
+    AUTO_PERMISSION_MODE,
+    DENY_DECISION,
     EFFORT_LEVELS_PATH,
+    EFFORT_NAME_SEPARATOR,
     MODEL_INPUT_KEY,
+    PERMISSION_MODE_KEY,
     ROUTED_CONTEXT_TEMPLATE,
     TOOL_INPUT_KEY,
     TRANSCRIPT_ASSISTANT_TYPE,
@@ -106,14 +119,27 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     """
     if all_hook_payload is None:
         return None
+    all_efforts_by_family = load_effort_levels(EFFORT_LEVELS_PATH)
     routed = route_spawn_input(
         all_hook_payload.get(TOOL_INPUT_KEY),
         last_assistant_model(all_hook_payload.get(TRANSCRIPT_PATH_KEY)),
-        load_effort_levels(EFFORT_LEVELS_PATH),
+        all_efforts_by_family,
     )
     if routed is None:
         return None
     routed_input, family, effort = routed
+    if all_hook_payload.get(PERMISSION_MODE_KEY) == AUTO_PERMISSION_MODE:
+        return {
+            HOOK_SPECIFIC_OUTPUT_KEY: {
+                HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME,
+                PERMISSION_DECISION_KEY: DENY_DECISION,
+                PERMISSION_DECISION_REASON_KEY: AUTO_MODE_REFUSAL_TEMPLATE.format(
+                    family=family,
+                    effort=effort,
+                    allowed=EFFORT_NAME_SEPARATOR.join(all_efforts_by_family[family].allowed),
+                ),
+            }
+        }
     return {
         HOOK_SPECIFIC_OUTPUT_KEY: {
             HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME,

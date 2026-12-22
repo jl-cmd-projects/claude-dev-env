@@ -246,7 +246,7 @@ export const MANAGED_TOP_LEVEL_DIRECTORY_NAMES = [
 ];
 
 const SKILL_MANIFEST_FILENAME = 'SKILL.md';
-const NEVER_PRUNED_SKILL_DIRECTORIES = new Set(['_shared']);
+const SHARED_SKILL_DIRECTORIES = new Set(['_shared']);
 const PRUNED_SKILLS_BACKUP_DIRECTORY_NAME = '.claude-dev-env-pruned';
 const RETIRED_SKILL_REASON_LABEL = 'retired';
 const CLAUDE_ONLY_SKILL_REASON_LABEL = 'model invocation off';
@@ -2822,7 +2822,7 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
             .filter(entry => entry.isDirectory());
         for (const skillDir of existingSkillDirs) {
             const skillName = skillDir.name;
-            if (NEVER_PRUNED_SKILL_DIRECTORIES.has(skillName)) continue;
+            if (SHARED_SKILL_DIRECTORIES.has(skillName)) continue;
             if (installedSkillNames.has(skillName)) continue;
             const isPruneCandidate = priorSkillNames.has(skillName) || retiredSkillNames.has(skillName);
             if (!isPruneCandidate) continue;
@@ -2846,7 +2846,7 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
         }
         for (const eachSkillName of [...priorSkillNames, ...retiredSkillNames]) {
             if (typeof eachSkillName !== 'string') continue;
-            if (NEVER_PRUNED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
+            if (SHARED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
             if (installedSkillNames.has(eachSkillName)) continue;
             if (
                 !eachSkillName
@@ -3414,7 +3414,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (!existsSync(skillsSource)) continue;
         const skillDirs = readdirSync(skillsSource, { withFileTypes: true }).filter(entry => entry.isDirectory());
         for (const skillDir of skillDirs) {
-            if (allowedSkills && !allowedSkills.has(skillDir.name)) continue;
+            if (allowedSkills && !allowedSkills.has(skillDir.name) && !SHARED_SKILL_DIRECTORIES.has(skillDir.name)) continue;
             const skillSourceDirectory = join(skillsSource, skillDir.name);
             const skillDestinationDirectory = join(INSTALL_ROOT_RESOLUTION.skillsInstallDirectory, skillDir.name);
             const skillLookupPath = join(INSTALL_ROOT_RESOLUTION.skillsLookupDirectory, skillDir.name);

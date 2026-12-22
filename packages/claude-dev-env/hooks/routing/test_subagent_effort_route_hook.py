@@ -95,8 +95,29 @@ def _levels_text(opus_fields: dict[str, object]) -> str:
     )
 
 
-def _payload(tool_input: dict[str, object]) -> dict[str, object]:
-    return {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool_input}
+def _payload(tool_input: dict[str, object], permission_mode: str = "default") -> dict[str, object]:
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Agent",
+        "permission_mode": permission_mode,
+        "tool_input": tool_input,
+    }
+
+
+def test_should_refuse_and_name_the_effort_in_auto_mode() -> None:
+    decision = subagent_effort_route_hook.decide_hook_output(_payload({"model": "opus"}, "auto"))
+    assert decision is not None
+    specific = decision["hookSpecificOutput"]
+    assert isinstance(specific, dict)
+    assert specific["permissionDecision"] == "deny"
+    assert 'effort "low"' in specific["permissionDecisionReason"]
+    assert "low, medium, high" in specific["permissionDecisionReason"]
+    assert "updatedInput" not in specific
+
+
+def test_should_pass_an_allowed_effort_in_auto_mode() -> None:
+    spawn_input: dict[str, object] = {"model": "opus", "effort": "low"}
+    assert subagent_effort_route_hook.decide_hook_output(_payload(spawn_input, "auto")) is None
 
 
 def test_should_read_the_effort_file_each_time_it_runs(
