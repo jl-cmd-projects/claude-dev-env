@@ -213,6 +213,7 @@ const basisWord = chart => (chart.basis === 'source-example' ? 'source example' 
 function embeddedChart(chart) {
   const figure = dom('figure', undefined, 'embedded-chart'), box = { left: 52, right: 330, top: 60, bottom: 196 }, points = chart.points, scale = scales(chart, points, box);
   const svg = el('svg', { viewBox: '0 0 340 256', role: 'img', 'aria-label': `${chart.title}. ${chart.caption}` });
+  const is_bar = chart.kind === 'bar', all_labels = is_bar ? slotLabels(points, scale.slot - 4) : points.map(point => String(point.values.x));
   figure.dataset.embeddedChart = chart.kind;
   for (let step = 0; step <= 2; step++) { const value = scale.low + scale.y_span * step / 2, y = scale.y(value); svg.append(el('line', { x1: box.left, y1: y, x2: box.right, y2: y, class: 'grid' })); text(svg, box.left - 8, y + 5, short(value), 'tick', 'end'); }
   svg.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'base' }));
@@ -221,11 +222,20 @@ function embeddedChart(chart) {
     const x = scale.x(point.values.x, index), y = scale.y(point.values.y);
     svg.append(chart.kind === 'bar' ? barAt(scale, point, index, Math.min(74, scale.slot * .55)) : el('circle', { cx: x, cy: y, r: 6, class: 'datum' }));
     text(svg, x, y - 10, String(point.values.y), 'step-value', 'middle');
-    text(svg, x, 218, chart.kind === 'bar' ? point.label : String(point.values.x), 'tick', 'middle');
+    text(svg, x, 218, all_labels[index], 'tick', 'middle');
   });
   text(svg, 0, 18, chart.y_label, 'axis'); text(svg, (box.left + box.right) / 2, 246, chart.x_label, 'axis', 'middle');
   figure.append(dom('h3', `${chart.title}, ${basisWord(chart)}`), svg, dom('figcaption', chart.caption));
+  if (is_bar && all_labels.some((label, index) => label !== points[index].label)) figure.append(dom('p', points.map((point, index) => `${all_labels[index]}: ${point.label}`).join(', ')));
   return figure;
+}
+function slotLabels(points, room) {
+  if (points.every(point => widthOf(point.label) < room)) return points.map(point => point.label);
+  const all_words = points.map(point => point.label.split(' '));
+  let shared = 0;
+  while (all_words.every(words => words.length > shared + 1 && words[shared] === all_words[0][shared])) shared++;
+  const all_labels = all_words.map(words => words.slice(shared).join(' '));
+  return all_labels.every(label => widthOf(label) < room) ? all_labels : points.map((_, index) => String(index + 1));
 }
 function stepCard(group, node) {
   const { x, y, chart } = node, box = { left: x - 86, right: x + 86, top: y - 2, bottom: y + 66 }, points = chart.points, scale = scales(chart, points, box), marks = el('g', { 'data-step-chart': chart.kind });
@@ -233,11 +243,11 @@ function stepCard(group, node) {
   text(group, x - 58, y - 46, node.label.join(' '), 'step-title');
   group.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'grid' }));
   if (chart.kind === 'line') marks.append(trace(scale, points));
-  const has_room = points.every(point => widthOf(point.label) < scale.slot - 4);
+  const all_labels = slotLabels(points, scale.slot - 4);
   points.forEach((point, index) => {
     const px = scale.x(point.values.x, index), py = scale.y(point.values.y);
     marks.append(chart.kind === 'bar' ? barAt(scale, point, index, Math.min(34, scale.slot * .55)) : el('circle', { cx: px, cy: py, r: 5, class: 'datum' }));
-    if (chart.kind === 'bar') { text(marks, px, py - 6, String(point.values.y), 'step-value', 'middle'); if (has_room) text(marks, px, box.bottom + 20, point.label, 'tick', 'middle'); }
+    if (chart.kind === 'bar') { text(marks, px, py - 6, String(point.values.y), 'step-value', 'middle'); text(marks, px, box.bottom + 20, all_labels[index], 'tick', 'middle'); }
   });
   group.append(marks);
   text(group, x, y + 110, [chart.unit, basisWord(chart)].filter(Boolean).join(', '), 'tick', 'middle');

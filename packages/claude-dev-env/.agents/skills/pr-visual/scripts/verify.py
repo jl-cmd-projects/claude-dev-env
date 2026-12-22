@@ -28,6 +28,8 @@ def _check_node(root: Locator, node: dict) -> None:
     assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.SHARED_ROUTE_EXPRESSION), "Two arrows share one line"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Step map text overlaps"
+    assert not root.locator(c.PANEL_CHART_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Panel chart text overlaps"
+    assert all(each_point["label"] in root.locator(c.PANEL_CONTENT_SELECTOR).text_content() for each_point in node["chart"]["points"]) if node.get("chart", {}).get("kind") == "bar" else True, "The panel must name every bar in full"
     assert not root.locator(c.PANEL_PARTS_SELECTOR).evaluate_all(c.STACKED_PARTS_EXPRESSION), "Panel parts overlap"
     _panel_layout(root)
     assert root.locator(".drawer [data-embedded-chart]").count() == int(bool(node.get("chart")))
@@ -171,6 +173,7 @@ def _scene_screenshots(page: Page, root: Locator, scene: dict, proof_directory: 
 def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proof_directory: Path) -> dict:
     _open_scene(root, scene_index)
     _check_text_size(root)
+    assert not root.locator(c.INLINE_BARS_SELECTOR).evaluate_all(c.UNNAMED_BARS_EXPRESSION), "Every bar on a step needs its label"
     all_nodes = root.locator(c.NODE_SELECTOR)
     for each_node in scene["nodes"]:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=each_node["id"])).click()

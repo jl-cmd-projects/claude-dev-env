@@ -132,6 +132,9 @@ PANEL_CONTENT_SELECTOR = ".drawer .content"
 ALL_DRAWN_TEXT_SELECTOR = ".canvas svg text, .drawer:not([hidden]) svg text"
 SHRUNK_TEXT_EXPRESSION = "(nodes)=>nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)*n.getScreenCTM().a<15.9).map(n=>n.textContent)"
 BOARD_LINK_SELECTOR = ".canvas a"
+PANEL_CHART_TEXT_SELECTOR = ".drawer .embedded-chart svg text"
+INLINE_BARS_SELECTOR = '[data-step-chart="bar"]'
+UNNAMED_BARS_EXPRESSION = "(charts)=>charts.some(n=>n.querySelectorAll('.tick').length!==n.querySelectorAll('.step-value').length)"
 PANEL_PARTS_SELECTOR = ".drawer .content > *"
 STACKED_PARTS_EXPRESSION = (
     "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "

@@ -141,6 +141,62 @@
           "source": 0,
           "pointer": "/samples/1/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "bar",
+        "title": "Captured fixture durations",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Sample",
+        "y_label": "Duration (ms)",
+        "points": [
+          {
+            "label": "Nightly run",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/samples/0/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Weekend run",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Manual run",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/samples/2/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Repeated run",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/samples/0/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Final run",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          }
+        ],
+        "unit": "ms"
       }
     },
     {
