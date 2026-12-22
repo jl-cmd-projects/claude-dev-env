@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.208.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.207.1...claude-dev-env-v8.208.0) (2026-12-22)
+
+
+### Features
+
+* **hooks:** label pull requests that hold a cleanup record ([#3148](https://github.com/jl-cmd-projects/claude-dev-env/issues/3148)) ([9af82e5](https://github.com/jl-cmd-projects/claude-dev-env/commit/9af82e511251a76e5f41b24236eaa6b4e457f4b7))
+
 ## [8.207.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.207.0...claude-dev-env-v8.207.1) (2026-12-22)
 
 
