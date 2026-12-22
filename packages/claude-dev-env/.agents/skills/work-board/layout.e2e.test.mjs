@@ -71,8 +71,8 @@ function measureLayout() {
     const all_unlinked_rows = [...document.querySelectorAll('main .rows li')].filter(row => !row.querySelector('a[href]')).map(row => row.textContent.trim());
     return {
         all_unlinked_rows, status: document.body.dataset.status, scroll_width: document.documentElement.scrollWidth, viewport_width, viewport_height: innerHeight,
-        all_offenders, all_small_targets, needs_top: topOf('needs'), alert_top: topOf('alert'), tally_bottom: document.getElementById('tally').getBoundingClientRect().bottom,
-        lamp_text: document.getElementById('lampword').textContent,
+        all_offenders, all_small_targets, needs_top: topOf('urgent'), alert_top: topOf('alert'), tally_bottom: document.getElementById('figures').getBoundingClientRect().bottom,
+        lamp_text: document.getElementById('headline').textContent,
     };
 }
 
@@ -93,7 +93,7 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
                 await page.goto('https://board.test/', { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 await page.evaluate(() => document.querySelectorAll('main details').forEach(details => { details.open = true; }));
-                if (can_close) await page.waitForSelector('body.can-close button.close');
+                if (can_close) await page.waitForSelector('button[data-action="close"]');
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}${can_close ? ' with close buttons' : ''}`;
                 assert.deepEqual(all_page_errors, [], `${where}: the page threw while drawing`);
@@ -130,7 +130,7 @@ test('should say how long an item has waited and how overdue the board is', { sk
         await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
         return (await page.innerText('main')).replace(/\s+/g, ' ');
     };
-    assert.match(await readBoard(0), /Order history tests ?, last activity 10 hours ago/);
+    assert.match(await readBoard(0), /Order history tests .*?Needs you, last activity 10 hours ago/);
     assert.match(await readBoard(12), /The next update was due by \d+:\d\d [AP]M, so it is overdue by 8 minutes\./);
 });
 
@@ -140,12 +140,12 @@ test('should keep the focused link and an open list while the last activity time
     const page = await openBoardPage(browser);
     await page.clock.install({ time: new Date(now_ms) });
     await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
-    assert.match(await page.innerText('#needlist'), /last activity 10 hours ago/);
-    await page.locator('#needlist a').first().focus();
-    await page.locator('#channels details summary').first().click();
-    await page.locator('#needlist a').first().focus();
+    assert.match(await page.innerText('#urgent'), /last activity 10 hours ago/);
+    await page.locator('#urgent a').first().focus();
+    await page.locator('#rest details summary').first().click();
+    await page.locator('#urgent a').first().focus();
     await page.clock.fastForward(3 * 3_600_000);
-    assert.match(await page.innerText('#needlist'), /last activity 13 hours ago/);
-    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
-    assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
+    assert.match(await page.innerText('#urgent'), /last activity 13 hours ago/);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#urgent a'))), true);
+    assert.equal(await page.locator('#rest details').first().evaluate(node => node.open), true);
 });

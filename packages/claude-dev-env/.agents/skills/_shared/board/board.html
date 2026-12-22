@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style id="page-kit"></style>
+<style id="board-style"></style>
+</head>
+<body>
+<header class="masthead">
+  <p class="stamp" id="stamp"><span class="mark"></span><span id="stamp-text"></span></p>
+  <p class="unseen" id="announce" role="alert"></p>
+  <h1 id="headline"></h1>
+  <div class="figures" id="figures"></div>
+  <div id="lines"></div>
+</header>
+<main class="page">
+  <div class="callout" id="alert" role="alert" hidden></div>
+  <div class="row" id="tools" hidden>
+    <div class="row" id="filters" role="group" aria-label="Filter"></div>
+    <div class="find"><input id="search" type="search" placeholder="Search" aria-label="Search"><select id="sorts" aria-label="Sort" hidden></select></div>
+  </div>
+  <section id="urgent" aria-label="Needs you"></section>
+  <div id="rest"></div>
+  <div id="done"></div>
+  <p class="dock" id="note" role="status"></p>
+  <p id="source"></p>
+  <details id="guide" hidden></details>
+</main>
+<script type="application/json" id="board-state">null</script>
+<script id="board-words"></script>
+<script id="board-view"></script>
+<script id="board-core"></script>
+<script id="board-page"></script>
+</body>
+</html>
