@@ -58,6 +58,11 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 HOME_MARK = "~"
+HOME_ASSIGNMENT_PATTERN = re.compile(r"(?<![\w$])HOME\+?=")
+CLOSED_SUBSHELL_PATTERN = re.compile(r"\([^()]*\)")
+ALL_FOLDER_MOVING_PROGRAM_NAMES = frozenset({"cd", "pushd", "popd", "chdir", "source", ".", "eval"})
+ALL_LEADING_SHELL_WORDS = frozenset({"{", "!", "if", "then", "elif", "else", "while", "until", "do"})
+ENV_CHDIR_OPTION_PATTERN = re.compile(r"-[A-Za-z]*C|--chdir")
 POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(
     r"(?:[-\u2013\u2014\u2015]{1,2}|/)(?:wd|wo\w*)$", re.IGNORECASE
 )

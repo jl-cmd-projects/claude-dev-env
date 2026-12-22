@@ -733,6 +733,11 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c 'gh workflow list body=x; cd sub; {run}-F body=@../body.md' """,
         """bash -c 'cd sub && {run}-f body="$(cat ../same.md)"' """,
         """command cd sub; bash -c '{run}-F body=@../body.md' """,
+        """cd sub && {run}-F body=@../body.md""",
+        """cd sub; {run}-F body=@../body.md""",
+        """if true; then cd sub; fi; {run}-F body=@../body.md""",
+        """env -C sub {run}-F body=@../body.md""",
+        """cd sub && {run}-f body="$(cat ../body.md)" """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
@@ -746,6 +751,29 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     (checkout.parent / "marks.md").write_text("Costs `date` $5", encoding="utf-8")
     (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
     (checkout.parent / "same.md").write_text("$(cat ../same.md)", encoding="utf-8")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        """HOME=sub; {run}-f body="$(cat ~/body.md)" """,
+        """export HOME=sub && {run}-f body="$(cat ~/body.md)" """,
+    ],
+)
+def test_a_home_path_stays_unread_when_the_command_moves_home(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    monkeypatch.setenv("HOME", str(checkout.parent))
+    (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
     assert judge_stub.calls() == []
