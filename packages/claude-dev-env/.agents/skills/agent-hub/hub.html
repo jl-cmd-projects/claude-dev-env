@@ -201,7 +201,7 @@ const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.s
 let board = null;
 let link = "connecting";
 const last_markup = new Map();
-const controlKey = control => control.dataset.nudge ?? control.dataset.bucket ?? control.getAttribute("href");
+const controlKey = control => `${control.closest("[data-agent]")?.dataset.agent ?? ""} ${control.dataset.nudge ?? control.dataset.bucket ?? control.getAttribute("href")}`;
 const putMarkup = (id, markup) => {
   if (last_markup.get(id) === markup) return;
   const focused = $(id).contains(document.activeElement) ? document.activeElement : null;
@@ -278,12 +278,12 @@ const meterFor = item => item.progress_percent === null || item.bucket === "done
 
 const cardFor = item => {
   const lines = [needFor(item), doingFor(item)].filter(Boolean);
-  return `<article class="card">${titleFor(item)}${lines.map(line => `<p>${escapeHtml(line)}</p>`).join("")}${meterFor(item)}<p>${escapeHtml(placeFor(item))}${item.machine ? ". " : ""}${timeFor(item)}</p><div class="row">${linksFor(item, true)}${nudgeFor(item)}</div></article>`;
+  return `<article class="card" data-agent="${escapeHtml(item.id)}">${titleFor(item)}${lines.map(line => `<p>${escapeHtml(line)}</p>`).join("")}${meterFor(item)}<p>${escapeHtml(placeFor(item))}${item.machine ? ". " : ""}${timeFor(item)}</p><div class="row">${linksFor(item, true)}${nudgeFor(item)}</div></article>`;
 };
 const rowFor = (item, has_label) => {
   const need = needFor(item);
   const doing = doingFor(item);
-  return `<article class="agent ${STATE_CLASS[item.bucket]}"><span class="mark"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meterFor(item)}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${has_label ? `${BUCKET_LABELS[item.bucket]}. ` : ""}${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
+  return `<article class="agent ${STATE_CLASS[item.bucket]}" data-agent="${escapeHtml(item.id)}"><span class="mark"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meterFor(item)}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${has_label ? `${BUCKET_LABELS[item.bucket]}. ` : ""}${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
 };
 const laneFor = (bucket, all_items) => {
   const state = STATE_CLASS[bucket];
@@ -324,9 +324,7 @@ const paint = () => {
   document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
   put("headline", headlineFor(tally, open.length));
   $("scope").hidden = !open.length;
-  const placed = open.filter(item => item.has_session);
-  const unplaced = open.length - placed.length;
-  put("scope", `${count(open.length, "open agent")}${placed.length ? ` on ${count(new Set(placed.map(item => item.machine)).size, "machine")}` : ""}${unplaced ? `, ${unplaced} with no machine known` : ""}`);
+  put("scope", count(open.length, "open agent"));
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
   put("stamp", link === "live" ? `Agent hub, live${fetched ? `, sessions read ${ago(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.`);
   const timed = open.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds);

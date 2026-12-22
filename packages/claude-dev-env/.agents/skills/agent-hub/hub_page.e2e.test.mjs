@@ -49,7 +49,7 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
   });
   if (!page) return;
   await page.waitForSelector('#list h3');
-  assert.equal(await page.innerText('#scope'), '3 open agents on 1 machine');
+  assert.equal(await page.innerText('#scope'), '3 open agents');
   for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
     await page.selectOption('#sorts', sort);
     const list_text = await page.textContent('#list');
@@ -84,12 +84,24 @@ test('should show the time left, the last update and the last finish in every so
   await page.locator('#list').getByText('Many links').waitFor();
   const [about, row] = await page.locator('.agent', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('.about'), agent].map(node => node.getBoundingClientRect().width));
   assert.ok(about > row * 0.4, `${about} of ${row}`);
-  assert.equal(await page.textContent('#scope'), '2 open agents on 1 machine, 1 with no machine known');
+  assert.equal(await page.textContent('#scope'), '2 open agents');
 
   const late = timedStatus('Slower search');
   await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
   await page.locator('#list').getByText('Past its estimate.').waitFor();
   assert.match(await page.textContent('#next'), /1 agent is past its estimate\. Earliest full estimate: Faster search.*The others finish around \d/);
+});
+
+test('should keep the keyboard on the same agent when two agents share a link and trade places', async context => {
+  const links = [{ label: 'Plan', url: 'https://example.com/plan' }];
+  const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links }, session_beta: { ...timedStatus('Beta'), links } } });
+  if (!page) return;
+  await page.selectOption('#sorts', 'title');
+  const link = page.locator('.agent', { hasText: 'Beta' }).getByText('Plan');
+  await link.focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Zeta'), links });
+  await page.locator('#list').getByText('Zeta').waitFor();
+  assert.equal(await link.evaluate(node => node === document.activeElement), true);
 });
 
 test('should show a status posted to the running hub without a reload', async context => {
