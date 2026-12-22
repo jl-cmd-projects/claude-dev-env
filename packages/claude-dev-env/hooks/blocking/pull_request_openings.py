@@ -11,6 +11,7 @@ import tempfile
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from enum import Enum
 from functools import lru_cache
 from itertools import product
 from pathlib import Path
@@ -41,9 +42,16 @@ from hooks_constants.merge_review_gate_constants import (
     LAUNCHER_SCRIPT_FILE_NAME,
     MERGE_BASE_SETTING_TEMPLATE,
 )
-from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
+from hooks_constants.piped_pytest_blocker_constants import (
+    ALL_OPERATOR_TOKENS_LONGEST_FIRST,
+    WRAPPED_COMMAND_TOKEN_JOIN,
+)
 from hooks_constants.pytest_invocation import string_exec_inner_command, unquoted_token
-from hooks_constants.shell_command_evaluation_constants import MAXIMUM_UNWRAP_DEPTH
+from hooks_constants.shell_command_evaluation_constants import (
+    ALL_POWERSHELL_PROGRAM_NAMES,
+    ALL_STRING_EVALUATING_PROGRAM_NAMES,
+    MAXIMUM_UNWRAP_DEPTH,
+)
 from hooks_constants.shell_command_pipeline import (
     operator_aware_tokens,
     segments_with_following_operator,
@@ -85,6 +93,14 @@ class Opening:
     is_body_read: bool = True
 
 
+class ScriptQuoting(Enum):
+    """Who decides what bash expands in a script a wrapper runs."""
+
+    OWN = "own"
+    OUTER = "outer"
+    MIXED = "mixed"
+
+
 @dataclass(frozen=True)
 class BodyWord:
     """The word that holds a body value, at its place in the simple command that passes it.
@@ -94,11 +110,13 @@ class BodyWord:
         index: The place of the word that holds the body value.
         script: The wrapped script that holds the command, whose quoting bash applies to
             it, or None to read the quoting from the whole command.
+        is_expanded_outside: The outer line expands every expansion in the script.
     """
 
     all_command_words: tuple[str, ...]
     index: int
     script: str | None = None
+    is_expanded_outside: bool = False
 
 
 @dataclass(frozen=True)
@@ -203,49 +221,105 @@ def _double_quoted_expansions_unescaped(line: str) -> str:
     )
 
 
-def _wrapped_line_scripts(line: str, all_words: list[str]) -> Iterator[str]:
+def _inner_text(all_segment_words: list[str]) -> str | None:
+    """Return the script a wrapper segment runs, keeping each quote of an ``eval`` argument."""
+    program_name, all_arguments = segment_program_and_arguments(all_segment_words)
+    if program_name.lower() in ALL_STRING_EVALUATING_PROGRAM_NAMES:
+        return WRAPPED_COMMAND_TOKEN_JOIN.join(all_arguments)
+    return string_exec_inner_command(all_segment_words) or evaluated_inner_command(
+        all_segment_words
+    )
+
+
+def _script_word_index(all_segment_words: list[str], inner_text: str) -> int | None:
+    return next(
+        (
+            each_index
+            for each_index in range(len(all_segment_words))
+            if WRAPPED_COMMAND_TOKEN_JOIN.join(all_segment_words[each_index:]) == inner_text
+        ),
+        None,
+    )
+
+
+def _segment_quoting(
+    all_segment_words: list[str],
+    all_typed_words: list[str],
+    all_marked_words: list[str],
+    inner_text: str,
+) -> ScriptQuoting:
+    """Return who decides what bash expands in the script this segment runs.
+
+    ::
+
+        bash -c 'echo $X' > "$LOG"   -> OWN, the script word holds no live expansion
+        bash -c "echo $X"            -> OUTER, every expansion in it is the outer line's
+        bash -c "echo $X \\$Y"       -> MIXED
+    """
+    program_name = segment_program_and_arguments(all_segment_words)[0].lower()
+    if program_name in ALL_POWERSHELL_PROGRAM_NAMES:
+        is_escaped = openings.ESCAPED_EXPANSION_PATTERN.search(inner_text)
+        return ScriptQuoting.MIXED if is_escaped else ScriptQuoting.OWN
+    word_index = _script_word_index(all_segment_words, inner_text)
+    all_judged_words = (
+        all_marked_words if word_index is None else all_marked_words[word_index : word_index + 1]
+    )
+    if all(ALL_EXPANSION_MARKS.isdisjoint(each_word) for each_word in all_judged_words):
+        return ScriptQuoting.OWN
+    if word_index is None or all_typed_words[word_index] != all_segment_words[word_index]:
+        return ScriptQuoting.MIXED
+    return ScriptQuoting.OUTER
+
+
+def _wrapped_line_scripts(
+    line: str, all_words: list[str]
+) -> Iterator[tuple[str, ScriptQuoting]]:
     """Yield each script a wrapper on this line runs, as bash hands it over."""
     unescaped_line = _double_quoted_expansions_unescaped(line)
     all_script_words = (
         all_words if unescaped_line == line else operator_aware_tokens(unescaped_line, True)
     )
-    for each_segment, _ in segments_with_following_operator(all_script_words or all_words):
-        all_inner_texts = (
-            string_exec_inner_command(each_segment),
-            evaluated_inner_command(each_segment),
-        )
-        yield from (each_text for each_text in all_inner_texts if each_text is not None)
+    all_marked_words = operator_aware_tokens(expansion_marked_line(line), True) or []
+    if not all_script_words or len(all_script_words) != len(all_words):
+        all_script_words = all_words
+    if len(all_marked_words) != len(all_words):
+        all_marked_words = all_words
+    start = 0
+    for each_segment, _ in segments_with_following_operator(all_script_words):
+        while all_script_words[start : start + len(each_segment)] != each_segment:
+            start += 1
+        span = slice(start, start + len(each_segment))
+        start = span.stop
+        inner_text = _inner_text(each_segment)
+        if inner_text is not None:
+            yield inner_text, _segment_quoting(
+                each_segment, all_words[span], all_marked_words[span], inner_text
+            )
 
 
-def _inner_scripts(text: str, is_quoting_own: bool) -> Iterator[tuple[str, bool]]:
-    yield from ((each, is_quoting_own) for each in all_command_substitution_texts(text))
+def _inner_scripts(text: str, quoting: ScriptQuoting) -> Iterator[tuple[str, ScriptQuoting]]:
+    yield from ((each, quoting) for each in all_command_substitution_texts(text))
     for each_line, each_words in _command_lines(text):
-        is_inner_own = is_quoting_own and ALL_EXPANSION_MARKS.isdisjoint(
-            expansion_marked_line(each_line)
-        )
-        yield from (
-            (each_script, is_inner_own)
-            for each_script in _wrapped_line_scripts(each_line, each_words)
-        )
+        for each_script, each_quoting in _wrapped_line_scripts(each_line, each_words):
+            yield each_script, each_quoting if quoting is ScriptQuoting.OWN else quoting
 
 
-def _script_texts(command: str) -> Iterator[tuple[str, bool]]:
+def _script_texts(command: str) -> Iterator[tuple[str, ScriptQuoting]]:
     """Yield the command and each script a wrapper or substitution runs, line breaks kept.
 
-    Each comes with whether its own quoting decides what bash expands in it. That is False
-    once an outer line expands something, as ``bash -c "echo $X"`` does before the script runs.
+    Each comes with who decides what bash expands in it.
     """
-    all_pending = deque([(command, True, 0)])
+    all_pending = deque([(command, ScriptQuoting.OWN, 0)])
     all_seen_texts: set[str] = set()
     while all_pending:
-        text, is_quoting_own, depth = all_pending.popleft()
+        text, quoting, depth = all_pending.popleft()
         if text in all_seen_texts or depth > MAXIMUM_UNWRAP_DEPTH:
             continue
         all_seen_texts.add(text)
-        yield text, is_quoting_own
+        yield text, quoting
         all_pending.extend(
-            (each_text, each_is_own, depth + 1)
-            for each_text, each_is_own in _inner_scripts(text, is_quoting_own)
+            (each_text, each_quoting, depth + 1)
+            for each_text, each_quoting in _inner_scripts(text, quoting)
         )
 
 
@@ -280,6 +354,8 @@ def _live_indexes(value: str, command: str, body_word: BodyWord | None) -> set[i
     """
     if body_word is None:
         return None
+    if body_word.is_expanded_outside:
+        return set(range(len(value)))
     word = body_word.all_command_words[body_word.index]
     all_marked_words = _all_marked_words(body_word, command)
     if not word.endswith(value) or not all_marked_words:
@@ -419,17 +495,16 @@ class _BodyField:
 @lru_cache(maxsize=1)
 def _first_quoted_run(
     command: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str | None] | None:
-    """Return the first workflow run's segment words, arguments and script, parsed once per command."""
-    for each_text, each_is_quoting_own in _script_texts(command):
+) -> tuple[tuple[str, ...], tuple[str, ...], str, ScriptQuoting] | None:
+    """Return the first workflow run's words, arguments, script and quoting, parsed once."""
+    for each_text, each_quoting in _script_texts(command):
         all_line_words = (each_words for _, each_words in _command_lines(each_text))
         all_runs = dedupe.all_quoted_line_argument_lists(
             all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
         )
         first_run = next(all_runs, None)
         if first_run is not None:
-            script = each_text if each_is_quoting_own else None
-            return first_run[0], tuple(first_run[1]), script
+            return first_run[0], tuple(first_run[1]), each_text, each_quoting
     return None
 
 
@@ -482,11 +557,16 @@ def workflow_body_word(command: str) -> BodyWord | None:
     quoted_run = _first_quoted_run(command)
     if quoted_run is None:
         return BodyWord(run_words, body_field.index)
-    all_segment_words, _, script = quoted_run
+    all_segment_words, _, script, quoting = quoted_run
     body_word = run_words[body_field.index]
     all_places = [each for each, word in enumerate(all_segment_words) if word == body_word]
     later_twins = run_words[body_field.index + 1 :].count(body_word)
-    return BodyWord(all_segment_words, all_places[-1 - later_twins], script)
+    return BodyWord(
+        all_segment_words,
+        all_places[-1 - later_twins],
+        script if quoting is ScriptQuoting.OWN else None,
+        quoting is ScriptQuoting.OUTER,
+    )
 
 
 def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:

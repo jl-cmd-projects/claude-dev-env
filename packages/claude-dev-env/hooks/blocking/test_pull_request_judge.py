@@ -556,6 +556,22 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """bash -c "{run}-f body='Run $(cat ../body.md)'" """,
             "Run New output.",
         ),
+        (
+            """bash -c "{run}-f body='Old output.\n$(cat ../body.md)'" """,
+            "Old output.\nNew output.",
+        ),
+        (
+            """bash -c '{run}-f body="Old output.\n$(cat ../body.md)"' > "$LOG" """,
+            "Old output.\nNew output.",
+        ),
+        (
+            """cd ~/r && bash -c '{run}-f body="Run \\$(cat ../body.md)"'""",
+            "Run \\$(cat ../body.md)",
+        ),
+        (
+            """eval '{run}-f body="Old output.\nNew output."'""",
+            "Old output.\nNew output.",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -575,3 +591,15 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
     assert len(all_calls) == 1, judge_hook.stdout
     written_as = '"body": ' + json.dumps(expected_body) + ", "
     assert written_as in all_calls[0]["stdin"], all_calls
+
+
+def test_a_powershell_script_with_an_escaped_dollar_stays_unread(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    command = """pwsh -Command 'gh workflow run open.yml -f head=feature -f title=t -f body="C:\\$name"'"""
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
