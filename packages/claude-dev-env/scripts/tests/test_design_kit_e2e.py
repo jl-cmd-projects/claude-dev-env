@@ -57,6 +57,8 @@ def _repository_with_page(
         ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
         ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
         ("p {}</style></iframe><style>", "<iframe><style data-kit=docket>"),
+        ("p {}</style></textarea><style>", "<textarea/><style data-kit=docket>"),
+        ("p {}</style></template><style>", "<template/><style data-kit=docket>"),
         (
             "p {}</style></template><style>",
             "<template><template></template><style data-kit=docket>",
@@ -80,6 +82,7 @@ def test_should_pass_a_matching_kit_block_and_any_other_style(
         "<style media=\"all\" data-kit='docket'>",
         "<style data-kit = docket>",
         '<STYLE DATA-KIT="docket">',
+        '<style/data-kit="docket">',
         '<style title="a > b" data-kit="docket">',
         '<style data-kit="dock&#101;t">',
         '<style type="Text/CSS" data-kit="docket">',

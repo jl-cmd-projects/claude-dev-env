@@ -59,12 +59,12 @@ DESIGN_KIT_RELATIVE_PATH = (
 )
 DESIGN_KIT_BLOCK_PATTERN_TEXT = (
     r"""<!--.*?-->"""
-    r"""|<style(?=[\s>])(?P<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>"""
+    r"""|<style(?=[\s/>])(?P<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>"""
     r"""(?P<style>.*?)</style\s*>"""
     r"""|<(?P<raw>script|textarea|title|iframe|noembed|noframes|xmp)"""
-    r"""(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
+    r"""(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r""".*?</(?P=raw)\s*>"""
-    r"""|<(?P<template>/?template)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
+    r"""|<(?P<template>/?template)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r"""|</?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>"""
 )
 DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT = (
