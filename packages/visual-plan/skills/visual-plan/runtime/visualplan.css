@@ -5,6 +5,7 @@
 --serif:"Newsreader",Georgia,"Times New Roman",serif;--sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
 :root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
+@supports not (color:light-dark(red,red)){:root{--band:#0f2f57}}
 body{background:var(--bg);color:var(--fg);margin:0;padding:0 max(5vw,16px) 32px;overflow-x:clip;font:400 17px/1.45 var(--sans)}
 .wrap{max-width:1000px;margin:0 auto;display:grid;gap:20px}
 h1{font:500 clamp(28px,4vw,40px)/1.1 var(--serif);margin:0;text-wrap:balance}

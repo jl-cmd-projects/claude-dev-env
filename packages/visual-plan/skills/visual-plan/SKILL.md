@@ -41,7 +41,6 @@ You write **one HTML file by hand** with `vp-` elements. A small runtime draws i
 <html lang="en">
 <meta charset="utf-8">
 <title>Flaky Test Cleanup</title>                    <!-- a name: 2 to 4 words -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
 <link rel="stylesheet" href="visualplan.css">       <!-- pack finds both files by name -->
 <script src="visualplan.js" defer></script>
 <body>

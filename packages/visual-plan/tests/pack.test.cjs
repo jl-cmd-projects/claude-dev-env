@@ -18,6 +18,14 @@ test('the template and the example lint with no errors', () => {
   }
 });
 
+test('the packed example asks no other site for anything', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-plan-'));
+  const packed_path = path.join(directory, 'example.html');
+  const run = runPack(path.join(SKILL_DIRECTORY, 'examples/flaky-tests.html'), '--out', packed_path, '--quiet');
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.doesNotMatch(fs.readFileSync(packed_path, 'utf8'), /<link[^>]*href="https?:/);
+});
+
 test('pack inlines the runtime and writes the artifact copy without its document shell', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-plan-'));
   const source = path.join(directory, 'plan.html');
