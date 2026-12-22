@@ -266,15 +266,15 @@ const cardFor = item => {
   const lines = [needFor(item), doingFor(item)].filter(Boolean);
   return `<article class="card">${titleFor(item)}${lines.map(line => `<p>${escapeHtml(line)}</p>`).join("")}<p>${escapeHtml(placeFor(item))}${item.machine ? ". " : ""}${timeFor(item)}</p><div class="row">${linksFor(item, true)}${nudgeFor(item)}</div></article>`;
 };
-const rowFor = item => {
+const rowFor = (item, has_label) => {
   const need = needFor(item);
   const doing = doingFor(item);
   const meter = item.progress_percent === null || item.bucket === "done" ? "" : `<div class="meter" role="img" aria-label="${item.progress_percent}% done"><i style="width:${item.progress_percent}%"></i></div>`;
-  return `<article class="agent ${STATE_CLASS[item.bucket]}"><span class="mark" role="img" aria-label="${BUCKET_LABELS[item.bucket]}"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meter}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
+  return `<article class="agent ${STATE_CLASS[item.bucket]}"><span class="mark"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meter}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${has_label ? `${BUCKET_LABELS[item.bucket]}. ` : ""}${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
 };
 const laneFor = (bucket, all_items) => {
   const state = STATE_CLASS[bucket];
-  const body = state === "you" || state === "stuck" ? `<div class="cards">${all_items.map(cardFor).join("")}</div>` : `<div class="rows">${all_items.map(rowFor).join("")}</div>`;
+  const body = state === "you" || state === "stuck" ? `<div class="cards">${all_items.map(cardFor).join("")}</div>` : `<div class="rows">${all_items.map(item => rowFor(item, false)).join("")}</div>`;
   return `<section class="lane ${state}"><h2 class="${state}"><span class="mark"></span>${BUCKET_LABELS[bucket]}</h2>${body}</section>`;
 };
 const headlineFor = tally => {
@@ -313,7 +313,7 @@ const paint = () => {
   putMarkup("counts", ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => `<button type="button" class="${STATE_CLASS[bucket]}" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><span class="mark"></span>${BUCKET_LABELS[bucket]} ${tally[bucket] ?? 0}</button>`).join(""));
   if (!shown.length) putMarkup("list", `<div class="empty"><p>${all_rows.length ? "No agent matches." : "Agents appear here as soon as a session runs on this machine."}</p></div>`);
   else if (ui.sort === "attention") putMarkup("list", ALL_BUCKETS.map(bucket => [bucket, shown.filter(item => item.bucket === bucket)]).filter(([, group]) => group.length).map(([bucket, group]) => laneFor(bucket, group)).join(""));
-  else putMarkup("list", `<div class="rows">${shown.map(rowFor).join("")}</div>`);
+  else putMarkup("list", `<div class="rows">${shown.map(item => rowFor(item, true)).join("")}</div>`);
 };
 
 const events = new EventSource("/api/events");

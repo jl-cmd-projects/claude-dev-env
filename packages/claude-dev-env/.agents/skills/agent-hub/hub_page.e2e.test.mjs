@@ -52,6 +52,7 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
     assert.match(list_text, /Drafting the launch list/, sort);
     assert.match(list_text, /Renamed every label/, sort);
     assert.match(list_text, /Its status failed the checks: \S/, sort);
+    for (const label of ['Needs you', 'Stuck', 'Done']) assert.ok(list_text.includes(label), `${label} in ${sort}`);
   }
 });
 
@@ -84,7 +85,7 @@ test('should show a status posted to the running hub without a reload', async co
   if (!page) return;
   const directory = mkdtempSync(join(tmpdir(), 'agent-hub-page-'));
   mkdirSync(join(directory, 'claude', 'projects'), { recursive: true });
-  const server = spawn(process.execPath, [fileURLToPath(new URL('./hub_server.mjs', import.meta.url)), '--dir', directory, '--claude-dir', join(directory, 'claude'), '--port', '0', '--host', '127.0.0.1']);
+  const server = spawn(process.execPath, [fileURLToPath(new URL('./hub_server.mjs', import.meta.url)), '--dir', directory, '--claude-dir', join(directory, 'claude'), '--port', '0', '--host', '127.0.0.1'], { env: { ...process.env, HOME: directory, USERPROFILE: directory, AGENT_HUB_TOKEN: undefined, CLAUDE_CONFIG_DIR: undefined, LLM_SETTINGS_PROFILES_ROOT: undefined } });
   context.after(() => { server.kill(); rmSync(directory, { recursive: true, force: true }); });
   const address = await new Promise((resolve, reject) => {
     server.stdout.on('data', chunk => { const found = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/); if (found) resolve(found[0]); });
