@@ -704,6 +704,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
         """bash -c 'cd sub && gh workflow  run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
         """bash -c 'cd sub && gh work"flow" run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
+        """bash -c 'cd sub && bash -c "{run}-F body=@../body.md"' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(

@@ -459,26 +459,21 @@ def _is_fixed_path(name: str) -> bool:
 
 
 def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
-    """Return whether a wrapped run may read a relative file from another folder.
+    """Return whether an inner shell may read the file from a folder the hook cannot know.
 
-    An inner shell's read is trusted only when the command and each script it wraps is
-    one simple command, so nothing can change folder before the read.
+    Inside a wrapper script the read is trusted only when the command and every script
+    it wraps is one plain command, so nothing can change folder first.
     """
-    all_texts = [
-        each_text
-        for each_text, _ in _script_texts(command)
-        if each_text == command
-        or any(
-            openings.ALL_WORKFLOW_RUN_WORDS[0] in each_segment
-            for each_segment in _script_segments(each_text)
-        )
-    ]
-    if len(all_texts) == 1 or is_read_by_outer_shell:
-        return False
-    return any(
-        not _is_one_plain_command(each_text)
+    all_texts = [each_text for each_text, _ in _script_texts(command)]
+    is_wrapped = any(
+        openings.ALL_WORKFLOW_RUN_WORDS[0] in each_segment
         for each_text in all_texts
+        if each_text != command
+        for each_segment in _script_segments(each_text)
     )
+    if not is_wrapped or is_read_by_outer_shell:
+        return False
+    return not all(_is_one_plain_command(each_text) for each_text in all_texts)
 
 
 def _is_one_plain_command(script: str) -> bool:
