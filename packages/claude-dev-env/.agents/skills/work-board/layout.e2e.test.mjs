@@ -57,14 +57,14 @@ const LAMP_WORDS = { working: 'All moving', attention: '3 items need you', stale
 
 function measureLayout() {
     const viewport_width = document.documentElement.clientWidth;
-    const all_offenders = [...document.querySelectorAll('main *')].filter(element => {
+    const all_offenders = [...document.querySelectorAll('body *')].filter(element => {
         const box = element.getBoundingClientRect();
         if (!box.width || !box.height || element.closest('details:not([open])') && element.tagName !== 'SUMMARY') return false;
         const is_clipped = getComputedStyle(element).display !== 'inline' && element.scrollWidth > Math.ceil(box.width) + 1 && getComputedStyle(element).overflowX === 'visible';
         return box.left < -0.5 || box.right > viewport_width + 0.5 || is_clipped;
     }).map(element => `${element.tagName.toLowerCase()}#${element.id || ''}.${element.className || ''}`);
     const topOf = id => { const node = document.getElementById(id); return node && !node.hidden ? node.getBoundingClientRect().top : null; };
-    const all_small_targets = [...document.querySelectorAll('main a, main summary, main button')].filter(element => {
+    const all_small_targets = [...document.querySelectorAll('body a, body summary, body button')].filter(element => {
         const box = element.getBoundingClientRect();
         return box.width && (box.height < 44 || box.width < 44);
     }).map(element => element.textContent.trim());
