@@ -67,6 +67,18 @@ test('should show a status record that fails its checks as failed, never as heal
   }), runs);
 });
 
+test('should give a percent only as a whole number from 0 to 100, and refuse a record that brings its own', () => {
+  fc.assert(fc.property(board_arbitrary, board => {
+    for (const { progress_percent } of rowsOf(board)) assert.ok(progress_percent === null || (Number.isInteger(progress_percent) && progress_percent >= 0 && progress_percent <= 100), String(progress_percent));
+  }), runs);
+  const text_percent = '50%;background:url(//example.com)';
+  const counted = { ...running(3600), items: { done: 1, total: 2 } };
+  const all_records = { sound: status([counted]), own_percent: { ...status([counted]), progress_percent: text_percent }, text_count: status([{ ...counted, items: { done: text_percent, total: 2 } }]) };
+  const row_by_id = Object.fromEntries(hub.rows([], all_records, NOW, status_core).map(row => [row.id, row]));
+  assert.equal(row_by_id.sound.progress_percent, 50);
+  for (const id of ['own_percent', 'text_count']) assert.deepEqual([row_by_id[id].bucket, row_by_id[id].progress_percent], ['failed', null], id);
+});
+
 test('should only link a session id to claude.ai and only pass through https links', () => {
   fc.assert(fc.property(board_arbitrary, fc.string(), (board, stray_id) => {
     const all_rows = hub.rows(board.sessions, { ...board.statuses, [`x${stray_id.replace(/[^A-Za-z0-9]/g, '')}`]: null }, NOW, status_core);
