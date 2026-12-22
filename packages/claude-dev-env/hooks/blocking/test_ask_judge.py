@@ -10,7 +10,7 @@ HOOK_PATH = Path(__file__).resolve().parent / "ask_judge.py"
 STUB_JUDGE = """#!/usr/bin/env python3
 import json, os, sys
 if sys.argv[1:3] == ["auth", "status"]:
-    print(json.dumps({"loggedIn": True}))
+    print(json.dumps({"loggedIn": os.environ["SIGNED_IN"] == "yes"}))
     sys.exit(0)
 prompt = sys.stdin.read()
 name = "ASK_VERDICT" if "Needless asks include" in prompt else "CLAIM_VERDICT"
@@ -19,7 +19,9 @@ print(json.dumps({"result": os.environ[name]}))
 PASS = '{"ok": true}'
 
 
-def _run_hook(folder: Path, ask_verdict: str, claim_verdict: str) -> str:
+def _run_hook(
+    folder: Path, ask_verdict: str, claim_verdict: str, signed_in: str = "yes"
+) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
     stub.chmod(0o755)
@@ -33,6 +35,7 @@ def _run_hook(folder: Path, ask_verdict: str, claim_verdict: str) -> str:
         env={
             **os.environ,
             "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+            "SIGNED_IN": signed_in,
             "ASK_VERDICT": ask_verdict,
             "CLAIM_VERDICT": claim_verdict,
         },
@@ -78,3 +81,11 @@ def test_a_broken_answer_keeps_its_reason_in_either_key_order(tmp_path: Path) ->
     answer = json.loads(_run_hook(tmp_path, broken, PASS))
     reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
     assert reason == 'Needless ask: "Should I push?"'
+
+
+def test_without_a_signed_in_judge_the_agent_is_told_to_check(tmp_path: Path) -> None:
+    answer = json.loads(_run_hook(tmp_path, PASS, PASS, signed_in="no"))
+    specific = answer["hookSpecificOutput"]
+    assert "permissionDecision" not in specific
+    assert "check it yourself" in specific["additionalContext"]
+    assert answer["suppressOutput"] is True

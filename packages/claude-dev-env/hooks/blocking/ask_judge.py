@@ -35,6 +35,7 @@ from hooks_constants.ask_judge_constants import (
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
+    SELF_CHECK_REMINDER,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -103,6 +104,7 @@ def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
     claude_path = judge_executable()
     if claude_path is None:
+        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
         return
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     with ThreadPoolExecutor() as each_pool:

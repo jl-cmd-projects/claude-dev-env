@@ -17,6 +17,11 @@ CHECK_NO_ANSWER_TEMPLATE = "ask judge: the {check} check gave no answer"
 NO_VERDICT_LOG_MESSAGE = "ask judge: a judge answer held no verdict, so that check passed"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
+SELF_CHECK_REMINDER = (
+    "No signed-in judge can read this message, so check it yourself. Give each fact its "
+    "source. If it asks the user for something that fits none of these, do that step "
+    "yourself and do not ask again.\n\n" + NEEDED_ASK_CRITERIA
+)
 
 CLAIM_SOURCE_PROMPT = 'You check one chat message before it posts. The hook input JSON is: $ARGUMENTS\n\nRead the message prose in tool_input: the text, body, question, context, reason, and option fields. Find each claim the message states as fact about how code, a file, a tool, a service, a run, or a process behaves, what state it is in, or why something happened.\n\nA claim passes when the message carries evidence that shows it: inline code that quotes output, an exit code, a count, a log line, or a code line; a file:line reference; or a URL or markdown link to the run, file, pull request, or page. A pull request or commit link covers what that change does, what it blocks or lets through, and the state of its checks, also in the later sentences about that same change. The evidence may sit in another sentence of the same message when it covers that claim. A link to one thing does not cover a claim about something else.\n\nThese pass with no evidence: the author\'s own actions, done, in progress, or planned, with or without "I", including what the action is aimed at, such as "I\'m finding where the check failed"; a change the author made; a question; an instruction or request; a restatement of what the user said; and an option\'s consequence on a decision card.\n\nWhen every claim passes, return {"ok": true}. Otherwise return {"ok": false, "reason": "Facts with no source: 1. <first failing claim> 2. <second failing claim> ... For each, put the file:line, the quoted output, or the link that shows it in the message, run the check first, or leave the claim out. This check does not block: if the message posted, do not resend it, and apply this to what you write next."} List every failing claim, numbered in message order, never only the first.'
 
