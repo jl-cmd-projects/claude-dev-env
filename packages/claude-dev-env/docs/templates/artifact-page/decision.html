@@ -260,6 +260,7 @@ caption { text-align: start; padding-bottom: var(--s2); }
 const $ = id => document.getElementById(id);
 const { config: CONFIG, items: ITEMS } = JSON.parse($("decision-data").textContent);
 const SENT_KEY = `${CONFIG.storageKey}:sent`;
+const UNSAVED_KEY = `${CONFIG.storageKey}:unsaved`;
 const load = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { return; } };
 const esc = words => String(words ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -293,7 +294,12 @@ const checkedAnswers = saved => Object.fromEntries(questions.filter(item => save
   return [item.id, { ...(isOffered && { choice }), ...(typeof note === "string" && { note }) }];
 }));
 
-const answers = checkedAnswers(load(CONFIG.storageKey));
+const overlay = (base, edits) => Object.fromEntries(questions.map(({ id }) => [id, { ...base[id], ...edits[id] }]));
+const missingFrom = (base, edits) => Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(Object.entries(edits[id] || {}).filter(([field, value]) => value !== (base[id]?.[field] ?? "")))]));
+
+let answers = checkedAnswers(load(CONFIG.storageKey));
+let unsaved = checkedAnswers(load(UNSAVED_KEY) ?? answers);
+let baseline = {};
 let sent = load(SENT_KEY);
 let comments = null;
 let db = null;
@@ -302,7 +308,14 @@ let isSending = false;
 let selected = 0;
 
 const answerOf = item => answers[item.id] || {};
-const isAnswered = item => Boolean(answerOf(item).choice || (answerOf(item).note || "").trim());
+const holdsAnswer = entry => Boolean(entry?.choice || (entry?.note || "").trim());
+const isAnswered = item => holdsAnswer(answerOf(item));
+const edit = edits => {
+  answers = overlay(answers, edits);
+  unsaved = overlay(unsaved, edits);
+  store(CONFIG.storageKey, answers);
+  store(UNSAVED_KEY, unsaved);
+};
 
 const NUMBER_CELL = /^(?=.*\d)[\d,.\s%£$€+-]+$/;
 const tableHtml = table => {
@@ -340,11 +353,12 @@ $("queue").hidden = ITEMS.length < 2;
 document.querySelector(".page").classList.toggle("single", ITEMS.length < 2);
 $("dock").hidden = questions.length === 0;
 
-const answerText = () => {
+const answerText = (all = answers) => {
+  const answered = questions.filter(item => holdsAnswer(all[item.id]));
   const lines = [CONFIG.copyHeading, ""];
-  if (!questions.some(isAnswered)) lines.push("I cleared my earlier answers.");
-  for (const item of questions.filter(isAnswered)) {
-    const { choice, note } = answerOf(item);
+  if (!answered.length) lines.push("I cleared my earlier answers.");
+  for (const item of answered) {
+    const { choice, note } = all[item.id];
     lines.push(`**${item.tab}**${item.label ? ` (${item.label})` : ""}`);
     if (choice) lines.push(`- Decision: ${choice}`);
     if ((note || "").trim()) lines.push(`- Note: ${note.trim()}`);
@@ -388,8 +402,7 @@ const select = (index, shouldFocus) => {
   if (document.querySelector("main").getBoundingClientRect().top < 0) document.querySelector("main").scrollIntoView();
 };
 const change = (id, field, value) => {
-  answers[id] = { ...answers[id], [field]: value };
-  store(CONFIG.storageKey, answers);
+  edit({ [id]: { [field]: value } });
   $("receipt").hidden = true;
   draw();
 };
@@ -415,9 +428,8 @@ $("queue").addEventListener("keydown", event => {
   select(target, true);
 });
 $("clear").addEventListener("click", () => {
-  for (const item of questions) answers[item.id] = { choice: "", note: "" };
+  edit(Object.fromEntries(questions.map(({ id }) => [id, { choice: "", note: "" }])));
   for (const field of document.querySelectorAll("[data-note]")) field.value = "";
-  store(CONFIG.storageKey, answers);
   $("receipt").hidden = true;
   draw();
 });
@@ -449,16 +461,22 @@ const copyAnswers = async text => {
   markSent(text, "copied");
   receipt("Copied. Paste it into the chat.");
 };
-const saveAnswers = async text => {
+const saveAnswers = async (all, text) => {
   if (!db) return true;
-  const record = { answers: Object.fromEntries(questions.filter(isAnswered).map(item => [item.id, answerOf(item)])), text, sent_at: new Date().toISOString() };
-  try { await db.doc("answers/latest").set(record); return true; } catch { return false; }
+  const record = { answers: Object.fromEntries(Object.entries(all).filter(([, entry]) => holdsAnswer(entry))), text, sent_at: new Date().toISOString() };
+  try { await db.doc("answers/latest").set(record); } catch { return false; }
+  baseline = all;
+  unsaved = missingFrom(baseline, unsaved);
+  store(UNSAVED_KEY, unsaved);
+  return true;
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
 const deliver = async () => {
+  const pressed = { answers, unsaved };
   const isRead = await database.then(() => true, () => false);
-  const text = answerText();
-  if (!isRead || !await saveAnswers(text)) return receipt(NOT_SAVED, text);
+  const all = db ? overlay(baseline, pressed.unsaved) : pressed.answers;
+  const text = answerText(all);
+  if (!isRead || !await saveAnswers(all, text)) return receipt(NOT_SAVED, text);
   if (!comments) {
     markSent(text, "saved");
     return receipt("Saved. Tell Claude your answers are in.");
@@ -481,8 +499,12 @@ const useDatabase = async namespace => {
   if (!namespace) return;
   const snapshot = await namespace.doc("answers/latest").get();
   db = namespace;
-  if (!snapshot.exists) return draw();
-  for (const [id, saved] of Object.entries(checkedAnswers(snapshot.data().answers))) answers[id] = { ...saved, ...answers[id] };
+  if (!snapshot.exists) {
+    unsaved = overlay(answers, unsaved);
+    return draw();
+  }
+  baseline = checkedAnswers(snapshot.data().answers);
+  answers = overlay(baseline, unsaved);
   sent ??= { text: null };
   for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
   draw();

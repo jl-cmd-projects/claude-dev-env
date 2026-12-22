@@ -20,7 +20,7 @@ test('should save the picked answers for the owner and restore only choices the 
       window.all_writes = [];
       window.all_comments = [];
       const answers = {
-        get: async () => { if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier?.answers), data: () => earlier }; },
+        get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier?.answers), data: () => earlier }; },
         set: async record => { window.all_writes.push(record); await window.slow_save; },
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
@@ -36,6 +36,15 @@ test('should save the picked answers for the owner and restore only choices the 
     await page.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
     await page.goto('https://page.test/');
     return page;
+  };
+
+  const returning_storage = async () => {
+    const sender = await openPage(null);
+    await sender.locator('.option[data-id="date"]').first().click();
+    await sender.click('#send:text("Send answers")');
+    await sender.waitForFunction(() => window.all_comments.length);
+    await sender.locator('#send[disabled]').waitFor();
+    return sender.evaluate(() => ({ ...localStorage }));
   };
 
   const page = await openPage(null);
@@ -87,6 +96,25 @@ test('should save the picked answers for the owner and restore only choices the 
   await early.click('#send:text("Send answers")');
   await early.waitForFunction(() => window.all_writes.length);
   assert.deepEqual(await early.evaluate(() => [window.all_writes[0].answers.date.note, window.all_writes[0].answers.email]), ['Typed before the saved answers came', { choice: email_choice, note: 'Saved before' }]);
+
+  const newer = { answers: { ...saved.answers, date: { choice: '', note: 'Changed in another browser' } } };
+  const older = await openPage(newer);
+  await older.evaluate(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value); }, await returning_storage());
+  await older.reload();
+  await older.waitForFunction(() => document.querySelector('[data-note="date"]').value === 'Changed in another browser');
+  assert.equal(await older.locator('[aria-pressed="true"]').count(), 0);
+
+  const hasty = await openPage(null);
+  await hasty.addInitScript(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); });
+  await hasty.reload();
+  await hasty.locator('[data-note="date"]').fill('As sent');
+  await hasty.click('#send:text("Send answers")');
+  await hasty.locator('[data-note="date"]').fill('Typed later');
+  await hasty.evaluate(() => window.finish_read());
+  await hasty.waitForFunction(() => window.all_comments.length);
+  assert.equal(await hasty.evaluate(() => window.all_writes[0].answers.date.note), 'As sent');
+  assert.equal(await hasty.inputValue('[data-note="date"]'), 'Typed later');
+  await hasty.waitForSelector('#send:not([disabled])');
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
