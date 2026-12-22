@@ -132,6 +132,10 @@ PANEL_CONTENT_SELECTOR = ".drawer .content"
 ALL_DRAWN_TEXT_SELECTOR = ".canvas svg text, .drawer:not([hidden]) svg text"
 SHRUNK_TEXT_EXPRESSION = "(nodes)=>nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)*n.getScreenCTM().a<15.9).map(n=>n.textContent)"
 BOARD_LINK_SELECTOR = ".canvas a"
+EXPLAINS_BARS_EXPRESSION = (
+    "(panel, [points, labels]) => points.every((point, index) => panel.textContent.includes(String(point.values.y)) "
+    "&& panel.textContent.includes(labels[index] === point.label ? point.label : `${labels[index]}: ${point.label}`))"
+)
 CARD_CHART_TEXT_SELECTOR = ".node:has([data-step-chart]) text"
 CHART_CARD_SELECTOR = ".node:has([data-step-chart])"
 ALL_BAR_CHARTS_SELECTOR = '[data-step-chart="bar"], .drawer [data-embedded-chart="bar"]'

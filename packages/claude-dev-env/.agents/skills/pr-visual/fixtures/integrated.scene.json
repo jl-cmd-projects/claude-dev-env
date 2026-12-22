@@ -64,7 +64,7 @@
         "y_label": "Duration (ms)",
         "points": [
           {
-            "label": "Sample 1",
+            "label": "2024",
             "metrics": {
               "y": {
                 "source": 0,
@@ -73,7 +73,7 @@
             }
           },
           {
-            "label": "Sample 2",
+            "label": "2025",
             "metrics": {
               "y": {
                 "source": 0,
@@ -82,7 +82,7 @@
             }
           },
           {
-            "label": "Sample 3",
+            "label": "2026",
             "metrics": {
               "y": {
                 "source": 0,
@@ -155,7 +155,7 @@
             "metrics": {
               "y": {
                 "source": 0,
-                "pointer": "/samples/0/duration_ms"
+                "pointer": "/changes_ms/3"
               }
             }
           },
