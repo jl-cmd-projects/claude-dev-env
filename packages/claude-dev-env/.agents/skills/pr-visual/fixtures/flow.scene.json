@@ -174,8 +174,8 @@
         "title": "Captured fixture changes",
         "basis": "source-example",
         "caption": "Synthetic fixture values for renderer verification.",
-        "x_label": "Run",
-        "y_label": "Change (ms)",
+        "x_label": "Run of the synthetic measurement, in the order it was recorded",
+        "y_label": "Change against the first recorded measurement (milliseconds)",
         "unit": "ms",
         "points": [
           {
