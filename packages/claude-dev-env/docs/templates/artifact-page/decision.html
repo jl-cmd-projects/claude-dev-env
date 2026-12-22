@@ -353,6 +353,7 @@ const answerText = () => {
   return lines.join("\n");
 };
 const canSend = () => Boolean(db || comments);
+const isDelivered = () => comments ? sent.how === "sent" : Boolean(db) && sent.how !== "copied";
 const chosenTitle = item => item.options.find(option => option.decision === answerOf(item).choice)?.title;
 
 const draw = () => {
@@ -376,7 +377,7 @@ const draw = () => {
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && canSend());
+  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && isDelivered());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
@@ -492,7 +493,7 @@ const useComments = async namespace => {
   draw();
 };
 if (window.claude?.use) {
-  database = window.claude.use("db").catch(() => null).then(useDatabase);
+  database = window.claude.use("db").then(useDatabase);
   database.catch(() => {});
   window.claude.use("comments").then(useComments).catch(() => {});
 }

@@ -15,16 +15,22 @@ test('should save the picked answers for the owner and restore only choices the 
   context.after(() => browser.close());
 
   const openPage = async saved => {
-    const page = await (await browser.newContext()).newPage();
+    const page = await (await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })).newPage();
     await page.addInitScript(earlier => {
       window.all_writes = [];
       window.all_comments = [];
       const answers = {
-        get: async () => { if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier), data: () => earlier }; },
+        get: async () => { if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier?.answers), data: () => earlier }; },
         set: async record => { window.all_writes.push(record); await window.slow_save; },
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
-      window.claude = { use: async name => (name === 'db' ? { doc: () => answers } : comments) };
+      const connected = earlier === 'late' ? new Promise(resolve => { window.connect = resolve; }) : Promise.resolve();
+      window.claude = { use: async name => {
+        await connected;
+        if (name !== 'db') return comments;
+        if (earlier === 'refused') throw new Error('no database');
+        return { doc: () => answers };
+      } };
     }, saved);
     await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
     await page.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
@@ -56,12 +62,22 @@ test('should save the picked answers for the owner and restore only choices the 
     assert.equal(await reader.isDisabled('#send'), true);
   }
 
-  const unread = await openPage('unreadable');
-  await unread.locator('.option[data-id="date"]').first().click();
-  await unread.click('#send');
-  await unread.waitForSelector('#receipt:not([hidden])');
-  assert.match(await unread.innerText('#receipt'), /were not saved/);
-  assert.deepEqual(await unread.evaluate(() => [window.all_writes, window.all_comments]), [[], []]);
+  for (const fault of ['unreadable', 'refused']) {
+    const unread = await openPage(fault);
+    await unread.locator('.option[data-id="date"]').first().click();
+    await unread.click('#send:text("Send answers")');
+    await unread.waitForSelector('#receipt:not([hidden])');
+    assert.match(await unread.innerText('#receipt'), /were not saved/, fault);
+    assert.deepEqual(await unread.evaluate(() => [window.all_writes, window.all_comments]), [[], []], fault);
+  }
+
+  const late = await openPage('late');
+  await late.locator('.option[data-id="date"]').first().click();
+  await late.click('#send:text("Copy answers")');
+  await late.getByText('Copied. Paste it into the chat.').waitFor();
+  await late.evaluate(() => window.connect());
+  await late.locator('#send:text("Send answers")').waitFor();
+  assert.equal(await late.isDisabled('#send'), false);
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
