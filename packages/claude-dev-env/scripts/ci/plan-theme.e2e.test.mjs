@@ -10,7 +10,7 @@ const KIT_NAME_BY_PLAN_NAME = { paper: 'paper', card: 'surface', sunk: 'sunk', i
 const ALL_VIEWPORTS = [{ width: 1280, height: 720 }, { width: 390, height: 844 }];
 const FLOW_DIAGRAM = '<doc-flow><script type="text/plain">\nsaved -> sent : at the set time\nsent -> kept\n</script></doc-flow><doc-machine graph name="job"><script type="text/plain">\nmachine job initial saved\nstate saved\nstate sent final\nsaved -due-> sent\n</script></doc-machine>';
 const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
-const fixture = name => readFileSync(new URL(`fixtures/html-plan/${name}`, import.meta.url), 'utf8');
+const fixture = name => readFileSync(new URL(`../tests/fixtures/html-plan/${name}`, import.meta.url), 'utf8');
 const COMMIT = /[0-9a-f]{40}/;
 
 const readColors = names => {
