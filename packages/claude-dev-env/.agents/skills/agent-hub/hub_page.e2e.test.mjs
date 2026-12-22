@@ -35,6 +35,7 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
   });
   if (!page) return;
   await page.waitForSelector('#list h3');
+  assert.equal(await page.innerText('#scope'), '2 open agents on 1 machine');
   for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
     await page.selectOption('#sorts', sort);
     const list_text = await page.textContent('#list');

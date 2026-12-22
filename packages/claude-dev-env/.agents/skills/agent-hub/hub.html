@@ -27,7 +27,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
 h2 { font: 500 28px/1.2 var(--serif); }
@@ -149,6 +149,7 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
 <header class="masthead">
   <p class="stamp" id="stamp" role="status">Connecting</p>
   <h1 id="headline">Agent hub</h1>
+  <p id="scope" hidden></p>
   <p id="next" hidden></p>
 </header>
 <main class="page">
@@ -254,7 +255,7 @@ const timeFor = item => {
   return updated;
 };
 const linksFor = (item, is_card) => [item.url ? { label: "Open session", url: item.url } : null, ...item.links].filter(Boolean)
-  .map((each, index) => `<a${is_card ? ` class="button"` : ""} href="${escapeHtml(each.url)}" target="_blank" rel="noopener">${escapeHtml(each.label)}</a>`).join("");
+  .map(each => `<a${is_card ? ` class="button"` : ""} href="${escapeHtml(each.url)}" target="_blank" rel="noopener">${escapeHtml(each.label)}</a>`).join("");
 const nudgeFor = item => item.has_session && item.bucket !== "done" ? `<button type="button" data-nudge="${escapeHtml(item.id)}"${nudges.has(item.id) ? " disabled" : ""}>${escapeHtml(nudges.get(item.id) ?? "Nudge")}</button>` : "";
 const titleFor = item => `<h3><a href="/agent/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a>${item.is_unread ? ` <span class="chip">New</span>` : ""}</h3>`;
 const placeFor = item => [item.machine, item.counts ? `${item.counts.done} of ${count(item.counts.total, "task")} done` : "", item.parent_id ? "worker" : ""].filter(Boolean).join(", ");
@@ -302,6 +303,8 @@ const paint = () => {
   document.body.dataset.status = status;
   document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
   put("headline", headline);
+  $("scope").hidden = !open;
+  put("scope", `${count(open, "open agent")} on ${count(new Set(visible.map(item => item.machine)).size, "machine")}`);
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
   put("stamp", link === "live" ? `Agent hub, live${fetched ? `, sessions read ${ago(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.`);
   const timed = visible.filter(item => item.eta_seconds > 0 && item.bucket !== "done").sort((a, b) => a.eta_seconds - b.eta_seconds);
