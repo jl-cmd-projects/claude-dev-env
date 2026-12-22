@@ -397,7 +397,7 @@ const draw = () => {
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = isSending || (count === 0 && !sent && !hasUnsaved()) || (isSent && isDelivered() && !hasUnsaved());
+  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && isDelivered() && !hasUnsaved());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
@@ -482,32 +482,28 @@ const readRecord = async namespace => {
   return checkedAnswers(found);
 };
 const saveAnswers = async pressed => {
-  const saved_before = await readRecord(db);
-  const all = overlay(saved_before, pressed.unsaved);
-  const all_edits = questions.flatMap(({ id }) => Object.entries(pressed.unsaved[id] || {}).map(([field, value]) => ({ id, field, value })));
+  const all_edits = questions.flatMap(({ id }) => Object.entries(pressed[id] || {}).map(([field, value]) => ({ id, field, value })));
   const sent_at = new Date().toISOString();
   const all_results = await Promise.allSettled(all_edits.map(({ id, field, value }) => placeOf(db, { id, field }).set({ item: id, [field]: value, sent_at })));
   const all_failed = all_edits.filter((_, index) => all_results[index].status === "rejected");
-  record = all;
-  for (const { id, field } of all_failed) record = overlay(record, { [id]: { [field]: saved_before[id]?.[field] } });
-  unsaved = missingFrom(record, unsaved);
+  const isSaved = (id, field) => pressed[id]?.[field] !== undefined && !all_failed.some(each => each.id === id && each.field === field);
+  record = await readRecord(db).catch(() => overlay(record, keepFields(pressed, isSaved)));
+  unsaved = keepFields(unsaved, (id, field, value) => !isSaved(id, field) || value !== pressed[id][field]);
   answers = overlay(record, unsaved);
+  if (all_failed.length < all_edits.length) sent ??= { text: null };
   store(UNSAVED_KEY, unsaved);
   store(CONFIG.storageKey, answers);
   showNotes();
   const names = all_failed.map(({ id, field }) => `${questions.find(item => item.id === id).tab} (${field})`).join(", ");
-  return { all, names, is_none_saved: all_failed.length === all_edits.length && all_edits.length > 0 };
+  return { names, is_none_saved: all_edits.length > 0 && all_failed.length === all_edits.length };
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
 const deliver = async () => {
-  const pressed = { answers, unsaved };
-  const text_before = answerText(pressed.answers);
-  let saved;
-  try { saved = await saveAnswers(pressed); } catch { return receipt(NOT_SAVED, text_before); }
-  const { all, names, is_none_saved } = saved;
+  const text_before = answerText();
+  const { names, is_none_saved } = await saveAnswers(unsaved);
   if (is_none_saved) return receipt(NOT_SAVED, text_before);
   if (names) return receipt(`Not saved: ${names}. The rest is saved. Press Send to try again.`);
-  const text = answerText(all);
+  const text = answerText(record);
   if (!comments) {
     markSent(text, "saved");
     return receipt("Saved. Tell Claude your answers are in.");

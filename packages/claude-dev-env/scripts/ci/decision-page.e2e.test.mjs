@@ -24,7 +24,7 @@ test('should save the picked answers for the owner and restore only choices the 
         const [, id, field] = path.match(/^answers\/(.+)-(choice|note)$/);
         return {
           get: async () => { await window.slow_read; if (earlier === 'unreadable' || window.is_offline) throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
-          set: async record => { await window.slow_save; if (path === window.refused_path) throw new Error('refused'); window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
+          set: async record => { await window.slow_save; if (path === window.refused_path || window.is_offline) throw new Error('refused'); window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
         };
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { if (window.is_muted) throw new Error('muted'); window.all_comments.push(comment); return { threadId: 'thread' }; } };
@@ -118,6 +118,10 @@ test('should save the picked answers for the owner and restore only choices the 
   await muted.click('#clear');
   await muted.click('#send');
   await muted.waitForFunction(() => window.records.date.choice === '');
+  await muted.getByText('Saved, but Claude was not told.').waitFor();
+  await muted.evaluate(() => { window.is_muted = false; });
+  await muted.click('#send');
+  await muted.waitForFunction(() => window.all_comments.length);
 
   const paused = await openPage({ ...unseen, is_late: true });
   await paused.evaluate(() => window.connect());
@@ -191,7 +195,18 @@ test('should save the picked answers for the owner and restore only choices the 
   await second_tab.evaluate(() => window.finish_save());
   await second_tab.waitForFunction(() => window.all_comments.length);
   assert.deepEqual(await second_tab.evaluate(() => [window.records.date, window.records.email]), [newer.answers.date, { note: 'From the other tab', choice: email_choice }]);
-  assert.equal(await second_tab.inputValue('[data-note="date"]'), saved.date.note);
+  assert.equal(await second_tab.inputValue('[data-note="date"]'), 'Changed in another browser');
+  assert.match(await second_tab.evaluate(() => window.all_comments[0].text), /Changed in another browser/);
+  await second_tab.locator('#send[disabled]').waitFor();
+
+  await second_tab.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
+  await second_tab.locator('[data-note="email"]').fill('Mine');
+  await second_tab.click('#send');
+  await second_tab.evaluate(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); window.finish_save(); });
+  await second_tab.waitForFunction(() => window.records.email.note === 'Mine');
+  await second_tab.evaluate(() => { window.records.email.note = 'Theirs, a moment later'; window.finish_read(); });
+  await second_tab.waitForFunction(() => window.all_comments.length === 2);
+  assert.equal(await second_tab.inputValue('[data-note="email"]'), 'Theirs, a moment later');
   await second_tab.locator('#send[disabled]').waitFor();
 
   const busy = await openPage(null);
