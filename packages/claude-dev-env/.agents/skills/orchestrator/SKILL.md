@@ -100,15 +100,10 @@ Reuse a reachable worker whose context fits. Give a fresh worker the saved assig
 
 Register each delegated task before spawn and set one owner before the worker writes.
 Keep one writer per shared file. Isolate concurrent writers in separate worktrees or output directories.
-Pass the user's relevant words, goal ID, assignment locator, owned files, constraints, and acceptance check.
-Start each of these four lines with the exact label shown, without a bullet or markup:
-
-- `Outcome:` State what the user can do when the work passes its check.
-- `Scope settled:` Say what the user authorized and why the scope is clear. Name the owned files and patch location.
-- `Suggested route:` Give a starting point the worker may change. For independent changes, start each branch in a separate worktree from freshly fetched main or the repository's default branch.
-- `On a blocker:` Try another permitted route. Report the obstacle and evidence promptly. Hand the user only a step that needs their action.
-Pass the active standing-instruction loading requirements to every descendant.
-Use [executor consult blocks](reference/executor-consult-block.md) and the [consult contract](reference/consult-the-orchestrator.md).
+Write each brief from [the worker brief](../../../docs/agent-spawn-protocol.md), installed at `~/.claude/docs/agent-spawn-protocol.md`. Add the user's relevant words, the goal ID, and the assignment locator.
+For independent changes, start each branch in a separate worktree from freshly fetched main or the repository's default branch.
+Hand the user only a step that needs their action.
+Paste the consult block from [consult the orchestrator](reference/consult-the-orchestrator.md) into each executor's brief, and answer consults as it says.
 Send follow-ups only through a transport authorized by the current runtime and user.
 
 Read the evidence needed for your decision. Keep lengthy output in files and return short evidence pointers.
@@ -153,8 +148,7 @@ Report the result, evidence, and any remaining limit.
 | `reference/oversee-delegated-work.md` | Spawner review of delegated work before it reaches the user. |
 | `reference/platform-evidence.md` | Official Projects sources and coordinator report boundaries. |
 | `reference/scheduling.md` | Optional existing gate commands and owned wake lifecycle. |
-| `reference/consult-the-orchestrator.md` | Executor consults and four-signal replies. |
-| `reference/executor-consult-block.md` | Consult text for executor briefs. |
+| `reference/consult-the-orchestrator.md` | The consult block for executor briefs, and the four-signal replies. |
 | `reference/host-detect.md` | Runtime capability and model-policy selection. |
 | `reference/AGENTS.md` | Reference subtree instructions. |
 | `reference/.claude/CLAUDE.md` | Reference instruction import. |
