@@ -102,6 +102,7 @@ import {
     removePelePackage,
 } from './install-pele-package.mjs';
 import { seedCodexPstackModels } from './seed-codex-pstack-models.mjs';
+import { CLAUDE_PSTACK_SHEET_NAME, seedClaudePstackModels } from './seed-claude-pstack-models.mjs';
 import {
     removeCursorAgentsGuidanceHooks,
     writeCursorAgentsGuidanceHooks,
@@ -3494,6 +3495,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     if (!selectedGroups && shouldInstallMarketplacePlugin(PSTACK_PLUGIN_SPEC)) {
         const pstackPlugin = installPstackPluginForHosts();
         summary.pstackPlugin = pstackPlugin;
+        summary.claudePstackModels = seedClaudePstackModels(CLAUDE_HOME);
+        if (summary.claudePstackModels) {
+            allInstalledFiles.push(summary.claudePstackModels);
+            allUserOwnedPreferencePaths.add(summary.claudePstackModels);
+            console.log(`  \u2713 ${summary.claudePstackModels} (pstack model sheet)`);
+        }
         if (pstackPlugin.hosts.some(host => host.host === 'codex' && host.status === 'installed')) {
             summary.codexPstackModels = seedCodexPstackModels(
                 INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
@@ -3805,7 +3812,10 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     if (existsSync(agentsHubSource)) {
         const agentsHubDest = join(AGENTS_HOME, 'AGENTS.md');
         const claudeHubDest = join(CLAUDE_HOME, 'CLAUDE.md');
-        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n`;
+        const pstackSheetImport = existsSync(join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME))
+            ? `@${CLAUDE_PSTACK_SHEET_NAME}\n`
+            : '';
+        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n${pstackSheetImport}`;
         const allHubWrites = [
             { destPath: agentsHubDest, text: readFileSync(agentsHubSource, 'utf8'), label: 'AGENTS.md', role: 'shared guidance' },
             { destPath: claudeHubDest, text: claudeHubText, label: 'CLAUDE.md', role: 'hub' },

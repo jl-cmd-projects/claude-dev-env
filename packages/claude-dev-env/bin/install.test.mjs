@@ -3397,10 +3397,17 @@ test('a full install adds the pstack marketplace and plugin on both hosts', t =>
     assert.match(agents, /^feature, refactoring: gpt-6\.2-sol$/m);
     assert.doesNotMatch(agents, /^session hook:/m);
     assertOmitsSkillLoadSentence(agents);
-    assert.equal(existsSync(join(sandbox.homeDirectory, '.claude', 'pstack-models.md')), false);
+    const claudeHome = join(sandbox.homeDirectory, '.claude');
+    const claudeSheetPath = join(claudeHome, 'pstack-models.md');
+    assert.match(readFileSync(claudeSheetPath, 'utf8'), /^feature, refactoring: sonnet @medium$/m);
+    assert.equal(readFileSync(join(claudeHome, 'CLAUDE.md'), 'utf8'), '@../.agents/AGENTS.md\n@pstack-models.md\n');
+    writeFileSync(claudeSheetPath, 'bug-fix: haiku\n');
+    runPstackInstaller(sandbox.homeDirectory, [], sandbox.environment);
+    assert.equal(readFileSync(claudeSheetPath, 'utf8'), 'bug-fix: haiku\n');
     const manifestPath = join(sandbox.homeDirectory, '.claude', '.claude-dev-env-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     assert.equal(manifest.files.includes(join(codexHome, 'pstack-models.md')), false);
+    assert.equal(manifest.files.includes(claudeSheetPath), false);
     assert.equal(manifest.files.includes(join(codexHome, 'AGENTS.md')), false);
 });
 
