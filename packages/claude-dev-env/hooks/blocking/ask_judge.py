@@ -58,6 +58,12 @@ def failure_reason(answer_text: str | None) -> str | None:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
+def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
+    if answer_text is None:
+        log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=check_name))
+    return failure_reason(answer_text)
+
+
 def _broken_reason(answer_text: str) -> str:
     reason_match = re.search(BROKEN_REASON_PATTERN, answer_text, re.DOTALL)
     words = reason_match.group(1).split() if reason_match else []
@@ -108,12 +114,9 @@ def main() -> None:
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
         )
-        all_reasons = []
-        for each_check, each_answer in zip((ASK_CHECK_NAME, CLAIM_CHECK_NAME), all_answers):
-            if each_answer is None:
-                log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=each_check))
-            all_reasons.append(failure_reason(each_answer))
-        ask_reason, claim_reason = all_reasons
+        ask_reason, claim_reason = map(
+            _judged_reason, (ASK_CHECK_NAME, CLAIM_CHECK_NAME), all_answers
+        )
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))
