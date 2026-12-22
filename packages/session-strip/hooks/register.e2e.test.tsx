@@ -11,6 +11,11 @@ const band = (surface: 'desktop' | 'terminal' | 'mobile' | 'vscode') =>
 test('the desktop task list shows step by step, then the question, on every surface', async ($, on) => {
   on('tool.call', () => ({ result: {} }))
   on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] } as never)
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', advance: true } as never)
   await $.turn.complete({ answer: 'Done.\nShip it?', reason: 'answer' } as never)
@@ -25,6 +30,11 @@ test('the desktop task list shows step by step, then the question, on every surf
 
 test('the cloud task tools fill the same list', async ($, on) => {
   on('tool.call', () => ({ result: { task: { id: '7', subject: 'Ship it' } } }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
   await $.tool.call({ tool: 'TaskCreate', subject: 'Ship it' } as never)
   await $.tool.call({ tool: 'TaskUpdate', taskId: '7', status: 'in_progress' } as never)
   const ui = await $.ui.mount(band('desktop'))
