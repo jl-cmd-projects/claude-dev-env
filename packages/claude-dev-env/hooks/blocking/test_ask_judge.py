@@ -175,3 +175,15 @@ def test_the_registered_chat_hook_refuses_an_ask_and_lets_a_claim_post_e2e(tmp_p
     assert denied["permissionDecision"] == "deny"
     assert "permissionDecision" not in posted
     assert posted["additionalContext"] == "Facts: 1."
+
+
+def test_a_quoted_failure_with_a_quoted_word_after_it_passes(tmp_path: Path) -> None:
+    quoted = 'The example verdict is {"ok": false}. The "push" line is unclear.'
+    assert _run_hook(tmp_path, quoted, PASS) == ""
+
+
+def test_a_broken_reason_with_a_brace_is_kept_whole(tmp_path: Path) -> None:
+    broken = '{"ok": false, "reason": "Needless ask: "Push ${BRANCH} now?""}'
+    answer = json.loads(_run_hook(tmp_path, broken, PASS))
+    reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+    assert reason == 'Needless ask: "Push ${BRANCH} now?"'

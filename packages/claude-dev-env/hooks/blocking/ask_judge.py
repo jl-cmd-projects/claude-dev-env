@@ -32,30 +32,31 @@ from hooks_constants.ask_judge_constants import (
     ASK_WORDING_PATTERN,
     BROKEN_ANSWER_TAIL_PATTERN,
     BROKEN_REASON_PATTERN,
-    CHECK_NO_ANSWER_TEMPLATE,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     FAILING_ANSWER_PATTERN,
     HELD_ASK_REASON,
     HELD_ASKS_FOLDER_NAME,
     HOOK_INPUT_PLACEHOLDER,
+    JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
     QUOTED_OR_LINKED_PATTERN,
     SELF_CHECK_REMINDER,
+    TEXT_VALUE_SEPARATOR,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
 
 
-def failure_reason(answer_text: str) -> str | None:
+def failure_reason(answer_text: str, check_name: str) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
     verdict = _final_verdict(answer_text)
     if verdict is None:
-        log_no_verdict(NO_VERDICT_LOG_MESSAGE)
+        log_no_verdict(NO_VERDICT_LOG_MESSAGE, JUDGE_NAME_TEMPLATE.format(check=check_name))
         return None
     if verdict.get(VERDICT_PASS_KEY) is not False:
         return None
@@ -78,7 +79,7 @@ def _held_ask_reason(hook_input: str) -> str | None:
     try:
         payload = json.loads(hook_input)
         message = json.dumps(payload["tool_input"], sort_keys=True)
-        typed_text = "\n".join(_text_values(payload["tool_input"]))
+        typed_text = TEXT_VALUE_SEPARATOR.join(_text_values(payload["tool_input"]))
         prose = re.sub(QUOTED_OR_LINKED_PATTERN, " ", typed_text, flags=re.DOTALL)
         if not re.search(ASK_WORDING_PATTERN, prose):
             return None
@@ -92,10 +93,7 @@ def _held_ask_reason(hook_input: str) -> str | None:
 
 
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
-    if answer_text is None:
-        log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=check_name))
-        return None
-    return failure_reason(answer_text)
+    return None if answer_text is None else failure_reason(answer_text, check_name)
 
 
 def _broken_reason(answer_text: str) -> str:
@@ -122,21 +120,22 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
             final_verdict, final_start, final_end = candidate, each_start, decoded_end
     answer_tail = answer_text[final_end:]
-    if final_verdict and not re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_tail):
-        is_quoted_failure = (
-            final_verdict[VERDICT_PASS_KEY] is False
-            and not re.fullmatch(ANSWER_START_PATTERN, answer_text[:final_start])
-            and not re.fullmatch(ANSWER_END_PATTERN, answer_tail)
-        )
-        return None if is_quoted_failure else final_verdict
-    has_broken_failure = any(
+    is_quoted_failure = (
+        final_verdict is not None
+        and final_verdict[VERDICT_PASS_KEY] is False
+        and not re.fullmatch(ANSWER_START_PATTERN, answer_text[:final_start])
+        and not re.fullmatch(ANSWER_END_PATTERN, answer_tail)
+    )
+    has_broken_failure = (
+        final_verdict is None or re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_tail) is not None
+    ) and any(
         each_match.start() >= final_end
         and not any(each_match.start() in each_span for each_span in all_decoded_spans)
         for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
     )
     if has_broken_failure:
         return {VERDICT_PASS_KEY: False, VERDICT_REASON_KEY: _broken_reason(answer_tail)}
-    return final_verdict
+    return None if is_quoted_failure else final_verdict
 
 
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
@@ -161,12 +160,14 @@ def main() -> None:
         return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
-            lambda each_prompt: model_answer(
+            lambda each_prompt, each_check: model_answer(
                 judge_command(claude_path),
                 each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input) + ANSWER_QUOTING_RULE,
                 JUDGE_TIMEOUT_SECONDS,
+                judge_name=JUDGE_NAME_TEMPLATE.format(check=each_check),
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
+            (ASK_CHECK_NAME, CLAIM_CHECK_NAME),
         )
         ask_reason, claim_reason = map(
             _judged_reason, (ASK_CHECK_NAME, CLAIM_CHECK_NAME), all_answers

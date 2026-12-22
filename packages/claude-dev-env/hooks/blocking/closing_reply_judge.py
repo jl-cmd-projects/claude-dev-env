@@ -61,6 +61,7 @@ from hooks_constants.closing_reply_judge_constants import (
     ANSWER_RESULT_KEY,
     CHILD_DECODE_ERRORS,
     CHILD_TEXT_ENCODING,
+    CLOSING_REPLY_JUDGE_NAME,
     COMMAND_ARGS_PATTERN,
     COMMAND_NAME_PATTERN,
     COMMAND_PART_SEPARATOR,
@@ -118,9 +119,9 @@ def _log(diagnostic_text: str) -> None:
         return
 
 
-def log_no_verdict(reason: str) -> None:
+def log_no_verdict(reason: str, judge_name: str = CLOSING_REPLY_JUDGE_NAME) -> None:
     """Write one line to the judge log that names why the judge gave no verdict."""
-    _log(NO_VERDICT_LOG_TEMPLATE.format(reason=reason))
+    _log(NO_VERDICT_LOG_TEMPLATE.format(judge=judge_name, reason=reason))
 
 
 def _prompt_kind_and_text(prompt_text: str) -> tuple[str, str]:
@@ -198,17 +199,17 @@ def is_judge_available() -> bool:
     return judge_executable() is not None
 
 
-def _answer_result(stdout_text: str) -> str | None:
+def _answer_result(stdout_text: str, judge_name: str) -> str | None:
     try:
         answer = json.loads(stdout_text)
     except (ValueError, RecursionError):
-        log_no_verdict(NOT_JSON_REASON)
+        log_no_verdict(NOT_JSON_REASON, judge_name)
         return None
     if not isinstance(answer, dict) or not isinstance(answer.get(ANSWER_RESULT_KEY), str):
-        log_no_verdict(NOT_JSON_REASON)
+        log_no_verdict(NOT_JSON_REASON, judge_name)
         return None
     if answer.get(ANSWER_IS_ERROR_KEY) is True:
-        log_no_verdict(ERROR_ANSWER_REASON)
+        log_no_verdict(ERROR_ANSWER_REASON, judge_name)
         return None
     return answer[ANSWER_RESULT_KEY]
 
@@ -219,6 +220,7 @@ def model_answer(
     timeout_seconds: float,
     all_folder_files: Mapping[str, str] | None = None,
     all_extra_settings: Mapping[str, str] | None = None,
+    judge_name: str = CLOSING_REPLY_JUDGE_NAME,
 ) -> str | None:
     """Run one ``claude -p`` command in a new folder and return its result text, or None after logging why there is none.
 
@@ -228,6 +230,7 @@ def model_answer(
         timeout_seconds: How long the child may run.
         all_folder_files: The text of each file the child's folder holds, by file name.
         all_extra_settings: Environment variables the child gets on top of ``child_environment``.
+        judge_name: The judge the log line names when there is no verdict.
     """
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as child_folder:
@@ -247,15 +250,17 @@ def model_answer(
                 input=prompt,
             )
     except subprocess.TimeoutExpired:
-        log_no_verdict(TIMEOUT_REASON)
+        log_no_verdict(TIMEOUT_REASON, judge_name)
         return None
     except OSError:
-        log_no_verdict(START_FAILURE_REASON)
+        log_no_verdict(START_FAILURE_REASON, judge_name)
         return None
     if completed_process.returncode != 0:
-        log_no_verdict(EXIT_CODE_REASON_TEMPLATE.format(exit_code=completed_process.returncode))
+        log_no_verdict(
+            EXIT_CODE_REASON_TEMPLATE.format(exit_code=completed_process.returncode), judge_name
+        )
         return None
-    return _answer_result(completed_process.stdout)
+    return _answer_result(completed_process.stdout, judge_name)
 
 
 def _raised_span(

@@ -7,6 +7,7 @@ from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_A
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
+TEXT_VALUE_SEPARATOR = "\n"
 MISSING_REASON = "The message check failed it and gave no reason."
 ANSWER_QUOTING_RULE = (
     "\n\nWrite valid JSON: keep double quotes around its keys and string values. "
@@ -14,12 +15,12 @@ ANSWER_QUOTING_RULE = (
 )
 FAILING_ANSWER_PATTERN = r'"ok"\s*:\s*false'
 BROKEN_REASON_PATTERN = (
-    r'"reason"\s*:\s*["\'](.+?)["\']?\s*(?:,\s*"ok"\s*:\s*false\s*)?\}'
+    r'"reason"\s*:\s*["\'](.+?)["\']\s*(?:,\s*"ok"\s*:\s*false\s*)?\}'
 )
 ASK_CHECK_NAME = "needed ask"
 CLAIM_CHECK_NAME = "claim source"
-CHECK_NO_ANSWER_TEMPLATE = "ask judge: the {check} check gave no answer"
-NO_VERDICT_LOG_MESSAGE = "ask judge: a judge answer held no verdict, so that check passed"
+JUDGE_NAME_TEMPLATE = "ask judge {check} check"
+NO_VERDICT_LOG_MESSAGE = "the answer held no verdict, so that check passed"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
 ASK_WORDING_PATTERN = r"(?i)\?|\b(?:want me to|should I|let me know|needs your|waiting on you)\b"

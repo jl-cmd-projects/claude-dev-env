@@ -426,7 +426,7 @@ def test_should_write_one_log_line_per_missing_verdict(monkeypatch: pytest.Monke
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     log_no_verdict("the transcript cannot be read")
     [log_line] = _log_text(tmp_path).splitlines()
-    assert log_line.endswith("judge gave no verdict: the transcript cannot be read")
+    assert log_line.endswith("closing reply judge gave no verdict: the transcript cannot be read")
 
 
 def test_should_keep_a_decision_list_that_ends_the_reply_under_in_progress() -> None:
