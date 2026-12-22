@@ -92,7 +92,7 @@ def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) ->
 
 def test_should_take_every_light_and_dark_plan_color_from_the_kit() -> None:
     all_kit_colors, all_plan_colors = (
-        set(re.findall(r"light-dark\([^)]*\)", each_path.read_text(encoding="utf-8")))
+        set(re.findall(r"var\(--light, .*?\) var\(--dark, .*?\)", each_path.read_text(encoding="utf-8")))
         for each_path in (
             _TEMPLATES_DIRECTORY / "artifact-page" / "kit.css",
             _TEMPLATES_DIRECTORY / "html-plan" / "house.css",

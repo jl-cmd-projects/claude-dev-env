@@ -1,17 +1,18 @@
-:root { color-scheme: light dark; }
+:root { color-scheme: light dark; --light: initial; --dark: ; }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
+:root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
 :root:root:root {
-  --paper: light-dark(#f7f7f4, #12151a); --card: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
-  --ink: light-dark(#14181d, #eef1f4); --ink-2: var(--ink); --ink-3: var(--ink);
-  --line: light-dark(#cfd5db, #39414d); --line-2: var(--line);
-  --band: light-dark(#0f2f57, #0b1f3a);
-  --accent: light-dark(#12437f, #a9caff); --accent-soft: light-dark(#e4edfa, #1a2a42); --on-accent: light-dark(#ffffff, #0a1220);
+  --paper: var(--light, #f7f7f4) var(--dark, #12151a); --card: var(--light, #ffffff) var(--dark, #1b1f27); --sunk: var(--light, #eceeed) var(--dark, #0c0e12);
+  --ink: var(--light, #14181d) var(--dark, #eef1f4); --ink-2: var(--ink); --ink-3: var(--ink);
+  --line: var(--light, #cfd5db) var(--dark, #39414d); --line-2: var(--line);
+  --band: var(--light, #0f2f57) var(--dark, #0b1f3a);
+  --accent: var(--light, #12437f) var(--dark, #a9caff); --accent-soft: var(--light, #e4edfa) var(--dark, #1a2a42); --on-accent: var(--light, #ffffff) var(--dark, #0a1220);
   --blue: var(--accent); --blue-soft: var(--accent-soft);
-  --amber: light-dark(#6b3d00, #f3c277); --amber-soft: light-dark(#fdeccb, #33260f);
-  --red: light-dark(#8a1c13, #ffb3a9); --red-soft: light-dark(#fde5e1, #3a1d1b);
-  --green: light-dark(#0b5030, #86dcab); --green-soft: light-dark(#ddf1e5, #14301f);
-  --purple: light-dark(#3c4758, #c3ccda); --purple-soft: light-dark(#e9ecf0, #252b35);
+  --amber: var(--light, #6b3d00) var(--dark, #f3c277); --amber-soft: var(--light, #fdeccb) var(--dark, #33260f);
+  --red: var(--light, #8a1c13) var(--dark, #ffb3a9); --red-soft: var(--light, #fde5e1) var(--dark, #3a1d1b);
+  --green: var(--light, #0b5030) var(--dark, #86dcab); --green-soft: var(--light, #ddf1e5) var(--dark, #14301f);
+  --purple: var(--light, #3c4758) var(--dark, #c3ccda); --purple-soft: var(--light, #e9ecf0) var(--dark, #252b35);
   --serif: "Newsreader", Georgia, "Times New Roman", serif;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;

@@ -1,14 +1,14 @@
 :root {
-  color-scheme: light dark;
-  --paper: light-dark(#f7f7f4, #12151a); --surface: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
-  --ink: light-dark(#14181d, #eef1f4); --line: light-dark(#cfd5db, #39414d); --edge: light-dark(#6a7480, #7d8998);
-  --band: light-dark(#0f2f57, #0b1f3a); --band-ink: #ffffff; --band-line: #6f93c2;
-  --accent: light-dark(#12437f, #a9caff); --accent-wash: light-dark(#e4edfa, #1a2a42); --accent-ink: light-dark(#ffffff, #0a1220);
-  --you: light-dark(#6b3d00, #f3c277); --you-wash: light-dark(#fdeccb, #33260f);
-  --stuck: light-dark(#8a1c13, #ffb3a9); --stuck-wash: light-dark(#fde5e1, #3a1d1b);
-  --moving: light-dark(#12437f, #a9caff); --moving-wash: light-dark(#e4edfa, #1a2a42);
-  --done: light-dark(#0b5030, #86dcab); --done-wash: light-dark(#ddf1e5, #14301f);
-  --idle: light-dark(#3c4758, #c3ccda); --idle-wash: light-dark(#e9ecf0, #252b35);
+  color-scheme: light dark; --light: initial; --dark: ;
+  --paper: var(--light, #f7f7f4) var(--dark, #12151a); --surface: var(--light, #ffffff) var(--dark, #1b1f27); --sunk: var(--light, #eceeed) var(--dark, #0c0e12);
+  --ink: var(--light, #14181d) var(--dark, #eef1f4); --line: var(--light, #cfd5db) var(--dark, #39414d); --edge: var(--light, #6a7480) var(--dark, #7d8998);
+  --band: var(--light, #0f2f57) var(--dark, #0b1f3a); --band-ink: #ffffff; --band-line: #6f93c2;
+  --accent: var(--light, #12437f) var(--dark, #a9caff); --accent-wash: var(--light, #e4edfa) var(--dark, #1a2a42); --accent-ink: var(--light, #ffffff) var(--dark, #0a1220);
+  --you: var(--light, #6b3d00) var(--dark, #f3c277); --you-wash: var(--light, #fdeccb) var(--dark, #33260f);
+  --stuck: var(--light, #8a1c13) var(--dark, #ffb3a9); --stuck-wash: var(--light, #fde5e1) var(--dark, #3a1d1b);
+  --moving: var(--light, #12437f) var(--dark, #a9caff); --moving-wash: var(--light, #e4edfa) var(--dark, #1a2a42);
+  --done: var(--light, #0b5030) var(--dark, #86dcab); --done-wash: var(--light, #ddf1e5) var(--dark, #14301f);
+  --idle: var(--light, #3c4758) var(--dark, #c3ccda); --idle-wash: var(--light, #e9ecf0) var(--dark, #252b35);
   --serif: "Newsreader", Georgia, "Times New Roman", serif;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -16,8 +16,8 @@
   --gutter: max(5vw, 16px); --round: 10px;
 }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
-@supports not (color: light-dark(red, red)) { :root { --band: #0f2f57; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
+:root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
