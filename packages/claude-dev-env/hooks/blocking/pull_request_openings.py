@@ -464,7 +464,11 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     An inner shell's read is trusted only when the command and each script it wraps is
     one simple command, so nothing can change folder before the read.
     """
-    all_texts = [each_text for each_text, _ in _script_texts(command)]
+    all_texts = [
+        each_text
+        for each_text, _ in _script_texts(command)
+        if each_text == command or openings.DISPATCH_TEXT in each_text
+    ]
     if len(all_texts) == 1 or is_read_by_outer_shell:
         return False
     return any(

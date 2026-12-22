@@ -65,6 +65,7 @@ OWN_CALL_REASON = (
     "This command also commits or changes the branch, so the check cannot read the pull request yet."
     " Run those steps first, then open the pull request or mark it ready in a call of its own."
 )
+DISPATCH_TEXT = "workflow run"
 WINDOWS_PROGRAM_SUFFIX = ".exe"
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "cat", "eval"}
