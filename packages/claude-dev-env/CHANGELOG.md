@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.0...claude-dev-env-v8.201.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** share one command parse in the pull request body check ([#3066](https://github.com/jl-cmd-projects/claude-dev-env/issues/3066)) ([3aac59d](https://github.com/jl-cmd-projects/claude-dev-env/commit/3aac59d2d13e18426e33209f1746efa38806cab2))
+
 ## [8.201.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.3...claude-dev-env-v8.201.0) (2026-12-21)
 
 
