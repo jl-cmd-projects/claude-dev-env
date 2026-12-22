@@ -45,6 +45,15 @@ test('should save the picked answers for the owner and restore only choices the 
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
   assert.equal(await restored.locator('img').count(), 0);
 
+  for (const reader of [page, restored]) {
+    const already_saved = await reader.evaluate(() => window.all_writes.length);
+    await reader.click('#clear');
+    await reader.click('#send');
+    await reader.waitForFunction(count => window.all_writes.length > count, already_saved);
+    assert.deepEqual(await reader.evaluate(() => window.all_writes.at(-1).answers), {});
+    assert.equal(await reader.isDisabled('#send'), true);
+  }
+
   const unread = await openPage('unreadable');
   await unread.locator('.option[data-id="date"]').first().click();
   await unread.click('#send');

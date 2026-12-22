@@ -27,7 +27,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
 h2 { font: 500 28px/1.2 var(--serif); }
@@ -334,7 +334,7 @@ $("masthead").innerHTML = `<p class="stamp">${esc(CONFIG.topline)}</p><h1>${esc(
 
 $("footnote").textContent = CONFIG.footnote || "";
 $("footnote").hidden = !CONFIG.footnote;
-$("queue").innerHTML = ITEMS.map((item, index) => `${item.group && item.group !== ITEMS[index - 1]?.group ? `<h2>${esc(item.group)}</h2>` : ""}<button type="button" class="tab" role="tab" id="tab-${esc(item.id)}" aria-controls="panel-${esc(item.id)}" data-tab="${esc(item.id)}"><span class="mark"></span><span class="number">${index + 1}</span><span class="words">${esc(item.tab)}<span class="answer"></span></span></button>`).join("");
+$("queue").innerHTML = ITEMS.map((item, index) => `${item.group && item.group !== ITEMS[index - 1]?.group ? `<h2 role="presentation">${esc(item.group)}</h2>` : ""}<button type="button" class="tab" role="tab" id="tab-${esc(item.id)}" aria-controls="panel-${esc(item.id)}" data-tab="${esc(item.id)}"><span class="mark"></span><span class="number">${index + 1}</span><span class="words">${esc(item.tab)}<span class="answer"></span></span></button>`).join("");
 $("panels").innerHTML = ITEMS.length
   ? ITEMS.map(item => `<section class="panel" role="tabpanel" id="panel-${esc(item.id)}" aria-labelledby="tab-${esc(item.id)}">${panelHtml(item)}</section>`).join("")
   : '<div class="empty"><p>Questions appear here once there is something to decide.</p></div>';
@@ -344,6 +344,7 @@ $("dock").hidden = questions.length === 0;
 
 const answerText = () => {
   const lines = [CONFIG.copyHeading, ""];
+  if (!questions.some(isAnswered)) lines.push("I cleared my earlier answers.");
   for (const item of questions.filter(isAnswered)) {
     const { choice, note } = answerOf(item);
     lines.push(`**${item.tab}**${item.label ? ` (${item.label})` : ""}`);
@@ -372,12 +373,12 @@ const draw = () => {
   });
   for (const option of document.querySelectorAll(".option")) option.setAttribute("aria-pressed", String(answers[option.dataset.id]?.choice === option.dataset.choice));
   const count = questions.filter(isAnswered).length;
-  const isSent = count > 0 && sent?.text === answerText();
+  const isSent = sent?.text === answerText();
   $("status").textContent = `${count} of ${questions.length} answered${isSent ? `, ${sent.how} at ${sent.at}` : ""}`;
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = count === 0 || (isSent && canSend());
+  $("send").disabled = (count === 0 && !sent) || (isSent && canSend());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
@@ -481,6 +482,7 @@ const useDatabase = async namespace => {
   draw();
   if (!snapshot.exists || load(CONFIG.storageKey) !== null || Object.keys(answers).length) return;
   Object.assign(answers, checkedAnswers(snapshot.data().answers));
+  sent = { text: null };
   for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
   draw();
 };
