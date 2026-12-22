@@ -122,8 +122,8 @@ const refreshPeers = async () => {
   paint();
   try {
     const reply = await post("/api/peers/refresh", {});
-    const result = await reply.json();
-    peers_words = reply.ok ? count(result.saved, "cloud session") : result.error;
+    const answer = await reply.json();
+    peers_words = reply.ok ? count(answer.saved, "cloud session") : answer.error;
   } catch (error) {
     peers_words = "Refresh failed";
   }
@@ -136,8 +136,8 @@ const nudge = async id => {
   paint();
   try {
     const reply = await post("/api/nudge", { id });
-    const result = await reply.json();
-    nudges.set(id, !reply.ok ? result.error : result.delivered ? "Nudged" : result.result);
+    const answer = await reply.json();
+    nudges.set(id, !reply.ok ? answer.error : answer.delivered ? "Nudged" : answer.result);
   } catch (error) {
     nudges.set(id, "Nudge failed");
   }

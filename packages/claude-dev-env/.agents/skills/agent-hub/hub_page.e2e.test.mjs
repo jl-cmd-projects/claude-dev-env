@@ -54,7 +54,7 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
     await page.selectOption('#sorts', sort);
     const list_text = await page.textContent('main');
     assert.match(list_text, /Pick the launch week\./, sort);
-    assert.match(await page.textContent('[data-row="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
+    assert.match(await page.textContent('[data-item="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
     assert.match(list_text, /Drafting the launch list/, sort);
     assert.match(list_text, /Renamed every label/, sort);
     assert.match(list_text, /Its status failed the checks: \S/, sort);
@@ -83,7 +83,7 @@ test('should show the time left, the last update and the last finish in every so
 
   await post(new URL('/api/status/session_linked', page.url()), { ...timedStatus('Many links'), links: Array.from({ length: 6 }, (_, index) => ({ label: `The long and careful write-up of design number ${index}`, url: `https://example.com/${index}` })) });
   await page.locator('main').getByText('Many links').waitFor();
-  const [about, row] = await page.locator('li[data-row]', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('h3').parentElement, agent].map(node => node.getBoundingClientRect().width));
+  const [about, row] = await page.locator('li[data-item]', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('h3').parentElement, agent].map(node => node.getBoundingClientRect().width));
   assert.ok(about > row * 0.4, `${about} of ${row}`);
   assert.match(await page.innerText('#figures'), /^2\s+open agents$/);
 
@@ -98,7 +98,7 @@ test('should keep the keyboard on the same agent when two agents share a link an
   const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links }, session_beta: { ...timedStatus('Beta'), links } } });
   if (!page) return;
   await page.selectOption('#sorts', 'title');
-  const link = page.locator('li[data-row]', { hasText: 'Beta' }).getByText('Plan');
+  const link = page.locator('li[data-item]', { hasText: 'Beta' }).getByText('Plan');
   await link.focus();
   await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Zeta'), links });
   await page.locator('main').getByText('Zeta').waitFor();
