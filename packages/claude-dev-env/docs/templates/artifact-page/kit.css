@@ -19,7 +19,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
 h2 { font: 500 28px/1.2 var(--serif); }
