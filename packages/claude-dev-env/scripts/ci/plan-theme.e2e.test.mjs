@@ -4,40 +4,88 @@ import test from 'node:test';
 
 import { chromium } from 'playwright';
 
-const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
+const PLUGIN_ADDRESS = 'https://raw.githubusercontent.com/anthropics/claude-plugins-community/d384e89be45cda3353221d11b877b9b2c869d7b6/html-plan/skills/html-plan/';
+const ALL_PLUGIN_FILES = ['examples/scheduled-send.html', 'runtime/htmlplan.css', 'runtime/htmlplan.js'];
 const KIT_NAME_BY_PLAN_NAME = { paper: 'paper', card: 'surface', sunk: 'sunk', ink: 'ink', line: 'line', band: 'band', accent: 'accent', 'accent-soft': 'accent-wash', amber: 'you', red: 'stuck', green: 'done', purple: 'idle' };
-const plugin_colors = Object.keys(KIT_NAME_BY_PLAN_NAME).map(name => `--${name}: magenta;`).join(' ');
-const plugin_css = process.env.HTML_PLAN_STYLESHEET ? readFileSync(process.env.HTML_PLAN_STYLESHEET, 'utf8') : `:root { ${plugin_colors} } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${plugin_colors} } } :root[data-theme="dark"] { ${plugin_colors} } body { background: var(--paper); color: var(--ink); }`;
+const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
 
-test('should paint a plan page in the kit colors in every theme', async context => {
+const fetchPluginFile = async name => {
+  const reply = await fetch(PLUGIN_ADDRESS + name, { signal: AbortSignal.timeout(20000) });
+  assert.equal(reply.ok, true, `${name}: ${reply.status}`);
+  return reply.text();
+};
+
+const readColors = names => {
+  const page_color = [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor).find(color => color !== 'rgba(0, 0, 0, 0)');
+  return [page_color, getComputedStyle(document.body).color, ...names.map(name => {
+    const swatch = document.body.appendChild(document.createElement('i'));
+    swatch.style.color = `var(--${name})`;
+    const { color } = getComputedStyle(swatch);
+    swatch.remove();
+    return color;
+  })];
+};
+
+const findHardToRead = () => {
+  for (const kind of ['', 'nw-cmark', 'lost']) document.body.insertAdjacentHTML('beforeend', `<button class="nw-pin-dot ${kind}">1</button>`);
+  const channels = color => color.match(/[\d.]+/g).map(Number);
+  const luminance = color => channels(color).slice(0, 3).map(part => part / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)).reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
+  const backgroundOf = node => {
+    for (let host = node; host; host = host.parentElement) {
+      const { backgroundColor } = getComputedStyle(host);
+      if ((channels(backgroundColor)[3] ?? 1) === 1) return backgroundColor;
+    }
+    return 'rgb(255, 255, 255)';
+  };
+  const all_problems = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const host = walker.currentNode.parentElement;
+    if (!walker.currentNode.data.trim() || !host.checkVisibility() || host.closest('svg, script, style')) continue;
+    const { color, fontSize } = getComputedStyle(host);
+    const [light, dark] = [luminance(color), luminance(backgroundOf(host))].sort((a, b) => b - a);
+    const contrast = (light + 0.05) / (dark + 0.05);
+    if (parseFloat(fontSize) < 16 || contrast < 7) all_problems.add(`${host.tagName} .${host.className}: ${fontSize}, ${contrast.toFixed(1)}:1`);
+  }
+  return [...all_problems];
+};
+
+test('should give the plugin\'s own example plan the kit colors and readable text in every theme', async context => {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
     if (process.env.CI) throw error;
     return null;
   });
   if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
   context.after(() => browser.close());
+  const all_plugin_texts = await Promise.all(ALL_PLUGIN_FILES.map(fetchPluginFile)).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!all_plugin_texts) return context.skip('the pinned plugin cannot be fetched here; CI fetches it');
 
   const page = await browser.newPage();
-  const colorsOf = async (all_sheets, all_names, scheme, theme) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.setContent(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ''}><head>${all_sheets.map(css => `<style>${css}</style>`).join('')}</head><body><h1>Plan</h1></body></html>`);
-    return page.evaluate(names => {
-      const body = getComputedStyle(document.body);
-      const painted = [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor).find(color => color !== 'rgba(0, 0, 0, 0)');
-      return [painted, body.color, ...names.map(name => {
-        const swatch = document.body.appendChild(document.createElement('i'));
-        swatch.style.color = `var(--${name})`;
-        return getComputedStyle(swatch).color;
-      })];
-    }, all_names);
-  };
-
+  await page.route('**/*', route => {
+    const found = ALL_PLUGIN_FILES.findIndex(name => route.request().url().endsWith(name));
+    if (found < 0) return route.abort();
+    const content_type = ['text/html', 'text/css', 'text/javascript'][found];
+    return route.fulfill({ contentType: content_type, body: all_plugin_texts[found] });
+  });
   const all_paints = new Set();
   for (const [scheme, theme] of [['light', ''], ['dark', ''], ['light', 'dark'], ['dark', 'light']]) {
-    const plan_colors = await colorsOf([plugin_css, template('html-plan/house.css')], Object.keys(KIT_NAME_BY_PLAN_NAME), scheme, theme);
-    const kit_colors = await colorsOf([template('artifact-page/kit.css')], Object.values(KIT_NAME_BY_PLAN_NAME), scheme, theme);
-    assert.deepEqual(plan_colors, kit_colors, `${scheme} system, ${theme || 'no'} choice`);
-    all_paints.add(plan_colors.join());
+    const name = `${scheme} system, ${theme || 'no'} choice`;
+    const setTheme = () => page.evaluate(choice => { if (choice) document.documentElement.dataset.theme = choice; }, theme);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setContent(`<!doctype html><style>${template('artifact-page/kit.css')}</style>`);
+    await setTheme();
+    const kit_colors = await page.evaluate(readColors, Object.values(KIT_NAME_BY_PLAN_NAME));
+
+    await page.goto(`https://plan.test/${ALL_PLUGIN_FILES[0]}`);
+    await page.addStyleTag({ content: template('html-plan/house.css') });
+    await setTheme();
+    await page.locator('.nw-respond').waitFor();
+    assert.deepEqual(await page.evaluate(readColors, Object.keys(KIT_NAME_BY_PLAN_NAME)), kit_colors, name);
+    assert.deepEqual(await page.evaluate(findHardToRead), [], name);
+    all_paints.add(kit_colors.join());
   }
   assert.equal(all_paints.size, 2);
 });
