@@ -143,7 +143,8 @@ def test_without_a_judge_a_file_name_is_no_ask(tmp_path: Path) -> None:
 def test_a_signed_in_judge_with_no_verdict_holds_the_ask_once(tmp_path: Path) -> None:
     printed = _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?")
     assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?") == ""
+    retried = _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?")
+    assert "permissionDecision" not in json.loads(retried)["hookSpecificOutput"]
 
 
 def test_without_a_judge_a_direct_request_is_held(tmp_path: Path) -> None:
@@ -170,10 +171,17 @@ def test_a_failing_verdict_without_a_reason_still_denies(tmp_path: Path) -> None
 
 def test_an_answer_outside_the_schema_is_no_verdict(tmp_path: Path) -> None:
     wrapped = 'No verdict. The failure format is {"ok": false}.'
-    assert _run_hook(tmp_path, wrapped, PASS, message="Done.") == ""
+    printed = _run_hook(tmp_path, wrapped, PASS, message="Done.")
+    assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]
 
 
 def test_without_a_judge_an_order_that_opens_a_sentence_is_held(tmp_path: Path) -> None:
     message = "The build is red. Rerun the failed job."
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
     assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_judge_with_no_verdict_also_sends_the_self_check(tmp_path: Path) -> None:
+    printed = _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?")
+    context = json.loads(printed)["hookSpecificOutput"]["additionalContext"]
+    assert "check it yourself" in context

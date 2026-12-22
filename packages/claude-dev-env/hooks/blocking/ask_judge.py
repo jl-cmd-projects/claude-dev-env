@@ -41,6 +41,7 @@ from hooks_constants.ask_judge_constants import (
     NO_VERDICT_LOG_MESSAGE,
     QUESTION_FIELD_NAMES,
     QUOTED_OR_LINKED_PATTERN,
+    REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
     VERDICT_PASS_KEY,
@@ -129,6 +130,7 @@ def main() -> None:
     claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
     if ask_answer is None or _verdict(ask_answer) is None:
         ask_reason = _held_ask_reason(hook_input)
+        claim_reason = REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, SELF_CHECK_REMINDER)))
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))

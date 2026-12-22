@@ -31,8 +31,9 @@ HELD_ASK_REASON = (
     "No judge could read this ask. Drop it and take the step yourself if you can. "
     "If only the user can answer it, send the same message again and it posts."
 )
+REASON_PARAGRAPH_SEPARATOR = "\n\n"
 SELF_CHECK_REMINDER = (
-    "No signed-in judge can read this message, so check it yourself. Give each fact its "
+    "No judge gave a verdict on this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "
     "yourself and do not ask again.\n\n" + NEEDED_ASK_CRITERIA
 )
