@@ -129,8 +129,6 @@ The gate leaves a stop alone, with exit code 0 and no output, when:
   read that never finishes at 8.5 seconds;
 - the child exits with a code other than 0;
 - stdin, stdout, or stderr is closed;
-- stdout or stderr cannot be written, or the write has not finished 1
-  second after it starts;
 - any step raises.
 
 A transcript line over 16 MiB or a text over 2 MiB is skipped. The gate does
