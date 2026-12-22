@@ -248,3 +248,23 @@ test('should show the saved status while the web font request is still open', as
     page.setContent(buildPage({ title: 'Held fonts', state }), { waitUntil: 'commit' }).catch(() => {});
     await page.waitForFunction(status => document.body?.dataset.status === status, expected_status, { timeout: 15000 });
 });
+
+test('should announce a stale run once while its durations keep counting', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    context.after(() => browser.close());
+    const page = await openStatusPage(browser);
+    await page.clock.setFixedTime(new Date(now_ms));
+    await page.setContent(buildPage({ title: 'Stale', state: { ...sample_run, updated_at: minutes_ago(120) } }), { waitUntil: 'load' });
+    const announced = page.locator('[role=alert]');
+    assert.equal(await announced.textContent(), 'Not updating');
+    await page.evaluate(() => {
+        window.announcement_count = 0;
+        new MutationObserver(() => { window.announcement_count += 1; }).observe(document.querySelector('[role=alert]'), { childList: true, characterData: true, subtree: true });
+    });
+    const title_before = await page.innerText('#alerttitle');
+    await page.clock.setFixedTime(new Date(now_ms + 5 * 60_000));
+    await page.waitForFunction(before => document.getElementById('alerttitle').textContent !== before, title_before);
+    assert.equal(await announced.textContent(), 'Not updating');
+    assert.equal(await page.evaluate(() => window.announcement_count), 0);
+});
