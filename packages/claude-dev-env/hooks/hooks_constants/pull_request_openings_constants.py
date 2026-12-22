@@ -72,6 +72,6 @@ ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {
         "bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "git", "echo",
-        "printf", "cat", "ls", "pwd", "test", "true", "mkdir", "grep", "head", "tail", "jq",
+        "printf", "cat", "ls", "pwd", "test", "true", "mkdir", "grep", "head", "tail", "jq", "set",
     }
 )

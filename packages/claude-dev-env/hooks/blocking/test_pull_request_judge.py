@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -640,6 +641,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """env -- {run}-F body=@../body.md""",
             "New output.\n\n",
         ),
+        (
+            """set -e; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -728,6 +733,15 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
 
 
+def _bash_executable() -> str:
+    """Return the bash to run, skipping the Windows WSL launcher named bash."""
+    if sys.platform != "win32":
+        return "bash"
+    git_path = shutil.which("git")
+    assert git_path is not None
+    return str(Path(git_path).resolve().parents[1] / "bin" / "bash.exe")
+
+
 @pytest.mark.parametrize(
     "command_tail",
     [
@@ -761,7 +775,7 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
     stand_in.chmod(0o755)
     search_path = f"{stand_in_folder}{os.pathsep}{os.environ['PATH']}"
     subprocess.run(
-        ["bash", "-c", command],
+        [_bash_executable(), "-c", command],
         cwd=checkout,
         env={**os.environ, "PATH": search_path},
         check=True,
