@@ -289,7 +289,7 @@ function stamp(node, item, part) {
   if (item.changed_round && [].concat(item.changed_parts || []).includes(part)) Object.assign(node.dataset, { changedRound: item.changed_round, changedPart: part });
   return node;
 }
-const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed" };
+const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed", summary: "Summary removed" };
 const isUnread = item => Number(item.changed_round) > CHANGE_BASELINE && [].concat(item.changed_parts || []).length > 0;
 if (ITEMS.some(item => isUnread(item) && item.owner !== state.owner)) state.owner = "all";
 function removedParts(item, node) {
@@ -327,7 +327,8 @@ function track(item) {
 }
 function details(item) {
   const all_points = [].concat(item.summary || []);
-  const box = stamp(el("details", "", el("summary", "", "What it delivers")), item, "summary");
+  const box = el("details", "", el("summary", "", "What it delivers"));
+  if (all_points.length) stamp(box, item, "summary");
   box.open = Number(box.dataset.changedRound) > CHANGE_BASELINE;
   if (all_points.length) box.append(el("ul", "", ...all_points.map(point => el("li", "", point))));
   box.append(el("p", "", item.status === "done" ? `Done ${when(item.done_at)}` : `Added ${when(item.added)}`));
@@ -356,7 +357,9 @@ function card(item) {
   if (item.proposal && lane !== "done" && (item.owner_steps || []).length) {
     node.append(stamp(el("details", "", el("summary", "", `Your ${item.owner_steps.length} steps to create ${item.proposal.name}`), el("ol", "", ...item.owner_steps.map(text => el("li", "", text)))), item, "steps"));
   }
-  node.append(...removedParts(item, node), details(item));
+  const about = details(item);
+  node.append(about);
+  about.before(...removedParts(item, node));
   return node;
 }
 
@@ -379,8 +382,9 @@ function render() {
   $("tools").hidden = !ITEMS.length;
   $("filters").replaceChildren(...(all_owners.length > 1 ? all_owners : []).map(owner => {
     const button = el("button", "", owner.name);
+    button.dataset.owner = owner.key;
     button.setAttribute("aria-pressed", String(state.owner === owner.key));
-    button.onclick = () => { state.owner = state.owner === owner.key ? "all" : owner.key; save(); render(); [...$("filters").children].find(each => each.textContent === owner.name).focus(); };
+    button.onclick = () => { state.owner = state.owner === owner.key ? "all" : owner.key; save(); render(); [...$("filters").children].find(each => each.dataset.owner === owner.key).focus(); };
     return button;
   }));
 
