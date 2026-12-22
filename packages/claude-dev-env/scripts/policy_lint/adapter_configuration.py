@@ -147,6 +147,7 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
         hooks/blocking/task_subject_length_gate.py       -> exempt
         hooks/blocking/handoff_packet_gate.py            -> exempt
         hooks/blocking/plain_language_post_gate.py       -> exempt
+        hooks/blocking/text_art_gate.py                  -> exempt
         hooks/blocking/some_new_blocker.py               -> flagged
 
     The Bash PreToolUse dispatcher sits under ``blocking/`` for layout reasons

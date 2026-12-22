@@ -48,11 +48,13 @@ if hooks_root_directory not in sys.path:
 
 from open_tasks_transcript import TranscriptReplay, replayed_transcript
 from reply_findings import ReplyFinding, record_reply_findings
+from text_art_detector import text_art_line
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
+from hooks_constants.text_art_gate_constants import CLOSING_REPLY_NOTE
 from hooks_constants.final_reply_gate_constants import (
     ALL_CLAUSE_STOP_WORDS,
     ALL_WORD_SUFFIXES,
@@ -413,6 +415,10 @@ def main() -> int:
     for each_reason in all_block_reasons:
         log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, each_reason, offending_input_preview=reply_text)
     all_findings = [ReplyFinding(gate_rule, "", each_reason) for each_reason in all_block_reasons]
+    art_line = text_art_line(reply_text, transcript_path)
+    if art_line is not None:
+        log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, CLOSING_REPLY_NOTE, offending_input_preview=art_line)
+        all_findings.append(ReplyFinding(gate_rule, "", CLOSING_REPLY_NOTE))
     budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
     if budget_finding is not None:
         all_findings.append(budget_finding)
