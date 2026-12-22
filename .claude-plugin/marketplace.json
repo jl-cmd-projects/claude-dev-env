@@ -30,6 +30,14 @@
       "version": "0.3.0",
       "license": "MIT",
       "category": "productivity"
+    },
+    {
+      "name": "agent-map",
+      "source": "./packages/agent-map",
+      "description": "The big picture above the message box: what the agent is doing, what it adds for you, and its three big moves with the current one marked",
+      "version": "0.1.0",
+      "license": "MIT",
+      "category": "productivity"
     }
   ]
 }

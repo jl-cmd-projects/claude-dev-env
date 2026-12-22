@@ -320,6 +320,15 @@ If you prefer the Claude Code plugin system over npm:
 claude plugin install jl-cmd/claude-dev-env
 ```
 
+## agent-map Plugin
+
+[agent-map](packages/agent-map/README.md) draws the big picture of a running agent above the message box. The installer does not add it. Install it from this repository's marketplace:
+
+```bash
+claude plugin marketplace add jl-cmd-projects/claude-dev-env
+claude plugin install agent-map@claude-dev-env
+```
+
 ## Recommended Companion Plugins
 
 These plugins provide additional skills and capabilities that complement this config:

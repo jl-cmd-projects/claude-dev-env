@@ -1,0 +1,8 @@
+{
+  "name": "agent-map",
+  "description": "The big picture above the message box: what the agent is doing, what it adds for you, and its three big moves with the current one marked",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": { "name": "jl-cmd" },
+  "types": "./types/index.d.ts"
+}
