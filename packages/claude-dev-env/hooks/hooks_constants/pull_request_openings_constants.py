@@ -63,6 +63,7 @@ FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 ALL_STAY_IN_FOLDER_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
 EVAL_PROGRAM_NAME = "eval"
+LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<>|<<<|<<-|<<|<|>)")
 WORD_SEPARATOR = " "
 BASH_TOOL_NAME = "Bash"
 SUBSHELL_STAND_IN = r"\1 true"

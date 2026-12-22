@@ -540,19 +540,34 @@ def _count_workflow_mentions(script: str) -> int:
     )
 
 
+def _command_words(all_segment_words: list[str]) -> tuple[str, ...]:
+    """Return a segment's words apart from its redirections and their targets."""
+    all_kept_words: list[str] = []
+    is_target = False
+    for each_word in all_segment_words:
+        redirection = openings.LEADING_REDIRECTION_PATTERN.match(each_word)
+        if redirection is None and not is_target:
+            all_kept_words.append(each_word)
+        elif redirection is not None and all_kept_words and all_kept_words[-1].isdigit():
+            all_kept_words.pop()
+        is_target = redirection is not None and redirection.end() == len(each_word)
+    return tuple(all_kept_words)
+
+
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
-        if not all_words or tuple(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
+        if not all_words or _command_words(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
             continue
         program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
         if program == openings.EVAL_PROGRAM_NAME:
             evaluated_script = openings.WORD_SEPARATOR.join(all_words[1:])
-            if not _keeps_folder_until_run(evaluated_script):
-                return False
-            if _launches_the_run(evaluated_script):
-                return True
-            continue
+            return (
+                _count_workflow_mentions(script) == 1
+                and not any(each in evaluated_script for each in openings.ALL_EXPANSION_OPENERS)
+                and _keeps_folder_until_run(evaluated_script)
+                and _launches_the_run(evaluated_script)
+            )
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
             return False
         if program in ALL_POWERSHELL_PROGRAM_NAMES and any(
