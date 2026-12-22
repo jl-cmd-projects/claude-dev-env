@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from functools import lru_cache
-from itertools import dropwhile, product
+from itertools import product, takewhile
 from pathlib import Path
 
 from blocking import followup_pr_dedupe as dedupe
@@ -339,7 +339,8 @@ def _wrapped_line_scripts(
     )
     if unescaped_line == line or len(all_script_words) != len(all_typed_words):
         all_script_words = all_typed_words
-    if len(all_marked_words) != len(all_typed_words):
+    is_miscounted = len(all_marked_words) != len(all_typed_words)
+    if is_miscounted:
         all_marked_words = all_typed_words
     start = 0
     for each_segment, _ in segments_with_following_operator(all_script_words):
@@ -347,7 +348,8 @@ def _wrapped_line_scripts(
         start = span.stop + 1
         inner_text = _inner_text(each_segment)
         if inner_text is not None:
-            yield inner_text, _segment_quoting(each_segment, all_marked_words[span], inner_text)
+            quoting = _segment_quoting(each_segment, all_marked_words[span], inner_text)
+            yield inner_text, ScriptQuoting.MIXED if is_miscounted else quoting
 
 
 def _inner_scripts(text: str, quoting: ScriptQuoting) -> Iterator[tuple[str, ScriptQuoting]]:
@@ -520,7 +522,10 @@ def _holds_body(all_words: Sequence[str]) -> bool:
 
 
 def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
-    all_words = list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
+    all_assignments = list(takewhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
+    if not all(map(openings.SAFE_ASSIGNMENT_PATTERN.match, all_assignments)):
+        return False
+    all_words = all_words[len(all_assignments) :]
     if not all_words:
         return True
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)

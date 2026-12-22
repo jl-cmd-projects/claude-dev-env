@@ -718,6 +718,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c 'echo body=x && cd sub && {run}-F bo"dy"=@../body.md' """,
         """eval 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """,
         """A=/usr/bin/bash cd sub; bash -c '{run}-F body=@../body.md' """,
+        """BASH_ENV=./move.sh bash -c '{run}-F body=@../body.md' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
