@@ -21,10 +21,10 @@ test('should save the picked answers for the owner and restore only choices the 
       window.all_comments = [];
       window.records = { ...earlier?.answers };
       const recordAt = path => {
-        const id = path.split('/')[1];
+        const [, id, field] = path.match(/^answers\/(.+)-(choice|note)$/);
         return {
-          get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); const record = window.records[id]; return { exists: Boolean(record), data: () => record }; },
-          set: async record => { await window.slow_save; window.records[id] = record; window.all_writes.push(id); },
+          get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
+          set: async record => { await window.slow_save; window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
         };
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
@@ -69,7 +69,7 @@ test('should save the picked answers for the owner and restore only choices the 
   for (const reader of [page, restored]) {
     await reader.click('#clear');
     await reader.click('#send');
-    await reader.waitForFunction(() => Object.values(window.records).every(({ choice, note }) => !choice && !note));
+    await reader.waitForFunction(() => !window.records.date.choice && !window.records.date.note);
     assert.equal(await reader.isDisabled('#send'), true);
   }
 
@@ -98,6 +98,17 @@ test('should save the picked answers for the owner and restore only choices the 
   await early.click('#send:text("Send answers")');
   await early.waitForFunction(() => window.all_writes.length);
   assert.deepEqual(await early.evaluate(() => [window.records.date.note, window.records.email]), ['Typed before the saved answers came', { choice: email_choice, note: 'Saved before' }]);
+
+  const unseen = { answers: { date: saved.date, email: { choice: email_choice, note: 'Saved before' } } };
+  for (const undo of ['#clear', '.option[data-id="date"][aria-pressed="true"]']) {
+    const unloaded = await openPage({ ...unseen, is_late: true });
+    await unloaded.locator('.option[data-id="date"]').last().click();
+    await unloaded.click(undo);
+    await unloaded.evaluate(() => window.connect());
+    await unloaded.click('#send:text("Send answers")');
+    await unloaded.waitForFunction(() => window.all_comments.length);
+    assert.deepEqual(await unloaded.evaluate(() => window.records), unseen.answers, undo);
+  }
 
   const newer = { answers: { ...saved, date: { choice: '', note: 'Changed in another browser' } } };
   const older = await openPage(newer);
@@ -129,10 +140,10 @@ test('should save the picked answers for the owner and restore only choices the 
   await second_tab.click('#tab-email');
   await second_tab.locator('.option[data-id="email"]').first().click();
   await second_tab.click('#send');
-  await second_tab.evaluate(record => { window.records.date = record; }, newer.answers.date);
+  await second_tab.evaluate(record => { Object.assign(window.records, { date: record, email: { note: 'From the other tab' } }); }, newer.answers.date);
   await second_tab.evaluate(() => window.finish_save());
   await second_tab.waitForFunction(() => window.all_comments.length);
-  assert.deepEqual(await second_tab.evaluate(() => [window.records.date, window.records.email.choice]), [newer.answers.date, email_choice]);
+  assert.deepEqual(await second_tab.evaluate(() => [window.records.date, window.records.email]), [newer.answers.date, { note: 'From the other tab', choice: email_choice }]);
   assert.equal(await second_tab.inputValue('[data-note="date"]'), saved.date.note);
   await second_tab.locator('#send[disabled]').waitFor();
 

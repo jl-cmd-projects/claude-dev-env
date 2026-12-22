@@ -288,6 +288,7 @@ const picture = markup => keep(parsed(markup), PICTURE_TAGS);
 
 const isQuestion = item => !item.readingOnly && (item.options || []).length > 0;
 const questions = ITEMS.filter(isQuestion);
+const ALL_FIELDS = ["choice", "note"];
 const checkedAnswers = saved => Object.fromEntries(questions.filter(item => saved?.[item.id]).map(item => {
   const { choice, note } = saved[item.id];
   const isOffered = choice === "" || item.options.some(option => option.decision === choice);
@@ -295,7 +296,8 @@ const checkedAnswers = saved => Object.fromEntries(questions.filter(item => save
 }));
 
 const overlay = (base, edits) => Object.fromEntries(questions.map(({ id }) => [id, { ...base[id], ...edits[id] }]));
-const missingFrom = (base, edits) => Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(Object.entries(edits[id] || {}).filter(([field, value]) => value !== (base[id]?.[field] ?? "")))]));
+const keepFields = (entries, isKept) => Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(Object.entries(entries[id] || {}).filter(([field, value]) => isKept(id, field, value)))]));
+const missingFrom = (base, edits) => keepFields(edits, (id, field, value) => value !== (base[id]?.[field] ?? ""));
 
 let answers = checkedAnswers(load(CONFIG.storageKey));
 let unsaved = checkedAnswers(load(UNSAVED_KEY) ?? answers);
@@ -310,9 +312,11 @@ let selected = 0;
 const answerOf = item => answers[item.id] || {};
 const holdsAnswer = entry => Boolean(entry?.choice || (entry?.note || "").trim());
 const isAnswered = item => holdsAnswer(answerOf(item));
+const seen = answers;
 const edit = edits => {
   answers = overlay(answers, edits);
   unsaved = overlay(unsaved, edits);
+  if (!db) unsaved = keepFields(unsaved, (id, field, value) => value || seen[id]?.[field]);
   store(CONFIG.storageKey, answers);
   store(UNSAVED_KEY, unsaved);
 };
@@ -429,7 +433,7 @@ $("queue").addEventListener("keydown", event => {
   select(target, true);
 });
 $("clear").addEventListener("click", () => {
-  edit(Object.fromEntries(questions.map(({ id }) => [id, { choice: "", note: "" }])));
+  edit(Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(ALL_FIELDS.filter(field => answers[id]?.[field]).map(field => [field, ""]))])));
   for (const field of document.querySelectorAll("[data-note]")) field.value = "";
   $("receipt").hidden = true;
   draw();
@@ -468,16 +472,19 @@ const showNotes = () => {
     if (field.value !== note) field.value = note;
   }
 };
-const placeOf = (namespace, { id }) => namespace.doc(`answers/${encodeURIComponent(id)}`);
+const placeOf = (namespace, { id, field }) => namespace.doc(`answers/${encodeURIComponent(id)}-${field}`);
 const readRecord = async namespace => {
-  const all_saved = await Promise.all(questions.map(item => placeOf(namespace, item).get()));
-  return checkedAnswers(Object.fromEntries(questions.flatMap(({ id }, index) => all_saved[index].exists ? [[id, all_saved[index].data()]] : [])));
+  const all_places = questions.flatMap(({ id }) => ALL_FIELDS.map(field => ({ id, field })));
+  const all_saved = await Promise.all(all_places.map(place => placeOf(namespace, place).get()));
+  const found = {};
+  all_places.forEach(({ id, field }, index) => { if (all_saved[index].exists) found[id] = { ...found[id], [field]: all_saved[index].data()[field] }; });
+  return checkedAnswers(found);
 };
 const saveAnswers = async pressed => {
   const all = overlay(await readRecord(db), pressed.unsaved);
-  const all_changed = questions.filter(({ id }) => Object.keys(pressed.unsaved[id] || {}).length);
+  const all_edits = questions.flatMap(({ id }) => Object.entries(pressed.unsaved[id] || {}).map(([field, value]) => ({ id, field, value })));
   const sent_at = new Date().toISOString();
-  await Promise.all(all_changed.map(item => placeOf(db, item).set({ choice: "", note: "", ...all[item.id], sent_at })));
+  await Promise.all(all_edits.map(({ id, field, value }) => placeOf(db, { id, field }).set({ item: id, [field]: value, sent_at })));
   record = all;
   unsaved = missingFrom(record, unsaved);
   answers = overlay(record, unsaved);
@@ -519,7 +526,7 @@ const useDatabase = async namespace => {
   if (!namespace) return;
   record = await readRecord(namespace);
   db = namespace;
-  unsaved = overlay(Object.fromEntries(Object.entries(answers).filter(([id]) => !record[id])), unsaved);
+  unsaved = overlay(keepFields(answers, (id, field, value) => value && record[id]?.[field] === undefined), unsaved);
   answers = overlay(record, unsaved);
   if (Object.keys(record).length) sent ??= { text: null };
   showNotes();
