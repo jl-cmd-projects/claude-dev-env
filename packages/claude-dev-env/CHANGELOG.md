@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.205.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.2...claude-dev-env-v8.205.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **cleanup:** fix and push valid findings in the same run ([#3110](https://github.com/jl-cmd-projects/claude-dev-env/issues/3110)) ([4346e26](https://github.com/jl-cmd-projects/claude-dev-env/commit/4346e26ffc60dcc96e7886a4b3dd834144f2a185))
+
 ## [8.205.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.1...claude-dev-env-v8.205.2) (2026-12-22)
 
 
