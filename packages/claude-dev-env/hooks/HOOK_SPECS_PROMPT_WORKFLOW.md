@@ -2,7 +2,7 @@
 
 Deterministic gate inventory for the prompt-workflow context-control policy.
 Each row below names a gate, its trigger surface, and the enforcement outcome.
-Runtime compliance is validated by these hooks and by the Stop guard.
+Runtime compliance is validated by these hooks.
 
 ## PreToolUse Task/Agent (removed)
 
@@ -26,8 +26,8 @@ gate refuses to spawn.
 
 ## Leakage + Checklist + Scope (Stop)
 
-Stop-hook guard that blocks prompt-workflow responses which leak prompt
-scaffolding, omit required deterministic checklist rows, or violate the
+No Stop hook in `hooks.json` checks prompt-workflow responses. The policy bars a
+response that leaks prompt scaffolding, omits required deterministic checklist rows, or violates the
 scope anchor contract (`target_local_roots`, `target_canonical_roots`,
 `target_file_globs`, `comparison_basis`, `completion_boundary`).
 

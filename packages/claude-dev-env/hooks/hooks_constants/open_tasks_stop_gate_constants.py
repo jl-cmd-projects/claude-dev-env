@@ -114,7 +114,7 @@ COMPLETED_ITEMS_REASON_TEMPLATE = (
     " are completed). The user reads that list to see what is open. Remove each completed item now:"
     " TaskUpdate with status deleted (TodoWrite or update_plan: send the list without it)."
 )
-KEEP_REPLY_INSTRUCTION = "Then end the turn. Leave the reply as it stands."
+KEEP_REPLY_INSTRUCTION = "Leave the reply as it stands."
 USER_STEP_NOTE_TEMPLATE = (
     'Your last reply told the user that something waits on them ("{phrase}"). An item can close while it'
     " sits on a list, so before you show an item as open again, read its live state: the pull request, the"
@@ -245,7 +245,7 @@ GOVERNANCE_BREAK_PATTERN = re.compile(
 )
 PROMISED_REPORT_REASON_TEMPLATE = (
     'The closing reply promises the user a later report ("{phrase}"), and no typed prompt in this turn asked'
-    " for one. Drop the promise and carry the work to completion. If work is still open, do it now. If the"
+    " for one. Make no such promise in a later reply, and carry the work to completion. If work is still open, do it now. If the"
     " turn waits on a run or a wake you armed, say in one sentence what runs and what you do when it ends."
 )
 PROMISED_REPORT_KEEP_CONDITION = (
@@ -257,8 +257,8 @@ OPEN_ITEM_LIST_REASON_TEMPLATE = (
     " native question tool. Read the live state of each item and drop the ones that are done. Act now on each"
     " item you can settle yourself. Put each item that needs the user's judgment in its own AskUserQuestion"
     " call (Codex: request_user_input), with the context in the question text and two or three options whose"
-    " effects sit in their descriptions. The first question call after this hold can be refused once for the"
-    " length of the held reply; send the same call again."
+    " effects sit in their descriptions. The first question call after this note can be refused once for the"
+    " length of the earlier reply; send the same call again."
 )
 OPEN_ITEM_LIST_KEEP_CONDITION = (
     "Leave the list as it is only when every listed item is finished work or plain status that needs no"
@@ -267,10 +267,9 @@ OPEN_ITEM_LIST_KEEP_CONDITION = (
     " that answer still go out as question cards."
 )
 REWORKED_REPLY_INSTRUCTION = (
-    "The user has already read the held reply, so do not send it again. Then send a short reply that holds"
-    " only the corrected lines and end the turn."
+    "The user has already read that reply, so leave it as it is and apply this rule in your next reply."
 )
-SHORT_REPLY_INSTRUCTION = "Then send a short reply that names what you did and end the turn."
+SHORT_REPLY_INSTRUCTION = "In your next reply, name what you did in one short line."
 CLOSING_REPLY_HOLD_MARKER_NAME = "closing_reply_hold"
 ALL_OWN_REASON_OPENINGS = (
     "This turn worked on the user's ask and left the task list unchanged.",

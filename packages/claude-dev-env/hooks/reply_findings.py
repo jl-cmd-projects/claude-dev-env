@@ -12,7 +12,7 @@ next reply and adds them as context::
 
 Each line holds the rule, the phrase, the reply id, and the note. The reply id
 is a hash of the reply text, so a stop that runs twice on one reply gives one
-note. A payload with no session id records nothing. The file is created for
+note, and two different notes on one reply text both arrive. A payload with no session id records nothing. The file is created for
 the owner only, and a symbolic link at its path is neither written nor read.
 """
 
@@ -112,17 +112,18 @@ def _claimed_text(session_id: str) -> str:
 
 
 def take_reply_notes(session_id: object) -> list[str]:
-    """Return each recorded note once per rule and reply, and remove the session's file.
+    """Return each recorded note once per rule, reply and note text, and remove the session's file.
 
     ::
 
         two lines: operator-route on reply A, operator-route on reply A  -> one note
         two lines: operator-route on reply A, inability-claim on reply A -> two notes
+        two lines: one rule on reply A, with two different notes         -> two notes
         no file                                                          -> []
     """
     if not isinstance(session_id, str) or not session_id:
         return []
-    all_seen_keys: set[tuple[object, object]] = set()
+    all_seen_keys: set[tuple[object, object, str]] = set()
     all_notes: list[str] = []
     for each_line in _claimed_text(session_id).splitlines():
         try:
@@ -131,7 +132,7 @@ def take_reply_notes(session_id: object) -> list[str]:
             continue
         if not isinstance(each_record, dict) or not isinstance(each_record.get(NOTE_KEY), str):
             continue
-        record_key = (each_record.get(RULE_KEY), each_record.get(REPLY_ID_KEY))
+        record_key = (each_record.get(RULE_KEY), each_record.get(REPLY_ID_KEY), each_record[NOTE_KEY])
         if record_key in all_seen_keys:
             continue
         all_seen_keys.add(record_key)

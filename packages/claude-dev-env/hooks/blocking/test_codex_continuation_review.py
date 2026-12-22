@@ -1,4 +1,4 @@
-"""Exercise bounded completion review on Codex root and subagent Stop events."""
+"""Exercise completion review notes on Codex root and subagent Stop events."""
 
 import json
 import subprocess
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from codex_continuation_review import continuation_review
+from stop_note_test_support import keep_notes_in, take_stop_finding
 from hooks_constants.codex_continuation_constants import ALL_CLOSING_PHRASES
 
 HOOK = Path(__file__).with_name("open_tasks_stop_gate.py")
@@ -65,32 +66,35 @@ def test_latest_user_stop_and_a_quoted_stop_have_distinct_effects() -> None:
 
 
 @pytest.mark.parametrize("is_child", [False, True])
-def test_protocol_continues_once_and_accepts_a_subsequent_stop(is_child: bool, tmp_path: Path) -> None:
+def test_protocol_notes_the_review_and_lets_the_stop_go_ahead(
+    is_child: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keep_notes_in(monkeypatch, tmp_path / "notes")
     event = "SubagentStop" if is_child else "Stop"
     command = [sys.executable, str(HOOK), *(["--codex-child-stop"] if is_child else [])]
-    payload = {"hook_event_name": event, "turn_id": "synthetic-turn", "cwd": str(tmp_path),
+    payload = {"hook_event_name": event, "turn_id": "synthetic-turn", "cwd": str(tmp_path), "session_id": "codex-note",
                "stop_hook_active": False, "last_assistant_message": "The requested receiving record is still open."}
     first = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, check=False)
-    assert first.returncode == 2
-    decision = json.loads(first.stdout)
-    assert decision["decision"] == "block" and decision["reason"] == first.stderr
-    assert "full assignment" in first.stderr and "required approvals" in first.stderr
-    second = subprocess.run(command, input=json.dumps({**payload, "stop_hook_active": True}),
-                            capture_output=True, text=True, check=False)
-    assert second.returncode == 0 and not second.stdout
+    assert first.returncode == 0 and not first.stdout
+    finding = take_stop_finding("codex-note", HOOK.stem, tmp_path / "notes")
+    if is_child:
+        assert finding is None
+    else:
+        assert finding and "full assignment" in finding and "required approvals" in finding
 
 
 @pytest.mark.parametrize("is_child", [False, True])
-@pytest.mark.parametrize(("instruction", "close", "expected"), [
-    ("Stop.", "The transfer is pending.", 0),
-    ("Cancel the transfer.", "The transfer is pending.", 0),
-    ("Report only.", "The transfer is pending.", 0),
-    ("Finish the transfer.", "The transfer is pending.", 2),
-    ("Verify the transfer.", "The receiving ledger confirms the transfer.", 0),
+@pytest.mark.parametrize(("instruction", "close", "is_noted"), [
+    ("Stop.", "The transfer is pending.", False),
+    ("Cancel the transfer.", "The transfer is pending.", False),
+    ("Report only.", "The transfer is pending.", False),
+    ("Finish the transfer.", "The transfer is pending.", True),
+    ("Verify the transfer.", "The receiving ledger confirms the transfer.", False),
 ])
 def test_completed_native_user_message_governs_each_stop(
-    is_child: bool, instruction: str, close: str, expected: int, tmp_path: Path,
+    is_child: bool, instruction: str, close: str, is_noted: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    keep_notes_in(monkeypatch, tmp_path / "notes")
     record = {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "latest",
         "item": {"type": "UserMessage", "id": "request",
                  "content": [{"type": "text", "text": instruction, "text_elements": []}]}}}
@@ -98,11 +102,10 @@ def test_completed_native_user_message_governs_each_stop(
     transcript.write_text(json.dumps(record) + "\n", encoding="utf-8")
     parent = tmp_path / "parent.jsonl"
     parent.write_text("", encoding="utf-8")
-    event = {"hook_event_name": "SubagentStop" if is_child else "Stop", "turn_id": "latest",
+    event = {"hook_event_name": "SubagentStop" if is_child else "Stop", "turn_id": "latest", "session_id": "codex-turn",
              "transcript_path": str(parent if is_child else transcript), "agent_transcript_path": str(transcript),
              "cwd": str(tmp_path), "last_assistant_message": close, "stop_hook_active": False}
     argv = [sys.executable, str(HOOK), *(["--codex-child-stop"] if is_child else [])]
     first = subprocess.run(argv, input=json.dumps(event), text=True, capture_output=True)
-    assert first.returncode == expected
-    repeated = subprocess.run(argv, input=json.dumps({**event, "stop_hook_active": True}), text=True, capture_output=True)
-    assert repeated.returncode == 0 and not repeated.stdout
+    assert first.returncode == 0 and not first.stdout
+    assert bool(take_stop_finding("codex-turn", HOOK.stem, tmp_path / "notes")) is (is_noted and not is_child)

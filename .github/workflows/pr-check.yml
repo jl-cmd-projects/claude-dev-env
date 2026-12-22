@@ -147,6 +147,7 @@ jobs:
           pip install -e packages/claude-dev-env/ \
             -r packages/claude-dev-env/scripts/pr_verification/requirements.txt \
             pytest \
+            hypothesis \
             pyyaml \
             Pillow \
             ruff \
