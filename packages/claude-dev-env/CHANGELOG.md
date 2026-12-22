@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.203.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.4...claude-dev-env-v8.203.0) (2026-12-22)
+
+
+### Features
+
+* **agent-status-page:** lead with the time left and one task list ([#3097](https://github.com/jl-cmd-projects/claude-dev-env/issues/3097)) ([77a768a](https://github.com/jl-cmd-projects/claude-dev-env/commit/77a768a9eb3f3689a9263faf45a836f70c4fed2a))
+
 ## [8.202.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.3...claude-dev-env-v8.202.4) (2026-12-22)
 
 
