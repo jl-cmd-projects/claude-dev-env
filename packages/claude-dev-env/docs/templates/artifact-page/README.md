@@ -6,6 +6,7 @@ Three templates live here. Pick the one that fits the ask before you write a lin
 |---|---|
 | A status or progress report on one piece of work: what is done, where it is stuck, and what comes next. Prefer it for every such report unless the person asks for another shape | `status-flowchart.html` |
 | A tracker, board, review page or dashboard that lists many items for people to read and click | [`template.html`](template.html) |
+| Questions a person must answer, each with its own background, choices and notes. Also any ask for option cards | [`decision.html`](decision.html) |
 | A picture of how things connect: a map, a flow, who calls what, old next to new. Also any ask for "only visuals" or "no words" | [`diagram.html`](diagram.html) |
 
 `diagram.html` draws the content in inline SVG: boxes for things, arrows for links, and color for state. Labels are a few words. Text in bordered cards is a tracker, so it never answers a visual-only ask.
@@ -41,6 +42,20 @@ Render the page and look at the screenshot before you publish. Headless Chromium
 - A page that needs extra files publishes them beside the page through the Artifact `files` field, and links them by relative path.
 - A page that needs live data or saved answers declares the matching runtime capability. `localStorage` holds only per-viewer conveniences.
 - Render the page at 400px in light and dark, and exercise every control, before publishing.
+
+## Fill in the decision page
+
+Replace the `<title>` and the JSON in `<script type="application/json" id="decision-data">`. Declare `{"db": {"rules": [{"path": "answers", "read": "view", "write": "owner"}]}, "comments": {}}`, so only the page's owner can save an answer.
+
+Send saves the answers to the `answers/latest` document and posts them as a comment. Without either, the button copies them. `answers/latest` is the answer of record, because other people can comment too. Read it back before work that depends on it, and treat its notes as the reader's feedback. A page meant for another person to answer gives that person write access on purpose and records who answered.
+
+- `config.storageKey` is new for each page, so two pages never share answers. `config.figures` holds `{value, unit, label}` numbers. `config.steps` holds `{text, item}` entries when the questions form one chain. `config.footnote` says where the numbers came from and where the answers go.
+- Each entry in `items` has an `id`, a `group`, a short `tab`, a `label`, a `title` that asks the question, a `summary`, `blocks` and `options`. `urgent` opens first. `readingOnly` asks nothing.
+- Each option has a `title`, a `detail` that says where it leads and what it costs, and a `decision`: the sentence sent back, in the reader's voice. `recommended` goes on one option at most. `visual` holds a small picture for a choice about looks or layout: one `<img>`, or an `<svg>` of shapes and text with no `style`, scripts or outside references.
+- `blocks` hold the evidence: `heading` with `paragraphs`, `bullets`, `table` or `command`, or a `callout` (`""`, `good`, `warn`, `risk`) with a `claim`.
+- The page escapes every string for you, so write each one as the reader should see it. Inside `blocks`, a `claim`, `paragraphs`, `bullets` and table text may also hold `<strong>`, `<b>`, `<em>`, `<i>`, `<code>`, `<sub>`, `<sup>`, `<br>` and `<a href>`, where a plain `<` is written `&lt;`. A link takes an http, https or relative address, or `#` and an item's `id` to open that question. The page drops any other tag or attribute.
+- Each question stands alone for someone who has never seen the work. Every claim comes from something you checked, and the page says what you could not check. Write one idea per sentence, with the action first.
+- Inside any JSON data block, write every `<` as `\u003c`. A label that holds `</script>` or `<!--` then stays text and cannot end or swallow the block.
 
 ## Convert an existing page
 

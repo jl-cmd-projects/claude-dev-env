@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Four calls before launch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style data-kit="docket">
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f7f7f4, #12151a); --surface: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
+  --ink: light-dark(#14181d, #eef1f4); --line: light-dark(#cfd5db, #39414d); --edge: light-dark(#6a7480, #7d8998);
+  --band: light-dark(#0f2f57, #0b1f3a); --band-ink: #ffffff; --band-line: #6f93c2;
+  --accent: light-dark(#12437f, #a9caff); --accent-wash: light-dark(#e4edfa, #1a2a42); --accent-ink: light-dark(#ffffff, #0a1220);
+  --you: light-dark(#6b3d00, #f3c277); --you-wash: light-dark(#fdeccb, #33260f);
+  --stuck: light-dark(#8a1c13, #ffb3a9); --stuck-wash: light-dark(#fde5e1, #3a1d1b);
+  --moving: light-dark(#12437f, #a9caff); --moving-wash: light-dark(#e4edfa, #1a2a42);
+  --done: light-dark(#0b5030, #86dcab); --done-wash: light-dark(#ddf1e5, #14301f);
+  --idle: light-dark(#3c4758, #c3ccda); --idle-wash: light-dark(#e9ecf0, #252b35);
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 20px; --s5: 32px; --s6: 48px;
+  --gutter: max(5vw, 16px); --round: 10px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
+h2 { font: 500 28px/1.2 var(--serif); }
+h3 { font: 600 18px/1.35 var(--sans); }
+p, li { max-width: 68ch; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code { font: 500 16px/1.5 var(--mono); overflow-wrap: anywhere; }
+pre { margin: 0; padding: var(--s3) var(--s4); background: var(--sunk); border-radius: var(--round); overflow-x: auto; }
+img { max-width: 100%; height: auto; display: block; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.masthead { background: var(--band); color: var(--band-ink); padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
+.masthead a { color: inherit; }
+.masthead :focus-visible { outline-color: var(--band-ink); }
+.stamp { font-size: 16px; }
+.page { padding: var(--s5) var(--gutter) var(--s6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-width: 1360px; margin-inline: auto; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.scroll { overflow-x: auto; }
+
+.figures { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); }
+.figure b { display: block; font: 500 40px/1 var(--serif); font-variant-numeric: tabular-nums; }
+
+.you { --tone: var(--you); --wash: var(--you-wash); }
+.stuck { --tone: var(--stuck); --wash: var(--stuck-wash); }
+.moving { --tone: var(--moving); --wash: var(--moving-wash); }
+.done { --tone: var(--done); --wash: var(--done-wash); }
+.idle { --tone: var(--idle); --wash: var(--idle-wash); }
+
+.mark { flex: none; width: 14px; height: 14px; border: 3px solid var(--tone); }
+.you > .mark { border-radius: 50%; }
+.stuck > .mark { transform: rotate(45deg) scale(.85); background: var(--tone); }
+.moving > .mark { border-radius: 50%; background: linear-gradient(90deg, var(--tone) 50%, transparent 50%); }
+.done > .mark { border-radius: 50%; background: var(--tone); }
+.idle > .mark { height: 0; border-width: 0 0 3px; }
+
+.chip { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: 3px 12px 3px 10px; border-radius: 99px; background: var(--wash, var(--idle-wash)); color: var(--tone, var(--idle)); font-weight: 600; font-size: 16px; }
+
+button, .button { font: 600 16px/1.2 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 11px 16px; min-height: 44px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: var(--s2); touch-action: manipulation; }
+button:hover, .button:hover { border-color: var(--accent); }
+button[aria-pressed="true"], button[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { cursor: default; border-style: dashed; background: transparent; color: var(--ink); }
+input, select, textarea { font: 400 16px/1.4 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 10px 12px; min-height: 44px; width: 100%; }
+::placeholder { color: var(--ink); opacity: 1; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); padding: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; }
+.callout { background: var(--wash, var(--accent-wash)); border-radius: var(--round); padding: var(--s4); display: grid; gap: var(--s2); }
+.callout h3 { color: var(--tone, var(--accent)); }
+
+details { border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: var(--s2); list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(-45deg); flex: none; }
+details[open] > summary::before { transform: rotate(45deg); }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; border-bottom: 2px solid var(--ink); }
+.num { text-align: end; }
+
+.meter { height: 10px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--tone, var(--accent)); border-radius: inherit; }
+
+.dock { position: sticky; bottom: 0; z-index: 5; background: var(--surface); border-top: 2px solid var(--ink); padding: var(--s3) var(--gutter); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.dock > :first-child { margin-inline-end: auto; }
+
+svg text { font: 600 16px var(--sans); fill: var(--ink); }
+svg .node { fill: var(--wash, var(--surface)); stroke: var(--tone, var(--edge)); stroke-width: 2; }
+svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 600px) { .figure b { font-size: 32px; } .page { gap: var(--s4); } }
+</style>
+<style>
+[hidden] { display: none !important; }
+body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+.masthead { padding-block: var(--s4); gap: var(--s2); }
+#masthead h1 { font-size: clamp(28px, 4vw, 40px); max-width: 32ch; }
+.masthead .figures { margin-top: var(--s2); }
+.path { list-style: none; padding: 0; margin-top: var(--s2); }
+.path li + li::before { content: "\2192"; margin-inline-end: var(--s2); }
+.path button { background: transparent; color: inherit; border-color: var(--band-line); }
+.page { width: 100%; grid-template-columns: 280px minmax(0, 1fr); align-items: start; padding-top: var(--s4); }
+.page.single { grid-template-columns: minmax(0, 1fr); }
+#queue { position: sticky; top: var(--s4); display: grid; gap: var(--s1); }
+#queue h2 { font: 600 16px/1.3 var(--sans); padding: var(--s3) var(--s3) var(--s1); }
+#queue h2:first-child { padding-top: 0; }
+.tab { width: 100%; border-color: transparent; background: transparent; text-align: start; align-items: flex-start; padding: 10px 12px; }
+.tab .mark { margin-top: 2px; }
+.tab .number { display: none; }
+.tab .answer { display: block; font-weight: 400; margin-top: 3px; }
+.tab[aria-selected="true"] { background: var(--surface); color: var(--ink); border-color: var(--ink); }
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.panel > h2 { font-size: clamp(26px, 3.4vw, 36px); max-width: 30ch; }
+.panel .summary { font-size: 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--s3); }
+.option { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-content: start; align-items: start; gap: var(--s2) var(--s3); padding: var(--s4); border-width: 2px; border-radius: var(--round); text-align: start; font-weight: 400; line-height: 1.45; }
+.option > * { grid-column: 2; }
+.option > .pick { grid-column: 1; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; }
+.option > .title { font: 600 20px/1.2 var(--sans); }
+.option > .visual { grid-column: 1 / -1; grid-row: 1; }
+.option > .visual svg { display: block; width: 100%; height: auto; }
+.option[aria-pressed="true"] { color: var(--ink); }
+.option[aria-pressed="true"] > .pick { color: var(--accent); background: radial-gradient(currentColor 45%, transparent 50%); }
+.note { display: grid; gap: var(--s2); font-weight: 600; }
+.note textarea { resize: vertical; height: 74px; }
+.block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding-bottom: var(--s4); }
+.block ul { padding-inline-start: 22px; display: grid; gap: 6px; }
+.claim { font: 500 22px/1.25 var(--serif); }
+.callout { --tone: var(--accent); --wash: var(--accent-wash); }
+.callout.good { --tone: var(--done); --wash: var(--done-wash); }
+.callout.warn { --tone: var(--you); --wash: var(--you-wash); }
+.callout.risk { --tone: var(--stuck); --wash: var(--stuck-wash); }
+.chip.good { --tone: var(--done); --wash: var(--done-wash); }
+.chip.warn { --tone: var(--you); --wash: var(--you-wash); }
+.chip.risk { --tone: var(--stuck); --wash: var(--stuck-wash); }
+caption { text-align: start; padding-bottom: var(--s2); }
+.count { display: grid; gap: 6px; width: min(100%, 280px); }
+#receipt { flex-basis: 100%; display: grid; gap: var(--s2); }
+#receipt textarea { height: 140px; font-family: var(--mono); }
+#footnote { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: var(--s3); max-width: none; }
+.empty { padding: var(--s5); text-align: center; border: 1.5px dashed var(--edge); border-radius: var(--round); }
+.empty p { margin-inline: auto; }
+@media (max-width: 820px) {
+  .page, .page.single { grid-template-columns: minmax(0, 1fr); }
+  #queue { position: static; display: flex; flex-wrap: wrap; gap: var(--s2); }
+  #queue h2, .tab .words { display: none; }
+  .tab { width: auto; min-width: 58px; border-color: var(--line); align-items: center; justify-content: center; }
+  .tab .mark { margin-top: 0; }
+  .tab .number { display: inline; }
+  .dock { gap: var(--s2); }
+  .dock button { padding-inline: 13px; }
+  .count { width: auto; }
+  .count .meter { display: none; }
+}
+@media (max-width: 480px) { .dock:has(#clear:not([hidden])) .count { flex-basis: 100%; } }
+</style>
+</head>
+<body>
+<header class="masthead" id="masthead"></header>
+<main class="page">
+  <nav id="queue" role="tablist" aria-orientation="vertical" aria-label="Questions"></nav>
+  <div id="panels"></div>
+  <p id="footnote" hidden></p>
+</main>
+<footer class="dock" id="dock">
+  <div class="count"><span id="status" role="status"></span><div class="meter done"><i id="meter"></i></div></div>
+  <button id="clear" type="button">Clear all</button>
+  <button id="next" type="button">Next</button>
+  <button id="send" type="button" class="primary"></button>
+  <div id="receipt" hidden><p id="receipt-text"></p><textarea id="out" readonly aria-label="Your answers"></textarea></div>
+</footer>
+
+<script type="application/json" id="decision-data">
+{
+ "config": {
+  "topline": "Reports app, January 15",
+  "title": "Four calls before launch",
+  "intro": "The build is finished. These four answers set the date and the last changes.",
+  "steps": [],
+  "figures": [],
+  "footnote": "Test counts come from the full run on January 14. Your answers stay in this browser until you send them.",
+  "copyHeading": "Answers: launch",
+  "storageKey": "launch-calls-2026-01-15"
+ },
+ "items": [
+  {
+   "id": "date", "group": "Holding up work", "tab": "Launch date", "urgent": true,
+   "label": "Holds up the announcement",
+   "title": "Which week should the app go out?",
+   "summary": "The last test pass ends on January 19. The announcement needs one working day after you pick.",
+   "options": [
+    { "recommended": true, "decision": "Launch on Tuesday, January 20", "title": "January 20", "detail": "Support has two people on. Two small display bugs ship with it." },
+    { "decision": "Launch on Tuesday, February 3", "title": "February 3", "detail": "Both bugs are fixed first. Moves the training session by two weeks." }
+   ],
+   "blocks": [
+    { "callout": "", "claim": "January 20 keeps the training session where it is.", "paragraphs": ["Both open bugs change how a label looks. Neither changes a number."] },
+    { "heading": "What each date moves", "table": { "head": ["Item", "January 20", "February 3"], "rows": [["Open bugs at launch", "2", "0"], ["Support staff on the day", "2", "3"], ["Training sessions moved", "0", "1"]] } },
+    { "heading": "How the bugs were counted", "paragraphs": ["The full test run on January 14 passed 212 checks and failed 2."], "command": "npm test -- --reporter=summary" }
+   ]
+  },
+  {
+   "id": "menu", "group": "Holding up work", "tab": "Menu position",
+   "label": "Holds up the last design change",
+   "title": "Where should the menu sit?",
+   "summary": "Both versions are built. The menu holds five links, and most people open two of them.",
+   "options": [
+    { "decision": "Put the menu across the top", "title": "Across the top", "detail": "Reports get the full width. A sixth link would need a second row.", "visual": "\u003csvg viewBox='0 0 240 120' role='img' aria-label='Menu across the top'>\u003crect class='node' x='2' y='2' width='236' height='116' rx='8'/>\u003crect x='2' y='2' width='236' height='24' rx='8' fill='var(--accent)'/>\u003crect x='16' y='42' width='208' height='60' rx='4' fill='var(--sunk)'/>\u003c/svg>" },
+    { "decision": "Put the menu down the side", "title": "Down the side", "detail": "Room for more links later. Wide tables lose a fifth of their width.", "visual": "\u003csvg viewBox='0 0 240 120' role='img' aria-label='Menu down the side'>\u003crect class='node' x='2' y='2' width='236' height='116' rx='8'/>\u003crect x='2' y='2' width='48' height='116' rx='8' fill='var(--accent)'/>\u003crect x='66' y='18' width='158' height='84' rx='4' fill='var(--sunk)'/>\u003c/svg>" }
+   ],
+   "blocks": []
+  },
+  {
+   "id": "old-page", "group": "Can wait until launch day", "tab": "Old reports page",
+   "label": "Ready on your word",
+   "title": "When should the old reports page go away?",
+   "summary": "Eleven people opened it last month. Every report on it exists in the new app.",
+   "options": [
+    { "recommended": true, "decision": "Remove the old reports page 30 days after launch", "title": "After 30 days", "detail": "Old links keep working while people move. Costs one more month of hosting." },
+    { "decision": "Remove the old reports page on launch day", "title": "On launch day", "detail": "One place to look from the first day. Saved links stop working." }
+   ],
+   "blocks": [
+    { "heading": "Who still opens it", "bullets": ["Finance: 7 people, mostly the monthly totals", "Operations: 4 people, the delivery list"] }
+   ]
+  },
+  {
+   "id": "email", "group": "Can wait until launch day", "tab": "Weekly email",
+   "label": "Ready on your word",
+   "title": "Should the app send a weekly summary email?",
+   "summary": "The email holds five numbers and a link. It goes to everyone with an account.",
+   "options": [
+    { "decision": "Send the weekly email on Monday morning", "title": "Monday morning", "detail": "Lands before the weekly planning meeting." },
+    { "decision": "Send the weekly email on Friday afternoon", "title": "Friday afternoon", "detail": "Closes the week with final numbers." },
+    { "decision": "Leave the weekly email off", "title": "Leave it off", "detail": "People open the app when they want the numbers." }
+   ],
+   "blocks": []
+  },
+  {
+   "id": "settled", "group": "Already settled", "tab": "What is settled", "readingOnly": true,
+   "label": "Nothing to answer",
+   "title": "Three things need no call from you",
+   "summary": "Each one is done and checked.",
+   "blocks": [
+    { "heading": "Done", "bullets": ["Sign-in uses the company account", "Reports load in under two seconds", "Backups run every night"] }
+   ]
+  }
+ ]
+}
+</script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const { config: CONFIG, items: ITEMS } = JSON.parse($("decision-data").textContent);
+const SENT_KEY = `${CONFIG.storageKey}:sent`;
+const load = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { return; } };
+const esc = words => String(words ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+
+const isWebAddress = address => { try { return ["http:", "https:"].includes(new URL(address, "https://page.invalid/").protocol); } catch { return false; } };
+const isPictureAddress = address => isWebAddress(address) || /^data:image\//i.test(address);
+const isDrawingValue = value => !/url\s*\(|\\/i.test(value);
+const FORMAT_TAGS = new Map([["a", { href: isWebAddress }], ...["b", "br", "code", "em", "i", "strong", "sub", "sup"].map(tag => [tag, {}])]);
+const DRAWING_ATTRIBUTES = Object.fromEntries("aria-label class cx cy d fill fill-opacity font-size font-weight height opacity points r role rx ry stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-width text-anchor transform viewBox width x x1 x2 y y1 y2".split(" ").map(name => [name, isDrawingValue]));
+const PICTURE_TAGS = new Map([["img", { src: isPictureAddress, alt: isDrawingValue, width: isDrawingValue, height: isDrawingValue }], ...["svg", "g", "circle", "ellipse", "line", "path", "polygon", "polyline", "rect", "text", "tspan"].map(tag => [tag, DRAWING_ATTRIBUTES])]);
+const EMPTY_TAGS = ["br", "img"];
+const UNREAD_TAGS = ["script", "style", "template", "iframe", "noscript"];
+const keep = (node, all_tags) => [...node.childNodes].map(child => {
+  if (child.nodeType === Node.TEXT_NODE) return esc(child.data);
+  if (child.nodeType !== Node.ELEMENT_NODE || UNREAD_TAGS.includes(child.localName)) return "";
+  const inner = keep(child, all_tags);
+  const checks = all_tags.get(child.localName);
+  if (!checks) return inner;
+  const attributes = [...child.attributes].filter(({ name, value }) => Object.hasOwn(checks, name) && checks[name](value)).map(({ name, value }) => ` ${name}="${esc(value)}"`).join("");
+  return `<${child.localName}${attributes}>${EMPTY_TAGS.includes(child.localName) ? "" : `${inner}</${child.localName}>`}`;
+}).join("");
+const parsed = markup => new DOMParser().parseFromString(String(markup ?? ""), "text/html").body;
+const formatted = markup => keep(parsed(markup), FORMAT_TAGS);
+const picture = markup => keep(parsed(markup), PICTURE_TAGS);
+
+const isQuestion = item => !item.readingOnly && (item.options || []).length > 0;
+const questions = ITEMS.filter(isQuestion);
+const checkedAnswers = saved => Object.fromEntries(questions.map(item => {
+  const entry = saved?.[item.id];
+  const choice = item.options.some(option => option.decision === entry?.choice) ? entry.choice : "";
+  return [item.id, { choice, note: typeof entry?.note === "string" ? entry.note : "" }];
+}).filter(([, entry]) => entry.choice || entry.note));
+
+const answers = checkedAnswers(load(CONFIG.storageKey));
+let sent = load(SENT_KEY);
+let comments = null;
+let db = null;
+let selected = 0;
+
+const answerOf = item => answers[item.id] || {};
+const isAnswered = item => Boolean(answerOf(item).choice || (answerOf(item).note || "").trim());
+
+const NUMBER_CELL = /^(?=.*\d)[\d,.\s%£$€+-]+$/;
+const tableHtml = table => {
+  const cells = table.rows.map(row => table.head.map((_, column) => formatted(row[column]).trim()));
+  const kinds = table.head.map((_, column) => {
+    const filled = cells.map(row => row[column]).filter(Boolean);
+    return filled.length && filled.every(cell => NUMBER_CELL.test(cell)) ? ' class="num"' : "";
+  });
+  const line = (tag, row) => `<tr>${row.map((cell, column) => `<${tag}${kinds[column]}>${cell}</${tag}>`).join("")}</tr>`;
+  return `<div class="scroll"><table>${table.caption ? `<caption>${formatted(table.caption)}</caption>` : ""}<thead>${line("th", table.head.map(formatted))}</thead><tbody>${cells.map(row => line("td", row)).join("")}</tbody></table></div>`;
+};
+const paragraphs = block => (block.paragraphs || []).map(words => `<p>${formatted(words)}</p>`).join("");
+const blockHtml = (block, isOpen) => {
+  if (block.callout !== undefined) return `<div class="callout ${esc(block.callout)}">${block.claim ? `<p class="claim">${formatted(block.claim)}</p>` : ""}${paragraphs(block)}</div>`;
+  const body = `<div class="block">${paragraphs(block)}${block.bullets ? `<ul>${block.bullets.map(words => `<li>${formatted(words)}</li>`).join("")}</ul>` : ""}${block.table ? tableHtml(block.table) : ""}${block.command ? `<pre><code>${esc(block.command)}</code></pre>` : ""}</div>`;
+  return block.heading ? `<details${isOpen ? " open" : ""}><summary>${esc(block.heading)}</summary>${body}</details>` : body;
+};
+const optionHtml = (item, option) => `<button type="button" class="option" aria-pressed="false" data-id="${esc(item.id)}" data-choice="${esc(option.decision)}">${option.visual ? `<span class="visual">${picture(option.visual)}</span>` : ""}<span class="pick"></span><span class="title">${esc(option.title)}</span><span>${esc(option.detail)}</span>${option.recommended ? '<span class="chip">Recommended</span>' : ""}</button>`;
+const panelHtml = item => {
+  const chips = (item.chips || []).map(chip => `<span class="chip ${esc(chip.tone)}">${esc(chip.text)}</span>`).join("");
+  const ask = isQuestion(item) ? `<div class="options">${item.options.map(option => optionHtml(item, option)).join("")}</div><label class="note">Your own words<textarea data-note="${esc(item.id)}">${esc(answerOf(item).note)}</textarea></label>` : "";
+  return `<p>${esc(item.label)}</p><h2>${esc(item.title)}</h2><p class="summary">${esc(item.summary)}</p>${chips ? `<div class="row">${chips}</div>` : ""}${ask}<div>${(item.blocks || []).map(block => blockHtml(block, !ask)).join("")}</div>`;
+};
+
+$("masthead").innerHTML = `<p class="stamp">${esc(CONFIG.topline)}</p><h1>${esc(CONFIG.title)}</h1><p>${esc(CONFIG.intro)}</p>`
+  + ((CONFIG.figures || []).length ? `<div class="figures">${CONFIG.figures.map(figure => `<div class="figure"><b>${esc(figure.value)}${esc(figure.unit)}</b>${esc(figure.label)}</div>`).join("")}</div>` : "")
+  + ((CONFIG.steps || []).length ? `<ol class="path row">${CONFIG.steps.map(step => `<li class="row">${step.item ? `<button type="button" data-tab="${esc(step.item)}">${esc(step.text)}</button>` : esc(step.text ?? step)}</li>`).join("")}</ol>` : "");
+
+$("footnote").textContent = CONFIG.footnote || "";
+$("footnote").hidden = !CONFIG.footnote;
+$("queue").innerHTML = ITEMS.map((item, index) => `${item.group && item.group !== ITEMS[index - 1]?.group ? `<h2>${esc(item.group)}</h2>` : ""}<button type="button" class="tab" role="tab" id="tab-${esc(item.id)}" aria-controls="panel-${esc(item.id)}" data-tab="${esc(item.id)}"><span class="mark"></span><span class="number">${index + 1}</span><span class="words">${esc(item.tab)}<span class="answer"></span></span></button>`).join("");
+$("panels").innerHTML = ITEMS.length
+  ? ITEMS.map(item => `<section class="panel" role="tabpanel" id="panel-${esc(item.id)}" aria-labelledby="tab-${esc(item.id)}">${panelHtml(item)}</section>`).join("")
+  : '<div class="empty"><p>Questions appear here once there is something to decide.</p></div>';
+$("queue").hidden = ITEMS.length < 2;
+document.querySelector(".page").classList.toggle("single", ITEMS.length < 2);
+$("dock").hidden = questions.length === 0;
+
+const answerText = () => {
+  const lines = [CONFIG.copyHeading, ""];
+  for (const item of questions.filter(isAnswered)) {
+    const { choice, note } = answerOf(item);
+    lines.push(`**${item.tab}**${item.label ? ` (${item.label})` : ""}`);
+    if (choice) lines.push(`- Decision: ${choice}`);
+    if ((note || "").trim()) lines.push(`- Note: ${note.trim()}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+};
+const canSend = () => Boolean(db || comments);
+const chosenTitle = item => item.options.find(option => option.decision === answerOf(item).choice)?.title;
+
+const draw = () => {
+  ITEMS.forEach((item, index) => {
+    const tab = $(`tab-${item.id}`);
+    const isSelected = index === selected;
+    tab.setAttribute("aria-selected", String(isSelected));
+    tab.tabIndex = isSelected ? 0 : -1;
+    $(`panel-${item.id}`).hidden = !isSelected;
+    tab.querySelector(".mark").hidden = !isQuestion(item);
+    if (!isQuestion(item)) return tab.setAttribute("aria-label", `${item.tab}, nothing to answer`);
+    tab.classList.toggle("done", isAnswered(item));
+    tab.classList.toggle("you", !isAnswered(item));
+    tab.querySelector(".answer").textContent = isAnswered(item) ? chosenTitle(item) || "Your own words" : "";
+    tab.setAttribute("aria-label", `${item.tab}, ${isAnswered(item) ? "answered" : "needs you"}`);
+  });
+  for (const option of document.querySelectorAll(".option")) option.setAttribute("aria-pressed", String(answers[option.dataset.id]?.choice === option.dataset.choice));
+  const count = questions.filter(isAnswered).length;
+  const isSent = count > 0 && sent?.text === answerText();
+  $("status").textContent = `${count} of ${questions.length} answered${isSent ? `, ${sent.how} at ${sent.at}` : ""}`;
+  $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
+  $("clear").hidden = count === 0;
+  $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
+  $("send").disabled = count === 0 || (isSent && canSend());
+  $("send").textContent = canSend() ? "Send answers" : "Copy answers";
+};
+const select = (index, shouldFocus) => {
+  selected = index;
+  $("receipt").hidden = true;
+  draw();
+  if (shouldFocus) $(`tab-${ITEMS[index].id}`).focus({ preventScroll: true });
+  if (document.querySelector("main").getBoundingClientRect().top < 0) document.querySelector("main").scrollIntoView();
+};
+const change = (id, field, value) => {
+  answers[id] = { ...answers[id], [field]: value };
+  store(CONFIG.storageKey, answers);
+  $("receipt").hidden = true;
+  draw();
+};
+
+document.addEventListener("click", event => {
+  const jump = event.target.closest('[data-tab], #panels a[href^="#"]');
+  const option = event.target.closest(".option");
+  if (jump) {
+    const index = ITEMS.findIndex(item => item.id === (jump.dataset.tab ?? jump.getAttribute("href").slice(1)));
+    event.preventDefault();
+    if (index >= 0) select(index, true);
+  }
+  if (option) change(option.dataset.id, "choice", answers[option.dataset.id]?.choice === option.dataset.choice ? "" : option.dataset.choice);
+});
+$("panels").addEventListener("input", event => { if (event.target.dataset.note) change(event.target.dataset.note, "note", event.target.value); });
+$("queue").addEventListener("keydown", event => {
+  const last = ITEMS.length - 1;
+  const after = selected === last ? 0 : selected + 1;
+  const before = selected === 0 ? last : selected - 1;
+  const target = { ArrowDown: after, ArrowRight: after, ArrowUp: before, ArrowLeft: before, Home: 0, End: last }[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  select(target, true);
+});
+$("clear").addEventListener("click", () => {
+  for (const id of Object.keys(answers)) delete answers[id];
+  for (const field of document.querySelectorAll("[data-note]")) field.value = "";
+  store(CONFIG.storageKey, answers);
+  $("receipt").hidden = true;
+  draw();
+});
+$("next").addEventListener("click", () => {
+  const order = [...ITEMS.slice(selected + 1), ...ITEMS.slice(0, selected)];
+  select(ITEMS.indexOf(order.find(item => isQuestion(item) && !isAnswered(item))), true);
+});
+
+const receipt = (message, text = "") => {
+  $("receipt").hidden = false;
+  $("receipt-text").textContent = message;
+  $("out").hidden = !text;
+  $("out").value = text;
+  if (text) $("out").select();
+};
+const markSent = (text, how, threadId) => {
+  sent = { text, how, at: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), threadId };
+  store(SENT_KEY, sent);
+  draw();
+};
+const post = async text => {
+  if (sent?.threadId) {
+    try { return await comments.sendToClaude({ threadId: sent.threadId, text }); } catch (error) { if (error?.code !== "reply_limit") throw error; }
+  }
+  return comments.sendToClaude({ anchor: await comments.anchorFor($("masthead")), text });
+};
+const copyAnswers = async text => {
+  try { await navigator.clipboard.writeText(text); } catch { return receipt("Copy this text and paste it into the chat.", text); }
+  markSent(text, "copied");
+  receipt("Copied. Paste it into the chat.");
+};
+const saveAnswers = async text => {
+  if (!db) return true;
+  try { await db.doc("answers/latest").set({ answers, text, sent_at: new Date().toISOString() }); return true; } catch { return false; }
+};
+const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
+const sendAnswers = async text => {
+  $("send").disabled = true;
+  if (!await saveAnswers(text)) {
+    draw();
+    return receipt(NOT_SAVED, text);
+  }
+  if (!comments) {
+    markSent(text, "saved");
+    return receipt("Saved. Tell Claude your answers are in.");
+  }
+  try {
+    markSent(text, "sent", (await post(text)).threadId);
+    receipt("Sent. Claude replies in this page's comments.");
+  } catch (error) {
+    draw();
+    if (error?.code === "consent_required") return receipt("Allow this page to comment for you, then press Send again.");
+    receipt(db ? "Saved, but Claude was not told. Paste this text into the chat." : NOT_SAVED, text);
+  }
+};
+$("send").addEventListener("click", () => canSend() ? sendAnswers(answerText()) : copyAnswers(answerText()));
+const useDatabase = async namespace => {
+  if (!namespace) return;
+  db = namespace;
+  draw();
+  const snapshot = await db.doc("answers/latest").get();
+  if (!snapshot.exists || load(CONFIG.storageKey) !== null || Object.keys(answers).length) return;
+  Object.assign(answers, checkedAnswers(snapshot.data().answers));
+  for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
+  draw();
+};
+const useComments = async namespace => {
+  if (!namespace || await namespace.canSendToClaude() !== "available") return;
+  comments = namespace;
+  draw();
+};
+if (window.claude?.use) {
+  window.claude.use("db").then(useDatabase).catch(() => {});
+  window.claude.use("comments").then(useComments).catch(() => {});
+}
+
+const waiting = ITEMS.filter(item => isQuestion(item) && !isAnswered(item));
+selected = Math.max(0, ITEMS.indexOf(waiting.find(item => item.urgent) ?? waiting[0]));
+if (ITEMS.length) draw();
+})();
+</script>
+</body>
+</html>

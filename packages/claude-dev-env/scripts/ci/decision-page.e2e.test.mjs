@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { chromium } from 'playwright';
+
+const page_html = readFileSync(new URL('../../docs/templates/artifact-page/decision.html', import.meta.url), 'utf8');
+
+test('should save the picked answers for the owner and restore only choices the page still offers', async context => {
+  const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+  context.after(() => browser.close());
+
+  const openPage = async saved => {
+    const page = await (await browser.newContext()).newPage();
+    await page.addInitScript(earlier => {
+      window.all_writes = [];
+      const answers = {
+        get: async () => ({ exists: Boolean(earlier), data: () => earlier }),
+        set: async record => { window.all_writes.push(record); },
+      };
+      window.claude = { use: async name => (name === 'db' ? { doc: () => answers } : null) };
+    }, saved);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    await page.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
+    await page.goto('https://page.test/');
+    return page;
+  };
+
+  const page = await openPage(null);
+  const picked = page.locator('.option[data-id="date"]').first();
+  await picked.click();
+  await page.locator('[data-note="date"]').fill('Check with support first');
+  await page.click('#send');
+  await page.waitForFunction(() => window.all_writes.length);
+  const [saved] = await page.evaluate(() => window.all_writes);
+  assert.equal(saved.answers.date.choice, await picked.getAttribute('data-choice'));
+  assert.equal(saved.answers.date.note, 'Check with support first');
+
+  const restored = await openPage({ answers: { ...saved.answers, email: { choice: '<img src=x onerror=alert(1)>', note: '' } } });
+  await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
+  assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
+  assert.equal(await restored.locator('img').count(), 0);
+});
