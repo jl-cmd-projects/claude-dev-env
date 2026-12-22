@@ -151,3 +151,12 @@ test('should keep the focused link and an open list while the last activity time
     assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
     assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
 });
+
+test('should draw the board while the web font request is still open', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, () => {});
+    page.setContent(buildPage({ title: 'Held fonts', state: working_board }), { waitUntil: 'commit' }).catch(() => {});
+    await page.waitForFunction(() => document.body?.dataset.status && document.body.dataset.status !== 'empty', null, { timeout: 15000 });
+});
