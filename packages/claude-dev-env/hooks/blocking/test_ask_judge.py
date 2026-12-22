@@ -61,3 +61,7 @@ def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path) -> None:
 def test_a_failing_verdict_amid_prose_and_without_a_reason_still_denies(tmp_path: Path) -> None:
     answer = json.loads(_run_hook(tmp_path, 'Checked {a}. {"ok": false}', PASS))
     assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_quoted_failing_verdict_before_a_passing_answer_passes(tmp_path: Path) -> None:
+    assert _run_hook(tmp_path, 'It quotes {"ok": false} only. {"ok": true}', PASS) == ""

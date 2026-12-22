@@ -12,6 +12,7 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -28,6 +29,7 @@ from hooks_constants.ask_judge_constants import (
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
+    NO_VERDICT_LOG_MESSAGE,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -38,27 +40,31 @@ def failure_reason(answer_text: str | None) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
     if answer_text is None:
         return None
-    verdict = _strictest_verdict(answer_text)
-    if verdict is None or verdict.get(VERDICT_PASS_KEY) is not False:
+    verdict = _final_verdict(answer_text)
+    if verdict is None:
+        logging.getLogger(__name__).warning(NO_VERDICT_LOG_MESSAGE)
+        return None
+    if verdict.get(VERDICT_PASS_KEY) is not False:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
     words = reason.split() if isinstance(reason, str) else []
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
-def _strictest_verdict(answer_text: str) -> dict[str, object] | None:
+def _final_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
-    passing_verdict = None
+    final_verdict = None
+    decoded_end = 0
     for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
+        if each_start < decoded_end:
+            continue
         try:
-            candidate, _ = decoder.raw_decode(answer_text, each_start)
+            candidate, decoded_end = decoder.raw_decode(answer_text, each_start)
         except (ValueError, RecursionError):
             continue
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
-            if candidate[VERDICT_PASS_KEY] is False:
-                return candidate
-            passing_verdict = candidate
-    return passing_verdict
+            final_verdict = candidate
+    return final_verdict
 
 
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
