@@ -40,6 +40,10 @@ regexes = [
   '''(?i)@(?:[a-z0-9\-]+\.)*(?:invalid|localhost|test|local)$''',
 ]
 
+[[rules.allowlists]]
+description = "The newline escape before the pstack sheet import line in installer tests"
+regexes = ['''^n@pstack-models\.md$''']
+
 [[allowlists]]
 description = "Pattern sources for the privacy scanners and legal notices"
 paths = [

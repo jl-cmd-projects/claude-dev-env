@@ -3200,6 +3200,7 @@ function executeInstallPlan(plan) {
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),
+            join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME),
         ],
         journalParentDirectory: join(CLAUDE_HOME, TRANSACTION_JOURNAL_DIRECTORY_NAME),
     });
