@@ -566,7 +566,7 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ),
         (
             """cd ~/r && bash -c '{run}-f body="Run \\$(cat ../body.md)"'""",
-            "Run \\$(cat ../body.md)",
+            "Run $(cat ../body.md)",
         ),
         (
             """eval '{run}-f body="Old output.\nNew output."'""",
@@ -575,6 +575,14 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         (
             """(cd . && ls)| cat; bash -c '{run}-f body="Old output.\nNew output."'""",
             "Old output.\nNew output.",
+        ),
+        (
+            """eval '{run}-f body="Run \\$(cat ../body.md)"' > "$LOG" """,
+            "Run $(cat ../body.md)",
+        ),
+        (
+            """find . -maxdepth 0 -exec bash -c "{run}-f body='Old output'" \\;""",
+            "Old output",
         ),
     ],
 )
@@ -604,6 +612,8 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """pwsh -Command "{run}-f body='$BODY'" """,
         """eval {run}-f "body='$BODY'" """,
         """find . -maxdepth 0 -exec {run}-f "body='$BODY'" \\;""",
+        """bash -c '{run}-f body="Run \\$(cat ../body.md)" -R '"$REPO" """,
+        """bash -c "{run}-f body=\\"Run $(cat ../marks.md)\\"" """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
@@ -614,6 +624,7 @@ def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
 ) -> None:
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "marks.md").write_text("Costs `date` $5", encoding="utf-8")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
     assert judge_stub.calls() == []

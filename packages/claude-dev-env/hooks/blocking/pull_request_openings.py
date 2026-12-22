@@ -48,8 +48,10 @@ from hooks_constants.piped_pytest_blocker_constants import (
 )
 from hooks_constants.pytest_invocation import string_exec_inner_command, unquoted_token
 from hooks_constants.shell_command_evaluation_constants import (
+    ALL_FIND_EXEC_ACTIONS,
     ALL_POWERSHELL_PROGRAM_NAMES,
     ALL_STRING_EVALUATING_PROGRAM_NAMES,
+    FIND_PROGRAM_NAME,
     MAXIMUM_UNWRAP_DEPTH,
 )
 from hooks_constants.shell_command_pipeline import (
@@ -112,12 +114,16 @@ class BodyWord:
         script: The wrapped script that holds the command, whose quoting bash applies to
             it, or None to read the quoting from the whole command.
         is_expanded_outside: The outer line expands every expansion in the script.
+        is_unescaped: The words read a double-quoted ``\\$`` as ``$``.
+        outer_script: The script whose text the outer line expands, or None.
     """
 
     all_command_words: tuple[str, ...]
     index: int
     script: str | None = None
     is_expanded_outside: bool = False
+    is_unescaped: bool = False
+    outer_script: str | None = None
 
 
 @dataclass(frozen=True)
@@ -199,14 +205,20 @@ def _read_parts(
     return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
 
 
-def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
+def _command_lines(
+    command: str, is_unescaped: bool = False
+) -> Iterator[tuple[str, list[str]]]:
     """Yield each logical line and its words, split the same way for both body readers.
 
     A managed launcher word whose home bash expands comes with that home written out.
-    A command whose quotes or groups never close yields no lines.
+    A command whose quotes or groups never close yields no lines. With ``is_unescaped``,
+    a double-quoted ``\\$`` reads as ``$``, as bash sends it.
     """
     for each_line in quote_aware_lines(command) or []:
-        all_words = operator_aware_tokens(each_line, True) or []
+        split_line = (
+            _double_quoted_expansions_unescaped(each_line) if is_unescaped else each_line
+        )
+        all_words = operator_aware_tokens(split_line, True) or []
         if any(LAUNCHER_SCRIPT_FILE_NAME in each_word for each_word in all_words):
             all_words = with_launcher_home_written(each_line, all_words)
         yield each_line, all_words
@@ -215,7 +227,10 @@ def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
 def _double_quoted_expansions_unescaped(line: str) -> str:
     """Drop the backslash before a ``$`` or backtick inside double quotes, as bash does."""
     return openings.DOUBLE_QUOTED_PART_PATTERN.sub(
-        lambda part: openings.ESCAPED_EXPANSION_PATTERN.sub(r"\1", part.group(0))
+        lambda part: openings.ESCAPED_EXPANSION_PATTERN.sub(
+            lambda pair: pair.group(0) if pair.group(1) == "\\" else pair.group(1),
+            part.group(0),
+        )
         if part.group(0).startswith('"')
         else part.group(0),
         line,
@@ -227,8 +242,14 @@ def _inner_text(all_segment_words: list[str]) -> str | None:
     program_name, all_arguments = segment_program_and_arguments(all_segment_words)
     if program_name.lower() in ALL_STRING_EVALUATING_PROGRAM_NAMES:
         return WRAPPED_COMMAND_TOKEN_JOIN.join(all_arguments)
+    is_find = program_name == FIND_PROGRAM_NAME or bool(
+        all_segment_words and all_segment_words[0] in ALL_FIND_EXEC_ACTIONS
+    )
+    all_evaluated_words = (
+        [shlex.quote(each) for each in all_segment_words] if is_find else all_segment_words
+    )
     return string_exec_inner_command(all_segment_words) or evaluated_inner_command(
-        all_segment_words
+        all_evaluated_words
     )
 
 
@@ -243,11 +264,19 @@ def _script_word_index(all_segment_words: list[str], inner_text: str) -> int | N
     )
 
 
+def _judged_end(all_segment_words: list[str], start_index: int) -> int:
+    return next(
+        (
+            each_index
+            for each_index in range(start_index + 1, len(all_segment_words))
+            if openings.REDIRECTION_WORD_PATTERN.match(all_segment_words[each_index])
+        ),
+        len(all_segment_words),
+    )
+
+
 def _segment_quoting(
-    all_segment_words: list[str],
-    all_typed_words: list[str],
-    all_marked_words: list[str],
-    inner_text: str,
+    all_segment_words: list[str], all_marked_words: list[str], inner_text: str
 ) -> ScriptQuoting:
     """Return who decides what bash expands in the script this segment runs.
 
@@ -255,24 +284,37 @@ def _segment_quoting(
 
         bash -c 'echo $X' > "$LOG"   -> OWN, the script word holds no live expansion
         bash -c "echo $X"            -> OUTER, every expansion in it is the outer line's
-        bash -c "echo $X \\$Y"       -> MIXED
+        bash -c 'echo $Y '"$X"       -> MIXED
     """
     program_name = segment_program_and_arguments(all_segment_words)[0].lower()
     word_index = _script_word_index(all_segment_words, inner_text)
-    is_joined = program_name not in openings.ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES
-    end_index = None if word_index is None or is_joined else word_index + 1
-    span = slice(word_index or 0, end_index)
-    is_live = any(
-        not ALL_EXPANSION_MARKS.isdisjoint(each_word) for each_word in all_marked_words[span]
-    )
+    start_index = word_index or 0
+    if word_index is None:
+        end_index = len(all_segment_words)
+    elif program_name in openings.ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES:
+        end_index = word_index + 1
+    else:
+        end_index = _judged_end(all_segment_words, word_index)
+    all_judged_words = all_marked_words[start_index:end_index]
+    is_live = any(not ALL_EXPANSION_MARKS.isdisjoint(each) for each in all_judged_words)
     if program_name in ALL_POWERSHELL_PROGRAM_NAMES:
-        is_escaped = openings.ESCAPED_EXPANSION_PATTERN.search(inner_text)
+        is_escaped = any(each in inner_text for each in openings.ALL_ESCAPED_EXPANSIONS)
         return ScriptQuoting.MIXED if is_live or is_escaped else ScriptQuoting.OWN
     if not is_live:
         return ScriptQuoting.OWN
-    if word_index is None or all_typed_words[span] != all_segment_words[span]:
-        return ScriptQuoting.MIXED
-    return ScriptQuoting.OUTER
+    is_partly_literal = any(
+        each_opener in each_word
+        for each_word in all_judged_words
+        for each_opener in openings.ALL_EXPANSION_OPENERS
+    )
+    return ScriptQuoting.MIXED if word_index is None or is_partly_literal else ScriptQuoting.OUTER
+
+
+def _inner_text_is_single_quoted(submitted: str, script: str) -> bool:
+    return any(
+        each_quoted in script
+        for each_quoted in (f"'{submitted}'", f"'{openings.BODY_INPUT_NAME}={submitted}'")
+    )
 
 
 def _wrapped_line_scripts(
@@ -295,9 +337,7 @@ def _wrapped_line_scripts(
         start = span.stop + 1
         inner_text = _inner_text(each_segment)
         if inner_text is not None:
-            yield inner_text, _segment_quoting(
-                each_segment, all_typed_words[span], all_marked_words[span], inner_text
-            )
+            yield inner_text, _segment_quoting(each_segment, all_marked_words[span], inner_text)
 
 
 def _inner_scripts(text: str, quoting: ScriptQuoting) -> Iterator[tuple[str, ScriptQuoting]]:
@@ -326,9 +366,14 @@ def _script_texts(command: str) -> Iterator[tuple[str, ScriptQuoting]]:
         )
 
 
-def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
-    for each_line, each_words in _command_lines(command):
-        all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
+def _marked_lines(
+    command: str, is_unescaped: bool
+) -> Iterator[tuple[list[str], list[str]]]:
+    for each_line, each_words in _command_lines(command, is_unescaped):
+        marked_line = expansion_marked_line(each_line)
+        if is_unescaped:
+            marked_line = _double_quoted_expansions_unescaped(marked_line)
+        all_marked_words = operator_aware_tokens(marked_line, True) or []
         if len(each_words) == len(all_marked_words):
             yield each_words, all_marked_words
 
@@ -338,7 +383,9 @@ def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
     width = len(all_command_words)
     return [
         all_marked_words[each_start + body_word.index]
-        for all_words, all_marked_words in _marked_lines(body_word.script or command)
+        for all_words, all_marked_words in _marked_lines(
+            body_word.script or command, body_word.is_unescaped
+        )
         for each_start in range(len(all_words) - width + 1)
         if all_words[each_start : each_start + width] == all_command_words
         and (each_start == 0 or all_words[each_start - 1] in ALL_OPERATOR_TOKENS_LONGEST_FIRST)
@@ -407,6 +454,14 @@ def resolved_body(
             return None
     if any(each_text is None for _, _, each_text in all_parts):
         return None
+    if body_word is not None and body_word.outer_script is not None:
+        all_special = (
+            openings.ALL_SINGLE_QUOTE_SPECIALS
+            if _inner_text_is_single_quoted(submitted, body_word.outer_script)
+            else openings.ALL_DOUBLE_QUOTE_SPECIALS
+        )
+        if any(each in (text or "") for _, _, text in all_parts for each in all_special):
+            return None
     all_read_indexes = {
         each_index
         for each_start, each_end, _ in all_parts
@@ -501,7 +556,7 @@ def _first_quoted_run(
 ) -> tuple[tuple[str, ...], tuple[str, ...], str, ScriptQuoting] | None:
     """Return the first workflow run's words, arguments, script and quoting, parsed once."""
     for each_text, each_quoting in _script_texts(command):
-        all_line_words = (each_words for _, each_words in _command_lines(each_text))
+        all_line_words = (each_words for _, each_words in _command_lines(each_text, True))
         all_runs = dedupe.all_quoted_line_argument_lists(
             all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
         )
@@ -569,6 +624,8 @@ def workflow_body_word(command: str) -> BodyWord | None:
         all_places[-1 - later_twins],
         script if quoting is ScriptQuoting.OWN else None,
         quoting is ScriptQuoting.OUTER,
+        True,
+        script if quoting is ScriptQuoting.OUTER else None,
     )
 
 
