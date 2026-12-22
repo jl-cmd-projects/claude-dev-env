@@ -31,6 +31,7 @@ from hooks_constants.ask_judge_constants import (
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     FAILING_ANSWER_PATTERN,
+    HARD_TO_UNDO_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
@@ -39,6 +40,7 @@ from hooks_constants.ask_judge_constants import (
     REVERSIBLE_ASK_PATTERN,
     REVERSIBLE_ASK_REASON,
     SELF_CHECK_REMINDER,
+    TOOL_INPUT_KEY,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -61,7 +63,13 @@ def failure_reason(answer_text: str | None) -> str | None:
 
 
 def _unjudged_ask_reason(hook_input: str) -> str | None:
-    return REVERSIBLE_ASK_REASON if re.search(REVERSIBLE_ASK_PATTERN, hook_input) else None
+    try:
+        message = json.dumps(json.loads(hook_input)[TOOL_INPUT_KEY])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if re.search(HARD_TO_UNDO_PATTERN, message):
+        return None
+    return REVERSIBLE_ASK_REASON if re.search(REVERSIBLE_ASK_PATTERN, message) else None
 
 
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
