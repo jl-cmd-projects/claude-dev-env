@@ -205,10 +205,11 @@ def _double_quoted_expansions_unescaped(line: str) -> str:
 
 def _wrapped_line_scripts(line: str, all_words: list[str]) -> Iterator[str]:
     """Yield each script a wrapper on this line runs, as bash hands it over."""
+    unescaped_line = _double_quoted_expansions_unescaped(line)
     all_script_words = (
-        operator_aware_tokens(_double_quoted_expansions_unescaped(line), True) or all_words
+        all_words if unescaped_line == line else operator_aware_tokens(unescaped_line, True)
     )
-    for each_segment, _ in segments_with_following_operator(all_script_words):
+    for each_segment, _ in segments_with_following_operator(all_script_words or all_words):
         all_inner_texts = (
             string_exec_inner_command(each_segment),
             evaluated_inner_command(each_segment),
