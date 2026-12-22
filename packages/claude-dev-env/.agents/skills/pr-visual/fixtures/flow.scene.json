@@ -145,8 +145,7 @@
         "steps": [
           {
             "label": [
-              "Captured",
-              "JSON"
+              "read_every_recorded_measurement_from_disk"
             ],
             "icon": "code"
           },
@@ -168,6 +167,53 @@
           "source": 0,
           "pointer": "/samples/1/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "bar",
+        "title": "Captured fixture changes",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Run",
+        "y_label": "Change (ms)",
+        "unit": "ms",
+        "points": [
+          {
+            "label": "Run 1",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 2",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 3",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 4",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          }
+        ]
       }
     },
     {
