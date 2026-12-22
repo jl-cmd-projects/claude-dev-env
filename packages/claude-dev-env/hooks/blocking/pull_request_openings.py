@@ -463,7 +463,7 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
 
     The read is trusted only when every command up to the one holding the body keeps
     the folder, in the command and, for an inner read, in every script leading to the
-    run. A sibling script runs in its own shell, and a bare ``eval`` is refused by name.
+    run. A sibling script runs in its own shell, and an ``eval`` off that path is refused.
     """
     quoted_run = _first_quoted_run(command)
     is_wrapped = any(
@@ -478,7 +478,9 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     if all_chain_texts is None:
         return True
     all_read_texts = (command,) if is_read_by_outer_shell else all_chain_texts
-    return not all(_keeps_folder_until_body(each_text) for each_text in all_read_texts)
+    return not all(
+        _keeps_folder_until_body(each_text, all_chain_texts) for each_text in all_read_texts
+    )
 
 
 def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
@@ -496,7 +498,7 @@ def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
     return None
 
 
-def _keeps_folder_until_body(script: str) -> bool:
+def _keeps_folder_until_body(script: str, all_chain_texts: Sequence[str]) -> bool:
     all_segments = list(_script_segments(script))
     all_body_positions = [
         each_position
@@ -505,7 +507,9 @@ def _keeps_folder_until_body(script: str) -> bool:
     ]
     if all_body_positions:
         all_segments = all_segments[: all_body_positions[-1] + 1]
-    return bool(all_segments) and all(map(_keeps_folder, all_segments))
+    return bool(all_segments) and all(
+        _keeps_folder(each_segment, all_chain_texts) for each_segment in all_segments
+    )
 
 
 def _holds_body(all_words: Sequence[str]) -> bool:
@@ -515,11 +519,11 @@ def _holds_body(all_words: Sequence[str]) -> bool:
     )
 
 
-def _keeps_folder(all_words: Sequence[str]) -> bool:
+def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
     if tuple(all_words) in openings.ALL_STAY_PUT_COMMANDS:
         return True
-    if program == openings.EVAL_PROGRAM_NAME and not _holds_body(all_words):
+    if program == openings.EVAL_PROGRAM_NAME and _inner_text(all_words) not in all_chain_texts:
         return False
     return program in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES and not any(
         openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
