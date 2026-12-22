@@ -286,8 +286,14 @@ function changeBaseline() {
   return baseline;
 }
 function stamp(node, item, part) {
-  if (item.changed_round && [].concat(item.changed_parts || []).includes(part)) node.dataset.changedRound = item.changed_round;
+  if (item.changed_round && [].concat(item.changed_parts || []).includes(part)) Object.assign(node.dataset, { changedRound: item.changed_round, changedPart: part });
   return node;
+}
+const REMOVED_WORDS = { next: "Next step removed", links: "Links removed", steps: "Steps removed" };
+function removedParts(item, node) {
+  if (!(Number(item.changed_round) > CHANGE_BASELINE)) return [];
+  return [].concat(item.changed_parts || []).filter(part => REMOVED_WORDS[part] && !node.querySelector(`[data-changed-part="${part}"]`))
+    .map(part => stamp(el("p", "", REMOVED_WORDS[part]), item, part));
 }
 function markChanges() {
   for (const node of document.querySelectorAll("[data-changed-round]")) {
@@ -347,7 +353,7 @@ function card(item) {
   if (item.proposal && lane !== "done" && (item.owner_steps || []).length) {
     node.append(stamp(el("details", "", el("summary", "", `Your ${item.owner_steps.length} steps to create ${item.proposal.name}`), el("ol", "", ...item.owner_steps.map(text => el("li", "", text)))), item, "steps"));
   }
-  node.append(details(item));
+  node.append(...removedParts(item, node), details(item));
   return node;
 }
 
@@ -371,7 +377,7 @@ function render() {
   $("filters").replaceChildren(...(all_owners.length > 1 ? all_owners : []).map(owner => {
     const button = el("button", "", owner.name);
     button.setAttribute("aria-pressed", String(state.owner === owner.key));
-    button.onclick = () => { state.owner = state.owner === owner.key ? "all" : owner.key; save(); render(); };
+    button.onclick = () => { state.owner = state.owner === owner.key ? "all" : owner.key; save(); render(); [...$("filters").children].find(each => each.textContent === owner.name).focus(); };
     return button;
   }));
 

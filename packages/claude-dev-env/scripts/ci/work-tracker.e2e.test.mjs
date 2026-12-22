@@ -56,4 +56,13 @@ test('should lead with what needs the reader, show each item once and find a fin
   const next_round = { ...tracker, round: 2, items: { ...others, guide: { ...guide, owner: 'web', changed_round: 2, changed_parts: ['title'] } } };
   await visit(returning, next_round);
   assert.equal(await returning.getByText('Changed', { exact: true }).isVisible(), true);
+
+  const links_gone = { ...next_round, round: 3, items: { ...next_round.items, guide: { ...next_round.items.guide, changed_round: 3, changed_parts: ['links'] } } };
+  await visit(returning, links_gone);
+  assert.equal(await returning.getByText('Links removed').isVisible(), true);
+
+  await visit(returning, tracker);
+  const project = returning.getByRole('button', { name: 'Documentation' });
+  await project.press('Enter');
+  assert.equal(await project.evaluate(node => node === document.activeElement), true);
 });
