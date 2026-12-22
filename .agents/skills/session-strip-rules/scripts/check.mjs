@@ -24,6 +24,7 @@ const RULES = [
   'QuestionNeverHidden',
   'NothingShownTwice',
   'DoneNeverWithUnfinished',
+  'DoneOnlyWhenJudged',
   'OneCurrentStep',
   'CurrentStepShown',
 ]
@@ -52,6 +53,8 @@ function moves(node) {
     const rest = open.filter(q => q !== question)
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
+  for (const outcome of ['left', 'unknown', 'done']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })
   if (open.length === 0) {
     out.push({ event: { kind: 'replied' }, open, owed: false })
     out.push({ event: { kind: 'started' }, open, owed })
@@ -63,7 +66,7 @@ function moves(node) {
 }
 
 const key = ({ strip, open, owed }) =>
-  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.isStopped, open, owed])
+  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.waits, strip.outcome, open, owed])
 
 function broken({ strip, owed }) {
   const out = new Set()
@@ -78,6 +81,7 @@ function broken({ strip, owed }) {
       if (new Set(texts).size !== texts.length) out.add('NothingShownTwice')
       if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
         out.add('DoneNeverWithUnfinished')
+      if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
       const currentLines = lines.filter(line => line.tone === 'current').length
       if (currentLines > 1) out.add('OneCurrentStep')
       if (rows >= 3 && current > 0 && currentLines === 0)
@@ -124,7 +128,7 @@ function fromTla(label) {
     vars[name] = JSON.parse(value.replace(/<<|>>|[[\]{}]|(\w+) \|-> |TRUE|FALSE/g, (token, field) => (field ? `"${field}":` : TOKENS[token])))
   }
   return key({
-    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, isStopped: vars.stopped },
+    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, waits: vars.waits, outcome: vars.outcome },
     open: vars.open.sort(),
     owed: vars.owed,
   })
@@ -174,8 +178,8 @@ for (const rule of RULES) {
   console.log(`\n${rule}: model ${spec.broke.has(rule) ? 'BROKEN' : 'holds'}, code ${hit ? 'BROKEN' : 'holds'}`)
   if (!hit) continue
   hit.path.forEach((step, index) => console.log(`  ${index + 1}. ${describe(step)}`))
-  const [steps, ask, isStopped] = JSON.parse(hit.at)
-  const strip = { steps: steps.map(([id, content, status]) => ({ id, content, status })), ask, isStopped }
+  const [steps, ask, waits, outcome] = JSON.parse(hit.at)
+  const strip = { steps: steps.map(([id, content, status]) => ({ id, content, status })), ask, waits, outcome }
   console.log(`  strip then shows: ${view(strip, false, 6).map(line => line.text).join(' | ')}`)
 }
 
