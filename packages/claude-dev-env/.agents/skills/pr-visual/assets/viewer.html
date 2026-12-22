@@ -6,13 +6,13 @@
 <title>Pull request visual</title>
 <style>
 [data-pr-visual] {
-  color-scheme: light dark;
-  --paper: light-dark(#f7f7f4, #12151a); --surface: light-dark(#ffffff, #1b1f27); --sunk: light-dark(#eceeed, #0c0e12);
-  --ink: light-dark(#14181d, #eef1f4); --line: light-dark(#cfd5db, #39414d); --edge: light-dark(#6a7480, #7d8998);
-  --band: light-dark(#0f2f57, #0b1f3a);
-  --accent: light-dark(#12437f, #a9caff); --accent-wash: light-dark(#e4edfa, #1a2a42);
-  --you: light-dark(#6b3d00, #f3c277); --you-wash: light-dark(#fdeccb, #33260f);
-  --done: light-dark(#0b5030, #86dcab); --done-wash: light-dark(#ddf1e5, #14301f);
+  color-scheme: light dark; --light: initial; --dark: ;
+  --paper: var(--light, #f7f7f4) var(--dark, #12151a); --surface: var(--light, #ffffff) var(--dark, #1b1f27); --sunk: var(--light, #eceeed) var(--dark, #0c0e12);
+  --ink: var(--light, #14181d) var(--dark, #eef1f4); --line: var(--light, #cfd5db) var(--dark, #39414d); --edge: var(--light, #6a7480) var(--dark, #7d8998);
+  --band: var(--light, #0f2f57) var(--dark, #0b1f3a);
+  --accent: var(--light, #12437f) var(--dark, #a9caff); --accent-wash: var(--light, #e4edfa) var(--dark, #1a2a42);
+  --you: var(--light, #6b3d00) var(--dark, #f3c277); --you-wash: var(--light, #fdeccb) var(--dark, #33260f);
+  --done: var(--light, #0b5030) var(--dark, #86dcab); --done-wash: var(--light, #ddf1e5) var(--dark, #14301f);
   --serif: "Newsreader", Georgia, "Times New Roman", serif;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -20,8 +20,8 @@
   display: block; width: 100%; margin: 0; isolation: isolate; background: var(--paper); color: var(--ink); font: 400 17px/1.5 var(--sans); text-align: start;
 }
 :root[data-theme="light"] [data-pr-visual] { color-scheme: light; }
-:root[data-theme="dark"] [data-pr-visual] { color-scheme: dark; }
-@supports not (color: light-dark(red, red)) { [data-pr-visual] { --band: #0f2f57; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) [data-pr-visual] { --light: ; --dark: initial; } }
+:root[data-theme="dark"] [data-pr-visual] { color-scheme: dark; --light: ; --dark: initial; }
 [data-pr-visual] * { box-sizing: border-box; min-width: 0; color: inherit; }
 [data-pr-visual] [hidden] { display: none !important; }
 [data-pr-visual] :is(h1, h2, h3, p, figure, pre) { margin: 0; }
