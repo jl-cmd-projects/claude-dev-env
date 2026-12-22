@@ -36,7 +36,7 @@ const BoardView = (() => {
     const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
-    return `<li class="${item.state}" data-row="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
+    return `<li class="${item.state}" data-item="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
   };
   const list = all_rows => (all_rows.length ? `<ul class="rows">${all_rows.map(row).join("")}</ul>` : "");
   const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${is_open ? " open" : ""}><summary>${esc(words)}</summary>${list(all_done)}</details>` : "");

@@ -161,7 +161,7 @@ test('closing a thread that two channels list asks for the one in the row presse
     board.channels.chan_d = { position: 1, name: 'Docs', items: { cmsg_t: board.channels.chan_c.items.cmsg_t } };
     const all_nodes = renderPage(board, { claude: { use: async name => (name === 'comments' ? comments : null) } });
     await new Promise(resolve => setImmediate(resolve));
-    const all_row_keys = [...all_nodes.rest.innerHTML.matchAll(/<li [^>]*data-row="([^"]+)"/g)].map(match => match[1]);
+    const all_row_keys = [...all_nodes.rest.innerHTML.matchAll(/<li [^>]*data-item="([^"]+)"/g)].map(match => match[1]);
     assert.deepEqual(all_row_keys, ['chan_c/cmsg_t', 'chan_d/cmsg_t']);
     all_nodes.click({ target: { closest: () => ({ dataset: { action: 'close', row: 'chan_d/cmsg_t' } }) } });
     await new Promise(resolve => setImmediate(resolve));
