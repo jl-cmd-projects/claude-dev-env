@@ -51,10 +51,16 @@ const BoardView = (() => {
 
   const header = group => `<header><h2>${linked(group.url, group.title, "", `${group.key}|title`)}</h2>${(group.actions ?? []).map(action => button(action, group.key)).join("")}</header>`;
   const groupedCards = (all_groups, all_rows) => {
-    const in_group = group => all_rows.filter(item => item.group === group.key);
-    const openRows = group => in_group(group).filter(item => !item.needs_you && !item.is_done);
-    const doneOf = group => { const all_done = in_group(group).filter(item => item.is_done && !item.needs_you); return doneFold(all_done, group.key, `${all_done.length} done`); };
-    const isBusy = group => in_group(group).some(item => !item.is_done);
+    const rows_by_group = new Map(all_groups.map(group => [group.key, { open: [], done: [], is_busy: false }]));
+    for (const item of all_rows) {
+      const held = rows_by_group.get(item.group);
+      if (!held) continue;
+      if (!item.is_done) held.is_busy = true;
+      if (!item.needs_you) held[item.is_done ? "done" : "open"].push(item);
+    }
+    const openRows = group => rows_by_group.get(group.key).open;
+    const doneOf = group => { const all_done = rows_by_group.get(group.key).done; return doneFold(all_done, group.key, `${all_done.length} done`); };
+    const isBusy = group => rows_by_group.get(group.key).is_busy;
     const all_busy = all_groups.filter(isBusy);
     const all_quiet = all_groups.filter(group => !isBusy(group));
     const cards = all_busy.map(group => `<article class="card">${header(group)}${paragraph(group.focus)}${openRows(group).length ? list(openRows(group)) : paragraph("Everything open here is in the list above.")}${doneOf(group)}</article>`);
