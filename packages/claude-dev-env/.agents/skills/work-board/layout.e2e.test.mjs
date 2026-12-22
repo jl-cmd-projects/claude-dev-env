@@ -53,7 +53,7 @@ const all_cases = [
     ['empty', null],
 ];
 
-const LAMP_WORDS = { working: 'All moving', attention: 'Needs you', stale: 'Not updating', invalid: "Can't trust this data", quiet: 'Nothing running', empty: 'Waiting for the first update' };
+const LAMP_WORDS = { working: 'All moving', attention: '3 items need you', stale: 'Not updating', invalid: 'Cannot trust this data', quiet: 'Nothing running', empty: 'Waiting for the first update' };
 
 function measureLayout() {
     const viewport_width = document.documentElement.clientWidth;
@@ -113,4 +113,39 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
     } finally {
         await browser.close();
     }
+});
+
+const openBoardPage = async (browser, options) => {
+    const page = await browser.newPage(options);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    return page;
+};
+
+test('should say how long an item has waited and how overdue the board is', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser, { timezoneId: 'UTC', locale: 'en-US' });
+    const readBoard = async minutes_later => {
+        await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
+        await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
+        return (await page.innerText('main')).replace(/\s+/g, ' ');
+    };
+    assert.match(await readBoard(0), /Order history tests ?, last activity 10 hours ago/);
+    assert.match(await readBoard(12), /The next update was due by \d+:\d\d [AP]M, so it is overdue by 8 minutes\./);
+});
+
+test('should keep the focused link and an open list while the last activity times move on', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser);
+    await page.clock.install({ time: new Date(now_ms) });
+    await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
+    assert.match(await page.innerText('#needlist'), /last activity 10 hours ago/);
+    await page.locator('#needlist a').first().focus();
+    await page.locator('#channels details summary').first().click();
+    await page.locator('#needlist a').first().focus();
+    await page.clock.fastForward(3 * 3_600_000);
+    assert.match(await page.innerText('#needlist'), /last activity 13 hours ago/);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
+    assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
 });
