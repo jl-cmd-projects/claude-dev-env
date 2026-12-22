@@ -106,9 +106,7 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 [hidden] { display: none !important; }
 :root { --change: var(--ink); --change-ink: var(--paper); }
 .page { gap: var(--s4); padding-top: var(--s4); }
-.tools { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .tools input { flex: 1 1 220px; max-width: 360px; margin-inline-start: auto; }
-#filters { display: flex; flex-wrap: wrap; gap: var(--s2); }
 #board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: var(--s4); align-items: start; }
 .lane { background: var(--wash); border-radius: var(--round); padding: var(--s3); display: grid; gap: var(--s3); }
 .lane.you { grid-column: 1 / -1; }
@@ -123,7 +121,6 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .track i { display: block; height: 8px; border-radius: 99px; background: var(--sunk); }
 .track i.on { background: var(--tone); }
 .step { display: grid; gap: 6px; }
-.card details { border-top: 1px solid var(--line); }
 .card details ul, .card details ol { padding-inline-start: 22px; display: grid; gap: 6px; padding-bottom: var(--s2); }
 .card details p { padding-bottom: var(--s2); }
 #done summary { font-size: 18px; color: var(--done); }
@@ -141,8 +138,8 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
   <div class="figures" id="figures"></div>
 </header>
 <main class="page">
-  <div class="tools" id="tools">
-    <div id="filters" role="group" aria-label="Filter by project"></div>
+  <div class="tools row" id="tools">
+    <div class="row" id="filters" role="group" aria-label="Filter by project"></div>
     <input type="search" id="search" placeholder="Search" aria-label="Search items">
   </div>
   <div id="board"></div>
@@ -389,9 +386,7 @@ function render() {
       return el("section", "lane " + key, heading, el("div", "list", ...found));
     });
   const finished = cards("done");
-  if (!all_lanes.length && !(finished.length && !query)) {
-    if (!finished.length) all_lanes.push(el("div", "empty", el("p", "", ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.")));
-  }
+  if (!all_lanes.length && !finished.length) all_lanes.push(el("div", "empty", el("p", "", ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.")));
   $("board").replaceChildren(...all_lanes);
   $("done").hidden = !finished.length;
   $("done").open = state.tab === "done" || Boolean(query) || !all_lanes.length;
