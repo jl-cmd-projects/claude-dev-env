@@ -225,6 +225,9 @@ test('should open the finished agents again when the search changes', async cont
   assert.equal(await page.locator('#done details').evaluate(node => node.open), false);
   await page.fill('#search', 'Price');
   await page.locator('#done').getByText('Price check').waitFor();
+  await page.click('#done summary');
+  await page.getByRole('button', { name: /^Done/ }).click();
+  await page.locator('#done').getByText('Price check').waitFor();
 });
 
 test('should send a nudge for the agent whose button is pressed', async context => {
