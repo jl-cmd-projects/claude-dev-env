@@ -8,7 +8,7 @@ const FRAME_PATH = sharedPath('./frame.css');
 export const WORDS_PATH = sharedPath('./words.js');
 export const SHELL_PATH = sharedPath('./board.html');
 export const VIEW_PATH = sharedPath('./board_view.js');
-export const VIEW_STYLE_PATH = sharedPath('./board_view.css');
+const VIEW_STYLE_PATH = sharedPath('./board_view.css');
 
 const SLOT_PATTERN = /(<(script|style)\b[^>]*\bid="([\w-]+)"[^>]*>)[\s\S]*?(<\/\2>)/g;
 const TITLE_SLOT = /<title>[\s\S]*?<\/title>/;
