@@ -86,7 +86,7 @@
 [data-pr-visual] .detail-jumps { display: flex; flex-wrap: wrap; gap: 8px; }
 [data-pr-visual] .detail-jumps svg { width: 24px; height: 24px; flex: none; }
 [data-pr-visual] .exact-source { border-top: 1px solid var(--line); }
-[data-pr-visual] .exact-source summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+[data-pr-visual] .exact-source summary { cursor: pointer; font-weight: 600; padding-block: 11px; }
 [data-pr-visual] .exact-source > :not(summary) { display: block; margin-block: 8px; }
 [data-pr-visual] .card-link { font-weight: 600; }
 
@@ -120,8 +120,8 @@ const scenes = JSON.parse($('[data-scenes]').textContent), icons = `__ICONS__`, 
 const SANS = '"IBM Plex Sans","Helvetica Neue",Arial,sans-serif', LINE = 22, MARGIN = 28;
 const isIssue = scene => scene.pr.kind === 'issue', refName = scene => (isIssue(scene) ? 'Issue' : 'Pull request');
 const canvas = $('.canvas'), tabs = $('.tabs'), drawer = $('.drawer'), workspace = $('.workspace'), content = $('.content');
-let active = 0, map_width = 1440, last_focus, paintMap, all_fitted = [];
-const fitted = make => { const node = make(); all_fitted.push({ node, make }); return node; };
+let active = 0, map_width = 1440, last_focus, paintMap;
+const fitted = make => Object.assign(make(), { make });
 canvas.id = prefix + 'diagram'; drawer.id = prefix + 'details';
 
 function el(tag, attributes = {}, value) {
@@ -396,7 +396,7 @@ function refit() {
   all('[data-node]').forEach(node => { if (node.dataset.node === opened) node.setAttribute('aria-expanded', 'true'); });
   last_focus = pressables()[opener] ?? last_focus;
   pressables()[focused]?.focus({ preventScroll: true });
-  all_fitted = all_fitted.filter(({ node }) => node.isConnected).map(({ node, make }) => { const fresh = make(); node.replaceWith(fresh); return { node: fresh, make }; });
+  [...content.children].forEach(part => { if (part.make) part.replaceWith(fitted(part.make)); });
 }
 
 scenes.forEach((scene, index) => {
