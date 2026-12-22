@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from functools import lru_cache
-from itertools import product
+from itertools import dropwhile, product
 from pathlib import Path
 
 from blocking import followup_pr_dedupe as dedupe
@@ -449,111 +449,50 @@ def _reads_a_relative_file(text: str) -> bool:
 
 
 def _may_move_folder(command: str) -> bool:
-    """Return whether a command that can run before the workflow run may change folder."""
-    return any(
-        _moves_folder_before_run(each_text)
-        for each_text, _ in _script_texts(command)
-        if _can_move_the_run(each_text, command)
-    )
+    """Return whether the run may read a relative file from another folder.
 
-
-def _can_move_the_run(script: str, command: str) -> bool:
-    """Return whether a folder change in one script can reach the workflow run.
-
-    A child shell that does not hold the run exits without moving its caller. ``eval``
-    runs in the caller, so any script counts when the command uses it.
+    Only commands known to keep the folder may come before the run. They are checked in
+    the command itself and in each script that holds the run.
     """
-    return (
-        script == command
-        or openings.RUN_SCRIPT_MARK in script
-        or openings.CALLER_SHELL_PROGRAM_NAME in command
+    all_judged_texts = (
+        each_text
+        for each_text, _ in _script_texts(command)
+        if each_text == command or _names_a_workflow(each_text)
     )
+    return any(not _keeps_folder_until_run(each_text) for each_text in all_judged_texts)
 
 
-def _moves_folder_before_run(script: str) -> bool:
-    all_segments = [
-        each_segment
-        for each_line in quote_aware_lines(script) or []
+def _script_segments(script: str) -> Iterator[list[str]]:
+    for each_line in quote_aware_lines(script) or []:
         for each_segment, _ in segments_with_following_operator(
             operator_aware_tokens(each_line, True) or []
-        )
-        if each_segment
-    ]
-    if not all(_is_plain_word(each_word) for each in all_segments for each_word in each):
-        return any(_is_folder_move(each_segment) for each_segment in all_segments)
-    all_run_indexes = [
-        index for index, each_segment in enumerate(all_segments) if _is_workflow_run(each_segment)
-    ]
-    end = all_run_indexes[-1] + 1 if all_run_indexes else len(all_segments)
-    return any(_is_folder_move(each_segment) for each_segment in all_segments[:end])
+        ):
+            if each_segment:
+                yield each_segment
 
 
-def _is_plain_word(word: str) -> bool:
-    return (
-        word not in openings.ALL_COMPOUND_WORDS
-        and not word.startswith(openings.ALL_GROUP_OPENERS)
-        and not word.endswith(openings.GROUP_OPENER)
-        and openings.FUNCTION_MARK not in word
-    )
-
-
-def _is_workflow_run(all_segment_words: list[str]) -> bool:
-    all_words = tuple(all_segment_words)
-    return _program_name(all_words[0]) == openings.GH_PROGRAM and tuple(
-        openings.ALL_WORKFLOW_RUN_WORDS
-    ) in zip(all_words, all_words[1:])
-
-
-def _is_folder_move(all_segment_words: list[str]) -> bool:
-    all_names = _command_position_names(all_segment_words)
-    if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_names):
-        return True
-    return _has_folder_move_flag(all_segment_words)
-
-
-def _command_position_names(all_segment_words: list[str]) -> set[str]:
-    """Return the name of each word bash can run as a command in one segment.
-
-    A keyword, an assignment, a redirection with its target, a prefix option and a group
-    or function edge all leave the next word in command position.
-    """
-    all_names: set[str] = set()
-    is_command_position, is_redirect_target = True, False
-    for each_word in all_segment_words:
-        if is_redirect_target:
-            is_redirect_target = False
-            continue
-        redirect = openings.LEADING_REDIRECTION_PATTERN.match(each_word)
-        if is_command_position and redirect is not None:
-            is_redirect_target = redirect.end() == len(each_word)
-            continue
-        name = _program_name(each_word)
-        is_prefix = is_command_position and (
-            name in openings.ALL_LEADING_KEYWORDS
-            or openings.ASSIGNMENT_PATTERN.match(each_word) is not None
-            or each_word.startswith(openings.OPTION_OPENER)
-            or each_word.isdigit()
-        )
-        if is_command_position and not openings.ALL_UNRESOLVED_MARKS.isdisjoint(each_word):
-            all_names.update(openings.ALL_FOLDER_MOVE_PROGRAM_NAMES)
-        if is_command_position and not is_prefix:
-            all_names.add(name)
-        is_command_position = is_prefix or each_word.endswith(openings.ALL_GROUP_EDGES)
-    return all_names
-
-
-def _program_name(word: str) -> str:
-    bare_word = word.strip(openings.GROUP_CHARACTERS).replace("\\", "")
-    return bare_word.rpartition("/")[2].lower() or word
-
-
-def _has_folder_move_flag(all_segment_words: list[str]) -> bool:
-    all_names = {_program_name(each_word) for each_word in all_segment_words}
+def _names_a_workflow(script: str) -> bool:
     return any(
-        flag_pattern.match(each_word) and (not owner or owner in all_names)
-        for each_word in all_segment_words
-        for flag_pattern, owner in openings.ALL_FOLDER_MOVE_FLAGS
+        openings.ALL_WORKFLOW_RUN_WORDS[0] in each_word
+        for each_segment in _script_segments(script)
+        for each_word in each_segment
     )
+
+
+def _keeps_folder_until_run(script: str) -> bool:
+    for each_segment in _script_segments(script):
+        all_words = list(
+            dropwhile(openings.ASSIGNMENT_PATTERN.match, each_segment),
+        )
+        if not all_words:
+            continue
+        program = all_words[0].rpartition("/")[2]
+        if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
+            return False
+        action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
+        if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:
+            return True
+    return True
 
 
 def resolved_body(

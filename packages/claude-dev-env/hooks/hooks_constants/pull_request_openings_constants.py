@@ -61,28 +61,10 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
-GROUP_CHARACTERS = "(){};"
-ALL_GROUP_EDGES = ("(", ")", "{")
-ALL_LEADING_KEYWORDS = frozenset(
-    {"if", "elif", "else", "then", "do", "while", "until", "!", "time", "command", "builtin", "{"}
-)
-ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=|\{\w+\}$")
-LEADING_REDIRECTION_PATTERN = re.compile(r"\d*(?:&>>?|>>|>&|>\||<&|<>|<<<|<<-|<<|<|>)")
-OPTION_OPENER = "-"
-RUN_SCRIPT_MARK = "workflow"
-CALLER_SHELL_PROGRAM_NAME = "eval"
-ALL_UNRESOLVED_MARKS = frozenset("$`")
-ALL_COMPOUND_WORDS = frozenset(
-    {"for", "while", "until", "select", "function", "do", "(", ")", "{", "}"}
-)
-ALL_GROUP_OPENERS = ("(", "{")
-GROUP_OPENER = "("
-FUNCTION_MARK = "()"
-ALL_FOLDER_MOVE_PROGRAM_NAMES = frozenset(
-    {"cd", "pushd", "popd", "chdir", "sl", "set-location", "push-location", "pop-location"}
-)
-ALL_FOLDER_MOVE_FLAGS = (
-    (re.compile(r"-execdir$|-okdir$|--chdir"), ""),
-    (re.compile(r"-[A-Za-z0-9]*C"), "env"),
-    (re.compile(r"-[A-Za-z]*D"), "sudo"),
+ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
+ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
+    {
+        "bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "git", "echo",
+        "printf", "cat", "ls", "pwd", "test", "true", "mkdir", "grep", "head", "tail", "jq",
+    }
 )
