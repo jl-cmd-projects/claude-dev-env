@@ -1,0 +1,97 @@
+{
+ "title": "Work tracker",
+ "updated": "2026-01-15T17:30:00Z",
+ "round": 3,
+ "owners": [
+  { "key": "web", "name": "Web app" },
+  { "key": "platform", "name": "Platform" },
+  { "key": "docs", "name": "Documentation" },
+  { "key": "new-project", "name": "New projects" }
+ ],
+ "items": {
+  "pick-a-release-date": {
+   "title": "Pick a release date",
+   "owner": "web",
+   "status": "open",
+   "needs_you": true,
+   "card": true,
+   "next": "choose between the two dates in the linked plan.",
+   "changed_round": 3,
+   "changed_parts": ["next"],
+   "summary": ["One release date everyone plans around", "The launch checklist dated backward from it", "A reminder a week before"],
+   "added": "2026-01-14T15:05:00Z",
+   "links": [{ "label": "Release plan", "url": "https://example.com/release-plan" }],
+   "starter": "Pick a release date. Read the release plan, list both dates with what each one moves, and ask for the choice."
+  },
+  "flaky-login-test": {
+   "title": "Flaky login test",
+   "owner": "web",
+   "status": "blocked",
+   "card": true,
+   "next": "wait for the staging database to come back online.",
+   "changed_round": 2,
+   "changed_parts": ["next"],
+   "summary": ["The login test passes ten runs in a row", "The root cause written in the pull request"],
+   "added": "2026-01-13T19:20:00Z",
+   "links": [{ "label": "Issue 42", "url": "https://example.com/issues/42" }],
+   "starter": "Fix the flaky login test. Reproduce it, find the cause, and open a draft pull request with the proof."
+  },
+  "faster-search-page": {
+   "title": "Faster search page",
+   "owner": "platform",
+   "status": "doing",
+   "card": true,
+   "next": "finish the index change and rerun the timing check.",
+   "changed_round": 3,
+   "changed_parts": ["summary"],
+   "summary": ["Search answers in under one second", "A timing check that guards it", "No change to the results people see"],
+   "added": "2026-01-12T14:00:00Z",
+   "links": [{ "label": "Pull request 108", "url": "https://example.com/pulls/108" }],
+   "starter": "Make the search page faster. Measure first, change the index, and prove the new time."
+  },
+  "setup-guide-refresh": {
+   "title": "Setup guide refresh",
+   "owner": "docs",
+   "status": "open",
+   "card": true,
+   "next": "start a builder on the card.",
+   "summary": ["Every setup step runs as written on a clean machine", "Screens match the current app"],
+   "added": "2026-01-15T16:45:00Z",
+   "starter": "Refresh the setup guide. Run each step on a clean machine and fix every step that fails."
+  },
+  "status-page": {
+   "title": "Status page",
+   "owner": "new-project",
+   "status": "open",
+   "card": false,
+   "next": "create the project, then hand it the setup brief.",
+   "summary": ["A public page that shows service health", "An alert when a check fails"],
+   "added": "2026-01-15T17:10:00Z",
+   "proposal": { "name": "Status Page" },
+   "owner_steps": ["Create a project named Status Page.", "Attach the repository it should watch.", "Paste the copied starter as its first message."],
+   "starter": "Set up the Status Page project from its brief, then build the first health check."
+  },
+  "dark-mode-colors": {
+   "title": "Dark mode colors",
+   "owner": "web",
+   "status": "done",
+   "card": true,
+   "next": "merged; every screen passes the contrast check in both themes.",
+   "summary": ["Every color token has a dark value", "Text keeps a 7:1 contrast ratio"],
+   "added": "2026-01-08T13:00:00Z",
+   "done_at": "2026-01-11T21:40:00Z",
+   "links": [{ "label": "Pull request 97", "url": "https://example.com/pulls/97" }]
+  },
+  "changelog-automation": {
+   "title": "Changelog automation",
+   "owner": "platform",
+   "status": "done",
+   "card": true,
+   "next": "merged; each release writes its own changelog.",
+   "summary": ["Release notes come from merged pull requests", "No hand-edited changelog"],
+   "added": "2026-01-05T15:30:00Z",
+   "done_at": "2026-01-09T18:15:00Z",
+   "links": [{ "label": "Pull request 90", "url": "https://example.com/pulls/90" }]
+  }
+ }
+}

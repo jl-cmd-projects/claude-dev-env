@@ -35,11 +35,16 @@ const BoardView = (() => {
   const stamped = (item, part) => (item.stamps?.[part] ? ` data-changed-round="${esc(item.stamps[part])}" data-changed-part="${part}"` : "");
   const paragraph = (words, css, attributes = "") => (words ? `<p${css ? ` class="${css}"` : ""}${attributes}>${esc(words)}</p>` : "");
   const meter = progress => (progress ? `<div class="meter" role="img" aria-label="${esc(progress.label ?? `${progress.percent}% done`)}"><i style="width:${progress.percent}%"></i></div>${paragraph(progress.label)}` : "");
-  const fold = (item, more) => `<details data-key="${esc(`${item.id}|${more.summary}`)}"${openState(more.open)}${stamped(item, more.part)}><summary data-key="${esc(`summary|${item.id}|${more.summary}`)}">${esc(more.summary)}</summary>${more.items?.length ? `<ul>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</ul>` : ""}${paragraph(more.text)}</details>`;
+  const fold = (item, more) => {
+    if (!more.summary) return paragraph(more.text, "", stamped(item, more.part));
+    const list_tag = more.ordered ? "ol" : "ul";
+    const items = more.items?.length ? `<${list_tag}>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</${list_tag}>` : "";
+    return `<details data-key="${esc(`${item.id}|${more.summary}`)}"${openState(more.open)}${stamped(item, more.part)}><summary data-key="${esc(`summary|${item.id}|${more.summary}`)}">${esc(more.summary)}</summary>${items}${paragraph(more.text)}</details>`;
+  };
   const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
-    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}`)).join("");
+    const links = (item.links ?? []).map((each, place, all_links) => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}|${all_links.slice(0, place).filter(earlier => earlier.label === each.label && earlier.url === each.url).length}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
     return `<li class="${item.state}" data-item="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
