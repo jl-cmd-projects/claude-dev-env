@@ -40,4 +40,13 @@ test('should lead with what needs the reader, show each item once and find a fin
   await page.fill('#search', 'setup');
   assert.equal(await page.locator('[data-item="guide"]').isVisible(), true);
   assert.equal(await page.locator('[data-item]').count(), 1);
+
+  const { guide, ...others } = tracker.items;
+  const one_project = { ...tracker, items: { ...others, date: { ...others.date, owner: 'unlisted' } } };
+  const returning = await browser.newPage();
+  await returning.addInitScript(() => localStorage.setItem('work-tracker-view', JSON.stringify({ tab: 'open', owner: 'web' })));
+  await returning.route('**', route => route.abort());
+  await returning.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(one_project) + close) }));
+  await returning.goto('https://page.test/');
+  assert.equal(await returning.locator('[data-item="date"]').count(), 1);
 });

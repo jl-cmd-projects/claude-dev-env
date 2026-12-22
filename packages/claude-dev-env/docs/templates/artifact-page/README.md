@@ -25,8 +25,11 @@ Render the page and look at the screenshot before you publish. Headless Chromium
 
 ## House rules for a page built from it
 
+- Start from `template.html`. Keep its structure and house style, and replace the sample data and the parts the new page does not need.
+- Keep the page, its styles, its script and its data in one HTML file that opens with no build step.
 - Inside any JSON data block, write every `<` as `\u003c`. A label that holds `</script>` or `<!--` then stays text and cannot end or swallow the block.
 - Text is 16px or larger at 7:1 contrast. Gray stays on lines and borders.
+- Every button is 44px or taller, with a visible focus ring.
 - A control that sends anything selects first, and a separate Send button confirms. A second tap on a picked answer clears it.
 - A page that needs extra files publishes them beside the page through the Artifact `files` field, and links them by relative path.
 - A page that needs live data or saved answers declares the matching runtime capability. `localStorage` holds only per-viewer conveniences.
