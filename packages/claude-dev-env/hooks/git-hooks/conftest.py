@@ -32,6 +32,7 @@ importlib.invalidate_caches()
 
 import pytest
 
+from git_hooks_constants.push_review_constants import AGENT_SESSION_ENVIRONMENT_VARIABLE
 from git_hooks_constants.verification_notice_constants import (
     TARGET_REPOSITORY_ENVIRONMENT_VARIABLE,
 )
@@ -44,3 +45,9 @@ def configured_target_repository(monkeypatch: pytest.MonkeyPatch) -> str:
     """Point the verification notice at the example repository for each test."""
     monkeypatch.setenv(TARGET_REPOSITORY_ENVIRONMENT_VARIABLE, EXAMPLE_TARGET_REPOSITORY)
     return EXAMPLE_TARGET_REPOSITORY
+
+
+@pytest.fixture(autouse=True)
+def human_push_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run each test as a terminal push, so the review gate stays out unless a test opts in."""
+    monkeypatch.delenv(AGENT_SESSION_ENVIRONMENT_VARIABLE, raising=False)

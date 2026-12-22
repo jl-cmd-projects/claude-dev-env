@@ -1,0 +1,142 @@
+"""Refuse an agent's git push until a reviewer subagent has passed the pushed commit."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+from git_hooks_constants import LOCAL_BRANCH_REFERENCE_PREFIX
+from git_hooks_constants.push_review_constants import (
+    AGENT_SESSION_ENVIRONMENT_VARIABLE,
+    AGENT_SESSION_VALUE,
+    ALL_STATE_DIRECTORY_SUBPATH,
+    BLOCKED_COMMIT_MESSAGE,
+    BLOCKED_KEY,
+    BLOCKING_ROUND_LIMIT,
+    BRANCH_KEY_LENGTH,
+    FINDINGS_LINE_SEPARATOR,
+    LEFTOVERS_MESSAGE,
+    MARKER_PATTERN,
+    MAXIMUM_FINDINGS_CHARACTERS,
+    PARTIAL_STATE_SUFFIX,
+    PASSED_KEY,
+    REFUSAL_MESSAGE,
+)
+
+
+def _state_path(branch_key: str) -> Path:
+    return Path.home().joinpath(*ALL_STATE_DIRECTORY_SUBPATH, f"{branch_key}.json")
+
+
+def _read_state(branch_key: str) -> tuple[list[str], dict[str, str]]:
+    state_path = _state_path(branch_key)
+    if not state_path.is_file():
+        return [], {}
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    return state[PASSED_KEY], state[BLOCKED_KEY]
+
+
+def _git(repo_dir: Path, *arguments: str) -> str:
+    completed = subprocess.run(
+        ["git", *arguments],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return completed.stdout.strip()
+
+
+def _branch_key(repo_dir: Path, remote_ref: str) -> str:
+    common_directory = _git(repo_dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    branch = remote_ref.removeprefix(LOCAL_BRANCH_REFERENCE_PREFIX)
+    branch_identity = f"{common_directory}\n{branch}".encode()
+    return hashlib.sha256(branch_identity).hexdigest()[:BRANCH_KEY_LENGTH]
+
+
+def record_review_report(report: object) -> None:
+    """Record the verdict when a subagent's reply closes with the review marker.
+
+    Args:
+        report: The subagent's final reply text.
+    """
+    if not isinstance(report, str) or not report.strip():
+        return
+    *all_finding_lines, last_line = report.strip().splitlines()
+    marker = MARKER_PATTERN.fullmatch(last_line.strip().strip("`"))
+    if marker is None:
+        return
+    commit = marker["commit"]
+    all_passed, findings_by_blocked_commit = _read_state(marker["branch_key"])
+    all_passed = [each_commit for each_commit in all_passed if each_commit != commit]
+    findings_by_blocked_commit.pop(commit, None)
+    if int(marker["blocking"]):
+        findings = FINDINGS_LINE_SEPARATOR.join(all_finding_lines)
+        findings_by_blocked_commit[commit] = findings[:MAXIMUM_FINDINGS_CHARACTERS]
+    else:
+        all_passed.append(commit)
+        findings_by_blocked_commit = {}
+    state_path = _state_path(marker["branch_key"])
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = state_path.with_suffix(PARTIAL_STATE_SUFFIX)
+    partial_path.write_text(
+        json.dumps({PASSED_KEY: all_passed, BLOCKED_KEY: findings_by_blocked_commit}),
+        encoding="utf-8",
+    )
+    os.replace(partial_path, state_path)
+
+
+def review_allows_push(
+    repo_dir: Path,
+    base_commit: str,
+    local_object: str,
+    remote_ref: str,
+    all_environment: Mapping[str, str] | None = None,
+) -> bool:
+    """Return whether this push may go ahead, explaining on stderr when it matters.
+
+    Args:
+        repo_dir: The repository being pushed from.
+        base_commit: The merge base of the pushed commit, empty when the push is not checked.
+        local_object: The object name git is about to push.
+        remote_ref: The remote ref that receives it.
+        all_environment: The environment that says whether an agent is pushing.
+
+    Returns:
+        False when an agent session pushes a commit that still needs a review.
+    """
+    environment = os.environ if all_environment is None else all_environment
+    is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
+    if not is_agent or not base_commit:
+        return True
+    commit = _git(repo_dir, "rev-parse", f"{local_object}^{{commit}}")
+    if commit == base_commit:
+        return True
+    branch_key = _branch_key(repo_dir, remote_ref)
+    all_passed, findings_by_blocked_commit = _read_state(branch_key)
+    if commit in all_passed:
+        return True
+    rounds = len(findings_by_blocked_commit)
+    if rounds >= BLOCKING_ROUND_LIMIT:
+        leftovers = list(findings_by_blocked_commit.values())[-1]
+        sys.stderr.write(LEFTOVERS_MESSAGE.format(limit=BLOCKING_ROUND_LIMIT, findings=leftovers))
+        return True
+    if commit in findings_by_blocked_commit:
+        sys.stderr.write(BLOCKED_COMMIT_MESSAGE.format(findings=findings_by_blocked_commit[commit]))
+    sys.stderr.write(
+        REFUSAL_MESSAGE.format(
+            commit=commit,
+            base=base_commit,
+            branch_key=branch_key,
+            rounds=rounds,
+            limit=BLOCKING_ROUND_LIMIT,
+            repository=_git(repo_dir, "rev-parse", "--show-toplevel"),
+        )
+    )
+    return False

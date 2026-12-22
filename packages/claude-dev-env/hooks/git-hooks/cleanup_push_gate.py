@@ -34,6 +34,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     SUBCOMMAND_CHECK, SUBCOMMAND_WRITE_RECORD, TARGETED_THRESHOLD_LINES, TREE_SHA_PATTERN,
 )
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
+from push_review_gate import review_allows_push
 
 
 @dataclass(frozen=True)
@@ -427,7 +428,7 @@ def run_pre_push_gate(
     repo_dir: Path | None = None, record_directory: Path | None = None,
     all_environment: dict[str, str] | None = None,
 ) -> int:
-    """Run the blocking cleanup gate for a git pre-push invocation."""
+    """Run the blocking cleanup and review gates for a git pre-push invocation."""
     target_dir = Path.cwd() if repo_dir is None else repo_dir
     remote_name = resolve_remote_name_from_arguments(["pre-push", *all_hook_arguments])
     for each_target in parse_pre_push_stdin(stdin_bytes.decode("utf-8", errors="replace")):
@@ -437,7 +438,9 @@ def run_pre_push_gate(
             target_dir, each_target.local_sha, remote_name, None, record_directory,
             each_target.local_ref, each_target.remote_ref, (), all_environment,
         )
-        if _emit_if_denied(evaluation) != 0:
+        if _emit_if_denied(evaluation) != 0 or not review_allows_push(
+            target_dir, evaluation.base_commit, each_target.local_sha, each_target.remote_ref, all_environment
+        ):
             return 1
     return 0
 
