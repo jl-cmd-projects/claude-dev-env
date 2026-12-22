@@ -119,6 +119,11 @@ TAB_SELECTOR = "[role=tab]"
 PANEL_WORDS_SELECTOR = ".drawer .content > p"
 STEP_MAP_SELECTOR = ".drawer svg.detail-map"
 STEP_MAP_TEXT_SELECTOR = ".drawer svg.detail-map text"
+SHARED_ROUTE_EXPRESSION = (
+    "maps => maps.some(map => { const all_routes = [...map.querySelectorAll('path.wire')]"
+    ".map(wire => wire.getBBox()).filter(box => box.height === 0).map(box => box.y); "
+    "return new Set(all_routes).size < all_routes.length; })"
+)
 STACKED_TEXT_EXPRESSION = (
     "nodes => nodes.some((node, index) => { const first = node.getBoundingClientRect(); "
     "return nodes.slice(index + 1).some(other => { const next = other.getBoundingClientRect(); "

@@ -25,6 +25,7 @@ def _check_node(root: Locator, node: dict) -> None:
     assert root.locator(".drawer .detail-map use").count() == len(node["drilldown"]["steps"])
     assert not root.locator(c.EXACT_SELECTOR).evaluate(c.DISCLOSURE_OPEN_EXPRESSION)
     assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.CROSSED_LABELS_EXPRESSION), "An arrow crosses a step map label"
+    assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.SHARED_ROUTE_EXPRESSION), "Two arrows share one line"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Step map text overlaps"
     _panel_layout(root)
@@ -103,7 +104,10 @@ def _keyboard_and_zoom(page: Page, root: Locator) -> None:
     page.set_viewport_size(c.ALL_WIDE_VIEWPORT)
     fitted_width = canvas.bounding_box()["width"]
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
-    assert canvas.bounding_box()["width"] > fitted_width, "Zoom in must enlarge a map that already fits a wide screen"
+    enlarged_width = canvas.bounding_box()["width"]
+    assert enlarged_width > fitted_width, "Zoom in must enlarge a map that already fits a wide screen"
+    root.get_by_role("button", name="Zoom out", exact=True).click()
+    assert canvas.bounding_box()["width"] < enlarged_width, "Zoom out must shrink the map"
     page.set_viewport_size(c.ALL_DESKTOP_VIEWPORT)
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
     page.emulate_media(media="print")

@@ -168,6 +168,7 @@ function mini(flow) {
   });
   const all_lanes = all_edges.filter(edge => !edge.isLevel && !edge.isDrop), all_labeled = all_edges.filter(edge => edge.label);
   all_lanes.forEach((edge, index) => { edge.offset = (index % 2 ? 4 : -4) * (index + index % 2); });
+  all_edges.forEach(edge => { edge.shift = all_edges.some(other => other.isLevel && other.from.row === edge.from.row && other.from.isLeft !== edge.from.isLeft) ? (edge.from.isLeft ? -6 : 6) : 0; });
   const reach = Math.max(0, ...all_lanes.map(edge => Math.abs(edge.offset)));
   const spread = Math.max(0, Math.ceil(Math.max(0, ...all_labeled.flatMap(edge => edge.label.split(' ')).map(word => widthOf(word))) + reach - 78)), middle = 196 + spread;
   const row_lines = Array(row_count).fill(0);
@@ -183,7 +184,7 @@ function mini(flow) {
   const edge_labels = el('g');
   all_edges.forEach(edge => {
     const from = pointAt(edge.from), to = pointAt(edge.to), dx = Math.sign(to.x - from.x), kind = edge.kind || 'green', lane = middle + (edge.offset ?? 0);
-    const route = edge.isLevel ? `M${from.x + dx * 30} ${from.y}H${to.x - dx * 34}` : edge.isDrop ? `M${from.x} ${from.y + 38 + label_height}V${to.y - 34}` : `M${from.x + Math.sign(middle - from.x) * 28} ${from.y + 12}H${lane}V${to.y - 12}H${to.x + Math.sign(middle - to.x) * 33}`;
+    const route = edge.isLevel ? `M${from.x + dx * 30} ${from.y + edge.shift}H${to.x - dx * 34}` : edge.isDrop ? `M${from.x} ${from.y + 38 + label_height}V${to.y - 34}` : `M${from.x + Math.sign(middle - from.x) * 20} ${from.y + 20}H${lane}V${to.y - 20}H${to.x + Math.sign(middle - to.x) * 23}`;
     svg.append(el('path', { d: route, class: `wire ${kind}`, 'marker-end': arrowFor(kind) }));
     if (!edge.label) return;
     const inward = edge.offset === undefined ? Math.sign(middle - from.x) : edge.offset < 0 ? -1 : 1, x = edge.offset === undefined ? from.x + inward * 12 : middle + inward * (reach + 8);

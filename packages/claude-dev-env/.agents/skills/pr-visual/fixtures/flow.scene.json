@@ -76,6 +76,15 @@
             "label": "Approval required"
           },
           {
+            "from": 2,
+            "to": 3
+          },
+          {
+            "from": 3,
+            "to": 2,
+            "kind": "orange"
+          },
+          {
             "from": 0,
             "to": 2,
             "label": "cached"
