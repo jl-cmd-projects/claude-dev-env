@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.1...claude-dev-env-v8.201.2) (2026-12-22)
+
+
+### Refactoring
+
+* **hooks:** remove the unused transcript scan helpers ([#3071](https://github.com/jl-cmd-projects/claude-dev-env/issues/3071)) ([ae6bfd5](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae6bfd5ee6d3c1256078864d83084f37e9be1235))
+
 ## [8.201.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.0...claude-dev-env-v8.201.1) (2026-12-22)
 
 
