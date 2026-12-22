@@ -1,14 +1,29 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, isFromPerson, questionAsked, reduce, taskEvent, view } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 
-const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
+const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
+const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
+async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
+  const label = answer.trim() ? await $.model.classify(answer, [FINISHED, LEFT]).catch(() => undefined) : undefined
+  if (isCurrent()) await apply($, { kind: 'judged', outcome: verdictFrom(label) })
+}
+
 export const register: Register = on => {
+  let turns = 0
+
+  on('session.start', async ($, e, next) => {
+    const old = carried(await read($, before))
+    if (old) await update($, state, () => old)
+    await apply($, { kind: 'judged', outcome: 'unknown' })
+    return next(e)
+  })
+
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall
     const question = questionAsked(call)
@@ -35,7 +50,16 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
+    if (e.agentId === undefined) {
+      const turn = ++turns
+      await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
+    }
+    return next(e)
+  })
+
+  on('classic.Stop', async ($, e, next) => {
+    await apply($, { kind: 'waiting', count: waitsIn(e) })
     return next(e)
   })
 

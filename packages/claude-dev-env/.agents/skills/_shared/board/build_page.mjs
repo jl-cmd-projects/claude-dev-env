@@ -6,6 +6,9 @@ const sharedPath = name => fileURLToPath(new URL(name, import.meta.url));
 const KIT_PATH = sharedPath('./kit.css');
 const FRAME_PATH = sharedPath('./frame.css');
 export const WORDS_PATH = sharedPath('./words.js');
+export const SHELL_PATH = sharedPath('./board.html');
+export const VIEW_PATH = sharedPath('./board_view.js');
+const VIEW_STYLE_PATH = sharedPath('./board_view.css');
 
 const SLOT_PATTERN = /(<(script|style)\b[^>]*\bid="([\w-]+)"[^>]*>)[\s\S]*?(<\/\2>)/g;
 const TITLE_SLOT = /<title>[\s\S]*?<\/title>/;
@@ -29,6 +32,20 @@ export function fillPage(page_source, { title, slots }) {
         if (all_filled.filter(each => each === id).length !== 1) throw new Error(`the page must hold exactly one slot with the id ${id}`);
     }
     return title === undefined ? page_html : page_html.replace(TITLE_SLOT, () => `<title>${escapeHtml(title)}</title>`);
+}
+
+export function buildBoard({ title, state = null, corePaths, pagePath, stylePaths = [], metas = {} }) {
+    const meta_tags = Object.entries(metas).map(([name, content]) => `<meta name="${name}" content="${escapeHtml(content)}">\n`).join('');
+    return fillPage(`${readSource(SHELL_PATH)}\n`.replace('</title>\n', whole => whole + meta_tags), {
+        title,
+        slots: {
+            'board-style': [VIEW_STYLE_PATH, ...stylePaths].map(readSource).join('\n'),
+            'board-state': scriptSafeJson(state),
+            'board-view': readSource(VIEW_PATH),
+            'board-core': corePaths.map(readSource).join('\n'),
+            'board-page': readSource(pagePath),
+        },
+    });
 }
 
 function optionsFrom(all_raw) {

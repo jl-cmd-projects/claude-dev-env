@@ -1,50 +1,336 @@
-<title>Flow Diagram</title>
-<style>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installer fix</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style data-kit="docket">
 :root {
-  --bg: #f4f5f7; --surface: #ffffff; --fg: #1b2230; --line: #6b7383;
-  --ok: #165737; --ok-soft: #e3f3ea; --bad: #8b2621; --bad-soft: #fbe5e3;
-  --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light dark; --light: initial; --dark: ;
+  --paper: var(--light, #f7f7f4) var(--dark, #12151a); --surface: var(--light, #ffffff) var(--dark, #1b1f27); --sunk: var(--light, #eceeed) var(--dark, #0c0e12);
+  --ink: var(--light, #14181d) var(--dark, #eef1f4); --line: var(--light, #cfd5db) var(--dark, #39414d); --edge: var(--light, #6a7480) var(--dark, #7d8998);
+  --band: var(--light, #0f2f57) var(--dark, #0b1f3a); --band-ink: #ffffff; --band-line: #6f93c2;
+  --accent: var(--light, #12437f) var(--dark, #a9caff); --accent-wash: var(--light, #e4edfa) var(--dark, #1a2a42); --accent-ink: var(--light, #ffffff) var(--dark, #0a1220);
+  --you: var(--light, #6b3d00) var(--dark, #f3c277); --you-wash: var(--light, #fdeccb) var(--dark, #33260f);
+  --stuck: var(--light, #8a1c13) var(--dark, #ffb3a9); --stuck-wash: var(--light, #fde5e1) var(--dark, #3a1d1b);
+  --moving: var(--light, #12437f) var(--dark, #a9caff); --moving-wash: var(--light, #e4edfa) var(--dark, #1a2a42);
+  --done: var(--light, #0b5030) var(--dark, #86dcab); --done-wash: var(--light, #ddf1e5) var(--dark, #14301f);
+  --idle: var(--light, #3c4758) var(--dark, #c3ccda); --idle-wash: var(--light, #e9ecf0) var(--dark, #252b35);
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 20px; --s5: 32px; --s6: 48px;
+  --gutter: max(5vw, 16px); --round: 10px;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --line: #8a94a8;
-  --ok: #6fd3a0; --ok-soft: #173327; --bad: #ffa8a0; --bad-soft: #3a1c1a;
-  color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #12151b; --surface: #1a1f28; --fg: #e6e9ef; --line: #8a94a8;
-  --ok: #6fd3a0; --ok-soft: #173327; --bad: #ffa8a0; --bad-soft: #3a1c1a;
-  color-scheme: dark }
-* { box-sizing: border-box }
-body { background: var(--bg); color: var(--fg); font-family: var(--font-body); margin: 0; padding: 16px }
-svg { display: block; width: 100%; max-width: 960px; height: auto; margin: 0 auto }
-.node rect { stroke-width: 3 }
-.node.ok rect { fill: var(--ok-soft); stroke: var(--ok) }
-.node.bad rect { fill: var(--bad-soft); stroke: var(--bad) }
-.node.caller rect { fill: var(--surface); stroke: var(--line) }
-.node text { fill: var(--fg); font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: middle }
-.edge { fill: none; stroke-width: 3 }
-.edge.ok { stroke: var(--ok) }
-.edge.bad { stroke: var(--bad) }
-.key text { fill: var(--fg); font-size: 14px; font-weight: 700; dominant-baseline: middle }
+:root[data-theme="light"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
+:root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
+h2 { font: 500 28px/1.2 var(--serif); }
+h3 { font: 600 18px/1.35 var(--sans); }
+p, li { max-width: 68ch; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code { font: 500 16px/1.5 var(--mono); overflow-wrap: anywhere; }
+pre { margin: 0; padding: var(--s3) var(--s4); background: var(--sunk); border-radius: var(--round); overflow-x: auto; }
+img { max-width: 100%; height: auto; display: block; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.masthead { background: var(--band); color: var(--band-ink); padding: var(--s5) var(--gutter); display: grid; gap: var(--s3); }
+.masthead a { color: inherit; }
+.masthead :focus-visible { outline-color: var(--band-ink); }
+.stamp { font-size: 16px; }
+.page { padding: var(--s5) var(--gutter) var(--s6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-width: 1360px; margin-inline: auto; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.scroll { overflow-x: auto; }
+
+.figures { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); }
+.figure b { display: block; font: 500 40px/1 var(--serif); font-variant-numeric: tabular-nums; }
+
+.you { --tone: var(--you); --wash: var(--you-wash); }
+.stuck { --tone: var(--stuck); --wash: var(--stuck-wash); }
+.moving { --tone: var(--moving); --wash: var(--moving-wash); }
+.done { --tone: var(--done); --wash: var(--done-wash); }
+.idle { --tone: var(--idle); --wash: var(--idle-wash); }
+
+.mark { flex: none; width: 14px; height: 14px; border: 3px solid var(--tone); }
+.you > .mark { border-radius: 50%; }
+.stuck > .mark { transform: rotate(45deg) scale(.85); background: var(--tone); }
+.moving > .mark { border-radius: 50%; background: linear-gradient(90deg, var(--tone) 50%, transparent 50%); }
+.done > .mark { border-radius: 50%; background: var(--tone); }
+.idle > .mark { height: 0; border-width: 0 0 3px; }
+
+.chip { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: 3px 12px 3px 10px; border-radius: 99px; background: var(--wash, var(--idle-wash)); color: var(--tone, var(--idle)); font-weight: 600; font-size: 16px; }
+
+button, .button { font: 600 16px/1.2 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 11px 16px; min-height: 44px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: var(--s2); touch-action: manipulation; }
+button:hover, .button:hover { border-color: var(--accent); }
+button[aria-pressed="true"], button[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { cursor: default; border-style: dashed; background: transparent; color: var(--ink); }
+input, select, textarea { font: 400 16px/1.4 var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--edge); border-radius: 8px; padding: 10px 12px; min-height: 44px; width: 100%; }
+::placeholder { color: var(--ink); opacity: 1; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); padding: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; }
+.callout { background: var(--wash, var(--accent-wash)); border-radius: var(--round); padding: var(--s4); display: grid; gap: var(--s2); }
+.callout h3 { color: var(--tone, var(--accent)); }
+
+details { border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: var(--s2); list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(-45deg); flex: none; }
+details[open] > summary::before { transform: rotate(45deg); }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; border-bottom: 2px solid var(--ink); }
+.num { text-align: end; }
+
+.meter { height: 10px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--tone, var(--accent)); border-radius: inherit; }
+
+.dock { position: sticky; bottom: 0; z-index: 5; background: var(--surface); border-top: 2px solid var(--ink); padding: var(--s3) var(--gutter); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.dock > :first-child { margin-inline-end: auto; }
+
+svg text { font: 600 16px var(--sans); fill: var(--ink); }
+svg .node { fill: var(--wash, var(--surface)); stroke: var(--tone, var(--edge)); stroke-width: 2; }
+svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 600px) { .figure b { font-size: 32px; } .page { gap: var(--s4); } }
 </style>
-<svg viewBox="0 0 720 360" role="img" aria-label="Callers on the left point at the source they use on the right">
-  <defs>
-    <marker id="arrow-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--ok)"/></marker>
-    <marker id="arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--bad)"/></marker>
-  </defs>
+<style>
+[hidden] { display: none !important; }
+.masthead h1 { max-width: 26ch; }
+.blank { min-height: 60vh; max-width: none; display: grid; place-content: center; text-align: center; font: 600 28px/1.25 var(--serif); border: 4px dashed var(--edge); border-radius: var(--round); padding: var(--s4); }
+.leads { font-weight: 600; display: flex; gap: 10px; align-items: flex-start; padding-block: 8px; }
+.leads svg { flex: none; width: 24px; height: 26px; fill: none; stroke: currentColor; stroke-width: 5; }
+.line { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); --rail: 56px; }
+.line .line { --rail: 34px; }
+.stop { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--s4); max-width: none; }
+:where(.stop, .source) { --tone: var(--ink); --wash: var(--accent-wash); }
+.stop.idle { --wash: transparent; }
+.rail { grid-row: 1 / span 3; background: var(--wash); border: solid var(--tone); border-width: 0 4px; display: grid; justify-items: center; align-content: start; padding-top: 12px; }
+.rail > .mark { width: 20px; height: 20px; border-width: 5px; background: var(--paper); border-radius: 50%; }
+.line .line .rail > .mark { width: 14px; height: 14px; border-width: 4px; }
+.stop:first-child > .rail { border-top-width: 4px; border-start-start-radius: var(--round); border-start-end-radius: var(--round); }
+.stop:last-child > .rail { border-bottom-width: 4px; border-end-start-radius: var(--round); border-end-end-radius: var(--round); }
+.name { overflow-wrap: anywhere; padding-top: 9px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; font-weight: 600; font-size: 20px; line-height: 1.25; }
+.name > .chip { overflow-wrap: break-word; }
+.more { padding-bottom: 26px; display: grid; gap: var(--s2); align-content: start; }
+.answer, .reason { font-weight: 600; }
 
-  <g class="key" transform="translate(20 24)">
-    <rect width="18" height="18" rx="4" fill="var(--ok)"/><text x="26" y="9">current</text>
-    <rect x="120" width="18" height="18" rx="4" fill="var(--bad)"/><text x="146" y="9">retire</text>
-  </g>
+.stop.held > .rail { background: none; border-color: transparent; padding-top: 24px; }
+.stop.held > .rail > .mark { width: 34px; height: 34px; background: var(--tone); }
+.stop.held.stuck > .rail > .mark { border-radius: 4px; transform: rotate(45deg); }
+.stop.held > .name { font: 600 clamp(24px, 3vw, 32px)/1.1 var(--serif); color: var(--tone); padding-top: 16px; }
 
-  <g class="node caller"><rect x="20" y="80" width="200" height="56" rx="12"/><text x="120" y="108">Caller A</text></g>
-  <g class="node caller"><rect x="20" y="180" width="200" height="56" rx="12"/><text x="120" y="208">Caller B</text></g>
-  <g class="node caller"><rect x="20" y="280" width="200" height="56" rx="12"/><text x="120" y="308">Caller C</text></g>
+.stop:not(.held):has(+ .held) > .rail { clip-path: polygon(0 0, 100% 0, 100% 100%, 85% calc(100% - 14px), 68% 100%, 50% calc(100% - 16px), 33% 100%, 16% calc(100% - 12px), 0 100%); padding-bottom: 20px; }
 
-  <g class="node ok"><rect x="480" y="110" width="220" height="64" rx="12"/><text x="590" y="142">Source one</text></g>
-  <g class="node bad"><rect x="480" y="250" width="220" height="64" rx="12"/><text x="590" y="282">Source two</text></g>
+.stop.held + .stop:not(.held) > .rail { border-top-width: 4px; }
 
-  <path class="edge ok" d="M220 108 C350 108 350 142 478 142" marker-end="url(#arrow-ok)"/>
-  <path class="edge bad" d="M220 208 C350 208 350 282 478 282" marker-end="url(#arrow-bad)"/>
-  <path class="edge bad" d="M220 308 C350 308 350 282 478 282" marker-end="url(#arrow-bad)"/>
-</svg>
+.stop.fork > .name { grid-column: 1 / -1; grid-row: 1; background: var(--wash); border: 4px solid var(--tone); border-radius: var(--round); border-end-start-radius: 0; padding: 14px 18px; font: 600 clamp(22px, 2.6vw, 28px)/1.1 var(--serif); z-index: 1; }
+.stop.fork > .rail { grid-row: 2 / span 2; margin-top: -4px; border-top-width: 0; padding: 0; border-radius: 0; }
+.stop.fork > .rail > .mark { display: none; }
+.stop > .name > .answer { display: block; font: 600 16px/1.3 var(--sans); color: var(--ink); }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 0 var(--s4); }
+.side > .answer { padding: 12px 0 8px; font-size: 18px; }
+.side .more { padding-bottom: 12px; }
+
+.source { display: grid; grid-template-columns: minmax(0, 1fr); }
+.source.plain { --wash: var(--surface); }
+.plate { background: var(--wash); border: 4px solid var(--tone); border-radius: var(--round); padding: 14px 18px; display: grid; gap: 6px; align-content: center; justify-items: start; }
+.plate h2 { color: var(--tone); }
+.plate .chip { padding: 0; }
+.users { --rail: 34px; }
+.users .stop { --tone: inherit; --wash: inherit; }
+.users .stop:first-child > .rail { border-top-width: 0; border-radius: 0; margin-top: -4px; padding-top: 16px; }
+.users .more { padding-bottom: 18px; }
+@media (min-width: 860px) {
+  .source { grid-template-columns: minmax(250px, 340px) minmax(0, 1fr); }
+  .plate { min-height: 132px; }
+  .users { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); grid-template-rows: 132px auto; }
+  .users .stop { grid-row: span 2; grid-template: subgrid / minmax(0, 1fr); }
+  .users .stop > .rail, .users .stop:first-child > .rail { grid-row: 1; margin: 42px 0 42px -4px; border-width: 4px 0; border-radius: 0; padding: 0 0 0 26px; justify-items: start; align-content: center; }
+  .users .stop:last-child > .rail { border-inline-end-width: 4px; border-start-end-radius: var(--round); border-end-end-radius: var(--round); }
+  .users .words { grid-row: 2; margin-top: -40px; padding-inline: 22px 8px; }
+  .flat { grid-template-columns: var(--tracks); grid-template-rows: auto 72px auto; }
+  .flat > .stop { grid-row: 1 / 4; grid-template: subgrid / minmax(0, 1fr); }
+  .flat > .stop > .rail { grid-row: 2; border-width: 4px 0; border-radius: 0; padding: 0 0 0 14px; justify-items: start; align-content: center; }
+  .flat > .stop:first-child > .rail { border-inline-start-width: 4px; border-radius: var(--round) 0 0 var(--round); }
+  .flat > .stop:last-child > .rail { border-inline-end-width: 4px; border-radius: 0 var(--round) var(--round) 0; }
+  .flat > .stop:not(.held):has(+ .held) > .rail { padding-bottom: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 18%, calc(100% - 2px) 36%, calc(100% - 20px) 52%, calc(100% - 4px) 70%, calc(100% - 18px) 86%, 100% 100%, 0 100%); }
+  .flat > .held + .stop:not(.held) > .rail { border-inline-start-width: 4px; }
+  .flat > .stop > .name { grid-row: 1; align-self: end; padding: 0 14px 12px; }
+  .flat > .stop > .more { grid-row: 3; padding: 14px 14px 0; }
+}
+</style>
+</head>
+<body>
+<header class="masthead" id="masthead"><p class="stamp" id="stamp"></p><h1 id="headline"></h1></header>
+<main class="page" id="stage"></main>
+
+<script type="application/json" id="diagram-data">
+{
+ "headline": "The fix is ready, two checks hold the merge",
+ "stamp": "Installer fix, updated January 15 at 5:30 PM",
+ "nodes": {
+  "start": { "label": "Start fix", "kind": "end", "state": "done", "detail": "Both installers shared one folder." },
+  "main": { "label": "Merge main", "state": "done", "detail": "The branch is level with main and has no conflicts." },
+  "tests": { "label": "12 tests", "state": "done", "detail": "All 12 installer tests pass on the newest commit." },
+  "conflict": { "label": "Conflict cleared?", "kind": "check", "detail": "GitHub runs its own merge check." },
+  "checks": { "label": "Checks ran?", "kind": "check", "detail": "A merge needs every check to pass on the newest commit." },
+  "merge": { "label": "Merge", "kind": "end", "state": "idle", "detail": "The merge happens once both stuck steps clear." },
+  "shown": { "label": "Conflict still shown", "state": "stuck", "detail": "No change after 15 minutes." },
+  "missing": { "label": "Checks missing", "state": "stuck", "detail": "The newest commit has no check runs." }
+ },
+ "links": [
+  { "from": "start", "to": "main" },
+  { "from": "main", "to": "tests" },
+  { "from": "tests", "to": "conflict" },
+  { "from": "conflict", "to": "checks", "label": "yes" },
+  { "from": "checks", "to": "merge", "label": "yes" },
+  { "from": "conflict", "to": "shown", "label": "no" },
+  { "from": "checks", "to": "missing", "label": "no" },
+  { "from": "shown", "to": "conflict", "back": true },
+  { "from": "missing", "to": "checks", "back": true }
+ ]
+}
+</script>
+<script>
+const PICTURE = JSON.parse(document.getElementById("diagram-data").textContent);
+const STATE_NAMES = { you: "Needs you", stuck: "Stuck", moving: "Moving", done: "Done", idle: "Not started", ...PICTURE.key };
+const $ = id => document.getElementById(id);
+const el = (tag, css, ...children) => { const node = document.createElement(tag); if (css) node.className = css; node.append(...children.flat(9).filter(child => child != null && child !== "")); return node; };
+const NODES = Object.entries(PICTURE.nodes || {}).map(([id, node]) => ({ ...node, id }));
+const BY_ID = new Map(NODES.map(node => [node.id, node]));
+const LINKS = (PICTURE.links || []).filter(link => BY_ID.has(link.from) && BY_ID.has(link.to));
+const forward = LINKS.filter(link => !link.back), back = LINKS.filter(link => link.back);
+const outOf = id => forward.filter(link => link.from === id);
+const into = id => forward.filter(link => link.to === id);
+
+const walked = new Map();
+const drawn = [...forward];
+const cutLoops = id => {
+  walked.set(id, "open");
+  for (const link of outOf(id)) {
+    if (walked.get(link.to) === "open") { forward.splice(forward.indexOf(link), 1); back.push(link); }
+    else if (!walked.has(link.to)) cutLoops(link.to);
+  }
+  walked.set(id, "closed");
+};
+for (const node of NODES) if (!walked.has(node.id)) cutLoops(node.id);
+
+const is_chain = forward.length === drawn.length && drawn.length === NODES.length - 1 && NODES.every(node => drawn.filter(link => link.to === node.id).length < 2 && drawn.filter(link => link.from === node.id).length < 2);
+const IS_MAP = !is_chain && !NODES.some(node => node.kind);
+if (IS_MAP) forward.push(...back.splice(0));
+const has_states = NODES.some(node => node.state);
+const HELD = ["stuck", "you"];
+const isHeld = state => HELD.includes(state);
+const backOf = id => back.filter(link => link.from === id);
+
+const isAside = link => !outOf(link.to).length && backOf(link.to).some(each => each.to === link.from);
+const usualRank = link => (/^no\b/i.test(link.label || "") ? 2 : 0) - (/^yes\b/i.test(link.label || "") ? 1 : 0);
+const usualWay = id => outOf(id).filter(link => !isAside(link)).sort((a, b) => usualRank(a) - usualRank(b))[0];
+const met = new Set();
+function readRun(start) {
+  const all_stops = [];
+  let at = start, answer = "";
+  while (at && !met.has(at)) {
+    met.add(at);
+    const way = usualWay(at);
+    all_stops.push({ ...BY_ID.get(at), answer, way });
+    at = way?.to; answer = way?.label || "";
+  }
+  const run = { stops: all_stops, joins: at ? { ...BY_ID.get(at), answer } : null };
+  for (const stop of all_stops) {
+    stop.sides = outOf(stop.id).filter(link => link !== stop.way).map(link => ({
+      answer: link.label || "",
+      run: met.has(link.to) ? { stops: [], joins: BY_ID.get(link.to) } : readRun(link.to),
+    }));
+    stop.returns = backOf(stop.id).map(link => ({ ...BY_ID.get(link.to), answer: link.label || "" }));
+  }
+  return run;
+}
+function settleStates(run) {
+  let is_passed = false;
+  for (const stop of [...run.stops].reverse()) {
+    for (const side of stop.sides) settleStates(side.run);
+    const all_holds = stop.sides.filter(side => stop.kind === "check" && side.run.stops.length === 1).map(side => side.run.stops[0].state).filter(isHeld);
+    stop.now = stop.state || HELD.find(state => all_holds.includes(state)) || (is_passed ? "done" : "idle");
+    is_passed ||= stop.now === "done" || stop.now === "moving";
+  }
+  return run;
+}
+const RUNS = IS_MAP ? [] : NODES.filter(node => !into(node.id).length).map(node => settleStates(readRun(node.id)));
+const isLeaf = side => side.run.stops.length === 1 && !side.run.joins && !side.run.stops[0].sides.length;
+const reasonsOf = stop => isHeld(stop.now) ? stop.sides.filter(isLeaf) : [];
+const backLead = target => leads(toward("Back to", target), RETURN_PATH);
+const forksOf = stop => { const reasons = reasonsOf(stop); return stop.sides.filter(side => !reasons.includes(side)); };
+
+const usersOf = id => into(id).map(link => ({ ...BY_ID.get(link.from), answer: link.label }));
+const alsoUses = (id, source) => outOf(id).filter(link => link.to !== source).map(link => BY_ID.get(link.to).label);
+const SOURCES = IS_MAP ? NODES.filter(node => into(node.id).length).map(node => [node, into(node.id).length]).sort((a, b) => b[1] - a[1]).map(([node]) => node) : [];
+const LONERS = IS_MAP ? NODES.filter(node => !into(node.id).length && !outOf(node.id).length) : [];
+const listed = all_names => all_names.length < 2 ? all_names.join("") : `${all_names.slice(0, -1).join(", ")} and ${all_names.at(-1)}`;
+const sentence = words => words.charAt(0).toUpperCase() + words.slice(1);
+
+const chip = state => state ? el("span", `chip ${state}`, el("i", "mark"), STATE_NAMES[state]) : null;
+const toward = (way, target) => target.answer ? `${sentence(target.answer)}: ${way.toLowerCase()} ${target.label}` : `${way} ${target.label}`;
+const text = (css, words) => words ? el("p", css, words) : null;
+const RETURN_PATH = "M20 4v9a6 6 0 0 1-6 6H5M11 12l-7 7 7 7", ON_PATH = "M4 14h17M14 6l8 8-8 8";
+function leads(words, path) {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"), stroke = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  icon.setAttribute("viewBox", "0 0 26 28"); icon.setAttribute("aria-hidden", "true"); stroke.setAttribute("d", path); icon.append(stroke);
+  return el("p", "leads", icon, el("span", "", words));
+}
+
+$("masthead").hidden = !PICTURE.headline && !PICTURE.stamp;
+$("headline").hidden = !PICTURE.headline;
+$("headline").textContent = PICTURE.headline || "";
+$("stamp").textContent = PICTURE.stamp || "";
+if (PICTURE.headline) document.title = PICTURE.headline;
+if (!NODES.length) $("stage").append(el("p", "blank", "The picture appears here once it has something to show."));
+
+function drawStop(stop, previous) {
+  const is_held = isHeld(stop.now), all_forks = forksOf(stop);
+  return el("li", `stop ${stop.now || ""} ${is_held ? "held" : all_forks.length ? "fork" : ""}`,
+    el("div", "rail", el("i", "mark")),
+    el("div", "name",
+      stop.now !== previous?.now ? chip(stop.now) : null,
+      stop.answer && previous ? el("span", "answer", sentence(stop.answer)) : null,
+      el("span", "", stop.label)),
+    el("div", "more",
+      reasonsOf(stop).map(({ answer, run }) => [text("reason", answer ? `${sentence(answer)}: ${run.stops[0].label}` : run.stops[0].label), chip(run.stops[0].state === stop.now ? null : run.stops[0].state), text("", run.stops[0].detail), run.stops[0].returns.filter(target => target.answer || target.id !== stop.id).map(backLead)]),
+      text("", stop.detail),
+      all_forks.length ? el("div", "sides", all_forks.map(drawSide)) : null,
+      stop.returns.map(backLead)));
+}
+const drawRun = run => el("ol", "line", run.stops.map((stop, index) => drawStop(stop, run.stops[index - 1])));
+const drawSide = side => el("div", "side",
+  text("answer", sentence(side.answer || "Also")),
+  side.run.stops.length ? drawRun(side.run) : null,
+  side.run.joins ? leads(toward("On to", side.run.joins), ON_PATH) : null);
+
+const FLAT_LIMIT = 7;
+for (const run of RUNS) {
+  const line = drawRun(run);
+  if (run.stops.length < FLAT_LIMIT && !run.stops.some(stop => forksOf(stop).length)) {
+    line.classList.add("flat");
+    line.style.setProperty("--tracks", run.stops.map((stop, index) => `minmax(0, ${isHeld(stop.now) ? 2 : stop.now === "idle" && stop.now !== run.stops[index - 1]?.now ? 1.75 : 1.1}fr)`).join(" "));
+  }
+  $("stage").append(el("section", "", line, run.joins ? leads(toward("On to", run.joins), ON_PATH) : null));
+}
+for (const source of SOURCES) $("stage").append(el("section", `source ${source.state || (has_states ? "plain" : "")}`,
+  el("div", "plate", chip(source.state), el("h2", "", source.label), text("", source.detail)),
+  el("ol", "line users", usersOf(source.id).map(user => el("li", "stop", el("div", "rail", el("i", "mark")),
+    el("div", "words", el("p", "name", user.label, chip(user.state)), el("div", "more", text("reason", user.answer), text("", user.detail),
+      [alsoUses(user.id, source.id)].map(also => also.length ? text("", `Also uses ${listed(also)}`) : null)[0])))))));
+if (LONERS.length) $("stage").append(el("section", "section", el("h2", "", "Not connected to anything"), LONERS.map(node => el("p", "row", el("b", "", node.label), chip(node.state), text("", node.detail)))));
+</script>
+</body>
+</html>
