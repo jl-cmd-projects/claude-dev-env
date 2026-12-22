@@ -173,7 +173,6 @@ def test_should_wake_with_the_rejections_in_id_order_and_the_new_findings(tmp_pa
         "TR-11": "open",
     }
     assert saved_state.blocks_in_a_row == 2
-    assert saved_state.last_wake_at is not None
 
 
 def test_should_dismiss_quietly_on_an_approval_and_keep_a_capped_hold_count(
@@ -195,5 +194,4 @@ def test_should_dismiss_quietly_on_an_approval_and_keep_a_capped_hold_count(
         assert saved_state.all_findings["TR-1"].status == "dismissed"
         assert saved_state.all_findings["TR-1"].judge_reason == "The caller retries."
         assert saved_state.blocks_in_a_row == each_expected_blocks
-        assert saved_state.last_wake_at is None
     assert "[turn_review_gate] TR-1 dismissed: The caller retries." in log_text(isolated_home)

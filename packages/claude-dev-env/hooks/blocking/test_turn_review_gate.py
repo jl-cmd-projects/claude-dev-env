@@ -199,13 +199,6 @@ def saved_state(environment: dict[str, str]) -> dict[str, object]:
     return json.loads(state_file.read_text())
 
 
-def age_last_wake(environment: dict[str, str], seconds: float) -> None:
-    [state_file] = Path(environment["TMPDIR"]).glob("turn-review-*.json")
-    state = json.loads(state_file.read_text())
-    state["last_wake_at"] = state["last_wake_at"] - seconds
-    state_file.write_text(json.dumps(state))
-
-
 def edit_service(project: Path, round_number: int) -> None:
     (project / "app" / "src" / "service.py").write_text(
         f"def update():\n    call({round_number})\n"
@@ -584,7 +577,6 @@ def test_should_reset_the_block_count_on_a_user_prompt_after_a_capped_stop(
         edit_service(project, each_round)
         run_hook(gate_environment, "Stop")
     assert run_hook(gate_environment, "Stop") == {}
-    age_last_wake(gate_environment, 60)
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
     assert "reason" in run_hook(gate_environment, "Stop")
@@ -598,7 +590,6 @@ def test_should_reset_the_block_count_on_a_user_prompt_after_two_wakes(
     for each_round in range(2):
         edit_service(project, each_round)
         all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
-    age_last_wake(gate_environment, 60)
     run_hook(gate_environment, "UserPromptSubmit")
     for each_round in range(2, 6):
         edit_service(project, each_round)
@@ -613,7 +604,6 @@ def test_should_keep_the_block_count_on_a_task_notification_prompt(
     for each_round in range(3):
         edit_service(project, each_round)
         run_hook(gate_environment, "Stop")
-    age_last_wake(gate_environment, 60)
     run_hook(
         gate_environment,
         "UserPromptSubmit",

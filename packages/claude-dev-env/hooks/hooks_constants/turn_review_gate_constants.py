@@ -72,7 +72,6 @@ __all__ = [
     "REVIEW_FAILURE_DIAGNOSTIC_TEMPLATE",
     "STATE_SAVE_FAILURE_DIAGNOSTIC_TEMPLATE",
     "STATE_TURN_OPEN_KEY",
-    "STATE_LAST_WAKE_KEY",
     "STATE_OPEN_TURN_PROMPT_KEY",
     "RACING_STOP_WINDOW_SECONDS",
     "PROMPT_KEY",
@@ -288,7 +287,6 @@ STATE_SAVE_FAILURE_DIAGNOSTIC_TEMPLATE = (
     "[turn_review_gate] the review state was not saved: {detail}\n"
 )
 STATE_TURN_OPEN_KEY = "turn_open"
-STATE_LAST_WAKE_KEY = "last_wake_at"
 STATE_OPEN_TURN_PROMPT_KEY = "open_turn_prompt_at"
 RACING_STOP_WINDOW_SECONDS = 10
 PROMPT_KEY = "prompt"

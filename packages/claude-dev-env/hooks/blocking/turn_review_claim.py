@@ -410,7 +410,6 @@ def _locked_stop_wake(
         )
     if all_wake_parts:
         review_state.blocks_in_a_row += 1
-        review_state.last_wake_at = time.time()
     elif review_state.blocks_in_a_row < MAXIMUM_BLOCKS_IN_A_ROW:
         review_state.blocks_in_a_row = 0
     _save_state(session_id, review_state)
