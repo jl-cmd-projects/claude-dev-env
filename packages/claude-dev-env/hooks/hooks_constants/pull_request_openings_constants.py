@@ -64,6 +64,9 @@ HOME_PATH_MARK = "~/"
 CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<![$\\])\((?![^()]*body)[^()'"`\\#]*\)""")
 ALL_LEADING_SHELL_WORDS = frozenset({"{", "!", "if", "then", "elif", "else", "while", "until", "do"})
 ENV_PROGRAM_NAME = "env"
+ALL_FOLDER_MOVING_WORDS = frozenset({"cd", "pushd", "popd", "chdir", "eval", "source"})
+DOT_SOURCE_PROGRAM_NAME = "."
+ENV_CHDIR_OPTION_PATTERN = re.compile(r"-[A-Za-z]*C|--chdir")
 EXPORT_PROGRAM_NAME = "export"
 SAFE_EXPORT_NAME_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)(?:=.*)?")
 POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(

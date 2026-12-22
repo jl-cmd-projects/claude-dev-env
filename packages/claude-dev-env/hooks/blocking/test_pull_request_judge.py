@@ -670,6 +670,7 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             "New output.\n\n",
         ),
         ("""command bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""make test && {run}-F body=@../body.md""", "New output.\n\n"),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -745,7 +746,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """cd sub && {run}-f body="$(cat ../body.md)" """,
     ],
 )
-def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
+def test_a_body_the_hook_cannot_know_stays_unread(
     judge_stub: JudgeStub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
