@@ -27,6 +27,15 @@ const all_pictures = {
     also: [],
     within: '.users',
   },
+  apart: {
+    headline: '',
+    stamp: 'Updated today',
+    nodes: { a: { label: 'Store' }, b: { label: 'Reader' }, c: { label: 'Writer' }, d: { label: 'Archive' } },
+    links: [link('a', 'b', 'reads'), link('b', 'c', 'tells'), link('c', 'a', 'saves')],
+    also: ['Updated today'],
+    within: '#masthead',
+    map: true,
+  },
   users: {
     headline: 'A map with states',
     nodes: { u: { label: 'Uploader', state: 'stuck' }, v: { label: 'Viewer', state: 'you' }, s: { label: 'Store', state: 'done' }, w: { label: 'Archive', state: 'done', detail: 'Nothing reads it.' } },
@@ -54,6 +63,7 @@ test('should show every step and link label with no sideways scroll on a phone a
         assert.ok(shown.includes(label.toLowerCase()), `${name} at ${width} shows ${label}`);
       }
       for (const { detail } of Object.values(picture.nodes)) assert.ok(!detail || shown.includes(detail.toLowerCase()), `${name} at ${width} shows ${detail}`);
+      if (picture.map) assert.ok(await page.locator('.users').count(), `${name} at ${width} draws a map`);
       const part_text = picture.also ? await page.innerText(picture.within) : '';
       for (const words of picture.also ?? []) assert.ok(part_text.includes(words), `${name} at ${width} shows ${words}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} at ${width}`);

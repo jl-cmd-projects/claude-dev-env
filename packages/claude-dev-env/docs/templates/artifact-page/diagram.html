@@ -225,7 +225,7 @@ const cutLoops = id => {
 };
 for (const node of NODES) if (!walked.has(node.id)) cutLoops(node.id);
 
-const is_chain = drawn.length === NODES.length - 1 && NODES.every(node => drawn.filter(link => link.to === node.id).length < 2 && drawn.filter(link => link.from === node.id).length < 2);
+const is_chain = forward.length === drawn.length && drawn.length === NODES.length - 1 && NODES.every(node => drawn.filter(link => link.to === node.id).length < 2 && drawn.filter(link => link.from === node.id).length < 2);
 const IS_MAP = !is_chain && !NODES.some(node => node.kind);
 if (IS_MAP) forward.push(...back.splice(0));
 const has_states = NODES.some(node => node.state);
@@ -289,7 +289,8 @@ function leads(words, path) {
   return el("p", "leads", icon, el("span", "", words));
 }
 
-$("masthead").hidden = !PICTURE.headline;
+$("masthead").hidden = !PICTURE.headline && !PICTURE.stamp;
+$("headline").hidden = !PICTURE.headline;
 $("headline").textContent = PICTURE.headline || "";
 $("stamp").textContent = PICTURE.stamp || "";
 if (PICTURE.headline) document.title = PICTURE.headline;
