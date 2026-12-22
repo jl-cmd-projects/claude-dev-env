@@ -28,10 +28,10 @@ def collect_design_kit_findings(
 
     ::
 
-        <style data-kit="docket">{kit.css}</style>        -> ok
+        <style data-kit="docket">\\n{kit.css}</style>      -> ok
         a page that never says data-kit                   -> ok
         <style data-kit="docket">{an edited copy}</style> -> flag
-        <style data-kit=docket>, a comment, any other use -> flag
+        <style data-kit=docket>, any other use            -> flag
 
     Args:
         repository_root: Git repository root that holds the tracked files.

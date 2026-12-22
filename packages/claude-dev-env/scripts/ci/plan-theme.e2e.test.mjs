@@ -57,7 +57,7 @@ const findHardToRead = () => {
     const seen = channels(drawing ? fill : color).slice(0, 3).map((part, index) => part * alpha + channels(behind)[index] * (1 - alpha));
     const [light, dark] = [luminance(`rgb(${seen.join()})`), luminance(behind)].sort((a, b) => b - a);
     const contrast = (light + 0.05) / (dark + 0.05);
-    const is_too_small = size < 15.95 && !host.closest('doc-machine');
+    const is_too_small = size < 15.95 && !host.closest('svg.machine');
     if (is_too_small || contrast < 7) all_problems.add(`${host.tagName} "${walker.currentNode.data.trim()}": ${size.toFixed(1)}px, ${contrast.toFixed(1)}:1`);
   }
   return [...all_problems];
