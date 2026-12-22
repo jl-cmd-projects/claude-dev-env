@@ -260,8 +260,8 @@ function settleStates(run) {
   let is_passed = false;
   for (const stop of [...run.stops].reverse()) {
     for (const side of stop.sides) settleStates(side.run);
-    const all_holds = stop.sides.filter(side => side.run.stops.length === 1).map(side => side.run.stops[0].state).filter(isHeld);
-    if (has_states) stop.now = stop.state || HELD.find(state => all_holds.includes(state)) || (is_passed ? "done" : "idle");
+    const all_holds = stop.sides.filter(side => stop.kind === "check" && side.run.stops.length === 1).map(side => side.run.stops[0].state).filter(isHeld);
+    stop.now = stop.state || HELD.find(state => all_holds.includes(state)) || (is_passed ? "done" : "idle");
     is_passed ||= stop.now === "done" || stop.now === "moving";
   }
   return run;

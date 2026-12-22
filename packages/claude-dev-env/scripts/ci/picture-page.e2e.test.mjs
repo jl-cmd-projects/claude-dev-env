@@ -36,6 +36,20 @@ const all_pictures = {
     within: '#masthead',
     map: true,
   },
+  bare: {
+    headline: 'No states',
+    nodes: { a: { label: 'Draft' }, b: { label: 'Ship' } },
+    links: [link('a', 'b', 'then')],
+    also: ['Not started'],
+    within: '.line',
+  },
+  branch: {
+    headline: 'A blocked branch',
+    nodes: { a: { label: 'Build', kind: 'step' }, b: { label: 'Ship', state: 'done' }, c: { label: 'Docs', state: 'stuck' } },
+    links: [link('a', 'b', 'then'), link('a', 'c', 'also')],
+    also: ['Done'],
+    within: '.stop >> nth=0 >> .name',
+  },
   users: {
     headline: 'A map with states',
     nodes: { u: { label: 'Uploader', state: 'stuck' }, v: { label: 'Viewer', state: 'you' }, s: { label: 'Store', state: 'done' }, w: { label: 'Archive', state: 'done', detail: 'Nothing reads it.' } },
