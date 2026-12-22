@@ -42,11 +42,18 @@ test('should lead with what needs the reader, show each item once and find a fin
   assert.equal(await page.locator('[data-item]').count(), 1);
 
   const { guide, ...others } = tracker.items;
+  const visit = async (visitor, data) => {
+    await visitor.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(data) + close) }));
+    await visitor.goto('https://page.test/');
+  };
   const one_project = { ...tracker, items: { ...others, date: { ...others.date, owner: 'unlisted' } } };
   const returning = await browser.newPage();
   await returning.addInitScript(() => localStorage.setItem('work-tracker-view', JSON.stringify({ tab: 'open', owner: 'web' })));
   await returning.route('**', route => route.abort());
-  await returning.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(one_project) + close) }));
-  await returning.goto('https://page.test/');
+  await visit(returning, one_project);
   assert.equal(await returning.locator('[data-item="date"]').count(), 1);
+
+  const next_round = { ...tracker, round: 2, items: { ...others, guide: { ...guide, owner: 'web', changed_round: 2, changed_parts: ['title'] } } };
+  await visit(returning, next_round);
+  assert.equal(await returning.getByText('Changed', { exact: true }).isVisible(), true);
 });

@@ -17,7 +17,7 @@ When a revision answers feedback, set `round` to the new number and stamp each i
 - The page keeps the last round each viewer saw in `localStorage`. Parts stamped after that round are marked.
 - A first visit, or a browser that blocks storage, marks the parts stamped in the current round.
 - The marks hold through a reload in the same tab, through `sessionStorage`, and clear on the next visit.
-- A changed summary opens by itself.
+- A changed summary opens by itself, and so does the Done list when a finished item changed.
 
 ## Other pages
 

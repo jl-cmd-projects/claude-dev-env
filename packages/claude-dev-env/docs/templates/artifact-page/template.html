@@ -394,6 +394,7 @@ function render() {
   $("done").querySelector("summary").textContent = `Done, ${finished.length}`;
   $("done").querySelector(".list").replaceChildren(...finished);
   markChanges();
+  $("done").open ||= Boolean($("done").querySelector(".changed"));
 }
 $("done").querySelector("summary").onclick = () => { state.tab = $("done").open ? "open" : "done"; save(); };
 $("search").oninput = event => { state.query = event.target.value; render(); };
