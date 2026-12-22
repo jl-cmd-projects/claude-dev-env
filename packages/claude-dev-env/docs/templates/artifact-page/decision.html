@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Four calls before launch</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap" media="print" onload="this.media='all'">
 <style data-kit="docket">
 :root {
   color-scheme: light dark; --light: initial; --dark: ;
@@ -350,7 +350,7 @@ $("masthead").innerHTML = `<p class="stamp">${esc(CONFIG.topline)}</p><h1>${esc(
 
 $("footnote").textContent = CONFIG.footnote || "";
 $("footnote").hidden = !CONFIG.footnote;
-$("queue").innerHTML = ITEMS.map((item, index) => `${item.group && item.group !== ITEMS[index - 1]?.group ? `<h2 role="presentation">${esc(item.group)}</h2>` : ""}<button type="button" class="tab" role="tab" id="tab-${esc(item.id)}" aria-controls="panel-${esc(item.id)}" data-tab="${esc(item.id)}"><span class="mark"></span><span class="number">${index + 1}</span><span class="words">${esc(item.tab)}<span class="answer"></span></span></button>`).join("");
+$("queue").innerHTML = ITEMS.map((item, index) => `${item.group && item.group !== ITEMS[index - 1]?.group ? `<h2 aria-hidden="true">${esc(item.group)}</h2>` : ""}<button type="button" class="tab" role="tab" id="tab-${esc(item.id)}" aria-controls="panel-${esc(item.id)}" data-tab="${esc(item.id)}"><span class="mark"></span><span class="number">${index + 1}</span><span class="words">${esc(item.tab)}<span class="answer"></span></span></button>`).join("");
 $("panels").innerHTML = ITEMS.length
   ? ITEMS.map(item => `<section class="panel" role="tabpanel" id="panel-${esc(item.id)}" aria-labelledby="tab-${esc(item.id)}">${panelHtml(item)}</section>`).join("")
   : '<div class="empty"><p>Questions appear here once there is something to decide.</p></div>';
@@ -384,16 +384,18 @@ const draw = () => {
     tab.tabIndex = isSelected ? 0 : -1;
     $(`panel-${item.id}`).hidden = !isSelected;
     tab.querySelector(".mark").hidden = !isQuestion(item);
-    if (!isQuestion(item)) return tab.setAttribute("aria-label", `${item.tab}, nothing to answer`);
+    const tabName = [item.group, item.tab].filter(Boolean).join(", ");
+    if (!isQuestion(item)) return tab.setAttribute("aria-label", `${tabName}, nothing to answer`);
     tab.classList.toggle("done", isAnswered(item));
     tab.classList.toggle("you", !isAnswered(item));
     tab.querySelector(".answer").textContent = isAnswered(item) ? chosenTitle(item) || "Your own words" : "";
-    tab.setAttribute("aria-label", `${item.tab}, ${isAnswered(item) ? "answered" : "needs you"}`);
+    tab.setAttribute("aria-label", `${tabName}, ${isAnswered(item) ? "answered" : "needs you"}`);
   });
   for (const option of document.querySelectorAll(".option")) option.setAttribute("aria-pressed", String(answers[option.dataset.id]?.choice === option.dataset.choice));
   const count = questions.filter(isAnswered).length;
   const isSent = sent?.text === answerText();
-  $("status").textContent = `${count} of ${questions.length} answered${isSent ? `, ${sent.how} at ${sent.at}` : ""}`;
+  const progress = `${count} of ${questions.length} answered${isSent ? `, ${sent.how} at ${sent.at}` : ""}`;
+  if ($("status").textContent !== progress) $("status").textContent = progress;
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
@@ -501,6 +503,7 @@ const saveAnswers = async pressed => {
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
 const deliver = async () => {
   const text_before = answerText();
+  unsaved = missingFrom(record, unsaved);
   const { names, is_read_back, is_none_saved } = await saveAnswers(unsaved);
   if (is_none_saved) return receipt(NOT_SAVED, text_before);
   if (names) return receipt(`Not saved: ${names}. The rest is saved. Press Send to try again.`);

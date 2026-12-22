@@ -218,6 +218,16 @@ test('should save the picked answers for the owner and restore only choices the 
   await second_tab.click('#send');
   await second_tab.waitForFunction(() => window.all_comments.length === 3);
   assert.match(await second_tab.evaluate(() => window.all_comments[2].text), /Newest elsewhere/);
+  const undone = await openPage(null);
+  await undone.locator('#send:text("Send answers")').waitFor();
+  await undone.locator('[data-note="date"]').fill('Draft');
+  await undone.locator('[data-note="date"]').fill('');
+  await undone.evaluate(() => { window.records.date = { choice: '', note: 'From the other tab' }; });
+  await undone.click('#tab-email');
+  await undone.locator('[data-note="email"]').fill('Mine');
+  await undone.click('#send');
+  await undone.waitForFunction(() => window.all_comments.length);
+  assert.equal(await undone.evaluate(() => window.records.date.note), 'From the other tab');
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
