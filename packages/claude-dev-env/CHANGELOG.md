@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.206.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.2...claude-dev-env-v8.206.3) (2026-12-22)
+
+
+### Refactoring
+
+* **agent-hub:** draw the hub with the shared list view ([#3129](https://github.com/jl-cmd-projects/claude-dev-env/issues/3129)) ([f167985](https://github.com/jl-cmd-projects/claude-dev-env/commit/f167985fd00d3d02661baad9ad169aeb1aed5d70))
+
 ## [8.206.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.1...claude-dev-env-v8.206.2) (2026-12-22)
 
 
