@@ -26,12 +26,12 @@ doc-claim[data-l="1"] > .pl-row > .pl-claim { font: 500 22px/1.25 var(--serif) !
 
 small, code, bdi, h4, th, table, pre, figcaption, details > summary, .caption, .dek, .kicker, .meta, .pill,
 .mk-cap, .mk-label, .mk-bar, .fig-cap, .fig-zoom, .mc-to, .mc-hint, .mc-now, .mc-now *,
-.pl-num, .pl-chev, .pl-bdg, p.pl-claim, doc-claim[data-l="2"] > .pl-row > .pl-claim, .pl-body > doc-note, doc-note, doc-note > strong:first-child,
+.pl-num, .pl-chev, .pl-bdg, p.pl-claim, doc-note, doc-note > strong:first-child,
 doc-ask::before, doc-ask label small, doc-ask label .sug, doc-ask label > span,
 doc-changes, doc-changes b, .ch-tag, .ch-n, .q-head, .q-via, .q-from, .q-at, .q-body,
 .c-lang, .c-lines, .c-cap, .c-pin b, .c-body td, .cl-head, .cl-kind, .cl-title, .cl-counts, .cl-counts b, .cl-nm, .cl-rail, .cl-tg, .cl-note, .cl-loc, .tr-name, .tr-guide, .tr-note,
-.nw-askrow, .nw-askrow .k, .nw-askrow .s, .nw-askrow .q small, .nw-asks .ttl, .nw-asks .ttl b, .nw-bar .nw-respond .n, .nw-btn, .nw-cbtn, .nw-err, .nw-next, .nw-pin-dot, .nw-pin-list, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-respond, .nw-send-state, .nw-sheet .hint, .nw-sheet .body pre, .nw-toast, .nw-toc, .nw-toc a, .nw-toc a.h3, .nw-toc a.ask, .nw-toc .ttl,
-svg.nw text, svg.nw .node text.sub, svg.nw .node text.more, svg.nw .edge text, svg.nw .group text { font-size: 16px !important; }
+.nw-askrow, .nw-askrow .k, .nw-askrow .s, .nw-askrow .q small, .nw-asks .ttl, .nw-asks .ttl b, .nw-bar .nw-respond .n, .nw-btn, .nw-cbtn, .nw-err, .nw-next, .nw-pin-dot, .nw-pin-list, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-respond, .nw-send-state, .nw-sheet .hint, .nw-toast, .nw-toc, .nw-toc a, .nw-toc .ttl,
+svg.nw text { font-size: 16px !important; }
 
 .nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }

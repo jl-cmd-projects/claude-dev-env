@@ -6,6 +6,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 _TESTS_DIRECTORY = Path(__file__).resolve().parent
 if str(_TESTS_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIRECTORY))
@@ -50,21 +52,15 @@ def test_should_pass_a_page_whose_kit_block_matches_the_kit_file(
     assert CHECK_ID_DESIGN_KIT not in stdout_text
 
 
-def test_should_fail_a_page_whose_kit_block_was_edited(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "opening_tag",
+    ['<style data-kit="docket">', "<style media=\"all\" data-kit='docket'>"],
+)
+def test_should_fail_an_edited_block_however_its_tag_is_written(
+    tmp_path: Path, opening_tag: str
+) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(tmp_path, _KIT_TEXT.replace("#111", "#222"))
-    )
-    assert exit_code == FINDINGS_EXIT_CODE
-    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html:" in stdout_text
-
-
-def test_should_fail_an_edited_block_however_its_tag_is_written(tmp_path: Path) -> None:
-    exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(
-            tmp_path,
-            _KIT_TEXT.replace("#111", "#222"),
-            "<style media=\"all\" data-kit='docket'>",
-        )
+        _repository_with_page(tmp_path, _KIT_TEXT.replace("#111", "#222"), opening_tag)
     )
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html:" in stdout_text
