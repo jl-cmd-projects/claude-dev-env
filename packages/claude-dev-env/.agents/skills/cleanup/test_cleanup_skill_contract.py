@@ -14,8 +14,14 @@ def test_skill_fixes_and_pushes_valid_findings_in_the_same_run() -> None:
     assert "A note, an issue, or a follow-up does not close a valid finding." in section
 
 
+def test_every_open_thread_and_failed_check_on_a_target_pull_request_counts() -> None:
+    text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "each open review thread and each failed check on it, wherever the cause sits" in text
+
+
 def test_report_asks_for_the_pushed_fix_of_each_finding() -> None:
     text = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
+    assert "Each finding collected under Fix findings" in text
     assert "with its pushed fix commit and test" in text
 
 
