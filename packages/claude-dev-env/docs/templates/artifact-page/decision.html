@@ -452,7 +452,7 @@ $("next").addEventListener("click", () => {
 });
 
 const hideReceipt = () => { if (isSending) return; $("receipt").hidden = true; $("receipt-text").textContent = ""; };
-const holdFocus = () => { const held = document.activeElement; if (held === document.body || held === $("clear") && held.hidden || held === $("send") && held.disabled) (!$("send").disabled ? $("send") : $("receipt-text").textContent ? $("receipt-text") : document.querySelector(".tab[aria-selected=true]")).focus(); };
+const holdFocus = () => { const held = document.activeElement; if (held === document.body || held === $("clear") && held.hidden || held === $("send") && held.disabled) (!$("send").disabled ? $("send") : $("receipt-text").textContent ? $("receipt-text") : document.querySelector($("queue").hidden ? ".panel:not([hidden]) .option" : ".tab[aria-selected=true]")).focus(); };
 const receipt = (message, text = "") => {
   $("receipt").hidden = !text;
   $("receipt-text").textContent = message;
@@ -534,7 +534,7 @@ const sendAnswers = async () => {
   receipt("Sending your answers.");
   if (wasOnSend) $("receipt-text").focus();
   draw();
-  try { await deliver(); } finally { isSending = false; draw(); holdFocus(); }
+  try { await deliver(); } catch { receipt(NOT_SAVED, answerText()); } finally { isSending = false; draw(); holdFocus(); }
 };
 $("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()).then(holdFocus));
 const useDatabase = async namespace => {
