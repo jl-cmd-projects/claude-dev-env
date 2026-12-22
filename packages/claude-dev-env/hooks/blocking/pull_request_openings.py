@@ -464,9 +464,12 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool = False) -> bool
     """
     all_judged_texts = (
         each_text
-        for each_text, _ in _script_texts(command)
+        for each_text, each_quoting in _script_texts(command)
         if each_text == command
-        or (not is_read_by_outer_shell and _names_a_workflow(each_text))
+        or (
+            not (is_read_by_outer_shell and each_quoting is ScriptQuoting.OUTER)
+            and _names_a_workflow(each_text)
+        )
     )
     return any(not _keeps_folder_until_run(each_text) for each_text in all_judged_texts)
 
@@ -488,15 +491,29 @@ def _names_a_workflow(script: str) -> bool:
     )
 
 
+def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
+    """Return a segment from its program on, past assignments and option-free wrappers."""
+    all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_segment_words))
+    while (
+        len(all_words) > 1
+        and all_words[0] in openings.ALL_FOLDER_KEEPING_WRAPPER_NAMES
+        and not all_words[1].startswith(openings.OPTION_OPENER)
+    ):
+        all_words = list(dropwhile(openings.ASSIGNMENT_PATTERN.match, all_words[1:]))
+    return all_words
+
+
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
-        all_words = list(
-            dropwhile(openings.ASSIGNMENT_PATTERN.match, each_segment),
-        )
+        all_words = _words_from_the_program(each_segment)
         if not all_words:
             continue
-        program = all_words[0].rpartition("/")[2]
+        program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
+            return False
+        if program in ALL_POWERSHELL_PROGRAM_NAMES and any(
+            openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
+        ):
             return False
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
         if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:

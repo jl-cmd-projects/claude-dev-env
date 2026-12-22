@@ -1,8 +1,0 @@
-{
-  "rule_id": "code-rules",
-  "file_path": "",
-  "message": "link_plugin_skills.py public function 'read_json_file' is a public function this stem-matched test suite defines its module for but exercises nowhere, though the suite already covers another public function in that module - reach it through an end-to-end test that drives the job's entry point against a local stand-in, named with e2e or placed under an e2e folder of the suite, remove the function, or, for a boundary that test cannot reach, add a behavioral test of it (CODE_RULES paired-test rule)",
-  "check_id": "code-rules/paired-test-omitted-function",
-  "severity": "smell",
-  "origin_commit": "92fc4a61986fabeed8fa470f46c157bcf62ed626"
-}

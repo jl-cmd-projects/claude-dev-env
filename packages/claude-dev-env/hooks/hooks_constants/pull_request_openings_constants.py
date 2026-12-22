@@ -62,6 +62,10 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 HOME_MARK = "~"
+WINDOWS_PROGRAM_SUFFIX = ".exe"
+OPTION_OPENER = "-"
+ALL_FOLDER_KEEPING_WRAPPER_NAMES = frozenset({"env", "sudo"})
+POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(r"-(?:wd|wo\w*)$", re.IGNORECASE)
 ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {

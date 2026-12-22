@@ -624,6 +624,14 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
             "New output.",
         ),
+        (
+            """cd . && env A=1 {run}-f body="$(cat <<'EOF'\nWrapped.\nEOF\n)" """,
+            "Wrapped.",
+        ),
+        (
+            """env A=1 {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -672,6 +680,8 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        """bash -c 'cd sub && bash -c "{run}-f body=$(cat ../body.md)"' """,
+        """pwsh -WorkingDirectory sub -Command '{run}-F body=@../body.md' """,
         """{{cd,sub}} && {run}-F body=@../body.md""",
         """a[b[0]]=1 cd sub && {run}-F body=@../body.md""",
         """iex 'cd sub'; {run}-F body=@../body.md""",

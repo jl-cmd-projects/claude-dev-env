@@ -1,8 +1,0 @@
-{
-  "rule_id": "test-pairing",
-  "file_path": "packages/claude-dev-env/bin/ever-shipped-skills.mjs",
-  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
-  "check_id": "test-pairing",
-  "severity": "smell",
-  "origin_commit": "21d593b55d88127cff975d3ae08fbbfdab24a05c"
-}

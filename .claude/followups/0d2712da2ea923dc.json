@@ -1,8 +1,0 @@
-{
-  "rule_id": "validators",
-  "file_path": "packages/claude-dev-env/scripts/antigravity_hook_bridge.py",
-  "message": "packages/claude-dev-env/scripts/antigravity_hook_bridge.py:417: Function '_matching_hook_records' is 33 lines (max 30)",
-  "check_id": "validators/function-line-cap",
-  "severity": "smell",
-  "origin_commit": "a4d72f25731dbbed965918060135481baceb1026"
-}

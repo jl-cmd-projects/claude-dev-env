@@ -1,8 +1,0 @@
-{
-  "rule_id": "validators",
-  "file_path": "packages/claude-dev-env/scripts/short_forms.py",
-  "message": "packages/claude-dev-env/scripts/short_forms.py:122: Function '_matched_fold_tags' has nesting depth 3 (max 2)",
-  "check_id": "validators/nesting-depth",
-  "severity": "smell",
-  "origin_commit": "a9ecef44ed915e71c1428b6ac0dbf16852b79ab5"
-}

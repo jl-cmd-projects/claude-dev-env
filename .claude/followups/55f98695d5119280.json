@@ -1,8 +1,0 @@
-{
-  "rule_id": "test-pairing",
-  "file_path": "packages/claude-dev-env/hooks/hooks_constants/closing_question_round_gate_constants.py",
-  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
-  "check_id": "test-pairing",
-  "severity": "smell",
-  "origin_commit": "57af4d61c67b878ad15612194ec21c41bd80b87d"
-}

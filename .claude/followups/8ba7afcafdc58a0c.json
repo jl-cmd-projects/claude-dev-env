@@ -1,8 +1,0 @@
-{
-  "rule_id": "validators",
-  "file_path": "packages/claude-dev-env/hooks/blocking/deferred_pull_request_gate.py",
-  "message": "packages/claude-dev-env/hooks/blocking/deferred_pull_request_gate.py:90: Function '_holds_a_pull_request' has nesting depth 3 (max 2)",
-  "check_id": "validators/nesting-depth",
-  "severity": "smell",
-  "origin_commit": "06676b021498660b7e1107d3a6ad1febdf89ade8"
-}
