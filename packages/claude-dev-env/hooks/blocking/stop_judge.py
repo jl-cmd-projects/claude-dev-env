@@ -4,17 +4,19 @@ The open tasks Stop gate hands every Claude Code stop to ``stop_nudge``::
 
     a stop the free check skips               -> None, and no model call
     the judge answers "fine"                  -> None
-    the judge answers {"kind": "unneeded_ask"}   -> the fixed sentence for that kind
+    the judge answers {"kind": "unneeded_ask"}   -> a stronger model confirms it, then the fixed sentence for that kind
+    the stronger model does not confirm it       -> None
     a timeout, an error, or another answer    -> None, and one line in the judge log
 
 The check skips a stop that a Stop hook already held, a turn that was already
 nudged, a headless session, and a turn whose prompt record carries a
 ``turnOrigin`` other than ``human``. A reply that ends on a question while the
-turn sent no question card gets the final reply gate's question message, with
-no model call. It skips a background event's turn and a turn
-with no work in it, unless the reply speaks to the user or a task is in
-progress with no background work. The check never holds a stop: the open tasks
-gate saves the sentence as a note for the next prompt.
+turn sent no question card is always judged, and gets the final reply gate's
+question message unless the answer is "unneeded_ask". The check skips a
+background event's turn and a turn with no work in it, unless the reply speaks
+to the user or a task is in progress with no background work. The open tasks
+gate holds the stop for the "unneeded_ask" sentence alone, and saves every other
+sentence as a note for the next prompt.
 
 The judge reads the user's last message, the closing reply, and one line of
 facts, each cut to a limit. ``JUDGE_RULES`` holds the rules it follows. The
@@ -53,6 +55,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     STOP_HOOK_ACTIVE_KEY,
 )
 from hooks_constants.stop_judge_constants import (
+    ALL_CONFIRM_JUDGE_COMMAND_FLAGS,
     ALL_JUDGE_LIMIT_SETTINGS,
     ALL_STOP_JUDGE_COMMAND_FLAGS,
     ALL_TROUBLE_KINDS,
@@ -60,6 +63,7 @@ from hooks_constants.stop_judge_constants import (
     BACKGROUND_TASKS_KEY,
     CLIP_MARK,
     CLIP_SIDE_COUNT,
+    CONFIRM_JUDGE_RULES,
     FACTS_TEMPLATE,
     FINE_KIND,
     JUDGE_RULES,
@@ -77,6 +81,7 @@ from hooks_constants.stop_judge_constants import (
     TURN_TEMPLATE,
     UNATTENDED_TEXT,
     UNFINISHED_KIND,
+    UNNEEDED_ASK_KIND,
     USER_STARTER,
     YES_TEXT,
 )
@@ -201,18 +206,32 @@ def stop_nudge(
     reply_text = payload_reply if isinstance(payload_reply, str) else ""
     if _is_never_judged(all_hook_input_fields, replay, reply_text) or replay.turn_key is None:
         return None
-    is_carded = replay.has_turn_question_tool
-    if not is_carded and ends_on_question(reply_text) and judge_owns_closing_question(all_hook_input_fields, replay):
-        is_first_nudge = claim_turn_showing(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is True
-        return UNBRIEFED_QUESTION_MESSAGE if is_first_nudge else None
-    if not may_need_nudge(all_hook_input_fields, replay, all_items, reply_text):
+    is_uncarded_question = (
+        not replay.has_turn_question_tool
+        and ends_on_question(reply_text)
+        and judge_owns_closing_question(all_hook_input_fields, replay)
+    )
+    if not is_uncarded_question and not may_need_nudge(all_hook_input_fields, replay, all_items, reply_text):
         return None
+    nudge = _judged_nudge(all_hook_input_fields, replay, all_items, reply_text)
+    if is_uncarded_question and nudge != NUDGE_BY_KIND[UNNEEDED_ASK_KIND]:
+        nudge = UNBRIEFED_QUESTION_MESSAGE
+    if nudge is None:
+        return None
+    is_first_nudge = claim_turn_showing(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is True
+    return nudge if is_first_nudge else None
+
+
+def _judged_nudge(
+    all_hook_input_fields: dict[str, object], replay: TranscriptReplay, all_items: list[TaskItem], reply_text: str
+) -> str | None:
     claude_path = judge_executable()
     if claude_path is None or is_turn_claimed(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is not False:
         return None
+    turn_text = judge_turn_text(all_hook_input_fields, replay, all_items, reply_text)
     answer_text = model_answer(
         [claude_path, *ALL_STOP_JUDGE_COMMAND_FLAGS],
-        judge_turn_text(all_hook_input_fields, replay, all_items, reply_text),
+        turn_text,
         JUDGE_TIMEOUT_SECONDS,
         all_folder_files={RULES_FILE_NAME: JUDGE_RULES},
         all_extra_settings=ALL_JUDGE_LIMIT_SETTINGS,
@@ -220,7 +239,13 @@ def stop_nudge(
     nudge = None if answer_text is None else nudge_in(
         answer_text, _possible_kinds(all_hook_input_fields, replay, all_items)
     )
-    if nudge is None:
-        return None
-    is_first_nudge = claim_turn_showing(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is True
-    return nudge if is_first_nudge else None
+    if nudge != NUDGE_BY_KIND[UNNEEDED_ASK_KIND]:
+        return nudge
+    confirmation_text = model_answer(
+        [claude_path, *ALL_CONFIRM_JUDGE_COMMAND_FLAGS],
+        turn_text,
+        JUDGE_TIMEOUT_SECONDS,
+        all_folder_files={RULES_FILE_NAME: CONFIRM_JUDGE_RULES},
+        all_extra_settings=ALL_JUDGE_LIMIT_SETTINGS,
+    )
+    return None if confirmation_text is None else nudge_in(confirmation_text, frozenset({UNNEEDED_ASK_KIND}))

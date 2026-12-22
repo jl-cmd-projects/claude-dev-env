@@ -102,7 +102,12 @@ def run_gate(
         hook_input["transcript_path"] = str(transcript_path)
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
     assert open_tasks_stop_gate.main() == 0
-    assert capsys.readouterr() == ("", "")
+    printed = capsys.readouterr()
+    assert printed.err == ""
+    if printed.out:
+        block_output = json.loads(printed.out)
+        assert block_output["decision"] == "block"
+        return block_output
     finding = take_stop_finding(SESSION_ID, GATE_RULE)
     return {} if finding is None else {"reason": finding}
 
@@ -1078,9 +1083,20 @@ def test_stop_judge_sends_its_nudge_once_per_turn(
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) is None
     keyed_wake_turn = [{**WAKE_TURN[0], "uuid": "wake-1"}, *WAKE_TURN[1:]]
     assert judged_stop(monkeypatch, capsys, tmp_path, [*WORK_TURN, *keyed_wake_turn], UNNEEDED_ASK) is None
-    [judge_call] = judge_stub.calls()
-    assert WORK_PROMPT in judge_call["stdin"]
-    assert UNNEEDED_ASK in judge_call["stdin"]
+    first_call, confirmation_call = judge_stub.calls()
+    for each_call in (first_call, confirmation_call):
+        assert WORK_PROMPT in each_call["stdin"]
+        assert UNNEEDED_ASK in each_call["stdin"]
+    assert "sonnet" in confirmation_call["argv"]
+
+
+def test_stop_judge_lets_the_turn_end_when_the_stronger_model_does_not_confirm_the_ask(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.answer(verdict={"kind": "unneeded_ask"})
+    judge_stub.confirm({"kind": "fine"})
+    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) is None
+    assert len(judge_stub.calls()) == 2
 
 
 @pytest.mark.parametrize(
@@ -1153,10 +1169,15 @@ def test_stop_judge_sends_only_its_fixed_sentence_whatever_text_the_model_adds(
     }
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
     assert open_tasks_stop_gate.main() == 0
-    assert capsys.readouterr() == ("", "")
-    finding = take_stop_finding(SESSION_ID, GATE_RULE)
-    assert finding == NUDGE_BY_KIND[kind]
-    assert "push" not in finding
+    printed = capsys.readouterr()
+    assert printed.err == ""
+    note = take_stop_finding(SESSION_ID, GATE_RULE)
+    if kind == "unneeded_ask":
+        assert json.loads(printed.out) == {"decision": "block", "reason": NUDGE_BY_KIND[kind]}
+        assert note is None
+    else:
+        assert printed.out == ""
+        assert note == NUDGE_BY_KIND[kind]
 
 
 CLOSING_QUESTION = "The disk was full. Should I clear it?"
@@ -1169,7 +1190,15 @@ def test_stop_judge_sends_the_question_message_once_when_no_card_carried_the_clo
     judge_stub.answer(verdict={"kind": "fine"})
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, CLOSING_QUESTION) == UNBRIEFED_QUESTION_MESSAGE
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, CLOSING_QUESTION) is None
-    assert judge_stub.calls() == []
+    assert len(judge_stub.calls()) == 1
+
+
+def test_stop_judge_holds_a_closing_question_no_card_carried_when_the_user_need_not_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.answer(verdict={"kind": "unneeded_ask"})
+    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, CLOSING_QUESTION) == NUDGE_BY_KIND["unneeded_ask"]
+    assert take_stop_finding(SESSION_ID, GATE_RULE) is None
 
 
 def test_stop_judge_leaves_a_closing_question_a_card_carried_to_the_model(
@@ -1241,7 +1270,7 @@ def test_one_stop_hook_holds_a_closing_question_no_card_carried(
     keyed_prompt = {**WORK_TURN[0], "uuid": "prompt-1", **origin_field}
     transcript_path = write_records(tmp_path / "s.jsonl", [keyed_prompt, *WORK_TURN[1:]])
     assert both_stop_hook_holds(monkeypatch, capsys, transcript_path, CLOSING_QUESTION) == [holding_hook]
-    assert judge_stub.calls() == []
+    assert len(judge_stub.calls()) == (1 if holding_hook == "judge" else 0)
 
 
 def test_stop_judge_passes_a_stop_inside_a_review_child(

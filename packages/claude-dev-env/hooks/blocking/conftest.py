@@ -120,7 +120,9 @@ record = {{
 with (state / "calls.jsonl").open("a") as calls:
     calls.write(json.dumps(record) + "\\n")
 time.sleep(float((state / "sleep.txt").read_text()))
-sys.stdout.write((state / "answer.txt").read_text())
+confirmation = state / "confirmation.txt"
+is_confirmation = "sonnet" in sys.argv and confirmation.exists()
+sys.stdout.write((confirmation if is_confirmation else state / "answer.txt").read_text())
 sys.exit(int((state / "exit.txt").read_text()))
 """
 
@@ -155,6 +157,10 @@ class JudgeStub:
             **all_outer_fields,
         }
         (self.state_folder / "answer.txt").write_text(json.dumps(outer_answer))
+
+    def confirm(self, verdict: dict[str, object]) -> None:
+        outer_answer = {"type": "result", "is_error": False, "result": json.dumps(verdict)}
+        (self.state_folder / "confirmation.txt").write_text(json.dumps(outer_answer))
 
     def raw_stdout(self, stdout_text: str) -> None:
         (self.state_folder / "answer.txt").write_text(stdout_text)

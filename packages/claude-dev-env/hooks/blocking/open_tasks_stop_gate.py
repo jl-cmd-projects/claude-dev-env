@@ -119,6 +119,7 @@ call that a Cursor ``CallDynamicTool`` call wraps counts as a TodoWrite call.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -150,6 +151,7 @@ from closing_question_round_quiet_wake import is_short_reply
 from closing_question_round_transcript import is_wake_prompt
 from closing_reply_shapes import item_count_under, open_item_list, promised_report_phrase
 from closing_reply_judge import JudgeVerdict, is_judge_available, judged_verdict, log_no_verdict
+from hooks_constants.stop_judge_constants import NUDGE_BY_KIND, UNNEEDED_ASK_KIND
 from stop_judge import stop_nudge
 from stop_judge_readiness import is_claude_code_stop
 from turn_review_transcript import _last_assistant_message_text, _ReversedTranscript
@@ -671,6 +673,9 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)
     if is_child_stop:
+        return ALLOW_EXIT_CODE
+    if block_reason == NUDGE_BY_KIND[UNNEEDED_ASK_KIND]:
+        print(json.dumps({"decision": "block", "reason": block_reason}))
         return ALLOW_EXIT_CODE
     return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
 

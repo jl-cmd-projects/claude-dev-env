@@ -1,6 +1,4 @@
-"""No command Stop hook holds a turn, whatever the closing reply says.
-
-The one prompt Stop hook, the needless-ask judge, holds a turn so the agent takes the step.
+"""No Stop hook holds a turn, whatever the closing reply says.
 
 The user reads the closing reply before any Stop hook runs. A hold makes the
 agent send a second reply, so the user reads two. A wording fault goes to the
@@ -25,11 +23,6 @@ import sys
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(PLUGIN_ROOT / "hooks") not in sys.path:
-    sys.path.insert(0, str(PLUGIN_ROOT / "hooks"))
-
-from hooks_constants.stop_judge_constants import REPLY_ASK_JUDGE_STATUS_MESSAGE
-
 HOOKS_FILE = PLUGIN_ROOT / "hooks" / "hooks.json"
 ALL_STOP_EVENTS = ("Stop", "SubagentStop")
 HOLD_EXIT_CODE = 2
@@ -56,7 +49,6 @@ def _stop_hook_commands() -> dict[str, list[str]]:
         for each_event in ALL_STOP_EVENTS
         for each_matcher in all_hook_events.get(each_event, [])
         for each_hook in each_matcher["hooks"]
-        if each_hook.get("statusMessage") != REPLY_ASK_JUDGE_STATUS_MESSAGE
     ]
     return {
         Path(all_parts[1]).relative_to(PLUGIN_ROOT / "hooks").as_posix(): [sys.executable, *all_parts[1:]]

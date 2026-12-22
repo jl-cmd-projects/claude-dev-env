@@ -1,11 +1,13 @@
 """Shared finding signal for Stop hooks.
 
 A Stop hook runs after the reply is on screen, so a hold there makes the agent
-write again and the user reads the same thing twice. No Stop hook holds. Each
-finding is saved for the next prompt through ``reply_findings``::
+write again and the user reads the same thing twice. A finding is saved for the
+next prompt through ``reply_findings``. One case holds instead: the open tasks
+gate's judge finds an ask the user does not need to answer, since a note would
+leave the user waiting on it::
 
-    hold the stop   -> second reply on screen        (never)
-    note the fault  -> turn ends, note on next prompt
+    a needless ask  -> hold the stop, the agent takes the step
+    any other fault -> turn ends, note on next prompt
 """
 
 from __future__ import annotations
