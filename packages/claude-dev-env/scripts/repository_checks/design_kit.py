@@ -10,6 +10,7 @@ from pathlib import Path
 from policy_lint.config.constants import UTF8_ENCODING
 
 from repository_checks.config.constants import (
+    ALL_APPLIED_STYLE_TYPES,
     CHECK_ID_DESIGN_KIT,
     DESIGN_KIT_ATTRIBUTE_NAME,
     DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT,
@@ -18,25 +19,32 @@ from repository_checks.config.constants import (
     DESIGN_KIT_MESSAGE,
     DESIGN_KIT_PAGE_SUFFIX,
     DESIGN_KIT_RELATIVE_PATH,
+    STYLE_TYPE_ATTRIBUTE_NAME,
 )
 from repository_checks.models import RepositoryFinding
 
 
 def _is_kit_style(attributes_text: str) -> bool:
-    """Tell whether a style tag's decoded ``data-kit`` value names the kit."""
-    all_kit_names = [
-        html.unescape(
-            each_attribute["double"]
-            or each_attribute["single"]
-            or each_attribute["bare"]
-            or ""
+    """Tell whether a browser applies this style tag and its ``data-kit`` names the kit."""
+    text_by_attribute: dict[str, str] = {}
+    for each_attribute in re.finditer(
+        DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT, attributes_text
+    ):
+        text_by_attribute.setdefault(
+            each_attribute["name"].lower(),
+            html.unescape(
+                each_attribute["double"]
+                or each_attribute["single"]
+                or each_attribute["bare"]
+                or ""
+            ),
         )
-        for each_attribute in re.finditer(
-            DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT, attributes_text
-        )
-        if each_attribute["name"].lower() == DESIGN_KIT_ATTRIBUTE_NAME
-    ]
-    return all_kit_names[:1] == [DESIGN_KIT_ATTRIBUTE_VALUE]
+    style_type = text_by_attribute.get(STYLE_TYPE_ATTRIBUTE_NAME, "").lower()
+    return (
+        style_type in ALL_APPLIED_STYLE_TYPES
+        and text_by_attribute.get(DESIGN_KIT_ATTRIBUTE_NAME)
+        == DESIGN_KIT_ATTRIBUTE_VALUE
+    )
 
 
 def collect_design_kit_findings(

@@ -71,10 +71,12 @@ DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT = (
     r"""(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s>]*)))?"""
 )
 DESIGN_KIT_ATTRIBUTE_NAME = "data-kit"
+STYLE_TYPE_ATTRIBUTE_NAME = "type"
+ALL_APPLIED_STYLE_TYPES = ("", "text/css")
 DESIGN_KIT_ATTRIBUTE_VALUE = "docket"
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
-    'the <style data-kit="docket"> block differs from docs/templates/artifact-page/'
+    'defect: the <style data-kit="docket"> block differs from docs/templates/artifact-page/'
     "kit.css; paste that file into the block and keep page styles in a second <style>"
 )
 PACKAGE_INVENTORY_MESSAGE_TEMPLATE = "production file is absent from package inventory"

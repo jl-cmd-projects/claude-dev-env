@@ -51,6 +51,7 @@ def _repository_with_page(
         (_KIT_TEXT, '<style data-kit="docket">'),
         ("p { gap: 0; }", '<style data-kit="docket-preview">'),
         ("p { gap: 0; }", '<style data-kit="DOCKET">'),
+        ("p { gap: 0; }", '<style type="text/plain" data-kit="docket">'),
         ("p { gap: 0; }", "<style title='data-kit=docket'>"),
         ("p {} --><style>", '<!-- <style data-kit="docket">'),
         ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
@@ -77,6 +78,7 @@ def test_should_pass_a_matching_kit_block_and_any_other_style(
         '<STYLE DATA-KIT="docket">',
         '<style title="a > b" data-kit="docket">',
         '<style data-kit="dock&#101;t">',
+        '<style type="Text/CSS" data-kit="docket">',
     ],
 )
 def test_should_fail_an_edited_block_however_its_tag_is_written(
@@ -86,7 +88,7 @@ def test_should_fail_an_edited_block_however_its_tag_is_written(
         _repository_with_page(tmp_path, _KIT_TEXT.replace("#111", "#222"), opening_tag)
     )
     assert exit_code == FINDINGS_EXIT_CODE
-    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html:" in stdout_text
+    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html: defect: " in stdout_text
 
 
 def test_should_check_a_page_with_an_uppercase_extension(tmp_path: Path) -> None:
