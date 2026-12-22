@@ -83,7 +83,6 @@ def main() -> None:
                 judge_command(claude_path),
                 each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
                 JUDGE_TIMEOUT_SECONDS,
-    MISSING_REASON,
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
         )
