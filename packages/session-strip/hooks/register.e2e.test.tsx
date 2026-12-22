@@ -59,18 +59,22 @@ const idle = { ...band('desktop'), props: { ...band('desktop').props, isWorking:
 test('green shows only once the closing answer is judged finished', async ($, on) => {
   let label = 'left'
   on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[label === 'done' ? 0 : 1] })) as never)
+  on('tool.call', () => ({ result: {} }))
   on('turn.complete', () => ({ text: '' }))
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
 
     return <Box />
   })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'completed' }, { content: 'Merge it', status: 'in_progress' }] } as never)
   await $.turn.complete({ answer: 'Nothing is needed from you, but I am not done.', reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
   expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /▶ Merge it/ })).toBeDefined()
   label = 'done'
   await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
   expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /✓ Merge it/ })).toBeDefined()
   await ui.unmount()
 })
 
