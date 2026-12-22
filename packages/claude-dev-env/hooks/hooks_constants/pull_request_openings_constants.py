@@ -58,3 +58,5 @@ ALL_SINGLE_QUOTE_SPECIALS = ("'",)
 ALL_DOUBLE_QUOTE_SPECIALS = ("`", "$", "\\", '"')
 CMD_PROGRAM_NAME = "cmd"
 VARIABLE_OPENER = "$"
+PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
+ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")

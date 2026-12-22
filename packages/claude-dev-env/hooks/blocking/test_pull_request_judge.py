@@ -618,6 +618,10 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c "bash -c '{run}-f body=\\"$(cat ../marks.md)\\"'" """,
         """cmd /c '{run}-f body="Run $(cat ../body.md)"' """,
         """{run}-f body=$(cat ../body.md)""",
+        """eval {run} ">" "/dev/null -f body='$BODY'" """,
+        """cmd /c '{run}-f body=%BODY%' """,
+        """bash -c "{run}-f body=$(cat ../body.md)" """,
+        """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(

@@ -273,7 +273,8 @@ def _without_redirections(all_marked_words: list[str]) -> list[str]:
     is_target = False
     for each_word in all_marked_words:
         is_operator = openings.REDIRECTION_OPERATOR_PATTERN.fullmatch(each_word) is not None
-        if not is_operator and not is_target:
+        is_skipped_target = is_target and openings.PAYLOAD_WORD_PATTERN.search(each_word) is None
+        if not is_operator and not is_skipped_target:
             all_kept_words.append(each_word)
         is_target = is_operator
     return all_kept_words
@@ -291,6 +292,10 @@ def _segment_quoting(
         bash -c 'echo $Y '"$X"       -> MIXED
     """
     program_name = segment_program_and_arguments(all_segment_words)[0].lower()
+    if program_name == openings.CMD_PROGRAM_NAME and any(
+        each in inner_text for each in openings.ALL_CMD_SPECIAL_CHARACTERS
+    ):
+        return ScriptQuoting.MIXED
     word_index = _script_word_index(all_segment_words, inner_text)
     if word_index is None:
         all_judged_words = all_marked_words
@@ -303,10 +308,7 @@ def _segment_quoting(
         is_escaped = any(each in inner_text for each in openings.ALL_ESCAPED_EXPANSIONS)
         return ScriptQuoting.MIXED if is_live or is_escaped else ScriptQuoting.OWN
     if not is_live:
-        is_unexpanded_by_cmd = program_name == openings.CMD_PROGRAM_NAME and any(
-            each in inner_text for each in openings.ALL_EXPANSION_OPENERS
-        )
-        return ScriptQuoting.MIXED if is_unexpanded_by_cmd else ScriptQuoting.OWN
+        return ScriptQuoting.OWN
     is_partly_literal = any(
         each_opener in each_word
         for each_word in all_judged_words
@@ -428,6 +430,8 @@ def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | Non
     """Return whether the word split cut an unquoted ``$(`` off after its ``$``."""
     if body_word is None or not submitted.endswith(openings.VARIABLE_OPENER):
         return False
+    if body_word.is_expanded_outside or body_word.is_mixed:
+        return True
     return any(
         each_word.endswith(UNREADABLE_WORD_MARK)
         for each_word in _all_marked_words(body_word, command)
@@ -460,7 +464,8 @@ def resolved_body(
     """
     all_parts = _read_parts(submitted, folder, command)
     if body_word is not None and body_word.is_mixed:
-        if all_parts or openings.UNRESOLVED_EXPANSION_PATTERN.search(submitted):
+        is_special = any(each in submitted for each in openings.ALL_CMD_SPECIAL_CHARACTERS)
+        if all_parts or is_special or openings.UNRESOLVED_EXPANSION_PATTERN.search(submitted):
             return None
     if _is_cut_substitution(submitted, command, body_word):
         return None
