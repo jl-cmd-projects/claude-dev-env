@@ -497,7 +497,7 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
 
 def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
     """Return the command and each script leading to this one, or None."""
-    all_pending = deque([(command,)])
+    all_pending: deque[tuple[str, ...]] = deque([(command,)])
     while all_pending:
         all_chain_texts = all_pending.popleft()
         if all_chain_texts[-1] == script:
