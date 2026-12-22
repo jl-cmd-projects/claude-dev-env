@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Report a prompt-generator bug
+  - name: Something about prompt-generator
     url: https://github.com/jl-cmd/prompt-generator/issues
-    about: Bugs and feature requests for the prompt-generator skill, the agent-prompt skill, the prompt-workflow blocking hooks, or @jl-cmd/prompt-generator belong in the standalone repo.
+    about: The prompt-generator and agent-prompt skills and their hooks live in their own repository. This opens its issue list.
