@@ -462,26 +462,38 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     """Return whether a wrapped request may read its file from another folder.
 
     The read is trusted only when every command up to the one holding the body keeps
-    the folder, in the command and, for an inner read, in every script leading to it.
-    A sibling script runs in its own shell, and a bare ``eval`` is refused by name.
+    the folder, in the command and, for an inner read, in every script leading to the
+    run. A sibling script runs in its own shell, and a bare ``eval`` is refused by name.
     """
-    all_texts = [each_text for each_text, _ in _script_texts(command)]
+    quoted_run = _first_quoted_run(command)
     is_wrapped = any(
         openings.ALL_WORKFLOW_RUN_WORDS[0] in each_segment
-        for each_text in all_texts
+        for each_text, _ in _script_texts(command)
         if each_text != command
         for each_segment in _script_segments(each_text)
     )
-    if not is_wrapped:
+    if quoted_run is None or not is_wrapped:
         return False
-    all_read_texts = [command] + [
-        each_text
-        for each_text in all_texts
-        if not is_read_by_outer_shell
-        and each_text != command
-        and any(map(_holds_body, _script_segments(each_text)))
-    ]
+    all_chain_texts = _script_chain(command, quoted_run[2])
+    if all_chain_texts is None:
+        return True
+    all_read_texts = (command,) if is_read_by_outer_shell else all_chain_texts
     return not all(_keeps_folder_until_body(each_text) for each_text in all_read_texts)
+
+
+def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
+    """Return the command and each script leading to this one, or None."""
+    all_pending = deque([(command,)])
+    while all_pending:
+        all_chain_texts = all_pending.popleft()
+        if all_chain_texts[-1] == script:
+            return all_chain_texts
+        if len(all_chain_texts) <= MAXIMUM_UNWRAP_DEPTH:
+            all_pending.extend(
+                (*all_chain_texts, each_text)
+                for each_text, _ in _inner_scripts(all_chain_texts[-1], ScriptQuoting.OWN)
+            )
+    return None
 
 
 def _keeps_folder_until_body(script: str) -> bool:
