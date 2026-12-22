@@ -41,6 +41,7 @@ from hooks_constants.merge_review_gate_constants import (
     ALL_MERGE_BASE_READ_ARGUMENTS,
     LAUNCHER_SCRIPT_FILE_NAME,
     MERGE_BASE_SETTING_TEMPLATE,
+    UNREADABLE_WORD_MARK,
 )
 from hooks_constants.piped_pytest_blocker_constants import (
     ALL_OPERATOR_TOKENS_LONGEST_FIRST,
@@ -116,6 +117,7 @@ class BodyWord:
         is_expanded_outside: The outer line expands every expansion in the script.
         is_unescaped: The words read a double-quoted ``\\$`` as ``$``.
         outer_script: The script whose text the outer line expands, or None.
+        is_mixed: Bash expands only part of the script, so no expansion in it is readable.
     """
 
     all_command_words: tuple[str, ...]
@@ -124,6 +126,7 @@ class BodyWord:
     is_expanded_outside: bool = False
     is_unescaped: bool = False
     outer_script: str | None = None
+    is_mixed: bool = False
 
 
 @dataclass(frozen=True)
@@ -264,15 +267,16 @@ def _script_word_index(all_segment_words: list[str], inner_text: str) -> int | N
     )
 
 
-def _judged_end(all_segment_words: list[str], start_index: int) -> int:
-    return next(
-        (
-            each_index
-            for each_index in range(start_index + 1, len(all_segment_words))
-            if openings.REDIRECTION_WORD_PATTERN.match(all_segment_words[each_index])
-        ),
-        len(all_segment_words),
-    )
+def _without_redirections(all_marked_words: list[str]) -> list[str]:
+    """Return the words past each redirection operator and its target."""
+    all_kept_words: list[str] = []
+    is_target = False
+    for each_word in all_marked_words:
+        is_operator = openings.REDIRECTION_OPERATOR_PATTERN.fullmatch(each_word) is not None
+        if not is_operator and not is_target:
+            all_kept_words.append(each_word)
+        is_target = is_operator
+    return all_kept_words
 
 
 def _segment_quoting(
@@ -288,20 +292,21 @@ def _segment_quoting(
     """
     program_name = segment_program_and_arguments(all_segment_words)[0].lower()
     word_index = _script_word_index(all_segment_words, inner_text)
-    start_index = word_index or 0
     if word_index is None:
-        end_index = len(all_segment_words)
+        all_judged_words = all_marked_words
     elif program_name in openings.ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES:
-        end_index = word_index + 1
+        all_judged_words = all_marked_words[word_index : word_index + 1]
     else:
-        end_index = _judged_end(all_segment_words, word_index)
-    all_judged_words = all_marked_words[start_index:end_index]
+        all_judged_words = _without_redirections(all_marked_words[word_index:])
     is_live = any(not ALL_EXPANSION_MARKS.isdisjoint(each) for each in all_judged_words)
     if program_name in ALL_POWERSHELL_PROGRAM_NAMES:
         is_escaped = any(each in inner_text for each in openings.ALL_ESCAPED_EXPANSIONS)
         return ScriptQuoting.MIXED if is_live or is_escaped else ScriptQuoting.OWN
     if not is_live:
-        return ScriptQuoting.OWN
+        is_unexpanded_by_cmd = program_name == openings.CMD_PROGRAM_NAME and any(
+            each in inner_text for each in openings.ALL_EXPANSION_OPENERS
+        )
+        return ScriptQuoting.MIXED if is_unexpanded_by_cmd else ScriptQuoting.OWN
     is_partly_literal = any(
         each_opener in each_word
         for each_word in all_judged_words
@@ -344,7 +349,7 @@ def _inner_scripts(text: str, quoting: ScriptQuoting) -> Iterator[tuple[str, Scr
     yield from ((each, quoting) for each in all_command_substitution_texts(text))
     for each_line, each_words in _command_lines(text):
         for each_script, each_quoting in _wrapped_line_scripts(each_line, each_words):
-            yield each_script, each_quoting if quoting is ScriptQuoting.OWN else quoting
+            yield each_script, each_quoting if quoting is ScriptQuoting.OWN else ScriptQuoting.MIXED
 
 
 def _script_texts(command: str) -> Iterator[tuple[str, ScriptQuoting]]:
@@ -419,6 +424,16 @@ def _live_indexes(value: str, command: str, body_word: BodyWord | None) -> set[i
     }
 
 
+def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | None) -> bool:
+    """Return whether the word split cut an unquoted ``$(`` off after its ``$``."""
+    if body_word is None or not submitted.endswith(openings.VARIABLE_OPENER):
+        return False
+    return any(
+        each_word.endswith(UNREADABLE_WORD_MARK)
+        for each_word in _all_marked_words(body_word, command)
+    )
+
+
 def resolved_body(
     submitted: str, folder: str | None, command: str, body_word: BodyWord | None = None
 ) -> str | None:
@@ -444,6 +459,11 @@ def resolved_body(
             place it, so any expansion in the value leaves the body unread.
     """
     all_parts = _read_parts(submitted, folder, command)
+    if body_word is not None and body_word.is_mixed:
+        if all_parts or openings.UNRESOLVED_EXPANSION_PATTERN.search(submitted):
+            return None
+    if _is_cut_substitution(submitted, command, body_word):
+        return None
     if all_parts and command:
         all_part_live_indexes = _live_indexes(submitted, command, body_word)
         if all_part_live_indexes is not None:
@@ -626,6 +646,7 @@ def workflow_body_word(command: str) -> BodyWord | None:
         quoting is ScriptQuoting.OUTER,
         True,
         script if quoting is ScriptQuoting.OUTER else None,
+        quoting is ScriptQuoting.MIXED,
     )
 
 
