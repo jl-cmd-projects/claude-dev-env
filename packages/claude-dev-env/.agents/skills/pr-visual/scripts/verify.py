@@ -92,6 +92,10 @@ def _keyboard_and_zoom(page: Page, root: Locator) -> None:
     page.keyboard.press("Enter")
     page.keyboard.press("Escape")
     assert first_node.evaluate("(n)=>n===document.activeElement")
+    page.mouse.move(0, 0)
+    focused_outline = first_node.evaluate(c.NODE_OUTLINE_EXPRESSION)
+    first_node.blur()
+    assert first_node.evaluate(c.NODE_OUTLINE_EXPRESSION) != focused_outline, "A focused node must look focused"
     canvas = root.locator(c.CANVAS_SELECTOR)
     page.set_viewport_size(c.ALL_WIDE_VIEWPORT)
     fitted_width = canvas.bounding_box()["width"]
@@ -112,6 +116,9 @@ def _scene_screenshots(page: Page, root: Locator, scene: dict, proof_directory: 
     all_nodes = root.locator(c.NODE_SELECTOR)
     all_nodes.first.click()
     page.screenshot(path=str(proof_directory / c.DETAIL_SCREENSHOT_NAME.format(number=scene["pr"]["number"], index=scene_index)), full_page=True)
+    page.emulate_media(media="print")
+    assert root.locator(c.WORKSPACE_SELECTOR).evaluate(c.BLANK_SPACE_EXPRESSION) <= c.MAXIMUM_PRINT_BLANK_SPACE, "An open panel must not leave blank space in print"
+    page.emulate_media(media="screen")
     if all_nodes.count() > 1:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=scene["nodes"][1]["id"])).click()
         assert root.locator(c.DETAIL_TITLE_SELECTOR).inner_text() == c.SPACE_SEPARATOR.join(scene["nodes"][1]["label"])

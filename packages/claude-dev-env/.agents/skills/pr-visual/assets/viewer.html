@@ -75,6 +75,7 @@
 [data-pr-visual] :is(.node, [data-card]) { cursor: pointer; outline: none; }
 [data-pr-visual] .node { pointer-events: bounding-box; }
 [data-pr-visual] :is(.node, [data-card]):is(:hover, :focus-visible, [aria-expanded="true"]) :is(.disc, .diamond, .step-card, .card-chip) { stroke: var(--accent); stroke-width: 5; }
+[data-pr-visual] .node:is(:hover, :focus-visible, [aria-expanded="true"]) .datum { stroke: var(--ink); stroke-width: 5; }
 
 [data-pr-visual] .drawer { background: var(--paper); border-inline-start: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 [data-pr-visual] .drawer header { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 16px 20px; }
@@ -97,7 +98,7 @@
 }
 @media print {
   [data-pr-visual] :is(.tools, .tabs, .drawer) { display: none !important; }
-  [data-pr-visual] .workspace { display: block; height: auto; max-height: none; overflow: visible; }
+  [data-pr-visual] :is(.workspace, .workspace.open) { display: block; height: auto; max-height: none; overflow: visible; }
   [data-pr-visual] .stage { overflow: visible; }
   [data-pr-visual] .canvas { min-width: 0; max-width: none; }
 }
