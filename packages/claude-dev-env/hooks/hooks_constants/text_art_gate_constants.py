@@ -17,22 +17,22 @@ INLINE_CODE_PATTERN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 QUOTE_PREFIX_PATTERN = re.compile(r"^\s*(?:>\s?)+")
 HTML_COMMENT_PATTERN = re.compile(r"<!--|--!?>(?=\s*$)")
 TOOL_LINE_NUMBER_PATTERN = re.compile(r"^\s*\d+(?:\t|→)")
-
 RULE_LINE_PATTERN = re.compile(r"^[\s─━═╌╍┄┅┈┉-]+$")
-TABLE_SEPARATOR_PATTERN = re.compile(r"^(?=.*--)[\s|:+-]*\|[\s|:+-]*$")
+TABLE_BLOCK_PATTERN = re.compile(
+    r"^.*\|.*\n[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+(?:[ \t]*:?-+:?)?[ \t]*$(?:\n.*\|.*)*",
+    re.MULTILINE,
+)
 BOX_CHARACTER_PATTERN = re.compile(r"[─-╿]")
-ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+")
-ASCII_EDGE_PATTERN = re.compile(r"(?:^|\s)(?:<?-{2,}>|<-{2,}|<?={2,}>)(?=\s|$)")
+ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+|^[ \t|]*[|`]-- ")
+ASCII_EDGE_PATTERN = re.compile(r"(?<!\))(?:^|\s)(?:->|<?-{2,}>|<-{2,}|<?={2,}>)(?=\s|$)")
 ARROW_GLYPH_PATTERN = re.compile(r"[←-⇿▲▶▼◀➔➜⟵-⟿]")
 CONNECTOR_LINE_PATTERN = re.compile(r"^[\s|v^+<>=/\\─-╿←-⇿▲▶▼◀➔➜⟵-⟿-]+$")
-VERTICAL_CONNECTOR_PATTERN = re.compile(r"[|v^│┃║↑↓⇑⇓▲▼]")
+VERTICAL_CONNECTOR_PATTERN = re.compile(r"[|v^│┃║↑↓⇑⇓▲▼]|/\s+\\")
 MINIMUM_DRAWN_LINES = 2
-
 ALL_TOOL_OUTPUT_RECORD_TYPES = frozenset(
     {"tool_result", "function_call_output", "custom_tool_call_output"}
 )
 ALL_TOOL_OUTPUT_KEYS = ("content", "output")
-
 TOOL_INPUT_KEY = "tool_input"
 TOOL_NAME_KEY = "tool_name"
 HOOK_EVENT_NAME = "PreToolUse"

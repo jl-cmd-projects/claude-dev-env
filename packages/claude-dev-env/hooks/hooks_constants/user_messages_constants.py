@@ -17,6 +17,7 @@ ALL_PROSE_FIELD_NAMES = frozenset(
         "label",
         "new_update",
         "options",
+        "preview",
         "question",
         "questions",
         "reason",

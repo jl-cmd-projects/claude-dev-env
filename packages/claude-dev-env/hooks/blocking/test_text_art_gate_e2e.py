@@ -30,10 +30,17 @@ ALL_BLOCKED = {
     "one ascii box": "+-------+\n| cache |\n+-------+",
     "glyph chain lines": "```\npush → build\nbuild → deploy\n```",
     "dashed arrow lines": "```\nA --> B\nB --> C\n```",
+    "pipe tree": "```\nsrc\n|-- app.py\n`-- util\n```",
+    "thin arrows": "```\nA -> B -> C\n     C -> D\n```",
+    "slash branch": "root\n / \\\nleft right",
     "typed tree": TREE,
 }
 ALL_ALLOWED = {
     "inline arrow": "```\nold → new\n```",
+    "empty header": "| | |\n|---|---|\n| a | b |",
+    "short separator": "| a | b |\n|-|-|\n| ↑ | ↓ |\n| | |",
+    "lone cell": "Trend\n\n↑\n\nUsers",
+    "annotations": "```\ndef a() -> int\ndef b() -> str\n```",
     "menu path": "Open Settings -> Privacy, then Cookies --> Clear.",
     "arrow bullets": "- old → new\n- red → green",
     "markdown table": "| from | to |\n|------|----|\n| a → b | c |",
@@ -119,6 +126,13 @@ def test_should_pass_lines_a_tool_printed(record: dict[str, object], tmp_path: P
 )
 def test_should_deny_art_no_tool_printed(record: dict[str, object], tmp_path: Path) -> None:
     assert "deny" in _send(TREE, tmp_path, _transcript(tmp_path, record))
+
+
+def test_should_deny_art_in_a_question_preview(tmp_path: Path) -> None:
+    option = {"label": "Grid", "preview": ALL_BLOCKED["one ascii box"]}
+    question = {"questions": [{"question": "Which?", "options": [option]}]}
+
+    assert "deny" in _run("text_art_gate.py", {"tool_input": question}, tmp_path)
 
 
 def test_should_log_a_static_reason_and_only_the_matched_line(tmp_path: Path) -> None:

@@ -1,10 +1,4 @@
-"""Find a diagram drawn out of text characters in the prose an agent shows a person.
-
-A diagram is a connector standing on its own line, or two drawn lines in the
-same block. A drawn line holds a box character, an ``+---+`` border, or, in a
-plain fence, an arrow. Fences tagged with a code language or ``mermaid`` pass,
-and so do lines a tool in this session printed.
-"""
+"""Find a diagram drawn out of text characters; lines a tool printed pass."""
 
 from __future__ import annotations
 
@@ -31,7 +25,7 @@ from hooks_constants.text_art_gate_constants import (
     RULE_LINE_PATTERN,
     SWITCH_ENVIRONMENT_VARIABLE,
     SWITCH_OFF_VALUE,
-    TABLE_SEPARATOR_PATTERN,
+    TABLE_BLOCK_PATTERN,
     TOOL_LINE_NUMBER_PATTERN,
     VERTICAL_CONNECTOR_PATTERN,
 )
@@ -39,6 +33,7 @@ from hooks_constants.text_art_gate_constants import (
 
 def _segments(text: str) -> Iterator[tuple[bool, list[str]]]:
     unquoted_text = LINE_BREAK.join(QUOTE_PREFIX_PATTERN.sub("", each) for each in text.splitlines())
+    unquoted_text = TABLE_BLOCK_PATTERN.sub("", unquoted_text)
     for each_block in FENCE_BLOCK_PATTERN.finditer(unquoted_text):
         if each_block["language"].lower() in ALL_DRAWING_FENCE_LANGUAGES:
             yield True, each_block["body"].splitlines()
@@ -50,7 +45,6 @@ def _is_connector_line(line: str) -> bool:
     return bool(
         CONNECTOR_LINE_PATTERN.match(line)
         and VERTICAL_CONNECTOR_PATTERN.search(line)
-        and not TABLE_SEPARATOR_PATTERN.match(line)
     )
 
 
@@ -106,9 +100,12 @@ def text_art_line(text: str, transcript_path: object) -> str | None:
             for each_line in each_segment
             if _is_drawn_line(each_line, each_is_fenced)
         ]
-        if len(all_drawn_lines) >= MINIMUM_DRAWN_LINES or any(
-            map(_is_connector_line, all_drawn_lines)
-        ):
+        neighbors = zip(each_segment, each_segment[1:], each_segment[1:][1:])
+        is_joining = any(
+            _is_connector_line(line) and above.strip() and below.strip()
+            for above, line, below in neighbors
+        )
+        if len(all_drawn_lines) >= MINIMUM_DRAWN_LINES or is_joining:
             all_diagram_lines.extend(all_drawn_lines)
     if not all_diagram_lines:
         return None
