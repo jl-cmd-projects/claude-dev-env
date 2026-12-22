@@ -522,7 +522,7 @@ def _moves_folder_before_body(command: str) -> bool:
         )
         if not is_export and not _keeps_folder(all_words, (command,)):
             return True
-    return False
+    return True
 
 
 def _without_shell_prefix(all_words: list[str]) -> list[str]:
@@ -1029,7 +1029,9 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        is_home_lost = openings.HOME_WRITE_PATTERN.search(command) is not None and (
+        is_home_lost = openings.HOME_WRITE_PATTERN.search(
+            openings.WORD_QUOTING_PATTERN.sub("", command)
+        ) is not None and (
             openings.HOME_PATH_MARK in (body_file or submitted_body)
         )
         if is_run and (

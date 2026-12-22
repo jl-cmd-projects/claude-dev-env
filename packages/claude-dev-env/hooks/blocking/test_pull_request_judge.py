@@ -739,6 +739,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -C sub {run}-F body=@../body.md""",
         """( cd sub && {run}-F body=@../body.md )""",
         """case 1 in 1) cd sub;; esac; {run}-F body=@../body.md""",
+        """echo "("; cd sub; echo ")"; {run}-F body=@../body.md""",
         """/usr/bin/env -C sub {run}-F body=@../body.md""",
         """cd sub && {run}-f body="$(cat ../body.md)" """,
     ],
