@@ -67,7 +67,7 @@ def prompt_without_reminders(prompt_text: str) -> str:
 
 
 def is_ask(prompt_text: str) -> bool:
-    """Return True when the prompt asks for work the gate should hold the turn for.
+    """Return True when the prompt asks for work the gate should check the turn for.
 
     ::
 

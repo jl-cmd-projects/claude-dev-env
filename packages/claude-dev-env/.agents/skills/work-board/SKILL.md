@@ -45,14 +45,14 @@ node check_board.mjs board.json
 node build_page.mjs --out index.html --title "Every channel"
 ```
 
-Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board","read":"view","write":"admin"}]}`, then write each record to page database document `board/current`. The open page shows each write within seconds, with no republish. Each channel name and each item title on the page is its link.
+Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board","read":"view","write":"admin"}]}`, then write each record to page database document `board/current`. The open page shows each write within seconds, with no republish. The page opens on what each item needs from the person, with an Open button to that item. Below it, each channel with open work is a card, and each channel name and item title is its link. Channels with nothing open share the last card.
 
 ## What the core promises
 
 | Promise | How it holds |
 | --- | --- |
-| It never looks current when it is not | Past `heartbeat_seconds` with no write, the whole board is stale and red, and nothing moves. |
-| A stopped thread shows | A working thread with no activity for longer than `quiet_seconds` before the snapshot is flagged as gone quiet, in red. |
+| It never looks current when it is not | Past `heartbeat_seconds` with no write, the headline reads "Not updating", the status animation stops and the snapshot stays as it was, while elapsed times keep counting. |
+| A stopped thread shows | A working thread with no activity for longer than `quiet_seconds` before the snapshot is flagged "Not updating". |
 | Silence is measured from what was seen | Quiet time runs to the snapshot time, never to the viewer's clock, so opening the board later does not change any flag. |
 | Every button opens its own item | The core builds each link from the item's own ids, and a record that brings its own link is refused. Everything that needs the person is listed first. |
 | Bad data is never shown | A record that fails its checks shows no rows, counts or list, only the problems in plain sentences. |
@@ -66,5 +66,5 @@ cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 - [`board_core.test.mjs`](board_core.test.mjs): property tests with fast-check and a worked example.
 - [`board_links.test.mjs`](board_links.test.mjs): every link opens its own item, a core that sends items to their channel page fails, and the Dec 18 record that did so is refused.
 - [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
-- [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use no short forms.
-- [`layout.test.mjs`](layout.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It fails when Chrome cannot start, and runs on GitHub. The repository variable `CI_TESTS_DISABLED` set to `work-board-layout` takes it out of CI.
+- [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use none of the short forms the test lists.
+- [`layout.e2e.test.mjs`](layout.e2e.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It fails when Chrome cannot start, and runs on GitHub. The repository variable `CI_TESTS_DISABLED` set to `work-board-layout` takes it out of CI.

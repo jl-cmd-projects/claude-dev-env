@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectPython } from './install.mjs';
+import { detectPython, RETIRED_HOOK_STAND_IN_MARKER } from './install.mjs';
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');
 const INSTALLER_PROCESS_TIMEOUT_MS = 120_000;
@@ -290,6 +290,7 @@ function resolveInstallerInvocation(homeDirectory) {
         CDE_INSTALL_SUBAGENT_MODELS: '0',
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
         CDE_INSTALL_IBELICK_SKILLS: '0',
+        CDE_INSTALL_SESSION_STRIP: '0',
         HOME: homeDirectory,
         USERPROFILE: homeDirectory,
         GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
@@ -1618,6 +1619,7 @@ test('a full reinstall removes a retired hook entry under an event type the curr
 });
 
 const RETIRED_TITLE_GATE_RELATIVE_SEGMENTS = ['blocking', 'session_title_turn_gate.py'];
+const RETIRED_TITLE_FORMAT_GATE_RELATIVE_SEGMENTS = ['blocking', 'session_title_format_gate.py'];
 const TITLE_HOOK_NAME_FRAGMENT = 'session_title';
 
 
@@ -1698,11 +1700,40 @@ test('a full reinstall registers no session title Stop hook and removes the one 
                 `the ${eachKeptStopScript} Stop entry stays`,
             );
         }
+    } finally {
+        rmSync(sandbox.homeDirectory, { recursive: true, force: true });
+    }
+});
+
+test('a full reinstall removes the session title format gate an earlier install wrote', () => {
+    const sandbox = createSandbox();
+    try {
+        runInstaller(sandbox.homeDirectory, []);
+        const retiredGatePath = join(
+            sandbox.claudeDirectory, HOOKS_DIRECTORY_NAME, ...RETIRED_TITLE_FORMAT_GATE_RELATIVE_SEGMENTS,
+        );
+        writeFileWithParents(retiredGatePath, RETIRED_HOOK_SEEDED_CONTENTS);
+        appendManifestFiles(sandbox.manifestPath, [retiredGatePath]);
+        const settings = readSettings(sandbox.claudeDirectory);
+        settings.hooks.PreToolUse.push({
+            matcher: 'mcp__.*__set_session_title',
+            hooks: [{ type: 'command', command: `python3 "${retiredGatePath.replace(/\\/g, '/')}"`, timeout: 10 }],
+        });
+        writeFileSync(
+            join(sandbox.claudeDirectory, SETTINGS_FILE_NAME),
+            JSON.stringify(settings, null, 4) + '\n',
+        );
+
+        runInstaller(sandbox.homeDirectory, []);
+
+        assert.deepEqual(
+            hookCommandsForEvent(readSettings(sandbox.claudeDirectory), 'PreToolUse')
+                .filter(command => command.includes(TITLE_HOOK_NAME_FRAGMENT)),
+            [],
+        );
         assert.ok(
-            hookCommandsForEvent(reinstalledSettings, 'PreToolUse').some(
-                command => command.includes('session_title_format_gate.py'),
-            ),
-            'the title format gate stays on PreToolUse',
+            readFileSync(retiredGatePath, 'utf8').includes(RETIRED_HOOK_STAND_IN_MARKER),
+            'the retired gate is left as an inert stand-in for an open session',
         );
     } finally {
         rmSync(sandbox.homeDirectory, { recursive: true, force: true });

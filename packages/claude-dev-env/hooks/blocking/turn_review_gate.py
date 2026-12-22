@@ -3,54 +3,55 @@
 
 The agent edits ``src/service.py`` and drops a retry. The turn ends at once.
 In the background, a separate ``claude -p`` run reviews only that turn's edits
-with ``/code-review low``, on Sonnet at medium effort. A finding exits 2 and wakes the agent with it::
+with ``/code-review low``, on Sonnet at medium effort. A finding is saved as a note for the next prompt::
 
     prompt arrives  ->  snapshot A of the working tree
     agent edits     ->  src/service.py loses @with_retry
     stop            ->  turn ends; snapshot B (parent A), claude -p "/code-review low A..B"
-                    ->  exit 2 wakes the agent: "src/service.py:208 - The diff removes ..."
-    agent fixes it  ->  stop reviews B..C only, finds nothing, prints nothing
+                    ->  note saved: "src/service.py:208 - The diff removes ..."
+    next prompt     ->  the agent reads the note
+    agent fixes it  ->  stop reviews B..C only, finds nothing, saves nothing
 
 ``turn_review_snapshot`` builds the snapshots, and ``turn_review_findings``
 reads the findings out of the review text. Edits the user left before the
 prompt sit in snapshot A, so the review sees only the agent's work.
 
 Each finding gets an id that is unique in the session, such as ``TR-1``, and
-is saved as open in the session's state. The wake shows the id beside the
+is saved as open in the session's state. The note shows the id beside the
 finding. The agent fixes the finding or contests it with one reply line, and
 a separate judge run decides::
 
     reply ends with "Dismiss TR-1: the caller retries the update"
     stop            ->  claude -p --model sonnet --effort medium, prompt on stdin
-    judge approves  ->  TR-1 dismissed, reason saved, one log line, no wake
-    judge rejects   ->  TR-1 upheld; exit 2: "Dismissal of TR-1 rejected: <reason>. Fix it."
+    judge approves  ->  TR-1 dismissed, reason saved, one log line, no note
+    judge rejects   ->  TR-1 upheld; note: "Dismissal of TR-1 rejected: <reason>. Fix it."
 
 ``turn_review_transcript`` reads the reply and the user's messages, and
 ``turn_review_claim`` builds the judge's data from them. The judge runs with
 the review's read-only options, once per checkout
-that holds a contested finding. A rejection counts toward the hold count, and
-it shares one wake with that stop's new findings. The judge runs after the
+that holds a contested finding. A rejection counts toward the note count, and
+it shares one note with that stop's new findings. The judge runs after the
 review and shares its time. A judge that fails, times out or gets no time, or
 whose whole answer is not one JSON array of verdicts, leaves the finding open
 and exits 0 with no output.
 
-Claude Code runs the Stop entry with ``asyncRewake``. A plain ``claude -p``
-run has no background, so the same entry holds that stop with exit code 2.
-A finding or a rejected dismissal goes to stderr and to the stdout ``reason``. Every
-other outcome exits 0 with no output, and its diagnostic goes to ``~/.claude/logs/turn-review.log``.
+Claude Code runs the Stop entry with ``"async": true``, so the review runs after
+the turn has ended and wakes nothing. Every stop exits 0 with no output. A
+finding or a rejected dismissal is saved through ``defer_stop_finding``, and
+every other outcome writes its diagnostic to ``~/.claude/logs/turn-review.log``.
 
 A stop claims its range before the review starts, under a lock on the session's
 state file. ``turn_review_claim`` makes the claim and saves the stop's outcome,
 and ``turn_review_state`` keeps the state file, the lock and the log.
 After the review, the stop waits up to 35 seconds for the
 lock, longer than a prompt run may hold it, and changes only the hold count. A stop that never gets that lock
-exits 0 with no wake, so each wake is counted.
+saves no note, so each note is counted.
 
 ``turn_review_repositories`` picks the checkouts that take part, from the
-slugs listed in ``CLAUDE_TURN_REVIEW_REPOSITORIES``. The hook holds a stop at most three times
-in a row, skips a turn that changed more than 30 files, and lets the stop
-through when the review fails or times out. A user's prompt resets the hold
-count, and a prompt that belongs to a wake keeps it, so a chain of wakes stops at three.
+slugs listed in ``CLAUDE_TURN_REVIEW_REPOSITORIES``. The hook saves a note for at most
+three stops in a row, skips a turn that changed more than 30 files, and saves
+nothing when the review fails or times out. A user's prompt resets the count. A
+task notification keeps it.
 A stop gets 280 seconds of work and a prompt 25, under the 300 and 30
 second registrations. A git call or review that would start after that time
 is skipped.
@@ -82,7 +83,7 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_time_budget import call_timeout, remaining_seconds, time_budget
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.session_file_id import session_file_id
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.turn_review_gate_constants import (
     HOOK_EVENT_NAME_KEY,
     JUDGE_FAILURE_DIAGNOSTIC_TEMPLATE,
@@ -201,7 +202,7 @@ def _record_prompt_baselines(
         now = time.time()
         _take_prompt_baselines(review_state, all_roots)
         review_state.open_turn_prompt_at = now if review_state.is_turn_open else None
-        if not _is_wake_prompt(review_state, prompt_text, now):
+        if not _is_wake_prompt(prompt_text):
             review_state.blocks_in_a_row = 0
         review_state.is_turn_open = True
         _save_state(session_id, review_state)
@@ -348,7 +349,7 @@ def _handle_event(hook_input: dict, hook_event_name: object) -> int:
     if block_reason is None:
         return 0
     log_hook_block(Path(__file__).name, STOP_EVENT_NAME, block_reason)
-    return hold_stop(hook_input, block_reason)
+    return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
 
 
 def main() -> int:

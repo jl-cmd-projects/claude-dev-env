@@ -1,7 +1,6 @@
 """Constants for the read deadlines of one pull request lifecycle gate run."""
 
-PROOF_AND_LOOK_READS_SECONDS = 12
-FOLLOWUP_READS_SECONDS = 8
+FOLLOWUP_READS_SECONDS = 20
 KILL_GRACE_SECONDS = 1
 WINDOWS_TREE_KILL_SECONDS = 0.5
 ALL_WINDOWS_TREE_KILL_WORDS = ("taskkill", "/T", "/F", "/PID")

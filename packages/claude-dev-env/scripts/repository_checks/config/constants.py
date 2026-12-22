@@ -9,6 +9,7 @@ from policy_lint.config.constants import (
 
 CHECK_ID_CLAUDE_MD_ORPHANS = "claude-md-orphans"
 CHECK_ID_CROSS_HARNESS_SKILL_POLICY = "cross-harness-skill-policy"
+CHECK_ID_DESIGN_KIT = "design-kit"
 CHECK_ID_ENV_VAR_DOCUMENTATION = "env-var-documentation"
 CHECK_ID_PACKAGE_INVENTORY = "package-inventory"
 CHECK_ID_PYTEST_TESTPATHS = "pytest-testpaths"
@@ -19,6 +20,7 @@ PRIVATE_TERMS_SKIPPED_FILE_NAME = "CHANGELOG.md"
 ALL_CHECK_IDS = (
     CHECK_ID_CLAUDE_MD_ORPHANS,
     CHECK_ID_CROSS_HARNESS_SKILL_POLICY,
+    CHECK_ID_DESIGN_KIT,
     CHECK_ID_ENV_VAR_DOCUMENTATION,
     CHECK_ID_PACKAGE_INVENTORY,
     CHECK_ID_PYTEST_TESTPATHS,
@@ -31,6 +33,7 @@ SEVERITY_SMELL = "smell"
 SEVERITY_BY_CHECK_ID: dict[str, str] = {
     CHECK_ID_CLAUDE_MD_ORPHANS: SEVERITY_BREAKING,
     CHECK_ID_CROSS_HARNESS_SKILL_POLICY: SEVERITY_BREAKING,
+    CHECK_ID_DESIGN_KIT: SEVERITY_BREAKING,
     CHECK_ID_ENV_VAR_DOCUMENTATION: SEVERITY_BREAKING,
     CHECK_ID_PACKAGE_INVENTORY: SEVERITY_SMELL,
     CHECK_ID_PYTEST_TESTPATHS: SEVERITY_BREAKING,
@@ -51,6 +54,17 @@ REPORT_LINE_SEPARATOR = "\n"
 EMPTY_REPORT_TEXT = ""
 TRACKED_MATCH_MESSAGE_TEMPLATE = "[{category}] {preview}"
 CLAUDE_MD_MISSING_FILE_MESSAGE_TEMPLATE = "references missing file {filename}"
+DESIGN_KIT_RELATIVE_PATH = (
+    "packages/claude-dev-env/.agents/skills/_shared/board/kit.css"
+)
+DESIGN_KIT_BLOCK_TEMPLATE = '<style data-kit="docket">\n{kit_text}</style>'
+DESIGN_KIT_MARKER = "data-kit"
+DESIGN_KIT_PAGE_SUFFIX = ".html"
+DESIGN_KIT_MESSAGE = (
+    'defect: data-kit may appear only in an exact copy of the kit; write '
+    '<style data-kit="docket">, paste .agents/skills/_shared/board/kit.css on the '
+    'next line, close it with </style>, and keep page styles in a second <style>'
+)
 PACKAGE_INVENTORY_MESSAGE_TEMPLATE = "production file is absent from package inventory"
 PYTEST_TESTPATH_MESSAGE_TEMPLATE = (
     "test file is outside the package testpaths allowlist"

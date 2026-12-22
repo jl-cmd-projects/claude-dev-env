@@ -30,6 +30,7 @@ That's it. The installer will:
 9. Install the Pele Mermaid renderer npm package into `~/.claude/tools/pele` (`npm install pele`), or update it when the registry holds a newer version. `--no-pele` or `CDE_INSTALL_PELE=0` skips it, and `--uninstall` removes the folder
 10. Install the drawer-core, usage-wrapup, and subagent-models plugins from the `jl-cmd-projects/mod-deck` marketplace for Claude Code. Once each one installs, the older `usage-wrapup@claude-dev-env` or `subagent-models@claude-dev-env` copy is uninstalled, as is any copy installed under the former `claude-mods-framework` marketplace name, and a home that cannot reach the marketplace keeps its older copy. `--no-usage-wrapup` or `CDE_INSTALL_USAGE_WRAPUP=0` skips usage-wrapup, and `--no-subagent-models` or `CDE_INSTALL_SUBAGENT_MODELS=0` skips subagent-models. drawer-core installs whenever either of them does, and skipping both skips it
 11. Install the curated ibelick-skills plugin (`extract-taste`, `create-canvas`, `device-frames`, `baseline-ui`) from `jl-cmd-projects/ibelick-skills` for Claude Code (`claude plugin install ibelick-skills@ibelick-skills`) and Codex (`codex plugin add ibelick-skills@ibelick-skills`). `--no-ibelick-skills` or `CDE_INSTALL_IBELICK_SKILLS=0` skips it
+12. Install the session-strip plugin from this repository's marketplace for Claude Code (`claude plugin install session-strip@claude-dev-env`), which shows a session's steps and questions above the message box. `--no-session-strip` or `CDE_INSTALL_SESSION_STRIP=0` skips it
 
 ### Selective Install
 
@@ -175,7 +176,7 @@ Reference documents that rules and agents point to for detailed standards.
 | `BDD_DISCOVERY_PROTOCOL.md` | Example Mapping to find test ideas before code |
 | `BDD_SCENARIO_QUALITY.md` | Seven patterns for clear, focused scenarios |
 | `BDD_TEST_LAYOUT.md` | Describe, when, and should layout for readable suites |
-| `agent-spawn-protocol.md` | Full protocol for briefing a subagent |
+| `agent-spawn-protocol.md` | The one worker brief and the report it sends back |
 | [`model-choice/`](packages/claude-dev-env/docs/model-choice/README.md) | Which model and effort for a job, escalation, caching, fan-out, measuring, and API compatibility |
 | `codex-compatibility.md` | The bridge from this source tree to Codex-compatible output |
 | `high-trust-agent-delivery.md` | The layered-controls model behind the correction lens |

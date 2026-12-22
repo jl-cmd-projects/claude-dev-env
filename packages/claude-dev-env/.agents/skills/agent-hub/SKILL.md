@@ -6,7 +6,7 @@ description: >-
 
 # Agent hub
 
-One page for many agents. Each row is one session, one `agent-status/1` record, or both joined by id. The hub sorts rows into buckets, in this order of attention: needs you, failed, stale, unchecked, working, stopped, done. The hub lists a session the platform marks ready for review as stopped, because its turn has ended.
+One page for many agents. Each row is one session, one `agent-status/1` record, or both joined by id. The hub sorts rows into buckets, in this order of attention: `Needs you`, `Stuck`, `Not updating`, `Not checked`, `Moving`, `Not running`, `Done`. A session the platform marks ready for review reads `Not running`, because its turn has ended.
 
 ## Run it
 
@@ -48,7 +48,8 @@ Each session row on the main page has a Nudge button. It sends the fixed text `N
 | [`session_messages.mjs`](session_messages.mjs) | Reads the last twenty turns of one session transcript: what you typed, what the agent said, and messages from other sessions or the hub |
 | [`session_messages.test.mjs`](session_messages.test.mjs) | Property test (fast-check) that the last twenty turns come back in order with the right speaker |
 | [`detail_messages.mjs`](detail_messages.mjs) | The Talk box on an agent page: the conversation, the message form, and the note for cloud and Remote Control sessions |
-| [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
+| [`hub.html`](hub.html) | The page, on the shared Docket look. The server fills in the two core scripts |
+| [`hub_page.e2e.test.mjs`](hub_page.e2e.test.mjs) | Browser test of the page: every sort says what a waiting agent needs and what is wrong with a bad status, and the page says how to post one |
 | [`hub_core.test.mjs`](hub_core.test.mjs) | Property tests (fast-check) and examples for the row, link and sort rules |
 | [`hub_server.test.mjs`](hub_server.test.mjs) | End-to-end tests: `status_update.mjs` pushes to a live hub, the event stream carries it, and the token, Origin, Host and id guards refuse bad requests |
 

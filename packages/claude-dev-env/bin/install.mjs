@@ -82,6 +82,7 @@ import {
     IBELICK_SKILLS_PLUGIN_SPEC,
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
+    SESSION_STRIP_PLUGIN_SPEC,
     installMarketplacePlugins,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
@@ -245,7 +246,7 @@ export const MANAGED_TOP_LEVEL_DIRECTORY_NAMES = [
 ];
 
 const SKILL_MANIFEST_FILENAME = 'SKILL.md';
-const NEVER_PRUNED_SKILL_DIRECTORIES = new Set(['_shared']);
+const SHARED_SKILL_DIRECTORIES = new Set(['_shared']);
 const PRUNED_SKILLS_BACKUP_DIRECTORY_NAME = '.claude-dev-env-pruned';
 const RETIRED_SKILL_REASON_LABEL = 'retired';
 const CLAUDE_ONLY_SKILL_REASON_LABEL = 'model invocation off';
@@ -1492,6 +1493,7 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'blocking/question_to_user_enforcer.py',
     'blocking/session_handoff_blocker.py',
     'blocking/artifact_look_gate.py',
+    'blocking/session_title_format_gate.py',
     'blocking/session_title_stop_gate.py',
     'blocking/session_title_turn_gate.py',
     'session/issue_tracker_session_starter.py',
@@ -2820,7 +2822,7 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
             .filter(entry => entry.isDirectory());
         for (const skillDir of existingSkillDirs) {
             const skillName = skillDir.name;
-            if (NEVER_PRUNED_SKILL_DIRECTORIES.has(skillName)) continue;
+            if (SHARED_SKILL_DIRECTORIES.has(skillName)) continue;
             if (installedSkillNames.has(skillName)) continue;
             const isPruneCandidate = priorSkillNames.has(skillName) || retiredSkillNames.has(skillName);
             if (!isPruneCandidate) continue;
@@ -2844,7 +2846,7 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
         }
         for (const eachSkillName of [...priorSkillNames, ...retiredSkillNames]) {
             if (typeof eachSkillName !== 'string') continue;
-            if (NEVER_PRUNED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
+            if (SHARED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
             if (installedSkillNames.has(eachSkillName)) continue;
             if (
                 !eachSkillName
@@ -3412,7 +3414,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (!existsSync(skillsSource)) continue;
         const skillDirs = readdirSync(skillsSource, { withFileTypes: true }).filter(entry => entry.isDirectory());
         for (const skillDir of skillDirs) {
-            if (allowedSkills && !allowedSkills.has(skillDir.name)) continue;
+            if (allowedSkills && !allowedSkills.has(skillDir.name) && !SHARED_SKILL_DIRECTORIES.has(skillDir.name)) continue;
             const skillSourceDirectory = join(skillsSource, skillDir.name);
             const skillDestinationDirectory = join(INSTALL_ROOT_RESOLUTION.skillsInstallDirectory, skillDir.name);
             const skillLookupPath = join(INSTALL_ROOT_RESOLUTION.skillsLookupDirectory, skillDir.name);
@@ -3559,6 +3561,13 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.replacedPlugins = removeAndReportRetiredPlugins(replacedSpecsToRemove(
             ALL_REPLACED_PLUGIN_SPECS, allModsFrameworkPluginSpecs, modsFrameworkPlugins,
         ));
+    }
+    if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
+        const sessionStripPlugin = installMarketplacePlugins([SESSION_STRIP_PLUGIN_SPEC], {
+            claudeRoot: CLAUDE_HOME,
+        });
+        summary.sessionStripPlugin = sessionStripPlugin;
+        printPluginHostOutcomes([SESSION_STRIP_PLUGIN_SPEC], sessionStripPlugin);
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {
@@ -4339,6 +4348,7 @@ Usage:
   npx ${PACKAGE_NAME} --no-deepstack  Full install without the DeepStack plugin (also CDE_INSTALL_DEEPSTACK=0)
   npx ${PACKAGE_NAME} --no-usage-wrapup  Full install without the usage-wrapup plugin (also CDE_INSTALL_USAGE_WRAPUP=0)
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
+  npx ${PACKAGE_NAME} --no-session-strip  Full install without the session-strip plugin (also CDE_INSTALL_SESSION_STRIP=0)
   npx ${PACKAGE_NAME} --no-security-guidance  Full install without Anthropic's security-guidance plugin (also CDE_INSTALL_SECURITY_GUIDANCE=0)
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
   npx ${PACKAGE_NAME} --no-ibelick-skills  Full install without the curated ibelick-skills plugin (also CDE_INSTALL_IBELICK_SKILLS=0)

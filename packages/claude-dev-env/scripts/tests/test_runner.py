@@ -15,6 +15,7 @@ from repository_checks.config.constants import (
     ALL_CHECK_IDS,
     CHECK_ID_CLAUDE_MD_ORPHANS,
     CHECK_ID_CROSS_HARNESS_SKILL_POLICY,
+    CHECK_ID_DESIGN_KIT,
     CHECK_ID_ENV_VAR_DOCUMENTATION,
     CHECK_ID_PACKAGE_INVENTORY,
     CHECK_ID_PYTEST_TESTPATHS,
@@ -90,6 +91,7 @@ def test_should_fail_closed_when_the_private_term_check_cannot_read_a_file(
 _COLLECTOR_NAME_BY_CHECK_ID = {
     CHECK_ID_CLAUDE_MD_ORPHANS: "collect_claude_md_orphan_findings",
     CHECK_ID_CROSS_HARNESS_SKILL_POLICY: "collect_cross_harness_skill_policy_findings",
+    CHECK_ID_DESIGN_KIT: "collect_design_kit_findings",
     CHECK_ID_ENV_VAR_DOCUMENTATION: "collect_env_var_documentation_findings",
     CHECK_ID_PACKAGE_INVENTORY: "collect_package_inventory_findings",
     CHECK_ID_PYTEST_TESTPATHS: "collect_pytest_testpath_findings",

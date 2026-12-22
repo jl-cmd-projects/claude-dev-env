@@ -93,14 +93,13 @@ Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessi
 | Verify runtime state | None |
 | Features start with an eval | None |
 | Request scope | None |
-| Fix the root problem | `hooks/blocking/open_tasks_stop_gate.py` holds a reply that sends work to the user's computer, a secret, or a new service; review holds the workaround test |
+| Fix the root problem | `hooks/blocking/open_tasks_stop_gate.py` notes, for the next prompt, a reply that sends work to the user's computer, a secret, or a new service; review holds the workaround test |
 | No outs | None |
 | Shell invocation | None |
 | Destructive commands | None |
 | Filesystem search | `hooks/blocking/transcript_root_search_gate.py`, for transcript roots only |
 | Clean up temporary files | None |
 | Pull request lifecycle | A hook denies a second follow-up pull request for one parent, and an oversize or off-`main` one with no stated reason |
-| Session title | `hooks/blocking/session_title_format_gate.py` denies a malformed title |
 | Durable facts only | None |
 
 ## Trust grows as the controls catch the common mistakes

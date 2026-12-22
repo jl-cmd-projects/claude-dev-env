@@ -29,6 +29,7 @@ function runInstaller(homeDirectory, ...extraArguments) {
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
+            CDE_INSTALL_SESSION_STRIP: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
@@ -55,7 +56,7 @@ test('install gives Claude, Codex and Antigravity the same rules, and uninstall 
         const [sharedRules, attendedRules] = eachGuidance.split('## Rules for attended sessions');
         assert.ok(sharedRules.includes('**Research mode**'));
         assert.ok(attendedRules.includes('# Correction lens'));
-        assert.ok(attendedRules.includes('session-title.md'));
+        assert.ok(attendedRules.includes('request-scope.md'));
         assert.ok(eachGuidance.includes('Present questions clearly'));
         assert.ok(!sharedRules.includes('# Correction lens'));
     }
