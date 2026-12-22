@@ -478,15 +478,17 @@ def _is_fixed_path(name: str) -> bool:
 
 
 def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
-    """Return whether a wrapped request may read its file from another folder.
+    """Return whether a request may read its file from another folder.
 
     The read is trusted only when every command up to the one holding the body keeps
     the folder, in the command and, for an inner read, in every script leading to the
     run. A sibling script runs in its own shell, and an ``eval`` off that path is refused.
     """
     quoted_run = _first_quoted_run(command)
-    if quoted_run is None or quoted_run[2] == command:
+    if quoted_run is None:
         return False
+    if quoted_run[2] == command:
+        return _moves_folder_before_body(command)
     all_chain_texts = _script_chain(command, quoted_run[2])
     if all_chain_texts is None:
         return True
@@ -494,6 +496,43 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     return not all(
         _keeps_folder_until_body(each_text, all_chain_texts) for each_text in all_read_texts
     )
+
+
+def _moves_folder_before_body(command: str) -> bool:
+    """Return whether an unwrapped command may change folder before it sends the body.
+
+    ::
+
+        cd sub && gh workflow run ... -F body=@notes.md    -> True
+        (cd sub && ls) && gh workflow run ...              -> False, the subshell ends
+        echo cd; gh workflow run ...                       -> False
+
+    Every command ahead of the send has to be one known to keep the folder.
+    """
+    outer_text = command
+    subshell_count = 1
+    while subshell_count:
+        outer_text, subshell_count = openings.CLOSED_SUBSHELL_PATTERN.subn(" true ", outer_text)
+    for each_segment in _script_segments(outer_text):
+        all_words = _without_shell_prefix(each_segment)
+        if _sends_body(all_words):
+            return False
+        is_export = all_words[:1] == [openings.EXPORT_PROGRAM_NAME] and all(
+            map(openings.SAFE_EXPORT_NAME_PATTERN.fullmatch, all_words[1:])
+        )
+        if not is_export and not _keeps_folder(all_words, (command,)):
+            return True
+    return True
+
+
+def _without_shell_prefix(all_words: list[str]) -> list[str]:
+    all_words = list(dropwhile(openings.ALL_LEADING_SHELL_WORDS.__contains__, all_words))
+    if all_words[:1] != [openings.ENV_PROGRAM_NAME]:
+        return all_words
+    all_env_words = all_words[1:]
+    if all_env_words[:1] == [openings.OPTION_TERMINATOR]:
+        all_env_words = all_env_words[1:]
+    return list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_env_words))
 
 
 def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
@@ -990,7 +1029,15 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         is_read_by_outer_shell = (
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
-        if is_run and is_relative_read and _may_move_folder(command, is_read_by_outer_shell):
+        is_home_lost = openings.HOME_WRITE_PATTERN.search(
+            openings.WORD_QUOTING_PATTERN.sub("", command.replace(openings.LINE_CONTINUATION, ""))
+        ) is not None and (
+            openings.HOME_PATH_MARK in (body_file or submitted_body)
+        )
+        if is_run and (
+            is_home_lost
+            or (is_relative_read and _may_move_folder(command, is_read_by_outer_shell))
+        ):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [

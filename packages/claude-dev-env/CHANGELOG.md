@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.204.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.1...claude-dev-env-v8.204.0) (2026-12-22)
+
+
+### Features
+
+* **installer:** add the session strip to the full setup ([#3106](https://github.com/jl-cmd-projects/claude-dev-env/issues/3106)) ([c427d80](https://github.com/jl-cmd-projects/claude-dev-env/commit/c427d80bdc2c1649af5009e70e9d51b2418daffb))
+
 ## [8.203.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.203.0...claude-dev-env-v8.203.1) (2026-12-22)
 
 

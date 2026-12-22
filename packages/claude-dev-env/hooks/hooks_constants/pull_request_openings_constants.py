@@ -58,6 +58,14 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 HOME_MARK = "~"
+HOME_WRITE_PATTERN = re.compile(r"(?<!\$)(?<!\$\{)HOME(?!\w)|\$\{HOME:?=")
+LINE_CONTINUATION = "\\\n"
+HOME_PATH_MARK = "~/"
+CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<![$\\])\((?![^()]*body)[^()'"`\\#]*\)""")
+ALL_LEADING_SHELL_WORDS = frozenset({"{", "!", "if", "then", "elif", "else", "while", "until", "do"})
+ENV_PROGRAM_NAME = "env"
+EXPORT_PROGRAM_NAME = "export"
+SAFE_EXPORT_NAME_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)(?:=.*)?")
 POWERSHELL_FOLDER_OPTION_PATTERN = re.compile(
     r"(?:[-\u2013\u2014\u2015]{1,2}|/)(?:wd|wo\w*)$", re.IGNORECASE
 )

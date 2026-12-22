@@ -11,6 +11,7 @@ from repository_checks.config import constants as repository_constants
 from repository_checks.cross_harness_skill_policy import (
     collect_cross_harness_skill_policy_findings,
 )
+from repository_checks.design_kit import collect_design_kit_findings
 from repository_checks.env_var_documentation import (
     collect_env_var_documentation_findings,
 )
@@ -83,6 +84,10 @@ def _all_collectors() -> tuple[tuple[str, RepositoryCollector], ...]:
         (
             repository_constants.CHECK_ID_CROSS_HARNESS_SKILL_POLICY,
             collect_cross_harness_skill_policy_findings,
+        ),
+        (
+            repository_constants.CHECK_ID_DESIGN_KIT,
+            collect_design_kit_findings,
         ),
         (
             repository_constants.CHECK_ID_ENV_VAR_DOCUMENTATION,
