@@ -15,6 +15,7 @@ def test_roster_runs_the_pr_reminder_the_review_loop_and_the_verify_gate() -> No
         "advisory/pr_done_reminder.py",
         "advisory/owned_pr_review_loop.py",
         "blocking/verify_before_acting.py",
+        "advisory/cleanup_label.py",
     ]
 
 

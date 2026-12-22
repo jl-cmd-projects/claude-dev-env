@@ -31,6 +31,7 @@ _ALL_EXPECTED_ROSTER_PATHS = [
     "advisory/pr_done_reminder.py",
     "advisory/owned_pr_review_loop.py",
     "blocking/verify_before_acting.py",
+    "advisory/cleanup_label.py",
 ]
 _BLOCK_REASON = "Bash ran after reasoning that hedged"
 
