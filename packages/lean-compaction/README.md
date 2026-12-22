@@ -1,8 +1,8 @@
 # lean-compaction
 
-When Claude Code compacts a long session, it sends the full text of every skill the session ever loaded with each request that follows. This plugin sends each skill's name, its file, and the arguments it was given. The agent reads the file again when the work in progress still follows that skill.
+When Claude Code compacts a long session, it sends the full text of every skill the session ever loaded with each request that follows. This plugin saves that text in the session's scratchpad and sends each skill's name and file. The agent reads the file again when the work in progress still follows that skill.
 
-A skill with no folder on disk, such as a bundled one, is first saved in the session's scratchpad. It keeps its full text when it cannot be saved.
+A skill that cannot be saved keeps its full text. The list stays with the conversation, so it survives a resume. A subagent's own compaction is left as it is.
 
 ## Install
 

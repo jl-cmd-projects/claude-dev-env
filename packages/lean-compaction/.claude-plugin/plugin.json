@@ -3,5 +3,6 @@
   "description": "After a compaction, names each earlier skill and its file in place of resending every skill in full",
   "version": "0.1.0",
   "license": "MIT",
-  "author": { "name": "jl-cmd" }
+  "author": { "name": "jl-cmd" },
+  "types": "./types/index.d.ts"
 }
