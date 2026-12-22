@@ -614,6 +614,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
     [
         """pwsh -Command '{run}-f body="C:\\$name"'""",
         """pwsh -Command "{run}-f body='$BODY'" """,
+        """pwsh -Command '{run}-f body="$(cat ../body.md)"' """,
         """eval {run}-f "body='$BODY'" """,
         """find . -maxdepth 0 -exec {run}-f "body='$BODY'" \\;""",
         """bash -c '{run}-f body="Run \\$(cat ../body.md)" -R '"$REPO" """,

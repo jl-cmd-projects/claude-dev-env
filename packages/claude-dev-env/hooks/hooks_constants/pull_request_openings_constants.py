@@ -52,7 +52,6 @@ DOUBLE_QUOTED_PART_PATTERN = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", re
 ESCAPED_EXPANSION_PATTERN = re.compile(r"\\([\\$`])")
 ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 REDIRECTION_OPERATOR_PATTERN = re.compile(r"&>>?|>>|>&|>\||>|<&|<<<|<")
-ALL_ESCAPED_EXPANSIONS = ("\\$", "\\`")
 ALL_EXPANSION_OPENERS = ("$", "`")
 ALL_SINGLE_QUOTE_SPECIALS = ("'",)
 ALL_DOUBLE_QUOTE_SPECIALS = ("`", "$", "\\", '"')

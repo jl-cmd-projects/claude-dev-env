@@ -305,8 +305,8 @@ def _segment_quoting(
         all_judged_words = _without_redirections(all_marked_words[word_index:])
     is_live = any(not ALL_EXPANSION_MARKS.isdisjoint(each) for each in all_judged_words)
     if program_name in ALL_POWERSHELL_PROGRAM_NAMES:
-        is_escaped = any(each in inner_text for each in openings.ALL_ESCAPED_EXPANSIONS)
-        return ScriptQuoting.MIXED if is_live or is_escaped else ScriptQuoting.OWN
+        is_expanding = any(each in inner_text for each in openings.ALL_EXPANSION_OPENERS)
+        return ScriptQuoting.MIXED if is_live or is_expanding else ScriptQuoting.OWN
     if not is_live:
         return ScriptQuoting.OWN
     is_partly_literal = any(
