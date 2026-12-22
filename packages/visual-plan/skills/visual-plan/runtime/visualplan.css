@@ -6,9 +6,9 @@
 :root[data-theme="light"]{color-scheme:light}
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --light: ; --dark: initial; } }
 :root[data-theme="dark"] { color-scheme: dark; --light: ; --dark: initial; }
-body{background:var(--bg);color:var(--fg);margin:0;padding:0 max(5vw,16px) 32px;overflow-x:clip;font:400 17px/1.45 var(--sans)}
+body{background:var(--bg);color:var(--fg);margin:0;padding:0 max(5vw,16px) 32px;font:400 17px/1.45 var(--sans)}
 .wrap{max-width:1000px;margin:0 auto;display:grid;gap:20px}
-h1{font:500 clamp(28px,4vw,40px)/1.1 var(--serif);margin:0;text-wrap:balance}
+h1{font:500 clamp(28px,4vw,40px)/1.1 var(--serif);margin:0;min-width:0;text-wrap:balance;overflow-wrap:anywhere}
 h2{font:500 26px/1.2 var(--serif)}
 .qs{display:grid;gap:10px}
 .q{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:12px;align-items:center}
