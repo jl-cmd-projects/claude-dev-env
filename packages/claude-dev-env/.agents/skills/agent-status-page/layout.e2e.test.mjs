@@ -201,3 +201,28 @@ test('multi-clause activity renders as fact pills and long task notes fold clean
         await browser.close();
     }
 });
+
+test('should say how long each running task has run, when the page last updated and when the next update is due', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    context.after(() => browser.close());
+    const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-US' });
+    await page.clock.setFixedTime(new Date(now_ms));
+    const readPage = async state => {
+        await page.setContent(buildPage({ title: 'Times', state }), { waitUntil: 'load' });
+        return (await page.innerText('body')).replace(/\s+/g, ' ');
+    };
+    const running_text = await readPage(range_and_items_run);
+    assert.match(running_text, /Running for 1 hour 50 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Running for 30 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Updated at 9:49 PM, 1 minute ago, by Build helper\. Next update due by 10:04 PM\./);
+    const withRunning = all_tasks => ({ ...sample_run, tasks: all_tasks.map(task => ({ state: 'active', started_at: minutes_ago(60), checked_at: minutes_ago(1), ...task })) });
+    assert.match(await readPage(withRunning([{ id: 'rate', title: 'Land the queue', items: { done: 2, total: 10 } }])), /, at the measured pace\./);
+    assert.match(await readPage(withRunning([{ id: 'late', title: 'Time the shards', estimate_seconds: 600 }, { id: 'open', title: 'Write the report' }, { id: 'more', title: 'Watch the checks', state: 'todo' }, { id: 'last', title: 'Close out', state: 'todo', estimate_seconds: 600 }])), /2 tasks untimed, 1 past estimate/);
+    const readStale = checked_minutes_ago => readPage({ ...withTasks(sample_run, { shards: { checked_at: minutes_ago(checked_minutes_ago) } }), updated_at: minutes_ago(12) });
+    const stale_text = await readStale(13);
+    assert.match(stale_text, /\d+ of \d+ tasks, \d+ running, (\d+ blocked, )?\d+ to do/);
+    assert.match(stale_text, /Last checked at 9:37 PM/);
+    assert.match(await readStale(5), /Last checked at 9:45 PM/);
+    assert.match(stale_text, /last report, from 9:38 PM\. The next one was due by 9:43 PM, so it is overdue by 7 minutes\./);
+});
