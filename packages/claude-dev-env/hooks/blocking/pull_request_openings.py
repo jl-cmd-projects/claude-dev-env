@@ -518,7 +518,7 @@ def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
 
 def _launches_the_run(word: str) -> bool:
     """Return whether a shell argument is itself a script that dispatches a workflow."""
-    for each_segment in _script_segments(unquoted_token(word)):
+    for each_segment in _script_segments(word):
         all_words = _words_from_the_program(each_segment)
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
         if (
@@ -526,13 +526,16 @@ def _launches_the_run(word: str) -> bool:
             and action_words == openings.ALL_WORKFLOW_RUN_WORDS
         ):
             return True
+        if all_words[:1] and all_words[0] in openings.ALL_SCRIPT_LAUNCHER_NAMES:
+            if any(_launches_the_run(each_argument) for each_argument in all_words[1:]):
+                return True
     return False
 
 
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
-        if not all_words or all_words == openings.ALL_STAY_IN_FOLDER_WORDS:
+        if not all_words or tuple(all_words) in openings.ALL_STAY_IN_FOLDER_COMMANDS:
             continue
         program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
@@ -543,7 +546,10 @@ def _keeps_folder_until_run(script: str) -> bool:
             return False
         if (
             program in openings.ALL_SCRIPT_LAUNCHER_NAMES
-            and script.count(openings.ALL_WORKFLOW_RUN_WORDS[0]) == 1
+            and openings.QUOTING_PATTERN.sub("", script).count(
+                openings.ALL_WORKFLOW_RUN_WORDS[0]
+            )
+            == 1
             and any(_launches_the_run(each_word) for each_word in all_words[1:])
         ):
             return True

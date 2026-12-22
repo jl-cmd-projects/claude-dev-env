@@ -61,7 +61,8 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
-ALL_STAY_IN_FOLDER_WORDS = ["cd", "."]
+ALL_STAY_IN_FOLDER_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
+QUOTING_PATTERN = re.compile(r"""["'\\]""")
 BASH_TOOL_NAME = "Bash"
 SUBSHELL_STAND_IN = r"\1 true"
 BASH_SUBSHELL_PATTERN = re.compile(r"""(^|[;&|\n])[ \t]*\((?![^)]*workflow)[^()'"`$\\#<\n]*\)""")

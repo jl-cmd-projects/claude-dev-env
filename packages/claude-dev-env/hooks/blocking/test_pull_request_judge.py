@@ -642,6 +642,14 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """bash -c '{run}-F body=@../body.md'; cd sub""",
             "New output.\n\n",
         ),
+        (
+            """cd ./ && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """bash -c "bash -c '{run}-F body=@../body.md'"; cd sub""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -690,6 +698,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        """bash -c '{run}-f body=x'; cd sub; gh work"flow" run open.yml -f head=feature -f base=main -f title=t -F body=@../body.md""",
         """true '{run}'; cd sub; {run}-F body=@../body.md""",
         """bash -c '{run}-f body=x'; cd sub; {run}-F body=@../body.md""",
         "cat <<EOF\n; (\nEOF\ncd sub\ncat <<EOF\n)\nEOF\n{run}-F body=@../body.md",
