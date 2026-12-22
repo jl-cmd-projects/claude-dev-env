@@ -480,12 +480,14 @@ const readRecord = async namespace => {
   return checkedAnswers(found);
 };
 const saveAnswers = async pressed => {
-  const all = overlay(await readRecord(db), pressed.unsaved);
+  const saved_before = await readRecord(db);
+  const all = overlay(saved_before, pressed.unsaved);
   const all_edits = questions.flatMap(({ id }) => Object.entries(pressed.unsaved[id] || {}).map(([field, value]) => ({ id, field, value })));
   const sent_at = new Date().toISOString();
   const all_results = await Promise.allSettled(all_edits.map(({ id, field, value }) => placeOf(db, { id, field }).set({ item: id, [field]: value, sent_at })));
   const all_failed = all_edits.filter((_, index) => all_results[index].status === "rejected");
-  record = keepFields(all, (id, field) => !all_failed.some(each => each.id === id && each.field === field));
+  record = all;
+  for (const { id, field } of all_failed) record = overlay(record, { [id]: { [field]: saved_before[id]?.[field] } });
   unsaved = missingFrom(record, unsaved);
   answers = overlay(record, unsaved);
   store(UNSAVED_KEY, unsaved);

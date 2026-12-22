@@ -137,6 +137,16 @@ test('should save the picked answers for the owner and restore only choices the 
   await partial.waitForFunction(() => window.all_comments.length);
   assert.deepEqual(await partial.evaluate(() => window.all_writes), ['answers/date-choice', 'answers/date-note']);
 
+  await partial.locator('#send[disabled]').waitFor();
+  await partial.evaluate(() => { window.refused_path = 'answers/date-choice'; });
+  await partial.click('#clear');
+  await partial.click('#send');
+  await partial.getByText(/^Not saved: .*choice/).waitFor();
+  await partial.evaluate(() => { window.refused_path = null; });
+  await partial.click('#send');
+  await partial.waitForFunction(() => window.all_comments.length === 2);
+  assert.deepEqual(await partial.evaluate(() => window.records.date), { choice: '', note: '' });
+
   const hasty = await openPage(null);
   await hasty.locator('#send:text("Send answers")').waitFor();
   await hasty.evaluate(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); });
