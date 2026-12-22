@@ -38,7 +38,7 @@ def failure_reason(answer_text: str | None) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
     if answer_text is None:
         return None
-    verdict = _first_verdict(answer_text)
+    verdict = _strictest_verdict(answer_text)
     if verdict is None or verdict.get(VERDICT_PASS_KEY) is not False:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
@@ -46,16 +46,19 @@ def failure_reason(answer_text: str | None) -> str | None:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
-def _first_verdict(answer_text: str) -> dict[str, object] | None:
+def _strictest_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
+    passing_verdict = None
     for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
         try:
             candidate, _ = decoder.raw_decode(answer_text, each_start)
         except (ValueError, RecursionError):
             continue
         if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
-            return candidate
-    return None
+            if candidate[VERDICT_PASS_KEY] is False:
+                return candidate
+            passing_verdict = candidate
+    return passing_verdict
 
 
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
