@@ -158,6 +158,7 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
     <div class="row" id="counts" role="group" aria-label="Show one state"></div>
     <div class="find"><input id="search" type="search" placeholder="Search" aria-label="Search agents"><select id="sorts" aria-label="Sort"></select></div>
   </div>
+  <div class="callout you" id="hidden-waiting" hidden></div>
   <div class="section" id="list"></div>
   <details id="agent-hub-instructions">
     <summary>For agents: how to show up here</summary>
@@ -200,7 +201,16 @@ const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.s
 let board = null;
 let link = "connecting";
 const last_markup = new Map();
-const putMarkup = (id, markup) => { if (last_markup.get(id) !== markup) { $(id).innerHTML = markup; last_markup.set(id, markup); } };
+const controlKey = control => control.dataset.nudge ?? control.dataset.bucket ?? control.getAttribute("href");
+const putMarkup = (id, markup) => {
+  if (last_markup.get(id) === markup) return;
+  const focused = $(id).contains(document.activeElement) ? document.activeElement : null;
+  const sameControls = () => [...$(id).querySelectorAll("a, button")].filter(control => control.tagName === focused.tagName && controlKey(control) === controlKey(focused));
+  const position = focused ? sameControls().indexOf(focused) : -1;
+  $(id).innerHTML = markup;
+  last_markup.set(id, markup);
+  if (focused) sameControls()[position]?.focus({ preventScroll: true });
+};
 const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
 const applyTheme = () => { if (ui.theme) document.documentElement.dataset.theme = ui.theme; else delete document.documentElement.dataset.theme; $("theme").textContent = `Theme: ${ui.theme ?? "system"}`; };
@@ -323,11 +333,14 @@ const paint = () => {
   const finish_lines = [
     overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
     next ? `Next to finish: ${next.title}, ${next.eta_is_lower_bound ? "at least" : "about"} ${duration(next.eta_seconds)} left.` : "",
-    last_finish_ms ? `${overdue ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
+    last_finish_ms ? `${overdue ? "The others" : "All agents with an estimate"} finish ${timed.some(item => item.eta_is_lower_bound) ? "no earlier than" : "around"} ${clock(last_finish_ms)}.` : "",
   ].filter(Boolean);
   $("next").hidden = !finish_lines.length || link !== "live";
   put("next", finish_lines.join(" "));
 
+  const hidden_waiting = open.filter(item => ["needs_you", "failed"].includes(item.bucket) && !shown.includes(item));
+  $("hidden-waiting").hidden = !hidden_waiting.length;
+  putMarkup("hidden-waiting", hidden_waiting.length ? `<p>Your filter hides ${count(hidden_waiting.length, "agent")} that need${hidden_waiting.length === 1 ? "s" : ""} you.</p><ul>${hidden_waiting.map(item => `<li><a href="/agent/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a>${needFor(item) ? `: ${escapeHtml(needFor(item))}` : ""}</li>`).join("")}</ul>` : "");
   $("tools").hidden = !all_rows.length;
   putMarkup("counts", ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => `<button type="button" class="${STATE_CLASS[bucket]}" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><span class="mark"></span>${BUCKET_LABELS[bucket]} ${tally[bucket] ?? 0}</button>`).join(""));
   if (!shown.length) putMarkup("list", `<div class="empty"><p>${all_rows.length ? "No agent matches." : "Agents appear here as soon as a session runs on this machine."}</p></div>`);

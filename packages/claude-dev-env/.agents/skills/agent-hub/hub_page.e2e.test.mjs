@@ -102,3 +102,22 @@ test('should show a status posted to the running hub without a reload', async co
   }
   assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.']);
 });
+
+test('should keep a waiting agent in view and the keyboard in place while a filter is on', async context => {
+  const page = await openHub(context, { sessions: [session('session_timed', 'Faster search', 'WORKING')], statuses: { session_timed: timedStatus('Faster search') } });
+  if (!page) return;
+  await page.click('[data-bucket="working"]');
+  const agent = page.locator('#list h3 a');
+  await agent.focus();
+  const waiting = timedStatus('Launch checklist');
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+  await page.locator('#hidden-waiting').getByText('Launch checklist').waitFor();
+  assert.equal(await page.locator('#list h3').count(), 1);
+  const working = timedStatus('Faster search');
+  await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
+  await page.locator('#list').getByText('Timing again').waitFor();
+  assert.equal(await agent.evaluate(link => link === document.activeElement), true);
+  assert.match(await page.textContent('#next'), /finish no earlier than \d/);
+  await page.click('[data-bucket="working"]');
+  assert.equal(await page.isVisible('#hidden-waiting'), false);
+});
