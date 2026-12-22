@@ -119,6 +119,7 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .lead { font: 500 24px/1.3 var(--serif); }
 .fact-pills { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .fact-pill { padding: 3px 12px; border-radius: 99px; background: var(--idle-wash); font-size: 16px; max-width: 100%; overflow-wrap: anywhere; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tasks { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); overflow: clip; }
 .tasks ol { list-style: none; padding: 0; }
 .tasks li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px var(--s3); align-items: baseline; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
@@ -175,7 +176,8 @@ body[data-status="working"] .now.moving > .mark, body[data-status="working"] .st
   <p id="nudge" hidden></p>
 </header>
 <main class="page">
-  <div class="callout" id="alert" hidden role="alert"><h3 id="alerttitle"></h3><p id="alerttext"></p><p id="alertflag" hidden></p><ul id="alertlist" hidden></ul><details id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
+  <p class="unseen" id="alertsay" role="alert"></p>
+  <div class="callout" id="alert" hidden><h3 id="alerttitle"></h3><p id="alerttext"></p><p id="alertflag" hidden></p><ul id="alertlist" hidden></ul><details id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
   <div class="split">
     <section class="section work" aria-label="Tasks">
       <p class="lead" id="activity" hidden></p>
@@ -383,6 +385,7 @@ const paint = () => {
   if (watch.flagged_at_ms !== null) put("alertflag", `You were flagged at ${clock(watch.flagged_at_ms)}.`);
   const alert = alertFor(status_view);
   $("alert").hidden = !alert;
+  put("alertsay", alert ? headlineFor(status_view, "") : "");
   if (alert) { $("alert").className = `callout ${alert.state}`; put("alerttitle", alert.title); put("alerttext", alert.text); }
   $("alertlist").hidden = $("alertwhy").hidden = status !== "invalid";
   if (status === "invalid") {
