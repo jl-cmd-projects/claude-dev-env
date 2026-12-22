@@ -95,10 +95,10 @@ const render = () => {
   if (all_owners.length < 2 || !all_owners.some(owner => owner.key === state.owner)) state.owner = "all";
   const query = state.query.trim().toLowerCase();
   const shown = ITEMS.filter(item => (state.owner === "all" || item.owner === state.owner)
-    && (!query || [item.title, item.next || "", ...[].concat(item.summary || [])].join(" ").toLowerCase().includes(query)))
-    .sort((a, b) => (laneOf(a) === "done" && laneOf(b) === "done" ? (b.done_at || "").localeCompare(a.done_at || "") : (a.added || "").localeCompare(b.added || "")));
-  const finished = shown.filter(item => laneOf(item) === "done");
-  const opens_itself = finished.length === shown.length || finished.some(item => newParts(item).length);
+    && (!query || [item.title, item.next || "", ...[].concat(item.summary || [])].join(" ").toLowerCase().includes(query)));
+  const open = shown.filter(item => laneOf(item) !== "done").sort((a, b) => (a.added || "").localeCompare(b.added || ""));
+  const finished = shown.filter(item => laneOf(item) === "done").sort((a, b) => (b.done_at || "").localeCompare(a.done_at || ""));
+  const opens_itself = !open.length || finished.some(item => newParts(item).length);
   BoardView.draw({
     stamp: { text: `${TRACKER.title || document.title}, updated ${when(TRACKER.updated)}` },
     headline: headline(counts),
@@ -106,7 +106,7 @@ const render = () => {
     tools: ITEMS.length ? { filters: (all_owners.length > 1 ? all_owners : []).map(owner => ({ key: owner.key, label: owner.name, pressed: state.owner === owner.key })) } : null,
     arrange: "state",
     groups: LANES.map(([key, title]) => ({ key, title, state: key })),
-    rows: shown.map(rowFor),
+    rows: [...open, ...finished].map(rowFor),
     is_done_open: query ? !state.is_search_folded && query : state.tab ? state.tab === "done" : opens_itself,
     empty: shown.length ? "" : ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.",
   });

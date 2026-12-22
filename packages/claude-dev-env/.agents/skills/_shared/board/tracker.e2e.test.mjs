@@ -82,6 +82,10 @@ test('should lead with what needs the reader, show each item once and find a fin
   await returning.fill('#search', 'setup guide');
   assert.equal(await finished_list.getAttribute('open'), '');
 
+  const logo = { title: 'Logo', owner: 'web', status: 'done', added: '2026-01-14T15:00:00Z', done_at: '2026-01-14T16:00:00Z' };
+  await visit(returning, { ...tracker, items: { guide, login: others.login, logo } });
+  assert.deepEqual(await returning.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item)), ['login', 'logo', 'guide']);
+
   await visit(returning, { ...tracker, owners: [{ key: 'web', name: 'Shared name' }, { key: 'docs', name: 'Shared name' }] });
   const project = returning.getByRole('button', { name: 'Shared name' }).nth(1);
   await project.press('Enter');
