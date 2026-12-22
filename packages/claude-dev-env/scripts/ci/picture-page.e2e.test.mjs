@@ -17,17 +17,19 @@ const all_pictures = {
     headline: 'A held check',
     nodes: { draft: { label: 'Draft', state: 'done' }, check: { label: 'Checked?', kind: 'check', state: 'stuck' }, ship: { label: 'Ship' }, gap: { label: 'Missing file', state: 'done' } },
     links: [link('draft', 'check', 'ready'), link('check', 'ship', 'yes'), link('check', 'gap', 'no'), link('gap', 'draft', '', { back: true })],
-    also: ['Back to Draft', 'Done'],
+    also: ['Back to Draft', 'Done', 'No: Missing file'],
     within: '.stop.held .more',
   },
   map: {
     headline: 'A ring map',
     nodes: { a: { label: 'Store' }, b: { label: 'Reader' }, c: { label: 'Writer' } },
-    links: [link('a', 'b', 'reads'), link('b', 'c', 'tells'), link('c', 'a', 'saves'), link('b', 'a', 'checks')],
+    links: [link('a', 'b', 'reads'), link('b', 'c', 'tells'), link('c', 'a', 'saves')],
+    also: [],
+    within: '.users',
   },
   users: {
     headline: 'A map with states',
-    nodes: { u: { label: 'Uploader', state: 'stuck' }, v: { label: 'Viewer', state: 'you' }, s: { label: 'Store', state: 'done' } },
+    nodes: { u: { label: 'Uploader', state: 'stuck' }, v: { label: 'Viewer', state: 'you' }, s: { label: 'Store', state: 'done' }, w: { label: 'Archive', state: 'done', detail: 'Nothing reads it.' } },
     links: [link('u', 's', 'saves'), link('v', 's', 'reads')],
     also: ['Stuck', 'Needs you'],
     within: '.users',
@@ -51,6 +53,7 @@ test('should show every step and link label with no sideways scroll on a phone a
       for (const { label } of [...Object.values(picture.nodes), ...picture.links]) {
         assert.ok(shown.includes(label.toLowerCase()), `${name} at ${width} shows ${label}`);
       }
+      for (const { detail } of Object.values(picture.nodes)) assert.ok(!detail || shown.includes(detail.toLowerCase()), `${name} at ${width} shows ${detail}`);
       const part_text = picture.also ? await page.innerText(picture.within) : '';
       for (const words of picture.also ?? []) assert.ok(part_text.includes(words), `${name} at ${width} shows ${words}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} at ${width}`);

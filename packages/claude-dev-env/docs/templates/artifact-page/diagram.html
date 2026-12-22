@@ -214,6 +214,7 @@ const outOf = id => forward.filter(link => link.from === id);
 const into = id => forward.filter(link => link.to === id);
 
 const walked = new Map();
+const drawn = [...forward];
 const cutLoops = id => {
   walked.set(id, "open");
   for (const link of outOf(id)) {
@@ -224,7 +225,7 @@ const cutLoops = id => {
 };
 for (const node of NODES) if (!walked.has(node.id)) cutLoops(node.id);
 
-const is_chain = forward.length === NODES.length - 1 && NODES.every(node => into(node.id).length < 2 && outOf(node.id).length < 2);
+const is_chain = drawn.length === NODES.length - 1 && NODES.every(node => drawn.filter(link => link.to === node.id).length < 2 && drawn.filter(link => link.from === node.id).length < 2);
 const IS_MAP = !is_chain && !NODES.some(node => node.kind);
 if (IS_MAP) forward.push(...back.splice(0));
 const has_states = NODES.some(node => node.state);
@@ -328,7 +329,7 @@ for (const source of SOURCES) $("stage").append(el("section", `source ${source.s
   el("ol", "line users", usersOf(source.id).map(user => el("li", "stop", el("div", "rail", el("i", "mark")),
     el("div", "words", el("p", "name", user.label, chip(user.state)), el("div", "more", text("reason", user.answer), text("", user.detail),
       [alsoUses(user.id, source.id)].map(also => also.length ? text("", `Also uses ${listed(also)}`) : null)[0])))))));
-if (LONERS.length) $("stage").append(el("section", "section", el("h2", "", "Not connected to anything"), LONERS.map(node => el("p", "row", el("b", "", node.label), chip(node.state)))));
+if (LONERS.length) $("stage").append(el("section", "section", el("h2", "", "Not connected to anything"), LONERS.map(node => el("p", "row", el("b", "", node.label), chip(node.state), text("", node.detail)))));
 </script>
 </body>
 </html>
