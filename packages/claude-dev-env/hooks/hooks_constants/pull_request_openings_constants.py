@@ -60,7 +60,9 @@ TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 HOME_MARK = "~"
 HOME_WRITE_PATTERN = re.compile(r"(?<!\$)(?<!\$\{)HOME(?!\w)|\$\{HOME:?=")
 LINE_CONTINUATION = "\\\n"
-HOME_USE_PATTERN = re.compile(r"~|\$\{?HOME|\bcd(?:\s+--)?\s*(?=$|[;&|\n)])")
+HOME_USE_PATTERN = re.compile(
+    r"~|\$\{?HOME|\b(?:cd|chdir)(?:\s+-[A-Za-z-]*)*\s*(?=$|[;&|\n)#<>]|\d+[<>])"
+)
 CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<![$\\])\((?![^()]*body)[^()'"`\\#]*\)""")
 ALL_LEADING_SHELL_WORDS = frozenset(
     {"{", "!", "if", "then", "elif", "else", "while", "until", "do"}

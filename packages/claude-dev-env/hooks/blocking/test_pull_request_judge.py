@@ -811,6 +811,8 @@ def test_a_create_leaves_a_home_path_unread_when_the_command_moves_home(
         "cd ~/w && gh pr create --base main --head feature --title t --body-file body.md",
         "gh api repos/o/r/actions/workflows/open.yml/dispatches --input ~/request.json",
         "cd && gh pr create --base main --head feature --title t --body-file body.md",
+        "cd -P && gh pr create --base main --head feature --title t --body-file body.md",
+        "cd >/dev/null && gh pr create --base main --head feature --title t --body-file body.md",
         "gh api repos/o/r/actions/workflows/open.yml/dispatches --input ~/only-moved.json",
     ],
 )
