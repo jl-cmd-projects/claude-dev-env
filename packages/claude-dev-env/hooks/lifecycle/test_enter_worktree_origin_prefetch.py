@@ -244,13 +244,15 @@ def test_should_leave_a_move_that_needs_no_prompt_alone(
     assert _decision_for(path, is_cloud, home=tmp_path) == {}
 
 
-@pytest.mark.skipif(
-    os.name == "nt", reason="Windows drops the parent step before it follows the link"
-)
 def test_should_name_the_folder_behind_a_symlink(tmp_path: pathlib.Path) -> None:
     (tmp_path / "scratch" / "nested").mkdir(parents=True)
     (tmp_path / "repo").mkdir()
-    (tmp_path / "repo" / "link").symlink_to(tmp_path / "scratch" / "nested")
+    try:
+        (tmp_path / "repo" / "link").symlink_to(
+            tmp_path / "scratch" / "nested", target_is_directory=True
+        )
+    except OSError:
+        pytest.skip("this account cannot create symlinks")
     decision = _decision_for("link/../fix", True, home=tmp_path, cwd=str(tmp_path / "repo"))
-    destination = os.path.realpath(tmp_path / "scratch" / "fix")
+    destination = os.path.realpath(tmp_path / "repo" / "link" / ".." / "fix")
     assert f"cd {shlex.quote(destination)}" in str(decision["permissionDecisionReason"])
