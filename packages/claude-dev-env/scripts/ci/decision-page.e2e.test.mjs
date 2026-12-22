@@ -57,6 +57,9 @@ test('should save the picked answers for the owner and restore only choices the 
   await page.locator('[data-note="date"]').fill('Check with support first');
   await page.click('#send');
   await page.waitForFunction(() => window.all_writes.length);
+  await page.waitForFunction(() => document.querySelector('#receipt-text').textContent);
+  assert.equal(await page.getAttribute('#receipt-text', 'role'), 'status');
+  await page.waitForFunction(() => document.activeElement.id === 'receipt-text');
   const saved = await page.evaluate(() => window.records);
   assert.equal(saved.date.choice, await picked.getAttribute('data-choice'));
   assert.equal(saved.date.note, 'Check with support first');
@@ -64,7 +67,7 @@ test('should save the picked answers for the owner and restore only choices the 
   const restored = await openPage({ answers: { ...saved, email: { choice: '<img src=x onerror=alert(1)>', note: '' } } });
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
-  assert.equal(await restored.locator('img').count(), 0);
+  assert.equal(await restored.locator('#tab-email .answer').textContent(), '');
   assert.match(await restored.innerText('#status'), /^1 of 4 answered/);
   assert.equal(await restored.locator('#tab-email.done').count(), 0);
 

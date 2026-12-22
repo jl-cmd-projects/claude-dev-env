@@ -145,6 +145,8 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
 caption { text-align: start; padding-bottom: var(--s2); }
 .count { display: grid; gap: 6px; width: min(100%, 280px); }
 #receipt { flex-basis: 100%; display: grid; gap: var(--s2); }
+#receipt-text { flex-basis: 100%; }
+#receipt-text:empty { margin: 0; }
 #receipt textarea { height: 140px; font-family: var(--mono); }
 #footnote { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: var(--s3); max-width: none; }
 .empty { padding: var(--s5); text-align: center; border: 1.5px dashed var(--edge); border-radius: var(--round); }
@@ -176,7 +178,8 @@ caption { text-align: start; padding-bottom: var(--s2); }
   <button id="clear" type="button">Clear all</button>
   <button id="next" type="button">Next</button>
   <button id="send" type="button" class="primary"></button>
-  <div id="receipt" hidden><p id="receipt-text"></p><textarea id="out" readonly aria-label="Your answers"></textarea></div>
+  <p id="receipt-text" role="status" tabindex="-1"></p>
+  <div id="receipt" hidden><textarea id="out" readonly aria-label="Your answers"></textarea></div>
 </footer>
 
 <script type="application/json" id="decision-data">
@@ -228,6 +231,7 @@ caption { text-align: start; padding-bottom: var(--s2); }
     { "decision": "Remove the old reports page on launch day", "title": "On launch day", "detail": "One place to look from the first day. Saved links stop working." }
    ],
    "blocks": [
+    { "callout": "good", "claim": "Thirty days gives both teams time to move their saved links." },
     { "heading": "Who still opens it", "bullets": ["Finance: 7 people, mostly the monthly totals", "Operations: 4 people, the delivery list"] }
    ]
   },
@@ -404,14 +408,14 @@ const draw = () => {
 };
 const select = (index, shouldFocus) => {
   selected = index;
-  $("receipt").hidden = true;
+  hideReceipt();
   draw();
   if (shouldFocus) $(`tab-${ITEMS[index].id}`).focus({ preventScroll: true });
   if (document.querySelector("main").getBoundingClientRect().top < 0) document.querySelector("main").scrollIntoView();
 };
 const change = (id, field, value) => {
   edit({ [id]: { [field]: value } });
-  $("receipt").hidden = true;
+  hideReceipt();
   draw();
 };
 
@@ -438,14 +442,17 @@ $("queue").addEventListener("keydown", event => {
 $("clear").addEventListener("click", () => {
   edit(Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(ALL_FIELDS.filter(field => answers[id]?.[field]).map(field => [field, ""]))])));
   for (const field of document.querySelectorAll("[data-note]")) field.value = "";
-  $("receipt").hidden = true;
+  hideReceipt();
   draw();
+  holdFocus();
 });
 $("next").addEventListener("click", () => {
   const order = [...ITEMS.slice(selected + 1), ...ITEMS.slice(0, selected)];
   select(ITEMS.indexOf(order.find(item => isQuestion(item) && !isAnswered(item))), true);
 });
 
+const hideReceipt = () => { $("receipt").hidden = true; $("receipt-text").textContent = ""; };
+const holdFocus = () => { const held = document.activeElement; if (held === document.body || held === $("clear") && held.hidden || held === $("send") && held.disabled) ($("send").disabled ? $("receipt-text") : $("send")).focus(); };
 const receipt = (message, text = "") => {
   $("receipt").hidden = false;
   $("receipt-text").textContent = message;
@@ -524,7 +531,7 @@ const deliver = async () => {
 const sendAnswers = async () => {
   isSending = true;
   draw();
-  try { await deliver(); } finally { isSending = false; draw(); }
+  try { await deliver(); } finally { isSending = false; draw(); holdFocus(); }
 };
 $("send").addEventListener("click", () => canSend() ? sendAnswers() : copyAnswers(answerText()));
 const useDatabase = async namespace => {
