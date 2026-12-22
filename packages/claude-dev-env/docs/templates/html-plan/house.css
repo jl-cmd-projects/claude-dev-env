@@ -52,3 +52,4 @@ svg.nw:not(.machine) text { font-size: 16px !important; }
 .nw-bar .nw-respond .n, .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on, .nw-askrow.todo .s, .nw-asks .ttl b.todo, .nw-pop.note .k, .nw-pin-dot { color: var(--on-accent) !important; }
 .mc-say .now { color: var(--paper); }
 .mc-kind { color: var(--on-accent); }
+.nw-pin-dot.nw-cmark, .nw-pin-dot.lost { color: var(--paper) !important; }

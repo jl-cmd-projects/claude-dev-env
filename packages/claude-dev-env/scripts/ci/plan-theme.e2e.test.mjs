@@ -67,7 +67,7 @@ test('should keep the plugin fixtures at the commit the guide pins', () => {
   assert.equal(COMMIT.exec(fixture('SOURCE.md'))?.[0], /checkout ([0-9a-f]{40})/.exec(template('html-plan/README.md'))[1]);
 });
 
-test('should give the plugin\'s own example plan the kit colors and readable text in every theme', async context => {
+test('should keep the plugin\'s example plan readable in the kit\'s fallback fonts, with font requests blocked on purpose', async context => {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
     if (process.env.CI) throw error;
     return null;

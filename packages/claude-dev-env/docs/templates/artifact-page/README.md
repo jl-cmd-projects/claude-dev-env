@@ -20,6 +20,8 @@ Show a diagram whole when the page opens, scaled to the page width. Never put a 
 
 The five states keep one name, class and shape on every page: `you` (Needs you), `stuck` (Stuck), `moving` (Moving), `done` (Done), `idle` (Not started).
 
+Every page stays readable, with no sideways scroll, in its fallback fonts, because a page can open before the web fonts arrive or without them.
+
 ## Before you publish
 
 Render the page and look at the screenshot before you publish. Headless Chromium renders at least 500 pixels wide, so take the screenshot at 800 wide.
