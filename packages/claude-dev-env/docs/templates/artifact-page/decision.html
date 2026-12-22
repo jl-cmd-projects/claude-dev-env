@@ -138,13 +138,9 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
 .block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding-bottom: var(--s4); }
 .block ul { padding-inline-start: 22px; display: grid; gap: 6px; }
 .claim { font: 500 22px/1.25 var(--serif); }
-.callout { --tone: var(--accent); --wash: var(--accent-wash); }
 .callout.good { --tone: var(--done); --wash: var(--done-wash); }
 .callout.warn { --tone: var(--you); --wash: var(--you-wash); }
 .callout.risk { --tone: var(--stuck); --wash: var(--stuck-wash); }
-.chip.good { --tone: var(--done); --wash: var(--done-wash); }
-.chip.warn { --tone: var(--you); --wash: var(--you-wash); }
-.chip.risk { --tone: var(--stuck); --wash: var(--stuck-wash); }
 caption { text-align: start; padding-bottom: var(--s2); }
 .count { display: grid; gap: 6px; width: min(100%, 280px); }
 #receipt { flex-basis: 100%; display: grid; gap: var(--s2); }
@@ -323,9 +319,8 @@ const blockHtml = (block, isOpen) => {
 };
 const optionHtml = (item, option) => `<button type="button" class="option" aria-pressed="false" data-id="${esc(item.id)}" data-choice="${esc(option.decision)}">${option.visual ? `<span class="visual">${picture(option.visual)}</span>` : ""}<span class="pick"></span><span class="title">${esc(option.title)}</span><span>${esc(option.detail)}</span>${option.recommended ? '<span class="chip">Recommended</span>' : ""}</button>`;
 const panelHtml = item => {
-  const chips = (item.chips || []).map(chip => `<span class="chip ${esc(chip.tone)}">${esc(chip.text)}</span>`).join("");
   const ask = isQuestion(item) ? `<div class="options">${item.options.map(option => optionHtml(item, option)).join("")}</div><label class="note">Your own words<textarea data-note="${esc(item.id)}">${esc(answerOf(item).note)}</textarea></label>` : "";
-  return `<p>${esc(item.label)}</p><h2>${esc(item.title)}</h2><p class="summary">${esc(item.summary)}</p>${chips ? `<div class="row">${chips}</div>` : ""}${ask}<div>${(item.blocks || []).map(block => blockHtml(block, !ask)).join("")}</div>`;
+  return `<p>${esc(item.label)}</p><h2>${esc(item.title)}</h2><p class="summary">${esc(item.summary)}</p>${ask}<div>${(item.blocks || []).map(block => blockHtml(block, !ask)).join("")}</div>`;
 };
 
 $("masthead").innerHTML = `<p class="stamp">${esc(CONFIG.topline)}</p><h1>${esc(CONFIG.title)}</h1><p>${esc(CONFIG.intro)}</p>`
