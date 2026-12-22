@@ -18,6 +18,7 @@
 .rows { list-style: none; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
 .rows > li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(50%); gap: 2px var(--s3); align-items: start; padding: var(--s2) var(--s3); }
 .rows > li > .mark { margin-top: 15px; }
+.rows > .idle > .mark { margin-top: 21px; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .card .rows { border: 0; }
 .card .rows > li { padding-inline: 0; }
