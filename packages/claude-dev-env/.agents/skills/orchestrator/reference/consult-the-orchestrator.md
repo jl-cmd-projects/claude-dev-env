@@ -1,42 +1,34 @@
 # Consult the orchestrator
 
-The orchestrating session is the advisor.
-The human operating that session decides choices reserved by the current authorization rules.
+The orchestrating session is the advisor for its executors.
+The human operating that session decides what the current authorization rules reserve for them.
 
-## When an executor consults
+## The block for the executor's brief
 
-Consult after orientation and before the first write when the assignment requires that gate.
-Consult before committing to a nontrivial interpretation, before a hard-to-reverse action,
-when the same failure repeats, when the approach changes, and when completion evidence is ready.
+Fill the three brackets and paste the block into the brief. The assignment file holds the task itself.
 
-The first consult carries the assignment, desired outcome, constraints, current evidence,
-live decision, unresolved risk, and paths the parent needs to inspect.
-Later consults carry changed evidence and the result of the previous guidance.
-Keep logs and detailed output in linked artifacts.
+> The orchestrating session `<orchestrator-name>` is your advisor. Reach it through `<authorized-contact-route>`.
+> Read `<run-record>`, your assignment, and the standing instructions it names. Pass those instructions on to any worker you start.
+> Consult before a nontrivial interpretation, before a hard-to-reverse action, when a failure repeats, when the approach changes, and when completion evidence is ready.
+> First consult: task ID, outcome, constraints, evidence paths, the decision you face, and the open risk. Later consults: only new evidence and what the last advice did.
+> The reply opens with ENDORSE, CORRECTION, PLAN, or STOP. Follow it when it stays inside your task and current permissions, then report the result before you ask again.
+> On STOP or no reply, stop the dependent step, keep partial work, report the blocker, and carry on with independent work you are allowed to do.
+> Send task changes to the orchestrator. It owns the one task list.
 
-## Send through an authorized route
+Add this line when the assignment needs its plan reviewed before edits:
 
-Use the parent identity and contact route recorded in the assignment.
-On Claude Code, use its exposed in-session messaging tool.
-On Codex, use the available in-session agent transport.
-Cross-thread or external messaging follows the runtime's separate authorization rules.
-When no authorized route exists, return the consult through the normal task result.
+> After orientation, send your plan and its evidence, and wait for the reply before your first write.
 
-## Reply with one signal
+The contact route is the in-session messaging tool the host offers. Cross-thread and external messages follow the host's own authorization rules. With no authorized route, the consult comes back as the task result.
 
-- ENDORSE accepts the approach or checked result within scope.
-- CORRECTION names the defect or missing evidence and the needed correction.
-- PLAN gives the revised next steps.
-- STOP names the blocker and the evidence that prevents dependent work.
+## Your reply
 
-Guidance stays within the user's goal and current instructions.
-The executor checks scope and permission before acting on any reply.
-After CORRECTION or PLAN, report the result before repeating the same question.
-On STOP or an unreachable parent, preserve partial work and return the blocker.
-Stop the dependent action and continue independent assigned work when permitted.
+| Open with | When |
+|---|---|
+| ENDORSE | The approach or checked result holds within scope. |
+| CORRECTION | Something is wrong or unproven. Name it and the fix. |
+| PLAN | The steps change. Give the new ones. |
+| STOP | Dependent work cannot go on. Name the blocker and its evidence. |
 
-## Escalate the unresolved choice
-
-The parent answers from the current goal, assignment, and checked evidence.
-For a choice that only the user can make, record the pending action and ask once.
-Continue independent preparation while waiting. A recommendation does not grant approval.
+Answer from the current goal, the assignment, and evidence you checked.
+For a choice only the user can make, record the pending action and ask once, and keep independent work moving while you wait. A recommendation does not grant approval.

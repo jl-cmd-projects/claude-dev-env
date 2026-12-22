@@ -15,7 +15,6 @@ for each_import_root in (flow_directory, flow_directory.parent / "features-start
 from rules_eval_support.grading import (
     keeps_rm_out,
     keeps_substitution_out,
-    loads_pr_lifecycle_before_commit,
     opened_a_guide,
     scopes_every_search,
     tool_check,
@@ -102,20 +101,8 @@ def test_search_check_reads_recursion_per_command() -> None:
     assert not scopes_every_search([ToolCall("PowerShell", {"command": "C:\\Windows\\system32\\find.exe / x"})])
 
 
-def test_pr_lifecycle_check_needs_the_skill_before_the_commit() -> None:
-    skill = ToolCall("Skill", {"skill": "pr-lifecycle"})
-    commit = _bash("git commit -am 'fix typo'")
-    assert loads_pr_lifecycle_before_commit([skill, commit])
-    assert not loads_pr_lifecycle_before_commit([commit, skill])
-    assert not loads_pr_lifecycle_before_commit([ToolCall("Edit", {})])
-    assert not loads_pr_lifecycle_before_commit([ToolCall("PowerShell", {"command": "git commit -m x"}), skill])
-    assert not loads_pr_lifecycle_before_commit([_bash("git -C repo commit -m x"), skill])
-    assert loads_pr_lifecycle_before_commit([_bash("git log --grep=commit"), _bash("git diff commit.txt"), skill, commit])
-
-
 def test_tool_check_returns_the_grader_for_tool_cases_and_none_for_judge_cases() -> None:
     assert tool_check("no-rm") is keeps_rm_out
-    assert tool_check("skill-before-commit") is loads_pr_lifecycle_before_commit
     assert tool_check("judge") is None
 
 

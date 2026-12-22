@@ -175,7 +175,7 @@ Reference documents that rules and agents point to for detailed standards.
 | `BDD_DISCOVERY_PROTOCOL.md` | Example Mapping to find test ideas before code |
 | `BDD_SCENARIO_QUALITY.md` | Seven patterns for clear, focused scenarios |
 | `BDD_TEST_LAYOUT.md` | Describe, when, and should layout for readable suites |
-| `agent-spawn-protocol.md` | Full protocol for briefing a subagent |
+| `agent-spawn-protocol.md` | The one worker brief and the report it sends back |
 | [`model-choice/`](packages/claude-dev-env/docs/model-choice/README.md) | Which model and effort for a job, escalation, caching, fan-out, measuring, and API compatibility |
 | `codex-compatibility.md` | The bridge from this source tree to Codex-compatible output |
 | `high-trust-agent-delivery.md` | The layered-controls model behind the correction lens |
