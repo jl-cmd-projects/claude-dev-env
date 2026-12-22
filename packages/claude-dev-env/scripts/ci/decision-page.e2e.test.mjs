@@ -239,6 +239,7 @@ test('should save the picked answers for the owner and restore only choices the 
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });
   await busy.locator('.option[data-id="date"]').first().click();
   await busy.click('#send');
+  assert.equal(await busy.evaluate(() => document.activeElement.id), 'receipt-text');
   await busy.locator('[data-note="date"]').fill('One more thought');
   assert.equal(await busy.isDisabled('#send'), true);
   await busy.evaluate(() => window.finish_save());

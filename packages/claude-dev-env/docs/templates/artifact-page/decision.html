@@ -530,6 +530,9 @@ const deliver = async () => {
 };
 const sendAnswers = async () => {
   isSending = true;
+  const wasOnSend = document.activeElement === $("send");
+  receipt("Sending your answers.");
+  if (wasOnSend) $("receipt-text").focus();
   draw();
   try { await deliver(); } finally { isSending = false; draw(); holdFocus(); }
 };
