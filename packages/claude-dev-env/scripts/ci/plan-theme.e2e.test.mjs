@@ -4,14 +4,18 @@ import test from 'node:test';
 
 import { chromium } from 'playwright';
 
-const ALL_PLUGIN_FILES = ['scheduled-send.html', 'htmlplan.css', 'htmlplan.js'];
-const PLAN_ADDRESS = 'https://plan.test/examples/';
+const ALL_PLUGIN_FILES = ['examples/scheduled-send.html', 'runtime/htmlplan.css', 'runtime/htmlplan.js'];
 const KIT_NAME_BY_PLAN_NAME = { paper: 'paper', card: 'surface', sunk: 'sunk', ink: 'ink', line: 'line', band: 'band', accent: 'accent', 'accent-soft': 'accent-wash', amber: 'you', red: 'stuck', green: 'done', purple: 'idle' };
 const ALL_VIEWPORTS = [{ width: 1280, height: 720 }, { width: 390, height: 844 }];
 const FLOW_DIAGRAM = '<doc-flow><script type="text/plain">\nsaved -> sent : at the set time\nsent -> kept\n</script></doc-flow><doc-machine graph name="job"><script type="text/plain">\nmachine job initial saved\nstate saved\nstate sent final\nsaved -due-> sent\n</script></doc-machine>';
 const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
-const fixture = name => readFileSync(new URL(`../tests/fixtures/html-plan/${name}`, import.meta.url), 'utf8');
-const COMMIT = /[0-9a-f]{40}/;
+const PINNED_COMMIT = /checkout ([0-9a-f]{40})/.exec(template('html-plan/README.md'))[1];
+const PLUGIN_SOURCE = `https://raw.githubusercontent.com/anthropics/claude-plugins-community/${PINNED_COMMIT}/html-plan/skills/html-plan/`;
+const download = async name => {
+  const reply = await fetch(PLUGIN_SOURCE + name, { signal: AbortSignal.timeout(30000) });
+  if (!reply.ok) throw new Error(`${name}: HTTP ${reply.status}`);
+  return reply.text();
+};
 
 const readColors = names => {
   const page_color = [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor).find(color => color !== 'rgba(0, 0, 0, 0)');
@@ -63,10 +67,6 @@ const findHardToRead = () => {
   return [...all_problems];
 };
 
-test('should keep the plugin fixtures at the commit the guide pins', () => {
-  assert.equal(COMMIT.exec(fixture('SOURCE.md'))?.[0], /checkout ([0-9a-f]{40})/.exec(template('html-plan/README.md'))[1]);
-});
-
 test('should keep the plugin\'s example plan readable in the kit\'s fallback fonts, with font requests blocked on purpose', async context => {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
     if (process.env.CI) throw error;
@@ -78,9 +78,14 @@ test('should keep the plugin\'s example plan readable in the kit\'s fallback fon
   const all_errors = [];
   page.on('console', message => message.type() === 'error' && all_errors.push(message.text()));
   page.on('pageerror', error => all_errors.push(error.message));
-  const [example_page, ...all_runtime_texts] = ALL_PLUGIN_FILES.map(fixture);
+  const all_plugin_texts = await Promise.all(ALL_PLUGIN_FILES.map(download)).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!all_plugin_texts) return context.skip('the pinned plugin files did not download; CI requires them');
+  const [example_page, ...all_runtime_texts] = all_plugin_texts;
   const all_served_texts = [example_page.replace('</doc-plan>', `${FLOW_DIAGRAM}</doc-plan>`), ...all_runtime_texts];
-  const all_served_addresses = [`${PLAN_ADDRESS}scheduled-send.html`, 'https://plan.test/runtime/htmlplan.css', 'https://plan.test/runtime/htmlplan.js'];
+  const all_served_addresses = ALL_PLUGIN_FILES.map(name => `https://plan.test/${name}`);
   await page.route('**/*', route => {
     const found = all_served_addresses.indexOf(route.request().url());
     if (found < 0) return route.abort();
