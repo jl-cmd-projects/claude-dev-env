@@ -105,6 +105,7 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
                 assert.ok(layout.tally_bottom <= layout.viewport_height, `${where}: the counts are below the first screen`);
                 if (case_name === 'attention') assert.ok(layout.needs_top !== null && layout.needs_top < layout.viewport_height - 60, `${where}: the waiting-on-you list does not start on the first screen`);
                 if (case_name === 'stale' || case_name === 'invalid') assert.ok(layout.alert_top !== null && layout.alert_top < layout.viewport_height / 2, `${where}: the alert is not near the top`);
+                if (case_name === 'quiet') assert.match(await page.innerText('#channels'), /Make the nightly build ten times faster\./, `${where}: a channel with nothing open lost its focus`);
                 if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44 pixels`);
                 if (screens_directory) await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}${can_close ? "-close" : ""}.png`), fullPage: true });
                 await page.close();

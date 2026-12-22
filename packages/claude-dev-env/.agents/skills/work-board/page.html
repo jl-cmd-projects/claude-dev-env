@@ -235,7 +235,7 @@ const doneFold = (all_done, now_ms, channel_id) => (all_done.length ? `<details>
 const isOpen = item => item.flag !== "done";
 const doneIn = channel => channel.items.filter(item => !isOpen(item));
 const cardFor = (channel, now_ms) => `<article class="card"><header><h2>${link(channel.url, channel.name, "t")}</h2>${channel.items.some(isClosable) ? `<button class="close" type="button" data-channel="${esc(channel.id)}" aria-label="Close every open thread in ${esc(channel.name)}">Close all</button>` : ""}</header>${channel.focus ? `<p>${esc(channel.focus)}</p>` : ""}<ul class="rows">${channel.items.filter(isOpen).map(item => itemRow(item, now_ms, channel.id)).join("")}</ul>${doneFold(doneIn(channel), now_ms, channel.id)}</article>`;
-const restCard = (all_channels, now_ms) => (all_channels.length ? `<article class="card"><h2>Nothing open</h2>${all_channels.map(channel => `<div class="quiet">${link(channel.url, channel.name, "t")}${doneFold(doneIn(channel), now_ms, channel.id)}</div>`).join("")}</article>` : "");
+const restCard = (all_channels, now_ms) => (all_channels.length ? `<article class="card"><h2>Nothing open</h2>${all_channels.map(channel => `<div class="quiet">${link(channel.url, channel.name, "t")}${channel.focus ? `<p>${esc(channel.focus)}</p>` : ""}${doneFold(doneIn(channel), now_ms, channel.id)}</div>`).join("")}</article>` : "");
 
 const headlineFor = board_view => {
   const counts = board_view.counts;
