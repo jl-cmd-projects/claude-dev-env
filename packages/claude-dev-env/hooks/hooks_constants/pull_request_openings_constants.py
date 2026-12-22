@@ -62,11 +62,7 @@ PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
-GROUP_OPENERS = "({"
-ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
-ALL_LEADING_KEYWORDS = (
-    "if", "elif", "else", "then", "do", "while", "until", "!", "time", "command", "builtin",
-)
+GROUP_CHARACTERS = "(){};"
 ALL_FOLDER_MOVE_PROGRAM_NAMES = ("cd", "pushd", "popd")
 ALL_FOLDER_MOVE_FLAGS = (
     (re.compile(r"-execdir$|-okdir$|--chdir"), ""),

@@ -446,42 +446,25 @@ def _reads_a_relative_file(text: str) -> bool:
     return any(openings.FIXED_PATH_PATTERN.match(each_name) is None for each_name in all_names)
 
 
-def _is_folder_moved_before_run(command: str) -> bool:
-    return any(_moves_folder_before_run(each_text) for each_text, _ in _script_texts(command))
-
-
-def _moves_folder_before_run(script: str) -> bool:
-    all_segments = (
-        each_segment
-        for each_line in quote_aware_lines(script) or []
-        for each_segment, _ in segments_with_following_operator(
-            operator_aware_tokens(each_line, True) or []
-        )
+def _may_move_folder(command: str) -> bool:
+    """Return whether any unquoted word of any script the command runs can change folder."""
+    all_word_lists = (
+        operator_aware_tokens(each_line, True) or []
+        for each_text, _ in _script_texts(command)
+        for each_line in quote_aware_lines(each_text) or []
     )
-    for each_segment in all_segments:
-        if _is_folder_move(each_segment):
-            return True
-        if tuple(openings.ALL_WORKFLOW_RUN_WORDS) in zip(each_segment, each_segment[1:]):
-            return False
-    return False
+    return any(_holds_a_folder_move(each_words) for each_words in all_word_lists)
 
 
-def _is_folder_move(all_segment_words: list[str]) -> bool:
-    all_words = [each_word.lstrip(openings.GROUP_OPENERS) for each_word in all_segment_words]
-    program = next(
-        (
-            each_word.lstrip("\\")
-            for each_word in all_words
-            if each_word
-            and each_word not in openings.ALL_LEADING_KEYWORDS
-            and openings.ASSIGNMENT_PATTERN.match(each_word) is None
-        ),
-        "",
-    )
-    if program in openings.ALL_FOLDER_MOVE_PROGRAM_NAMES:
+def _holds_a_folder_move(all_words: list[str]) -> bool:
+    all_names = {
+        each_word.strip(openings.GROUP_CHARACTERS).replace("\\", "").rpartition("/")[2]
+        for each_word in all_words
+    }
+    if not all_names.isdisjoint(openings.ALL_FOLDER_MOVE_PROGRAM_NAMES):
         return True
     return any(
-        flag_pattern.match(each_word) and (not owner or owner in all_words)
+        flag_pattern.match(each_word) and (not owner or owner in all_names)
         for each_word in all_words
         for flag_pattern, owner in openings.ALL_FOLDER_MOVE_FLAGS
     )
@@ -896,7 +879,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
             if body_file is None
             else openings.TYPED_FIXED_PATH_PATTERN.match(body_file) is None
         )
-        if is_run and is_relative_read and _is_folder_moved_before_run(command):
+        if is_run and is_relative_read and _may_move_folder(command):
             run_opening = replace(run_opening, body="", is_body_read=False)
         yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [
