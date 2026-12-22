@@ -31,8 +31,8 @@
         "steps": [
           {
             "label": [
-              "Captured",
-              "JSON"
+              "Captured JSON",
+              "sample to measure"
             ],
             "icon": "code"
           },
@@ -42,6 +42,56 @@
               "duration"
             ],
             "icon": "ledger"
+          },
+          {
+            "label": [
+              "Compared",
+              "result"
+            ],
+            "icon": "ledger"
+          },
+          {
+            "label": [
+              "Skipped when",
+              "a sample is empty"
+            ],
+            "icon": "code"
+          },
+          {
+            "label": [
+              "Chart"
+            ],
+            "icon": "ledger"
+          }
+        ],
+        "edges": [
+          {
+            "from": 0,
+            "to": 1
+          },
+          {
+            "from": 1,
+            "to": 2
+          },
+          {
+            "from": 0,
+            "to": 2,
+            "label": "cached"
+          },
+          {
+            "from": 0,
+            "to": 3,
+            "kind": "orange"
+          },
+          {
+            "from": 2,
+            "to": 4
+          },
+          {
+            "from": 4,
+            "to": 0,
+            "kind": "orange",
+            "label": "again"
           }
         ]
       },

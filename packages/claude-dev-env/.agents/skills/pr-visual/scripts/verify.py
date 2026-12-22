@@ -24,6 +24,8 @@ def _check_node(root: Locator, node: dict) -> None:
     assert root.locator(".drawer .detail-map").is_visible()
     assert root.locator(".drawer .detail-map use").count() == len(node["drilldown"]["steps"])
     assert not root.locator(c.EXACT_SELECTOR).evaluate(c.DISCLOSURE_OPEN_EXPRESSION)
+    assert not root.locator(c.STEP_MAP_SELECTOR).evaluate_all(c.CROSSED_LABELS_EXPRESSION), "An arrow crosses a step label"
+    assert not root.locator(c.STEP_MAP_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Step map text is cut off"
     _panel_layout(root)
     assert root.locator(".drawer [data-embedded-chart]").count() == int(bool(node.get("chart")))
     root.locator(c.DISCLOSURE_SELECTOR).click()
@@ -51,8 +53,8 @@ def _open_scene(root: Locator, scene_index: int) -> None:
 def _toolbar_details(root: Locator, scene: dict) -> None:
     for each_label, each_field in c.ALL_PANEL_FIELDS_BY_LABEL.items():
         root.get_by_role("button", name=each_label, exact=True).click()
-        assert root.locator(c.DETAIL_TITLE_SELECTOR).inner_text() == each_label
-        assert root.locator(c.PANEL_WORDS_SELECTOR).all_inner_texts() == scene[each_field]
+        assert root.locator(c.DETAIL_TITLE_SELECTOR).text_content() == each_label
+        assert root.locator(c.PANEL_WORDS_SELECTOR).all_text_contents() == scene[each_field]
         root.get_by_role("button", name=c.CLOSE_BUTTON_LABEL).click()
 
 
@@ -70,7 +72,7 @@ def _check_board(root: Locator, scene: dict) -> None:
             continue
         card = each_lane["groups"][0]["cards"][0]
         all_cards.nth(first_card).click()
-        assert root.locator(c.DETAIL_TITLE_SELECTOR).inner_text() == card["title"]
+        assert root.locator(c.DETAIL_TITLE_SELECTOR).text_content() == card["title"]
         assert root.locator(c.CARD_STEP_SELECTOR).count() == len(card["steps"])
         assert all(each_step["text"] in c.SPACE_SEPARATOR.join(root.locator(c.CARD_FLOW_TEXT_SELECTOR).all_text_contents()) for each_step in card["steps"])
         _check_board_text(root, c.CARD_FLOW_TEXT_SELECTOR)
@@ -125,7 +127,7 @@ def _scene_screenshots(page: Page, root: Locator, scene: dict, proof_directory: 
     page.emulate_media(media="screen")
     if all_nodes.count() > 1:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=scene["nodes"][1]["id"])).click()
-        assert root.locator(c.DETAIL_TITLE_SELECTOR).inner_text() == c.SPACE_SEPARATOR.join(scene["nodes"][1]["label"])
+        assert root.locator(c.DETAIL_TITLE_SELECTOR).text_content() == c.SPACE_SEPARATOR.join(scene["nodes"][1]["label"])
     page.keyboard.press("Escape")
 
 
