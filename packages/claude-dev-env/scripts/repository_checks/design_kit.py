@@ -2,50 +2,20 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
-from html.parser import HTMLParser
 from pathlib import Path
 
 from policy_lint.config.constants import UTF8_ENCODING
 
 from repository_checks.config.constants import (
     CHECK_ID_DESIGN_KIT,
-    DESIGN_KIT_BLOCK_ATTRIBUTE,
+    DESIGN_KIT_BLOCK_PATTERN_TEXT,
     DESIGN_KIT_MESSAGE,
     DESIGN_KIT_PAGE_SUFFIX,
     DESIGN_KIT_RELATIVE_PATH,
-    DESIGN_KIT_STYLE_TAG,
 )
 from repository_checks.models import RepositoryFinding
-
-
-class _KitBlockReader(HTMLParser):
-    """Collect the text of each kit style block in one page."""
-
-    def __init__(self, page_text: str) -> None:
-        """Read the whole page."""
-        super().__init__()
-        self.all_blocks: list[str] = []
-        self._is_in_block = False
-        self.feed(page_text)
-        self.close()
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        """Start a block at a style tag that carries the kit attribute."""
-        self._is_in_block = (
-            tag == DESIGN_KIT_STYLE_TAG and DESIGN_KIT_BLOCK_ATTRIBUTE in attrs
-        )
-        if self._is_in_block:
-            self.all_blocks.append("")
-
-    def handle_endtag(self, tag: str) -> None:
-        """End the open block."""
-        self._is_in_block = False
-
-    def handle_data(self, data: str) -> None:
-        """Add text to the open block."""
-        if self._is_in_block:
-            self.all_blocks[-1] += data
 
 
 def collect_design_kit_findings(
@@ -66,12 +36,15 @@ def collect_design_kit_findings(
     Returns:
         One finding for each page that carries a differing block.
     """
+    block_pattern = re.compile(
+        DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL | re.IGNORECASE
+    )
     all_blocks_by_page = {
-        each_path: _KitBlockReader(
+        each_path: block_pattern.findall(
             (repository_root / each_path).read_text(
                 encoding=UTF8_ENCODING, errors="replace"
             )
-        ).all_blocks
+        )
         for each_path in all_tracked_paths
         if each_path.endswith(DESIGN_KIT_PAGE_SUFFIX)
         and (repository_root / each_path).is_file()
