@@ -134,12 +134,12 @@ test('should keep the focused link and an open list while the waiting times move
     const page = await browser.newPage();
     await page.clock.install({ time: new Date(now_ms) });
     await page.setContent(buildPage({ title: 'Every channel', state: attention_board }), { waitUntil: 'load' });
-    const waiting_text = await page.innerText('main');
+    assert.match(await page.innerText('#needlist'), /waiting 10 hours/);
     await page.locator('#needlist a').first().focus();
     await page.locator('#channels details summary').first().click();
     await page.locator('#needlist a').first().focus();
     await page.clock.fastForward(3 * 3_600_000);
-    assert.notEqual(await page.innerText('main'), waiting_text);
+    assert.match(await page.innerText('#needlist'), /waiting 13 hours/);
     assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#needlist a'))), true);
     assert.equal(await page.locator('#channels details').first().evaluate(node => node.open), true);
 });
