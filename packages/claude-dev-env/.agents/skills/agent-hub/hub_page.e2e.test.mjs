@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { chromium } from 'playwright';
+
+const readSkillFile = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const session = (id, title, bucket, more = {}) => ({ id, title, session_status: 'SESSION_STATUS_IDLE', status_bucket: `SESSION_STATUS_BUCKET_${bucket}`, updated_at: new Date().toISOString(), environment_kind: 'anthropic_cloud', tags: [], ...more });
+
+async function openHub(context, board) {
+  const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+  context.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(snapshot => {
+    window.EventSource = class { constructor() { setTimeout(() => this.onmessage({ data: JSON.stringify(snapshot) }), 0); } };
+  }, board);
+  const hub_html = readSkillFile('./hub.html')
+    .replace('<script id="agent-status-core"></script>', () => `<script>${readSkillFile('../agent-status-page/status_core.js')}</script>`)
+    .replace('<script id="agent-hub-core"></script>', () => `<script>${readSkillFile('./hub_core.js')}</script>`);
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+  await page.route('https://hub.test/', route => route.fulfill({ contentType: 'text/html', body: hub_html }));
+  await page.goto('https://hub.test/');
+  return page;
+}
+
+test('should say what a waiting agent needs and what is wrong with a bad status in every sort', async context => {
+  const page = await openHub(context, {
+    sessions: [session('session_waiting', 'Launch checklist', 'BLOCKED', { post_turn_summary: { needs_action: 'Pick the launch week.' } }), session('session_broken', 'Nightly build', 'WORKING')],
+    statuses: { session_broken: { schema: 'agent-status/1', title: 'Nightly build' } },
+    sessions_fetched_at: new Date().toISOString(),
+  });
+  if (!page) return;
+  await page.waitForSelector('#list h3');
+  for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
+    await page.selectOption('#sorts', sort);
+    const list_text = await page.textContent('#list');
+    assert.match(list_text, /Pick the launch week\./, sort);
+    assert.match(list_text, /Its status failed the checks: \S/, sort);
+  }
+});
+
+test('should tell an agent how to post its status', async context => {
+  const page = await openHub(context, { sessions: [], statuses: {}, sessions_fetched_at: null });
+  if (!page) return;
+  await page.click('#agent-hub-instructions summary');
+  const steps_text = await page.innerText('#agent-hub-instructions ol');
+  for (const wanted of ['POST /api/status/<your session id>', 'Authorization: Bearer <token>', '--hub-id']) assert.ok(steps_text.includes(wanted), wanted);
+});
+
+test('should show the time left, the last update and the last finish in every sort', async context => {
+  const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
+  const page = await openHub(context, {
+    sessions: [session('session_timed', 'Faster search', 'WORKING')],
+    statuses: { session_timed: { schema: 'agent-status/1', title: 'Faster search', goal: 'Goal', activity: 'Doing', updater: 'agent', updated_at: ago(30), heartbeat_seconds: 300, tasks: [{ id: 'a', title: 'A', state: 'active', started_at: ago(60), checked_at: ago(30), estimate_seconds: 1200 }] } },
+    sessions_fetched_at: new Date().toISOString(),
+  });
+  if (!page) return;
+  await page.waitForSelector('#list h3');
+  for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
+    await page.selectOption('#sorts', sort);
+    assert.match(await page.textContent('#list'), /left\. Updated \S/, sort);
+  }
+  assert.match(await page.textContent('#next'), /All agents with an estimate finish around \d/);
+});

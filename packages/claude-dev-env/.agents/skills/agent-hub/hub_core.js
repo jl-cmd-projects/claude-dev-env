@@ -1,8 +1,8 @@
 const AgentHubCore = (() => {
   const ALL_BUCKETS = ["needs_you", "failed", "stale", "unchecked", "working", "idle", "done"];
   const BUCKET_LABELS = {
-    needs_you: "Needs you", failed: "Failed", stale: "No recent update", unchecked: "Not checked",
-    working: "Working", idle: "Stopped", done: "Done",
+    needs_you: "Needs you", failed: "Stuck", stale: "Not updating", unchecked: "Not checked",
+    working: "Moving", idle: "Not running", done: "Done",
   };
   const ALL_SORTS = ["attention", "time_left", "recent", "title"];
   const SESSION_BUCKETS = {
