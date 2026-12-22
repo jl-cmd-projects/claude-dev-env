@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import tempfile
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -41,14 +42,16 @@ from hooks_constants.merge_review_gate_constants import (
     MERGE_BASE_SETTING_TEMPLATE,
 )
 from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
-from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.pytest_invocation import string_exec_inner_command, unquoted_token
+from hooks_constants.shell_command_evaluation_constants import MAXIMUM_UNWRAP_DEPTH
 from hooks_constants.shell_command_pipeline import (
     operator_aware_tokens,
     segments_with_following_operator,
 )
 from hooks_constants.shell_command_segments import git_subcommand_tokens
 from hooks_constants.shell_command_wrappers import (
-    all_wrapped_command_texts,
+    all_command_substitution_texts,
+    evaluated_inner_command,
     segment_program_and_arguments,
 )
 
@@ -89,10 +92,13 @@ class BodyWord:
     Attributes:
         all_command_words: The words of that simple command, its program first.
         index: The place of the word that holds the body value.
+        script: The wrapped script that holds the command, whose quoting bash applies to
+            it, or None to read the quoting from the whole command.
     """
 
     all_command_words: tuple[str, ...]
     index: int
+    script: str | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +193,61 @@ def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
         yield each_line, all_words
 
 
+def _double_quoted_expansions_unescaped(line: str) -> str:
+    """Drop the backslash before a ``$`` or backtick inside double quotes, as bash does."""
+    return openings.DOUBLE_QUOTED_PART_PATTERN.sub(
+        lambda part: openings.ESCAPED_EXPANSION_PATTERN.sub(r"\1", part.group(0))
+        if part.group(0).startswith('"')
+        else part.group(0),
+        line,
+    )
+
+
+def _wrapped_line_scripts(line: str, all_words: list[str]) -> Iterator[str]:
+    """Yield each script a wrapper on this line runs, as bash hands it over."""
+    all_script_words = (
+        operator_aware_tokens(_double_quoted_expansions_unescaped(line), True) or all_words
+    )
+    for each_segment, _ in segments_with_following_operator(all_script_words):
+        all_inner_texts = (
+            string_exec_inner_command(each_segment),
+            evaluated_inner_command(each_segment),
+        )
+        yield from (each_text for each_text in all_inner_texts if each_text is not None)
+
+
+def _inner_scripts(text: str, is_quoting_own: bool) -> Iterator[tuple[str, bool]]:
+    yield from ((each, is_quoting_own) for each in all_command_substitution_texts(text))
+    for each_line, each_words in _command_lines(text):
+        is_inner_own = is_quoting_own and ALL_EXPANSION_MARKS.isdisjoint(
+            expansion_marked_line(each_line)
+        )
+        yield from (
+            (each_script, is_inner_own)
+            for each_script in _wrapped_line_scripts(each_line, each_words)
+        )
+
+
+def _script_texts(command: str) -> Iterator[tuple[str, bool]]:
+    """Yield the command and each script a wrapper or substitution runs, line breaks kept.
+
+    Each comes with whether its own quoting decides what bash expands in it. That is False
+    once an outer line expands something, as ``bash -c "echo $X"`` does before the script runs.
+    """
+    all_pending = deque([(command, True, 0)])
+    all_seen_texts: set[str] = set()
+    while all_pending:
+        text, is_quoting_own, depth = all_pending.popleft()
+        if text in all_seen_texts or depth > MAXIMUM_UNWRAP_DEPTH:
+            continue
+        all_seen_texts.add(text)
+        yield text, is_quoting_own
+        all_pending.extend(
+            (each_text, each_is_own, depth + 1)
+            for each_text, each_is_own in _inner_scripts(text, is_quoting_own)
+        )
+
+
 def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
     for each_line, each_words in _command_lines(command):
         all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
@@ -199,7 +260,7 @@ def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
     width = len(all_command_words)
     return [
         all_marked_words[each_start + body_word.index]
-        for all_words, all_marked_words in _marked_lines(command)
+        for all_words, all_marked_words in _marked_lines(body_word.script or command)
         for each_start in range(len(all_words) - width + 1)
         if all_words[each_start : each_start + width] == all_command_words
         and (each_start == 0 or all_words[each_start - 1] in ALL_OPERATOR_TOKENS_LONGEST_FIRST)
@@ -355,18 +416,20 @@ class _BodyField:
 
 
 @lru_cache(maxsize=1)
-def _first_quoted_run(command: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
-    """Return the first workflow run's segment words and arguments, parsed once per command."""
-    all_line_words = (
-        each_words
-        for each_text in all_wrapped_command_texts(command)
-        for _, each_words in _command_lines(each_text)
-    )
-    all_runs = dedupe.all_quoted_line_argument_lists(
-        all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
-    )
-    first_run = next(all_runs, None)
-    return None if first_run is None else (first_run[0], tuple(first_run[1]))
+def _first_quoted_run(
+    command: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], str | None] | None:
+    """Return the first workflow run's segment words, arguments and script, parsed once per command."""
+    for each_text, each_is_quoting_own in _script_texts(command):
+        all_line_words = (each_words for _, each_words in _command_lines(each_text))
+        all_runs = dedupe.all_quoted_line_argument_lists(
+            all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
+        )
+        first_run = next(all_runs, None)
+        if first_run is not None:
+            script = each_text if each_is_quoting_own else None
+            return first_run[0], tuple(first_run[1]), script
+    return None
 
 
 def _first_run_arguments(command: str) -> tuple[str, ...] | None:
@@ -418,11 +481,11 @@ def workflow_body_word(command: str) -> BodyWord | None:
     quoted_run = _first_quoted_run(command)
     if quoted_run is None:
         return BodyWord(run_words, body_field.index)
-    all_segment_words, _ = quoted_run
+    all_segment_words, _, script = quoted_run
     body_word = run_words[body_field.index]
     all_places = [each for each, word in enumerate(all_segment_words) if word == body_word]
     later_twins = run_words[body_field.index + 1 :].count(body_word)
-    return BodyWord(all_segment_words, all_places[-1 - later_twins])
+    return BodyWord(all_segment_words, all_places[-1 - later_twins], script)
 
 
 def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:

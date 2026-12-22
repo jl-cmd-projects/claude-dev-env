@@ -539,3 +539,39 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
     assert len(all_calls) == 1, judge_hook.stdout
     written_as = '"body": ' + json.dumps("Old output.\nNew output.") + ", "
     assert written_as in all_calls[0]["stdin"], all_calls
+
+
+@pytest.mark.parametrize(
+    ("command_tail", "expected_body"),
+    [
+        (
+            """bash -c '{run}-f body="Old output.\n$(cat ../body.md)"'""",
+            "Old output.\nNew output.",
+        ),
+        (
+            """bash -c "{run}-f body='Run \\$(cat ../body.md)'" """,
+            "Run $(cat ../body.md)",
+        ),
+        (
+            """bash -c "{run}-f body='Run $(cat ../body.md)'" """,
+            "Run New output.",
+        ),
+    ],
+)
+def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_tail: str,
+    expected_body: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_text("New output.", encoding="utf-8")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command = command_tail.replace("{run}", run)
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == 1, judge_hook.stdout
+    written_as = '"body": ' + json.dumps(expected_body) + ", "
+    assert written_as in all_calls[0]["stdin"], all_calls

@@ -48,3 +48,5 @@ HEAD_OWNER_SEPARATOR = ":"
 ALL_REMOTE_URL_WORDS = ("git", "remote", "get-url")
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
 GITHUB_HOST = "github.com"
+DOUBLE_QUOTED_PART_PATTERN = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", re.DOTALL)
+ESCAPED_EXPANSION_PATTERN = re.compile(r"\\([$`])")
