@@ -12,24 +12,37 @@ const tracker = {
   items: {
     date: { title: 'Pick a date', owner: 'web', status: 'open', needs_you: true, card: true, next: 'choose one of two dates.', added: '2026-01-14T15:00:00Z', links: [{ label: 'Plan', url: 'plan.html' }, { label: 'Notes', url: 'https://example.com/notes' }, { label: 'Script', url: 'javascript:alert(1)' }] },
     site: { title: 'Status site', owner: 'web', status: 'open', added: '2026-01-14T15:00:00Z', proposal: { name: 'Status Page' }, owner_steps: ['Create it.', 'Hand it the brief.'] },
-    login: { title: 'Login test', owner: 'web', status: 'blocked', percent: '50%;opacity:0', progress: { percent: '50%;opacity:0' }, added: '2026-01-13T15:00:00Z' },
+    login: { title: 'Login test', owner: 'web', status: 'blocked', needs_you: true, percent: '50%;opacity:0', progress: { percent: '50%;opacity:0' }, added: '2026-01-13T15:00:00Z' },
     guide: { title: 'Setup guide', owner: 'docs', status: 'done', done_at: '2026-01-12T15:00:00Z', added: '2026-01-10T15:00:00Z' },
   },
 };
 
-test('should lead with what needs the reader, show each item once and find a finished one', async context => {
+const openBrowser = async context => {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
     if (process.env.CI) throw error;
     return null;
   });
-  if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
-  context.after(() => browser.close());
+  if (browser) context.after(() => browser.close());
+  else context.skip('no Chrome on this machine; CI runs this test with Chrome');
+  return browser;
+};
+
+const visit = async (visitor, data) => {
+  await visitor.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: buildPage({ state: data }) }));
+  await visitor.goto('https://page.test/');
+};
+
+const shownItems = page => page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item));
+
+test('should lead with what needs the reader, show each item once and find a finished one', async context => {
+  const browser = await openBrowser(context);
+  if (!browser) return;
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await page.setContent(buildPage({ state: tracker }));
 
   assert.equal(await page.innerText('h1'), '1 thing needs you');
-  assert.deepEqual((await page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item))), ['date', 'login', 'site', 'guide']);
+  assert.deepEqual(await shownItems(page), ['date', 'login', 'site', 'guide']);
   assert.equal(await page.locator('[data-item="guide"]').isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
@@ -44,10 +57,6 @@ test('should lead with what needs the reader, show each item once and find a fin
   assert.equal(await page.locator('[data-item]').count(), 1);
 
   const { guide, ...others } = tracker.items;
-  const visit = async (visitor, data) => {
-    await visitor.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: buildPage({ state: data }) }));
-    await visitor.goto('https://page.test/');
-  };
   const one_project = { ...tracker, items: { ...others, date: { ...others.date, owner: 'unlisted' } } };
   const returning = await browser.newPage();
   await returning.addInitScript(() => { localStorage['work-tracker-view'] ??= JSON.stringify({ tab: 'open', owner: 'web' }); });
@@ -84,10 +93,54 @@ test('should lead with what needs the reader, show each item once and find a fin
 
   const logo = { title: 'Logo', owner: 'web', status: 'done', added: '2026-01-14T15:00:00Z', done_at: '2026-01-14T16:00:00Z' };
   await visit(returning, { ...tracker, items: { guide, login: others.login, logo } });
-  assert.deepEqual(await returning.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item)), ['login', 'logo', 'guide']);
+  assert.deepEqual(await shownItems(returning), ['login', 'logo', 'guide']);
 
   await visit(returning, { ...tracker, owners: [{ key: 'web', name: 'Shared name' }, { key: 'docs', name: 'Shared name' }] });
   const project = returning.getByRole('button', { name: 'Shared name' }).nth(1);
   await project.press('Enter');
   assert.equal(await project.evaluate(node => node === document.activeElement), true);
+});
+
+test('should mark only new changes, keep the project filter and copy the starter', async context => {
+  const browser = await openBrowser(context);
+  if (!browser) return;
+  const page = await browser.newPage();
+  await page.clock.install();
+  await page.route('**', route => route.abort());
+  await visit(page, { ...tracker, round: 3, items: {
+    late: { title: 'Late', owner: 'web', status: 'open', added: '2026-01-15T15:00:00Z', summary: ['Fast search'], changed_round: 3, changed_parts: ['summary'] },
+    early: { title: 'Early', owner: 'docs', status: 'open', added: '2026-01-14T15:00:00Z', starter: 'Do the early work.', changed_round: 2, changed_parts: ['title', 'links'] },
+  } });
+  assert.deepEqual(await shownItems(page), ['early', 'late']);
+  assert.equal(await page.getByText('Fast search').isVisible(), true);
+  assert.equal(await page.getByText('Links removed').count(), 0);
+  const marks = page.getByText('Changed', { exact: true });
+  assert.equal(await marks.count(), 1);
+  await page.reload();
+  assert.equal(await marks.count(), 1);
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  assert.equal(await marks.count(), 0);
+
+  await page.fill('#search', 'fast');
+  assert.deepEqual(await shownItems(page), ['late']);
+  await page.fill('#search', '');
+  await page.getByRole('button', { name: 'Documentation' }).click();
+  assert.deepEqual(await shownItems(page), ['early']);
+  await page.reload();
+  assert.deepEqual(await shownItems(page), ['early']);
+
+  const copy = page.getByRole('button', { name: 'Copy the starter for Early' });
+  for (const is_blocked of [false, true]) {
+    await page.evaluate(is_blocked => {
+      window.copied = '';
+      navigator.clipboard.writeText = async words => { if (is_blocked) throw new Error('blocked'); window.copied = words; };
+      document.addEventListener('copy', () => { window.copied = document.activeElement.value; });
+    }, is_blocked);
+    await copy.click();
+    await copy.getByText('Copied').waitFor();
+    assert.equal(await page.evaluate(() => window.copied), 'Do the early work.');
+    await page.clock.runFor(1800);
+    assert.equal(await copy.innerText(), 'Copy starter');
+  }
 });
