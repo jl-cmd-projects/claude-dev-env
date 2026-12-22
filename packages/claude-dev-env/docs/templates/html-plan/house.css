@@ -44,6 +44,7 @@ svg.nw:not(.machine) text { font-size: 16px !important; }
 .nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }
 .mk-frame.terminal .mk-bar { color: #e6e3dc; }
+.mk-frame.desktop .mk-bar { color: #333333; }
 .mk-frame.browser .mk-bar .url { color: #4d4d4d; }
 .nw-bar .nw-respond .n, .nw-bar .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on { background: var(--accent); }
 .nw-bar .nw-respond .n.ok { background: var(--green); }
