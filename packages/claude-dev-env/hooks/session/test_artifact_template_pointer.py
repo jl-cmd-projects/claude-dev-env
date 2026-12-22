@@ -77,10 +77,8 @@ def test_artifact_design_skill_gets_the_template_pointer() -> None:
 
 
 def test_artifacts_guide_tool_gets_the_template_pointer() -> None:
-    hook_output = artifact_template_pointer.decide_hook_output(
-        _payload("mcp__claude-artifacts__guide", {"intent": "other"})
-    )
-    assert hook_output is not None
+    pointer_output = _run_hook(_payload("mcp__claude-artifacts__guide", {"intent": "other"}))
+    assert str(ARTIFACT_TEMPLATE_PATH) in pointer_output
 
 
 def test_artifact_publish_stays_quiet() -> None:
