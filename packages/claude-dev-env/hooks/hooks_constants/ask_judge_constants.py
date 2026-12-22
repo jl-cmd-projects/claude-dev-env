@@ -8,21 +8,22 @@ HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
 MISSING_REASON = "The message check failed it and gave no reason."
-ANSWER_QUOTING_RULE = (
-    "\n\nWrite valid JSON: keep double quotes around its keys and string values. "
-    "Inside the reason text, quote with single quotes."
-)
-FAILING_ANSWER_PATTERN = r'"ok"\s*:\s*false'
-BROKEN_REASON_PATTERN = (
-    r'"reason"\s*:\s*["\'](.+?)["\']\s*(?:,\s*"ok"\s*:\s*false\s*)?\}'
-)
 ASK_CHECK_NAME = "needed ask"
 CLAIM_CHECK_NAME = "claim source"
 JUDGE_NAME_TEMPLATE = "ask judge {check} check"
 NO_VERDICT_LOG_MESSAGE = "the answer held no verdict"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
-ASK_WORDING_PATTERN = r"(?i)\?|\b(?:want me to|should I|let me know|needs your|waiting on you|please|can you|could you|tell me|send me|reply with)\b"
+ALL_VERDICT_SCHEMA_FLAGS = (
+    "--json-schema",
+    '{"type":"object","properties":{"ok":{"type":"boolean"},"reason":{"type":"string"}},'
+    '"required":["ok"]}',
+)
+ASK_WORDING_PATTERN = (
+    r"(?im)\?|\b(?:want me to|should I|let me know|needs your|waiting on you|please|can you"
+    r"|could you|tell me|send me|reply with)\b"
+    r"|(?:^|[.!]\s+)(?:run|rerun|check|merge|approve|review|confirm|pick|choose|open|click|paste)\b"
+)
 QUESTION_FIELD_NAMES = frozenset({"questions", "question", "options", "choices"})
 HELD_ASKS_FOLDER_NAME = "claude-ask-judge"
 QUOTED_OR_LINKED_PATTERN = r"```.*?```|`[^`]*`|https?://[^\s)\"\\]+(?<![?.!,])"
@@ -30,10 +31,6 @@ HELD_ASK_REASON = (
     "No judge could read this ask. Drop it and take the step yourself if you can. "
     "If only the user can answer it, send the same message again and it posts."
 )
-LINE_OPENING_PATTERN = r"(?:\A|\n)[ \t]*(?:```(?:json)?\s*)?"
-LINE_OPENING_VERDICT_PATTERN = LINE_OPENING_PATTERN + r"\{"
-OBJECT_AT_END_PATTERN = r"\}[\s`]*\Z"
-BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "

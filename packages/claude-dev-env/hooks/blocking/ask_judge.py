@@ -26,41 +26,45 @@ from closing_reply_judge import judge_command, log_no_verdict, model_answer
 from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
-    ANSWER_QUOTING_RULE,
+    ALL_VERDICT_SCHEMA_FLAGS,
     ASK_CHECK_NAME,
     ASK_WORDING_PATTERN,
-    BROKEN_ANSWER_TAIL_PATTERN,
-    BROKEN_REASON_PATTERN,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
-    FAILING_ANSWER_PATTERN,
     HELD_ASK_REASON,
     HELD_ASKS_FOLDER_NAME,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
-    LINE_OPENING_PATTERN,
-    LINE_OPENING_VERDICT_PATTERN,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
-    OBJECT_AT_END_PATTERN,
     QUESTION_FIELD_NAMES,
     QUOTED_OR_LINKED_PATTERN,
-    SELF_CHECK_REMINDER,
     REASON_WORD_SEPARATOR,
+    SELF_CHECK_REMINDER,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
 
 
+def _verdict(answer_text: str) -> dict[str, object] | None:
+    try:
+        verdict = json.loads(answer_text)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(verdict, dict) and isinstance(verdict.get(VERDICT_PASS_KEY), bool):
+        return verdict
+    return None
+
+
 def failure_reason(answer_text: str, check_name: str) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
-    verdict = _final_verdict(answer_text)
+    verdict = _verdict(answer_text)
     if verdict is None:
         log_no_verdict(NO_VERDICT_LOG_MESSAGE, JUDGE_NAME_TEMPLATE.format(check=check_name))
         return None
-    if verdict.get(VERDICT_PASS_KEY) is not False:
+    if verdict[VERDICT_PASS_KEY]:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
     words = reason.split() if isinstance(reason, str) else []
@@ -89,59 +93,6 @@ def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
     return None if answer_text is None else failure_reason(answer_text, check_name)
 
 
-def _broken_reason(answer_text: str) -> str:
-    reason_match = re.search(BROKEN_REASON_PATTERN, answer_text, re.DOTALL)
-    words = reason_match.group(1).split() if reason_match else []
-    return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
-
-
-def _has_broken_failure(
-    answer_text: str,
-    has_verdict: bool,
-    final_end: int,
-    all_decoded_spans: list[range],
-) -> bool:
-    ends_on_an_object = re.search(OBJECT_AT_END_PATTERN, answer_text) is not None
-    line_opening = re.compile(LINE_OPENING_VERDICT_PATTERN).search(answer_text, final_end)
-    return (
-        not has_verdict
-        or re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_text[final_end:]) is not None
-    ) and any(
-        each_match.start() >= final_end
-        and not any(each_match.start() in each_span for each_span in all_decoded_spans)
-        and (ends_on_an_object or (line_opening and line_opening.start() < each_match.start()))
-        for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
-    )
-
-
-def _final_verdict(answer_text: str) -> dict[str, object] | None:
-    decoder = json.JSONDecoder()
-    final_verdict = None
-    final_start = 0
-    final_end = 0
-    all_decoded_spans: list[range] = []
-    decoded_end = 0
-    for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
-        if each_start < decoded_end:
-            continue
-        try:
-            candidate, decoded_end = decoder.raw_decode(answer_text, each_start)
-        except (ValueError, RecursionError):
-            continue
-        all_decoded_spans.append(range(each_start, decoded_end))
-        if isinstance(candidate, dict) and isinstance(candidate.get(VERDICT_PASS_KEY), bool):
-            final_verdict, final_start, final_end = candidate, each_start, decoded_end
-    answer_tail = answer_text[final_end:]
-    is_quoted_failure = (
-        final_verdict is not None
-        and final_verdict[VERDICT_PASS_KEY] is False
-        and not re.search(LINE_OPENING_PATTERN + r"\Z", answer_text[:final_start])
-    )
-    if _has_broken_failure(answer_text, final_verdict is not None, final_end, all_decoded_spans):
-        return {VERDICT_PASS_KEY: False, VERDICT_REASON_KEY: _broken_reason(answer_tail)}
-    return None if is_quoted_failure else final_verdict
-
-
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
     """Return the PreToolUse answer for the two reasons, or None when both pass."""
     if ask_reason is None and claim_reason is None:
@@ -165,8 +116,8 @@ def main() -> None:
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
             lambda each_prompt, each_check: model_answer(
-                judge_command(claude_path),
-                each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input) + ANSWER_QUOTING_RULE,
+                [*judge_command(claude_path), *ALL_VERDICT_SCHEMA_FLAGS],
+                each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
                 JUDGE_TIMEOUT_SECONDS,
                 judge_name=JUDGE_NAME_TEMPLATE.format(check=each_check),
             ),
@@ -176,7 +127,7 @@ def main() -> None:
         ask_answer, claim_answer = all_answers
     ask_reason = _judged_reason(ASK_CHECK_NAME, ask_answer)
     claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
-    if ask_answer is None or _final_verdict(ask_answer) is None:
+    if ask_answer is None or _verdict(ask_answer) is None:
         ask_reason = _held_ask_reason(hook_input)
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
