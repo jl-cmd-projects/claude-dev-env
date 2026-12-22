@@ -112,6 +112,7 @@ test('pressing a move shows each step with one bead per action; a bead opens its
     expect((await labels(ui, 'move:')).map(label => label.replace(/^\W+|,.*/g, ''))).toEqual(['Learn it', 'Build it', 'Share it'])
     await ui.press({ key: 'move:1' })
     expect((await buttons(ui, 'step:')).map(step => step.key)).toEqual(['step:plan:2', 'step:plan:3'])
+    expect(await labels(ui, 'step:')).toEqual(surface === 'desktop' ? ['Step 2: Step B, done', 'Step 3: Step C, under way'] : ['✓ Step B', '▶ Step C'])
     expect(await labels(ui, 'bead:')).toEqual(['⌕ Read a.ts', '⌕ Read b.ts', '✕ Run the tests failed'])
     expect(await words(ui)).not.toContain('Read')
     await press(ui, 'bead:', 2)
@@ -177,6 +178,8 @@ test('a person presses from the closed map to the plan, each of the four views, 
 
     await ui.press({ key: 'view:places' })
     expect((await buttons(ui, 'place:')).map(place => place.key)).toEqual(['place:src folder', 'place:Tests'])
+    expect(await labels(ui, 'place:')).toEqual(surface === 'desktop' ? ['src folder', 'Tests, here now'] : ['src folder 1', '● Tests 1'])
+    if (surface === 'desktop') expect((await ui.findAll({ type: 'Svg' })).map(picture => picture.props['alt'])).toEqual(['src folder', 'Tests'])
     await ui.press({ key: 'place:Tests' })
     expect(await labels(ui, 'action:')).toEqual(['✕ Run the tests failed'])
     await press(ui, 'action:')

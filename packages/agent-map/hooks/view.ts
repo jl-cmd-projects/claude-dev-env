@@ -5,7 +5,6 @@ import { isUnfinishedPlan } from './steps'
 
 type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
 export type Standing = { word: string; tone: Tone; now: string; sentence: string; stuckActionId: string }
-type Tally = { kind: AgentMapKind | 'failed'; count: number; words: string }
 export type StepView = {
   id: string
   number: number
@@ -20,11 +19,11 @@ export type Mark = 'done' | 'now' | 'planned'
 export type PlaceView = { id: string; actions: readonly AgentMapAction[]; isHere: boolean }
 export type ScoreView = { id: AgentMapScore; count: number; words: string }
 
-export const KINDS: Record<AgentMapKind, { glyph: string; color: string; past: string; lane: string }> = {
-  look: { glyph: '⌕', color: '#7d8896', past: 'looked', lane: 'Looked' },
-  change: { glyph: '✎', color: '#b8841a', past: 'changed', lane: 'Changed' },
-  run: { glyph: '▶', color: '#3987e5', past: 'ran', lane: 'Ran' },
-  helper: { glyph: '⑂', color: '#cf74c9', past: 'by helpers', lane: 'Helpers' },
+export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: string }> = {
+  look: { glyph: '⌕', color: '#7d8896', lane: 'Looked' },
+  change: { glyph: '✎', color: '#b8841a', lane: 'Changed' },
+  run: { glyph: '▶', color: '#3987e5', lane: 'Ran' },
+  helper: { glyph: '⑂', color: '#cf74c9', lane: 'Helpers' },
 }
 export const KIND_ORDER = Object.keys(KINDS) as AgentMapKind[]
 export const DONE_COLOR = '#2fa57a'
@@ -48,12 +47,6 @@ const callsIn = (action: AgentMapAction): number => Math.max(1, action.helperCal
 const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number =>
   actions.filter(action => action.kind === kind).reduce((sum, action) => sum + callsIn(action), 0)
 const isFailed = (action: AgentMapAction): boolean => action.outcome === 'failed'
-
-export function tallies(actions: readonly AgentMapAction[]): Tally[] {
-  const failures = actions.filter(isFailed).length
-  const counted: Tally[] = KIND_ORDER.map(kind => ({ kind, count: countOf(actions, kind), words: KINDS[kind].past })).filter(tally => tally.count > 0)
-  return failures ? [...counted, { kind: 'failed', count: failures, words: FAILED.past }] : counted
-}
 
 function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string {
   if (step.title) return step.title

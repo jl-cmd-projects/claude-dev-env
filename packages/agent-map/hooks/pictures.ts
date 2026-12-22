@@ -1,5 +1,5 @@
 import type { AgentMapAction } from '../types'
-import { DONE_COLOR, FAILED, KINDS, tallies } from './view'
+import { DONE_COLOR, FAILED, KINDS } from './view'
 
 export const PIPS_HEIGHT = 5
 export const BRANCH_HEIGHT = 40
@@ -51,11 +51,6 @@ export function pips(actions: readonly AgentMapAction[]): string {
   const width = shown.length * PIP_SLOT
   return picture(width, PIPS_HEIGHT, shown.map(pip).join(''), `width="${width}" height="${PIPS_HEIGHT}" preserveAspectRatio="xMinYMid meet"`)
 }
-
-export const ticksInWords = (actions: readonly AgentMapAction[]): string =>
-  tallies(actions)
-    .map(tally => `${tally.count} ${tally.words}`)
-    .join(', ') || 'no actions yet'
 
 export function branch(action: AgentMapAction): string {
   const middle = BRANCH_WIDTH / 2

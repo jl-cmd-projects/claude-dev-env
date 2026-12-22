@@ -2,7 +2,7 @@ import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction, AgentMapView } from '../types'
 import { pressGroup, pressMark } from './drill'
-import { BRANCH_HEIGHT, PIPS_HEIGHT, RING_SIZE, branch, colorOf, pips, ring, ticksInWords } from './pictures'
+import { BRANCH_HEIGHT, PIPS_HEIGHT, RING_SIZE, branch, colorOf, pips, ring } from './pictures'
 import { CARD_FILL, GAP_CELLS, OPENED_FILL, failureMark, stepLine } from './scene'
 import type { Scene, Table } from './scene'
 import { FAILED, KINDS, KIND_ORDER, STATUS_MARKS, actionsOf, percentDone, placesOf, scoresOf, standingOf, stepsOf } from './view'
@@ -149,7 +149,7 @@ function placeCard({ Box, Button, Svg, Text }: Table, scene: Scene, place: Place
   const press = scene.press(pressGroup({ kind: 'place', id: place.id }))
   if (!Svg) return <Button key={`place:${place.id}`} plain label={`${name} ${place.actions.length}`} onPress={press} />
   return (
-    <Button key={`place:${place.id}`} plain label={`${place.id}${place.isHere ? ', here now' : ''}, ${ticksInWords(place.actions)}`} onPress={press}>
+    <Button key={`place:${place.id}`} plain label={`${place.id}${place.isHere ? ', here now' : ''}`} onPress={press}>
       <Box flexDirection="column" width={PLACE_CELLS} paddingX="xs" overflow="hidden" backgroundColor={place.isHere ? OPENED_FILL : CARD_FILL}>
         <Box gap={GAP_CELLS}>
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
@@ -157,7 +157,7 @@ function placeCard({ Box, Button, Svg, Text }: Table, scene: Scene, place: Place
           </Box>
           <Text dimColor tabular>{`${place.actions.length}`}</Text>
         </Box>
-        <Svg source={pips(place.actions)} alt={ticksInWords(place.actions)} height={PIPS_HEIGHT} />
+        <Svg source={pips(place.actions)} alt={place.id} height={PIPS_HEIGHT} />
       </Box>
     </Button>
   )

@@ -5,7 +5,7 @@ import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, VIEWS, VIEW_OR
 import type { GroupView } from './drill'
 import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
-import { ICON_SIZE, TILE_HEIGHT, colorOf, countTile, countWidth, icon, ticksInWords, tile, tileWidth } from './pictures'
+import { ICON_SIZE, TILE_HEIGHT, colorOf, countTile, countWidth, icon, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
 import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
@@ -230,7 +230,7 @@ function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark 
   const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
   if (!Svg) return <Button key={`step:${step.id}`} plain label={`${glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
   return (
-    <Button key={`step:${step.id}`} plain label={`Step ${step.number}: ${step.title}, ${words}, ${ticksInWords(step.actions)}`} onPress={press}>
+    <Button key={`step:${step.id}`} plain label={`Step ${step.number}: ${step.title}, ${words}`} onPress={press}>
       <Box width={STEP_CELLS} gap={GAP_CELLS / 2} flexShrink={0} overflow="hidden">
         <Text color={ink}>{glyph}</Text>
         <Text weight={mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={mark === 'planned'} wrap="truncate-end">
