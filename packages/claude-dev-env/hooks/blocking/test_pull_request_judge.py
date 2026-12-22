@@ -715,6 +715,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        "cd sub # don't\n{run}-F body=@../body.md",
         """eval '{run}-f body=x'; cd sub; {run}-F body=@../body.md""",
         """eval 'cd sub && {run}-F body=@../body.md'""",
         """bash -c '{run}-f body=x'; cd sub; gh work"flow" run open.yml -f head=feature -f base=main -f title=t -F body=@../body.md""",

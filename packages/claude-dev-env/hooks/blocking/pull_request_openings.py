@@ -549,6 +549,9 @@ def _command_words(all_segment_words: list[str]) -> tuple[str, ...]:
 
 
 def _keeps_folder_until_run(script: str) -> bool:
+    all_lines = quote_aware_lines(script)
+    if all_lines is None or any(operator_aware_tokens(each, True) is None for each in all_lines):
+        return False
     all_segments = list(_script_segments(script))
     for each_index, each_segment in enumerate(all_segments):
         is_workflow_named_later = any(
