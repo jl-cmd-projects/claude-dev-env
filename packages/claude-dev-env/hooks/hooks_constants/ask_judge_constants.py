@@ -30,7 +30,6 @@ HELD_ASK_REASON = (
     "No judge could read this ask. Drop it and take the step yourself if you can. "
     "If only the user can answer it, send the same message again and it posts."
 )
-ANSWER_END_PATTERN = r"[\s`.]*"
 LINE_OPENING_PATTERN = r"(?:\A|\n)[ \t]*(?:```(?:json)?\s*)?"
 LINE_OPENING_VERDICT_PATTERN = LINE_OPENING_PATTERN + r"\{"
 OBJECT_AT_END_PATTERN = r"\}[\s`.]*\Z"

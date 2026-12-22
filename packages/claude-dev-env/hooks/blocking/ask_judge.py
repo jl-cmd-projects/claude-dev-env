@@ -26,7 +26,6 @@ from closing_reply_judge import judge_command, log_no_verdict, model_answer
 from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
-    ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
     ASK_CHECK_NAME,
     ASK_WORDING_PATTERN,
@@ -137,7 +136,6 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
         final_verdict is not None
         and final_verdict[VERDICT_PASS_KEY] is False
         and not re.search(LINE_OPENING_PATTERN + r"\Z", answer_text[:final_start])
-        and not re.fullmatch(ANSWER_END_PATTERN, answer_tail)
     )
     if _has_broken_failure(answer_text, final_verdict is not None, final_end, all_decoded_spans):
         return {VERDICT_PASS_KEY: False, VERDICT_REASON_KEY: _broken_reason(answer_tail)}

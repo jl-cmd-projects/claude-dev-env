@@ -70,7 +70,7 @@ def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path) -> None:
 
 
 def test_a_failing_verdict_amid_prose_and_without_a_reason_still_denies(tmp_path: Path) -> None:
-    answer = json.loads(_run_hook(tmp_path, 'Checked {a}. {"ok": false}', PASS))
+    answer = json.loads(_run_hook(tmp_path, 'Checked {a}.\n{"ok": false}', PASS))
     assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
@@ -235,3 +235,8 @@ def test_without_a_judge_a_question_card_with_no_question_mark_is_held(tmp_path:
     card = {"questions": [{"question": "Pick a merge method", "options": [{"label": "Squash"}]}]}
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_input=card)
     assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_verdict_example_ending_a_sentence_is_no_refusal(tmp_path: Path) -> None:
+    quoted = 'No verdict. The failure format is {"ok": false}.'
+    assert _run_hook(tmp_path, quoted, PASS, message="Done.") == ""
