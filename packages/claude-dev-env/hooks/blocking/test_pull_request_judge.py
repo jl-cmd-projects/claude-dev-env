@@ -603,6 +603,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """pwsh -Command '{run}-f body="C:\\$name"'""",
         """pwsh -Command "{run}-f body='$BODY'" """,
         """eval {run}-f "body='$BODY'" """,
+        """find . -maxdepth 0 -exec {run}-f "body='$BODY'" \\;""",
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(

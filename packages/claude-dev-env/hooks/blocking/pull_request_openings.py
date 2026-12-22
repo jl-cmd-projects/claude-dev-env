@@ -259,7 +259,7 @@ def _segment_quoting(
     """
     program_name = segment_program_and_arguments(all_segment_words)[0].lower()
     word_index = _script_word_index(all_segment_words, inner_text)
-    is_joined = program_name in openings.ALL_ARGUMENT_JOINING_PROGRAM_NAMES
+    is_joined = program_name not in openings.ALL_SINGLE_SCRIPT_WORD_PROGRAM_NAMES
     end_index = None if word_index is None or is_joined else word_index + 1
     span = slice(word_index or 0, end_index)
     is_live = any(
