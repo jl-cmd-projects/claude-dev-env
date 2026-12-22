@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.206.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.3...claude-dev-env-v8.206.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** stop routine pull request questions ([#3140](https://github.com/jl-cmd-projects/claude-dev-env/issues/3140)) ([e996fa4](https://github.com/jl-cmd-projects/claude-dev-env/commit/e996fa465d3811ba57ec51690ad7685d7d7c2d32))
+
 ## [8.206.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.2...claude-dev-env-v8.206.3) (2026-12-22)
 
 
