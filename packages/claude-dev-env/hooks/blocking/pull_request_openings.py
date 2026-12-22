@@ -529,6 +529,8 @@ def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
     if not all_words:
         return True
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
+    if program == openings.ENV_PROGRAM_NAME:
+        return _keeps_folder(all_words[1:], all_chain_texts)
     if tuple(all_words) in openings.ALL_STAY_PUT_COMMANDS:
         return True
     if program == openings.EVAL_PROGRAM_NAME and _inner_text(all_words) not in all_chain_texts:
