@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.202.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.0...claude-dev-env-v8.202.1) (2026-12-22)
+
+
+### Tests
+
+* **unattended-adapter:** wait for the child before reading its command line ([5b8df7f](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b8df7f96d1fdf62bc80b93f9f790080da69570f))
+* **unattended-adapter:** wait for the child before reading its command line ([cc6f1c1](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc6f1c135888d52a5721cc895ce30f23eb933cd4))
+
 ## [8.202.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.6...claude-dev-env-v8.202.0) (2026-12-22)
 
 
