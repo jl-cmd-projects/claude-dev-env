@@ -6,4 +6,4 @@ Ask each research subagent for precise file-and-line answers. A finding that nam
 
 `/prompt-generator` is recommended for a complex spawn, or one whose output the user reads directly: feed it the goal, the target files, the constraints, the output format, and the acceptance criteria, then use its output as the agent's `prompt`. Inside a scoped autonomous run, an inline structured prompt you write yourself is fine.
 
-Full step detail and the relationship to other rules: `@~/.claude/docs/agent-spawn-protocol.md`.
+How to write the brief: `@~/.claude/docs/agent-spawn-protocol.md`.

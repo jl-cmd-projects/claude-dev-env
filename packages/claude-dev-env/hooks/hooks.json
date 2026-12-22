@@ -252,16 +252,6 @@
         ]
       },
       {
-        "matcher": "mcp__.*__set_session_title",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/session_title_format_gate.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
         "matcher": "TaskCreate|TaskUpdate|TodoWrite",
         "hooks": [
           {
