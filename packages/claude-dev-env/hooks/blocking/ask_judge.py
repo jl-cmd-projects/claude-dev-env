@@ -27,7 +27,6 @@ from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
     ANSWER_END_PATTERN,
     ANSWER_QUOTING_RULE,
-    ANSWER_START_PATTERN,
     ASK_CHECK_NAME,
     ASK_WORDING_PATTERN,
     BROKEN_ANSWER_TAIL_PATTERN,
@@ -40,9 +39,12 @@ from hooks_constants.ask_judge_constants import (
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
+    LINE_OPENING_PATTERN,
+    LINE_OPENING_VERDICT_PATTERN,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
+    OBJECT_AT_END_PATTERN,
     QUOTED_OR_LINKED_PATTERN,
     SELF_CHECK_REMINDER,
     TEXT_VALUE_SEPARATOR,
@@ -102,6 +104,25 @@ def _broken_reason(answer_text: str) -> str:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
+def _has_broken_failure(
+    answer_text: str,
+    has_verdict: bool,
+    final_end: int,
+    all_decoded_spans: list[range],
+) -> bool:
+    ends_on_an_object = re.search(OBJECT_AT_END_PATTERN, answer_text) is not None
+    line_opening = re.compile(LINE_OPENING_VERDICT_PATTERN).search(answer_text, final_end)
+    return (
+        not has_verdict
+        or re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_text[final_end:]) is not None
+    ) and any(
+        each_match.start() >= final_end
+        and not any(each_match.start() in each_span for each_span in all_decoded_spans)
+        and (ends_on_an_object or (line_opening and line_opening.start() < each_match.start()))
+        for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
+    )
+
+
 def _final_verdict(answer_text: str) -> dict[str, object] | None:
     decoder = json.JSONDecoder()
     final_verdict = None
@@ -123,17 +144,10 @@ def _final_verdict(answer_text: str) -> dict[str, object] | None:
     is_quoted_failure = (
         final_verdict is not None
         and final_verdict[VERDICT_PASS_KEY] is False
-        and not re.fullmatch(ANSWER_START_PATTERN, answer_text[:final_start])
+        and not re.search(LINE_OPENING_PATTERN + r"\Z", answer_text[:final_start])
         and not re.fullmatch(ANSWER_END_PATTERN, answer_tail)
     )
-    has_broken_failure = (
-        final_verdict is None or re.search(BROKEN_ANSWER_TAIL_PATTERN, answer_tail) is not None
-    ) and any(
-        each_match.start() >= final_end
-        and not any(each_match.start() in each_span for each_span in all_decoded_spans)
-        for each_match in re.finditer(FAILING_ANSWER_PATTERN, answer_text)
-    )
-    if has_broken_failure:
+    if _has_broken_failure(answer_text, final_verdict is not None, final_end, all_decoded_spans):
         return {VERDICT_PASS_KEY: False, VERDICT_REASON_KEY: _broken_reason(answer_tail)}
     return None if is_quoted_failure else final_verdict
 

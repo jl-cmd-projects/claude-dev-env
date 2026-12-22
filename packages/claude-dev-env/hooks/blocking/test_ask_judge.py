@@ -187,3 +187,15 @@ def test_a_broken_reason_with_a_brace_is_kept_whole(tmp_path: Path) -> None:
     answer = json.loads(_run_hook(tmp_path, broken, PASS))
     reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
     assert reason == 'Needless ask: "Push ${BRANCH} now?"'
+
+
+def test_a_refusal_on_its_own_line_stands_between_prose(tmp_path: Path) -> None:
+    for each_refusal in ('{"ok": false, "reason": "x"}', '{"ok": false, "reason": "say "x""}'):
+        answer_text = f"I checked the ask.\n{each_refusal}\nThe agent can push."
+        answer = json.loads(_run_hook(tmp_path, answer_text, PASS))
+        assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_broken_example_inside_a_sentence_with_no_verdict_passes(tmp_path: Path) -> None:
+    quoted = 'The shape is {"ok": false, "reason": "say "this""}. I could not decide.'
+    assert _run_hook(tmp_path, quoted, PASS) == ""
