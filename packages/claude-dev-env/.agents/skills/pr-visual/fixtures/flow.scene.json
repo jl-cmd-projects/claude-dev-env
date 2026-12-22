@@ -31,17 +31,82 @@
         "steps": [
           {
             "label": [
-              "Captured",
-              "JSON"
+              "Captured JSON",
+              "sample to",
+              "measure"
             ],
             "icon": "code"
           },
           {
             "label": [
-              "Measured",
-              "duration"
+              "Download workflow YAML"
             ],
             "icon": "ledger"
+          },
+          {
+            "label": [
+              "Compared",
+              "result"
+            ],
+            "icon": "ledger"
+          },
+          {
+            "label": [
+              "Skipped when",
+              "a sample is empty"
+            ],
+            "icon": "code"
+          },
+          {
+            "label": [
+              "Chart"
+            ],
+            "icon": "ledger"
+          }
+        ],
+        "edges": [
+          {
+            "from": 0,
+            "to": 1
+          },
+          {
+            "from": 1,
+            "to": 2,
+            "label": "Approval required"
+          },
+          {
+            "from": 1,
+            "to": 4,
+            "kind": "orange"
+          },
+          {
+            "from": 2,
+            "to": 3
+          },
+          {
+            "from": 3,
+            "to": 2,
+            "kind": "orange"
+          },
+          {
+            "from": 0,
+            "to": 2,
+            "label": "cached"
+          },
+          {
+            "from": 0,
+            "to": 3,
+            "kind": "orange"
+          },
+          {
+            "from": 2,
+            "to": 4
+          },
+          {
+            "from": 4,
+            "to": 0,
+            "kind": "orange",
+            "label": "again"
           }
         ]
       },
@@ -61,7 +126,8 @@
       "x": 700,
       "y": 430,
       "label": [
-        "Sample 2"
+        "Sample 2 with a longer",
+        "name on a second line"
       ],
       "icon": "ledger",
       "kind": "green",
@@ -80,8 +146,7 @@
         "steps": [
           {
             "label": [
-              "Captured",
-              "JSON"
+              "read_every_recorded_measurement_from_disk"
             ],
             "icon": "code"
           },
@@ -103,6 +168,53 @@
           "source": 0,
           "pointer": "/samples/1/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "bar",
+        "title": "Captured fixture changes",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Run of the synthetic measurement, in the order it was recorded",
+        "y_label": "Change against the first recorded measurement (milliseconds)",
+        "unit": "milliseconds per run",
+        "points": [
+          {
+            "label": "Run 1",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 2",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 3",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          },
+          {
+            "label": "Run 4",
+            "metrics": {
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/2"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -152,6 +264,82 @@
           "source": 0,
           "pointer": "/samples/2/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "scatter",
+        "title": "Captured fixture durations",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Sample size (items)",
+        "y_label": "Duration (ms)",
+        "unit": "ms",
+        "points": [
+          {
+            "label": "Reading 1",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/0/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/0/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 2",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/0/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 3",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/2/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 4",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/3"
+              }
+            }
+          },
+          {
+            "label": "Reading 5",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          }
+        ]
       }
     }
   ],

@@ -7,12 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from stop_note_test_support import take_stop_finding
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 _BLOCKING_DIR = Path(__file__).resolve().parent
 _HOOKS_ROOT = _BLOCKING_DIR.parent
 HOOK_SCRIPT = _BLOCKING_DIR / "deferred_pull_request_gate.py"
 HOOKS_CONFIG = _HOOKS_ROOT / "hooks.json"
 SCRIPT_COMMAND = "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/deferred_pull_request_gate.py"
-HOLD_EXIT_CODE = 2
+SESSION_ID = "deferred-pull-request-session"
+GATE_RULE = "deferred_pull_request_gate"
 
 ALL_DEFERRING_MESSAGES = [
     "Once #12639 merges, I'll open two more small PRs. The first sends a test run to your PC.",
@@ -105,7 +110,7 @@ def _reply_payload(message_text: str, tool_name: str = "mcp__hearthbot__reply") 
 
 
 def _stop_payload(message_text: str) -> dict[str, object]:
-    return {"hook_event_name": "Stop", "last_assistant_message": message_text}
+    return {"hook_event_name": "Stop", "session_id": SESSION_ID, "last_assistant_message": message_text}
 
 
 def _deny_reason(completed: subprocess.CompletedProcess[str]) -> str:
@@ -144,22 +149,21 @@ def test_should_deny_the_same_promise_on_every_message_tool(tool_name: str) -> N
 
 
 def test_should_hold_a_turn_that_ends_on_the_promise() -> None:
-    completed = _run_hook(_stop_payload(ALL_DEFERRING_MESSAGES[1]))
+    _assert_silent_pass(_run_hook(_stop_payload(ALL_DEFERRING_MESSAGES[1])))
 
-    assert completed.returncode == HOLD_EXIT_CODE
-    hold_output = json.loads(completed.stdout)
-    assert hold_output["decision"] == "block"
-    assert "come after #12639 merges" in hold_output["reason"]
+    assert "come after #12639 merges" in str(take_stop_finding(SESSION_ID, GATE_RULE))
 
 
 def test_should_let_a_turn_end_when_every_slice_is_open() -> None:
     _assert_silent_pass(_run_hook(_stop_payload(ALL_PASSING_MESSAGES[0])))
+    assert take_stop_finding(SESSION_ID, GATE_RULE) is None
 
 
 def test_should_let_a_turn_end_once_a_stop_hook_already_held_it() -> None:
     held_again_payload = {**_stop_payload(ALL_DEFERRING_MESSAGES[1]), "stop_hook_active": True}
 
     _assert_silent_pass(_run_hook(held_again_payload))
+    assert take_stop_finding(SESSION_ID, GATE_RULE) is None
 
 
 def test_should_pass_another_tool_and_unreadable_input() -> None:

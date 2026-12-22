@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from blocking import pull_request_openings
 
 from hooks_constants import pull_request_judge_constants as judge
 
@@ -539,3 +541,281 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
     assert len(all_calls) == 1, judge_hook.stdout
     written_as = '"body": ' + json.dumps("Old output.\nNew output.") + ", "
     assert written_as in all_calls[0]["stdin"], all_calls
+
+
+@pytest.mark.parametrize(
+    ("command_tail", "expected_body"),
+    [
+        (
+            """bash -c '{run}-f body="Old output.\n$(cat ../body.md)"'""",
+            "Old output.\nNew output.",
+        ),
+        (
+            """bash -c "{run}-f body='Run \\$(cat ../body.md)'" """,
+            "Run $(cat ../body.md)",
+        ),
+        (
+            """bash -c "{run}-f body='Run $(cat ../body.md)'" """,
+            "Run New output.",
+        ),
+        (
+            """bash -c "{run}-f body='Old output.\n$(cat ../body.md)'" """,
+            "Old output.\nNew output.",
+        ),
+        (
+            """bash -c '{run}-f body="Old output.\n$(cat ../body.md)"' > "$LOG" """,
+            "Old output.\nNew output.",
+        ),
+        (
+            """cd ~/r && bash -c '{run}-f body="Run \\$(cat ../body.md)"'""",
+            "Run $(cat ../body.md)",
+        ),
+        (
+            """eval '{run}-f body="Old output.\nNew output."'""",
+            "Old output.\nNew output.",
+        ),
+        (
+            """(cd . && ls)| cat; bash -c '{run}-f body="Old output.\nNew output."'""",
+            "Old output.\nNew output.",
+        ),
+        (
+            """eval '{run}-f body="Run \\$(cat ../body.md)"' > "$LOG" """,
+            "Run $(cat ../body.md)",
+        ),
+        (
+            """find . -maxdepth 0 -exec bash -c "{run}-f body='Old output'" \\;""",
+            "Old output",
+        ),
+        (
+            """bash -c '{run}-f title="Fix cd handling" -f body="$(cat ../body.md)"'""",
+            "New output.",
+        ),
+        (
+            """echo cd; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """{run}-F body=@../body.md; cd sub""",
+            "New output.\n\n",
+        ),
+        (
+            """git log -1 -- cd; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """ls sl popd; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """GH_TOKEN=$TOKEN {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """cd . && env A=1 {run}-f body="$(cat <<'EOF'\nWrapped.\nEOF\n)" """,
+            "Wrapped.",
+        ),
+        (
+            """env A=1 {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """cd . && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """env -- {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """set -e; {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """(cd sub && ls) && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """cd ./ && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """eval '{run}-F body=@../body.md'""",
+            "New output.\n\n",
+        ),
+        (
+            """cd . >/dev/null 2>&1 && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """cd . && {run}-f body="$(cat ../body.md)" """,
+            "New output.",
+        ),
+        ("""bash -c '{run}-F body=@../body.md && echo done' """, "New output.\n\n"),
+        ("""bash -c '{run}-F body=@../body.md'; cd sub""", "New output.\n\n"),
+        ("""echo starting; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""cd .; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""bash -c 'cd sub'; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        (
+            """bash -c 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """,
+            "New output.\n\n",
+        ),
+        ("""set -e; pwd; git status; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""env GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""env -- bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""bash -c '{run}-F body=@../body.md; cd sub; echo body=done' """, "New output.\n\n"),
+        ("""bash -c 'cd . >/dev/null 2>&1 && {run}-F body=@../body.md' """, "New output.\n\n"),
+        (
+            """export GH_TOKEN; {run}-F body=@../body.md; bash -c 'gh workflow list' """,
+            "New output.\n\n",
+        ),
+        ("""command bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+    ],
+)
+def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_tail: str,
+    expected_body: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_text("New output.\n\n", encoding="utf-8")
+    (checkout.parent / "workflow.md").write_text("New output.\n\n", encoding="utf-8")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command = command_tail.replace("{run}", run)
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == 1, judge_hook.stdout
+    written_as = '"body": ' + json.dumps(expected_body) + ", "
+    assert written_as in all_calls[0]["stdin"], all_calls
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        """pwsh -Command '{run}-f body="C:\\$name"'""",
+        """pwsh -Command "{run}-f body='$BODY'" """,
+        """pwsh -Command '{run}-f body="$(cat ../body.md)"' """,
+        """pwsh -Command 'Set-Location sub; {run}-F body=@../body.md' """,
+        """eval {run}-f "body='$BODY'" """,
+        """find . -maxdepth 0 -exec {run}-f "body='$BODY'" \\;""",
+        """bash -c '{run}-f body="Run \\$(cat ../body.md)" -R '"$REPO" """,
+        """bash -c "{run}-f body=\\"Run $(cat ../marks.md)\\"" """,
+        """eval {run} > "$LOG" -f "body='$BODY'" """,
+        """bash -c "bash -c '{run}-f body=\\"$(cat ../marks.md)\\"'" """,
+        """cmd /c '{run}-f body="Run $(cat ../body.md)"' """,
+        """{run}-f body=$(cat ../body.md)""",
+        """eval {run} ">" "/dev/null -f body='$BODY'" """,
+        """cmd /c '{run}-f body=%BODY%' """,
+        """bash -c 'cd sub && {run}-f body="$(cat ../body.md)"' """,
+        """env -C sub bash -c '{run}-f body="$(cat ../body.md)"' """,
+        """env -iC sub bash -c '{run}-F body=@../body.md' """,
+        """eval 'cd sub && {run}-F body=@../body.md'""",
+        """bash -c 'cd sub && bash -c "{run}-f body=$(cat ../body.md)"' """,
+        """pwsh -WorkingDirectory sub -Command '{run}-F body=@../body.md' """,
+        """echo gh workflow run; cd sub; bash -c '{run}-F body=@../body.md'""",
+        """/usr/bin/env -C sub bash -c '{run}-F body=@../body.md' """,
+        """bash -c "{run}-f body=$(cat ../body.md)" """,
+        """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
+        """bash -c 'cd sub && gh workflow  run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
+        """bash -c 'cd sub && gh work"flow" run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
+        """bash -c 'cd sub && bash -c "{run}-F body=@../body.md"' """,
+        """cd sub; bash -c "{run}-f body='$(cat ../body.md)'" """,
+        """eval "cd sub"; bash -c "{run}-f body='$(cat ../body.md)'" """,
+        """bash -c 'echo body=x && cd sub && {run}-F bo"dy"=@../body.md' """,
+        """eval 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """,
+        """A=/usr/bin/bash cd sub; bash -c '{run}-F body=@../body.md' """,
+        """BASH_ENV=./move.sh bash -c '{run}-F body=@../body.md' """,
+        """env --chdir=sub/bash bash -c '{run}-F body=@../body.md' """,
+        """env -Csub/git bash -c '{run}-F body=@../body.md' """,
+        """bash -c 'gh workflow list body=x; cd sub; {run}-F body=@../body.md' """,
+        """bash -c 'cd sub && {run}-f body="$(cat ../same.md)"' """,
+        """command cd sub; bash -c '{run}-F body=@../body.md' """,
+    ],
+)
+def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "marks.md").write_text("Costs `date` $5", encoding="utf-8")
+    (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
+    (checkout.parent / "same.md").write_text("$(cat ../same.md)", encoding="utf-8")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command.replace("{run}", run)))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
+def _bash_executable() -> str:
+    """Return the bash to run, skipping the Windows WSL launcher named bash."""
+    if sys.platform != "win32":
+        return "bash"
+    git_path = shutil.which("git")
+    assert git_path is not None
+    return str(Path(git_path).resolve().parents[1] / "bin" / "bash.exe")
+
+
+@pytest.mark.parametrize(
+    "command_tail",
+    [
+        """bash -c '{run}-f body="Summary\\n$(cat ../body.md)"' """,
+        """bash -c "cd .; {run}-f body='$(cat ../body.md)'" """,
+        """cd . && {run}-f body="$(cat <<'EOF'\nRun \\`make\\` for \\$5\nEOF\n)" """,
+        """bash -c '{run}-f body="Run \\$5"' """,
+        """bash -c '{run}-f body="$(cat "~/body.md")"' """,
+    ],
+)
+@pytest.mark.parametrize("file_text", [b"New output.\n\n", b"New\r\noutput.\r\n"])
+def test_the_judged_body_is_the_one_bash_hands_gh(
+    file_text: bytes,
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_tail: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_bytes(file_text)
+    (checkout / "~").mkdir()
+    (checkout / "~" / "body.md").write_bytes(b"Tilde output.\n")
+    run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command = command_tail.strip().replace("{run}", run)
+    sent_path = tmp_path / "sent_body"
+    stand_in_folder = tmp_path / "stand_in"
+    stand_in_folder.mkdir()
+    stand_in = stand_in_folder / "gh"
+    stand_in.write_text(
+        '#!/bin/sh\nfor each in "$@"; do case "$each" in body=*) '
+        f'printf %s "${{each#body=}}" > "{sent_path}";; esac; done\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    stand_in.chmod(0o755)
+    search_path = f"{stand_in_folder}{os.pathsep}{os.environ['PATH']}"
+    subprocess.run(
+        [_bash_executable(), "-c", command],
+        cwd=checkout,
+        env={**os.environ, "PATH": search_path},
+        check=True,
+    )
+    _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    if b"\r" in file_text and command.startswith('bash -c "'):
+        assert judge_stub.calls() == []
+        return
+    written_as = '"body": ' + json.dumps(sent_path.read_bytes().decode("utf-8")) + ", "
+    assert all(written_as in each["stdin"] for each in judge_stub.calls())
+    assert judge_stub.calls()
+
+
+def test_quotes_around_another_argument_do_not_count_for_the_body() -> None:
+    script = """open.yml -f title='$(cat x.md)' -f body="$(cat x.md)" """
+    assert not pull_request_openings._inner_text_is_single_quoted("$(cat x.md)", script)
+    assert pull_request_openings._inner_text_is_single_quoted(
+        "$(cat x.md)", "open.yml -f body='$(cat x.md)'"
+    )

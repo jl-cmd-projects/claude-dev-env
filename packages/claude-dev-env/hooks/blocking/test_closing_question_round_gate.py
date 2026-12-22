@@ -1,8 +1,8 @@
 import io
 import json
-import tempfile
 import os
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -12,6 +12,7 @@ import pytest
 import closing_question_round_gate
 from closing_question_round_tasks import SessionTasks
 from open_tasks_transcript import TaskItem, TranscriptReplay
+from stop_note_test_support import keep_notes_in, take_stop_finding
 from hooks_constants.closing_question_round_gate_constants import (
     ALL_REASON_LEADS,
     CLOSING_ROUND_REASON_LEAD,
@@ -26,6 +27,9 @@ from hooks_constants.closing_question_round_gate_constants import (
     TASK_KEY_LENGTH,
 )
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
+GATE_RULE = "closing_question_round_gate"
 GATE_PATH = Path(closing_question_round_gate.__file__)
 SESSION_ID = "s-123"
 DEFERRAL_LINE = "The backoff setting is your call, so I left it for you."
@@ -123,12 +127,10 @@ def run_gate(
     monkeypatch.setattr(
         "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
     )
-    exit_code = closing_question_round_gate.main()
-    captured = capsys.readouterr()
-    block_output = json.loads(captured.out) if captured.out else {}
-    assert exit_code == (2 if block_output else 0)
-    assert captured.err == block_output.get("reason", "")
-    return block_output
+    assert closing_question_round_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    finding = take_stop_finding(str(hook_input["session_id"]), GATE_RULE)
+    return {} if finding is None else {"reason": finding}
 
 
 def held_reason(
@@ -152,7 +154,7 @@ def test_should_hold_a_typed_session_that_wrote_a_deferral_and_sent_no_card(
         [typed_prompt_record(), reply_record(f"The flag is in place.\n\n{DEFERRAL_LINE}")],
     )
     block_output = run_gate(monkeypatch, capsys, transcript_path)
-    assert block_output["decision"] == "block"
+    assert "reason" in block_output
     assert block_output["reason"].startswith(CLOSING_ROUND_REASON_LEAD)
     assert f'"{DEFERRAL_LINE}"' in block_output["reason"]
     assert "The flag is in place." not in block_output["reason"]
@@ -529,7 +531,7 @@ def test_should_hold_when_a_field_that_exempts_a_stop_is_empty_or_marks_a_held_s
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
-    assert run_gate(monkeypatch, capsys, transcript_path, all_extra_fields)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path, all_extra_fields)
 
 
 def test_should_allow_a_headless_run_and_hold_when_the_variable_is_unset(
@@ -541,7 +543,7 @@ def test_should_allow_a_headless_run_and_hold_when_the_variable_is_unset(
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
     assert run_gate(monkeypatch, capsys, transcript_path) == {}
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
 
 
 @pytest.mark.parametrize("turn_origin", ["sdk", "task_notification"])
@@ -674,7 +676,9 @@ def test_should_allow_a_session_with_no_readable_transcript(
     assert run_gate(monkeypatch, capsys, tmp_path / "missing.jsonl") == {}
 
 
-def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path: Path) -> None:
+def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes_directory = tmp_path / "notes"
+    keep_notes_in(monkeypatch, notes_directory)
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
@@ -692,12 +696,12 @@ def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path:
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "CLAUDE_CODE_SESSION_ATTENDED": "1",
+            "TMPDIR": str(notes_directory),
         },
         check=False,
     )
-    assert completed_process.returncode == 2
-    assert json.loads(completed_process.stdout)["decision"] == "block"
-    assert completed_process.stderr.startswith(CLOSING_ROUND_REASON_LEAD)
+    assert (completed_process.returncode, completed_process.stdout, completed_process.stderr) == (0, "", "")
+    assert str(take_stop_finding(SESSION_ID, GATE_RULE)).startswith(CLOSING_ROUND_REASON_LEAD)
 
 
 def test_is_exempt_stop_reads_the_payload_and_the_environment(
@@ -990,7 +994,7 @@ def test_should_allow_with_no_output_when_an_internal_step_raises(
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
     monkeypatch.setattr(closing_question_round_gate, "user_open_lines", raise_type_error)
     assert run_gate(monkeypatch, capsys, transcript_path) == {}
 
@@ -1001,7 +1005,7 @@ def test_should_allow_with_no_output_once_the_deadline_passes(
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
-    assert run_gate(monkeypatch, capsys, transcript_path)["decision"] == "block"
+    assert "reason" in run_gate(monkeypatch, capsys, transcript_path)
     monkeypatch.setattr(closing_question_round_gate, "STOP_DEADLINE_SECONDS", 0.0)
     assert run_gate(monkeypatch, capsys, transcript_path) == {}
 
@@ -1011,7 +1015,7 @@ def test_supervised_main_should_allow_with_no_output_when_a_standard_stream_is_c
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], closed_stream_name: str
 ) -> None:
     def held_run(*all_arguments: object, **all_options: object) -> object:
-        return subprocess.CompletedProcess(args=[], returncode=2, stdout=b'{"x": 1}', stderr=b"why")
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout=b'{"x": 1}', stderr=b"why")
 
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
     monkeypatch.setattr(closing_question_round_gate.subprocess, "run", held_run)
@@ -1053,7 +1057,9 @@ def _held_gate_run(
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
-    hook_input = json.dumps({"hook_event_name": "Stop", "transcript_path": str(transcript_path)})
+    hook_input = json.dumps(
+        {"hook_event_name": "Stop", "session_id": SESSION_ID, "transcript_path": str(transcript_path)}
+    )
     buffered_environment = {
         **{
             each_name: each_value
