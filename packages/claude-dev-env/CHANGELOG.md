@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.206.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.1...claude-dev-env-v8.206.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** let agents start until the weekly window is spent ([#3126](https://github.com/jl-cmd-projects/claude-dev-env/issues/3126)) ([00b8ef4](https://github.com/jl-cmd-projects/claude-dev-env/commit/00b8ef4bad7d4475454e16782f2ac5eb72a43e62))
+
 ## [8.206.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.0...claude-dev-env-v8.206.1) (2026-12-22)
 
 
