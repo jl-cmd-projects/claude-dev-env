@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.3...claude-dev-env-v8.201.0) (2026-12-21)
+
+
+### Features
+
+* **pr-lifecycle:** stop forcing the skill and keep only the parts that help ([#3064](https://github.com/jl-cmd-projects/claude-dev-env/issues/3064)) ([0450477](https://github.com/jl-cmd-projects/claude-dev-env/commit/0450477cc728dddb5e9b2150a01dc94a234ee5af))
+
 ## [8.200.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.2...claude-dev-env-v8.200.3) (2026-12-21)
 
 
