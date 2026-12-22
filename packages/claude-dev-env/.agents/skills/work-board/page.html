@@ -136,7 +136,7 @@ body.can-close button.close { display: inline-flex; }
 .quiet { border-top: 1px solid var(--line); }
 .quiet details { border: 0; }
 #closenote { max-width: none; margin-inline: calc(-1 * var(--gutter)); }
-#closenote:empty { display: none; }
+#closenote:empty { position: absolute; margin: 0; padding: 0; border: 0; }
 #alertlist { padding-left: var(--s4); overflow-wrap: anywhere; }
 #work-board-instructions ol { padding-left: var(--s4); display: grid; gap: var(--s2); }
 #work-board-instructions li { overflow-wrap: anywhere; }

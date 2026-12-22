@@ -169,3 +169,19 @@ test('should apply the web font stylesheet once it arrives', { skip: is_switched
     await page.setContent(buildPage({ title: 'Arrived fonts', state: working_board }));
     await page.waitForFunction(() => document.querySelector('link[rel="stylesheet"]').media === 'all', null, { timeout: 15000 });
 });
+
+test('should fill the status region that readers already had before Close was pressed', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser);
+    await page.addInitScript(() => { window.claude = { use: async name => (name === 'comments' ? { canSendToClaude: async () => 'available' } : null) }; });
+    await page.route('https://board.test/', route => route.fulfill({ contentType: 'text/html', body: buildPage({ title: 'Every channel', state: attention_board }) }));
+    await page.goto('https://board.test/');
+    await page.waitForSelector('body.can-close button.close', { state: 'attached' });
+    const note = page.getByRole('status').and(page.locator('#closenote'));
+    assert.equal(await note.count(), 1);
+    assert.equal(await note.textContent(), '');
+    await page.evaluate(() => document.querySelector('button.close').click());
+    await page.waitForFunction(() => document.querySelector('#closenote').textContent);
+    assert.equal(await note.count(), 1);
+});
