@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.207.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.207.0...claude-dev-env-v8.207.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **work-tracker:** open links beside the tracker and reopen Done on each search edit ([#3145](https://github.com/jl-cmd-projects/claude-dev-env/issues/3145)) ([cecde0a](https://github.com/jl-cmd-projects/claude-dev-env/commit/cecde0a0518386b3968ac8a9722461a83c054ff2))
+
+## [8.207.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.5...claude-dev-env-v8.207.0) (2026-12-22)
+
+
+### Features
+
+* **installer:** seed Claude homes with a relay pstack model sheet ([#3143](https://github.com/jl-cmd-projects/claude-dev-env/issues/3143)) ([23ef18c](https://github.com/jl-cmd-projects/claude-dev-env/commit/23ef18c08655eeec23350283b568325dd76b82f8))
+
 ## [8.206.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.4...claude-dev-env-v8.206.5) (2026-12-22)
 
 

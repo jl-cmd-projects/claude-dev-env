@@ -10,7 +10,7 @@ const when = iso => (iso ? clock(Date.parse(iso)) : "");
 
 const ITEMS = Object.entries(TRACKER.items ?? {}).map(([key, item]) => ({ key, ...item }));
 const OWNERS = Object.fromEntries((TRACKER.owners || []).map(owner => [owner.key, owner.name]));
-const state = { tab: "", tab_round: 0, owner: "all", query: "", is_search_folded: false };
+const state = { tab: "", tab_round: 0, owner: "all", query: "", search_edits: 0, is_search_folded: false };
 try { Object.assign(state, JSON.parse(localStorage.getItem("work-tracker-view") || "{}")); } catch {}
 const save = () => { try { localStorage.setItem("work-tracker-view", JSON.stringify({ tab: state.tab, tab_round: state.tab_round, owner: state.owner })); } catch {} };
 const copy_words = new Map();
@@ -59,7 +59,7 @@ const rowFor = item => {
     needs_you: lane === "you", is_done: lane === "done", stamps,
     doing: item.next ? item.next.charAt(0).toUpperCase() + item.next.slice(1) : "", place: OWNERS[item.owner] || item.owner || "",
     progress: lane === "done" ? null : { percent: (step + 1) * 25, label: lane === "idle" ? (item.card ? "Card made, waiting for a builder" : "No card yet") : `${TRACK[step]}, step ${step + 1} of ${TRACK.length}` },
-    links: links.map(each => ({ ...each, is_button: true })),
+    links: links.map(each => ({ ...each, is_button: true, is_new_tab: true })),
     actions: lane === "done" ? [] : [{ key: "copy", label: copy_words.get(item.key) ?? "Copy starter", aria: `Copy the starter for ${item.title}` }],
     more: [
       ...(owner_steps.length ? [{ summary: `Your ${owner_steps.length} steps to create ${item.proposal.name}`, items: owner_steps, ordered: true, part: "steps" }] : []),
@@ -107,7 +107,7 @@ const render = () => {
     arrange: "state",
     groups: LANES.map(([key, title]) => ({ key, title, state: key })),
     rows: [...open, ...finished].map(rowFor),
-    is_done_open: query ? !state.is_search_folded && query : state.tab ? state.tab === "done" : opens_itself,
+    is_done_open: query ? !state.is_search_folded && state.search_edits : state.tab ? state.tab === "done" : opens_itself,
     empty: shown.length ? "" : ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.",
   });
   markChanges();
@@ -139,7 +139,7 @@ $("done").addEventListener("click", event => {
 BoardView.start({
   onAction: copyStarter,
   onFilter: owner => { state.owner = state.owner === owner ? "all" : owner; save(); render(); },
-  onQuery: query => { Object.assign(state, { query, is_search_folded: false }); render(); },
+  onQuery: query => { Object.assign(state, { query, search_edits: state.search_edits + 1, is_search_folded: false }); render(); },
 });
 render();
 }
