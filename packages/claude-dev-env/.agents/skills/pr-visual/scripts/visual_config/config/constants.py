@@ -132,7 +132,8 @@ PANEL_CONTENT_SELECTOR = ".drawer .content"
 ALL_DRAWN_TEXT_SELECTOR = ".canvas svg text, .drawer:not([hidden]) svg text"
 SHRUNK_TEXT_EXPRESSION = "(nodes)=>nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)*n.getScreenCTM().a<15.9).map(n=>n.textContent)"
 BOARD_LINK_SELECTOR = ".canvas a"
-CARD_CHART_TEXT_SELECTOR = "[data-step-chart] text"
+CARD_CHART_TEXT_SELECTOR = ".node:has([data-step-chart]) text"
+CHART_CARD_SELECTOR = ".node:has([data-step-chart])"
 ALL_BAR_CHARTS_SELECTOR = '[data-step-chart="bar"], .drawer [data-embedded-chart="bar"]'
 VALUES_ON_BARS_EXPRESSION = (
     "charts => charts.some(chart => [...chart.querySelectorAll('.step-value')].some(value => { "

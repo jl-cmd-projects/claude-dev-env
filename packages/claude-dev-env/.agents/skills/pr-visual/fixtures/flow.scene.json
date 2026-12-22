@@ -126,7 +126,8 @@
       "x": 700,
       "y": 430,
       "label": [
-        "Sample 2"
+        "Sample 2 with a longer",
+        "name on a second line"
       ],
       "icon": "ledger",
       "kind": "green",

@@ -181,6 +181,7 @@ def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proo
     _open_scene(root, scene_index)
     _check_text_size(root)
     assert not root.locator(c.INLINE_BARS_SELECTOR).evaluate_all(c.UNNAMED_BARS_EXPRESSION), "Every bar on a step needs its label"
+    assert not root.locator(c.CHART_CARD_SELECTOR).evaluate_all(c.CARD_FIT_EXPRESSION), "Text must stay inside its chart card"
     all_nodes = root.locator(c.NODE_SELECTOR)
     for each_node in scene["nodes"]:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=each_node["id"])).click()
