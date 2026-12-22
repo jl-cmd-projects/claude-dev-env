@@ -95,7 +95,7 @@ test('should give the plugin\'s own example plan the kit colors and readable tex
     await page.setViewportSize(viewport);
     const setTheme = () => page.evaluate(choice => { if (choice) document.documentElement.dataset.theme = choice; }, theme);
     await page.emulateMedia({ colorScheme: scheme });
-    await page.setContent(`<!doctype html><style>${template('artifact-page/kit.css')}</style>`);
+    await page.setContent(`<!doctype html><style>${readFileSync(new URL('../../.agents/skills/_shared/board/kit.css', import.meta.url), 'utf8')}</style>`);
     await setTheme();
     const kit_colors = await page.evaluate(readColors, Object.values(KIT_NAME_BY_PLAN_NAME));
 

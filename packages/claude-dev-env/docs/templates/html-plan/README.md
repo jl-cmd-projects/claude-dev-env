@@ -21,7 +21,7 @@ Codex reads the same `SKILL.md` from the clone in step 2.
 
 ## House layer
 
-`house.css` loads after `htmlplan.css` and gives the page the [kit's](../artifact-page/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast. The labels inside a `doc-machine` diagram keep the plugin's size, because it draws the boxes and arrows to fit them.
+`house.css` loads after `htmlplan.css` and gives the page the [kit's](../../../.agents/skills/_shared/board/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast. The labels inside a `doc-machine` diagram keep the plugin's size, because it draws the boxes and arrows to fit them.
 
 Add this font link before it, then paste it into a `<style>` block after the plugin stylesheet, or link it beside the page:
 

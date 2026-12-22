@@ -20,7 +20,7 @@ It prints where node is. When node is missing, it installs the newest long-term 
 
 ## Make a page
 
-[`page.html`](page.html) is the page, with empty slots. [`build_page.mjs`](build_page.mjs) fills them with the core, the schema and a status, giving one HTML file that works anywhere:
+[`page.html`](page.html) is the page, with empty slots. [`build_page.mjs`](build_page.mjs) fills them with the [shared page parts](../_shared/board/), the core, the schema and a status, giving one HTML file that works anywhere:
 
 ```bash
 node build_page.mjs --out build-status.html --title "Nightly build" --state run.json

@@ -55,14 +55,14 @@ EMPTY_REPORT_TEXT = ""
 TRACKED_MATCH_MESSAGE_TEMPLATE = "[{category}] {preview}"
 CLAUDE_MD_MISSING_FILE_MESSAGE_TEMPLATE = "references missing file {filename}"
 DESIGN_KIT_RELATIVE_PATH = (
-    "packages/claude-dev-env/docs/templates/artifact-page/kit.css"
+    "packages/claude-dev-env/.agents/skills/_shared/board/kit.css"
 )
 DESIGN_KIT_BLOCK_TEMPLATE = '<style data-kit="docket">\n{kit_text}</style>'
 DESIGN_KIT_MARKER = "data-kit"
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
     'defect: data-kit may appear only in an exact copy of the kit; write '
-    '<style data-kit="docket">, paste docs/templates/artifact-page/kit.css on the '
+    '<style data-kit="docket">, paste .agents/skills/_shared/board/kit.css on the '
     'next line, close it with </style>, and keep page styles in a second <style>'
 )
 PACKAGE_INVENTORY_MESSAGE_TEMPLATE = "production file is absent from package inventory"
