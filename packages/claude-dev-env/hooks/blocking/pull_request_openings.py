@@ -630,7 +630,7 @@ def resolved_body(
     body_pieces = []
     end_of_last_part = 0
     for each_start, each_end, each_text in all_parts:
-        body_pieces += [submitted[end_of_last_part:each_start], (each_text or "").rstrip("\n")]
+        body_pieces += [submitted[end_of_last_part:each_start], openings.TRAILING_LINE_END_PATTERN.sub("", each_text or "")]
         end_of_last_part = each_end
     return "".join([*body_pieces, submitted[end_of_last_part:]])
 

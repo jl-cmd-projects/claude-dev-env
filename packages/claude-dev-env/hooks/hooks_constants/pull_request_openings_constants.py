@@ -1,6 +1,7 @@
 """Constants for reading the pull request a tool call opens."""
 
 import re
+import sys
 
 READ_SECONDS = 15
 WINDOWS_PLATFORM = "win32"
@@ -75,6 +76,7 @@ ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
 ALL_STAY_PUT_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
 ASSIGNMENT_WORD_PATTERN = re.compile(r"[A-Za-z_]\w*\+?=")
 SAFE_ASSIGNMENT_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)=")
+TRAILING_LINE_END_PATTERN = re.compile(r"(?:\r?\n)+\Z" if sys.platform == "win32" else r"\n+\Z")
 ENV_PROGRAM_NAME = "env"
 OPTION_TERMINATOR = "--"
 EVAL_PROGRAM_NAME = "eval"
