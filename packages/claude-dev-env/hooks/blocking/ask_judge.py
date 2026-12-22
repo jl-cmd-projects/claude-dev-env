@@ -24,6 +24,10 @@ from closing_reply_judge import judge_command, log_no_verdict, model_answer
 from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
     ANSWER_QUOTING_RULE,
+    ASK_CHECK_NAME,
+    BROKEN_REASON_PATTERN,
+    CHECK_NO_ANSWER_TEMPLATE,
+    CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     FAILING_ANSWER_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
@@ -44,13 +48,19 @@ def failure_reason(answer_text: str | None) -> str | None:
     verdict = _final_verdict(answer_text)
     if verdict is None:
         if re.search(FAILING_ANSWER_PATTERN, answer_text):
-            return MISSING_REASON
+            return _broken_reason(answer_text)
         log_no_verdict(NO_VERDICT_LOG_MESSAGE)
         return None
     if verdict.get(VERDICT_PASS_KEY) is not False:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
     words = reason.split() if isinstance(reason, str) else []
+    return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
+
+
+def _broken_reason(answer_text: str) -> str:
+    reason_match = re.search(BROKEN_REASON_PATTERN, answer_text, re.DOTALL)
+    words = reason_match.group(1).split() if reason_match else []
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
@@ -98,7 +108,12 @@ def main() -> None:
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
         )
-        ask_reason, claim_reason = (failure_reason(each_answer) for each_answer in all_answers)
+        all_reasons = []
+        for each_check, each_answer in zip((ASK_CHECK_NAME, CLAIM_CHECK_NAME), all_answers):
+            if each_answer is None:
+                log_no_verdict(CHECK_NO_ANSWER_TEMPLATE.format(check=each_check))
+            all_reasons.append(failure_reason(each_answer))
+        ask_reason, claim_reason = all_reasons
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))

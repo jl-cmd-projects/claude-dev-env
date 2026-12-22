@@ -71,3 +71,10 @@ def test_a_failing_answer_with_broken_quoting_still_denies(tmp_path: Path) -> No
     broken = '{"ok": false, "reason": "Needless ask: "Should I push?""}'
     answer = json.loads(_run_hook(tmp_path, broken, PASS))
     assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_broken_answer_keeps_its_reason_in_either_key_order(tmp_path: Path) -> None:
+    broken = '{"reason": "Needless ask: "Should I push?"", "ok": false}'
+    answer = json.loads(_run_hook(tmp_path, broken, PASS))
+    reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+    assert reason == 'Needless ask: "Should I push?"'
