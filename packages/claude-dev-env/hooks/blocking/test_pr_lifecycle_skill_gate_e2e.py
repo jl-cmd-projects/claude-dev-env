@@ -64,6 +64,7 @@ def _hook_answer(checkout: Path, command: str) -> str:
     finished = subprocess.run(
         [sys.executable, str(_registered_gate())],
         input=json.dumps(payload),
+        cwd=checkout,
         capture_output=True,
         text=True,
         check=True,
@@ -74,7 +75,7 @@ def _hook_answer(checkout: Path, command: str) -> str:
 @pytest.mark.parametrize(
     "command", ["git commit -m x", "git push origin HEAD", "gh pr merge 7 --squash --repo o/r", "gh pr edit 7 --body-file body.md"]
 )
-def test_session_that_read_no_guide_should_commit_push_and_merge(
+def test_call_that_opens_no_pull_request_should_get_no_answer(
     oversize_checkout: Path, command: str
 ) -> None:
     assert _hook_answer(oversize_checkout, command) == ""
