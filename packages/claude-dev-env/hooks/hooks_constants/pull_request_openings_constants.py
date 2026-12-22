@@ -71,5 +71,6 @@ ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "cat", "eval"}
     | {"echo", "printf", "true", "ls"}
 )
+ALL_STAY_PUT_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
 EVAL_PROGRAM_NAME = "eval"
 WORD_QUOTING_PATTERN = re.compile(r"""["'\\^`]""")

@@ -498,6 +498,8 @@ def _holds_body(all_words: Sequence[str]) -> bool:
 
 def _keeps_folder(all_words: Sequence[str]) -> bool:
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
+    if tuple(all_words) in openings.ALL_STAY_PUT_COMMANDS:
+        return True
     if program == openings.EVAL_PROGRAM_NAME and not _holds_body(all_words):
         return False
     return program in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES and not any(
