@@ -27,7 +27,7 @@ test('should save the picked answers for the owner and restore only choices the 
           set: async record => { await window.slow_save; if (path === window.refused_path) throw new Error('refused'); window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
         };
       };
-      const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
+      const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { if (window.is_muted) throw new Error('muted'); window.all_comments.push(comment); return { threadId: 'thread' }; } };
       const connected = earlier?.is_late ? new Promise(resolve => { window.connect = resolve; }) : Promise.resolve();
       window.claude = { use: async name => {
         await connected;
@@ -108,6 +108,28 @@ test('should save the picked answers for the owner and restore only choices the 
     await unloaded.waitForFunction(() => window.all_comments.length);
     assert.deepEqual(await unloaded.evaluate(() => window.records), unseen.answers, undo);
   }
+
+  const muted = await openPage(null);
+  await muted.locator('#send:text("Send answers")').waitFor();
+  await muted.evaluate(() => { window.is_muted = true; });
+  await muted.locator('.option[data-id="date"]').first().click();
+  await muted.click('#send');
+  await muted.getByText('Saved, but Claude was not told.').waitFor();
+  await muted.click('#clear');
+  await muted.click('#send');
+  await muted.waitForFunction(() => window.records.date.choice === '');
+
+  const paused = await openPage({ ...unseen, is_late: true });
+  await paused.evaluate(() => window.connect());
+  await paused.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
+  await paused.click('#clear');
+  await paused.reload();
+  await paused.click('#tab-email');
+  await paused.locator('[data-note="email"]').fill('Typed after the reload');
+  await paused.evaluate(() => window.connect());
+  await paused.click('#send:text("Send answers")');
+  await paused.waitForFunction(() => window.all_comments.length);
+  assert.deepEqual(await paused.evaluate(() => window.records), { date: { choice: '', note: '' }, email: { choice: '', note: 'Typed after the reload' } });
 
   const newer = { answers: { ...saved, date: { choice: '', note: 'Changed in another browser' } } };
   const older = await openPage(newer);

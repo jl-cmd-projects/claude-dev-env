@@ -299,7 +299,8 @@ const overlay = (base, edits) => Object.fromEntries(questions.map(({ id }) => [i
 const keepFields = (entries, isKept) => Object.fromEntries(questions.map(({ id }) => [id, Object.fromEntries(Object.entries(entries[id] || {}).filter(([field, value]) => isKept(id, field, value)))]));
 const missingFrom = (base, edits) => keepFields(edits, (id, field, value) => value !== (base[id]?.[field] ?? ""));
 
-let answers = checkedAnswers(load(CONFIG.storageKey));
+const answers_at_load = checkedAnswers(load(CONFIG.storageKey));
+let answers = answers_at_load;
 let unsaved = checkedAnswers(load(UNSAVED_KEY) ?? answers);
 let record = {};
 let sent = load(SENT_KEY);
@@ -311,11 +312,12 @@ let selected = 0;
 const answerOf = item => answers[item.id] || {};
 const holdsAnswer = entry => Boolean(entry?.choice || (entry?.note || "").trim());
 const isAnswered = item => holdsAnswer(answerOf(item));
-const seen = answers;
+const pending = unsaved;
+const wasShownSaved = (id, field) => pending[id]?.[field] === "" || (answers_at_load[id]?.[field] && pending[id]?.[field] === undefined);
 const edit = edits => {
   answers = overlay(answers, edits);
   unsaved = overlay(unsaved, edits);
-  if (!db) unsaved = keepFields(unsaved, (id, field, value) => value || seen[id]?.[field]);
+  if (!db) unsaved = keepFields(unsaved, (id, field, value) => value || wasShownSaved(id, field));
   store(CONFIG.storageKey, answers);
   store(UNSAVED_KEY, unsaved);
 };
@@ -395,7 +397,7 @@ const draw = () => {
   $("meter").style.width = `${questions.length ? (count / questions.length) * 100 : 0}%`;
   $("clear").hidden = count === 0;
   $("next").hidden = !questions.some(item => !isAnswered(item) && ITEMS.indexOf(item) !== selected);
-  $("send").disabled = isSending || (count === 0 && !sent) || (isSent && isDelivered() && !hasUnsaved());
+  $("send").disabled = isSending || (count === 0 && !sent && !hasUnsaved()) || (isSent && isDelivered() && !hasUnsaved());
   $("send").textContent = canSend() ? "Send answers" : "Copy answers";
 };
 const select = (index, shouldFocus) => {
