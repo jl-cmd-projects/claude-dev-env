@@ -259,8 +259,8 @@ $("counts").onclick = event => {
 
 const timeFor = item => {
   if (item.bucket === "done") return item.updated_ms ? `Finished ${clock(item.updated_ms)}` : "";
-  if (item.bucket === "stale") return `<b>Silent for ${duration((Date.now() - (item.status_updated_ms ?? item.updated_ms)) / 1000)}</b>`;
   const updated = `Updated ${ago(item.updated_ms)}`;
+  if (item.bucket === "stale") return `<b>Silent for ${duration((Date.now() - (item.status_updated_ms ?? item.updated_ms)) / 1000)}</b> ${updated}`;
   if (item.eta_seconds === 0 && item.eta_is_lower_bound) return `<b>Past its estimate.</b> ${updated}`;
   if (item.eta_seconds !== null) return `<b>${item.eta_is_lower_bound ? "At least " : "About "}${duration(item.eta_seconds)} left.</b> ${updated}`;
   return updated;
@@ -328,12 +328,15 @@ const paint = () => {
   put("stamp", link === "live" ? `Agent hub, live${fetched ? `, sessions read ${ago(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.`);
   const timed = open.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds);
   const next = timed[0];
-  const last_finish_ms = Math.max(0, ...timed.map(item => item.finish_ms ?? 0));
+  const partial = timed.filter(item => item.eta_is_lower_bound);
+  const lastOf = all_items => Math.max(0, ...all_items.map(item => item.finish_ms ?? 0));
+  const last_finish_ms = lastOf(timed.filter(item => !item.eta_is_lower_bound));
   const overdue = open.filter(item => item.eta_seconds === 0 && item.eta_is_lower_bound).length;
   const finish_lines = [
     overdue ? `${count(overdue, "agent")} ${overdue === 1 ? "is past its estimate" : "are past their estimates"}.` : "",
     next ? `Next to finish: ${next.title}, ${next.eta_is_lower_bound ? "at least" : "about"} ${duration(next.eta_seconds)} left.` : "",
-    last_finish_ms ? `${overdue ? "The others" : "All agents with an estimate"} finish ${timed.some(item => item.eta_is_lower_bound) ? "no earlier than" : "around"} ${clock(last_finish_ms)}.` : "",
+    partial.length ? `${count(partial.length, "agent")} ${partial.length === 1 ? "has a partial estimate and finishes" : "have a partial estimate, and the last finishes"} no earlier than ${clock(lastOf(partial))}.` : "",
+    last_finish_ms ? `${overdue || partial.length ? "The others" : "All agents with an estimate"} finish around ${clock(last_finish_ms)}.` : "",
   ].filter(Boolean);
   $("next").hidden = !finish_lines.length || link !== "live";
   put("next", finish_lines.join(" "));

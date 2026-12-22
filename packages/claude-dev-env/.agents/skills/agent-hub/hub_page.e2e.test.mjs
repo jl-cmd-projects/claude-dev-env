@@ -117,7 +117,9 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
   await page.locator('#list').getByText('Timing again').waitFor();
   assert.equal(await agent.evaluate(link => link === document.activeElement), true);
-  assert.match(await page.textContent('#next'), /finish no earlier than \d/);
+  await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
+  await page.locator('#next').getByText('The others finish around').waitFor();
+  assert.match(await page.textContent('#next'), /1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
   await page.click('[data-bucket="working"]');
   assert.equal(await page.isVisible('#hidden-waiting'), false);
 });
