@@ -59,6 +59,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
         CDE_INSTALL_SUBAGENT_MODELS: '0',
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
         CDE_INSTALL_IBELICK_SKILLS: '0',
+        CDE_INSTALL_SESSION_STRIP: '0',
     };
     const packed = checkedRun('npm pack --json', [], {
         cwd: PACKAGE_ROOT,

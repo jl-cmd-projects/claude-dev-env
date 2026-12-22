@@ -29,6 +29,7 @@ function runInstaller(homeDirectory, ...extraArguments) {
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
+            CDE_INSTALL_SESSION_STRIP: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
