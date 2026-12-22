@@ -30,6 +30,9 @@ QUESTION_INPUT = {
 }
 
 
+MODEL_JUDGE_SCRIPT = "ask_judge.py"
+
+
 def question_command_hooks() -> list[str]:
     hook_settings = json.loads(HOOKS_JSON_PATH.read_text(encoding="utf-8-sig"))
     command_lines = []
@@ -39,7 +42,7 @@ def question_command_hooks() -> list[str]:
         if not matches_every_tool and QUESTION_TOOL_NAME not in matcher_text.split("|"):
             continue
         for each_hook in each_group["hooks"]:
-            if each_hook["type"] == "command":
+            if each_hook["type"] == "command" and MODEL_JUDGE_SCRIPT not in each_hook["command"]:
                 command_lines.append(each_hook["command"])
     return command_lines
 

@@ -1,0 +1,62 @@
+"""Behavioral tests that the ask judge hook shows the user nothing but a short refusal of a needless ask."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HOOK_PATH = Path(__file__).resolve().parent / "ask_judge.py"
+STUB_JUDGE = """#!/usr/bin/env python3
+import json, os, sys
+if sys.argv[1:3] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": True}))
+    sys.exit(0)
+prompt = sys.stdin.read()
+name = "ASK_VERDICT" if "Needless asks include" in prompt else "CLAIM_VERDICT"
+print(json.dumps({"result": os.environ[name]}))
+"""
+PASS = '{"ok": true}'
+
+
+def _run_hook(folder: Path, ask_verdict: str, claim_verdict: str) -> str:
+    stub = folder / "claude"
+    stub.write_text(STUB_JUDGE, encoding="utf-8")
+    stub.chmod(0o755)
+    completed = subprocess.run(
+        [sys.executable, str(HOOK_PATH)],
+        input=json.dumps({"tool_name": "AskUserQuestion", "tool_input": {}}),
+        capture_output=True,
+        text=True,
+        check=True,
+        env={
+            **os.environ,
+            "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+            "ASK_VERDICT": ask_verdict,
+            "CLAIM_VERDICT": claim_verdict,
+        },
+    )
+    return completed.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stub judge is a POSIX script")
+def test_a_passing_message_prints_nothing(tmp_path: Path) -> None:
+    assert _run_hook(tmp_path, PASS, PASS) == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stub judge is a POSIX script")
+def test_an_unsourced_claim_reaches_only_the_agent(tmp_path: Path) -> None:
+    answer = json.loads(_run_hook(tmp_path, PASS, '{"ok": false, "reason": "Facts: 1."}'))
+    specific = answer["hookSpecificOutput"]
+    assert "permissionDecision" not in specific
+    assert specific["additionalContext"] == "Facts: 1."
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stub judge is a POSIX script")
+def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path) -> None:
+    answer = json.loads(_run_hook(tmp_path, '{"ok": false, "reason": "Needless ask: x"}', PASS))
+    specific = answer["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert specific["permissionDecisionReason"] == "Needless ask: x"

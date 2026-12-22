@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""PreToolUse judge for every message to the user, with nothing of its own shown to them.
+
+A ``prompt`` hook that blocks prints its whole prompt into the chat. This
+command hook asks the same two questions of the ``claude`` judge and answers::
+
+    needless ask                  -> deny, with the judge's one-line reason
+    claim with no source          -> allow, the reason as additionalContext for the agent
+    both pass, or no judge answer -> no output
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from closing_reply_judge import judge_command, model_answer
+
+from harness.model_judge import judge_executable
+from hooks_constants.ask_judge_constants import (
+    CLAIM_SOURCE_PROMPT,
+    HOOK_INPUT_PLACEHOLDER,
+    JUDGE_TIMEOUT_SECONDS,
+    NEEDED_ASK_PROMPT,
+    VERDICT_PASS_KEY,
+    VERDICT_REASON_KEY,
+)
+
+
+def failure_reason(answer_text: str | None) -> str | None:
+    """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
+    if answer_text is None:
+        return None
+    try:
+        verdict = json.loads(answer_text[answer_text.find("{") : answer_text.rfind("}") + 1])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(verdict, dict) or verdict.get(VERDICT_PASS_KEY) is not False:
+        return None
+    reason = verdict.get(VERDICT_REASON_KEY)
+    return " ".join(reason.split()) if isinstance(reason, str) and reason.strip() else None
+
+
+def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
+    """Return the PreToolUse answer for the two reasons, or None when both pass."""
+    if ask_reason is None and claim_reason is None:
+        return None
+    specific_output: dict[str, object] = {"hookEventName": "PreToolUse"}
+    if ask_reason is not None:
+        specific_output["permissionDecision"] = "deny"
+        specific_output["permissionDecisionReason"] = ask_reason
+    if claim_reason is not None:
+        specific_output["additionalContext"] = claim_reason
+    return {"hookSpecificOutput": specific_output, "suppressOutput": True}
+
+
+def main() -> None:
+    """Judge the hook input on stdin and print the answer, if there is one."""
+    claude_path = judge_executable()
+    if claude_path is None:
+        return
+    hook_input = sys.stdin.read()
+    with ThreadPoolExecutor() as each_pool:
+        all_answers = each_pool.map(
+            lambda each_prompt: model_answer(
+                judge_command(claude_path),
+                each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
+                JUDGE_TIMEOUT_SECONDS,
+            ),
+            (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
+        )
+        ask_reason, claim_reason = (failure_reason(each_answer) for each_answer in all_answers)
+    answer = hook_answer(ask_reason, claim_reason)
+    if answer is not None:
+        print(json.dumps(answer))
+
+
+if __name__ == "__main__":
+    main()

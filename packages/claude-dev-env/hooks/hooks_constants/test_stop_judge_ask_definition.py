@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from hooks_constants.ask_judge_constants import HOOK_INPUT_PLACEHOLDER, NEEDED_ASK_PROMPT
 from hooks_constants.stop_judge_constants import (
     ASK_JUDGE_STATUS_MESSAGE,
     JUDGE_RULES,
@@ -31,20 +32,19 @@ def _ask_judge_groups() -> list[tuple[str, dict]]:
     ]
 
 
-def test_one_prompt_hook_judges_every_tool_that_can_ask_the_user() -> None:
+def test_one_command_hook_judges_every_tool_that_can_ask_the_user() -> None:
     all_judges = _ask_judge_groups()
     assert len(all_judges) == 1
     matcher, judge_hook = all_judges[0]
-    assert judge_hook["type"] == "prompt"
-    assert judge_hook["continueOnBlock"] is True
+    assert judge_hook["type"] == "command"
+    assert judge_hook["command"].endswith("blocking/ask_judge.py")
     assert set(matcher.split("|")) >= set(ALL_ASK_TOOL_NAMES)
 
 
 def test_chat_message_judge_reads_the_tool_input_and_the_shared_definition() -> None:
-    judge_prompt = _ask_judge_groups()[0][1]["prompt"]
-    assert "$ARGUMENTS" in judge_prompt
-    assert NEEDED_ASK_CRITERIA in judge_prompt
-    assert NEEDLESS_ASK_EXAMPLES in judge_prompt
+    assert HOOK_INPUT_PLACEHOLDER in NEEDED_ASK_PROMPT
+    assert NEEDED_ASK_CRITERIA in NEEDED_ASK_PROMPT
+    assert NEEDLESS_ASK_EXAMPLES in NEEDED_ASK_PROMPT
 
 
 def test_stop_judge_reads_the_same_definition_of_a_needed_ask() -> None:
