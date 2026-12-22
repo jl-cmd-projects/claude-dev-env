@@ -21,7 +21,7 @@ Codex reads the same `SKILL.md` from the clone in step 2.
 
 ## House layer
 
-`house.css` loads after `htmlplan.css` and gives the page the [kit's](../artifact-page/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast.
+`house.css` loads after `htmlplan.css` and gives the page the [kit's](../artifact-page/kit.css) look: its colors, type and top band in light and dark, text at 16px or larger, and 7:1 contrast. The labels inside a `doc-machine` diagram keep the plugin's size, because it draws the boxes and arrows to fit them.
 
 Add this font link before it, then paste it into a `<style>` block after the plugin stylesheet, or link it beside the page:
 
@@ -35,4 +35,4 @@ A page a person reads more than once follows [Republish a page](../artifact-page
 
 ## Check before publishing
 
-Render the page at 390px in light and dark. Every text node is 16px or larger and holds 7:1 contrast against its painted background. The page has no console errors and no horizontal scroll.
+Render the page at 390px in light and dark. Every text node holds 7:1 contrast against its painted background, and is 16px or larger outside a `doc-machine` diagram. The page has no console errors and no horizontal scroll.

@@ -57,7 +57,6 @@ def _repository_with_page(
         ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
         ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
         ("p {}</style></iframe><style>", "<iframe><style data-kit=docket>"),
-        ("p {}</style></noscript><style>", "<noscript><style data-kit=docket>"),
         (
             "p {}</style></template><style>",
             "<template><template></template><style data-kit=docket>",
@@ -92,6 +91,18 @@ def test_should_fail_an_edited_block_however_its_tag_is_written(
 ) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
         _repository_with_page(tmp_path, _KIT_TEXT.replace("#111", "#222"), opening_tag)
+    )
+    assert exit_code == FINDINGS_EXIT_CODE
+    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html: defect: " in stdout_text
+
+
+def test_should_fail_an_edited_block_shown_when_scripts_are_off(tmp_path: Path) -> None:
+    exit_code, stdout_text, _stderr_text = run_policy(
+        _repository_with_page(
+            tmp_path,
+            "p {}</style></noscript><style>",
+            '<head><noscript><style data-kit="docket">',
+        )
     )
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html: defect: " in stdout_text

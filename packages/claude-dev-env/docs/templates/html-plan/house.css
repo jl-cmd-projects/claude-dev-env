@@ -34,7 +34,12 @@ doc-changes, doc-changes b, .ch-tag, .ch-n, .q-head, .q-via, .q-from, .q-at, .q-
 .nw-askrow, .nw-askrow .k, .nw-askrow .s, .nw-askrow .q small, .nw-asks .ttl, .nw-asks .ttl b, .nw-bar .nw-respond .n, .nw-btn, .nw-cbtn, .nw-err, .nw-next, .nw-pin-dot, .nw-pin-list, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-respond, .nw-send-state, .nw-sheet .hint, .nw-toast, .nw-toc, .nw-toc a, .nw-toc .ttl,
 .sc-ent td, .sc-ent tr.pk td.f::before, .cl-row .cl-nm::before, .cl-row .cl-nm::after, .cl-det doc-code, .cl-ex-kind, .cl-ex-note, .cl-files, .cl-file,
 .tr-row .tr-name::after, doc-ask label doc-code, .mc-kind, .mc-events .lbl::after, .mc-path .lbl, .mc-log td, .mc-desc,
-svg.nw text { font-size: 16px !important; }
+h2 .sec-n, kbd, samp, ol.steps > li::before, doc-note::before, .c-head, .c-body, .c-pin, doc-code .c-edit, .fig-cap .legend, .sc-ent, .sc-ent h5,
+doc-calls, .cl-acts button, .cl-det, .cl-ex-hd, .cl-files-h, doc-tree, doc-claim[data-l="2"] > .pl-row > .pl-claim, .mk-frame.browser .mk-bar .url,
+doc-ask.changed::after, doc-ask textarea, doc-ask input[type="text"], doc-ask select, doc-ask .range-row, doc-ask ol.rank li::before,
+doc-ask ol.rank li button, h3 .anchor, .nw-pop.note .k, .mc-head, .mc-btn, .mc-say, .mc-say .now,
+.mc-events .lbl, .mc-ev, .mc-path, .mc-log, .mc-card, .mc-name, .mc-here, .mc-go, .mc-stage > .stage-h, .stage-h,
+svg.nw:not(.machine) text { font-size: 16px !important; }
 
 .nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }
