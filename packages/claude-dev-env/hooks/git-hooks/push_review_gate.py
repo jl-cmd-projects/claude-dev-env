@@ -135,11 +135,11 @@ def _carries_no_files(repo_dir: Path, commit: str) -> bool:
 
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
     if published_base:
-        return f"git diff {published_base} {commit}"
+        return f"git --no-replace-objects diff {published_base} {commit}"
     if not all_remote_names:
-        return f"git log -p {commit}"
+        return f"git --no-replace-objects log -p {commit}"
     all_exclusions = [f"--remotes={each_name}" for each_name in all_remote_names]
-    return COMMAND_WORD_SEPARATOR.join(["git log -p", commit, "--not", *all_exclusions])
+    return COMMAND_WORD_SEPARATOR.join(["git --no-replace-objects log -p", commit, "--not", *all_exclusions])
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
