@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.212.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.0...claude-dev-env-v8.212.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **hooks:** count only network remotes as reviewed push history ([#3171](https://github.com/jl-cmd-projects/claude-dev-env/issues/3171)) ([b17765c](https://github.com/jl-cmd-projects/claude-dev-env/commit/b17765c47b1deecaa0cdefc059575db12956abf3))
+* **hooks:** count review rounds before and after opening a pull request as one ([#3172](https://github.com/jl-cmd-projects/claude-dev-env/issues/3172)) ([522f6b8](https://github.com/jl-cmd-projects/claude-dev-env/commit/522f6b815ca953a46c9e9220752ede403710123d))
+
 ## [8.212.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.211.0...claude-dev-env-v8.212.0) (2026-12-23)
 
 
