@@ -878,6 +878,70 @@ def test_should_leave_out_the_earlier_commits_of_a_branch_the_turn_brings_up_to_
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
+def land_on_the_remote_main_after_the_prompt(repository: Path) -> None:
+    git(repository, "worktree", "add", "-q", "--detach", "../elsewhere", "main")
+    elsewhere = repository.parent / "elsewhere"
+    (elsewhere / "src" / "queue.py").write_text("finished = 1\n")
+    git(elsewhere, "add", "-A")
+    git(elsewhere, "commit", "-q", "-m", "work by someone else")
+    git(repository, "update-ref", "refs/remotes/origin/main", git(elsewhere, "rev-parse", "HEAD"))
+    git(repository, "worktree", "remove", "--force", "../elsewhere")
+
+
+@pytest.mark.parametrize(
+    "all_git_arguments",
+    [
+        ("merge", "-q", "--ff-only", "origin/main"),
+        ("reset", "-q", "--hard", "origin/main"),
+        ("switch", "-q", "-c", "fresh", "origin/main"),
+        ("rebase", "-q", "origin/main"),
+    ],
+)
+def test_should_review_only_the_turns_lines_when_new_main_commits_arrive_mid_turn(
+    project: Path, gate_environment: dict[str, str], all_git_arguments: tuple[str, ...]
+) -> None:
+    repository = project / "app"
+    git(repository, "update-ref", "refs/remotes/origin/main", "main")
+    run_hook(gate_environment, "UserPromptSubmit")
+    land_on_the_remote_main_after_the_prompt(repository)
+    git(repository, *all_git_arguments)
+    assert run_hook(gate_environment, "Stop") == {}
+    assert review_calls(gate_environment) == []
+    run_hook(gate_environment, "UserPromptSubmit")
+    add_log_line(repository)
+    assert "reason" in run_hook(gate_environment, "Stop")
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+def test_should_review_the_turns_own_edit_beside_main_commits_that_arrive_mid_turn(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    git(repository, "update-ref", "refs/remotes/origin/main", "main")
+    run_hook(gate_environment, "UserPromptSubmit")
+    add_log_line(repository)
+    land_on_the_remote_main_after_the_prompt(repository)
+    git(repository, "merge", "-q", "--ff-only", "origin/main")
+    assert "reason" in run_hook(gate_environment, "Stop")
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+@pytest.mark.parametrize(
+    "commit_subject", ["log each update", "log it (start)", "undo the Fast-forward"]
+)
+def test_should_review_a_commit_the_turn_makes_on_main_and_pushes(
+    project: Path, gate_environment: dict[str, str], commit_subject: str
+) -> None:
+    repository = project / "app"
+    git(repository, "update-ref", "refs/remotes/origin/main", "main")
+    run_hook(gate_environment, "UserPromptSubmit")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", commit_subject)
+    git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert "reason" in run_hook(gate_environment, "Stop")
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
 def test_should_skip_a_turn_that_changed_more_than_thirty_files(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
