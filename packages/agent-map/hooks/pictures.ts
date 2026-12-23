@@ -36,7 +36,7 @@ const STYLE = '<style>.live{animation:live 1.4s ease-in-out infinite}@keyframes 
 
 export const colorOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.color : KINDS[action.kind].color)
 const liveClass = (action: AgentMapAction): string => (action.outcome === 'running' ? ' class="live"' : '')
-const picture = (width: number, height: number, body: string, shape: string): string =>
+const picture = (width: number, height: number, body: string, shape = `width="${width}" height="${height}"`): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" ${shape}>${STYLE}${body}</svg>`
 
 const pip = (action: AgentMapAction, index: number): string =>
@@ -65,8 +65,9 @@ const iconOf = (action: AgentMapAction): Icon => (action.outcome === 'failed' ? 
 const drawnIcon = (icon: Icon, color: string, x: number, y: number): string =>
   `<g transform="translate(${x} ${y})" color="${color}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</g>`
 
-export const icon = (action: AgentMapAction): string =>
-  picture(ICON_SIZE, ICON_SIZE, drawnIcon(iconOf(action), colorOf(action), 0, 0), `width="${ICON_SIZE}" height="${ICON_SIZE}"`)
+export const icon = (action: AgentMapAction): string => picture(ICON_SIZE, ICON_SIZE, drawnIcon(iconOf(action), colorOf(action), 0, 0))
+
+const leadSign = (action: AgentMapAction): string => drawnIcon(iconOf(action), ICON_INK, (LEAD_WIDTH - ICON_SIZE) / 2, (TILE_HEIGHT - ICON_SIZE) / 2)
 
 const STACK_OFFSET = 4
 
@@ -78,9 +79,8 @@ export function stackTile(actions: readonly AgentMapAction[], focus: Focus): str
   const opacity = focus === 'faded' ? FADED_OPACITY : 1
   const plate = (x: number, strength: number): string =>
     `<rect x="${x}" y="${TILE_INSET}" width="${LEAD_WIDTH - TILE_INSET * 2}" height="${TILE_HEIGHT - TILE_INSET * 2}" rx="${TILE_ROUNDING}" fill="${colorOf(first)}" opacity="${strength}"/>`
-  const sign = drawnIcon(iconOf(first), ICON_INK, (LEAD_WIDTH - ICON_SIZE) / 2, (TILE_HEIGHT - ICON_SIZE) / 2)
-  const body = plate(TILE_INSET + STACK_OFFSET, FOLLOWER_OPACITY) + plate(TILE_INSET, 1) + sign
-  return picture(STACK_WIDTH, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(first)}>${body}</g></g>`, `width="${STACK_WIDTH}" height="${TILE_HEIGHT}"`)
+  const body = plate(TILE_INSET + STACK_OFFSET, FOLLOWER_OPACITY) + plate(TILE_INSET, 1) + leadSign(first)
+  return picture(STACK_WIDTH, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(first)}>${body}</g></g>`)
 }
 
 export const tileWidth = (isLead: boolean): number => (isLead ? LEAD_WIDTH : FOLLOWER_WIDTH)
@@ -91,6 +91,6 @@ export function tile(action: AgentMapAction, isLead: boolean, focus: Focus): str
   const down = TILE_HEIGHT - TILE_INSET * 2
   const opacity = focus === 'faded' ? FADED_OPACITY : focus === 'lit' || isLead ? 1 : FOLLOWER_OPACITY
   const ground = `<rect x="${TILE_INSET}" y="${TILE_INSET}" width="${across}" height="${down}" rx="${TILE_ROUNDING}" fill="${colorOf(action)}"/>`
-  const mark = isLead ? drawnIcon(iconOf(action), ICON_INK, (LEAD_WIDTH - ICON_SIZE) / 2, (TILE_HEIGHT - ICON_SIZE) / 2) : ''
-  return picture(width, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(action)}>${ground}${mark}</g></g>`, `width="${width}" height="${TILE_HEIGHT}"`)
+  const mark = isLead ? leadSign(action) : ''
+  return picture(width, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(action)}>${ground}${mark}</g></g>`)
 }

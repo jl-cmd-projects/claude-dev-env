@@ -1,7 +1,7 @@
 import type { Elements } from 'claude-code'
 
 import type { AgentMapDrill, AgentMapJournal } from '../types'
-import { FAILED, STATUS_MARKS } from './view'
+import { FAILED, STATUS_GLYPHS } from './view'
 import type { StepView } from './view'
 
 export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'> & { Svg: Elements['desktop']['Svg'] | null }
@@ -13,4 +13,4 @@ export const OPENED_FILL = '#80808033'
 export const CARD_FILL = '#80808022'
 
 export const failureMark = (step: StepView): string => (step.failures ? ` ${FAILED.glyph}` : '')
-export const stepLine = (step: StepView): string => `${STATUS_MARKS[step.status].glyph} ${step.title}${failureMark(step)}`
+export const stepLine = (step: StepView): string => `${STATUS_GLYPHS[step.status]} ${step.title}${failureMark(step)}`

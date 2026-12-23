@@ -145,8 +145,9 @@ export const register: Register = on => {
       if (change) await changePlan($, change)
       return answer
     }
-    if (helperOf(call)) {
-      await apply($, { kind: 'helperCalled', helperId: helperOf(call) })
+    const helperId = helperOf(call)
+    if (helperId) {
+      await apply($, { kind: 'helperCalled', helperId })
       return next(e)
     }
     const id = e.tool_use_id
@@ -156,13 +157,7 @@ export const register: Register = on => {
       throw error
     })
     const said = answer as ToolAnswer
-    await apply($, {
-      kind: 'actionEnded',
-      id,
-      shape: kindAtEnd(call, said),
-      outcome: outcomeOf(said),
-      helperId: helperStarted(said),
-    })
+    await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said), helperId: helperStarted(said) })
     pace = { ...pace, batch: [...pace.batch, id] }
     labelInBackground($)
     return answer

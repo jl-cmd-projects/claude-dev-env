@@ -5,7 +5,7 @@ import { pressGroup, pressMark } from './drill'
 import { BRANCH_HEIGHT, PIPS_HEIGHT, branch, colorOf, pips } from './pictures'
 import { CARD_FILL, GAP_CELLS, OPENED_FILL, failureMark, stepLine } from './scene'
 import type { Scene, Table } from './scene'
-import { FAILED, KINDS, KIND_ORDER, STATUS_MARKS, actionsOf, placesOf, standingOf, stepsOf } from './view'
+import { FAILED, KINDS, KIND_ORDER, STATUS_GLYPHS, actionsOf, glyphOf, placesOf, standingOf, stepsOf } from './view'
 import type { PlaceView, StepView } from './view'
 
 type Lane = { name: string; holds: (action: AgentMapAction) => boolean }
@@ -27,7 +27,6 @@ const BRANCH_LANES: readonly Lane[] = [
   { name: 'Helpers', holds: action => action.kind === 'helper' },
 ]
 
-const glyphOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.glyph : KINDS[action.kind].glyph)
 const markInWords = (action: AgentMapAction): string => `${KINDS[action.kind].lane}: ${action.label}, ${action.outcome}`
 
 function recent(scene: Scene, room: number): { shown: readonly AgentMapAction[]; earlier: number } {
@@ -169,12 +168,11 @@ function places(table: Table, scene: Scene): RenderElement {
 
 function planRow({ Box, Button, Svg, Text }: Table, scene: Scene, step: StepView): RenderElement {
   const isCurrent = step.status === 'in_progress'
-  const { glyph } = STATUS_MARKS[step.status]
   return (
     <Button key={`list:${step.id}`} plain label={stepLine(step)} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
       {Svg && (
         <Box width={scene.columns} gap={GAP_CELLS}>
-          <Text dimColor={step.status === 'pending'} {...(step.status === 'completed' ? { color: 'success' } : isCurrent ? { color: 'suggestion' } : {})}>{glyph}</Text>
+          <Text dimColor={step.status === 'pending'} {...(step.status === 'completed' ? { color: 'success' } : isCurrent ? { color: 'suggestion' } : {})}>{STATUS_GLYPHS[step.status]}</Text>
           <Box flexGrow={1} flexShrink={1} minWidth={0} gap={GAP_CELLS}>
             <Text wrap="truncate-end" maxLines={1} weight={isCurrent ? 'semibold' : 'regular'} dimColor={step.status === 'pending'}>{step.title}</Text>
             {step.failures > 0 && <Text color="error">{failureMark(step).trim()}</Text>}

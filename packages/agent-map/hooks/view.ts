@@ -26,12 +26,7 @@ export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: s
 export const KIND_ORDER = Object.keys(KINDS) as AgentMapKind[]
 export const DONE_COLOR = '#2fa57a'
 export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as const
-export const STATUS_MARKS: Record<AgentMapStatus, { glyph: string; words: string }> = {
-  completed: { glyph: '✓', words: 'done' },
-  in_progress: { glyph: '●', words: 'under way' },
-  paused: { glyph: '◐', words: 'started, waiting' },
-  pending: { glyph: '○', words: 'not started' },
-}
+export const STATUS_GLYPHS: Record<AgentMapStatus, string> = { completed: '✓', in_progress: '●', paused: '◐', pending: '○' }
 
 const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
 export const NEEDS_PERSON = 'Needs you'
@@ -44,6 +39,7 @@ const callsIn = (action: AgentMapAction): number => Math.max(1, action.helperCal
 const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number =>
   actions.filter(action => action.kind === kind).reduce((sum, action) => sum + callsIn(action), 0)
 const isFailed = (action: AgentMapAction): boolean => action.outcome === 'failed'
+export const glyphOf = (action: AgentMapAction): string => (isFailed(action) ? FAILED.glyph : KINDS[action.kind].glyph)
 
 function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string {
   if (step.title) return step.title
@@ -142,8 +138,7 @@ export function standingOf(journal: AgentMapJournal, isWorking: boolean): Standi
   }
   if (!isWorking) return { ...restingStanding(journal), stuckActionId: '' }
   const stuck = stuckOn(journal)
-  if (stuck) return { word: 'Stuck', tone: 'error', now: doingOf(journal), sentence: sentenceOf(journal), stuckActionId: stuck.action.id }
-  return { word: '', tone: 'suggestion', now: doingOf(journal), sentence: sentenceOf(journal), stuckActionId: '' }
+  return { word: stuck ? 'Stuck' : '', tone: stuck ? 'error' : 'suggestion', now: doingOf(journal), sentence: sentenceOf(journal), stuckActionId: stuck?.id ?? '' }
 }
 
 export function placesOf(journal: AgentMapJournal): PlaceView[] {

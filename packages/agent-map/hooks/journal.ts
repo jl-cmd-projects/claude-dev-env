@@ -124,13 +124,13 @@ function failuresAtEnd(actions: readonly AgentMapAction[]): number {
   return actions.length - 1 - actions.findLastIndex(action => action.outcome !== 'failed')
 }
 
-export function stuckOn(journal: AgentMapJournal): { action: AgentMapAction; times: number } | null {
+export function stuckOn(journal: AgentMapJournal): AgentMapAction | null {
   const settled = journal.actions.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
   const last = settled.findLast(action => action.outcome === 'failed' || action.kind === 'run')
   if (last?.outcome !== 'failed') return null
   const sameAttempt = settled.filter(action => action.attempt === last.attempt && action.kind === last.kind)
   const times = Math.max(failuresAtEnd(sameAttempt), failuresAtEnd(settled))
-  return times >= STUCK_AT ? { action: last, times } : null
+  return times >= STUCK_AT ? last : null
 }
 
 function actionEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'actionEnded' }>): AgentMapJournal {
@@ -140,12 +140,11 @@ function actionEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { ki
   const isNew = isLaunched && !action.helpers.some(helper => helper.id === event.helperId)
   const helpers = isNew ? [...action.helpers, { id: event.helperId, isRunning: true }] : action.helpers
   const isLeftRunning = isLaunched && helpers.some(helper => helper.isRunning)
-  const settled = withAction(
+  return withAction(
     journal,
     each => each === action,
     each => ({ ...each, kind: event.shape, helpers, outcome: isLeftRunning ? 'running' : event.outcome }),
   )
-  return settled
 }
 
 function prompted(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'prompted' }>): AgentMapJournal {

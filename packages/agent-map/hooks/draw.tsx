@@ -11,7 +11,7 @@ import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
-import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, hasContent, standingOf, stepsOf } from './view'
+import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, glyphOf, hasContent, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
 import { DRAWINGS } from './views'
 
@@ -37,7 +37,6 @@ const MARKS: Record<Mark, Look> = {
 }
 const OUTCOME_WORDS = { running: 'running', passed: '', failed: 'failed', stopped: 'stopped' } as const
 
-const glyphOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.glyph : KINDS[action.kind].glyph)
 const inWords = (action: AgentMapAction): string => [glyphOf(action), action.label, OUTCOME_WORDS[action.outcome]].filter(Boolean).join(' ')
 
 function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing): RenderElement {
