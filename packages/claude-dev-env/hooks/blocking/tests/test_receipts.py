@@ -289,3 +289,21 @@ def test_should_read_the_finding_count_of_a_pass_recorded_at_a_head() -> None:
     assert recorded_open_finding_count("Tools", HEAD[:7]) == 3
     assert recorded_open_finding_count("tools", "9" * 40) is None
     assert recorded_open_finding_count("other", HEAD) is None
+
+
+FILED_FIELDS = {"pass": 4, "filed": "https://github.com/acme/tools/issues/40"}
+
+
+@pytest.mark.parametrize(
+    ("findings", "all_extra_fields", "is_accepted"),
+    [
+        (1, {}, True),
+        (1, {"security": 1}, False),
+        (2, {"ruled_out": 1, "ruling_lines": ["a.py:1"]}, True),
+    ],
+)
+def test_should_open_on_a_filed_pass_that_holds_no_security_finding(
+    findings: int, all_extra_fields: dict[str, object], is_accepted: bool
+) -> None:
+    _write_open_receipt(findings, {**FILED_FIELDS, **all_extra_fields})
+    assert has_clean_open_review("acme", "tools", HEAD) is is_accepted

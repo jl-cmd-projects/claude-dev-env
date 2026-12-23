@@ -374,21 +374,42 @@ class UnreadRoundsError(Exception):
 def _capped_open_rounds(
     owner: str, repo: str, all_earlier_shas: list[str], branch: str
 ) -> list[dict[str, object]]:
-    if not is_round_capped(owner, repo):
+    all_rounds = open_rounds_at(owner, repo, all_earlier_shas, branch) if is_round_capped(owner, repo) else []
+    if not all_rounds:
         return []
-    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
-    all_rounds = open_rounds_at(owner, repo, all_earlier_shas, branch)
+    default_branch = _default_branch()
+    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch)
     all_heads = [str(each_round[RECEIPT_HEAD_KEY]) for each_round in all_rounds]
-    if all_heads and not all(is_stored_locally(each_commit, None) for each_commit in (base, *all_heads)):
+    if not all(is_stored_locally(each_commit, None) for each_commit in (base, *all_heads)):
         raise UnreadRoundsError(
             f"{len(all_heads)} earlier rounds are recorded on {branch}, and git cannot read them or "
-            f"{base} here: fetch the default branch and run this from the checkout of the branch"
+            f"{base} here: run `git fetch origin +refs/heads/{default_branch}:{base}`, then run this "
+            "from the checkout of the branch"
         )
-    return [
-        each_round
-        for each_round, each_head in zip(all_rounds, all_heads)
-        if adds_content_to_base(each_head, base, None)
-    ]
+    return open_rounds_at(owner, repo, _shas_after_merged_work(all_earlier_shas, base), branch)
+
+
+def _shas_after_merged_work(all_earlier_shas: list[str], base: str) -> list[str]:
+    """Return the commits after the newest one whose content the base holds.
+
+    A squash on the base conflicts with the older commits it holds when they
+    changed the same lines, so the newest held commit marks them all merged::
+
+        c1, c2 edit one line, base squashed c2, then c3 -> [c3]
+        base holds none of c1, c2                       -> [c1, c2]
+
+    Args:
+        all_earlier_shas: Full commit names, oldest first.
+        base: The base branch reference git reads.
+
+    Returns:
+        The commits that hold unmerged work, oldest first.
+    """
+    for each_position in range(len(all_earlier_shas), 0, -1):
+        each_sha = all_earlier_shas[each_position - 1]
+        if is_stored_locally(each_sha, None) and not adds_content_to_base(each_sha, base, None):
+            return all_earlier_shas[each_position:]
+    return all_earlier_shas
 
 
 def _pull_request_open_rounds(
