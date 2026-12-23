@@ -23,7 +23,7 @@ if verb == "view":
     if tag not in assets_by_tag:
         exit_code = 1
     else:
-        print(json.dumps({"tagName": tag, "assets": assets_by_tag[tag]}))
+        print(json.dumps({"assets": assets_by_tag[tag]}))
 elif verb == "create":
     assets_by_tag[tag] = []
 elif verb == "upload":
@@ -39,13 +39,13 @@ sys.exit(exit_code)
 DRIVER = """import os, runpy, subprocess, sys
 from pathlib import Path
 
-real_run = subprocess.run
+original_run = subprocess.run
 
 
 def run_with_stand_in(command, **options):
     if command[0] == "gh":
         command = [sys.executable, os.environ["FAKE_GH"], *command[1:]]
-    return real_run(command, **options)
+    return original_run(command, **options)
 
 
 subprocess.run = run_with_stand_in
