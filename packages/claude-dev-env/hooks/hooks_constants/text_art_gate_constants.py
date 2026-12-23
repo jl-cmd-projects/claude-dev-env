@@ -6,7 +6,6 @@ import re
 
 SWITCH_ENVIRONMENT_VARIABLE = "CLAUDE_TEXT_ART_GATE"
 SWITCH_OFF_VALUE = "off"
-
 FENCE_BLOCK_PATTERN = re.compile(
     r"^[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*(?P<language>[^\s`{]*)[^\n]*\n?"
     r"(?P<body>.*?)(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)",
@@ -18,16 +17,17 @@ QUOTE_PREFIX_PATTERN = re.compile(r"^\s*(?:>\s?)+")
 HTML_COMMENT_PATTERN = re.compile(r"<!--|--!?>(?=\s*$)")
 TOOL_LINE_NUMBER_PATTERN = re.compile(r"^\s*\d+(?:\t|→)")
 RULE_LINE_PATTERN = re.compile(r"^[\s─━═╌╍┄┅┈┉-]+$")
-TABLE_BLOCK_PATTERN = re.compile(
-    r"^.*\|.*\n[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+(?:[ \t]*:?-+:?)?[ \t]*$(?:\n.*\|.*)*",
+IGNORED_BLOCK_PATTERN = re.compile(
+    r"^.*\|.*\n[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+(?:[ \t]*:?-+:?)?[ \t]*$(?:\n.*\|.*)*"
+    r"|(?<![^\n]\n)^[ \t]*[←-⇿▲▼][ \t]*$(?!\n[^\n])",
     re.MULTILINE,
 )
 BOX_CHARACTER_PATTERN = re.compile(r"[─-╿]")
-ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+|^[ \t|]*[|`]-- ")
-ASCII_EDGE_PATTERN = re.compile(r"(?<!\))(?:^|\s)(?:->|<?-{2,}>|<-{2,}|<?={2,}>)(?=\s|$)")
+ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+|^[ \t|]*[|`+]--[ \t]*[\w.]")
+ASCII_EDGE_PATTERN = re.compile(r"<?-{2,}>|<-{2,}|<?={2,}>|(?<!\))(?:^|\s)->(?=\s|$)")
 ARROW_GLYPH_PATTERN = re.compile(r"[←-⇿▲▶▼◀➔➜⟵-⟿]")
 CONNECTOR_LINE_PATTERN = re.compile(r"^[\s|v^+<>=/\\─-╿←-⇿▲▶▼◀➔➜⟵-⟿-]+$")
-VERTICAL_CONNECTOR_PATTERN = re.compile(r"[|v^│┃║↑↓⇑⇓▲▼]|/\s+\\")
+VERTICAL_CONNECTOR_PATTERN = re.compile(r"[|v│┃║↑↓⇑⇓▲▼]|/\s+\\|\\\s+/")
 MINIMUM_DRAWN_LINES = 2
 ALL_TOOL_OUTPUT_RECORD_TYPES = frozenset(
     {"tool_result", "function_call_output", "custom_tool_call_output"}
