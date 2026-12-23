@@ -3199,15 +3199,19 @@ def test_should_not_count_a_round_twice_when_it_has_both_records(
     assert "pass 3" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("open_count", [0, 1, 3])
 def test_should_refuse_an_open_round_the_pull_request_has_no_room_for(
-    rounds: list[str], capsys: pytest.CaptureFixture[str]
+    open_count: int, rounds: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for each_head in rounds[:4]:
+    for each_head in rounds[:open_count]:
+        _record("open", each_head, 1)
+    for each_head in rounds[open_count:4]:
         _record("12", each_head, 1)
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
-    _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    all_filing = _filing(rounds[:open_count]) if open_count else ("--filed", ISSUE_LINK)
+    _record("12", rounds[3], 1, *all_filing)
     assert _record("open", rounds[4], 0).startswith("CLEAN")
 
 
@@ -3220,18 +3224,21 @@ def test_should_name_the_fetch_when_the_default_branch_is_missing(
     _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     with pytest.raises(SystemExit):
         _record("open", rounds[3], 1, *_filing(rounds[:3]))
-    assert "git fetch origin main" in capsys.readouterr().err
+    assert "git remote set-head origin --auto" in capsys.readouterr().err
+    assert "rounds were not counted" in _record("open", rounds[3], 1)
 
 
 def test_should_not_name_rounds_to_a_preset_repository(
-    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
     verdict = _record("12", rounds[3], 1)
     assert "--filed <issue url>" in verdict
-    assert "--rounds" not in verdict
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
+    assert "--rounds" not in verdict + capsys.readouterr().err.partition("error:")[2]
 
 
 def test_should_keep_the_branch_of_a_head_the_local_branch_does_not_have_yet(
@@ -3241,6 +3248,10 @@ def test_should_keep_the_branch_of_a_head_the_local_branch_does_not_have_yet(
     _git(folder, "reset", "--quiet", "--hard", rounds[0])
     _git(folder, "update-ref", "-d", "refs/remotes/origin/feature")
     assert "recorded with no branch" not in _record("open", rounds[1], 1)
+    _git(folder, "branch", "--quiet", "-D", "main")
+    _git(folder, "checkout", "--quiet", "-b", "main", "refs/remotes/origin/main")
+    _git(folder, "branch", "--quiet", "-D", "feature")
+    assert "recorded with no branch" in _record("open", rounds[2], 1)
 
 
 def test_should_say_that_a_clean_pass_on_a_detached_checkout_has_no_branch(
@@ -3266,11 +3277,23 @@ def test_should_hold_a_security_finding_after_another_head_is_recorded(
     assert _record(filing_target, rounds[3], 1, *_filing(rounds[:3])).startswith("FILED")
 
 
+@pytest.mark.parametrize("all_last_options", [("0",), ("1", "--security", "1")])
+def test_should_judge_the_newest_round_when_open_rounds_follow_numbered_ones(
+    all_last_options: tuple[str, ...], rounds: list[str]
+) -> None:
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("open", rounds[2], 1)
+    _record("open", rounds[3], int(all_last_options[0]), *all_last_options[1:])
+    assert _record("12", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("used_target", ["open", "12"])
 def test_should_give_new_work_on_a_used_up_branch_a_way_on(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+    used_target: str, rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     for each_head in rounds[:4]:
-        _record("open", each_head, 1)
+        _record(used_target, each_head, 1)
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "new branch name" in capsys.readouterr().err
