@@ -100,7 +100,7 @@ def text_art_line(text: str, transcript_path: object) -> str | None:
             for each_line in each_segment
             if _is_drawn_line(each_line, each_is_fenced)
         ]
-        neighbors = zip(each_segment, each_segment[1:], each_segment[1:][1:])
+        neighbors = zip(each_segment, each_segment[1:], each_segment[1:][1:], strict=False)
         is_joining = any(
             _is_connector_line(line) and above.strip() and below.strip()
             for above, line, below in neighbors
