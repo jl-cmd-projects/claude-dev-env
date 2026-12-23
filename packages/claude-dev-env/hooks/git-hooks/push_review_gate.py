@@ -89,18 +89,16 @@ def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bo
 
 
 def _is_folder_on_this_machine(repo_dir: Path, address: str) -> bool:
-    if NETWORK_REMOTE_PATTERN.match(address):
-        return False
     if address.startswith(FILE_ADDRESS_PREFIX) or any(each_mark in address for each_mark in ALL_PATH_SEPARATORS):
         return True
     return (repo_dir / address).is_dir()
 
 
 def _holds_server_history(repo_dir: Path, remote: str) -> bool:
-    all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
     if not _is_network_remote(repo_dir, remote):
         return False
-    if _is_network_remote(repo_dir, remote, "--push", "--all"):
+    all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+    if any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_push_addresses):
         return True
     return not any(_is_folder_on_this_machine(repo_dir, each_address) for each_address in all_push_addresses)
 
