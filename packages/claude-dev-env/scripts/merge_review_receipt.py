@@ -1101,13 +1101,36 @@ def _is_own_work_of(branch: str, head: str) -> bool:
     if not all_holding_references:
         branch_reference = LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch)
         default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch)
+        local_default_reference = LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=default_branch)
         return (
             _is_ancestor(branch_reference, head) is True
             and _is_ancestor(branch_reference, default_reference) is False
+            and _is_ancestor(branch_reference, local_default_reference) is not True
+            and not _is_on_a_local_branch(head)
         )
     return all(
         _is_reference_of(each_reference, branch) for each_reference in all_holding_references
     )
+
+
+def _is_on_a_local_branch(head: str) -> bool:
+    try:
+        completed = subprocess.run(
+            [
+                "git",
+                *ALL_HOLDING_REFERENCE_ARGUMENTS,
+                CONTAINS_OPTION_TEMPLATE.format(commit=head),
+                LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch="").rstrip("/"),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+            env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return completed.returncode != 0 or bool(completed.stdout.strip())
 
 
 def _is_ancestor(earlier: str, later: str) -> bool | None:
@@ -1489,6 +1512,17 @@ def _position(head: str, all_commits: Sequence[str]) -> int:
     )
 
 
+def _is_recorded_after(slug: str, open_head: str, number: int) -> bool:
+    owner, repo = slug.split("/", 1)
+    open_path = open_receipt_path(owner, repo, open_head)
+    numbered_path = receipt_path(owner, repo, number)
+    return (
+        open_path.is_file()
+        and numbered_path.is_file()
+        and open_path.stat().st_mtime_ns > numbered_path.stat().st_mtime_ns
+    )
+
+
 def _check_cap(
     parser: argparse.ArgumentParser,
     parsed: argparse.Namespace,
@@ -1526,12 +1560,14 @@ def _check_cap(
     all_own_commits = _own_commits_up_to(parsed.head) or []
     previous_head = str((all_pull_request_fields or {}).get(RECEIPT_HEAD_KEY))
     previous_position = _position(previous_head, all_own_commits)
-    is_open_round_newer = (
-        bool(all_earlier_open_rounds)
-        and previous_position >= 0
-        and _position(str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY]), all_own_commits)
-        > previous_position
+    last_open_head = str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY]) if all_earlier_open_rounds else ""
+    is_open_round_newer = bool(last_open_head) and (
+        _position(last_open_head, all_own_commits) > previous_position
+        if previous_position >= 0
+        else _is_recorded_after(parsed.slug, last_open_head, number)
     )
+    is_older_head = bool(all_pull_request_fields) and _is_ancestor(parsed.head, previous_head) is True
+    round_count = max(recorded_count, len(all_round_heads if is_older_head else all_earlier_heads))
     last_round = (
         all_earlier_open_rounds[-1]
         if all_earlier_open_rounds and (is_open_round_newer or not all_pull_request_fields)
@@ -1541,7 +1577,7 @@ def _check_cap(
     is_new_head = not same_commit(previous_head, parsed.head) and not (
         is_open_head and (parsed.number == OPEN_TARGET_WORD or not all_pull_request_fields)
     )
-    if last_round and is_new_head and is_past_full_passes(max(recorded_count, len(all_earlier_heads))):
+    if last_round and is_new_head and is_past_full_passes(round_count):
         _refuse_a_round_past_the_cap(parser, parsed, last_round, number)
     return len(all_earlier_heads) + 1
 

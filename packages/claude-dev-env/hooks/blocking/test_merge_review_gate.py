@@ -3341,14 +3341,20 @@ def test_should_hold_the_cap_through_an_amend_on_a_pull_request(
     assert "used up" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("open_count", [0, 1, 2, 3])
 def test_should_not_file_an_earlier_head_in_place_of_the_last_round(
-    rounds: list[str], capsys: pytest.CaptureFixture[str]
+    open_count: int, rounds: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for each_head in rounds[:4]:
+    for each_head in rounds[:open_count]:
+        _record("open", each_head, 1)
+    for each_head in rounds[open_count:4]:
         _record("12", each_head, 1)
+    all_names = _filing(rounds[: min(open_count, 2)]) if open_count else ("--filed", ISSUE_LINK)
     with pytest.raises(SystemExit):
-        _record("12", rounds[0], 1, "--filed", ISSUE_LINK)
+        _record("12", rounds[2], 1, *all_names)
     assert "used up" in capsys.readouterr().err
+    all_names = _filing(rounds[:open_count]) if open_count else ("--filed", ISSUE_LINK)
+    assert _record("12", rounds[3], 1, *all_names).startswith("FILED")
 
 
 @pytest.mark.parametrize("default_name", ["main", "master"])
@@ -3377,3 +3383,27 @@ def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
     assert "under number 12" in capsys.readouterr().err
     assert _record("12", rounds[3], 1, *_filing([rounds[2]])).startswith("FILED")
     assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("all_options", [("1", "--security", "1"), ("0",)])
+def test_should_judge_an_open_round_that_amends_the_last_numbered_one(
+    all_options: tuple[str, ...], rounds: list[str], amending_checkout: Path
+) -> None:
+    for each_head in rounds[1:4]:
+        _record("12", each_head, 1)
+    _record("open", _amended(amending_checkout), int(all_options[0]), *all_options[1:])
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "fix")
+    assert _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("held_by", ["child", "main"])
+def test_should_not_stamp_the_branch_below_a_stacked_one(held_by: str, amending_checkout: Path) -> None:
+    _git(amending_checkout, "checkout", "--quiet", "-B", held_by, *(["main"] if held_by == "main" else []))
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "unpushed")
+    if held_by == "main":
+        _git(amending_checkout, "checkout", "--quiet", "-B", "fresh")
+        _git(amending_checkout, "checkout", "--quiet", "--detach")
+        _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "above")
+    head = _git(amending_checkout, "rev-parse", "HEAD")
+    _git(amending_checkout, "checkout", "--quiet", "feature" if held_by == "child" else "fresh")
+    assert "recorded with no branch" in _record("open", head, 1)
