@@ -44,6 +44,8 @@ const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'
 const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'content', 'old_string', 'new_string', 'new_source', 'prompt'])
+const FIELDS_NOT_NAMING_A_RESOURCE = new Set(['tool', 'tool_use_id', 'agentId', 'description', 'content', 'old_string', 'new_string', 'new_source', 'prompt'])
+const SEARCH_COMMAND = /\b(?:grep|rg|ag)\b/
 const PRINTABLE = new Set(['string', 'number', 'boolean'])
 
 const text = (held: unknown): string => (typeof held === 'string' ? held : '')
@@ -97,12 +99,29 @@ export const detailOf = (call: ToolCall): string => `${call.tool === 'Bash' ? '$
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
 export const reportLines = (said: string): string => safeLines(said, REPORT_LINES, REPORT_LINE_LIMIT)
 
+const stringsIn = (held: unknown): string[] => {
+  if (typeof held === 'string') return [held]
+  return Object.values(record(held)).flatMap(stringsIn)
+}
+
+const opensSecrets = (call: ToolCall): boolean =>
+  Object.entries(call).some(([field, held]) => !FIELDS_NOT_NAMING_A_RESOURCE.has(field) && stringsIn(held).some(readsSecrets))
+
+const fileOfMatch = (line: string): string => line.split(/:|-\d+-/)[0] ?? ''
+
+const isSearch = (call: ToolCall): boolean => call.tool === 'Grep' || (call.tool === 'Bash' && SEARCH_COMMAND.test(text(call['command'])))
+
+function saidBy(call: ToolCall, answer: ToolAnswer): string {
+  const said = answer.deny ?? answer.text ?? ''
+  return isSearch(call) ? said.split('\n').filter(line => !readsSecrets(fileOfMatch(line))).join('\n') : said
+}
+
 export const reasonOf = (call: ToolCall, answer: ToolAnswer): string =>
-  outcomeOf(answer) === 'failed' && !readsSecrets(requestOf(call)) ? failureReason(answer.deny ?? answer.text ?? '', REPORT_LINE_LIMIT) : ''
+  outcomeOf(answer) === 'failed' && !opensSecrets(call) ? failureReason(saidBy(call, answer), REPORT_LINE_LIMIT) : ''
 
 export function reportOf(call: ToolCall, answer: ToolAnswer): string {
-  if (readsSecrets(requestOf(call))) return HIDDEN_REPORT
-  const lines = reportLines(answer.deny ?? answer.text ?? '')
+  if (opensSecrets(call)) return HIDDEN_REPORT
+  const lines = reportLines(saidBy(call, answer))
   const reason = reasonOf(call, answer)
   return reason && !lines.includes(reason) ? `${lines}\n${reason}` : lines
 }

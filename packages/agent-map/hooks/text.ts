@@ -26,18 +26,17 @@ export function safeLines(said: string, count: number, limit: number): string {
 
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
-const sentencesOf = (cleaned: string): string[] =>
-  cleaned
-    .replace(FENCED, '\n')
-    .replace(MARKUP, '\n')
-    .replace(DECORATION, '')
+const undecorated = (said: string): string => said.replace(FENCED, '\n').replace(MARKUP, '\n').replace(DECORATION, '')
+
+const sentencesOf = (masked: string): string[] =>
+  masked
     .replace(CURLY_APOSTROPHE, "'")
     .split(/\n+|(?<=[.!?])\s+/)
     .map(sentence => sentence.replace(LIST_MARK, '').trim())
     .filter(Boolean)
 
-export const sentences = (said: string): string[] => sentencesOf(redact(said))
-export const closingSentences = (said: string): string[] => sentencesOf(redactEnd(said))
+export const sentences = (said: string): string[] => sentencesOf(redact(undecorated(said)))
+export const closingSentences = (said: string): string[] => sentencesOf(redactEnd(undecorated(said)))
 
 export function failureReason(said: string, limit: number): string {
   const lines = redactEnd(said).split('\n').map(line => line.trim()).filter(line => line && !EMPTY_LINE.test(line))

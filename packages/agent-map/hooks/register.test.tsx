@@ -695,3 +695,24 @@ test('a long run of one kind shows its count, which opens every action in it', a
     await ui.unmount()
   }
 })
+
+test('no output of a secret file is kept, whichever field names it', async ($, on) => {
+  const kept: string[] = []
+  on('state.set', (_, e, next) => {
+    kept.push(JSON.stringify(e))
+    return next(e)
+  })
+  mock.clock(on)
+  engine(on, {
+    Grep: { result: {}, text: 'config/.env:3:DB=plaincanaryone\nsrc/a.ts:1:kept line' },
+    mcp__files__read: { result: {}, text: 'plaincanarytwo' },
+    Read: { result: {}, text: 'plaincanarythree', isError: true },
+  })
+  await plan($, 'in_progress')
+  await call($, { tool: 'Grep', pattern: 'DB', path: '/work' })
+  await call($, { tool: 'mcp__files__read', target: { uri: 'file:///work/.env' } })
+  await call($, { tool: 'Read', file_path: '/work/prod.env' })
+  const written = kept.join('\n')
+  expect(written).toContain('kept line')
+  for (const canary of ['plaincanaryone', 'plaincanarytwo', 'plaincanarythree']) expect(written).not.toContain(canary)
+})

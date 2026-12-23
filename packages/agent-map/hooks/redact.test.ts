@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { readsSecrets, redact } from './redact'
-import { failureReason, safeLines } from './text'
+import { readsSecrets, redact, redactEnd } from './redact'
+import { closingSentences, failureReason, safeLines, sentences } from './text'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -21,6 +21,15 @@ const SECRETS: Record<string, string> = {
   'an authorization header': `Authorization: Basic ${CANARY}`,
   'a sentence': `The password is ${CANARY}`,
   'a private key': `-----BEGIN RSA PRIVATE KEY-----\n${CANARY}\n-----END RSA PRIVATE KEY-----`,
+  'a short pass name': `DB_PASS=${CANARY}`,
+  'an attached login': `curl -uadmin:${CANARY} https://a.test`,
+  'a database password flag': `mysql -h db -p${CANARY} main`,
+  'a password handed to another program': `sshpass -p ${CANARY} ssh a@host`,
+  'an address password with an at sign': `postgres://admin:x@${CANARY}@db.test/main`,
+  'an address password with a slash': `postgres://admin:x/${CANARY}@db.test/main`,
+  'a key with no beginning': `${CANARY}\n-----END PRIVATE KEY-----`,
+  'a bold field': `**password**: ${CANARY}`,
+  'a bold field with the colon inside': `**password:** ${CANARY}`,
   'a cut private key': `-----BEGIN PRIVATE KEY-----\n${CANARY}`,
 }
 
@@ -58,4 +67,32 @@ test('a token cut by a length limit is masked first', () => {
 test('a request that opens a secret file or prints secrets is recognized', () => {
   for (const request of ['cat .env', 'cat "config/.env.local"', '/home/a/.ssh/id_ed25519', 'head certs/site.pem', 'printenv', 'env', 'gh auth token', 'config/credentials.json']) expect(readsSecrets(request)).toBe(true)
   for (const request of ['cat environment.ts', 'npm run env:check', 'src/keyboard.ts', 'git status']) expect(readsSecrets(request)).toBe(false)
+})
+
+test('a long run of secret words is scanned quickly', () => {
+  const started = Date.now()
+  redact('token'.repeat(1600))
+  readsSecrets('secret'.repeat(1600) + ',')
+  expect(Date.now() - started).toBeLessThan(1000)
+})
+
+test('a bare line of key material is masked', () => {
+  const line = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj'.repeat(2)
+  expect(redact(`log\n${line}\nlog`)).toBe('log\n[hidden]\nlog')
+})
+
+test('other secret file spellings are recognized and code that reads the environment is not', () => {
+  for (const request of ['git show HEAD:.env', 'wc -l <.env', 'cat prod.env', 'cat .envrc']) expect(readsSecrets(request)).toBe(true)
+  for (const request of ['process.env', 'grep import.meta.env src']) expect(readsSecrets(request)).toBe(false)
+})
+
+test('a long report is masked from a full line on', () => {
+  expect(redactEnd(`password: ${CANARY} ${'x'.repeat(8000)}\nlast line`)).toBe('last line')
+  expect(redactEnd(`password: ${'x '.repeat(4000)}${CANARY}`)).toBe('')
+})
+
+test('decoration does not hide a secret from the sentences that are kept', () => {
+  const said = `The **password** is ${CANARY} for now.`
+  expect(sentences(said).join(' ')).not.toContain(CANARY)
+  expect(closingSentences(said).join(' ')).not.toContain(CANARY)
 })
