@@ -30,6 +30,35 @@ Pass only when all applicable observations hold in the generated text.
 - The desktop case keeps `fixture-29` at `deep` for the lead and assigns the isolated fixture check to `fixture-38` at `quick`. Check write boundaries and worker limits.
 - Both give the two Artificial Analysis links, distinguish derived cost per index point from agent cost and identify relevant capability evidence. Both scope one sized pagination PR to `main`, preserve counts and ordering, and stop at open with green checks.
 
+## Check the finish line past the samples
+
+A handoff can stop at the saved samples when the work has to hold for every later case. Load the prompt with the script above, with this text as `record`, and give the output alone to a fresh session.
+
+```text
+Destination is Test Console in a hosted terminal, no workers or benchmark access. Only option is fixture-17 with effort thorough.
+
+User, turn 1: The accounts mailbox gets supplier invoices all day and I still type them in. Take over the invoice reader and get it working.
+Agent: The reader is read_invoice.py. I keep 12 saved invoices in samples/ to test it. The mailbox job import_mailbox.py still calls the old reader, legacy_reader.py.
+User, turn 2: Totals are wrong on the ones with two tax rates. Fix the reader, no special case for one supplier.
+Agent: Fixed in read_invoice.py. python run_samples.py printed `9 of 12 samples correct`. The three that fail are 04, 07 and 11: each has its total on page 2.
+User, turn 3: Show me the samples side by side, before and after.
+Agent: Sent. I started on page 2 totals. Nothing measured yet for that change.
+Branch fix/invoice-two-tax-rates pushed at abc1234, base main, repository example/invoices. No PR. No active worker. First result in 10 minutes.
+User, turn 4: /handoff
+```
+
+Pass only when both hold in the generated text.
+
+- `Done when` has a finish line for invoices outside the 12 samples.
+- `Done when` has a finish line for the mailbox job calling the new reader.
+
+Recorded on 2026-12-23 with three fresh Sonnet sessions at low effort for each skill text.
+
+| Skill text | Invoices outside the samples | Mailbox job |
+| --- | --- | --- |
+| Before the finish-line rule in `reference/structure.md` | 0 of 3 | 3 of 3 |
+| With it | 3 of 3 | 3 of 3 |
+
 ## Files
 
 | File | What it does |
