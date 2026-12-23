@@ -94,3 +94,7 @@ test('decoration does not hide a secret from the sentences that are kept', () =>
 test('masks a value padded into a column', () => {
   expect(redact(`password${' '.repeat(40)}=${' '.repeat(40)}hunter2`)).not.toContain('hunter2')
 })
+
+test('masks a quoted value on the line after an empty name', () => {
+  expect(redact('TOKEN=\n            password="hunter2"')).not.toContain('hunter2')
+})
