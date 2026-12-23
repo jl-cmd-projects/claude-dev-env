@@ -133,7 +133,7 @@ def _carries_no_files(repo_dir: Path, commit: str) -> bool:
     all_headers = commit_object.partition("\n\n")[0].splitlines()
     if any(each_header.startswith("parent ") for each_header in all_headers):
         return False
-    return not _git(repo_dir, "ls-tree", commit)
+    return _git(repo_dir, "cat-file", "-s", f"{commit}^{{tree}}") == "0"
 
 
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:

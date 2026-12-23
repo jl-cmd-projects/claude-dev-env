@@ -153,9 +153,9 @@ def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> 
     lock_above_unreviewed_work = _git(repo, "commit-tree", empty_tree, "-p", head, "-m", "lock")
     parentless_with_files = _git(repo, "commit-tree", f"{head}^{{tree}}", "-m", "files")
 
-    def refusal(commit: str) -> str:
+    def refusal(commit: str, *git_options: str) -> str:
         return subprocess.run(
-            ["git", "push", "origin", f"{commit}:refs/heads/claims/one"],
+            ["git", *git_options, "push", "origin", f"{commit}:refs/heads/claims/one"],
             cwd=repo,
             capture_output=True,
             text=True,
@@ -165,6 +165,7 @@ def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> 
 
     assert "Review gate" in refusal(lock_above_unreviewed_work)
     assert "Review gate" in refusal(parentless_with_files)
+    assert "Review gate" in refusal(parentless_with_files, "--work-tree=..")
     _git(repo, "replace", head, lock)
     assert "Review gate" in refusal(head)
     grafts = repo / ".git" / "info" / "grafts"
