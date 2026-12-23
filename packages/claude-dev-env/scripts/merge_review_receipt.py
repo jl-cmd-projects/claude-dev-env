@@ -1478,6 +1478,10 @@ def _pull_request_rounds_below(
         (each_number, each_receipt)
         for each_number, each_receipt in (numbered_receipts_of(repo) if all_own_commits else [])
         if each_receipt.get(RECEIPT_BRANCH_KEY) == branch
+        or (
+            not each_receipt.get(RECEIPT_BRANCH_KEY)
+            and _position(str(each_receipt.get(RECEIPT_HEAD_KEY)), all_own_commits) >= 0
+        )
     ]
 
 
@@ -1488,24 +1492,27 @@ def _position(head: str, all_commits: Sequence[str]) -> int:
     )
 
 
-def _last_round_of(
+def _last_rounds_of(
     all_pull_request_fields: dict[str, object] | None,
     all_earlier_open_rounds: list[dict[str, object]],
     all_own_commits: Sequence[str],
-) -> dict[str, object] | None:
+) -> list[dict[str, object]]:
     if not all_earlier_open_rounds:
-        return all_pull_request_fields
+        return [all_pull_request_fields] if all_pull_request_fields else []
     if not all_pull_request_fields:
-        return all_earlier_open_rounds[-1]
+        return [all_earlier_open_rounds[-1]]
     previous_head = str(all_pull_request_fields.get(RECEIPT_HEAD_KEY))
     previous_position = _position(previous_head, all_own_commits)
     last_open_head = str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY])
-    is_open_newer = (
-        _position(last_open_head, all_own_commits) > previous_position
-        if previous_position >= 0
-        else _is_ancestor(last_open_head, previous_head) is False
-    )
-    return all_earlier_open_rounds[-1] if is_open_newer else all_pull_request_fields
+    if previous_position >= 0:
+        return [
+            all_earlier_open_rounds[-1]
+            if _position(last_open_head, all_own_commits) > previous_position
+            else all_pull_request_fields
+        ]
+    if _is_ancestor(last_open_head, previous_head) is False:
+        return [all_earlier_open_rounds[-1], all_pull_request_fields]
+    return [all_pull_request_fields]
 
 
 def _check_cap(
@@ -1544,13 +1551,14 @@ def _check_cap(
     all_earlier_open_rounds = _rounds_apart_from(parsed.head, all_open_rounds)
     all_own_commits = _own_commits_up_to(parsed.head) or []
     previous_head = str((all_pull_request_fields or {}).get(RECEIPT_HEAD_KEY))
-    last_round = _last_round_of(all_pull_request_fields, all_earlier_open_rounds, all_own_commits)
+    all_last_rounds = _last_rounds_of(all_pull_request_fields, all_earlier_open_rounds, all_own_commits)
     is_open_head = len(all_earlier_open_rounds) < len(all_open_rounds)
     is_new_head = not same_commit(previous_head, parsed.head) and not (
         is_open_head and (parsed.number == OPEN_TARGET_WORD or not all_pull_request_fields)
     )
-    if last_round and is_new_head and is_past_full_passes(max(recorded_count, len(all_earlier_heads))):
-        _refuse_a_round_past_the_cap(parser, parsed, last_round, number)
+    if is_new_head and is_past_full_passes(max(recorded_count, len(all_earlier_heads))):
+        for each_last_round in all_last_rounds:
+            _refuse_a_round_past_the_cap(parser, parsed, each_last_round, number)
     return len(all_earlier_heads) + 1
 
 
@@ -1564,11 +1572,12 @@ def _record_numbered_pass(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )
     owner, repo = parsed.slug.split("/", 1)
+    previous_receipt = read_receipt(receipt_path(owner, repo, parsed.number))
     all_reviewed_heads = _distinct_heads(
         [
             parsed.head,
             *_named_rounds(parser, parsed),
-            *_reviewed_heads(read_receipt(receipt_path(owner, repo, parsed.number))),
+            *_reviewed_heads(previous_receipt),
         ]
     )
     pass_number = max(pass_number, len(all_reviewed_heads))
@@ -1583,11 +1592,11 @@ def _record_numbered_pass(
         parser,
         parsed,
         parsed.number,
-        read_receipt(receipt_path(owner, repo, parsed.number)),
+        previous_receipt,
         _open_rounds(owner, repo, parsed.head),
     )
     likely_pass_number = max(pass_number, round_number)
-    branch = _own_branch_of(parsed.head)
+    branch = _own_branch_of(parsed.head) or (previous_receipt or {}).get(RECEIPT_BRANCH_KEY)
     if branch:
         receipt[RECEIPT_BRANCH_KEY] = branch
     _write_receipt(parsed.slug, parsed.number, receipt)

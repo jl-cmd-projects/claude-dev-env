@@ -3420,3 +3420,32 @@ def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
     with pytest.raises(SystemExit):
         _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
     assert "used up" in capsys.readouterr().err
+
+
+def test_should_refuse_an_open_round_after_branchless_numbered_rounds(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "checkout", "--quiet", "--detach")
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    _git(folder, "checkout", "--quiet", "feature")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_let_a_diverged_clean_open_round_clear_unfiled_numbered_rounds(
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _record("open", rounds[0], 0)
+    _record("12", _amended(amending_checkout), 1)
+    for each_index in range(3):
+        _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", f"alt {each_index}")
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 1)
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
