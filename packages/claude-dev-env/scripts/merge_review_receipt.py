@@ -1478,7 +1478,6 @@ def _pull_request_rounds_below(
         (each_number, each_receipt)
         for each_number, each_receipt in (numbered_receipts_of(repo) if all_own_commits else [])
         if each_receipt.get(RECEIPT_BRANCH_KEY) == branch
-        and _position(str(each_receipt.get(RECEIPT_HEAD_KEY)), all_own_commits) >= 0
     ]
 
 
@@ -1487,6 +1486,26 @@ def _position(head: str, all_commits: Sequence[str]) -> int:
         (each_index for each_index, each_commit in enumerate(all_commits) if same_commit(head, each_commit)),
         -1,
     )
+
+
+def _last_round_of(
+    all_pull_request_fields: dict[str, object] | None,
+    all_earlier_open_rounds: list[dict[str, object]],
+    all_own_commits: Sequence[str],
+) -> dict[str, object] | None:
+    if not all_earlier_open_rounds:
+        return all_pull_request_fields
+    if not all_pull_request_fields:
+        return all_earlier_open_rounds[-1]
+    previous_head = str(all_pull_request_fields.get(RECEIPT_HEAD_KEY))
+    previous_position = _position(previous_head, all_own_commits)
+    last_open_head = str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY])
+    is_open_newer = (
+        _position(last_open_head, all_own_commits) > previous_position
+        if previous_position >= 0
+        else _is_ancestor(last_open_head, previous_head) is False
+    )
+    return all_earlier_open_rounds[-1] if is_open_newer else all_pull_request_fields
 
 
 def _check_cap(
@@ -1525,18 +1544,7 @@ def _check_cap(
     all_earlier_open_rounds = _rounds_apart_from(parsed.head, all_open_rounds)
     all_own_commits = _own_commits_up_to(parsed.head) or []
     previous_head = str((all_pull_request_fields or {}).get(RECEIPT_HEAD_KEY))
-    previous_position = _position(previous_head, all_own_commits)
-    is_open_round_newer = (
-        bool(all_earlier_open_rounds)
-        and previous_position >= 0
-        and _position(str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY]), all_own_commits)
-        > previous_position
-    )
-    last_round = (
-        all_earlier_open_rounds[-1]
-        if all_earlier_open_rounds and (is_open_round_newer or not all_pull_request_fields)
-        else all_pull_request_fields
-    )
+    last_round = _last_round_of(all_pull_request_fields, all_earlier_open_rounds, all_own_commits)
     is_open_head = len(all_earlier_open_rounds) < len(all_open_rounds)
     is_new_head = not same_commit(previous_head, parsed.head) and not (
         is_open_head and (parsed.number == OPEN_TARGET_WORD or not all_pull_request_fields)

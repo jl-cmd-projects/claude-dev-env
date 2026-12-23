@@ -3361,9 +3361,8 @@ def test_should_hold_the_cap_through_an_amend_on_a_pull_request(
     amended_head = _amended(amending_checkout)
     with pytest.raises(SystemExit):
         _record("12", amended_head, 1)
-    _record("open", amended_head, 0)
     with pytest.raises(SystemExit):
-        _record("12", amended_head, 0)
+        _record("open", amended_head, 0)
     assert "used up" in capsys.readouterr().err
 
 
@@ -3403,3 +3402,21 @@ def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
     assert "under number 12" in capsys.readouterr().err
     assert _record("12", rounds[3], 1, *_filing([rounds[2]])).startswith("FILED")
     assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("round_three_args", [(0,), (1, "--security", "1")])
+def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
+    round_three_args: tuple[object, ...],
+    rounds: list[str],
+    amending_checkout: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[2])
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("12", rounds[2], round_three_args[0], *round_three_args[1:])
+    _record("open", _amended(amending_checkout), 1)
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
