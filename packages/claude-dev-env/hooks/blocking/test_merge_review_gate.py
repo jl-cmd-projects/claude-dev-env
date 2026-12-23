@@ -2932,7 +2932,6 @@ def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow
     all_filing = ("--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3]))
     assert _record("open", head, 1, *all_filing).startswith("FILED")
     assert _reason(_create_tool(folder)) is None
-    _git(folder, "checkout", "--quiet", "--detach")
     assert _record("12", head, 1, *all_filing).startswith("FILED")
     assert _reason(_merge_tool(head)) is None
 
@@ -3016,6 +3015,26 @@ def test_should_take_only_three_distinct_recorded_earlier_commits_as_rounds(
     with pytest.raises(SystemExit):
         _record(target, rounds[3], 1, "--filed", ISSUE_LINK, "--rounds", f"{rounds[0]},{rounds[1]},{rounds[1]}")
     assert "pass 3" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+@pytest.mark.parametrize("other_work", ["branch", "owner"])
+def test_should_not_take_rounds_of_another_branch_or_owner(
+    target: str,
+    other_work: str,
+    rounds: list[str],
+    branch_checkout: tuple[Path, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder, _head = branch_checkout
+    slug = "other/tools" if other_work == "owner" else "acme/tools"
+    for each_head in rounds[:3]:
+        merge_review_receipt.main([slug, "open", each_head, "1"], io.StringIO())
+    if other_work == "branch":
+        _git(folder, "checkout", "--quiet", "-b", "child")
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 1, "--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3]))
+    assert "--rounds takes full commits" in capsys.readouterr().err
 
 
 def test_should_stop_numbered_rounds_that_follow_three_open_rounds(

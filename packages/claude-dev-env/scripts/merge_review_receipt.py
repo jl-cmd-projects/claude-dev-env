@@ -102,7 +102,6 @@ from blocking.merge_review_gate_parts.receipts import (
     open_receipt_path,
     read_receipt,
     receipt_path,
-    recorded_open_finding_count,
     recorded_pass_number,
     same_commit,
 )
@@ -277,8 +276,8 @@ def _next_pass_number(
 def _open_rounds(owner: str, repo: str, head: str) -> list[dict[str, object]]:
     """Return the open passes a head builds on, recorded on the checked-out branch.
 
-    The branch may hold older work, so this count only stops a review round.
-    Filing takes the rounds ``--rounds`` names::
+    The branch may hold older work, so this count alone only stops a review
+    round. Filing takes those of them that ``--rounds`` names::
 
         4 passes on earlier commits of the branch   -> 4 passes
         a detached checkout, or another branch      -> none
@@ -304,7 +303,7 @@ def _named_round_count(parser: argparse.ArgumentParser, parsed: argparse.Namespa
         parsed: The parsed command.
 
     Returns:
-        The count of distinct commits that hold an open receipt and that the head builds on.
+        The count of distinct commits, each an earlier round ``_open_rounds`` returns.
     """
     all_named_heads = {each_name.casefold() for each_name in _split_rulings(parsed.rounds)}
     if not all_named_heads:
@@ -312,18 +311,17 @@ def _named_round_count(parser: argparse.ArgumentParser, parsed: argparse.Namespa
     owner, repo = parsed.slug.split("/", 1)
     if not parsed.filed.strip() or not is_round_capped(owner, repo):
         parser.error("--rounds goes with --filed, outside a repository on the preset list")
-    all_own_commits = _own_commits_up_to(parsed.head)
-    all_unknown_heads = [
-        each_name
-        for each_name in sorted(all_named_heads)
-        if each_name not in all_own_commits
-        or same_commit(each_name, parsed.head)
-        or recorded_open_finding_count(repo, each_name) is None
-    ]
+    all_earlier_rounds = _rounds_apart_from(parsed.head, _open_rounds(owner, repo, parsed.head))
+    all_unknown_heads = sorted(
+        all_named_heads.difference(
+            str(each_round[RECEIPT_HEAD_KEY]).casefold() for each_round in all_earlier_rounds
+        )
+    )
     if all_unknown_heads:
         parser.error(
-            f"--rounds takes full commits with an {OPEN_TARGET_WORD} receipt that {parsed.head} builds on "
-            f"and the default branch does not hold, run from their checkout. Not one: {all_unknown_heads}"
+            f"--rounds takes full commits with an {OPEN_TARGET_WORD} receipt for {parsed.slug} on the "
+            f"checked-out branch, which {parsed.head} builds on and the default branch does not hold. "
+            f"Not one: {all_unknown_heads}"
         )
     return len(all_named_heads)
 
