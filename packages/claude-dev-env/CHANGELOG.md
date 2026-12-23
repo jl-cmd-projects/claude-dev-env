@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.209.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.209.0...claude-dev-env-v8.209.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **scripts:** read each artifacts release once and prove rollover end to end ([f0143f1](https://github.com/jl-cmd-projects/claude-dev-env/commit/f0143f11544f72e4c3bb55a5e993bb342337688e))
+* **scripts:** upload to the next release when one is full ([62843ca](https://github.com/jl-cmd-projects/claude-dev-env/commit/62843ca956a64f4657fd99018a5babfc51ee20ae))
+
+
+### Tests
+
+* **scripts:** trim the artifacts rollover tests ([5eaa9d8](https://github.com/jl-cmd-projects/claude-dev-env/commit/5eaa9d8efae1ef4fc9a661a201c508f9b42afeb7))
+
 ## [8.209.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.208.0...claude-dev-env-v8.209.0) (2026-12-22)
 
 
