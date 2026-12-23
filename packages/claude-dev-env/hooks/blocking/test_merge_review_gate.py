@@ -3166,3 +3166,57 @@ def test_should_hold_a_security_finding_recorded_on_another_numbered_pull_reques
         with pytest.raises(SystemExit):
             _record(target, rounds[3], 1, *all_options)
         assert "security finding" in capsys.readouterr().err
+
+
+def test_should_check_the_cap_when_a_head_recorded_with_no_branch_is_recorded_again(
+    rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    branchless_receipt = {"head": rounds[4], "findings": 1}
+    (receipt_folder / "heads" / f"acme__tools__{rounds[4]}.json").write_text(json.dumps(branchless_receipt))
+    for each_target in ("open", "12"):
+        with pytest.raises(SystemExit):
+            _record(each_target, rounds[4], 1)
+        assert "used up" in capsys.readouterr().err
+
+
+def test_should_keep_a_counted_round_when_a_detached_checkout_records_it_again(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    _git(folder, "checkout", "--quiet", "--detach")
+    _record("open", rounds[3], 1)
+    _git(folder, "checkout", "--quiet", "feature")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1)
+    assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("is_opened", [False, True])
+def test_should_check_the_cap_from_a_detached_checkout_of_the_branch(
+    is_opened: bool,
+    rounds: list[str],
+    branch_checkout: tuple[Path, str],
+    all_branch_pull_requests: list[dict[str, object]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12" if is_opened else "open", each_head, 1)
+    if is_opened:
+        all_branch_pull_requests.append({"number": 12, "state": "open", "closed_at": None})
+    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert ("record this pass with 12" if is_opened else "used up") in capsys.readouterr().err
+
+
+def test_should_start_a_closed_head_over_when_it_is_recorded_again(
+    rounds: list[str], all_branch_pull_requests: list[dict[str, object]]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    all_branch_pull_requests.append({"number": 9, "state": "closed", "closed_at": "2999-01-01T00:00:00Z"})
+    assert "--filed" not in _record("open", rounds[3], 1)

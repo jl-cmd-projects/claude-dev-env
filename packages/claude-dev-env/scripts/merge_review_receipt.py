@@ -105,7 +105,6 @@ from blocking.merge_review_gate_parts.receipts import (
     open_rounds_on,
     read_receipt,
     receipt_path,
-    recorded_open_finding_count,
     recorded_pass_number,
     same_commit,
     security_heads_of,
@@ -144,6 +143,7 @@ from hooks_constants.merge_review_gate_constants import (
     OPEN_TARGET_WORD,
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
     PENDING_REVIEW_STATE,
+    POINTS_AT_OPTION_TEMPLATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_PAGE_LIMIT,
@@ -350,8 +350,9 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(
         [
             str(each_round[RECEIPT_HEAD_KEY])
-            for each_round in _pull_request_rounds(owner, repo, number, deadline)
-            if not same_commit(str(each_round[RECEIPT_HEAD_KEY]), head)
+            for each_round in _rounds_apart_from(
+                head, _pull_request_rounds(owner, repo, number, deadline)
+            )
         ],
         all_bot_reviewed_shas,
     )
@@ -474,11 +475,11 @@ def _round_before_number(
         previous_pass_number = recorded_pass_number(previous_receipt)
         is_next_pass = _local_pass_number(previous_receipt, head) > previous_pass_number
         return previous_receipt if is_next_pass and is_past_full_passes(previous_pass_number) else None
-    if recorded_open_finding_count(repo, head) is not None:
-        return None
     deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
     all_rounds = _pull_request_rounds(owner, repo, number, deadline)
-    return all_rounds[-1] if len(all_rounds) > FULL_REVIEW_PASS_COUNT else None
+    all_other_rounds = _rounds_apart_from(head, all_rounds)
+    is_counted = len(all_other_rounds) < len(all_rounds)
+    return None if is_counted or len(all_rounds) <= FULL_REVIEW_PASS_COUNT else all_rounds[-1]
 
 
 def _refuse_a_round_past_the_cap(
@@ -1061,6 +1062,48 @@ def _default_branch() -> str:
     return reference.removeprefix(tracking_prefix) or FALLBACK_DEFAULT_BRANCH_NAME
 
 
+def _only_branch_at(head: str) -> str | None:
+    """Return the one branch whose tip is a commit, for a detached checkout.
+
+    ::
+
+        feature and origin/feature point at head -> feature
+        feature and other point at head          -> None
+        only the default branch points at head   -> None
+
+    Args:
+        head: The commit the pass reviewed.
+
+    Returns:
+        The branch name, or None when no single branch other than the default one fits.
+    """
+    all_prefixes = [
+        LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=""),
+        ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=""),
+    ]
+    try:
+        completed = subprocess.run(
+            [
+                "git",
+                *ALL_HOLDING_REFERENCE_ARGUMENTS,
+                POINTS_AT_OPTION_TEMPLATE.format(commit=head),
+                *all_prefixes,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    local_prefix, tracking_prefix = all_prefixes
+    all_branches = {
+        each_reference.removeprefix(local_prefix).removeprefix(tracking_prefix)
+        for each_reference in completed.stdout.split()
+    } - {_default_branch(), "HEAD"}
+    return all_branches.pop() if len(all_branches) == 1 else None
+
+
 def _is_own_work_of(branch: str, head: str) -> bool:
     default_branch = _default_branch()
     try:
@@ -1219,24 +1262,31 @@ def _refuse_an_open_pass_on_a_numbered_review(
             )
 
 
+def _rounds_apart_from(head: str, all_rounds: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [
+        each_round
+        for each_round in all_rounds
+        if not same_commit(str(each_round[RECEIPT_HEAD_KEY]), head)
+    ]
+
+
 def _checked_open_round(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace
 ) -> tuple[int, dict[str, object]]:
     owner, repo = parsed.slug.split("/", 1)
     stored_receipt = read_receipt(open_receipt_path(owner, repo, parsed.head)) or {}
     all_security_fields = _checked_security_fields(parser, parsed, stored_receipt)
-    all_other_rounds: list[dict[str, object]] = []
-    branch = _own_branch_of(parsed.head) if is_round_capped(owner, repo) else None
-    if branch:
-        all_pull_requests = _branch_pull_requests(owner, repo, branch)
+    all_rounds: list[dict[str, object]] = []
+    branch = _own_branch_of(parsed.head) or stored_receipt.get(RECEIPT_BRANCH_KEY)
+    counting_branch = branch or _only_branch_at(parsed.head)
+    if counting_branch and is_round_capped(owner, repo):
+        all_pull_requests = _branch_pull_requests(owner, repo, str(counting_branch))
         _refuse_an_open_pass_on_a_numbered_review(parser, owner, repo, all_pull_requests)
-        all_other_rounds = [
-            each_round
-            for each_round in _current_rounds(owner, repo, branch, all_pull_requests)
-            if not same_commit(str(each_round[RECEIPT_HEAD_KEY]), parsed.head)
-        ]
+        all_rounds = _current_rounds(owner, repo, str(counting_branch), all_pull_requests)
+    all_other_rounds = _rounds_apart_from(parsed.head, all_rounds)
+    is_counted = len(all_other_rounds) < len(all_rounds)
     pass_number = len(all_other_rounds) + 1
-    if stored_receipt and not parsed.filed.strip():
+    if is_counted and not parsed.filed.strip():
         pass_number = recorded_pass_number(stored_receipt)
     if parsed.filed.strip() and not is_past_full_passes(pass_number):
         parser.error(
@@ -1246,11 +1296,13 @@ def _checked_open_round(
             "checkout of the branch"
         )
     filed = _checked_filed_link(parser, parsed, pass_number)
-    if not stored_receipt and is_past_full_passes(len(all_other_rounds)):
+    if not is_counted and is_past_full_passes(len(all_other_rounds)):
         _refuse_a_round_past_the_cap(parser, parsed, all_other_rounds[-1])
     all_round_fields = all_security_fields | ({RECEIPT_FILED_KEY: filed} if filed else {})
     if branch:
-        all_round_fields[RECEIPT_PASS_KEY] = pass_number
+        all_round_fields[RECEIPT_BRANCH_KEY] = branch
+        if is_round_capped(owner, repo):
+            all_round_fields[RECEIPT_PASS_KEY] = pass_number
     return pass_number, all_round_fields
 
 

@@ -284,6 +284,7 @@ ALL_BRANCH_REFERENCE_PREFIXES = ("refs/heads", "refs/remotes")
 ALL_CHECKOUT_BRANCH_ARGUMENTS = ("symbolic-ref", "--quiet", "--short", "HEAD")
 ALL_HOLDING_REFERENCE_ARGUMENTS = ("for-each-ref", "--format=%(refname)")
 LOCAL_BRANCH_REFERENCE_TEMPLATE = "refs/heads/{branch}"
+POINTS_AT_OPTION_TEMPLATE = "--points-at={commit}"
 CURRENT_BRANCH_PLACEHOLDER = "<branch>"
 REMOTE_TRACKING_REFERENCE_PREFIX = "refs/remotes/"
 ORIGIN_TRACKING_REFERENCE_TEMPLATE = REMOTE_TRACKING_REFERENCE_PREFIX + ORIGIN_REMOTE_NAME + "/{branch}"
