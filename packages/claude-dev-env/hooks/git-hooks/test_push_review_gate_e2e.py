@@ -183,7 +183,7 @@ def test_a_push_with_no_base_branch_still_needs_a_review(repo: Path) -> None:
     _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes" in refused.stderr
+    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
 
 
 def test_a_late_pass_for_an_older_commit_keeps_newer_findings(repo: Path) -> None:
@@ -202,7 +202,39 @@ def test_an_unpushed_local_main_does_not_count_as_reviewed(repo: Path) -> None:
     _git(repo, "checkout", "--quiet", "-B", "feat/work")
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes" in refused.stderr
+    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+
+
+def test_a_commit_held_only_by_a_scratch_remote_is_not_reviewed(repo: Path) -> None:
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    _git(repo, "remote", "add", "backup", str(mirror))
+    head = _commit(repo, "one.txt")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    assert _push(repo, "backup").returncode == 0
+    _git(repo, "fetch", "--quiet", "backup")
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["//nas.invalid/share/repo.git", "\\\\nas.invalid\\share\\repo.git", "file://nas.invalid/share/repo.git"],
+)
+def test_a_network_share_is_reviewed(repo: Path, address: str) -> None:
+    head = _commit(repo, "one.txt")
+    line = f"refs/heads/feat/work {head} refs/heads/feat/work {'0' * 40}\n"
+    checked = subprocess.run(
+        [sys.executable, str(_GATE_SCRIPT), "check", "--stdin", "--remote", address],
+        cwd=repo,
+        input=line,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert checked.returncode != 0, checked.stderr
 
 
 @pytest.mark.parametrize(

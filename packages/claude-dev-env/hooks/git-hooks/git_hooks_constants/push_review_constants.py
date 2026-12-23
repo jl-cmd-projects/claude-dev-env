@@ -13,8 +13,12 @@ FINDINGS_LINE_SEPARATOR: str = "\n"
 PARTIAL_STATE_SUFFIX: str = ".tmp"
 MAXIMUM_FINDINGS_CHARACTERS: int = 2000
 PASSED_KEY: str = "passed"
+REMOTE_TRACKING_NAMESPACE_TEMPLATE: str = "refs/remotes/{remote}/"
+COMMAND_WORD_SEPARATOR: str = " "
 BLOCKED_KEY: str = "blocked"
-NETWORK_REMOTE_PATTERN: re.Pattern[str] = re.compile(r"(?:(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:]{2,}:(?!//))")
+NETWORK_REMOTE_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:]{2,}:(?!//)|file://(?!localhost/)[^/]|(?://|\\\\)[^/\\])"
+)
 MARKER_PATTERN: re.Pattern[str] = re.compile(
     r"REVIEW-VERDICT (?P<branch_key>[0-9a-f]{16}) (?P<commit>[0-9a-f]{40,64}) blocking=(?P<blocking>\d+)"
 )
