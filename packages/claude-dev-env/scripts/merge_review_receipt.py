@@ -142,6 +142,7 @@ from hooks_constants.merge_review_gate_constants import (
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
     PENDING_REVIEW_STATE,
     BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE,
+    CLOSED_PULL_REQUESTS_API_PATH_TEMPLATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_CLOSED_AT_KEY,
     PULL_REQUEST_HEAD_KEY,
@@ -285,7 +286,10 @@ def _next_pass_number(
 
 
 def _open_rounds(owner: str, repo: str, branch: str, head: str) -> list[dict[str, object]]:
-    """Return the open passes a head builds on, since the last closed pull request of its branch.
+    """Return the open passes a head builds on, since the last closed pull request of that work.
+
+    A closed pull request is of that work when it has the same branch name, or
+    when its last commit is one the head builds on.
 
     A count that is not certain is no count, so the rules of a pull request
     with no open pass apply::
@@ -308,17 +312,24 @@ def _open_rounds(owner: str, repo: str, branch: str, head: str) -> list[dict[str
     all_heads = _own_commits_up_to(head) if is_round_capped(owner, repo) else []
     if not open_rounds_on(owner, repo, branch, all_heads):
         return []
-    all_pull_requests = _github_answer(
+    branch_pull_requests = _github_answer(
         BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE.format(
             owner=owner, repo=repo, branch=quote(branch, safe="")
         )
     )
-    if not isinstance(all_pull_requests, list):
+    closed_pull_requests = _github_answer(
+        CLOSED_PULL_REQUESTS_API_PATH_TEMPLATE.format(owner=owner, repo=repo)
+    )
+    if not isinstance(branch_pull_requests, list) or not isinstance(closed_pull_requests, list):
         return []
     all_close_times = [
         datetime.fromisoformat(each_pull_request[PULL_REQUEST_CLOSED_AT_KEY]).timestamp()
-        for each_pull_request in all_pull_requests
+        for each_pull_request in [*branch_pull_requests, *closed_pull_requests]
         if each_pull_request.get(PULL_REQUEST_CLOSED_AT_KEY)
+        and (
+            each_pull_request[PULL_REQUEST_HEAD_KEY].get(PULL_REQUEST_REFERENCE_KEY) == branch
+            or each_pull_request[PULL_REQUEST_HEAD_KEY].get(COMMIT_SHA_KEY) in all_heads
+        )
     ]
     return open_rounds_on(owner, repo, branch, all_heads, max(all_close_times, default=0.0))
 

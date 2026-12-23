@@ -2894,11 +2894,17 @@ def all_branch_pull_requests() -> list[dict[str, object]]:
 
 
 @pytest.fixture
+def all_closed_pull_requests() -> list[dict[str, object]]:
+    return []
+
+
+@pytest.fixture
 def rounds(
     branch_checkout: tuple[Path, str],
     github_repository: Path,
     monkeypatch: pytest.MonkeyPatch,
     all_branch_pull_requests: list[dict[str, object]],
+    all_closed_pull_requests: list[dict[str, object]],
 ) -> list[str]:
     folder, first_head = branch_checkout
     _git(folder, "fetch", "--quiet", "origin")
@@ -2911,6 +2917,7 @@ def rounds(
         "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
         "repos/acme/tools/pulls?state=all&head=acme%3Afeature&per_page=100": all_branch_pull_requests,
         "repos/acme/tools/pulls?state=all&head=acme%3Aown-work&per_page=100": [],
+        "repos/acme/tools/pulls?state=closed&sort=updated&direction=desc&per_page=100": all_closed_pull_requests,
         "repos/acme/tools/pulls/12": {"head": {"ref": "feature", "repo": {"full_name": "Acme/tools"}}},
         "repos/acme/tools/pulls/13": {"head": {"ref": "follow-up", "repo": {"full_name": "acme/tools"}}},
         "repos/acme/tools/pulls/14": {"head": {"ref": "feature", "repo": {"full_name": "fork/tools"}}},
@@ -2992,7 +2999,7 @@ def test_should_not_count_rounds_of_closed_work_another_branch_or_a_fork(
         os.utime(receipt_folder / "heads" / f"acme__tools__{each_head}.json", (0, 1_600_000_000))
     if target in ("open", "12"):
         all_branch_pull_requests.append(
-            {"number": 9, "state": "closed", "merged_at": merged_at, "closed_at": "2021-01-01T00:00:00Z"}
+            {"head": {"ref": "feature"}, "merged_at": merged_at, "closed_at": "2021-01-01T00:00:00Z"}
         )
     with pytest.raises(SystemExit):
         _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
@@ -3031,6 +3038,35 @@ def test_should_take_the_last_round_from_history_when_it_was_recorded_first(roun
     for each_head in rounds[:3]:
         _record("open", each_head, 1)
     assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+@pytest.mark.parametrize("is_same_commit", [True, False])
+def test_should_not_count_rounds_of_a_pull_request_closed_under_another_name_or_owner(
+    target: str,
+    is_same_commit: bool,
+    rounds: list[str],
+    all_closed_pull_requests: list[dict[str, object]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    closed_head = {"ref": "part-one", "sha": rounds[3]} if is_same_commit else {"ref": "feature", "sha": "f" * 40}
+    all_closed_pull_requests.append({"head": closed_head, "closed_at": "2999-01-01T00:00:00Z"})
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 2, "--filed", ISSUE_LINK)
+    assert "pass 1" in capsys.readouterr().err
+
+
+def test_should_keep_the_rounds_when_the_closed_pull_request_is_other_work(
+    rounds: list[str], all_closed_pull_requests: list[dict[str, object]]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    all_closed_pull_requests.append(
+        {"head": {"ref": "other", "sha": "f" * 40}, "closed_at": "2999-01-01T00:00:00Z"}
+    )
+    assert _record("open", rounds[3], 1, "--filed", ISSUE_LINK).startswith("FILED")
 
 
 def test_should_not_file_an_earlier_round(rounds: list[str], capsys: pytest.CaptureFixture[str]) -> None:
@@ -3115,7 +3151,7 @@ def test_should_hold_a_security_finding_after_the_repository_changes_owner(round
 
 
 @pytest.mark.parametrize(
-    ("target", "unread_part"), [("open", "state=all"), ("12", "state=all"), ("12", "pulls/12")]
+    ("target", "unread_part"), [("open", "state=all"), ("open", "state=closed"), ("12", "state=all"), ("12", "pulls/12")]
 )
 def test_should_count_no_open_round_that_github_cannot_place(
     target: str,
