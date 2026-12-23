@@ -1,7 +1,7 @@
 export type Status = 'pending' | 'in_progress' | 'completed'
 export type Step = { id: string; content: string; status: Status }
 export type Outcome = 'none' | 'stopped' | 'checking' | 'left' | 'unknown' | 'done'
-export type State = { steps: readonly Step[]; ask: string; waits: number; outcome: Outcome }
+export type State = { steps: readonly Step[]; ask: string; waits: number; waitingOn?: string; outcome: Outcome }
 
 declare module 'claude-code' {
   interface PluginState {
