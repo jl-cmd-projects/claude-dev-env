@@ -53,8 +53,7 @@ def _git(repo_dir: Path, *arguments: str) -> str:
     return completed.stdout.strip()
 
 
-def _branch_key(repo_dir: Path, remote_ref: str) -> str:
-    common_directory = _git(repo_dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+def _branch_key(common_directory: str, remote_ref: str) -> str:
     branch = remote_ref.removeprefix(LOCAL_BRANCH_REFERENCE_PREFIX)
     branch_identity = f"{common_directory}\n{branch}".encode()
     return hashlib.sha256(branch_identity).hexdigest()[:BRANCH_KEY_LENGTH]
@@ -115,10 +114,17 @@ def review_allows_push(
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
     if not is_agent or not base_commit:
         return True
-    commit = _git(repo_dir, "rev-parse", f"{local_object}^{{commit}}")
+    common_directory, repository, commit = _git(
+        repo_dir,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--show-toplevel",
+        f"{local_object}^{{commit}}",
+    ).splitlines()
     if commit == base_commit:
         return True
-    branch_key = _branch_key(repo_dir, remote_ref)
+    branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)
     if commit in all_passed:
         return True
@@ -136,7 +142,7 @@ def review_allows_push(
             branch_key=branch_key,
             rounds=rounds,
             limit=BLOCKING_ROUND_LIMIT,
-            repository=_git(repo_dir, "rev-parse", "--show-toplevel"),
+            repository=repository,
         )
     )
     return False
