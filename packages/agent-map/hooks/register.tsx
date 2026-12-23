@@ -32,12 +32,15 @@ const apply = ($: EngineInterface, event: JournalEvent) => update($, journal, cu
 const pressing = ($: EngineInterface): Press => (next: (current: AgentMapDrill) => AgentMapDrill) => () => update($, drill, next)
 
 let pace = FRESH_PACE
+let sessionsEnded = 0
 
 async function askForLabels($: EngineInterface, now: number): Promise<void> {
   const { batch, finishedStepId } = pace
   pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, finishedStepId: '', isBusy: true }
+  const askedIn = sessionsEnded
   const question = { journal: await read($, journal), batch, finishedStepId }
   const reply = await $.model.complete(labelRequest(question)).catch(() => null)
+  if (askedIn !== sessionsEnded) return
   const labels = reply?.isAnswered ? labelsFrom(reply.text, question) : null
   pace = { ...pace, isBusy: false, misses: labels ? 0 : pace.misses + 1 }
   if (labels) await apply($, labels)
@@ -81,6 +84,7 @@ export const register: Register = on => {
     await update($, journal, () => EMPTY_JOURNAL)
     await update($, drill, () => CLOSED)
     pace = FRESH_PACE
+    sessionsEnded += 1
     return next(e)
   })
 

@@ -725,3 +725,34 @@ test('speaker names are dropped, the flag never shows a status sentence, and no 
     await ui.unmount()
   }
 })
+
+test('one call with several helpers running says helpers, not one helper', async ($, on) => {
+  mock.clock(on)
+  engine(on, { Workflow: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
+  on('agent.spawn', (_, e) => ({ model: 'm', agentId: `agent-of-${e.description}` }))
+  await plan($, 'in_progress')
+  await call($, { tool: 'Workflow', tool_use_id: 'w', description: 'Survey' })
+  await $.agent.spawn({ tool_use_id: 'w', prompt: 'x', description: 'two', subagentType: 'Explore' } as never)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Helpers are working')
+  await ui.unmount()
+})
+
+test('labels asked for before the session ended do not reach the next session', async ($, on) => {
+  const clock = mock.clock(on)
+  const replies: ((labelled: unknown) => void)[] = []
+  on('model.complete', () => new Promise(resolve => replies.push(resolve)) as never)
+  on('session.end', () => ({ sessionId: 's' }) as never)
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'completed')
+  await clock.advance(1_500)
+  await clock.settle()
+  await $.session.end({ reason: 'clear' } as never)
+  await prompt($, 'Write the release notes for Friday')
+  replies[0]!(answered(LABELS))
+  await clock.settle()
+  const ui = await mounted($)
+  expect(await words(ui)).not.toContain('Sign in that lasts')
+  await ui.unmount()
+})

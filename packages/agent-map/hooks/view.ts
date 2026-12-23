@@ -121,7 +121,8 @@ type Resting = Omit<Standing, 'stuckActionId'>
 function restingStanding(journal: AgentMapJournal): Resting {
   const resting = (word: string, tone: Tone, now: string, sentence = now): Resting => ({ word, tone, now, sentence })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early', 'It stopped before it finished.')
-  const helpers = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running').length
+  const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
+  const helpers = atWork.reduce((sum, action) => sum + Math.max(1, action.helpers.filter(helper => helper.isRunning).length), 0)
   if (helpers) return resting('Waiting', 'suggestion', helpers === 1 ? 'A helper is working' : 'Helpers are working')
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
