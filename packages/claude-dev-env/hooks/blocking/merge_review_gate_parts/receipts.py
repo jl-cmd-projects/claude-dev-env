@@ -37,6 +37,7 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
+    RECEIPT_SECURITY_HEADS_KEY,
     RECEIPT_SECURITY_KEY,
     RULING_REFERENCE_PATTERN,
     RULINGS_LINK_PATTERN,
@@ -247,8 +248,47 @@ def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:
     return _is_count(security_count) and security_count > 0
 
 
+def security_heads_of(all_receipt_fields: dict[str, object]) -> list[str]:
+    """Return the heads a receipt says held a security finding.
+
+    ::
+
+        {head: abc1234, security: 1}                -> [abc1234]
+        {head: def5678, security_heads: [abc1234]}  -> [abc1234]
+        {head: abc1234, findings: 2}                -> []
+
+    Args:
+        all_receipt_fields: The parsed receipt of one review pass.
+
+    Returns:
+        The listed heads, and the receipt's own head while its security finding is open.
+    """
+    all_listed_heads = all_receipt_fields.get(RECEIPT_SECURITY_HEADS_KEY)
+    all_heads = [str(each) for each in all_listed_heads] if isinstance(all_listed_heads, list) else []
+    if has_open_security_finding(all_receipt_fields):
+        all_heads.append(str(all_receipt_fields.get(RECEIPT_HEAD_KEY)))
+    return all_heads
+
+
+def numbered_receipts_in(owner: str, repo: str) -> list[dict[str, object]]:
+    """Return every numbered pull request receipt stored for a repository.
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+
+    Returns:
+        The parsed receipts, unreadable files left out.
+    """
+    file_name = RECEIPT_FILE_NAME_TEMPLATE.format(
+        owner=owner.casefold(), repo=repo.casefold(), number="*"
+    )
+    all_receipts = (read_receipt(each_path) for each_path in receipt_directory().glob(file_name))
+    return [each_receipt for each_receipt in all_receipts if each_receipt]
+
+
 def open_rounds_on(
-    owner: str, repo: str, branch: str, last_merge_time: float = 0.0
+    owner: str, repo: str, branch: str, last_close_time: float = 0.0
 ) -> list[dict[str, object]]:
     """Return the receipts of the passes recorded before the open on one branch.
 
@@ -256,7 +296,7 @@ def open_rounds_on(
         owner: Repository owner.
         repo: Repository name.
         branch: The branch the passes name.
-        last_merge_time: Leave out passes recorded up to this time, in seconds since 1970.
+        last_close_time: Leave out passes recorded up to this time, in seconds since 1970.
 
     Returns:
         One receipt per reviewed commit, by pass number and then by recording time.
@@ -268,7 +308,7 @@ def open_rounds_on(
         if each_receipt.get(RECEIPT_BRANCH_KEY) != branch or not _has_finding_count(each_receipt):
             continue
         recorded_time = each_path.stat().st_mtime
-        if recorded_time > last_merge_time:
+        if recorded_time > last_close_time:
             all_rounds.append(((recorded_pass_number(each_receipt), recorded_time), each_receipt))
     all_rounds.sort(key=lambda each_round: each_round[0])
     return [each_receipt for _, each_receipt in all_rounds]

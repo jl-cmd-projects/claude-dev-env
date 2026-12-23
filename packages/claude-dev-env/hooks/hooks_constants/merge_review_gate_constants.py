@@ -393,7 +393,9 @@ PULL_REQUEST_REFERENCE_KEY = "ref"
 PULL_REQUEST_NUMBER_KEY = "number"
 PULL_REQUEST_STATE_KEY = "state"
 PULL_REQUEST_OPEN_STATE = "open"
-PULL_REQUEST_MERGED_AT_KEY = "merged_at"
+PULL_REQUEST_CLOSED_AT_KEY = "closed_at"
+PULL_REQUEST_REPOSITORY_KEY = "repo"
+REPOSITORY_FULL_NAME_KEY = "full_name"
 BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE = (
     "repos/{owner}/{repo}/pulls?state=all&head={owner}:{branch}&per_page=100"
 )

@@ -2910,10 +2910,12 @@ def rounds(
     all_answers: dict[str, object] = {
         "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
         "repos/acme/tools/pulls?state=all&head=acme:feature&per_page=100": all_branch_pull_requests,
-        "repos/acme/tools/pulls/12": {"head": {"ref": "feature"}},
-        "repos/acme/tools/pulls/13": {"head": {"ref": "follow-up"}},
+        "repos/acme/tools/pulls/12": {"head": {"ref": "feature", "repo": {"full_name": "Acme/tools"}}},
+        "repos/acme/tools/pulls/13": {"head": {"ref": "follow-up", "repo": {"full_name": "acme/tools"}}},
+        "repos/acme/tools/pulls/14": {"head": {"ref": "feature", "repo": {"full_name": "fork/tools"}}},
+        "repos/acme/tools/pulls/15": {"head": {"ref": "feature", "repo": None}},
     }
-    for each_number in (12, 13):
+    for each_number in (12, 13, 14, 15):
         all_answers[f"repos/acme/tools/pulls/{each_number}/commits?per_page=100&page=1"] = [
             {"sha": each_head} for each_head in all_heads
         ]
@@ -3000,9 +3002,11 @@ def test_should_take_a_filed_open_pass_only_for_one_head_on_the_same_branch(
     assert _record("12", rounds[3], 1, "--filed", ISSUE_LINK).startswith("FILED")
 
 
-@pytest.mark.parametrize("target", ["open", "12", "13"])
-def test_should_not_count_rounds_of_merged_work_or_another_branch(
+@pytest.mark.parametrize("target", ["open", "12", "13", "14", "15"])
+@pytest.mark.parametrize("merged_at", ["2021-01-01T00:00:00Z", None])
+def test_should_not_count_rounds_of_closed_work_another_branch_or_a_fork(
     target: str,
+    merged_at: str | None,
     rounds: list[str],
     receipt_folder: Path,
     all_branch_pull_requests: list[dict[str, object]],
@@ -3011,8 +3015,10 @@ def test_should_not_count_rounds_of_merged_work_or_another_branch(
     for each_head in rounds[:4]:
         _record("open", each_head, 1)
         os.utime(receipt_folder / "heads" / f"acme__tools__{each_head}.json", (0, 1_600_000_000))
-    if target != "13":
-        all_branch_pull_requests.append({"number": 9, "state": "closed", "merged_at": "2021-01-01T00:00:00Z"})
+    if target in ("open", "12"):
+        all_branch_pull_requests.append(
+            {"number": 9, "state": "closed", "merged_at": merged_at, "closed_at": "2021-01-01T00:00:00Z"}
+        )
     with pytest.raises(SystemExit):
         _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
     assert "pass 1" in capsys.readouterr().err
@@ -3105,3 +3111,58 @@ def test_should_clear_a_security_finding_only_with_a_new_ruling(rounds: list[str
 def test_should_refuse_more_security_findings_than_findings(rounds: list[str]) -> None:
     with pytest.raises(SystemExit):
         _record("12", rounds[0], 2, "--security", "3")
+
+
+def test_should_check_the_head_and_its_security_record_in_a_preset_repository(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    with pytest.raises(SystemExit):
+        _record("12", "*", 1)
+    assert "7 to 40 hexadecimal" in capsys.readouterr().err
+    _record("open", rounds[3], 1, "--security", "1")
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    assert "security finding" in capsys.readouterr().err
+
+
+def test_should_not_count_a_head_again_when_only_its_letter_case_differs(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[2].upper(), 1, "--filed", ISSUE_LINK)
+    assert "pass 3" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_hold_a_security_finding_stored_without_its_head_list(
+    target: str, rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record(target, each_head, 1)
+    stored_path = receipt_folder / (
+        f"heads/acme__tools__{rounds[3]}.json" if target == "open" else "acme__tools__12.json"
+    )
+    stored_receipt = json.loads(stored_path.read_text()) | {"security": 1}
+    stored_path.write_text(json.dumps(stored_receipt))
+    with pytest.raises(SystemExit):
+        _record(target, rounds[3], 1, "--filed", ISSUE_LINK)
+    assert "security finding" in capsys.readouterr().err
+    assert _record(target, rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("target", ["open", "13"])
+def test_should_hold_a_security_finding_recorded_on_another_numbered_pull_request(
+    target: str, rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record("12", rounds[3], 1, "--security", "1")
+    for each_head in rounds[:3]:
+        _record(target, each_head, 1)
+    for all_options in (["--filed", ISSUE_LINK], []):
+        with pytest.raises(SystemExit):
+            _record(target, rounds[3], 1, *all_options)
+        assert "security finding" in capsys.readouterr().err
