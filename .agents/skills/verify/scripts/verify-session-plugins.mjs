@@ -11,18 +11,19 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { startStubClaudeApi } from './stub-claude-api.mjs';
+import { isSummaryRequest, SEARCH_PROMPT, startStubClaudeApi } from './stub-claude-api.mjs';
 
 const PACKAGES = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'packages');
 const PLUGINS = ['lean-compaction', 'lean-start'];
 const RULE = { alpha: 'Alpha rule line, follow it. ', beta: 'Beta rule line, follow it. ' };
 const LONG_DESCRIPTION = `Writes a tidy report about the garden ${'with many pleasant details '.repeat(6)}and ends with tulips.`;
 const PROJECT_RULES = '# House rules\n\nKEPT-RULE applies.\n\n## In Plain Words\n\nREPEATED-RULE applies.\n';
+const SANDBOX_PREFIX = 'session-plugins-run-';
 const TURN_LIMIT_MS = 120_000;
 
 const countIn = (text, part) => text.split(part).length - 1;
@@ -51,12 +52,19 @@ function writeScratchpadHelper(sandbox) {
     return helper;
 }
 
+/** Claude Code reads rules from every parent folder, and a temporary folder can sit in the user's home, so those rules are excluded. */
+function excludeUserRules(project) {
+    const home = homedir().replaceAll('\\', '/');
+    writeFileSync(join(project, '.claude', 'settings.json'), JSON.stringify({ claudeMdExcludes: [`${home}/CLAUDE.md`, `${home}/.claude/**`, `${home}/.agents/**`] }));
+}
+
 function makeSandbox() {
-    const sandbox = mkdtempSync(join(tmpdir(), 'session-plugins-'));
+    const sandbox = mkdtempSync(join(tmpdir(), SANDBOX_PREFIX));
     const project = join(sandbox, 'project');
     for (const [name, rule] of Object.entries(RULE)) writeSkill(project, name, `${name} skill`, rule.repeat(60));
     writeSkill(project, 'gardener', LONG_DESCRIPTION, 'Write the report.');
     writeFileSync(join(project, 'CLAUDE.md'), PROJECT_RULES);
+    excludeUserRules(project);
     return { sandbox, project, helper: writeScratchpadHelper(sandbox) };
 }
 
@@ -88,7 +96,7 @@ async function runProcess({ project, sandbox, helper }, url, sessionArguments, p
     if (exitCode !== 0 || answered !== prompts.length) throw new Error(`claude exited ${exitCode} after ${answered} of ${prompts.length} prompts: ${errors.slice(-600)}`);
 }
 
-/** Loads two skills, compacts twice, resumes, compacts again, and returns every request sent. */
+/** Loads two skills, compacts twice, resumes, compacts again, searches for a held-back tool, and returns every request sent. */
 async function runSession(pluginNames) {
     const place = makeSandbox();
     const api = await startStubClaudeApi();
@@ -96,7 +104,7 @@ async function runSession(pluginNames) {
     const folders = pluginNames.map(name => join(PACKAGES, name));
     try {
         await runProcess(place, api.url, ['--session-id', id], folders, ['/alpha', '/beta', '/compact', 'hello', '/compact', 'hello']);
-        await runProcess(place, api.url, ['--resume', id], folders, ['/compact', 'bye']);
+        await runProcess(place, api.url, ['--resume', id], folders, ['/compact', 'bye', `${SEARCH_PROMPT}select:Workflow`]);
         const saved = Object.fromEntries(Object.keys(RULE).map(name => {
             const file = join(place.sandbox, 'scratchpad', 'earlier-skills', `${name}.md`);
             return [name, existsSync(file) ? readFileSync(file, 'utf8') : ''];
@@ -110,20 +118,31 @@ async function runSession(pluginNames) {
 
 const carriesTool = (request, name) => request.tools.some(tool => tool.name === name && !tool.defer_loading);
 
+/** Every text the model reads in a request, one block after another. */
+const textOf = ({ system, messages }) => [...system, ...messages.flatMap(({ content }) => (typeof content === 'string' ? [{ text: content }] : content))].map(({ text }) => text ?? '').join('\n');
+
+const afterFirstCompaction = requests => requests.slice(requests.findIndex(isSummaryRequest) + 1).map(textOf);
+
+const ruleFilesIn = text => [...text.matchAll(/^Contents of (.+?) \(/gm)].map(([, file]) => file);
+
 /** Every check on a run with the plugins against the same run without them. */
 export function checksFor(plain, lean) {
-    const [plainFirst, leanFirst] = [plain, lean].map(({ requests }) => JSON.stringify(requests[0]));
-    const [plainLast, leanLast] = [plain, lean].map(({ requests }) => JSON.stringify(requests.at(-1).messages));
+    const [plainTexts, leanTexts] = [plain, lean].map(({ requests }) => requests.map(textOf));
+    const [plainLater, leanLater] = [plain, lean].map(({ requests }) => afterFirstCompaction(requests));
     const skills = Object.entries(RULE);
+    const isEverywhere = (texts, part) => texts.length > 0 && texts.every(text => text.includes(part));
+    const isNowhere = (texts, part) => !texts.some(text => text.includes(part));
     return [
-        ['lean-compaction', 'control: old skill text is sent again without the plugin', skills.every(([, rule]) => countIn(plainLast, rule) >= 60)],
-        ['lean-compaction', 'old skill text is gone after compact, compact, resume, compact', skills.every(([, rule]) => !leanLast.includes(rule))],
-        ['lean-compaction', 'every earlier skill is still listed with its file', skills.every(([name]) => leanLast.includes(`earlier-skills/${name}.md`))],
+        ['both', 'only the test project gives the sessions rules', [...plainTexts, ...leanTexts].flatMap(ruleFilesIn).every(file => file.includes(SANDBOX_PREFIX))],
+        ['lean-compaction', 'control: old skill text is sent again without the plugin', skills.every(([, rule]) => plainLater.length > 0 && plainLater.every(text => countIn(text, rule) >= 60))],
+        ['lean-compaction', 'old skill text is gone from every request after a compaction', skills.every(([, rule]) => isNowhere(leanLater, rule))],
+        ['lean-compaction', 'every request after a compaction lists each skill with its file', skills.every(([name]) => isEverywhere(leanLater, `earlier-skills/${name}.md`))],
         ['lean-compaction', 'each saved file holds the whole skill', skills.every(([name, rule]) => countIn(lean.saved[name], rule.trim()) === 60)],
-        ['lean-start', 'control: Workflow is sent in full without the plugin', carriesTool(plain.requests[0], 'Workflow')],
-        ['lean-start', 'Workflow waits behind ToolSearch', !carriesTool(lean.requests[0], 'Workflow') && carriesTool(lean.requests[0], 'ToolSearch') && /\bWorkflow\b/.test(leanFirst)],
-        ['lean-start', 'a long skill description is cut, and its opening stays', plainFirst.includes('ends with tulips') && !leanFirst.includes('ends with tulips') && leanFirst.includes('Writes a tidy report')],
-        ['lean-start', 'a repeated rule is dropped, and the rule itself stays', plainFirst.includes('REPEATED-RULE') && !leanFirst.includes('REPEATED-RULE') && leanFirst.includes('KEPT-RULE')],
+        ['lean-start', 'control: Workflow is sent in full without the plugin', plain.requests.every(request => carriesTool(request, 'Workflow'))],
+        ['lean-start', 'Workflow is held back from every request', lean.requests.every(request => !carriesTool(request, 'Workflow') && carriesTool(request, 'ToolSearch'))],
+        ['lean-start', 'ToolSearch still finds Workflow', JSON.stringify(lean.requests.at(-1).messages).includes('"tool_name":"Workflow"')],
+        ['lean-start', 'a long skill description is cut, and its opening stays', isEverywhere(plainTexts, 'ends with tulips') && isNowhere(leanTexts, 'ends with tulips') && isEverywhere(leanTexts, 'Writes a tidy report')],
+        ['lean-start', 'a repeated rule is dropped, and the rule itself stays', isEverywhere(plainTexts, 'REPEATED-RULE') && isNowhere(leanTexts, 'REPEATED-RULE') && isEverywhere(leanTexts, 'KEPT-RULE')],
         ['both', 'the plugins add no request', lean.requests.length === plain.requests.length],
     ].map(([plugin, claim, isMet]) => ({ plugin, claim, isMet }));
 }
@@ -132,7 +151,7 @@ const claudeCommand = (...words) => spawnSync('claude', words, { encoding: 'utf8
 
 function doctor() {
     const version = claudeCommand('--version');
-    const checks = [['claude on PATH', version.status === 0, version.stdout?.trim() ?? ''], ...PLUGINS.map(name => [`${name} validates`, claudeCommand('plugin', 'validate', join(PACKAGES, name)).status === 0, join(PACKAGES, name)])];
+    const checks = [['claude on PATH', version.status === 0, version.error?.message ?? version.stdout.trim()], ...PLUGINS.map(name => [`${name} validates`, claudeCommand('plugin', 'validate', join(PACKAGES, name)).status === 0, join(PACKAGES, name)])];
     for (const [name, isMet, detail] of checks) console.log(`${isMet ? 'PASS' : 'FAIL'} ${name} ${detail}`);
     const isReady = checks.every(([, isMet]) => isMet);
     console.log(`Doctor command: ${isReady ? 'ready' : 'not ready'}`);
