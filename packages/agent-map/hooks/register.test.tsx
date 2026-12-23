@@ -710,7 +710,7 @@ test('one call with several helpers running says helpers, not one helper', async
   await call($, { tool: 'Workflow', tool_use_id: 'w', description: 'Survey' })
   await $.agent.spawn({ tool_use_id: 'w', prompt: 'x', description: 'two', subagentType: 'Explore' } as never)
   const ui = await mounted($, 'desktop', false)
-  expect(await words(ui)).toContain('Helpers are working')
+  expect(await words(ui)).toContain('On: Survey')
   await ui.unmount()
 })
 

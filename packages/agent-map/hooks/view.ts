@@ -120,7 +120,8 @@ function restingStanding(journal: AgentMapJournal): Resting {
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
   const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
   const helpers = atWork.reduce((sum, action) => sum + Math.max(1, action.helpers.filter(helper => helper.isRunning).length), 0)
-  if (helpers) return resting('Waiting', 'suggestion', helpers === 1 ? 'A helper is working' : 'Helpers are working')
+  const named = atWork.map(action => action.label.replace(/^Helpers?:\s*/, '')).join(', ')
+  if (helpers) return resting('Waiting', 'suggestion', `On: ${named}`)
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
