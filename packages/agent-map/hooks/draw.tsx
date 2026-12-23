@@ -1,7 +1,7 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, showEarlier } from './drill'
+import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressClose, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, showEarlier } from './drill'
 import type { GroupView } from './drill'
 import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
@@ -11,7 +11,7 @@ import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
-import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, glyphOf, hasContent, needOf, standingOf, stepsOf } from './view'
+import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, glyphOf, hasContent, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
 
 type Look = { glyph: string; bar: string; ink: string }
@@ -54,7 +54,7 @@ function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing)
   }
   if (standing.word !== NEEDS_PERSON) return words
   return (
-    <Button key="needs" plain label={`${standing.word}: ${needOf(scene.journal)}`} onPress={scene.press(pressGroup({ kind: 'asked', id: '' }))}>
+    <Button key="needs" plain label={`${standing.word}: ${standing.sentence}`} onPress={scene.press(pressGroup({ kind: 'asked', id: '' }))}>
       {words}
     </Button>
   )
@@ -73,7 +73,7 @@ function header(table: Table, scene: Scene): RenderElement {
       </Box>
       {!isClosed(scene.drill) && (
         <Box flexShrink={0} gap={GAP_CELLS}>
-          <Button key="all-steps" plain dimColor label="Close" onPress={scene.press(pressAllSteps)}>
+          <Button key="all-steps" plain dimColor label="Close" onPress={scene.press(pressClose)}>
             <Text dimColor>✕</Text>
           </Button>
         </Box>
@@ -131,7 +131,7 @@ function route(table: Table, scene: Scene): RenderElement {
   const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
   const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain])]
   const needed = inRow.reduce((sum, words) => sum + roomFor(words), 0)
-  const cellsFor = (words: string): number => Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed)
+  const cellsFor = (words: string): number => Math.max(0, Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed))
   return (
     <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={isWide && table.Svg ? 'nowrap' : 'wrap'}>
       {moves.map(move => moveBox(table, scene, move, cellsFor(move.label)))}

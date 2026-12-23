@@ -11,7 +11,7 @@ The big picture of a running agent, above the message box. You see what it is do
 
 The bar over a move has one segment for each of its steps: green is done (✓), bright is under way (▶), faint is planned (○). The bar over ⚑ turns green when every move is done.
 
-A word in front of row 1 says when something is up: **Needs you**, **Stuck**, **Paused**, **Stopped**, **Waiting on** or **Done**.
+A word in front of row 1 says when something is up: **Needs you**, **Stuck**, **Paused**, **Stopped**, **Waiting** or **Done**.
 
 ## Press for detail
 
@@ -35,12 +35,12 @@ Actions of one kind in a row join: the first bead carries the sign and the rest 
 
 ## Where the content comes from
 
-- Steps come from the agent's task list: `TaskCreate`, `TaskUpdate`, `TodoWrite` or `update_plan`. With no list, the moves are Reading, Building and Testing. They follow the work, and the current one names what it is about.
+- Steps come from the agent's task list: `TaskCreate`, `TaskUpdate`, `TodoWrite` or `update_plan`. With no list, the moves are Reading, Building and Testing, each naming what is worked on, and they follow the work.
 - A small model writes the three rows. It is asked when a request arrives, when the plan changes, when a step finishes, and at most once a minute between those. It stops at 60 calls a session or after 4 misses in a row. Without it the map draws from the plan and the tool calls.
 - A label stops at the first file name, path or code word.
 - Command lines, tool output and failure text are never kept, drawn or sent to the model. In the labels, step titles and sentences that are kept, text that looks like a secret is masked.
 
-While the agent works, waits on helpers, needs you, or you have the panel open, the map hides the `session-strip` row so steps show once. When the agent is idle that row returns, under the map.
+While the agent works, needs you, or you have the panel open, the map hides the `session-strip` row so steps show once. When the agent is idle that row returns, under the map.
 
 ## Turn it on
 

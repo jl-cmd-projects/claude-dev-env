@@ -25,8 +25,8 @@ const STYLE = '<style>.live{animation:live 1.4s ease-in-out infinite}@keyframes 
 
 export const colorOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.color : KINDS[action.kind].color)
 const liveClass = (action: AgentMapAction): string => (action.outcome === 'running' ? ' class="live"' : '')
-const picture = (width: number, height: number, body: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${STYLE}${body}</svg>`
+const picture = (width: number, height: number, body: string, shape = `width="${width}" height="${height}"`): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" ${shape}>${STYLE}${body}</svg>`
 
 const iconOf = (action: AgentMapAction): Icon => (action.outcome === 'failed' ? 'failed' : action.kind)
 

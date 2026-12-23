@@ -76,7 +76,7 @@ function unplannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[
       .map(step => ({ ...step, actions: step.actions.filter(action => phaseById.get(action.id) === index) }))
       .filter(step => step.actions.length > 0)
     const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length ? 'done' : 'planned'
-    return { id: String(index), label: journal.moves[index]?.label || (subject && index === now ? `${phase}: ${subject}` : phase), mark, steps }
+    return { id: String(index), label: journal.moves[index]?.label || `${phase}: ${subject || 'your request'}`, mark, steps }
   })
 }
 

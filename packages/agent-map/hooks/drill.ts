@@ -18,7 +18,7 @@ const paged = (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), page
 export const isClosed = (drill: AgentMapDrill): boolean => drill.moveId === '' && drill.group === null
 export const isOpened = (drill: AgentMapDrill, group: AgentMapGroup): boolean => drill.group?.kind === group.kind && drill.group.id === group.id
 
-export const pressAllSteps = (): AgentMapDrill => CLOSED
+export const pressClose = (): AgentMapDrill => CLOSED
 export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDrill => (drill.moveId === moveId ? CLOSED : { ...CLOSED, moveId })
 export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
 export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>

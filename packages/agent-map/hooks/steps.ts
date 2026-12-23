@@ -62,5 +62,5 @@ export function addAction(journal: AgentMapJournal, fresh: FreshAction): AgentMa
   const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
   const placed = hasStep ? journal : openGrouped(journal, '')
   const action: AgentMapAction = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, outcome: 'running', helperCalls: 0 }
-  return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
+  return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions.filter(held => held.id !== action.id), action].slice(-ACTIONS_KEPT) }
 }
