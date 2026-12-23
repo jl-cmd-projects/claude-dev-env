@@ -1,9 +1,9 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, showEarlier } from './drill'
+import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, showEarlier } from './drill'
 import type { GroupView } from './drill'
-import { movesOf, stepMarksOf } from './moves'
+import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
 import { ICON_SIZE, STACK_WIDTH, TILE_HEIGHT, colorOf, icon, stackTile, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
@@ -11,7 +11,7 @@ import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
-import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, glyphOf, hasContent, standingOf, stepsOf } from './view'
+import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, glyphOf, hasContent, needOf, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
 
 type Look = { glyph: string; bar: string; ink: string }
@@ -42,9 +42,17 @@ function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing)
       {standing.word}
     </Text>
   )
+  const failure = scene.journal.actions.find(action => action.id === standing.stuckActionId)
+  if (failure) {
+    return (
+      <Button key="stuck" plain label={`${standing.word}. Show the failing action`} onPress={scene.press(pressStuck(failure, moveHolding(scene.journal, failure.id)))}>
+        {words}
+      </Button>
+    )
+  }
   if (standing.word !== NEEDS_PERSON) return words
   return (
-    <Button key="needs" plain label={`${standing.word}: ${scene.journal.question}`} onPress={scene.press(pressGroup({ kind: 'asked', id: '' }))}>
+    <Button key="needs" plain label={`${standing.word}: ${needOf(scene.journal)}`} onPress={scene.press(pressGroup({ kind: 'asked', id: '' }))}>
       {words}
     </Button>
   )
@@ -272,7 +280,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
   const kind = drill.group?.kind
   const opened = journal.actions.find(action => action.id === drill.actionId)
   if (kind === 'step' && opened) return actionDetail(table, opened)
-  if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || 'Nothing'}</Text>)
+  if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || journal.waitingFor || 'Nothing'}</Text>)
   const step = kind === 'step' ? stepsOf(journal).find(each => each.id === drill.group?.id) : undefined
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>

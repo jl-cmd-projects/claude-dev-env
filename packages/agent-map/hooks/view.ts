@@ -1,9 +1,10 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
+import { stuckOn } from './journal'
 import { bigPicture, doing, fewWords, openingWords } from './plain'
 import { isUnfinishedPlan } from './steps'
 
-type Tone = 'success' | 'warning' | 'suggestion'
-export type Standing = { word: string; tone: Tone; now: string }
+type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
+export type Standing = { word: string; tone: Tone; now: string; stuckActionId: string }
 export type StepView = {
   id: string
   title: string
@@ -66,13 +67,15 @@ export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] =
   return journal.actions.filter(action => stepIds.has(action.stepId))
 }
 
+const isHeldUp = (journal: AgentMapJournal): boolean => (journal.question !== '' && journal.ending === 'none') || journal.waitingFor !== ''
+
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
-  journal.steps.length > 0 || journal.question !== '' || (isWorking && journal.goal !== '')
+  journal.steps.length > 0 || journal.question !== '' || isHeldUp(journal) || (isWorking && journal.goal !== '')
 
 function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   const own = journal.actions.filter(action => action.kind !== 'helper')
   const isRunning = (action: AgentMapAction): boolean => action.outcome === 'running'
-  return own.findLast(isRunning) ?? own.at(-1) ?? journal.actions.at(-1)
+  return own.findLast(isRunning) ?? (isHeldUp(journal) ? journal.actions.findLast(isRunning) : undefined) ?? own.at(-1) ?? journal.actions.at(-1)
 }
 
 const DOING_BY_KIND: Record<AgentMapKind, string> = {
@@ -99,8 +102,10 @@ function doingOf(journal: AgentMapJournal): string {
   return action && subject ? `${DOING_BY_KIND[action.kind]}: ${subject}` : 'Reading your request'
 }
 
-function restingStanding(journal: AgentMapJournal): Standing {
-  const resting = (word: string, tone: Tone, now: string): Standing => ({ word, tone, now })
+type Resting = Omit<Standing, 'stuckActionId'>
+
+function restingStanding(journal: AgentMapJournal): Resting {
+  const resting = (word: string, tone: Tone, now: string): Resting => ({ word, tone, now })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
@@ -109,8 +114,15 @@ function restingStanding(journal: AgentMapJournal): Standing {
   return resting('Done', 'success', added)
 }
 
+export function needOf(journal: AgentMapJournal): string {
+  const label = latestAction(journal)?.label
+  return journal.question || (label ? `${journal.waitingFor}: ${label}` : journal.waitingFor)
+}
+
 export function standingOf(journal: AgentMapJournal, isWorking: boolean): Standing {
-  if (journal.question) return { word: NEEDS_PERSON, tone: 'warning', now: openingWords(journal.question, NOW_WORDS) }
-  if (!isWorking) return restingStanding(journal)
-  return { word: '', tone: 'suggestion', now: doingOf(journal) }
+  if (journal.question) return { word: NEEDS_PERSON, tone: 'warning', now: openingWords(journal.question, NOW_WORDS), stuckActionId: '' }
+  if (journal.waitingFor) return { word: NEEDS_PERSON, tone: 'warning', now: journal.waitingFor, stuckActionId: '' }
+  if (!isWorking) return { ...restingStanding(journal), stuckActionId: '' }
+  const stuck = stuckOn(journal)
+  return { word: stuck ? 'Stuck' : '', tone: stuck ? 'error' : 'suggestion', now: doingOf(journal), stuckActionId: stuck?.id ?? '' }
 }

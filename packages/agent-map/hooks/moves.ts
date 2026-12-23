@@ -69,3 +69,6 @@ export function stepMarksOf(move: MoveView): Mark[] {
   const current = underWay === -1 ? move.steps.findIndex(step => step.status !== 'completed') : underWay
   return move.steps.map((step, index) => (move.mark === 'now' && index === Math.max(0, current) ? 'now' : step.status === 'completed' ? 'done' : 'planned'))
 }
+
+export const moveHolding = (journal: AgentMapJournal, actionId: string): string =>
+  movesOf(journal, true).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))?.id ?? ''

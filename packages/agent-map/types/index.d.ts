@@ -6,10 +6,12 @@ export type AgentMapEnding = 'none' | 'finished' | 'interrupted'
 
 export type AgentMapAction = {
   id: string
+  ask: number
   stepId: string
   kind: AgentMapKind
   label: string
   place: string
+  attempt: string
   outcome: AgentMapOutcome
 }
 
@@ -24,6 +26,7 @@ export type AgentMapStep = {
 export type AgentMapNow = { sentence: string; age: number }
 
 export type AgentMapJournal = {
+  ask: number
   request: string
   goal: string
   now: AgentMapNow
@@ -32,6 +35,7 @@ export type AgentMapJournal = {
   currentStepId: string
   learned: string
   question: string
+  waitingFor: string
   ending: AgentMapEnding
   serial: number
 }

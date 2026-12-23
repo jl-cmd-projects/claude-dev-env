@@ -230,6 +230,43 @@ test('bug 6: one task at a time shows as under way', async ($, on) => {
   await ui.unmount()
 })
 
+test('a pending question or a permission prompt needs the person until it is answered', async ($, on) => {
+  mock.clock(on)
+  let answer: (reply: Reply) => void = () => undefined
+  on('tool.call', { tool: 'AskUserQuestion' }, () => new Promise(resolve => (answer = resolve as never)) as never)
+  engine(on)
+  await plan($, 'in_progress')
+  const ui = await mounted($)
+  const asked = call($, { tool: 'AskUserQuestion', questions: [{ question: 'Ship it today?' }] })
+  while (!(await words(ui)).includes('Needs you Ship it today?')) await ui.redraw()
+  answer({ result: {} })
+  await asked
+  expect(await words(ui)).not.toContain('Needs you')
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  expect(await words(ui)).toContain('Needs you Permission needed')
+  await $.session.state({ status: 'busy' })
+  expect(await words(ui)).not.toContain('Needs you')
+  await ui.unmount()
+})
+
+test('the same command failing again counts as stuck despite edits between, and Stuck opens the failing command', async ($, on) => {
+  mock.clock(on)
+  engine(on, { check: { result: {}, text: `Exit code 2\nTraceback (most recent call last):\n${'  at line\n'.repeat(9)}OSError: port 3000 is taken`, isError: true } })
+  await plan($, 'in_progress')
+  const ui = await mounted($)
+  await bash($, 'check', 'Check the port')
+  await call($, { tool: 'Edit', file_path: '/work/a.ts' })
+  expect(await words(ui)).not.toContain('Stuck')
+  await bash($, 'check', 'Check the port')
+  await call($, { tool: 'Edit', file_path: '/work/a.ts' })
+  expect(await words(ui)).toContain('Stuck')
+  await ui.press({ key: 'stuck' })
+  expect(await words(ui)).toContain('Check the port failed')
+  await bash($, 'other')
+  expect(await words(ui)).not.toContain('Stuck')
+  await ui.unmount()
+})
+
 test('an idle map keeps its moves, so a step opens without another button', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -346,6 +383,16 @@ test('a long run of one kind shows its count, which opens every action in it', a
     await ui.press({ key: 'move:0' })
     await ui.unmount()
   }
+})
+
+test('the same failing run counts as stuck although another run passed between', async ($, on) => {
+  mock.clock(on)
+  engine(on, { 'make check': { result: {}, text: 'no', isError: true } })
+  await plan($, 'in_progress')
+  for (const command of ['make check', 'make docs', 'make check']) await bash($, command, `Run ${command}`)
+  const ui = await mounted($)
+  expect(await words(ui)).toContain('Stuck')
+  await ui.unmount()
 })
 
 test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {

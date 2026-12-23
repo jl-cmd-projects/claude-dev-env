@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange } from './calls'
+import { SENTENCE_LIMIT, attemptOf, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
@@ -20,6 +20,8 @@ const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { sha
 
 const REQUEST_LIMIT = 500
 const AUTOMATED_ORIGINS = new Set<string>(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation'])
+const WAITING_WORDS: Record<string, string> = { 'permission prompt': 'Permission needed', 'input needed': 'Your answer is needed' }
+const WAITING_FOR_ANYTHING = 'Waiting for you'
 
 const apply = ($: EngineInterface, event: JournalEvent) => update($, journal, current => record(current, event))
 const pressing = ($: EngineInterface): Press => (next: (current: AgentMapDrill) => AgentMapDrill) => () => update($, drill, next)
@@ -52,6 +54,12 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.state', async ($, e, next) => {
+    const waitingFor = e.status === 'waiting' ? (WAITING_WORDS[e.waitingFor ?? ''] ?? WAITING_FOR_ANYTHING) : ''
+    await apply($, { kind: 'waited', on: waitingFor })
+    return next(e)
+  })
+
   on('session.append', { door: 'response' }, async ($, e, next) => {
     const said = e.agentId === undefined ? e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('\n') : ''
     const event = { kind: 'said', intention: intention(said, SENTENCE_LIMIT), learned: finding(said, LEARNED_LIMIT) } as const
@@ -61,6 +69,11 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall
+    const question = questionOf(call)
+    if (question) {
+      await apply($, { kind: 'asked', question })
+      return next(e).finally(() => apply($, { kind: 'answered' }))
+    }
     if (!isDrawn(call)) {
       const answer = await next(e)
       const change = planChange(call, answer as ToolAnswer)
@@ -69,7 +82,7 @@ export const register: Register = on => {
     }
     if (helperOf(call)) return next(e)
     const id = e.tool_use_id
-    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call) })
+    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call), attempt: attemptOf(call) })
     const answer = await next(e).catch(async (error: unknown) => {
       await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped' })
       throw error

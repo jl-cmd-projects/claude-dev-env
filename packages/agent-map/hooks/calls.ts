@@ -18,6 +18,7 @@ type Shape = { kind: AgentMapKind | 'by answer'; verb: string; target: string }
 const LABEL_LIMIT = 90
 const TITLE_LIMIT = 60
 export const SENTENCE_LIMIT = 130
+const QUESTION_LIMIT = 200
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
   Read: { kind: 'look', verb: 'Read', target: 'file_path' },
@@ -37,6 +38,9 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
 const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
+const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
+const HASH_SEED = 0x811c9dc5
+const HASH_PRIME = 0x01000193
 
 const text = (held: unknown): string => (typeof held === 'string' ? held : '')
 const record = (held: unknown): Record<string, unknown> => (typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {})
@@ -69,7 +73,20 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
+export function attemptOf(call: ToolCall): string {
+  const request = JSON.stringify(Object.entries(call).filter(([field]) => !FIELDS_LEFT_OUT.has(field)))
+  let hash = HASH_SEED
+  for (let index = 0; index < request.length; index += 1) hash = Math.imul(hash ^ request.charCodeAt(index), HASH_PRIME)
+  return (hash >>> 0).toString(36)
+}
+
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
+
+export function questionOf(call: ToolCall): string {
+  if (helperOf(call) || call.tool !== 'AskUserQuestion') return ''
+  const asked = Array.isArray(call['questions']) ? call['questions'][0] : undefined
+  return safeLine(record(asked)['question'], QUESTION_LIMIT) || 'The agent asked you a question'
+}
 
 const planItems = (listed: readonly unknown[]): PlanItem[] =>
   listed.map(entry => ({ title: safeLine(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))

@@ -29,6 +29,7 @@ export const pressPart = (part: Part) => (drill: AgentMapDrill): AgentMapDrill =
   const [only, ...others] = part.actions
   return only && others.length === 0 ? pressMark(only)(drill) : pressGroup({ kind: 'part', id: part.id })(drill)
 }
+export const pressStuck = (action: AgentMapAction, moveId: string) => (): AgentMapDrill => ({ ...CLOSED, moveId, group: { kind: 'step', id: action.stepId }, actionId: action.id })
 export const pressAction = (actionId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
 export const showEarlier = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, pages: drill.pages + 1 })
 

@@ -1,8 +1,9 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapStep } from '../types'
 
-type FreshAction = Omit<AgentMapAction, 'stepId' | 'outcome'>
+type FreshAction = Omit<AgentMapAction, 'ask' | 'stepId' | 'outcome'>
 
 export const EMPTY_JOURNAL: AgentMapJournal = {
+  ask: 0,
   request: '',
   goal: '',
   now: { sentence: '', age: 0 },
@@ -11,6 +12,7 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
   currentStepId: '',
   learned: '',
   question: '',
+  waitingFor: '',
   ending: 'none',
   serial: 0,
 }
@@ -55,6 +57,6 @@ function openGrouped(journal: AgentMapJournal): AgentMapJournal {
 export function addAction(journal: AgentMapJournal, fresh: FreshAction): AgentMapJournal {
   const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
   const placed = hasStep ? journal : openGrouped(journal)
-  const action: AgentMapAction = { ...fresh, stepId: placed.currentStepId, outcome: 'running' }
+  const action: AgentMapAction = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, outcome: 'running' }
   return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
 }
