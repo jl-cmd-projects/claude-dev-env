@@ -219,11 +219,46 @@ def test_a_commit_held_only_by_a_scratch_remote_is_not_reviewed(repo: Path) -> N
     assert f"git log -p {head} --not --remotes=origin" in refused.stderr
 
 
+def test_tracking_refs_of_a_remote_fetched_from_this_machine_are_not_reviewed(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    network_address = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "set-url", "origin", str(mirror))
+    _git(repo, "remote", "set-url", "--push", "origin", network_address)
+    _git(repo, "update-ref", "refs/remotes/origin/main", head)
+    _git(repo, "branch", "-f", "main", "HEAD")
+    assert _push(repo).returncode != 0
+
+
+def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    _git(repo, "remote", "add", "upstream", "https://example.invalid/upstream.git")
+    _git(repo, "remote", "set-url", "--push", "upstream", "no_push")
+    _git(repo, "update-ref", "refs/remotes/upstream/main", head)
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    _git(repo, "config", "branch.main.remote", "upstream")
+    _git(repo, "config", "branch.main.merge", "refs/heads/main")
+    pushed = _push(repo)
+    assert pushed.returncode == 0, pushed.stderr
+
+
 @pytest.mark.parametrize(
-    "address",
-    ["//nas.invalid/share/repo.git", "\\\\nas.invalid\\share\\repo.git", "file://nas.invalid/share/repo.git"],
+    ("address", "is_reviewed"),
+    [
+        ("//nas.invalid/share/repo.git", True),
+        ("\\\\nas.invalid\\share\\repo.git", True),
+        ("file://nas.invalid/share/repo.git", True),
+        ("file:////nas.invalid/share/repo.git", True),
+        ("file://C:/scratch/repo.git", False),
+        ("file:///C:/scratch/repo.git", False),
+        ("file:////localhost/C$/scratch/repo.git", False),
+    ],
 )
-def test_a_network_share_is_reviewed(repo: Path, address: str) -> None:
+def test_only_a_file_address_on_another_machine_is_reviewed(
+    repo: Path, address: str, is_reviewed: bool
+) -> None:
     head = _commit(repo, "one.txt")
     line = f"refs/heads/feat/work {head} refs/heads/feat/work {'0' * 40}\n"
     checked = subprocess.run(
@@ -234,7 +269,7 @@ def test_a_network_share_is_reviewed(repo: Path, address: str) -> None:
         text=True,
         check=False,
     )
-    assert checked.returncode != 0, checked.stderr
+    assert (checked.returncode != 0) is is_reviewed, checked.stderr
 
 
 @pytest.mark.parametrize(
