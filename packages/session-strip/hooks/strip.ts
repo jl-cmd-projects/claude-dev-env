@@ -197,7 +197,7 @@ const listedFrom = (value: unknown): Listed[] =>
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)

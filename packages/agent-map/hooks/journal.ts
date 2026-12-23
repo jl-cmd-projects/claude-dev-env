@@ -45,7 +45,7 @@ const statusFrom = (word: string, fallback: AgentMapStatus): AgentMapStatus => (
 function pairs(old: readonly AgentMapStep[], items: readonly PlanItem[]): (AgentMapStep | undefined)[] {
   const unclaimed = new Set(old)
   const claim = (step: AgentMapStep | undefined): AgentMapStep | undefined => (step && unclaimed.delete(step) ? step : undefined)
-  const byWords = items.map(item => claim(old.find(step => step.title === item.title && unclaimed.has(step))))
+  const byWords = items.map(planItem => claim(old.find(step => step.title === planItem.title && unclaimed.has(step))))
   return byWords.map((step, index) => step ?? (old.length === items.length ? claim(old[index]) : undefined))
 }
 
