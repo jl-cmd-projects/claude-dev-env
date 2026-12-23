@@ -3432,12 +3432,26 @@ def test_should_refuse_an_open_round_after_branchless_numbered_rounds(
     _git(amending_checkout, "checkout", "--quiet", "--detach")
     for each_head in rounds[:4]:
         _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
     _git(amending_checkout, "checkout", "--quiet", "feature")
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         _record("open", _amended(amending_checkout), 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_refuse_an_open_round_when_origin_default_is_missing(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    _git(branch_checkout[0], "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
 
 

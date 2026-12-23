@@ -1472,14 +1472,18 @@ def _checked_rulings_link(parser: argparse.ArgumentParser, parsed: argparse.Name
 def _pull_request_rounds_below(
     owner: str, repo: str, head: str
 ) -> list[tuple[int, dict[str, object]]]:
-    branch = _own_branch_of(head) if is_round_capped(owner, repo) else None
-    all_own_commits = (_own_commits_up_to(head) or []) if branch else []
+    if not is_round_capped(owner, repo):
+        return []
+    branch = _own_branch_of(head)
+    all_own_commits = _own_commits_up_to(head) or []
+    if not (branch or all_own_commits):
+        return []
     return [
         (each_number, each_receipt)
-        for each_number, each_receipt in (numbered_receipts_of(repo) if all_own_commits else [])
-        if each_receipt.get(RECEIPT_BRANCH_KEY) == branch
+        for each_number, each_receipt in numbered_receipts_of(repo)
+        if (branch is not None and each_receipt.get(RECEIPT_BRANCH_KEY) == branch)
         or (
-            not each_receipt.get(RECEIPT_BRANCH_KEY)
+            (branch is None or not each_receipt.get(RECEIPT_BRANCH_KEY))
             and any(
                 _position(each_head, all_own_commits) >= 0
                 for each_head in _reviewed_heads(each_receipt)
