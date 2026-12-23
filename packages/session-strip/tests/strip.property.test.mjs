@@ -301,12 +301,28 @@ test('an argument mixing letters with other marks is not shown', () => {
   for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
 })
 
-const mixedSecret = fc.stringMatching(/^[a-z]{1,3}[0-9][a-z0-9]{0,2}$/)
+const passedSecret = fc.oneof(
+  fc.stringMatching(/^[a-z]{1,3}[0-9][a-z0-9]{0,2}$/),
+  fc.stringMatching(/^[0-9]{1,5}$/),
+  fc.stringMatching(/^[a-z]{1,3}$/),
+  fc.stringMatching(/^[a-z]{1,3}\/[a-z]{1,3}$/),
+)
 const passing = fc.constantFrom('tool VALUE', 'tool -p VALUE', 'tool -pVALUE', 'tool -a "VALUE"', 'tool --pin=VALUE', 'PIN=VALUE tool', 'echo VALUE | tool', "sh -c 'tool VALUE'")
 
-holds('a value a command passes never reaches the waiting line', fc.tuple(mixedSecret, passing), ([value, shape]) => {
+holds('a value a command passes never reaches the waiting line', fc.tuple(passedSecret, passing), ([value, shape]) => {
   const named = waitingOn({ background_tasks: [{ description: `Open ${value}`, command: shape.replace('VALUE', value), type: 'shell' }] })
   assert.equal(named, 'a command')
+})
+
+test('a number, a short word or a path the command passes is not shown', () => {
+  const pairs = [['Unlock 4821', 'unlock 4821'], ['Connect with abc', 'tool abc'], ['Open ab/cd', 'tool ab/cd'], ['Open (ab/cd).', 'tool ab/cd'], ['Watch PR #3160', 'bash watch.sh 3160']]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
+})
+
+test('a path argument does not hide the words inside it', () => {
+  for (const [description, command] of [['Run the cart tests', 'python -m pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Lint the cart', 'lint ./src/cart.py']]) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
+  }
 })
 
 test('a test run is still named when its command points at the test by path', () => {

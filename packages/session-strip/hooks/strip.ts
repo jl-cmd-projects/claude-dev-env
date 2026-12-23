@@ -43,7 +43,8 @@ const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|se
 const LOGS_IN = /\blogin\b|:\/\/[^\s/]*@/i
 const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*[=\s]|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
 const SHELL_BREAK = /[\s;|&<>()"']+/
-const PLAIN_ARGUMENT = /^(?:\p{L}{4,}|(?!-)(?=[^./]*\p{L})(?=[^./]*[^\p{L}./])[^./]+)$/u
+const WHOLE_ARGUMENT = /[./]|^\p{L}{1,3}$/u
+const AROUND_WORD = /^[("#]+|[)",.;!?…]+$/g
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
 const TOKEN_LIMIT = 24
@@ -212,15 +213,23 @@ const isPlain = (said: string): boolean =>
 
 const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `
 
+function repeatsWholeArgument(said: string, args: readonly string[]): boolean {
+  const whole = new Set(args.filter(token => WHOLE_ARGUMENT.test(token)).flatMap(token => [token, token.toLowerCase()]))
+  return said.split(/\s+/).some((token, at) => {
+    const bare = token.replace(AROUND_WORD, '')
+    return whole.has(at === 0 ? bare : bare.toLowerCase())
+  })
+}
+
 function isFromCommand(said: string, command: string): boolean {
   const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
   if (ofCommand.trim() === '') return false
   if (CREDENTIAL_WORD.test(ofCommand) || LOGS_IN.test(command)) return true
   const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
-  const plainArguments = command.split(SHELL_BREAK).slice(1).filter(token => PLAIN_ARGUMENT.test(token))
-  const passed = wordsOf([...(command.replace(/\s+/g, ' ').match(FLAG_VALUE) ?? []), ...plainArguments].join(' ')).split(' ')
+  const args = command.split(SHELL_BREAK).slice(1).filter(token => !token.startsWith('-'))
+  const passed = wordsOf([...(command.replace(/\s+/g, ' ').match(FLAG_VALUE) ?? []), ...args.filter(token => !WHOLE_ARGUMENT.test(token))].join(' ')).split(' ')
   const hasSharedWord = ofSaid.split(' ').some(word => word !== '' && (passed.includes(word) || (word.length >= SHARED_WORD && ofCommand.includes(word))))
-  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedWord
+  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedWord || repeatsWholeArgument(said, args)
 }
 
 function taskName(task: unknown): string {
