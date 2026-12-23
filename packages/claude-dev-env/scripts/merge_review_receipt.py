@@ -1097,9 +1097,37 @@ def _is_own_work_of(branch: str, head: str) -> bool:
         return False
     if completed.returncode != 0:
         return False
+    all_holding_references = completed.stdout.split()
+    if not all_holding_references:
+        return _is_ahead_of_branch(branch, default_branch, head)
     return all(
-        _is_reference_of(each_reference, branch) for each_reference in completed.stdout.split()
+        _is_reference_of(each_reference, branch) for each_reference in all_holding_references
     )
+
+
+def _is_ahead_of_branch(branch: str, default_branch: str, head: str) -> bool:
+    if branch == default_branch:
+        return False
+    branch_reference = LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch)
+    default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch)
+    return (
+        _is_ancestor(branch_reference, head) is True
+        and _is_ancestor(branch_reference, default_reference) is False
+    )
+
+
+def _is_ancestor(earlier: str, later: str) -> bool | None:
+    try:
+        completed = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", earlier, later],
+            capture_output=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+            env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 1: False}.get(completed.returncode)
 
 
 def _is_reference_of(reference: str, branch: str) -> bool:
@@ -1227,7 +1255,7 @@ def _checked_open_round(
         )
     all_rounds = _open_rounds(owner, repo, parsed.head)
     _check_open_cap(parser, parsed, all_rounds)
-    _check_pull_request_room(parser, parsed)
+    _check_pull_request_room(parser, parsed, all_rounds)
     filed = _checked_filed_link(parser, parsed, pass_number)
     all_filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
     likely_pass_number = len(_rounds_apart_from(parsed.head, all_rounds)) + 1
@@ -1428,15 +1456,24 @@ def _checked_rulings_link(parser: argparse.ArgumentParser, parsed: argparse.Name
     return rulings
 
 
-def _check_pull_request_room(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> None:
+def _check_pull_request_room(
+    parser: argparse.ArgumentParser, parsed: argparse.Namespace, all_rounds: list[dict[str, object]]
+) -> None:
     owner, repo = parsed.slug.split("/", 1)
     all_own_commits = _own_commits_up_to(parsed.head) if is_round_capped(owner, repo) else []
+    all_open_heads = [str(each_round[RECEIPT_HEAD_KEY]) for each_round in all_rounds]
     for each_number, each_receipt in numbered_receipts_of(repo) if all_own_commits else []:
         last_head = str(each_receipt.get(RECEIPT_HEAD_KEY))
         is_earlier_round = not same_commit(last_head, parsed.head) and any(
             same_commit(last_head, each_commit) for each_commit in all_own_commits
         )
-        if is_earlier_round and is_past_full_passes(recorded_pass_number(each_receipt)):
+        all_earlier_heads = [
+            each_head
+            for each_head in _distinct_heads([*_reviewed_heads(each_receipt), *all_open_heads])
+            if not same_commit(each_head, parsed.head)
+        ]
+        round_count = max(recorded_pass_number(each_receipt), len(all_earlier_heads))
+        if is_earlier_round and is_past_full_passes(round_count):
             _refuse_a_round_past_the_cap(parser, parsed, each_receipt, each_number)
 
 

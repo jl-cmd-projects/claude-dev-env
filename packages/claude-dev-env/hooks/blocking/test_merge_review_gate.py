@@ -3276,3 +3276,29 @@ def test_should_give_new_work_on_a_used_up_branch_a_way_on(
     assert "new branch name" in capsys.readouterr().err
     _git(branch_checkout[0], "checkout", "--quiet", "-b", "new-work")
     assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("open_count", [1, 2, 3])
+def test_should_refuse_an_open_round_after_split_pre_and_post_open_rounds(
+    open_count: int, rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:open_count]:
+        _record("open", each_head, 1)
+    for each_head in rounds[open_count:4]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_stamp_a_branch_on_an_unrelated_commit_or_default_branch(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "checkout", "--quiet", "-b", "other", "origin/main")
+    _git(folder, "commit", "--quiet", "--allow-empty", "-m", "other")
+    other_head = _git(folder, "rev-parse", "HEAD")
+    _git(folder, "checkout", "--quiet", "feature")
+    assert "recorded with no branch" in _record("open", other_head, 1)
+    _git(folder, "checkout", "--quiet", "main")
+    assert "recorded with no branch" in _record("open", other_head, 1)
