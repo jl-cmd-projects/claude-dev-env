@@ -1033,8 +1033,11 @@ test('should keep the marketplace pstack in a cloud session, where the synced co
     assert.ok(runner.calls.some(call => call.commandArguments.includes(PSTACK_PLUGIN_IDENTIFIER)));
 });
 
-test('should leave pstack to the account sync in a cloud session that holds no marketplace copy', (context) => {
+test('should leave pstack to the account sync in a cloud session that holds only an orphaned copy', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    const orphanedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.55');
+    mkdirSync(orphanedVersion, { recursive: true });
+    writeFileSync(join(orphanedVersion, '.orphaned_at'), '1');
     const runner = recordingRunner();
     const outcome = installMarketplacePlugins(
         [PSTACK_PLUGIN_SPEC],
@@ -1042,7 +1045,7 @@ test('should leave pstack to the account sync in a cloud session that holds no m
         { ...runner, writeLine: () => {} },
     );
     assert.equal(outcome.status, 'skipped');
-    assert.deepEqual(runner.calls, []);
+    assert.deepEqual(runner.calls.filter(call => call.commandArguments[1] === 'install'), []);
 });
 
 const MODS_FRAMEWORK_CHECKOUT = resolve(

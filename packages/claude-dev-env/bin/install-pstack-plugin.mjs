@@ -630,9 +630,10 @@ function identifiersLeftToAccountSync(allRequestedSpecs, host, homeDirectory, en
     for (const eachSpec of allRequestedSpecs) {
         if (!allSyncedIdentifiers.has(eachSpec.pluginIdentifier)) continue;
         const versionsDirectory = definition.orphanedVersionsDirectory(homeDirectory, eachSpec);
-        if (existsSync(versionsDirectory) && readdirSync(versionsDirectory).length > 0) {
-            allSyncedIdentifiers.delete(eachSpec.pluginIdentifier);
-        }
+        const holdsLiveVersion = existsSync(versionsDirectory) && readdirSync(versionsDirectory).some(
+            versionName => !existsSync(join(versionsDirectory, versionName, ORPHANED_VERSION_MARKER)),
+        );
+        if (holdsLiveVersion) allSyncedIdentifiers.delete(eachSpec.pluginIdentifier);
     }
     return allSyncedIdentifiers;
 }
