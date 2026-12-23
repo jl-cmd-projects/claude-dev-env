@@ -3478,14 +3478,19 @@ def test_should_not_let_a_diverged_clean_open_round_clear_unfiled_numbered_round
 
 
 @pytest.mark.parametrize("all_options", [("1", "--security", "1"), ("0",)])
-def test_should_judge_an_open_round_that_amends_the_last_numbered_one(
-    all_options: tuple[str, ...], rounds: list[str], amending_checkout: Path
+def test_should_fail_closed_when_an_open_round_diverges_from_an_unfiled_numbered_round(
+    all_options: tuple[str, ...],
+    rounds: list[str],
+    amending_checkout: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     for each_head in rounds[1:4]:
         _record("12", each_head, 1)
     _record("open", _amended(amending_checkout), int(all_options[0]), *all_options[1:])
     _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "fix")
-    assert _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0).startswith("CLEAN")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("held_by", ["child", "main"])
@@ -3571,4 +3576,36 @@ def test_should_keep_stored_round_cap_across_branch_rename_and_detached_rerecord
     _git(folder, "checkout", "--quiet", "-b", "feature-renamed")
     with pytest.raises(SystemExit):
         _record("12", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["rename", "detach"])
+def test_should_advance_stored_round_on_new_head_after_rename_or_detach(
+    mode: str, rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:2]:
+        _record("open", each_head, 1)
+    _record("12", rounds[2], 1)
+    _git(folder, "checkout", "--quiet", *(["-b", "renamed"] if mode == "rename" else ["--detach"]))
+    _record("12", rounds[3], 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_let_rerecorded_diverged_open_pass_clear_three_unfiled_pr_rounds(
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _record("open", rounds[0], 0)
+    _record("12", _amended(amending_checkout), 1)
+    for each_index in range(2):
+        _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", f"alt {each_index}")
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 1)
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _record("open", rounds[0], 0)
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
     assert "used up" in capsys.readouterr().err

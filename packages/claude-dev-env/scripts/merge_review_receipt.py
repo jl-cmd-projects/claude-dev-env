@@ -1555,20 +1555,7 @@ def _is_round_past_the_cap(all_pull_request_fields: dict[str, object] | None) ->
     )
 
 
-def _is_recorded_after(slug: str, open_head: str, number: int) -> bool:
-    owner, repo = slug.split("/", 1)
-    open_path = open_receipt_path(owner, repo, open_head)
-    numbered_path = receipt_path(owner, repo, number)
-    return (
-        open_path.is_file()
-        and numbered_path.is_file()
-        and open_path.stat().st_mtime_ns > numbered_path.stat().st_mtime_ns
-    )
-
-
 def _last_rounds_of(
-    slug: str,
-    number: int,
     all_pull_request_fields: dict[str, object] | None,
     all_earlier_open_rounds: list[dict[str, object]],
     all_own_commits: Sequence[str],
@@ -1589,11 +1576,8 @@ def _last_rounds_of(
                 else [all_earlier_open_rounds[-1]]
             )
         return [all_pull_request_fields]
-    ancestry = _is_ancestor(last_open_head, previous_head)
-    if ancestry is True:
+    if _is_ancestor(last_open_head, previous_head) is True:
         return [all_pull_request_fields]
-    if not is_used_up and ancestry is False and _is_recorded_after(slug, last_open_head, number):
-        return [all_earlier_open_rounds[-1]]
     return [all_earlier_open_rounds[-1], all_pull_request_fields]
 
 
@@ -1636,7 +1620,7 @@ def _check_cap(
     is_used_up = _is_round_past_the_cap(all_pull_request_fields)
     round_count = max(recorded_count, len(all_earlier_heads))
     all_last_rounds = _last_rounds_of(
-        parsed.slug, number, all_pull_request_fields, all_earlier_open_rounds, all_own_commits, is_used_up
+        all_pull_request_fields, all_earlier_open_rounds, all_own_commits, is_used_up
     )
     is_open_head = len(all_earlier_open_rounds) < len(all_open_rounds)
     is_new_head = not same_commit(previous_head, parsed.head) and not (
@@ -1683,7 +1667,10 @@ def _record_numbered_pass(
     )
     stored_round = (previous_receipt or {}).get(RECEIPT_ROUND_KEY)
     previous_round = stored_round if isinstance(stored_round, int) and not isinstance(stored_round, bool) else 0
-    likely_pass_number = max(pass_number, round_number, previous_round)
+    previous_head = str((previous_receipt or {}).get(RECEIPT_HEAD_KEY, ""))
+    is_new_head = not previous_head or not same_commit(previous_head, parsed.head)
+    next_stored_round = previous_round + (1 if is_new_head and previous_round > 0 else 0)
+    likely_pass_number = max(pass_number, round_number, next_stored_round)
     receipt[RECEIPT_ROUND_KEY] = likely_pass_number
     branch = _own_branch_of(parsed.head) or (previous_receipt or {}).get(RECEIPT_BRANCH_KEY)
     if branch:
