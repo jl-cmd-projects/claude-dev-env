@@ -25,6 +25,7 @@ function engine(on: On, replies: Record<string, Reply> = {}): void {
 
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
 const bash = ($: Engine, command: string, description = command) => call($, { tool: 'Bash', command, description })
+const readFile = ($: Engine, path: string) => call($, { tool: 'Read', file_path: path })
 const listed = ($: Engine, ...steps: [string, string][]) =>
   call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
 const plan = ($: Engine, ...statuses: string[]) => listed($, ...statuses.map((status, index): [string, string] => [`Step ${'ABCDEFGHIJKLMN'[index]}`, status]))
@@ -46,15 +47,29 @@ function shownWords(node: unknown): string[] {
   return type === 'Button' && children.length === 0 ? [String(props['label'] ?? '')] : inside
 }
 const words = async (ui: Mounted): Promise<string> => shownWords(await ui.drawn()).join(' ').replace(/\s+/g, ' ').trim()
+const buttons = async (ui: Mounted, prefix: string) => (await ui.findAll({ type: 'Button' })).filter(button => button.key?.startsWith(prefix))
+const labels = async (ui: Mounted, prefix: string) => (await buttons(ui, prefix)).map(button => String(button.props['label']))
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
+const press = async (ui: Mounted, prefix: string, index = 0) => ui.press({ key: (await buttons(ui, prefix))[index]!.key! })
 
-test('three big moves show with the current one marked', async ($, on) => {
+test('pressing a move shows its steps, and a step opens its full name', async ($, on) => {
   mock.clock(on)
-  engine(on)
+  engine(on, { 'npm test': { result: {}, text: '2 tests failed: login', isError: true } })
   await plan($, 'completed', 'completed', 'in_progress', 'pending')
+  await readFile($, '/work/src/a.ts')
+  await readFile($, '/work/src/b.ts')
+  await bash($, 'npm test', 'Run the tests')
   for (const surface of SURFACES) {
     const ui = await mounted($, surface)
-    expect(await words(ui)).toContain('✓ Step A ▶ Step C ○ Step D')
+    expect((await labels(ui, 'move:')).map(label => label.replace(/^\W+|,.*/g, ''))).toEqual(['Step A', 'Step C', 'Step D'])
+    await ui.press({ key: 'move:1' })
+    expect((await buttons(ui, 'step:')).map(step => step.key)).toEqual(['step:plan:2', 'step:plan:3'])
+    expect(await labels(ui, 'step:')).toEqual(surface === 'desktop' ? ['Step B', 'Step C'] : ['✓ Step B', '▶ Step C'])
+    await press(ui, 'step:', 1)
+    expect(await words(ui)).toContain('Step C')
+    await ui.press({ key: 'move:1' })
+    expect(await buttons(ui, 'step:')).toHaveLength(0)
+    expect(await words(ui)).not.toContain('Run the tests failed')
     await ui.unmount()
   }
 })
@@ -89,7 +104,7 @@ test('bug 5: a turn that ends on a question in plain text needs the person', asy
   await ui.unmount()
 })
 
-test('an idle map keeps its moves', async ($, on) => {
+test('an idle map keeps its moves, so a step opens without another button', async ($, on) => {
   mock.clock(on)
   engine(on)
   await plan($, 'completed', 'in_progress')
@@ -99,6 +114,8 @@ test('an idle map keeps its moves', async ($, on) => {
   expect(await ui.find({ type: 'Svg' })).toBeUndefined()
   await plan($, 'completed', 'completed')
   expect(await words(ui)).toBe('Done 2 of 2 steps ✓ Step A ✓ Step B')
+  await press(ui, 'move:', 1)
+  expect(await buttons(ui, 'step:')).toHaveLength(1)
   await ui.unmount()
 })
 

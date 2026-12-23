@@ -7,3 +7,4 @@ export type Press = (next: (drill: AgentMapDrill) => AgentMapDrill) => () => Pro
 export type Scene = { journal: AgentMapJournal; drill: AgentMapDrill; isWorking: boolean; columns: number; press: Press }
 
 export const GAP_CELLS = 1
+export const CARD_FILL = '#80808022'
