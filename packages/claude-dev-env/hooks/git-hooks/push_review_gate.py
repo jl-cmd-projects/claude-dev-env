@@ -82,9 +82,21 @@ def _remote_addresses(repo_dir: Path, remote: str, *address_options: str) -> lis
     return completed.stdout.splitlines() if completed.returncode == 0 else [remote]
 
 
-def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bool:
-    all_addresses = _remote_addresses(repo_dir, remote, *address_options)
+def _is_disabled_push_address(address: str) -> bool:
+    return address.lower() in ALL_DISABLED_PUSH_ADDRESSES
+
+
+def _is_network_remote(repo_dir: Path, remote: str) -> bool:
+    all_addresses = _remote_addresses(repo_dir, remote)
     return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_addresses)
+
+
+def _requires_push_review(repo_dir: Path, remote: str) -> bool:
+    all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+    return any(
+        NETWORK_REMOTE_PATTERN.match(each_address) or _is_disabled_push_address(each_address)
+        for each_address in all_addresses
+    )
 
 
 def _holds_server_history(repo_dir: Path, remote: str) -> bool:
@@ -93,7 +105,10 @@ def _holds_server_history(repo_dir: Path, remote: str) -> bool:
     all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
     if any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_push_addresses):
         return True
-    return all(each_address.lower() in ALL_DISABLED_PUSH_ADDRESSES for each_address in all_push_addresses)
+    return all(
+        _is_disabled_push_address(each_address) and not (repo_dir / each_address).exists()
+        for each_address in all_push_addresses
+    )
 
 
 def _network_remote_names(repo_dir: Path) -> list[str]:
@@ -178,7 +193,7 @@ def review_allows_push(
     """
     environment = os.environ if all_environment is None else all_environment
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
-    if not is_agent or not _is_network_remote(repo_dir, remote, "--push", "--all"):
+    if not is_agent or not _requires_push_review(repo_dir, remote):
         return True
     common_directory, commit = _git(
         repo_dir,

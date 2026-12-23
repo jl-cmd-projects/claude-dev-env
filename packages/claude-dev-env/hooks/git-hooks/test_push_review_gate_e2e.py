@@ -279,6 +279,19 @@ def test_a_deleted_single_segment_local_push_folder_still_counts_as_local(repo: 
     assert _push(repo).returncode != 0
 
 
+def test_a_local_repo_named_like_a_disabled_push_sentinel_still_needs_a_review(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    sentinel_repo = repo / "no_push"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(sentinel_repo)], check=True)
+    _git(repo, "remote", "add", "split", _git(repo, "remote", "get-url", "origin"))
+    _git(repo, "remote", "set-url", "--push", "split", "no_push")
+    assert _push(repo, "split").returncode != 0
+    _git(repo, "update-ref", "refs/remotes/split/main", head)
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    assert _push(repo).returncode != 0
+
+
 @pytest.mark.parametrize("disabled_push_address", ["no_push", "DISABLED"])
 def test_history_fetched_over_the_network_counts_without_a_push_address(
     repo: Path, disabled_push_address: str
@@ -304,9 +317,12 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(
         ("\\/nas.invalid/share/repo.git", True),
         ("file://nas.invalid/share/repo.git", True),
         ("file:////nas.invalid/share/repo.git", True),
+        ("file:///\\nas.invalid/share/repo.git", True),
+        ("file:///\\nas.invalid\\share\\repo.git", True),
         ("file://C:/scratch/repo.git", False),
         ("file:///C:/scratch/repo.git", False),
         ("file:////localhost/C$/scratch/repo.git", False),
+        ("file:///\\localhost/C$/scratch/repo.git", False),
         ("//localhost/C$/scratch/repo.git", False),
         ("\\\\localhost\\C$\\scratch\\repo.git", False),
         ("\\\\localhost/C$/scratch/repo.git", False),
