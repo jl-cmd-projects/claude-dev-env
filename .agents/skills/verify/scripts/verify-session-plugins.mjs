@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { isSummaryRequest, SEARCH_PROMPT, startStubClaudeApi } from './stub-claude-api.mjs';
 
@@ -126,7 +126,7 @@ const afterFirstCompaction = requests => requests.slice(requests.findIndex(isSum
 const ruleFilesIn = text => [...text.matchAll(/^Contents of (.+?) \(/gm)].map(([, file]) => file);
 
 /** Every check on a run with the plugins against the same run without them. */
-export function checksFor(plain, lean) {
+function checksFor(plain, lean) {
     const [plainTexts, leanTexts] = [plain, lean].map(({ requests }) => requests.map(textOf));
     const [plainLater, leanLater] = [plain, lean].map(({ requests }) => afterFirstCompaction(requests));
     const skills = Object.entries(RULE);
@@ -160,8 +160,7 @@ function doctor() {
 
 async function run() {
     if (!doctor()) return false;
-    const plain = await runSession([]);
-    const lean = await runSession(PLUGINS);
+    const [plain, lean] = await Promise.all([[], PLUGINS].map(runSession));
     const checks = checksFor(plain, lean);
     const evidence = mkdtempSync(join(tmpdir(), 'session-plugins-evidence-'));
     writeFileSync(join(evidence, 'plain-requests.json'), JSON.stringify(plain.requests, null, 1));
@@ -175,8 +174,6 @@ async function run() {
     return checks.every(({ isMet }) => isMet);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-    const command = { doctor, run }[process.argv[2]];
-    if (!command) console.error('Usage: verify-session-plugins.mjs <doctor|run>');
-    process.exitCode = command && (await command()) ? 0 : 1;
-}
+const command = { doctor, run }[process.argv[2]];
+if (!command) console.error('Usage: verify-session-plugins.mjs <doctor|run>');
+process.exitCode = command && (await command()) ? 0 : 1;

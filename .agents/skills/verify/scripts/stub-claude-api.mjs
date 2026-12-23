@@ -9,7 +9,7 @@ export const SEARCH_PROMPT = 'Search for a tool: ';
 export const isSummaryRequest = body => SUMMARY_REQUEST.test(JSON.stringify(body.messages.at(-1)));
 
 /** The stand-in's answer: a summary for a compaction, a `ToolSearch` call for a search prompt, `ok` for any other request. */
-export function replyFor(body) {
+function replyFor(body) {
     if (isSummaryRequest(body)) return { text: '<summary>Summary of the work.</summary>' };
     const prompt = body.messages.filter(({ role }) => role === 'user').at(-1).content;
     const texts = typeof prompt === 'string' ? [prompt] : prompt.map(({ text }) => text ?? '');
@@ -18,7 +18,7 @@ export function replyFor(body) {
 }
 
 /** The server-sent events for one assistant reply. */
-export function replyEvents({ text, query }, model) {
+function replyEvents({ text, query }, model) {
     const usage = { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
     const message = { id: 'msg_stub', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage };
     const [block, delta, stopReason] = query === undefined

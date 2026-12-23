@@ -36,6 +36,6 @@ Preconditions:
 - A headless session against the stand-in gets no scratchpad, so the driver loads a small helper plugin that names one. Without a scratchpad, `lean-compaction` keeps the full text.
 - Claude Code reads rule files from every parent folder. The driver excludes the ones in the user's home, and the isolation check fails if a session loads any other one. When it fails, delete the evidence folder, because it can hold private rules.
 - `Characters sent` measures size. Plan usage also depends on prompt caching and on extra trips to reread a skill, so read it from live session logs.
-- `ToolSearch` finds the tools that `lean-start` holds back, but Claude Code does not list their names until the first `ToolSearch` call. An agent cannot see before that call that `Workflow` or `ScheduleWakeup` exists.
+- Claude Code does not name the tools that `lean-start` holds back in the first request. From the second request on it lists them, before any tool search.
 - The desktop app's browser tools are absent in a headless session. The driver checks `Workflow` in their place.
 - One compaction after a resume can pass while the next one loses every skill. Keep both compactions before the resume.
