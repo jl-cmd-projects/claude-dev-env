@@ -1,5 +1,25 @@
 # Changelog
 
+## [8.209.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.208.0...claude-dev-env-v8.209.0) (2026-12-22)
+
+
+### Features
+
+* **artifact-page:** draw reports fresh and let watched pages update themselves ([e5c045d](https://github.com/jl-cmd-projects/claude-dev-env/commit/e5c045d2b312bf22b12f43314d192cd4d0d6472c))
+* **artifact-page:** draw reports fresh and let watched pages update themselves ([128a98b](https://github.com/jl-cmd-projects/claude-dev-env/commit/128a98bc956fbcd9480fcc4a5d6e3035db2c9df5))
+
+
+### Documentation
+
+* **artifact-page:** say where stuck items go and which cards link ([1b62df1](https://github.com/jl-cmd-projects/claude-dev-env/commit/1b62df1008252f49f05dba44c6050b9fc7ed10bd))
+
+
+### Tests
+
+* **artifact-page:** check the pointer text for the guide tool ([fa5e885](https://github.com/jl-cmd-projects/claude-dev-env/commit/fa5e8850a05047dbf730e769a3b8b8f790288b92))
+* **artifact-page:** drive the registered pointer hook end to end ([b4bbd82](https://github.com/jl-cmd-projects/claude-dev-env/commit/b4bbd82598b70eabaa056c26322c4e972228c6e2))
+* **artifact-page:** keep the hook path whole and drop the duplicate guide test ([779c390](https://github.com/jl-cmd-projects/claude-dev-env/commit/779c390311b96cdcd245dbba2574edb7ac84b202))
+
 ## [8.208.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.207.1...claude-dev-env-v8.208.0) (2026-12-22)
 
 

@@ -14,7 +14,6 @@ for each_sys_path_entry in (str(_SESSION_DIR), str(_HOOKS_ROOT)):
 import artifact_template_pointer
 from hooks_constants.artifact_template_pointer_constants import (
     ARTIFACT_TEMPLATE_PATH,
-    DIAGRAM_TEMPLATE_PATH,
     HTML_PLAN_TEMPLATE_README_PATH,
 )
 
@@ -40,14 +39,11 @@ def test_artifact_quickstart_gets_the_template_pointer() -> None:
     hook_output = json.loads(_run_hook(_payload("Artifact", {"action": "quickstart", "intent": "other"})))
     specific_output = hook_output["hookSpecificOutput"]
     assert specific_output["hookEventName"] == "PreToolUse"
-    pointer_text = specific_output["additionalContext"]
-    assert pointer_text.index(str(HTML_PLAN_TEMPLATE_README_PATH)) < pointer_text.index(
-        str(ARTIFACT_TEMPLATE_PATH)
-    )
+    assert str(ARTIFACT_TEMPLATE_PATH) in specific_output["additionalContext"]
     assert "permissionDecision" not in specific_output
 
 
-def test_pointer_sends_status_and_simple_visuals_to_the_diagram_ahead_of_html_plan() -> None:
+def test_pointer_names_readme_sections_that_exist_ahead_of_html_plan() -> None:
     hook_output = artifact_template_pointer.decide_hook_output(
         _payload("Artifact", {"action": "quickstart", "intent": "other"})
     )
@@ -56,8 +52,9 @@ def test_pointer_sends_status_and_simple_visuals_to_the_diagram_ahead_of_html_pl
     all_positions = [
         pointer_text.index(each_part)
         for each_part in (
-            "status or progress report, multi-part ones included, one flow or one comparison",
-            str(DIAGRAM_TEMPLATE_PATH),
+            str(ARTIFACT_TEMPLATE_PATH),
+            "Let it update itself",
+            "Draw it fresh",
             "another shape",
             "decision.html",
             "multi-part plan or evidence",
@@ -65,7 +62,10 @@ def test_pointer_sends_status_and_simple_visuals_to_the_diagram_ahead_of_html_pl
         )
     ]
     assert all_positions == sorted(all_positions)
-    assert (DIAGRAM_TEMPLATE_PATH.parent / "decision.html").is_file()
+    readme_text = ARTIFACT_TEMPLATE_PATH.read_text(encoding="utf-8")
+    assert "\n## Let it update itself\n" in readme_text
+    assert "\n## Draw it fresh\n" in readme_text
+    assert (ARTIFACT_TEMPLATE_PATH.parent / "decision.html").is_file()
 
 
 def test_artifact_design_skill_gets_the_template_pointer() -> None:

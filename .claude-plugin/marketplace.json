@@ -32,6 +32,14 @@
       "category": "productivity"
     },
     {
+      "name": "lean-compaction",
+      "source": "./packages/lean-compaction",
+      "description": "After a compaction, names each earlier skill and its file in place of resending every skill in full",
+      "version": "0.1.0",
+      "license": "MIT",
+      "category": "productivity"
+    },
+    {
       "name": "lean-start",
       "source": "./packages/lean-start",
       "description": "Makes the fixed part of every request smaller: rarely used tools load on demand, and the skill list and rules get shorter",

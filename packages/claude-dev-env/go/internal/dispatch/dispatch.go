@@ -580,7 +580,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("blocking/send_user_file_worktree_root_gate.py"),
 				r.py("blocking/sent_file_question_gate.py"),
 			)
-		case "Skill":
+		case "Skill", "mcp__claude-artifacts__guide":
 			calls = append(calls, r.py("session/artifact_template_pointer.py"))
 		case "mcp__hearthbot__start_thread_session":
 			calls = append(calls,
