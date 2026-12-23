@@ -138,12 +138,11 @@ def review_allows_push(
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
     if not is_agent or not base_commit or not _is_network_remote(repo_dir, remote):
         return True
-    common_directory, repository, commit = _git(
+    common_directory, commit = _git(
         repo_dir,
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",
-        "--show-toplevel",
         f"{local_object}^{{commit}}",
     ).splitlines()
     if commit == base_commit:
@@ -167,7 +166,7 @@ def review_allows_push(
             branch_key=branch_key,
             rounds=rounds,
             limit=BLOCKING_ROUND_LIMIT,
-            repository=repository,
+            repository=repo_dir.resolve(),
         )
     )
     return False

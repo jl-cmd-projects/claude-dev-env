@@ -144,6 +144,18 @@ def test_push_to_a_scratch_remote_on_this_machine_is_not_blocked(repo: Path) -> 
     assert _push(repo, mirror.as_uri()).returncode == 0
 
 
+def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    bare = repo.parent / "bare.git"
+    subprocess.run(["git", "clone", "--bare", "--quiet", str(repo), str(bare)], check=True)
+    for each_key in ("core.hooksPath", "core.sshCommand", "ssh.variant", "remote.origin.url"):
+        _git(bare, "config", each_key, _git(repo, "config", "--get", each_key))
+    _git(bare, "update-ref", "refs/remotes/origin/main", "main")
+    refused = _push(bare)
+    assert "REVIEW-VERDICT" in refused.stderr, refused.stderr
+    assert "Traceback" not in refused.stderr
+
+
 @pytest.mark.parametrize(
     "report",
     [
