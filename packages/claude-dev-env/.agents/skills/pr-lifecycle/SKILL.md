@@ -16,7 +16,7 @@ The target repository's own rules win over every line here: its checks, its draf
 
 ## Publish
 
-1. For a pull request description only, never a comment or review file: `pull_request.py template --body-file <path>` appends each required heading the file lacks. Fill the body in the order [body sections](reference/body-sections.md) gives. Load a repository's own description skill and run the checker it supplies. Check each behavior claim against the final diff and the proof, and refresh the claims after a rebase or a correction.
+1. For a pull request description only, never a comment, a review file, or a release bot's description: `pull_request.py template --body-file <path>` appends each required heading the file lacks. Fill the body in the order [body sections](reference/body-sections.md) gives. Load a repository's own description skill and run the checker it supplies. Check each behavior claim against the final diff and the proof, and refresh the claims after a rebase or a correction.
 2. Before any GitHub post, read `~/.agents/skills/privacy-hygiene/SKILL.md` and follow it.
 3. Run `~/.agents/skills/pr-lifecycle/scripts/pull_request.py` with one of `create`, `edit`, `comment`, or `review` and a body file. It runs `durable_post_lint.py` first and calls `gh` only on a clean result. Set `GITHUB_DEFAULT_ACCOUNT` to publish as that account; the script passes it to the child `gh` process only.
 4. Read the pull request or comment back before you report success.
