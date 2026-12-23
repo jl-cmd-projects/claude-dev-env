@@ -1296,7 +1296,7 @@ def _checked_open_round(
     pass_number = len(all_named_rounds) + 1
     if all_named_rounds and is_clean:
         parser.error("--rounds is for a pass that leaves findings: record this clean pass without it")
-    if all_named_rounds and ( parsed.security or not is_past_full_passes(pass_number)):
+    if all_named_rounds and (parsed.security or not is_past_full_passes(pass_number)):
         parser.error(
             f"--rounds is for pass {FULL_REVIEW_PASS_COUNT + 1} or later with findings left and none of "
             f"them a security finding, and this is pass {pass_number}. Fix the findings in new commits, "
