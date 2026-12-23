@@ -50,9 +50,9 @@ export function enter(journal: AgentMapJournal, stepId: string): AgentMapJournal
   }
 }
 
-function openGrouped(journal: AgentMapJournal): AgentMapJournal {
+export function openGrouped(journal: AgentMapJournal, title: string): AgentMapJournal {
   const serial = journal.serial + 1
-  const opened: AgentMapStep = { id: `grouped:${serial}`, title: '', status: 'in_progress', origin: 'grouped', learned: '' }
+  const opened: AgentMapStep = { id: `grouped:${serial}`, title, short: '', status: 'in_progress', origin: 'grouped', learned: '' }
   const ahead = journal.steps.findIndex(isUnfinishedPlan)
   const steps = journal.steps.toSpliced(ahead === -1 ? journal.steps.length : ahead, 0, opened)
   return enter({ ...journal, serial, steps }, opened.id)
@@ -60,7 +60,7 @@ function openGrouped(journal: AgentMapJournal): AgentMapJournal {
 
 export function addAction(journal: AgentMapJournal, fresh: FreshAction): AgentMapJournal {
   const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
-  const placed = hasStep ? journal : openGrouped(journal)
+  const placed = hasStep ? journal : openGrouped(journal, '')
   const action: AgentMapAction = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, outcome: 'running', helperCalls: 0 }
   return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
 }

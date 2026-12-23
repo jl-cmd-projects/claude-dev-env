@@ -38,10 +38,10 @@ const logFault = ($: EngineInterface) => (error: unknown): null => {
 }
 
 async function askForLabels($: EngineInterface, now: number): Promise<void> {
-  const { batch } = pace
-  pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, isBusy: true }
+  const { batch, finishedStepId } = pace
+  pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, finishedStepId: '', isBusy: true }
   const askedIn = sessionsEnded
-  const question = { journal: await read($, journal), batch }
+  const question = { journal: await read($, journal), batch, finishedStepId }
   const reply = await $.model.complete(labelRequest(question)).catch(logFault($))
   if (askedIn !== sessionsEnded) return
   const labels = reply?.isAnswered ? labelsFrom(reply.text, question) : null
@@ -66,8 +66,8 @@ async function label($: EngineInterface): Promise<void> {
 
 const labelInBackground = ($: EngineInterface): void => void label($).catch(logFault($))
 
-async function labelMilestone($: EngineInterface): Promise<void> {
-  pace = { ...pace, milestoneAt: await $.clock.now() }
+async function labelMilestone($: EngineInterface, finishedStepId: string): Promise<void> {
+  pace = { ...pace, milestoneAt: await $.clock.now(), finishedStepId }
   labelInBackground($)
 }
 
@@ -76,9 +76,10 @@ async function changePlan($: EngineInterface, change: PlanChange): Promise<void>
   await apply($, change)
   const after = await read($, journal)
   const earlier = new Map(before.steps.map(step => [step.id, step]))
-  const isFinished = after.steps.some(step => step.status === 'completed' && earlier.get(step.id)?.status !== 'completed')
+  const finished = after.steps.findLast(step => step.status === 'completed' && earlier.get(step.id)?.status !== 'completed')
   const isReworded = after.steps.some(step => step.title !== '' && step.title !== earlier.get(step.id)?.title)
-  if (isFinished || isReworded) await labelMilestone($)
+  if (!finished && !isReworded) return
+  await labelMilestone($, finished?.id ?? pace.finishedStepId)
 }
 
 export const register: Register = on => {
@@ -96,7 +97,7 @@ export const register: Register = on => {
     const words = requestWords(boundedHead(e.text), isCommand)
     const { ask } = await read($, journal)
     await apply($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
-    if ((await read($, journal)).ask !== ask) await labelMilestone($)
+    if ((await read($, journal)).ask !== ask) await labelMilestone($, '')
     return next(e)
   })
 

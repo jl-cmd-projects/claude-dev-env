@@ -11,7 +11,7 @@ type Reply = { result?: unknown; text?: string; isError?: boolean; isReadOnly?: 
 type Drawn = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
 const FAKE_TOKEN = ['ghp', 'a1B2'.repeat(9)].join('_')
-const LABELS = { adds: 'Sign in that lasts', moves: [], now: 'Fixing the sign in page' }
+const LABELS = { adds: 'Sign in that lasts', moves: [], now: 'Fixing the sign in page', steps: [], learned: 'The session cookie expires too early', group: 'Fix sign in', isNewGroup: false }
 const answered = (labels: Record<string, unknown>) => ({ value: { isAnswered: true, text: JSON.stringify(labels), usage: {} } }) as never
 
 function engine(on: On, replies: Record<string, Reply> = {}): void {
@@ -358,7 +358,7 @@ test('secrets never reach the screen, the kept state or the model', async ($, on
   })
   on('model.complete', (_, e) => {
     sent.push(JSON.stringify(e))
-    return answered({ ...LABELS, now: `Using ${FAKE_TOKEN}` })
+    return answered({ ...LABELS, now: `Using ${FAKE_TOKEN}`, learned: `The key is ${FAKE_TOKEN}` })
   })
   engine(on, { 'cat .env': { result: {}, text: 'DB_HOST=hunter2-host' }, login: { result: {}, text: `{"password": "hunter2"}\ntoken ${FAKE_TOKEN}` } })
   await prompt($, `Use ${FAKE_TOKEN} to log in please`)
@@ -395,14 +395,16 @@ test('the small model writes the big picture for a request, a plan and a finishe
   expect(await words(ui)).toContain('⚑ Shop page that opens much faster')
   expect(await labels(ui, 'move:')).toEqual(['▶ See why', '○ Speed it up', '○ Try it out'])
 
-  labelled = { ...LABELS, moves: [{ label: 'Learn all of the rules', steps: [1] }, { label: 'Speed up src/shop.ts', steps: [2] }] }
+  labelled = { ...LABELS, moves: [{ label: 'Learn all of the rules', steps: [1] }, { label: 'Speed up src/shop.ts', steps: [2] }], steps: [{ number: 1, label: 'Read all of the rules' }, { number: 2, label: 'Speed up' }] }
   await listed($, ['Go through project guidance', 'in_progress'], ['Optimise rendering', 'pending'])
   await clock.advance(10_000)
   await clock.settle()
   expect(sent).toHaveLength(2)
+  expect(sent[1]).toContain('Steps to label: 1, 2')
   expect((await nowOn(ui))?.text).toBe('Fixing sign in page')
   expect(await labels(ui, 'move:')).toEqual(['▶ Learn all', '○ Speed up'])
 
+  labelled = { ...LABELS, learned: 'Two rules limit the page size' }
   await listed($, ['Go through project guidance', 'completed'], ['Optimise rendering', 'in_progress'])
   await clock.advance(5_000)
   await clock.settle()
@@ -410,6 +412,53 @@ test('the small model writes the big picture for a request, a plan and a finishe
   await clock.advance(5_000)
   await clock.settle()
   expect(sent).toHaveLength(3)
+  expect(sent[2]).toContain('Just finished: Go through project guidance')
+  await ui.press({ key: 'move:0' })
+  expect(await labels(ui, 'step:')).toEqual(['✓ Read all'])
+  await press(ui, 'step:')
+  expect(await words(ui)).toContain('Learned: Two rules limit the page size')
+  await ui.unmount()
+})
+
+test('between milestones the model is asked at most once a minute, less after a miss, and a failing model leaves the map working', async ($, on) => {
+  const clock = mock.clock(on)
+  let reply: () => unknown = () => answered(LABELS)
+  let asks = 0
+  on('model.complete', () => {
+    asks += 1
+    return reply() as never
+  })
+  engine(on)
+  const work = async (count: number) => {
+    for (let index = 0; index < count; index += 1) await readFile($, `/work/${index}.ts`)
+    await clock.settle()
+  }
+  const ui = await mounted($, 'terminal')
+  await work(4)
+  await press(ui, 'move:')
+  expect(asks).toBe(0)
+  expect(await labels(ui, 'step:')).toEqual(['▶ Looking around'])
+  await work(1)
+  expect(asks).toBe(1)
+  expect(await labels(ui, 'step:')).toEqual(['▶ Fix sign in'])
+  await work(12)
+  expect(asks).toBe(1)
+  reply = () => {
+    throw new Error('the model is away')
+  }
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(asks).toBe(2)
+  expect(await labels(ui, 'step:')).toEqual(['▶ Fix sign in'])
+  reply = () => answered({ ...LABELS, group: 'Test sign in', isNewGroup: true, learned: '' })
+  await work(6)
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(asks).toBe(2)
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(asks).toBe(3)
+  expect(await labels(ui, 'step:')).toEqual(['✓ Fix sign in', '▶ Test sign in'])
   await ui.unmount()
 })
 
@@ -644,6 +693,22 @@ test('a labelling call that throws is written to the debug log by name alone', a
   await clock.settle()
   expect(logged.join('\n')).toContain('debug labels:')
   expect(logged.join('\n')).not.toContain('private words')
+})
+
+test('a label that names nothing never shows: the step, the move and the headline say what is worked on', async ($, on) => {
+  const clock = mock.clock(on)
+  const moves = ['Finding out', 'Making it', 'Checking it works'].map(label => ({ label, steps: [] }))
+  on('model.complete', () => answered({ ...LABELS, adds: 'A sign in that lasts', moves, now: 'Checking that it works', group: 'Setup and reading', isNewGroup: true }))
+  engine(on)
+  await prompt($, 'Make the sign in page remember people for a whole week.')
+  await readFile($, '/work/src/session.ts')
+  await clock.advance(1_500)
+  await clock.settle()
+  const ui = await mounted($)
+  expect((await nowOn(ui))?.text).toBe('Reading: sign in that lasts')
+  expect(await labels(ui, 'move:')).toEqual(['Reading: sign in that lasts', 'Building', 'Testing'])
+  expect(await words(ui)).not.toMatch(/Finding out|Checking|Setup and reading/)
+  await ui.unmount()
 })
 
 test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {

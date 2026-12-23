@@ -22,6 +22,7 @@ export type AgentMapAction = {
 export type AgentMapStep = {
   id: string
   title: string
+  short: string
   status: AgentMapStatus
   origin: AgentMapOrigin
   learned: string

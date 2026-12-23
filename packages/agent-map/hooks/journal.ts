@@ -3,15 +3,22 @@ import type { PlanChange, PlanItem } from './calls'
 import { helperCalled, helperEnded, helperNamed, helperStarted } from './helpers'
 import type { HelperEvent } from './helpers'
 import { isFollowUp } from './plain'
-import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, withAction, withStep } from './steps'
+import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps'
 
+export type ShortStep = { stepId: string; short: string }
 export type Labels = {
   kind: 'labelled'
   ask: number
+  batch: readonly string[]
+  learnedStepId: string
   adds: string
   moves: readonly AgentMapMove[]
+  shortSteps: readonly ShortStep[]
   askedInStepId: string
   doing: string
+  title: string
+  isNewStep: boolean
+  learned: string
 }
 
 export type JournalEvent =
@@ -61,9 +68,11 @@ function planned(journal: AgentMapJournal, items: readonly PlanItem[]): AgentMap
   const paired = pairs(journal.steps.filter(step => step.origin === 'plan'), items)
   const plan = items.map((planItem, index): AgentMapStep => {
     const before = paired[index]
+    const isSame = before?.title === planItem.title
     return {
       id: before?.id ?? `plan:${journal.serial + index + 1}`,
       title: planItem.status === 'deleted' ? '' : planItem.title,
+      short: isSame ? before.short : '',
       status: statusFrom(planItem.status, 'pending'),
       origin: 'plan',
       learned: before?.learned ?? '',
@@ -97,9 +106,10 @@ function taskChanged(journal: AgentMapJournal, change: TaskChange): AgentMapJour
   const before = journal.steps.find(step => step.id === id)
   if (change.status === 'deleted') return { ...journal, steps: journal.steps.filter(step => step.id !== id) }
   if (!before && !change.title) return journal
-  const task: AgentMapStep = before ?? { id, title: change.title, status: 'pending', origin: 'plan', learned: '' }
+  const task: AgentMapStep = before ?? { id, title: change.title, short: '', status: 'pending', origin: 'plan', learned: '' }
   const listed = before ? journal : { ...journal, steps: [...journal.steps, task] }
-  const wording = change.title ? { title: change.title } : {}
+  const isRenamed = change.title !== '' && change.title !== task.title
+  const wording = isRenamed ? { title: change.title, short: '' } : {}
   if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)
   const updated = withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) })
   return id === journal.currentStepId ? resumePaused(updated) : updated
@@ -174,15 +184,34 @@ function said(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'sa
   return event.intention ? { ...learned, now: { sentence: event.intention, age: 0 } } : learned
 }
 
-function labelled(journal: AgentMapJournal, event: Labels): AgentMapJournal {
-  if (event.ask !== journal.ask) return journal
+function withShortWords(journal: AgentMapJournal, event: Labels): AgentMapJournal {
+  const shortById = new Map(event.shortSteps.map(each => [each.stepId, each.short]))
   const isStillThere = event.askedInStepId === journal.currentStepId && journal.ending === 'none'
   return {
     ...journal,
     adds: event.adds || journal.adds,
     moves: event.moves.length ? event.moves : journal.moves,
     doing: (isStillThere && event.doing) || journal.doing,
+    steps: journal.steps.map(step => ({ ...step, short: shortById.get(step.id) || step.short })),
   }
+}
+
+function labelled(journal: AgentMapJournal, event: Labels): AgentMapJournal {
+  if (event.ask !== journal.ask) return journal
+  const worded = withShortWords(journal, event)
+  const lastStepId = worded.actions.findLast(action => event.batch.includes(action.id))?.stepId
+  const step = worded.steps.find(each => each.id === lastStepId)
+  const learnedStepId = event.learnedStepId || (step?.id ?? '')
+  if (!step || step.origin !== 'grouped' || !event.title) return learn(worded, learnedStepId, event.learned)
+  if (step.title === '') return learn(withStep(worded, step.id, { title: event.title }), learnedStepId, event.learned)
+  if (!event.isNewStep || step.id !== worded.currentStepId) return learn(worded, learnedStepId, event.learned)
+  const opened = openGrouped(worded, event.title)
+  const regrouped = withAction(
+    opened,
+    action => action.stepId === step.id && event.batch.includes(action.id),
+    action => ({ ...action, stepId: opened.currentStepId }),
+  )
+  return learn({ ...regrouped, now: worded.now }, opened.currentStepId, event.learned)
 }
 
 export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJournal {

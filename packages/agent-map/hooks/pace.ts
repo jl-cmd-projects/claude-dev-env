@@ -4,10 +4,11 @@ type LabelPace = {
   misses: number
   batch: readonly string[]
   milestoneAt: number | null
+  finishedStepId: string
   isBusy: boolean
 }
 
-export const FRESH_PACE: LabelPace = { askedAt: Number.NEGATIVE_INFINITY, asked: 0, misses: 0, batch: [], milestoneAt: null, isBusy: false }
+export const FRESH_PACE: LabelPace = { askedAt: Number.NEGATIVE_INFINITY, asked: 0, misses: 0, batch: [], milestoneAt: null, finishedStepId: '', isBusy: false }
 
 const LABEL_GAP_MS = 60_000
 const MILESTONE_GAP_MS = 10_000
