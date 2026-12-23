@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { readsSecrets, redact, redactEnd } from './redact'
-import { closingSentences, failureReason, safeLines, sentences } from './text'
+import { boundedTail, redact } from './redact'
+import { closingSentences, sentences } from './text'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -58,37 +58,31 @@ test('everyday text and paths pass through untouched', () => {
     expect(redact(text)).toBe(text)
 })
 
-test('a token cut by a length limit is masked first', () => {
+test('a token cut by a length limit is masked or left out', () => {
   const token = TOKENS['host']!
-  expect(safeLines(`${'x '.repeat(3990)}${token} tail`, 3, 9000)).not.toContain(token.slice(0, 12))
-  expect(failureReason(`${'word '.repeat(2000)}\nerror: ${token}`, 100)).toBe('error: [hidden]')
-})
-
-test('a request that opens a secret file or prints secrets is recognized', () => {
-  for (const request of ['cat .env', 'cat "config/.env.local"', '/home/a/.ssh/id_ed25519', 'head certs/site.pem', 'printenv', 'env', 'gh auth token', 'config/credentials.json']) expect(readsSecrets(request)).toBe(true)
-  for (const request of ['cat environment.ts', 'npm run env:check', 'src/keyboard.ts', 'git status']) expect(readsSecrets(request)).toBe(false)
+  const said = `${'x '.repeat(3990)}${token} tail of the sentence.`
+  expect(sentences(said).join(' ')).not.toContain(token.slice(0, 12))
+  expect(closingSentences(`${'word '.repeat(2000)}\nerror: ${token}`)).toEqual(['error: [hidden]'])
 })
 
 test('a long run of secret words is scanned quickly', () => {
   const started = Date.now()
   redact('token'.repeat(1600))
-  readsSecrets('secret'.repeat(1600) + ',')
   expect(Date.now() - started).toBeLessThan(1000)
+})
+
+test('huge input is bounded before any pattern reads it', () => {
+  const started = Date.now()
+  sentences('<a>'.repeat(400_000))
+  closingSentences('<a>\n'.repeat(400_000))
+  expect(Date.now() - started).toBeLessThan(2000)
+  expect(boundedTail(`${'x'.repeat(9000)}\nlast line`)).toBe('last line')
+  expect(boundedTail('x'.repeat(9000))).toBe('')
 })
 
 test('a bare line of key material is masked', () => {
   const line = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj'.repeat(2)
   expect(redact(`log\n${line}\nlog`)).toBe('log\n[hidden]\nlog')
-})
-
-test('other secret file spellings are recognized and code that reads the environment is not', () => {
-  for (const request of ['git show HEAD:.env', 'wc -l <.env', 'cat prod.env', 'cat .envrc']) expect(readsSecrets(request)).toBe(true)
-  for (const request of ['process.env', 'grep import.meta.env src']) expect(readsSecrets(request)).toBe(false)
-})
-
-test('a long report is masked from a full line on', () => {
-  expect(redactEnd(`password: ${CANARY} ${'x'.repeat(8000)}\nlast line`)).toBe('last line')
-  expect(redactEnd(`password: ${'x '.repeat(4000)}${CANARY}`)).toBe('')
 })
 
 test('decoration does not hide a secret from the sentences that are kept', () => {

@@ -10,7 +10,7 @@ export const TILES_PER_PAGE = 5
 export const BEADS_PER_PAGE = 24
 export const ROWS_PER_PAGE = 6
 export const LONG_RUN = 6
-export const CLOSED: AgentMapDrill = { view: 'map', moveId: '', group: null, actionId: '', pages: 1, runId: '', isWhole: false }
+export const CLOSED: AgentMapDrill = { view: 'map', moveId: '', group: null, actionId: '', pages: 1, runId: '' }
 export const VIEWS: Record<Overview, string> = { plan: 'Plan', timeline: 'Timeline', places: 'Places', scoreboard: 'Scoreboard', branches: 'Branches' }
 export const VIEW_ORDER = Object.keys(VIEWS) as Overview[]
 
@@ -27,13 +27,12 @@ export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): Age
   drill.actionId === action.id ? { ...within(drill), pages: drill.pages, runId: drill.runId } : { ...within(drill), pages: drill.pages, runId: drill.runId, group: { kind: 'step', id: action.stepId }, actionId: action.id }
 export const pressRun = (runId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), pages: drill.pages, runId })
 export const pressFold = (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), pages: drill.pages })
-export const pressWhole = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, isWhole: !drill.isWhole })
 export const pressPart = (part: Part) => (drill: AgentMapDrill): AgentMapDrill => {
   const [only, ...others] = part.actions
   return only && others.length === 0 ? pressMark(only)(drill) : pressGroup({ kind: 'part', id: part.id })(drill)
 }
 export const pressStuck = (action: AgentMapAction, moveId: string) => (): AgentMapDrill => ({ ...CLOSED, moveId, group: { kind: 'step', id: action.stepId }, actionId: action.id })
-export const pressAction = (actionId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId, isWhole: false })
+export const pressAction = (actionId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
 export const showEarlier = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, pages: drill.pages + 1 })
 
 export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupView | null {

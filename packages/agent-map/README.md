@@ -16,13 +16,13 @@ A word in front of row 1 says when something is up: **Needs you**, **Stuck**, **
 ## Press for detail
 
 - **A move** opens its steps, one row each. After the step's name comes a bead for every action, oldest first, so a long row is a lot of work. Planned steps stand in the last row.
-- **A bead** opens that action under its row: what it did, its command and the first lines of its result. The other beads fade. The result is two lines at most, a failure shows its reason, and **+N** shows the rest.
+- **A bead** opens that action under its row: its plain label, and whether it failed. The other beads fade.
 - **A step** names its newest parts. A part opens its actions.
 - **+3** shows three earlier ones.
 - **A count** stands for six or more actions of one kind in a row. It opens them; **−** closes them.
 - **9 earlier** stands above the newest steps of a long move, with one mark for each older step. A mark opens its step.
 - **⋯** shows the plan, and four more views: Timeline, Places, Scoreboard and Branches. Every mark in them opens its action or its group.
-- **Stuck** opens the failing command. **Needs you** opens the full question.
+- **Stuck** opens the failing action. **Needs you** opens the full question.
 - **✕** folds everything.
 
 | Bead | Meaning |
@@ -40,7 +40,7 @@ Actions of one kind in a row join: the first bead carries the sign and the rest 
 - Steps come from the agent's task list: `TaskCreate`, `TaskUpdate`, `TodoWrite` or `update_plan`. With no list, the moves are Understand it, Make it and Check it, and they follow the work.
 - A small model writes the three rows. It is asked when a request arrives, when the plan changes, when a step finishes, and at most once a minute between those. It stops at 60 calls a session or after 4 misses in a row. Without it the map draws from the plan and the tool calls.
 - A label stops at the first file name, path or code word.
-- Text that looks like a secret is masked before it is kept, drawn or sent to the model. Results of commands that open secret files are left out in full.
+- Command lines, tool output and failure text are never kept, drawn or sent to the model. In the labels, step titles and sentences that are kept, text that looks like a secret is masked.
 
 While the map draws, it hides the `session-strip` row so steps show once. That row returns when the agent is idle.
 
@@ -74,7 +74,7 @@ claude plugin test packages/agent-map
 | --- | --- |
 | `register.tsx` | The hooks, and when to ask for labels. Everything else is pure |
 | `journal.ts`, `steps.ts`, `helpers.ts` | Turn events into steps, actions and helpers |
-| `calls.ts`, `places.ts` | Read one tool call: kind, label, place, detail, result |
+| `calls.ts`, `places.ts` | Read one tool call: kind, label, place |
 | `labels.ts`, `pace.ts` | Word the small model's request, clip its answer, limit how often it is asked |
 | `moves.ts` | Groups the work into three moves |
 | `ribbon.ts` | A move's step rows, a step's parts, and runs of one kind of action |

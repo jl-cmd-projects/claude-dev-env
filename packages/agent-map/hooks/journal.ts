@@ -4,7 +4,6 @@ import { helperCalled, helperEnded, helperStarted } from './helpers'
 import type { HelperEvent } from './helpers'
 import { isFollowUp } from './plain'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps'
-import { clip } from './text'
 
 export type ShortStep = { stepId: string; short: string }
 export type Labels = {
@@ -29,8 +28,8 @@ export type JournalEvent =
   | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; answer: string; question: string }
-  | { kind: 'actionStarted'; id: string; shape: AgentMapKind; label: string; doing: string; place: string; detail: string }
-  | { kind: 'actionEnded'; id: string; shape: AgentMapKind; report: string; reason: string; outcome: AgentMapOutcome; helperId: string }
+  | { kind: 'actionStarted'; id: string; shape: AgentMapKind; label: string; doing: string; place: string; attempt: string }
+  | { kind: 'actionEnded'; id: string; shape: AgentMapKind; outcome: AgentMapOutcome; helperId: string }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'waited'; on: string }
@@ -129,7 +128,7 @@ export function stuckOn(journal: AgentMapJournal): { action: AgentMapAction; tim
   const settled = journal.actions.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
   const last = settled.findLast(action => action.outcome === 'failed' || action.kind === 'run')
   if (last?.outcome !== 'failed') return null
-  const sameAttempt = settled.filter(action => action.detail === last.detail && action.kind === last.kind)
+  const sameAttempt = settled.filter(action => action.attempt === last.attempt && action.kind === last.kind)
   const times = Math.max(failuresAtEnd(sameAttempt), failuresAtEnd(settled))
   return times >= STUCK_AT ? { action: last, times } : null
 }
@@ -144,10 +143,9 @@ function actionEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { ki
   const settled = withAction(
     journal,
     each => each === action,
-    each => ({ ...each, kind: event.shape, helpers, report: isLaunched && each.report ? each.report : event.report, outcome: isLeftRunning ? 'running' : event.outcome }),
+    each => ({ ...each, kind: event.shape, helpers, outcome: isLeftRunning ? 'running' : event.outcome }),
   )
-  const isRepeated = event.outcome === 'failed' && event.reason !== '' && stuckOn(settled)?.action.id === action.id
-  return isRepeated ? learn(settled, settled.currentStepId, clip(`${action.label}: ${event.reason}`, LEARNED_LIMIT)) : settled
+  return settled
 }
 
 function prompted(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'prompted' }>): AgentMapJournal {
@@ -234,7 +232,7 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
     case 'turnEnded':
       return turnEnded(journal, event)
     case 'actionStarted':
-      return addAction(journal, { id: event.id, kind: event.shape, label: event.label, doing: event.doing, place: event.place, detail: event.detail, helpers: [] })
+      return addAction(journal, { id: event.id, kind: event.shape, label: event.label, doing: event.doing, place: event.place, attempt: event.attempt, helpers: [] })
     case 'actionEnded':
       return actionEnded(journal, event)
     case 'helperStarted':

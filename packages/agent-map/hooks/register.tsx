@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, detailOf, doingOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf, reasonOf, reportLines, reportOf } from './calls'
+import { SENTENCE_LIMIT, attemptOf, doingOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
 import type { PlanChange, ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED, isClosed } from './drill'
@@ -11,13 +11,14 @@ import type { JournalEvent } from './journal'
 import { labelRequest, labelsFrom } from './labels'
 import { FRESH_PACE, waitBeforeLabel } from './pace'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain'
+import { boundedHead } from './redact'
 import type { Press } from './scene'
 import { EMPTY_JOURNAL } from './steps'
 import { safeLine } from './text'
 import { hasContent, isMapOpen } from './view'
 
-const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-3' })
-const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-5' })
+const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-4' })
+const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-6' })
 
 const OWN_ROW = 'agent-map'
 const SIBLING_ROW = 'session-strip'
@@ -86,7 +87,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (AUTOMATED_ORIGINS.has(e.origin.kind) || e.isMeta) return next(e)
     const isCommand = e.command !== undefined
-    const words = requestWords(e.text, isCommand)
+    const words = requestWords(boundedHead(e.text), isCommand)
     const { ask } = await read($, journal)
     await apply($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
     if ((await read($, journal)).ask !== ask) await labelMilestone($, '')
@@ -101,7 +102,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const isAnswered = e.reason === 'answer'
     if (e.agentId !== undefined) {
-      await apply($, { kind: 'helperEnded', helperId: e.agentId, report: reportLines(e.answer), outcome: isAnswered ? 'passed' : 'stopped' })
+      await apply($, { kind: 'helperEnded', helperId: e.agentId, outcome: isAnswered ? 'passed' : 'stopped' })
       return next(e)
     }
     const question = isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : ''
@@ -145,13 +146,13 @@ export const register: Register = on => {
       return answer
     }
     if (helperOf(call)) {
-      await apply($, { kind: 'helperCalled', helperId: helperOf(call), label: labelOf(call) })
+      await apply($, { kind: 'helperCalled', helperId: helperOf(call) })
       return next(e)
     }
     const id = e.tool_use_id
-    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), doing: doingOf(call), place: placeOf(call), detail: detailOf(call) })
+    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), doing: doingOf(call), place: placeOf(call), attempt: attemptOf(call) })
     const answer = await next(e).catch(async (error: unknown) => {
-      await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), report: '', reason: '', outcome: 'stopped', helperId: '' })
+      await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
       throw error
     })
     const said = answer as ToolAnswer
@@ -159,8 +160,6 @@ export const register: Register = on => {
       kind: 'actionEnded',
       id,
       shape: kindAtEnd(call, said),
-      report: reportOf(call, said),
-      reason: reasonOf(call, said),
       outcome: outcomeOf(said),
       helperId: helperStarted(said),
     })

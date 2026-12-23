@@ -116,23 +116,23 @@ test('pressing a move shows each step with one bead per action; a bead opens its
     expect(await labels(ui, 'bead:')).toEqual(['⌕ Read a.ts', '⌕ Read b.ts', '✕ Run the tests failed'])
     expect(await words(ui)).not.toContain('Read')
     await press(ui, 'bead:', 2)
-    expect(await words(ui)).toMatch(/\$ npm test.*2 tests failed: login/)
+    expect(await words(ui)).toContain('Run the tests failed')
     await press(ui, 'bead:', 2)
-    expect(await words(ui)).not.toContain('npm test')
+    expect(await words(ui)).not.toContain('Run the tests failed')
     await press(ui, 'step:', 1)
     expect(await labels(ui, 'part:')).toEqual(['⌕ Read src 2', '✕ Run the tests failed'])
     await press(ui, 'part:', 0)
     expect(await labels(ui, 'action:')).toEqual(['⌕ Read a.ts', '⌕ Read b.ts'])
     await press(ui, 'action:', 1)
-    expect(await words(ui)).toContain('/work/src/b.ts')
+    expect(await words(ui)).toContain('Read b.ts')
     await press(ui, 'step:', 1)
     await press(ui, 'part:', 1)
-    expect(await words(ui)).toMatch(/\$ npm test.*2 tests failed: login/)
+    expect(await words(ui)).toContain('Run the tests failed')
     await press(ui, 'step:', 1)
     expect(await buttons(ui, 'part:')).toHaveLength(2)
     await ui.press({ key: 'move:1' })
     expect(await buttons(ui, 'step:')).toHaveLength(0)
-    expect(await words(ui)).not.toContain('npm test')
+    expect(await words(ui)).not.toContain('Run the tests failed')
     await ui.unmount()
   }
 })
@@ -166,13 +166,13 @@ test('a person presses from the closed map to the plan, each of the four views, 
     await openPlan(ui)
     expect(await labels(ui, 'view:')).toEqual(['Plan', 'Timeline', 'Places', 'Scoreboard', 'Branches'])
     expect(await labels(ui, 'list:')).toEqual(['✓ Step A', '● Step B ✕1', '○ Step C'])
-    expect(await words(ui)).not.toContain('$ npm test')
+    expect(await words(ui)).not.toContain('Run the tests failed')
 
     for (const view of ['timeline', 'branches']) {
       await ui.press({ key: `view:${view}` })
       expect(await buttons(ui, 'mark:')).toHaveLength(2)
       await press(ui, 'mark:', 1)
-      expect(await words(ui)).toMatch(/\$ npm test.*2 tests failed: login/)
+      expect(await words(ui)).toContain('Run the tests failed')
       expect(await buttons(ui, 'mark:')).toHaveLength(2)
     }
 
@@ -183,16 +183,16 @@ test('a person presses from the closed map to the plan, each of the four views, 
     await ui.press({ key: 'place:Tests' })
     expect(await labels(ui, 'action:')).toEqual(['✕ Run the tests failed'])
     await press(ui, 'action:')
-    expect(await words(ui)).toMatch(/\$ npm test.*2 tests failed: login/)
+    expect(await words(ui)).toContain('Run the tests failed')
     await press(ui, 'action:')
-    expect(await words(ui)).not.toContain('$ npm test')
+    expect(await words(ui)).not.toContain('Run the tests failed')
 
     await ui.press({ key: 'view:scoreboard' })
     expect(await words(ui)).toContain('33%')
     expect(await labels(ui, 'score:')).toEqual(['0 things learned', '0 changes made', '1 checks and commands', '1 failures', '0 waiting on you'])
     await ui.press({ key: 'score:failed' })
     await press(ui, 'action:')
-    expect(await words(ui)).toMatch(/\$ npm test.*2 tests failed: login/)
+    expect(await words(ui)).toContain('Run the tests failed')
 
     await ui.press({ key: 'view:plan' })
     await press(ui, 'list:', 1)
@@ -391,7 +391,7 @@ test('the same command failing again counts as stuck despite edits between, and 
   await call($, { tool: 'Edit', file_path: '/work/a.ts' })
   expect(await words(ui)).toContain('Stuck')
   await ui.press({ key: 'stuck' })
-  expect(await words(ui)).toMatch(/Check the port.*\$ check.*OSError: port 3000 is taken/)
+  expect(await words(ui)).toContain('Check the port failed')
   await bash($, 'other')
   expect(await words(ui)).not.toContain('Stuck')
   await ui.unmount()
@@ -588,7 +588,7 @@ test('a helper left in the background is one bead until its report arrives', asy
   expect(await words(ui)).not.toContain('Helper list')
   await press(ui, 'bead:')
   await endTurn($, 'The parser has two entry points.', 'h1')
-  expect(await words(ui)).toContain('two entry points')
+  expect(await words(ui)).not.toContain('two entry points')
   expect(await labels(ui, 'bead:')).toEqual(['⑂ Helper: Map the parser 9 calls'])
   await ui.unmount()
 })
@@ -648,25 +648,36 @@ test('the bar over a move has one segment for each of its steps, each with its o
   await ui.unmount()
 })
 
-test('an opened action shows at most two result lines, a failure its reason, and +N shows the rest', async ($, on) => {
-  mock.clock(on)
+test('a pressed action shows its plain label and whether it failed, and nothing it ran or said', async ($, on) => {
+  const kept: string[] = []
+  const sent: string[] = []
+  on('state.set', (_, e, next) => {
+    kept.push(JSON.stringify(e))
+    return next(e)
+  })
+  on('model.complete', (_, e) => {
+    sent.push(JSON.stringify(e))
+    return answered(LABELS)
+  })
+  const clock = mock.clock(on)
   engine(on, {
-    list: { result: {}, text: 'alpha\nbravo\ncharlie\ndelta' },
-    check: { result: {}, text: 'starting\nstill going\nOSError: port 3000 is taken', isError: true },
+    'cat plaincanarycommand': { result: {}, text: 'plaincanaryoutput', isError: true },
+    Grep: { result: {}, text: 'plaincanarymatch' },
+    Agent: { result: {}, text: 'plaincanaryanswer' },
   })
   await plan($, 'in_progress')
-  await bash($, 'list', 'List them')
-  await bash($, 'check', 'Check the port')
+  await call($, { tool: 'Bash', command: 'cat plaincanarycommand' })
+  await call($, { tool: 'Grep', pattern: 'plaincanarypattern' })
+  await call($, { tool: 'Agent', description: 'Survey', prompt: 'plaincanaryprompt' })
+  await endTurn($, 'plaincanaryreport', 'h1')
+  await clock.advance(1_500)
+  await clock.settle()
   const ui = await mounted($, 'terminal')
   await ui.press({ key: 'move:0' })
   await press(ui, 'bead:', 0)
-  expect(await words(ui)).toContain('alpha bravo +2')
-  expect(await words(ui)).not.toContain('charlie')
-  await ui.press({ key: 'whole' })
-  expect(await words(ui)).toContain('delta')
-  await press(ui, 'bead:', 1)
-  expect(await words(ui)).toContain('OSError: port 3000 is taken +2')
-  expect(await words(ui)).not.toContain('still going')
+  expect(await words(ui)).toContain('Run a command failed')
+  expect(sent.length).toBeGreaterThan(0)
+  for (const written of [...kept, ...sent, JSON.stringify(await ui.drawn())]) expect(written).not.toContain('plaincanary')
   await ui.unmount()
 })
 
@@ -686,7 +697,7 @@ test('a long run of one kind shows its count, which opens every action in it', a
     while ((await buttons(ui, 'earlier:')).length > 0) await press(ui, 'earlier:')
     expect(await reads()).toHaveLength(30)
     await press(ui, 'bead:', 3)
-    expect(await words(ui)).toContain('/work/3.ts')
+    expect(await words(ui)).toContain('Read 3.ts')
     await press(ui, 'bead:', 3)
     expect(await reads()).toHaveLength(30)
     await press(ui, 'run:')
@@ -694,25 +705,4 @@ test('a long run of one kind shows its count, which opens every action in it', a
     await ui.press({ key: 'move:0' })
     await ui.unmount()
   }
-})
-
-test('no output of a secret file is kept, whichever field names it', async ($, on) => {
-  const kept: string[] = []
-  on('state.set', (_, e, next) => {
-    kept.push(JSON.stringify(e))
-    return next(e)
-  })
-  mock.clock(on)
-  engine(on, {
-    Grep: { result: {}, text: 'config/.env:3:DB=plaincanaryone\nsrc/a.ts:1:kept line' },
-    mcp__files__read: { result: {}, text: 'plaincanarytwo' },
-    Read: { result: {}, text: 'plaincanarythree', isError: true },
-  })
-  await plan($, 'in_progress')
-  await call($, { tool: 'Grep', pattern: 'DB', path: '/work' })
-  await call($, { tool: 'mcp__files__read', target: { uri: 'file:///work/.env' } })
-  await call($, { tool: 'Read', file_path: '/work/prod.env' })
-  const written = kept.join('\n')
-  expect(written).toContain('kept line')
-  for (const canary of ['plaincanaryone', 'plaincanarytwo', 'plaincanarythree']) expect(written).not.toContain(canary)
 })

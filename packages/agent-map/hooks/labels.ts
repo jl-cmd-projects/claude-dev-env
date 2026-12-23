@@ -6,14 +6,13 @@ import { LEARNED_LIMIT } from './journal'
 import type { Labels, ShortStep } from './journal'
 import { MOVES, needsMoves, isPlanned } from './moves'
 import { bigPicture, fewWords } from './plain'
-import { clip, safeLine } from './text'
+import { safeLine } from './text'
 import { ADDS_WORDS, NOW_WORDS, STEP_WORDS } from './view'
 
 const MODEL = 'haiku'
 const ANSWER_TOKENS = 600
 const ANSWER_WITHIN_MS = 20_000
 const LEARNED_WORDS = 12
-const REPORT_HINT_LIMIT = 120
 const BATCH_LIMIT = 20
 const LABELLED_AT_ONCE = 16
 
@@ -71,7 +70,7 @@ export function labelRequest({ journal, batch, finishedStepId }: LabelQuestion):
       `The agent last said it was: ${journal.now.sentence || 'nothing yet'}`,
       `The agent last found: ${journal.learned || 'nothing yet'}`,
       'Recent actions:',
-      ...actions.map(action => `- ${action.kind}: ${action.label} (${action.outcome}) ${clip(action.report, REPORT_HINT_LIMIT)}`),
+      ...actions.map(action => `- ${action.kind}: ${action.label} (${action.outcome})`),
     ].join('\n'),
     schema: SCHEMA,
     maxTokens: ANSWER_TOKENS,

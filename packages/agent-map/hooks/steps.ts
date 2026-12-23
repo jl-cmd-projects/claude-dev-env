@@ -1,6 +1,6 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapStep } from '../types'
 
-export type FreshAction = Omit<AgentMapAction, 'ask' | 'stepId' | 'report' | 'outcome' | 'helperCalls'>
+export type FreshAction = Omit<AgentMapAction, 'ask' | 'stepId' | 'outcome' | 'helperCalls'>
 
 export const EMPTY_JOURNAL: AgentMapJournal = {
   ask: 0,
@@ -22,9 +22,6 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
 }
 
 const ACTIONS_KEPT = 400
-const ACTIONS_KEPT_WHOLE = 100
-const DETAIL_DROPPED = 'Older details are dropped to keep the map light.'
-
 export const isUnfinishedPlan = (step: AgentMapStep): boolean => step.origin === 'plan' && step.title !== '' && step.status !== 'completed'
 
 export const withStep = (journal: AgentMapJournal, id: string, change: Partial<AgentMapStep>): AgentMapJournal => ({
@@ -62,15 +59,9 @@ export function openGrouped(journal: AgentMapJournal, title: string): AgentMapJo
   return enter({ ...journal, serial, steps }, opened.id)
 }
 
-function trimmed(actions: readonly AgentMapAction[]): AgentMapAction[] {
-  const kept = actions.slice(-ACTIONS_KEPT)
-  const firstWhole = kept.length - ACTIONS_KEPT_WHOLE
-  return kept.map((action, index) => (index < firstWhole && action.detail !== DETAIL_DROPPED ? { ...action, detail: DETAIL_DROPPED, report: '' } : action))
-}
-
 export function addAction(journal: AgentMapJournal, fresh: FreshAction): AgentMapJournal {
   const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
   const placed = hasStep ? journal : openGrouped(journal, '')
-  const action: AgentMapAction = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, report: '', outcome: 'running', helperCalls: 0 }
-  return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: trimmed([...placed.actions, action]) }
+  const action: AgentMapAction = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, outcome: 'running', helperCalls: 0 }
+  return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
 }

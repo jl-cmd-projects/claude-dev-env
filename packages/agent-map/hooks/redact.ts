@@ -1,5 +1,4 @@
 const HIDDEN = '[hidden]'
-export const HIDDEN_REPORT = 'Not kept: this may hold a secret.'
 
 const SCAN_LIMIT = 8000
 const LONGEST_PLAIN_RUN = 20
@@ -25,19 +24,23 @@ const KNOWN_TOKEN =
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
 const LONG_RUN = /[A-Za-z0-9_+=-]{32,}/g
 const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-const SECRET_FILE =
-  /(?:^|[\s/"'=\\:<>@(])(?!(?:process|meta)\.env)(?:[\w-]{0,80}\.env(?:\.[\w-]{1,40})?|\.envrc|\.netrc|\.npmrc|\.pgpass|id_(?:rsa|dsa|ecdsa|ed25519)|[\w.-]{0,80}credentials?[\w.-]{0,80}|[\w.-]{0,80}secrets?[\w.-]{0,80}|[\w.-]{0,80}\.(?:pem|key|p12|pfx|keystore))(?=$|[\s"'|;&)<>\\/])/i
-const SECRET_COMMAND = /\b(?:printenv|gh auth token|security find-|op read|vault (?:read|kv)|gcloud auth print|aws configure get)\b|(?:^|[;&|]\s*)env\s*(?:$|[;&|])/i
-
 function looksGenerated(run: string): boolean {
   if (IDENTIFIER.test(run)) return true
   const isMixed = /[A-Za-z]/.test(run) && /\d/.test(run)
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
 
+export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '') : text)
+
+export const boundedTail = (text: string): string => {
+  if (text.length <= SCAN_LIMIT) return text
+  const tail = text.slice(-SCAN_LIMIT - 1)
+  const firstBreak = tail.indexOf('\n')
+  return firstBreak === -1 ? '' : tail.slice(firstBreak + 1)
+}
+
 export function redact(text: string): string {
-  const scanned = text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/\S*$/, '') : text
-  return scanned
+  return boundedHead(text)
     .replace(PRIVATE_KEY, HIDDEN)
     .replace(ORPHAN_KEY_END, HIDDEN)
     .replace(BARE_BASE64_LINE, HIDDEN)
@@ -56,13 +59,3 @@ export function redact(text: string): string {
     .replace(CLOUD_KEY, HIDDEN)
     .replace(LONG_RUN, run => (looksGenerated(run) ? HIDDEN : run))
 }
-
-const fullLinesAtEnd = (text: string): string => {
-  const tail = text.slice(-SCAN_LIMIT - 1)
-  const firstBreak = tail.indexOf('\n')
-  return firstBreak === -1 ? '' : tail.slice(firstBreak + 1)
-}
-
-export const redactEnd = (text: string): string => redact(text.length > SCAN_LIMIT ? fullLinesAtEnd(text) : text)
-
-export const readsSecrets = (request: string): boolean => SECRET_FILE.test(request) || SECRET_COMMAND.test(request)

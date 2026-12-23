@@ -3,8 +3,8 @@ import { addAction, withAction } from './steps'
 import type { FreshAction } from './steps'
 
 type HelperStarted = { kind: 'helperStarted'; helperId: string; callId: string; parentId: string; name: string }
-type HelperCalled = { kind: 'helperCalled'; helperId: string; label: string }
-type HelperEnded = { kind: 'helperEnded'; helperId: string; report: string; outcome: AgentMapOutcome }
+type HelperCalled = { kind: 'helperCalled'; helperId: string }
+type HelperEnded = { kind: 'helperEnded'; helperId: string; outcome: AgentMapOutcome }
 export type HelperEvent = HelperStarted | HelperCalled | HelperEnded
 
 const isHelpedBy = (helperId: string) => (action: AgentMapAction): boolean => action.helpers.some(helper => helper.id === helperId)
@@ -17,7 +17,7 @@ const loneHelper = (helperId: string, name: string): FreshAction => ({
   label: name ? `Helper: ${name}` : 'Helper at work',
   doing: 'Waiting for a helper',
   place: 'Helpers',
-  detail: '',
+  attempt: '',
   helpers: [{ id: helperId, isRunning: true }],
 })
 
@@ -33,7 +33,6 @@ export function helperStarted(journal: AgentMapJournal, event: HelperStarted): A
       ...action,
       helpers: [...action.helpers, ...(noted?.helpers ?? [{ id: event.helperId, isRunning: true }])],
       helperCalls: action.helperCalls + (noted?.helperCalls ?? 0),
-      detail: noted?.detail || action.detail,
     }),
   )
   return { ...joined, actions: joined.actions.filter(action => action !== noted) }
@@ -45,7 +44,6 @@ export function helperCalled(journal: AgentMapJournal, event: HelperCalled): Age
     ...action,
     helpers: withRunning(action.helpers, event.helperId, true),
     helperCalls: action.helperCalls + 1,
-    detail: `Last: ${event.label}`,
     outcome: 'running',
   }))
 }
@@ -54,5 +52,5 @@ export const helperEnded = (journal: AgentMapJournal, event: HelperEnded): Agent
   withAction(journal, isHelpedBy(event.helperId), action => {
     const helpers = withRunning(action.helpers, event.helperId, false)
     const isAnyRunning = helpers.some(helper => helper.isRunning)
-    return { ...action, helpers, outcome: isAnyRunning ? 'running' : event.outcome, report: event.report || action.report }
+    return { ...action, helpers, outcome: isAnyRunning ? 'running' : event.outcome }
   })

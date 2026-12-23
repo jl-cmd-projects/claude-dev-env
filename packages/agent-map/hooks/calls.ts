@@ -1,8 +1,8 @@
 import type { AgentMapKind, AgentMapOutcome } from '../types'
-import { HIDDEN_REPORT, readsSecrets } from './redact'
 import { doing } from './plain'
 import { placeFor } from './places'
-import { failureReason, safeLine, safeLines } from './text'
+import { boundedHead } from './redact'
+import { safeLine } from './text'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
 export type ToolAnswer = { deny?: string; result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
@@ -19,23 +19,19 @@ type Shape = { kind: AgentMapKind | 'by answer'; verb: string; target: string }
 export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 60
 export const SENTENCE_LIMIT = 130
-const DETAIL_LINE_LIMIT = 220
-const DETAIL_LINES = 3
-const REPORT_LINE_LIMIT = 160
-const REPORT_LINES = 6
 const QUESTION_LIMIT = 200
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
   Read: { kind: 'look', verb: 'Read', target: 'file_path' },
-  Grep: { kind: 'look', verb: 'Search for', target: 'pattern' },
-  Glob: { kind: 'look', verb: 'Find files', target: 'pattern' },
-  WebFetch: { kind: 'look', verb: 'Open', target: 'url' },
-  WebSearch: { kind: 'look', verb: 'Search the web for', target: 'query' },
+  Grep: { kind: 'look', verb: 'Search the files', target: '' },
+  Glob: { kind: 'look', verb: 'Find files', target: '' },
+  WebFetch: { kind: 'look', verb: 'Open a web page', target: '' },
+  WebSearch: { kind: 'look', verb: 'Search the web', target: '' },
   Skill: { kind: 'look', verb: 'Load the skill', target: 'skill' },
   Edit: { kind: 'change', verb: 'Edit', target: 'file_path' },
   Write: { kind: 'change', verb: 'Write', target: 'file_path' },
   NotebookEdit: { kind: 'change', verb: 'Edit', target: 'notebook_path' },
-  Bash: { kind: 'by answer', verb: '', target: 'command' },
+  Bash: { kind: 'by answer', verb: 'Run a command', target: '' },
   Agent: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Task: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
@@ -43,10 +39,9 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
 const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
-const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'content', 'old_string', 'new_string', 'new_source', 'prompt'])
-const FIELDS_NOT_NAMING_A_RESOURCE = new Set(['tool', 'tool_use_id', 'agentId', 'description', 'content', 'old_string', 'new_string', 'new_source', 'prompt'])
-const SEARCH_COMMAND = /\b(?:grep|rg|ag)\b/
-const PRINTABLE = new Set(['string', 'number', 'boolean'])
+const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
+const HASH_SEED = 0x811c9dc5
+const HASH_PRIME = 0x01000193
 
 const text = (held: unknown): string => (typeof held === 'string' ? held : '')
 const record = (held: unknown): Record<string, unknown> => (typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {})
@@ -71,6 +66,7 @@ export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
   const target = text(call[shape.target])
   if (shape.kind === 'by answer' && text(call['description'])) return safeLine(call['description'], LABEL_LIMIT)
+  if (shape.target === '') return safeLine(shape.verb, LABEL_LIMIT)
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return safeLine(`${shape.verb} ${named}`, LABEL_LIMIT)
 }
@@ -78,53 +74,20 @@ export function labelOf(call: ToolCall): string {
 export function doingOf(call: ToolCall): string {
   const label = labelOf(call)
   if (shapeOf(text(call.tool)).kind === 'helper') return `Handing “${safeLine(call['description'], LABEL_LIMIT) || 'a task'}” to a helper`
-  const activity = doing(label)
-  if (activity) return activity
-  return call.tool === 'Bash' && text(call['description']) === '' ? `Running ${label}` : `Working on “${label}”`
+  return doing(label) || `Working on “${label}”`
 }
 
 export const placeOf = (call: ToolCall): string =>
-  placeFor(text(call.tool), text(call['file_path']) || text(call['notebook_path']) || text(call['path']), text(call['command']))
+  placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
-function requestOf(call: ToolCall): string {
-  const { target } = shapeOf(text(call.tool))
-  if (target) return text(call[target])
-  return Object.entries(call)
-    .filter(([field, held]) => !FIELDS_LEFT_OUT.has(field) && PRINTABLE.has(typeof held))
-    .map(([field, held]) => `${field}: ${String(held)}`)
-    .join('\n')
+export function attemptOf(call: ToolCall): string {
+  const request = JSON.stringify(Object.entries(call).filter(([field]) => !FIELDS_LEFT_OUT.has(field)))
+  let hash = HASH_SEED
+  for (let index = 0; index < request.length; index += 1) hash = Math.imul(hash ^ request.charCodeAt(index), HASH_PRIME)
+  return (hash >>> 0).toString(36)
 }
 
-export const detailOf = (call: ToolCall): string => `${call.tool === 'Bash' ? '$ ' : ''}${safeLines(requestOf(call), DETAIL_LINES, DETAIL_LINE_LIMIT)}`
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
-export const reportLines = (said: string): string => safeLines(said, REPORT_LINES, REPORT_LINE_LIMIT)
-
-const stringsIn = (held: unknown): string[] => {
-  if (typeof held === 'string') return [held]
-  return Object.values(record(held)).flatMap(stringsIn)
-}
-
-const opensSecrets = (call: ToolCall): boolean =>
-  Object.entries(call).some(([field, held]) => !FIELDS_NOT_NAMING_A_RESOURCE.has(field) && stringsIn(held).some(readsSecrets))
-
-const fileOfMatch = (line: string): string => line.split(/:|-\d+-/)[0] ?? ''
-
-const isSearch = (call: ToolCall): boolean => call.tool === 'Grep' || (call.tool === 'Bash' && SEARCH_COMMAND.test(text(call['command'])))
-
-function saidBy(call: ToolCall, answer: ToolAnswer): string {
-  const said = answer.deny ?? answer.text ?? ''
-  return isSearch(call) ? said.split('\n').filter(line => !readsSecrets(fileOfMatch(line))).join('\n') : said
-}
-
-export const reasonOf = (call: ToolCall, answer: ToolAnswer): string =>
-  outcomeOf(answer) === 'failed' && !opensSecrets(call) ? failureReason(saidBy(call, answer), REPORT_LINE_LIMIT) : ''
-
-export function reportOf(call: ToolCall, answer: ToolAnswer): string {
-  if (opensSecrets(call)) return HIDDEN_REPORT
-  const lines = reportLines(saidBy(call, answer))
-  const reason = reasonOf(call, answer)
-  return reason && !lines.includes(reason) ? `${lines}\n${reason}` : lines
-}
 
 export function helperStarted(answer: ToolAnswer): string {
   const launched = record(answer.result)

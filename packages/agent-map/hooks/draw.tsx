@@ -1,7 +1,7 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, VIEWS, VIEW_ORDER, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, pressView, pressWhole, showEarlier } from './drill'
+import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, VIEWS, VIEW_ORDER, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, pressView, showEarlier } from './drill'
 import type { GroupView } from './drill'
 import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
@@ -9,7 +9,6 @@ import { ICON_SIZE, TILE_HEIGHT, colorOf, countTile, countWidth, icon, tile, til
 import type { Focus } from './pictures'
 import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
-import { failureReason } from './text'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
 import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, hasContent, standingOf, stepsOf } from './view'
@@ -31,9 +30,6 @@ const PANEL_INDENT = 2
 const CARD_PADDING = 1
 const SEGMENT_GAP = 0.25
 const MOST_GAPPED_SEGMENTS = 12
-const RESULT_LINES = 2
-const REASON_LIMIT = 200
-const FEWEST_TEXT_CELLS = 20
 const MARKS: Record<Mark, Look> = {
   done: { glyph: '✓', words: 'done', bar: DONE_COLOR, ink: DONE_COLOR },
   now: { glyph: '▶', words: 'under way', bar: 'text', ink: 'text' },
@@ -298,34 +294,15 @@ function edged({ Box, Svg }: Table, color: string, content: RenderElement): Rend
   )
 }
 
-const rowsIn = (lines: readonly string[], cells: number): number => lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / cells)), 0)
-const linesOf = (text: string): string[] => text.split('\n').filter(line => line.trim())
-
 function actionDetail(table: Table, scene: Scene, action: AgentMapAction): RenderElement {
-  const { Box, Button, Svg, Text } = table
-  const { isWhole } = scene.drill
-  const isFailed = action.outcome === 'failed'
-  const notes = Svg && isFailed ? callCount(action) : notesOf(action)
-  const report = action.report || (action.outcome === 'running' ? 'Still running' : 'No text came back')
-  const lines = linesOf(report)
-  const reason = isFailed ? failureReason(report, REASON_LIMIT) : ''
-  const gist = reason ? [reason] : lines.slice(0, RESULT_LINES)
-  const command = linesOf(action.detail)
-  const cells = Math.max(FEWEST_TEXT_CELLS, scene.columns - (Svg ? STEP_CELLS + GAP_CELLS * 2 + CARD_PADDING * 2 : PANEL_INDENT * 2))
-  const hidden = rowsIn(command, cells) - Math.min(1, command.length) + rowsIn(lines, cells) - gist.length
-  const oneLine = { wrap: 'truncate-end', maxLines: 1 } as const
+  const { Box, Svg, Text } = table
   return edged(
     table,
     colorOf(action),
-    <Box key={`detail:${action.id}`} flexDirection="column">
-      <Box gap={GAP_CELLS / 2} alignItems="center">
-        {Svg && <Svg source={icon(action)} alt={KINDS[action.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />}
-        <Text weight="bold">{action.label}</Text>
-        {notes !== '' && <Text color={isFailed ? FAILED.color : 'inactive'}>{notes}</Text>}
-      </Box>
-      {action.detail !== '' && <Text mono dimColor {...(isWhole ? { wrap: 'wrap' } : oneLine)}>{isWhole ? action.detail : command[0]}</Text>}
-      {isWhole ? <Text mono wrap="wrap">{report}</Text> : gist.map(line => <Text mono {...oneLine}>{line}</Text>)}
-      {hidden > 0 && <Button key="whole" plain dimColor label={isWhole ? '−' : `+${hidden}`} onPress={scene.press(pressWhole)} />}
+    <Box key={`detail:${action.id}`} gap={GAP_CELLS / 2} alignItems="center">
+      {Svg && <Svg source={icon(action)} alt={KINDS[action.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />}
+      <Text weight="bold">{action.label}</Text>
+      {action.outcome === 'failed' && <Text color={FAILED.color}>{FAILED.past}</Text>}
     </Box>,
   )
 }
