@@ -2886,3 +2886,80 @@ def test_should_allow_a_body_a_heredoc_substitution_writes_with_quotes_inside(
         'see "q" ; gh pr create --head second\nBODY\n)"'
     )
     assert _reason(_bash_in(folder, command)) is None
+
+
+@pytest.fixture
+def rounds(
+    branch_checkout: tuple[Path, str], github_repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    folder, first_head = branch_checkout
+    _git(folder, "fetch", "--quiet", "origin")
+    all_heads = [first_head] + [
+        _commit_and_push(folder, github_repository, f"round {each_round}") for each_round in range(2, 6)
+    ]
+    all_answers = {
+        "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
+        "repos/acme/tools/pulls/12/commits?per_page=100&page=1": [
+            {"sha": each_head} for each_head in all_heads
+        ],
+    }
+    monkeypatch.setattr(
+        merge_review_receipt, "_github_answer", lambda api_path, *_all_limits: all_answers.get(api_path)
+    )
+    return all_heads
+
+
+def _record(target: str, head: str, findings: int, *all_options: str) -> str:
+    verdict_stream = io.StringIO()
+    merge_review_receipt.main(["acme/tools", target, head, str(findings), *all_options], verdict_stream)
+    return verdict_stream.getvalue()
+
+
+def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow_up(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    folder, _head = branch_checkout
+    head = rounds[4]
+    _record("open", head, 1)
+    assert "follow-up pull request" in _deny_reason(_create_tool(folder))
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+
+    assert _record("open", head, 1, "--filed", ISSUE_LINK).startswith("FILED")
+    assert _reason(_create_tool(folder)) is None
+    assert "follow-up pull request" in _record("12", head, 1, "--filed", ISSUE_LINK)
+    assert _reason(_merge_tool(head)) is None
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_refuse_a_fifth_round_until_the_fourth_is_filed(target: str, rounds: list[str]) -> None:
+    for each_head in rounds[:4]:
+        _record(target, each_head, 2)
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 0)
+    _record(target, rounds[3], 2, "--filed", ISSUE_LINK)
+    assert _record(target, rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
+    target: str, rounds: list[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record(target, each_head, 2)
+    with pytest.raises(SystemExit):
+        _record(target, rounds[3], 2, "--security", "1", "--filed", ISSUE_LINK)
+    _record(target, rounds[3], 2, "--security", "1")
+    assert _record(target, rounds[4], 0).startswith("CLEAN")
+
+
+def test_should_leave_a_preset_repository_uncapped(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preset_digest = merge_review_receipt.name_digest("acme/tools")
+    monkeypatch.setattr(merge_review_receipt, "ALL_PRESET_REPOSITORY_DIGESTS", {preset_digest})
+    for each_target in ("open", "12"):
+        for each_head in rounds:
+            assert "follow-up pull request" not in _record(each_target, each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)

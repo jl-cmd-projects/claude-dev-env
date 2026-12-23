@@ -1351,7 +1351,7 @@ def test_should_print_filed_and_exit_zero_for_filed_findings_on_pass_four(
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK}). Fix them in a follow-up pull request\n"
     )
     assert _stored_receipt(receipt_folder) == {
         "head": HEAD,
@@ -1381,7 +1381,7 @@ def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK}). Fix them in a follow-up pull request\n"
     )
 
 

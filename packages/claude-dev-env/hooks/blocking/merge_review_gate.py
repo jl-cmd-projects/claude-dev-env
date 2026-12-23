@@ -6,7 +6,8 @@ on the pull request, fixing and pushing each finding, until one
 pass reports zero findings or every finding it reports is ruled out with a
 link to the posted rulings. After three full passes with fixes, a later pass
 whose findings the agent filed in one issue of the same repository also lets
-the merge go on. The merge names that exact head. The open names the head
+the merge go on. Passes before the open count, and one filed there lets the
+open go on. The merge names that exact head. The open names the head
 the pass saw or a fix commit on top of it::
 
     open, open receipt says 0 findings at abc123, branch head abc123 -> allow
@@ -232,7 +233,7 @@ def open_deny_reason(request: OpenRequest) -> str | None:
         return EXPANDED_WORDS_REASON
     if not request.head:
         return UNKNOWN_OPEN_TARGET_REASON
-    if has_clean_open_review(request.repo, request.head):
+    if has_clean_open_review(request.owner, request.repo, request.head):
         if not request.is_push_target_known:
             return UNKNOWN_PUSH_TARGET_REASON_TEMPLATE.format(
                 slug=request.slug, head=request.head, branch=request.branch

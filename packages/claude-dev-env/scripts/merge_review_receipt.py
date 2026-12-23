@@ -28,7 +28,8 @@ the count survives a new session::
 
 The loop runs
 three full passes with fixes. When pass 4 or a later one still reports
-findings, they go into one issue in the same repository, and the pass is
+findings, they go into one issue in the same repository, a follow-up pull
+request fixes them, and the pass is
 recorded with the issue link. Findings it rules out are left out of that
 issue::
 
@@ -41,8 +42,7 @@ that repository, such as a missing number or a pull request.
 
 One review pass runs before the pull request exists. It names ``open`` in
 place of the number and records the head it reviewed. Its findings are fixed
-in new commits on top of that head, and the pull request opens with no
-second pass::
+in new commits on top of that head::
 
     python3 merge_review_receipt.py owner/name open def5678 0   -> CLEAN owner/name open def5678
     python3 merge_review_receipt.py owner/name open def5678 2   -> REVIEWED owner/name open def5678 2 findings (fix them ...)
@@ -61,8 +61,12 @@ whose head has a clean ``open`` pass, or whose head sits on fix commits above th
 head of an ``open`` pass recorded on the same branch, under the checks
 ``merge_review_gate.py`` lists. A pass recorded outside that branch's checkout
 names no branch, counts only at its own head, and its verdict line says to
-record it again from the checkout. An ``open`` pass does not take ``--filed`` and does
-not count toward the three full passes on the pull request. It allows a merge pinned to that same
+record it again from the checkout. Each ``open`` pass on a commit of the branch counts
+toward the three full passes, and one from pass 4 on takes ``--filed``, which lets the
+pull request open. A pass after the fourth is refused while the pass before it left
+findings unfiled, unless ``--security`` counts one of them as a security finding, which
+is never filed. A repository on the preset list keeps its own rounds: there an ``open``
+pass neither counts nor takes ``--filed``. The gate allows a merge pinned to that same
 head only when the ``open`` pass found zero findings. Ruled-out findings need
 a numbered pass that links the rulings comment on the pull request.
 """
@@ -87,20 +91,25 @@ hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
+from advisory.owned_pr_review_loop import name_digest
 from blocking.merge_review_gate_parts.receipts import (
+    has_open_security_finding,
     is_clean_open_pass,
     is_clean_receipt,
     is_filed_receipt,
     is_issue_link_in,
     is_past_full_passes,
     open_receipt_path,
+    open_rounds_at,
     read_receipt,
     receipt_path,
+    recorded_open_finding_count,
     recorded_pass_number,
     same_commit,
 )
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
+    ALL_EARLIER_COMMIT_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
     ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
@@ -110,6 +119,7 @@ from hooks_constants.merge_review_gate_constants import (
     CREATOR_LOGIN_KEY,
     CREATOR_TYPE_KEY,
     EARLIER_COMMIT_READ_LIMIT,
+    EXCLUDE_FROM_WALK_OPTION,
     FAILED_REVIEW_STATUS_STATE,
     FALLBACK_DEFAULT_BRANCH_NAME,
     FILED_ISSUE_API_PATH_TEMPLATE,
@@ -147,6 +157,7 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
+    RECEIPT_SECURITY_KEY,
     REMOTE_TRACKING_REFERENCE_PREFIX,
     REPOSITORY_SLUG_PATTERN,
     REVIEW_COMMIT_KEY,
@@ -185,6 +196,8 @@ from hooks_constants.merge_review_gate_constants import (
     STATUS_STATE_KEY,
     STATUS_TARGET_URL_KEY,
 )
+
+from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
 
 def record_review(
@@ -280,9 +293,11 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
 
     Earlier commits are the ones the pull request lists before the head. The
     count is 0 when any page of the list cannot be read or the head is not in
-    it, so it only ever raises a pass. A commit counts once, when either
+    it, so it only ever raises a pass. A commit counts once, when any
     source below shows a review round on it:
 
+    - A pass recorded on it before the pull request opened, outside a
+      repository on the preset list.
     - A review bot the reviewer logins setting names for this repository
       submitted a review on it. See ``_bot_reviewed_earlier_heads``.
     - Its newest ``Merge review`` status is ``failure``, the review app
@@ -320,12 +335,16 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     all_bot_reviewed_shas = _bot_reviewed_earlier_heads(
         owner, repo, number, head, all_earlier_shas, deadline
     )
-    if len(all_bot_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
+    all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(
+        [str(each_round[RECEIPT_HEAD_KEY]) for each_round in _capped_open_rounds(owner, repo, all_earlier_shas)],
+        all_bot_reviewed_shas,
+    )
+    if len(all_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
         return FULL_REVIEW_PASS_COUNT
     all_status_shas = [
         each_sha
         for each_sha in _status_read_shas(owner, repo, number, head, all_earlier_shas, deadline)
-        if not any(same_commit(each_sha, each_reviewed) for each_reviewed in all_bot_reviewed_shas)
+        if not any(same_commit(each_sha, each_reviewed) for each_reviewed in all_reviewed_shas)
     ]
     stop_reading = threading.Event()
     executor = ThreadPoolExecutor(max_workers=STATUS_READ_WORKER_COUNT)
@@ -336,10 +355,81 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
             )
             for each_sha in all_status_shas
         ]
-        return _count_failed_reviews(all_reads, len(all_bot_reviewed_shas))
+        return _count_failed_reviews(all_reads, len(all_reviewed_shas))
     finally:
         stop_reading.set()
         executor.shutdown(wait=True, cancel_futures=True)
+
+
+def _is_capped(owner: str, repo: str) -> bool:
+    return name_digest(f"{owner}/{repo}") not in ALL_PRESET_REPOSITORY_DIGESTS
+
+
+def _capped_open_rounds(
+    owner: str, repo: str, all_earlier_shas: list[str], branch: str | None = None
+) -> list[dict[str, object]]:
+    return open_rounds_at(owner, repo, all_earlier_shas, branch) if _is_capped(owner, repo) else []
+
+
+def _open_rounds_before(owner: str, repo: str, head: str) -> list[dict[str, object]]:
+    branch = _checkout_branch()
+    if branch is None:
+        return []
+    completed = subprocess.run(
+        [
+            "git",
+            *ALL_EARLIER_COMMIT_ARGUMENTS,
+            head,
+            EXCLUDE_FROM_WALK_OPTION,
+            ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch()),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    all_earlier_shas = [each_sha for each_sha in completed.stdout.split() if each_sha != head.lower()]
+    return _capped_open_rounds(owner, repo, all_earlier_shas, branch)
+
+
+def _round_before_number(
+    owner: str, repo: str, number: int, head: str
+) -> dict[str, object] | None:
+    previous_receipt = read_receipt(receipt_path(owner, repo, number))
+    if previous_receipt is not None:
+        previous_pass_number = recorded_pass_number(previous_receipt)
+        is_next_pass = _local_pass_number(previous_receipt, head) > previous_pass_number
+        return previous_receipt if is_next_pass and is_past_full_passes(previous_pass_number) else None
+    if recorded_open_finding_count(repo, head) is not None:
+        return None
+    deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
+    all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline) or []
+    all_rounds = _capped_open_rounds(owner, repo, all_earlier_shas)
+    return all_rounds[-1] if len(all_rounds) > FULL_REVIEW_PASS_COUNT else None
+
+
+def _refuse_a_round_past_the_cap(
+    parser: argparse.ArgumentParser,
+    parsed: argparse.Namespace,
+    all_previous_fields: dict[str, object] | None,
+    number: int = 0,
+) -> None:
+    owner, repo = parsed.slug.split("/", 1)
+    if (
+        all_previous_fields is None
+        or not _is_capped(owner, repo)
+        or has_open_security_finding(all_previous_fields)
+        or is_clean_open_pass(all_previous_fields)
+        or is_clean_receipt(all_previous_fields, owner, repo, number)
+        or is_filed_receipt(all_previous_fields, owner, repo, number)
+    ):
+        return
+    parser.error(
+        f"the review rounds are used up: {FULL_REVIEW_PASS_COUNT} rounds with fixes and one more are "
+        f"done, and the last one, at {all_previous_fields.get(RECEIPT_HEAD_KEY)}, left findings that "
+        "are not security findings. File them in one issue, record that head again with --filed "
+        "<issue url>, and fix them in a follow-up pull request. If one is a security finding, "
+        "record that head again with --security <count> instead"
+    )
 
 
 def _status_read_shas(
@@ -813,7 +903,11 @@ def _numbered_receipt(
 
 
 def record_open_review(
-    slug: str, head: str, finding_count: int, all_rulings: Sequence[str] = ()
+    slug: str,
+    head: str,
+    finding_count: int,
+    all_rulings: Sequence[str] = (),
+    all_round_fields: dict[str, object] | None = None,
 ) -> Path:
     """Write the receipt for one review pass run before the pull request opens.
 
@@ -838,6 +932,7 @@ def record_open_review(
         finding_count: How many findings the pass reported.
         all_rulings: One ``path:line`` of evidence for each ruled out finding.
             Run in the checkout that holds ``head``.
+        all_round_fields: The pass number, issue link and security count to keep.
 
     Returns:
         The receipt path written.
@@ -848,7 +943,7 @@ def record_open_review(
     problem = _ruling_problem(head, all_rulings)
     if problem:
         raise ValueError(problem)
-    all_receipt_fields = _open_receipt(head, finding_count, all_rulings)
+    all_receipt_fields = _open_receipt(head, finding_count, all_rulings) | (all_round_fields or {})
     branch = _checkout_branch()
     if branch and _is_own_work_of(branch, head):
         all_receipt_fields[RECEIPT_BRANCH_KEY] = branch
@@ -1026,22 +1121,40 @@ def _checked_open_rulings(
     return all_rulings
 
 
+def _checked_open_round(
+    parser: argparse.ArgumentParser, parsed: argparse.Namespace
+) -> tuple[int, dict[str, object]]:
+    owner, repo = parsed.slug.split("/", 1)
+    all_earlier_rounds = _open_rounds_before(owner, repo, parsed.head)
+    pass_number = len(all_earlier_rounds) + 1
+    if parsed.filed.strip() and not is_past_full_passes(pass_number):
+        parser.error(
+            f"an {OPEN_TARGET_WORD} pass cannot take --filed on pass {pass_number}, "
+            "so fix its findings in new commits and open the pull request. Findings are "
+            f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes"
+        )
+    _check_security_count(parser, parsed)
+    filed = _checked_filed_link(parser, parsed, pass_number)
+    is_new_head = read_receipt(open_receipt_path(owner, repo, parsed.head)) is None
+    if is_new_head and is_past_full_passes(len(all_earlier_rounds)):
+        _refuse_a_round_past_the_cap(parser, parsed, all_earlier_rounds[-1])
+    filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
+    return pass_number, _security_fields(parsed) | filed_fields
+
+
 def _record_open_pass(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, stdout: TextIO
 ) -> int:
     if parsed.findings < 0:
         parser.error("findings must be zero or more")
-    if parsed.filed.strip():
-        parser.error(
-            f"an {OPEN_TARGET_WORD} pass cannot take --filed: one review pass comes before the "
-            "open, so fix its findings in new commits and open the pull request. Findings are "
-            f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes on the pull request"
-        )
     if not OPEN_RECEIPT_HEAD_PATTERN.fullmatch(parsed.head):
         parser.error(f"an {OPEN_TARGET_WORD} pass needs the full 40 character commit")
     all_rulings = _checked_open_rulings(parser, parsed)
+    pass_number, all_round_fields = _checked_open_round(parser, parsed)
     try:
-        receipt_written = record_open_review(parsed.slug, parsed.head, parsed.findings, all_rulings)
+        receipt_written = record_open_review(
+            parsed.slug, parsed.head, parsed.findings, all_rulings, all_round_fields
+        )
     except ValueError as problem:
         parser.error(str(problem))
     if is_clean_open_pass(_open_receipt(parsed.head, parsed.findings, all_rulings)):
@@ -1051,6 +1164,13 @@ def _record_open_pass(
             else ""
         )
         stdout.write(f"CLEAN {parsed.slug} {OPEN_TARGET_WORD} {parsed.head}{ruled_out_note}\n")
+        return 0
+    if RECEIPT_FILED_KEY in all_round_fields:
+        stdout.write(
+            f"FILED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} (open the pull request, then "
+            "record this same pass with its number and the same --filed link before the merge, "
+            f"with no new review){_follow_up_note(parsed.slug)}\n"
+        )
         return 0
     if not (read_receipt(receipt_written) or {}).get(RECEIPT_BRANCH_KEY):
         stdout.write(
@@ -1064,10 +1184,14 @@ def _record_open_pass(
             "work, so review this branch's own commits\n"
         )
         return 1
+    next_step = (
+        _unfiled_note(parsed.slug, pass_number, "", "")
+        if is_past_full_passes(pass_number) and not parsed.security
+        else f" (fix them in new commits on top of {parsed.head}, re-verify the new head with a "
+        "fresh review pass and receipt, then open the pull request)"
+    )
     stdout.write(
-        f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings "
-        f"(fix them in new commits on top of {parsed.head}, re-verify the new head with a "
-        "fresh review pass and receipt, then open the pull request)\n"
+        f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings{next_step}\n"
     )
     return 1
 
@@ -1110,6 +1234,12 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
             f"{FULL_REVIEW_PASS_COUNT} full passes with fixes."
         ),
     )
+    parser.add_argument(
+        "--security",
+        type=int,
+        default=0,
+        help="Security findings left open, which are fixed in this pull request and never filed.",
+    )
     parsed = parser.parse_args(all_arguments)
     if not REPOSITORY_SLUG_PATTERN.fullmatch(parsed.slug) or ".." in parsed.slug:
         parser.error("slug must be owner/name")
@@ -1119,6 +1249,17 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
     parsed.number = int(parsed.number)
     return _record_numbered_pass(parser, parsed, stdout)
+
+
+def _check_security_count(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> None:
+    if not 0 <= parsed.security <= parsed.findings - parsed.ruled_out:
+        parser.error("--security must be between 0 and the findings left after --ruled-out")
+    if parsed.security and parsed.filed.strip():
+        parser.error("a security finding is never filed: fix it in this pull request, then review the new head")
+
+
+def _security_fields(parsed: argparse.Namespace) -> dict[str, object]:
+    return {RECEIPT_SECURITY_KEY: parsed.security} if parsed.security else {}
 
 
 def _checked_filed_link(
@@ -1195,15 +1336,19 @@ def _record_numbered_pass(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, stdout: TextIO
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
+    _check_security_count(parser, parsed)
+    owner, repo = parsed.slug.split("/", 1)
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )
     filed = _checked_filed_link(parser, parsed, pass_number)
-    receipt = _numbered_receipt(
+    if is_past_full_passes(pass_number):
+        previous_round = _round_before_number(owner, repo, parsed.number, parsed.head)
+        _refuse_a_round_past_the_cap(parser, parsed, previous_round, parsed.number)
+    receipt = _security_fields(parsed) | _numbered_receipt(
         parsed.head, parsed.findings, parsed.ruled_out, rulings, filed, pass_number
     )
     _write_receipt(parsed.slug, parsed.number, receipt)
-    owner, repo = parsed.slug.split("/", 1)
     target = f"{parsed.slug}#{parsed.number} {parsed.head}"
     if is_clean_receipt(receipt, owner, repo, parsed.number):
         ruled_out_note = (
@@ -1212,14 +1357,18 @@ def _record_numbered_pass(
         stdout.write(f"CLEAN {target}{ruled_out_note}\n")
         return 0
     if is_filed_receipt(receipt, owner, repo, parsed.number):
-        stdout.write(f"FILED {target} ({parsed.findings - parsed.ruled_out} findings filed: {filed})\n")
+        stdout.write(f"FILED {target} ({parsed.findings - parsed.ruled_out} findings filed: {filed}){_follow_up_note(parsed.slug)}\n")
         return 0
-    unfiled_note = _unfiled_note(pass_number, filed, rulings)
+    unfiled_note = _unfiled_note(parsed.slug, pass_number, filed, rulings)
     stdout.write(f"REVIEWED {target} {parsed.findings} findings{unfiled_note}\n")
     return 1
 
 
-def _unfiled_note(pass_number: int, filed: str, rulings: str) -> str:
+def _follow_up_note(slug: str) -> str:
+    return ". Fix them in a follow-up pull request" if _is_capped(*slug.split("/", 1)) else ""
+
+
+def _unfiled_note(slug: str, pass_number: int, filed: str, rulings: str) -> str:
     if not is_past_full_passes(pass_number):
         return ""
     if filed and rulings:
@@ -1231,7 +1380,7 @@ def _unfiled_note(pass_number: int, filed: str, rulings: str) -> str:
     return (
         f" (pass {pass_number}: {FULL_REVIEW_PASS_COUNT} full passes are done, so file "
         "these findings in one issue and record this pass again with --filed <issue url>; "
-        "fix a security finding in this pull request instead)"
+        f"fix a security finding in this pull request instead){_follow_up_note(slug)}"
     )
 
 

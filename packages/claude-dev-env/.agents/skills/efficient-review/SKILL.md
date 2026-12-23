@@ -23,7 +23,7 @@ Every spawn names model and effort as an allowed pair from [Subagent model and e
 
 ## Loop
 
-Check each finding against the code. Fix every finding that holds. Before opening a pull request, run a full-ruleset review with a strong model. Re-verify each new head with a fresh review until it is clean, then push it. Follow [the pull request review loop](../pr-lifecycle/reference/review-loop-before-merge.md) after opening. Keep reviewing and fixing until the pushed head is clean. See [the review criteria](reference/criteria.md).
+Check each finding against the code. Fix every finding that holds. Before opening a pull request, run a full-ruleset review with a strong model. Re-verify each new head with a fresh review, then push it. Follow [the pull request review loop](../pr-lifecycle/reference/review-loop-before-merge.md) after opening. Stop at a clean head or at that loop's round cap, which counts the reviews before the open. See [the review criteria](reference/criteria.md).
 
 ## Reading guide
 
