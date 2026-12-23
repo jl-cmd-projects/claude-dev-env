@@ -1,5 +1,5 @@
 const HIDDEN = '[hidden]'
-const ANSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g
+const ANSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c\u009d]*(?:\u0007|\u001b\\|\u009c)/g
 const CONTROL_INSIDE_A_CODE = /[\u0000-\u0006\u0008\u000e-\u001a\u001c-\u001f\u007f-\u009a\u009e\u009f]+/g
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]+/g
 
@@ -43,31 +43,59 @@ export const boundedTail = (text: string): string => {
   return firstBreak === -1 ? '' : tail.slice(firstBreak + 1)
 }
 
+const MOST_CODE_PASSES = 3
+const SHORTEST_VALUE_HUNTED = 4
+
+const RULES: readonly (readonly [RegExp, string])[] = [
+  [PRIVATE_KEY, ''],
+  [ORPHAN_KEY_END, ''],
+  [BARE_BASE64_LINE, ''],
+  [PASSWORD_IN_ADDRESS, '@'],
+  [LOGIN_IN_ADDRESS, '@'],
+  [AUTHORIZATION, ''],
+  [BEARER, ''],
+  [LOGIN_FLAG, ''],
+  [ATTACHED_LOGIN_FLAG, ''],
+  [PASSWORD_FLAG, ''],
+  [NAMED_BY_EQUALS, ''],
+  [NAMED_BY_COLON, ''],
+  [NAMED_BY_FLAG, ''],
+  [NAMED_IN_WORDS, ''],
+  [NAMED_BEFORE_A_VALUE, ''],
+  [KNOWN_TOKEN, ''],
+  [CLOUD_KEY, ''],
+]
+
 function withoutCodes(text: string): string {
-  const stripped = text.replace(ANSI, '')
-  return stripped === text ? text : withoutCodes(stripped)
+  let held = text
+  for (let pass = 0; pass < MOST_CODE_PASSES; pass += 1) {
+    const stripped = held.replace(ANSI, '')
+    if (stripped === held) break
+    held = stripped
+  }
+  return held
 }
 
-const plainOf = (text: string): string => withoutCodes(withoutCodes(text).replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+function masked(text: string, found: Set<string>): string {
+  const hide = (match: string, first: unknown, suffix: string): string => {
+    const kept = typeof first === 'string' ? first : ''
+    found.add(match.slice(kept.length, match.length - suffix.length).trim().replace(/^\\?["']|\\?["']$/g, ''))
+    return `${kept}${HIDDEN}${suffix}`
+  }
+  return RULES.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), text).replace(LONG_RUN, run =>
+    looksGenerated(run) ? hide(run, '', '') : run,
+  )
+}
 
 export function redact(text: string): string {
-  return plainOf(boundedHead(text))
-    .replace(PRIVATE_KEY, HIDDEN)
-    .replace(ORPHAN_KEY_END, HIDDEN)
-    .replace(BARE_BASE64_LINE, HIDDEN)
-    .replace(PASSWORD_IN_ADDRESS, `$1${HIDDEN}@`)
-    .replace(LOGIN_IN_ADDRESS, `$1${HIDDEN}@`)
-    .replace(AUTHORIZATION, `$1${HIDDEN}`)
-    .replace(BEARER, `$1${HIDDEN}`)
-    .replace(LOGIN_FLAG, `$1${HIDDEN}`)
-    .replace(ATTACHED_LOGIN_FLAG, `$1${HIDDEN}`)
-    .replace(PASSWORD_FLAG, `$1${HIDDEN}`)
-    .replace(NAMED_BY_EQUALS, `$1${HIDDEN}`)
-    .replace(NAMED_BY_COLON, `$1${HIDDEN}`)
-    .replace(NAMED_BY_FLAG, `$1${HIDDEN}`)
-    .replace(NAMED_IN_WORDS, `$1${HIDDEN}`)
-    .replace(NAMED_BEFORE_A_VALUE, `$1${HIDDEN}`)
-    .replace(KNOWN_TOKEN, HIDDEN)
-    .replace(CLOUD_KEY, HIDDEN)
-    .replace(LONG_RUN, run => (looksGenerated(run) ? HIDDEN : run))
+  const uncoded = withoutCodes(boundedHead(text).replace(/\r\n/g, '\n').replace(/\r/g, ' '))
+  const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+  const shown = masked(joined, new Set())
+  const spaced = uncoded.replace(CONTROL, ' ')
+  if (spaced === joined) return shown
+  const found = new Set<string>()
+  masked(spaced, found)
+  return [...found]
+    .filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN))
+    .reduce((held, value) => held.split(value).join(HIDDEN), shown)
 }
