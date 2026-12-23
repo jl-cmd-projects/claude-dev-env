@@ -267,6 +267,23 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
   await ui.unmount()
 })
 
+test('an opened move with many steps folds the older ones into one mark each, and a mark opens its step', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await listed($, ...Array.from({ length: 24 }, (_, index): [string, string] => [`Task ${'ABCDEFGHIJKLMNOPQRSTUVWX'[index]}`, index < 6 ? 'completed' : index === 6 ? 'in_progress' : 'pending']))
+  const ui = await mounted($, 'terminal')
+  await ui.press({ key: 'move:0' })
+  expect(await words(ui)).toContain('2 earlier ✓ ✓ ✓ Task C ✓ Task D ✓ Task E ✓ Task F ▶ Task G ○ Task H')
+  expect(await words(ui)).not.toContain('Task A')
+  expect(await buttons(ui, 'fold:')).toHaveLength(2)
+  await press(ui, 'fold:', 0)
+  expect(await words(ui)).toContain('✓ Task A')
+  expect(await words(ui)).not.toContain('Task B')
+  await press(ui, 'fold:', 0)
+  expect(await words(ui)).not.toContain('Task A')
+  await ui.unmount()
+})
+
 test('the desktop plan tool moves steps by place, and old work stays on the route when the plan is replaced', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -303,6 +320,32 @@ test('a pressed action shows its plain label and whether it failed, and nothing 
   expect(await words(ui)).toContain('Run a command failed')
   for (const written of [...kept, JSON.stringify(await ui.drawn())]) expect(written).not.toContain('plaincanary')
   await ui.unmount()
+})
+
+test('a long run of one kind shows its count, which opens every action in it', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'in_progress')
+  for (let index = 0; index < 30; index += 1) await readFile($, `/work/${index}.ts`)
+  await call($, { tool: 'Edit', file_path: '/work/a.ts' })
+  for (const surface of SURFACES) {
+    const ui = await mounted($, surface)
+    await ui.press({ key: 'move:0' })
+    const reads = async () => (await labels(ui, 'bead:')).filter(label => label.startsWith('⌕'))
+    expect(await labels(ui, 'run:')).toEqual(['⌕ looked'])
+    expect(await reads()).toHaveLength(0)
+    await press(ui, 'run:')
+    while ((await buttons(ui, 'earlier:')).length > 0) await press(ui, 'earlier:')
+    expect(await reads()).toHaveLength(30)
+    await press(ui, 'bead:', 3)
+    expect(await words(ui)).toContain('Read 3.ts')
+    await press(ui, 'bead:', 3)
+    expect(await reads()).toHaveLength(30)
+    await press(ui, 'run:')
+    expect(await reads()).toHaveLength(0)
+    await ui.press({ key: 'move:0' })
+    await ui.unmount()
+  }
 })
 
 test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {

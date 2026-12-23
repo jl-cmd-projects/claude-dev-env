@@ -37,6 +37,20 @@ export const icon = (action: AgentMapAction): string => picture(ICON_SIZE, ICON_
 
 const leadSign = (action: AgentMapAction): string => drawnIcon(iconOf(action), ICON_INK, (LEAD_WIDTH - ICON_SIZE) / 2, (TILE_HEIGHT - ICON_SIZE) / 2)
 
+const STACK_OFFSET = 4
+
+export const STACK_WIDTH = LEAD_WIDTH + STACK_OFFSET
+
+export function stackTile(actions: readonly AgentMapAction[], focus: Focus): string {
+  const first = actions.find(action => action.outcome === 'running') ?? actions[0]
+  if (!first) return ''
+  const opacity = focus === 'faded' ? FADED_OPACITY : 1
+  const plate = (x: number, strength: number): string =>
+    `<rect x="${x}" y="${TILE_INSET}" width="${LEAD_WIDTH - TILE_INSET * 2}" height="${TILE_HEIGHT - TILE_INSET * 2}" rx="${TILE_ROUNDING}" fill="${colorOf(first)}" opacity="${strength}"/>`
+  const body = plate(TILE_INSET + STACK_OFFSET, FOLLOWER_OPACITY) + plate(TILE_INSET, 1) + leadSign(first)
+  return picture(STACK_WIDTH, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(first)}>${body}</g></g>`)
+}
+
 export const tileWidth = (isLead: boolean): number => (isLead ? LEAD_WIDTH : FOLLOWER_WIDTH)
 
 export function tile(action: AgentMapAction, isLead: boolean, focus: Focus): string {

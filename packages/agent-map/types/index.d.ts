@@ -37,7 +37,7 @@ export type AgentMapJournal = {
 }
 
 export type AgentMapGroup = { kind: 'step' | 'part' | 'asked'; id: string }
-export type AgentMapDrill = { moveId: string; group: AgentMapGroup | null; actionId: string; pages: number }
+export type AgentMapDrill = { moveId: string; group: AgentMapGroup | null; actionId: string; pages: number; runId: string }
 
 declare module 'claude-code' {
   interface PluginState {

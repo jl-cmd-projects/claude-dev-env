@@ -7,7 +7,9 @@ export type GroupView = { learned: string; actions: readonly AgentMapAction[] }
 
 export const TILES_PER_PAGE = 5
 export const BEADS_PER_PAGE = 24
-export const CLOSED: AgentMapDrill = { moveId: '', group: null, actionId: '', pages: 1 }
+export const ROWS_PER_PAGE = 6
+export const LONG_RUN = 6
+export const CLOSED: AgentMapDrill = { moveId: '', group: null, actionId: '', pages: 1, runId: '' }
 
 const within = (drill: AgentMapDrill): AgentMapDrill => ({ ...CLOSED, moveId: drill.moveId })
 
@@ -20,7 +22,9 @@ export const pressAllSteps = (): AgentMapDrill => CLOSED
 export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDrill => (drill.moveId === moveId ? CLOSED : { ...CLOSED, moveId })
 export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
 export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>
-  drill.actionId === action.id ? paged(drill) : { ...paged(drill), group: { kind: 'step', id: action.stepId }, actionId: action.id }
+  drill.actionId === action.id ? { ...paged(drill), runId: drill.runId } : { ...paged(drill), runId: drill.runId, group: { kind: 'step', id: action.stepId }, actionId: action.id }
+export const pressRun = (runId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...paged(drill), runId })
+export const pressFold = paged
 export const pressPart = (part: Part) => (drill: AgentMapDrill): AgentMapDrill => {
   const [only, ...others] = part.actions
   return only && others.length === 0 ? pressMark(only)(drill) : pressGroup({ kind: 'part', id: part.id })(drill)

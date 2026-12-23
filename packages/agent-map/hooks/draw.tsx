@@ -1,11 +1,11 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressGroup, pressMark, pressMove, pressPart, showEarlier } from './drill'
+import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, showEarlier } from './drill'
 import type { GroupView } from './drill'
 import { movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
-import { ICON_SIZE, TILE_HEIGHT, colorOf, icon, tile, tileWidth } from './pictures'
+import { ICON_SIZE, STACK_WIDTH, TILE_HEIGHT, colorOf, icon, stackTile, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
 import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
@@ -130,6 +130,21 @@ function bead({ Button, Svg, Text }: Table, scene: Scene, action: AgentMapAction
   )
 }
 
+function countBead({ Button, Svg, Text }: Table, scene: Scene, key: string, actions: readonly AgentMapAction[], focus: Focus): RenderElement | null {
+  const [first] = actions
+  if (!first) return null
+  const label = `${glyphOf(first)} ${first.outcome === 'failed' ? FAILED.past : KINDS[first.kind].lane.toLowerCase()}`
+  return (
+    <Button key={key} plain label={label} onPress={scene.press(pressRun(first.id))}>
+      {Svg ? (
+        <Svg source={stackTile(actions, focus)} alt={label} width={STACK_WIDTH} height={TILE_HEIGHT} />
+      ) : (
+        <Text color={colorOf(first)} inverse={focus === 'lit'}>{`${glyphOf(first)}…`}</Text>
+      )}
+    </Button>
+  )
+}
+
 function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]): RenderElement {
   const { Box, Button } = table
   const { drill } = scene
@@ -141,7 +156,23 @@ function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]):
   const isCutShort = shown.reduce((sum, run) => sum + run.actions.length, 0) < actions.length
   const beads = (held: readonly AgentMapAction[], lead: AgentMapAction): RenderElement[] =>
     held.map(action => bead(table, scene, action, action === lead, focusOf(action)))
-  const run = ({ actions: held }: Run): RenderElement | null => (held[0] ? <Box flexShrink={0}>{beads(held, held[0])}</Box> : null)
+  const run = ({ actions: held }: Run): RenderElement | null => {
+    const [first] = held
+    if (!first) return null
+    const isLong = held.length >= LONG_RUN
+    if (isLong && drill.runId !== first.id && !held.some(isOpened)) {
+      return <Box flexShrink={0}>{countBead(table, scene, `run:${first.id}`, held, held.some(each => focusOf(each) === 'lit') ? 'lit' : focusOf(first))}</Box>
+    }
+    if (!isLong) return <Box flexShrink={0}>{beads(held, first)}</Box>
+    const open = newest(held, room, isOpened)
+    return (
+      <Box flexShrink={1} minWidth={0} flexWrap="wrap" alignItems="center">
+        {open.earlier > 0 && <Button key={`earlier:run:${first.id}`} plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
+        {beads(open.shown, open.shown[0] ?? first)}
+        <Button key={`run:${first.id}`} plain dimColor label="−" onPress={scene.press(pressFold)} />
+      </Box>
+    )
+  }
   return (
     <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" alignItems="center" columnGap={GAP_CELLS / 2}>
       {isCutShort && <Button key={`earlier:${actions[0]?.stepId}`} plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
@@ -263,12 +294,27 @@ function openedStepId({ journal, drill }: Scene): string {
   return drill.group?.kind === 'part' ? (groupOf(journal, drill.group)?.actions[0]?.stepId ?? '') : ''
 }
 
+function foldedMark({ Button, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
+  const isFailed = step.failures > 0
+  const { glyph, ink } = MARKS[mark]
+  return (
+    <Button key={`fold:${step.id}`} plain label={step.title} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
+      <Text color={isFailed ? FAILED.color : ink} weight={isOpened(scene.drill, { kind: 'step', id: step.id }) ? 'bold' : 'regular'}>
+        {isFailed ? FAILED.glyph : glyph}
+      </Text>
+    </Button>
+  )
+}
+
 function moveSteps(table: Table, scene: Scene): RenderElement | null {
-  const { Box, Text } = table
+  const { Box, Button, Text } = table
   const move = movesOf(scene.journal, scene.isWorking).find(each => each.id === scene.drill.moveId)
   if (!move) return null
   const { begun, ahead } = rowsOf(move.steps, scene.isWorking)
   const openedId = openedStepId(scene)
+  const older = begun.length > ROWS_PER_PAGE ? begun.slice(0, 1 - ROWS_PER_PAGE) : []
+  const shown = begun.slice(older.length)
+  const next = ahead.slice(0, ROWS_PER_PAGE * scene.drill.pages)
   const isIn = (rows: readonly StepRow[]): boolean => rows.some(row => row.step.id === openedId)
   const panel = <Box paddingLeft={table.Svg ? STEP_CELLS + GAP_CELLS : PANEL_INDENT}>{detail(table, scene)}</Box>
   const stepRow = (row: StepRow): RenderElement => (
@@ -282,10 +328,22 @@ function moveSteps(table: Table, scene: Scene): RenderElement | null {
   )
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2} {...(table.Svg ? { backgroundColor: CARD_FILL, padding: CARD_PADDING } : {})}>
-      {begun.map(stepRow)}
+      {older.length > 0 && (
+        <Box gap={GAP_CELLS} alignItems="flex-start">
+          <Box width={table.Svg ? STEP_CELLS : undefined} flexShrink={0}>
+            <Text dimColor>{`${older.length} earlier`}</Text>
+          </Box>
+          <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" columnGap={GAP_CELLS / 2}>
+            {older.map(row => foldedMark(table, scene, row))}
+          </Box>
+        </Box>
+      )}
+      {older.filter(row => row.step.id === openedId).map(stepRow)}
+      {shown.map(stepRow)}
       {ahead.length > 0 && (
         <Box gap={GAP_CELLS} flexWrap="wrap">
-          {ahead.map(row => stepName(table, scene, row))}
+          {next.map(row => stepName(table, scene, row))}
+          {ahead.length > next.length && <Button key="more:steps" plain dimColor label={`+${ahead.length - next.length}`} onPress={scene.press(showEarlier)} />}
         </Box>
       )}
       {isIn(ahead) && panel}

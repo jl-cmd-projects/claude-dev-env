@@ -11,6 +11,7 @@ export type StepView = {
   status: AgentMapStatus
   learned: string
   actions: readonly AgentMapAction[]
+  failures: number
 }
 export type Mark = 'done' | 'now' | 'planned'
 
@@ -56,7 +57,7 @@ export function stepsOf(journal: AgentMapJournal): StepView[] {
     .map(step => {
       const actions = heldByStep.get(step.id) ?? []
       const title = titleOf(step, actions)
-      return { id: step.id, title, short: fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions }
+      return { id: step.id, title, short: fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions, failures: actions.filter(isFailed).length }
     })
 }
 
