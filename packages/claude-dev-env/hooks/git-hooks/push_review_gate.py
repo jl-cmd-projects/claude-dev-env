@@ -42,6 +42,19 @@ def _read_state(branch_key: str) -> tuple[list[str], dict[str, str]]:
     return state[PASSED_KEY], state[BLOCKED_KEY]
 
 
+def _write_state(
+    branch_key: str, all_passed: list[str], findings_by_blocked_commit: dict[str, str]
+) -> None:
+    state_path = _state_path(branch_key)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = state_path.with_suffix(PARTIAL_STATE_SUFFIX)
+    partial_path.write_text(
+        json.dumps({PASSED_KEY: all_passed, BLOCKED_KEY: findings_by_blocked_commit}),
+        encoding="utf-8",
+    )
+    os.replace(partial_path, state_path)
+
+
 def _git(repo_dir: Path, *arguments: str) -> str:
     completed = subprocess.run(
         ["git", *arguments],
@@ -95,14 +108,7 @@ def record_review_report(report: object) -> None:
     else:
         all_passed.append(commit)
         findings_by_blocked_commit = {}
-    state_path = _state_path(marker["branch_key"])
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    partial_path = state_path.with_suffix(PARTIAL_STATE_SUFFIX)
-    partial_path.write_text(
-        json.dumps({PASSED_KEY: all_passed, BLOCKED_KEY: findings_by_blocked_commit}),
-        encoding="utf-8",
-    )
-    os.replace(partial_path, state_path)
+    _write_state(marker["branch_key"], all_passed, findings_by_blocked_commit)
 
 
 def review_allows_push(
@@ -150,6 +156,7 @@ def review_allows_push(
     if rounds >= BLOCKING_ROUND_LIMIT:
         leftovers = list(findings_by_blocked_commit.values())[-1]
         sys.stderr.write(LEFTOVERS_MESSAGE.format(limit=BLOCKING_ROUND_LIMIT, findings=leftovers))
+        _write_state(branch_key, [*all_passed, commit], {})
         return True
     if commit in findings_by_blocked_commit:
         sys.stderr.write(BLOCKED_COMMIT_MESSAGE.format(findings=findings_by_blocked_commit[commit]))

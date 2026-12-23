@@ -122,6 +122,11 @@ def test_three_blocking_rounds_allow_the_push_and_name_the_leftovers(repo: Path)
 
     assert repeated.returncode == 0
     assert "leftover-3" in repeated.stderr
+    assert _push(repo).returncode == 0
+    _commit(repo, "after-the-limit.txt")
+    later = _push(repo)
+    assert later.returncode != 0
+    assert "leftover" not in later.stderr
 
 
 def test_human_terminal_push_is_not_blocked(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
