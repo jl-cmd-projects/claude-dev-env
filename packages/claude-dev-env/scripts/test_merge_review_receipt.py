@@ -380,7 +380,7 @@ def test_should_print_clean_for_an_open_pass_ruled_out_at_file_and_line(
         verdict_stream,
     )
     assert exit_code == 0
-    assert verdict_stream.getvalue() == (
+    assert verdict_stream.getvalue().splitlines(keepends=True)[0] == (
         f"CLEAN acme/tools open {head} (2 findings ruled out: a.py:1,a.py:3)\n"
     )
     receipt = json.loads((receipt_folder / "heads" / f"acme__tools__{head}.json").read_text())
@@ -1513,7 +1513,7 @@ def test_should_name_the_fix_commits_route_when_an_open_pass_reports_findings(
     head = _checkout_with_file(tmp_path, monkeypatch)
     verdict_stream = StringIO()
     assert merge_review_receipt.main(["acme/tools", "open", head, "2"], verdict_stream) == 1
-    assert verdict_stream.getvalue() == (
+    assert verdict_stream.getvalue().splitlines(keepends=True)[0] == (
         f"REVIEWED acme/tools open {head} 2 findings (fix them in new commits on top of "
         f"{head}, re-verify the new head with a fresh review pass and receipt, then open "
         "the pull request)\n"

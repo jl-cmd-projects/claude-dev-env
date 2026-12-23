@@ -3199,15 +3199,19 @@ def test_should_not_count_a_round_twice_when_it_has_both_records(
     assert "pass 3" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("open_count", [0, 1, 3])
 def test_should_refuse_an_open_round_the_pull_request_has_no_room_for(
-    rounds: list[str], capsys: pytest.CaptureFixture[str]
+    open_count: int, rounds: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for each_head in rounds[:4]:
+    for each_head in rounds[:open_count]:
+        _record("open", each_head, 1)
+    for each_head in rounds[open_count:4]:
         _record("12", each_head, 1)
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
-    _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    all_filing = _filing(rounds[:open_count]) if open_count else ("--filed", ISSUE_LINK)
+    _record("12", rounds[3], 1, *all_filing)
     assert _record("open", rounds[4], 0).startswith("CLEAN")
 
 
@@ -3220,18 +3224,21 @@ def test_should_name_the_fetch_when_the_default_branch_is_missing(
     _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     with pytest.raises(SystemExit):
         _record("open", rounds[3], 1, *_filing(rounds[:3]))
-    assert "git fetch origin main" in capsys.readouterr().err
+    assert "git remote set-head origin --auto" in capsys.readouterr().err
+    assert "rounds were not counted" in _record("open", rounds[3], 1)
 
 
 def test_should_not_name_rounds_to_a_preset_repository(
-    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
     verdict = _record("12", rounds[3], 1)
     assert "--filed <issue url>" in verdict
-    assert "--rounds" not in verdict
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
+    assert "--rounds" not in verdict + capsys.readouterr().err.partition("error:")[2]
 
 
 def test_should_keep_the_branch_of_a_head_the_local_branch_does_not_have_yet(
@@ -3241,6 +3248,10 @@ def test_should_keep_the_branch_of_a_head_the_local_branch_does_not_have_yet(
     _git(folder, "reset", "--quiet", "--hard", rounds[0])
     _git(folder, "update-ref", "-d", "refs/remotes/origin/feature")
     assert "recorded with no branch" not in _record("open", rounds[1], 1)
+    _git(folder, "branch", "--quiet", "-D", "main")
+    _git(folder, "checkout", "--quiet", "-b", "main", "refs/remotes/origin/main")
+    _git(folder, "branch", "--quiet", "-D", "feature")
+    assert "recorded with no branch" in _record("open", rounds[2], 1)
 
 
 def test_should_say_that_a_clean_pass_on_a_detached_checkout_has_no_branch(
@@ -3266,11 +3277,23 @@ def test_should_hold_a_security_finding_after_another_head_is_recorded(
     assert _record(filing_target, rounds[3], 1, *_filing(rounds[:3])).startswith("FILED")
 
 
+@pytest.mark.parametrize("all_last_options", [("0",), ("1", "--security", "1")])
+def test_should_judge_the_newest_round_when_open_rounds_follow_numbered_ones(
+    all_last_options: tuple[str, ...], rounds: list[str]
+) -> None:
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("open", rounds[2], 1)
+    _record("open", rounds[3], int(all_last_options[0]), *all_last_options[1:])
+    assert _record("12", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("used_target", ["open", "12"])
 def test_should_give_new_work_on_a_used_up_branch_a_way_on(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+    used_target: str, rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     for each_head in rounds[:4]:
-        _record("open", each_head, 1)
+        _record(used_target, each_head, 1)
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "new branch name" in capsys.readouterr().err
@@ -3302,3 +3325,147 @@ def test_should_not_stamp_a_branch_on_an_unrelated_commit_or_default_branch(
     assert "recorded with no branch" in _record("open", other_head, 1)
     _git(folder, "checkout", "--quiet", "main")
     assert "recorded with no branch" in _record("open", other_head, 1)
+
+
+def _amended(folder: Path) -> str:
+    _git(folder, "commit", "--quiet", "--allow-empty", "--amend", "-m", f"amend of {_git(folder, 'rev-parse', 'HEAD')}")
+    return _git(folder, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def amending_checkout(rounds: list[str], branch_checkout: tuple[Path, str]) -> Path:
+    folder, _head = branch_checkout
+    _git(folder, "config", "user.name", "t")
+    _git(folder, "config", "user.email", "t@example.com")
+    _git(folder, "reset", "--quiet", "--hard", rounds[3])
+    return folder
+
+
+def test_should_review_a_security_fix_that_amends_the_last_round(
+    rounds: list[str], amending_checkout: Path
+) -> None:
+    _record("open", rounds[0], 1)
+    for each_head in rounds[1:3]:
+        _record("12", each_head, 1)
+    _record("12", rounds[3], 1, "--security", "1")
+    assert _record("12", _amended(amending_checkout), 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("first_findings", [0, 1])
+def test_should_hold_the_cap_through_an_amend_on_a_pull_request(
+    first_findings: int, rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record("open", rounds[0], first_findings)
+    for each_head in rounds[1:4]:
+        _record("12", each_head, 1)
+    amended_head = _amended(amending_checkout)
+    with pytest.raises(SystemExit):
+        _record("12", amended_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", amended_head, 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_file_an_earlier_head_in_place_of_the_last_round(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[0], 1, "--filed", ISSUE_LINK)
+    assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("default_name", ["main", "master"])
+def test_should_not_stamp_a_branch_with_no_work_of_its_own(
+    default_name: str, rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "checkout", "--quiet", "-B", "fresh" if default_name == "main" else "master", "main")
+    if default_name == "master":
+        _git(folder, "branch", "--quiet", "-D", "main")
+        _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
+    assert "recorded with no branch" in _record("open", rounds[1], 1)
+
+
+def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("open", rounds[2], 1)
+    verdict = _record("open", rounds[3], 1)
+    assert "--filed <issue url>" in verdict
+    assert "under number 12" in verdict
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "under number 12" in capsys.readouterr().err
+    assert _record("12", rounds[3], 1, *_filing([rounds[2]])).startswith("FILED")
+    assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize(
+    ("round_three_head", "round_three_args"),
+    [(None, (0,)), (None, (1, "--security", "1")), ("a" * 40, (0,))],
+)
+def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
+    round_three_head: str | None,
+    round_three_args: tuple[object, ...],
+    rounds: list[str],
+    amending_checkout: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[2])
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("12", round_three_head or rounds[2], round_three_args[0], *round_three_args[1:])
+    _record("open", _amended(amending_checkout), 1)
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_refuse_an_open_round_after_branchless_numbered_rounds(
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(amending_checkout, "checkout", "--quiet", "--detach")
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+    _git(amending_checkout, "checkout", "--quiet", "feature")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _record("open", _amended(amending_checkout), 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_refuse_an_open_round_when_origin_default_is_missing(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    _git(branch_checkout[0], "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_let_a_diverged_clean_open_round_clear_unfiled_numbered_rounds(
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _record("open", rounds[0], 0)
+    _record("12", _amended(amending_checkout), 1)
+    for each_index in range(3):
+        _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", f"alt {each_index}")
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 1)
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[0])
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
