@@ -1,5 +1,7 @@
 const HIDDEN = '[hidden]'
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]+/g
+const ANSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g
+const CONTROL_INSIDE_A_CODE = /[\u0000-\u0006\u0008\u000e-\u001a\u001c-\u001f\u007f-\u009a\u009e\u009f]+/g
+const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]+/g
 
 const SCAN_LIMIT = 8000
 const LONGEST_PLAIN_RUN = 20
@@ -41,9 +43,15 @@ export const boundedTail = (text: string): string => {
   return firstBreak === -1 ? '' : tail.slice(firstBreak + 1)
 }
 
+function withoutCodes(text: string): string {
+  const stripped = text.replace(ANSI, '')
+  return stripped === text ? text : withoutCodes(stripped)
+}
+
+const plainOf = (text: string): string => withoutCodes(withoutCodes(text).replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+
 export function redact(text: string): string {
-  return boundedHead(text)
-    .replace(CONTROL, ' ')
+  return plainOf(boundedHead(text))
     .replace(PRIVATE_KEY, HIDDEN)
     .replace(ORPHAN_KEY_END, HIDDEN)
     .replace(BARE_BASE64_LINE, HIDDEN)
