@@ -23,7 +23,7 @@ Apply the bar to each pull request. The bar only says when to look for a seam. E
 - Over 400 lines, look for a seam that passes the four tests. When none passes, keep the slice whole and write `Over 400 lines because <reason>` in the pull request body.
 - Over 1,000 lines, split first. Keep it whole only when no seam passes the four tests.
 
-Base each pull request on `main`. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
+Base each pull request on `main`. A stacked pull request, the last resort `~/.claude/docs/rule-guides/direct-to-main.md` names, sets `--base` to the branch below it, so it shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
 
 Sources: [Google small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) and [SmartBear code review practices](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/).
 
