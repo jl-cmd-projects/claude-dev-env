@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
+import { hostConfigurationIndent } from './merge_profile_settings.mjs';
 import { writeFileAtomically } from './write-file-atomically.mjs';
 
 export const PSTACK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/pstack-claude';
@@ -318,6 +319,24 @@ export function shouldInstallMarketplacePlugin(
     return environment[spec.optOutVariable] !== '0';
 }
 
+function isPlainObject(candidate) {
+    return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate);
+}
+
+function parseSettingsObject(settingsText) {
+    if (!settingsText) return {};
+    let settings;
+    try {
+        settings = JSON.parse(settingsText);
+    } catch {
+        throw new Error('settings.json is malformed JSON. Fix it and rerun.');
+    }
+    if (!isPlainObject(settings)) {
+        throw new Error('settings.json holds a value other than a JSON object. Fix it and rerun.');
+    }
+    return settings;
+}
+
 /**
  * Turn on auto-update for one plugin's marketplace in a user settings file.
  *
@@ -340,15 +359,15 @@ export function enableMarketplaceAutoUpdate(
 ) {
     if (!shouldInstallMarketplacePlugin(spec, argumentList, environment)) return { addedKeys: [] };
     const settingsText = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8').trim() : '';
-    const settings = settingsText ? JSON.parse(settingsText) : {};
+    const settings = parseSettingsObject(settingsText);
     settings.extraKnownMarketplaces ??= {};
-    settings.extraKnownMarketplaces[spec.marketplaceName] ??= {
+    const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName] ??= {
         source: { source: 'github', repo: spec.marketplaceRepository },
     };
-    const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName];
-    if (marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
+    if (!isPlainObject(marketplaceEntry) || marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
     marketplaceEntry.autoUpdate = true;
-    writeFileAtomically(settingsPath, JSON.stringify(settings, null, 4) + '\n');
+    const indentation = hostConfigurationIndent(settingsText, '    ');
+    writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
     return { addedKeys: [`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`] };
 }
 

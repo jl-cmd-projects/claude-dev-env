@@ -1168,3 +1168,33 @@ test('auto-update turned off by hand stays off', () => {
         assert.deepEqual(readSettings(), turnedOff);
     });
 });
+
+test('auto-update keeps the indentation the settings file already uses', () => {
+    withSettingsFile(null, (settingsPath) => {
+        writeFileSync(settingsPath, '{\n  "model": "opus"\n}\n');
+        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.match(readFileSync(settingsPath, 'utf8'), /\n {2}"model": "opus",\n/);
+    });
+});
+
+test('auto-update names the file to fix when settings cannot be read', () => {
+    for (const brokenText of ['{"model": "opus",}', 'null', '[]']) {
+        withSettingsFile(null, (settingsPath) => {
+            writeFileSync(settingsPath, brokenText);
+            assert.throws(
+                () => enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {}),
+                /settings\.json .*Fix it and rerun\./,
+            );
+            assert.equal(readFileSync(settingsPath, 'utf8'), brokenText);
+        });
+    }
+});
+
+test('auto-update leaves a marketplace entry that is not an object', () => {
+    const handEdited = { extraKnownMarketplaces: { 'claude-dev-env': true } };
+    withSettingsFile(handEdited, (settingsPath, readSettings) => {
+        const outcome = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.deepEqual(outcome.addedKeys, []);
+        assert.deepEqual(readSettings(), handEdited);
+    });
+});
