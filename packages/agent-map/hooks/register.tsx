@@ -2,12 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
+import { SENTENCE_LIMIT, plannedItems } from './calls'
+import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
-import { EMPTY_JOURNAL, record } from './journal'
+import { record } from './journal'
 import type { JournalEvent } from './journal'
 import { closingQuestion } from './plain'
 import type { Press } from './scene'
+import { EMPTY_JOURNAL } from './steps'
 import { safeLine } from './text'
 import { hasContent } from './view'
 
@@ -15,7 +18,6 @@ const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOU
 const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-8' })
 
 const REQUEST_LIMIT = 500
-const SENTENCE_LIMIT = 130
 const AUTOMATED_ORIGINS = new Set<string>(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation'])
 
 const apply = ($: EngineInterface, event: JournalEvent) => update($, journal, current => record(current, event))
@@ -43,8 +45,15 @@ export const register: Register = on => {
     const isAnswered = e.reason === 'answer'
     if (e.agentId !== undefined) return next(e)
     const question = isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : ''
-    await apply($, { kind: 'turnEnded', question })
+    await apply($, { kind: 'turnEnded', isAnswered, question })
     return next(e)
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const answer = await next(e)
+    const items = plannedItems(e as unknown as ToolCall, answer as ToolAnswer)
+    if (items) await apply($, { kind: 'planned', items })
+    return answer
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -52,7 +61,7 @@ export const register: Register = on => {
     if (e.props.hasSurvey || !hasContent(current, e.props.isWorking)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const Svg = e.surface === 'desktop' ? $.ui.resolve(e).Svg : null
-    const scene = { journal: current, drill: await read($, drill), press: pressing($) }
+    const scene = { journal: current, drill: await read($, drill), isWorking: e.props.isWorking, columns: e.props.bodyColumns, press: pressing($) }
     const below = await next(e)
     return (
       <Box flexDirection="column">

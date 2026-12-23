@@ -25,6 +25,9 @@ function engine(on: On, replies: Record<string, Reply> = {}): void {
 
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
 const bash = ($: Engine, command: string, description = command) => call($, { tool: 'Bash', command, description })
+const listed = ($: Engine, ...steps: [string, string][]) =>
+  call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
+const plan = ($: Engine, ...statuses: string[]) => listed($, ...statuses.map((status, index): [string, string] => [`Step ${'ABCDEFGHIJKLMN'[index]}`, status]))
 const prompt = ($: Engine, text: string, command?: string) =>
   $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...(command ? { command: { name: command, args: '' } } : {}) } as never)
 const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
@@ -45,19 +48,35 @@ function shownWords(node: unknown): string[] {
 const words = async (ui: Mounted): Promise<string> => shownWords(await ui.drawn()).join(' ').replace(/\s+/g, ' ').trim()
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 
-test('a new request is being read', async ($, on) => {
+test('three big moves show with the current one marked', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'completed', 'completed', 'in_progress', 'pending')
+  for (const surface of SURFACES) {
+    const ui = await mounted($, surface)
+    expect(await words(ui)).toContain('✓ Step A ▶ Step C ○ Step D')
+    await ui.unmount()
+  }
+})
+
+test('now is the current step in plain words, with no file names', async ($, on) => {
   mock.clock(on)
   engine(on)
   await prompt($, 'Make the login test pass today')
   const ui = await mounted($)
   expect((await nowOn(ui))?.text).toBe('Reading your request')
   expect(await words(ui)).not.toContain('⚑')
+  await listed($, ['Rebuild the login code in src/login.ts', 'in_progress'])
+  expect((await nowOn(ui))?.text).toBe('Rebuilding login code')
+  await listed($, ['Rebuild the login code in src/login.ts', 'completed'])
+  expect((await nowOn(ui))?.text).toBe('Finishing up')
   await ui.unmount()
 })
 
 test('bug 5: a turn that ends on a question in plain text needs the person', async ($, on) => {
   mock.clock(on)
   engine(on)
+  await plan($, 'completed')
   await endTurn($, 'Both versions work.\n\nShould I ship the smaller one to everyone today?')
   const ui = await mounted($, 'desktop', false)
   expect(await words(ui)).toContain('Needs you Should I ship the smaller one…')
@@ -66,7 +85,20 @@ test('bug 5: a turn that ends on a question in plain text needs the person', asy
   expect(await words(ui)).toContain('Should I ship the smaller one to everyone today?')
   await startTurn($)
   await endTurn($, 'It is live for everyone.')
-  expect(await words(ui)).not.toContain('Needs you')
+  expect(await words(ui)).toContain('Done 1 of 1 steps')
+  await ui.unmount()
+})
+
+test('an idle map keeps its moves', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'completed', 'in_progress')
+  await endTurn($)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toBe('Paused 1 of 2 steps left ✓ Step A ○ Step B')
+  expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+  await plan($, 'completed', 'completed')
+  expect(await words(ui)).toBe('Done 2 of 2 steps ✓ Step A ✓ Step B')
   await ui.unmount()
 })
 
