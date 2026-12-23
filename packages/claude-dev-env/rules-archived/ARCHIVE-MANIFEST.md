@@ -93,6 +93,12 @@ Each row names a retired path, the behavior it required, the trigger that covers
 | none | sharpen restates a task as the intake | DeepStack intake | The DeepStack plugin lives in jl-cmd-projects/DeepStack. |
 | none | Repair the part the user named, with no second path around it | DeepStack intake | `rules/index.md` line "Fix the root problem" and `docs/rule-guides/fix-the-root-problem.md` hold the rule and its person-only step. |
 
+## Review before push
+
+| Instruction | Trigger that covers it |
+|---|---|
+| Have a reviewer subagent pass a commit before an agent pushes it | Native `pre-push` (`hooks/git-hooks/push_review_gate.py`) and `SubagentStop` (`hooks/lifecycle/push_review_record.py`) |
+
 ## Direct-to-main replacements
 
 Each row names a retired instruction, the behavior it required, the trigger that covers it now, and the requirement that stays.

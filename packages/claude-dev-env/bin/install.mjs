@@ -178,6 +178,7 @@ import {
 } from './install-transaction.mjs';
 import { findShadowingGlobalInstall, shadowingGlobalAdvice } from './global-install-shadow.mjs';
 import {
+    addReviewRecorderToProfiles,
     addStopGatesToProfiles,
     otherProfileSettingsPaths,
     removeStopGatesFromProfiles,
@@ -3795,10 +3796,11 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         join(CLAUDE_HOME, SETTINGS_FILE_NAME),
         new Set([CLOSING_QUESTION_ROUND_HOOK_RELATIVE_PATH.join('/')]),
     );
+    const allGateProfilePaths = readableProfileSettingsPathsForStopGate(join(CLAUDE_HOME, SETTINGS_FILE_NAME));
     for (const eachOutcome of addStopGatesToProfiles({
         mainSettingsPath: join(CLAUDE_HOME, SETTINGS_FILE_NAME),
         claudeHome: CLAUDE_HOME,
-        allProfileSettingsPaths: readableProfileSettingsPathsForStopGate(join(CLAUDE_HOME, SETTINGS_FILE_NAME)),
+        allProfileSettingsPaths: allGateProfilePaths,
         homeDirectory: homedir(),
     })) {
         if (eachOutcome.additions.length > 0) {
@@ -3807,6 +3809,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (eachOutcome.hasRetiredRemoval) {
             console.log(`  Profile settings: retired Stop gate entry removed from ${eachOutcome.settingsPath}`);
         }
+    }
+    for (const eachChangedPath of addReviewRecorderToProfiles({
+        mainSettingsPath: join(CLAUDE_HOME, SETTINGS_FILE_NAME),
+        claudeHome: CLAUDE_HOME,
+        allProfileSettingsPaths: allGateProfilePaths,
+        homeDirectory: homedir(),
+    })) {
+        console.log(`  Profile settings: review recorder added to ${eachChangedPath}`);
     }
 
     const agentsHubSource = join(PACKAGE_ROOT, 'AGENTS.md');

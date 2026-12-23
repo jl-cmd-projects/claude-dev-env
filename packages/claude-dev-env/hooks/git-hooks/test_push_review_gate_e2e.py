@@ -1,0 +1,223 @@
+"""Tests for the reviewer-subagent push gate and its SubagentStop recorder."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import push_review_gate
+
+_GIT_HOOKS_DIRECTORY = Path(__file__).resolve().parent
+_GATE_SCRIPT = _GIT_HOOKS_DIRECTORY / "cleanup_push_gate.py"
+_RECORDER_SCRIPT = _GIT_HOOKS_DIRECTORY.parent / "lifecycle" / "push_review_record.py"
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    completed = subprocess.run(
+        ["git", *arguments], cwd=repo, capture_output=True, text=True, check=True
+    )
+    return completed.stdout.strip()
+
+
+def _commit(repo: Path, name: str) -> str:
+    (repo / name).write_text(f"{name}\n", encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "--quiet", "-m", name)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("CLOUD_CI_SESSION", raising=False)
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(remote)], check=True)
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "--quiet", "-b", "main", str(work)], check=True)
+    _git(work, "config", "user.email", "test@example.invalid")
+    _git(work, "config", "user.name", "Test")
+    _git(work, "config", "core.hooksPath", str(work / ".git" / "hooks"))
+    _git(work, "remote", "add", "origin", str(remote))
+    _commit(work, "base.txt")
+    _git(work, "push", "--quiet", "origin", "main")
+    fake_ssh = tmp_path / "fake-ssh.sh"
+    fake_ssh.write_text('#!/bin/sh\nexec sh -c "$2"\n', encoding="utf-8", newline="\n")
+    _git(work, "config", "core.sshCommand", f"sh '{fake_ssh.as_posix()}'")
+    _git(work, "config", "ssh.variant", "simple")
+    _git(work, "remote", "set-url", "origin", f"example.invalid:{remote.as_posix()}")
+    _git(work, "checkout", "--quiet", "-b", "feat/work")
+    hook = work / ".git" / "hooks" / "pre-push"
+    hook.write_text(
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{_GATE_SCRIPT.as_posix()}" '
+        'check --stdin --remote "$1"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+    return work
+
+
+def _push(repo: Path, remote: str = "origin") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "push", remote, "feat/work"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _marker(push_stderr: str, blocking: int) -> str:
+    found = re.search(r"REVIEW-VERDICT \w+ \w+ blocking=", push_stderr)
+    assert found, push_stderr
+    return f"{found.group()}{blocking}"
+
+
+def _subagent_stops(report: str) -> None:
+    payload = {"hook_event_name": "SubagentStop", "last_assistant_message": report}
+    subprocess.run(
+        [sys.executable, str(_RECORDER_SCRIPT)],
+        input=json.dumps(payload).encode("utf-8"),
+        env=os.environ.copy(),
+        check=True,
+    )
+
+
+def test_agent_push_is_refused_until_a_reviewer_passes_that_commit(repo: Path) -> None:
+    first_commit = _commit(repo, "one.txt")
+    refused = _push(repo)
+    assert refused.returncode != 0
+    assert first_commit in refused.stderr
+    assert "reviewer subagent" in refused.stderr
+
+    _subagent_stops(f"No problems.\n{_marker(refused.stderr, 0)}")
+    _commit(repo, "two.txt")
+    later = _push(repo)
+    assert later.returncode != 0
+
+    _subagent_stops(f"No problems.\n`{_marker(later.stderr, 0)}`")
+    assert _push(repo).returncode == 0
+
+
+def test_three_blocking_rounds_allow_the_push_and_name_the_leftovers(repo: Path) -> None:
+    for each_round in range(1, 4):
+        _commit(repo, f"round{each_round}.txt")
+        refused = _push(repo)
+        assert refused.returncode != 0
+        _subagent_stops(f"leftover-{each_round}\n{_marker(refused.stderr, 2)}")
+        repeated = _push(repo)
+        if each_round < 3:
+            assert f"leftover-{each_round}" in repeated.stderr
+            assert repeated.returncode != 0
+
+    assert repeated.returncode == 0
+    assert "leftover-3" in repeated.stderr
+    assert _push(repo).returncode == 0
+    _commit(repo, "after-the-limit.txt")
+    later = _push(repo)
+    assert later.returncode != 0
+    assert "leftover" not in later.stderr
+
+
+def test_human_terminal_push_is_not_blocked(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _commit(repo, "one.txt")
+    monkeypatch.delenv("CLAUDECODE")
+    assert _push(repo).returncode == 0
+
+
+def test_push_to_a_scratch_remote_on_this_machine_is_not_blocked(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    _git(repo, "remote", "add", "mirror", str(mirror))
+    assert _push(repo, "mirror").returncode == 0
+    assert _push(repo, mirror.as_uri()).returncode == 0
+
+
+def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    bare = repo.parent / "bare.git"
+    subprocess.run(["git", "clone", "--bare", "--quiet", str(repo), str(bare)], check=True)
+    for each_key in ("core.hooksPath", "core.sshCommand", "ssh.variant", "remote.origin.url"):
+        _git(bare, "config", each_key, _git(repo, "config", "--get", each_key))
+    _git(bare, "update-ref", "refs/remotes/origin/main", "main")
+    refused = _push(bare)
+    assert "REVIEW-VERDICT" in refused.stderr, refused.stderr
+    assert "Traceback" not in refused.stderr
+
+
+def test_a_fenced_verdict_counts_and_a_passed_commit_holds_under_another_name(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    refused = _push(repo)
+    _subagent_stops(f"No problems.\n```\n{_marker(refused.stderr, 0)}\n```")
+    assert _push(repo).returncode == 0
+    renamed = subprocess.run(
+        ["git", "push", "origin", "feat/work:feat/renamed"], cwd=repo, capture_output=True, check=False
+    )
+    assert renamed.returncode == 0
+
+
+def test_any_network_push_address_gets_the_gate(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    network_address = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "set-url", "--push", "origin", str(mirror))
+    _git(repo, "remote", "set-url", "--add", "--push", "origin", network_address)
+    assert _push(repo).returncode != 0
+
+
+def test_a_push_with_no_base_branch_still_needs_a_review(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    _git(repo, "branch", "-D", "main")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes" in refused.stderr
+
+
+def test_a_late_pass_for_an_older_commit_keeps_newer_findings(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    older = _marker(_push(repo).stderr, 0)
+    _commit(repo, "two.txt")
+    _subagent_stops(f"newer-finding\n{_marker(_push(repo).stderr, 1)}")
+    _subagent_stops(older)
+    assert "newer-finding" in _push(repo).stderr
+
+
+def test_an_unpushed_local_main_does_not_count_as_reviewed(repo: Path) -> None:
+    _git(repo, "checkout", "--quiet", "main")
+    head = _commit(repo, "on-main.txt")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "checkout", "--quiet", "-B", "feat/work")
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        None,
+        "looks fine",
+        "REVIEW-VERDICT 0123456789abcdef " + "a" * 40 + " blocking=<count>",
+        "REVIEW-VERDICT 0123456789abcdef " + "a" * 40 + " blocking=0\nstill reading",
+    ],
+)
+def test_only_a_closing_marker_line_is_recorded(
+    report: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    push_review_gate.record_review_report(report)
+    assert not (tmp_path / ".claude").exists()
