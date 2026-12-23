@@ -40,7 +40,7 @@ const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
 const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey)s?\b/i
-const LOGS_IN = /\blogin\b/i
+const LOGS_IN = /\blogin\b|:\/\/[^\s/]*@/i
 const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*(?:=|\s+)|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')

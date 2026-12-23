@@ -251,7 +251,7 @@ test('a long word the description shares with its command is not shown', () => {
 })
 
 test('a command that handles a credential hides its description', () => {
-  for (const command of ['sshpass -p zqword host', 'docker login -p zqword', 'DB_PASSWORD_FILE=x ./run zqword', 'gh auth login']) {
+  for (const command of ['sshpass -p zqword host', 'docker login -p zqword', 'DB_PASSWORD_FILE=x ./run zqword', 'gh auth login', 'curl https://admin:zqword@db/x']) {
     assert.equal(waitingOn({ background_tasks: [{ description: 'Deploy zqword', command, type: 'shell' }] }), 'a command', command)
   }
 })
