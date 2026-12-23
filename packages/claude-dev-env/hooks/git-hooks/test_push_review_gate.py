@@ -50,6 +50,11 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(work, "remote", "add", "origin", str(remote))
     _commit(work, "base.txt")
     _git(work, "push", "--quiet", "origin", "main")
+    fake_ssh = tmp_path / "fake-ssh.sh"
+    fake_ssh.write_text('#!/bin/sh\nexec sh -c "$2"\n', encoding="utf-8", newline="\n")
+    _git(work, "config", "core.sshCommand", f"sh '{fake_ssh.as_posix()}'")
+    _git(work, "config", "ssh.variant", "simple")
+    _git(work, "remote", "set-url", "origin", f"example.invalid:{remote.as_posix()}")
     _git(work, "checkout", "--quiet", "-b", "feat/work")
     hook = work / ".git" / "hooks" / "pre-push"
     hook.write_text(
@@ -62,9 +67,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return work
 
 
-def _push(repo: Path) -> subprocess.CompletedProcess[str]:
+def _push(repo: Path, remote: str = "origin") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "push", "origin", "feat/work"],
+        ["git", "push", remote, "feat/work"],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -123,6 +128,15 @@ def test_human_terminal_push_is_not_blocked(repo: Path, monkeypatch: pytest.Monk
     _commit(repo, "one.txt")
     monkeypatch.delenv("CLAUDECODE")
     assert _push(repo).returncode == 0
+
+
+def test_push_to_a_scratch_remote_on_this_machine_is_not_blocked(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    _git(repo, "remote", "add", "mirror", str(mirror))
+    assert _push(repo, "mirror").returncode == 0
+    assert _push(repo, mirror.as_uri()).returncode == 0
 
 
 @pytest.mark.parametrize(

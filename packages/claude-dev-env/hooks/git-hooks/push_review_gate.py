@@ -23,6 +23,7 @@ from git_hooks_constants.push_review_constants import (
     LEFTOVERS_MESSAGE,
     MARKER_PATTERN,
     MAXIMUM_FINDINGS_CHARACTERS,
+    NETWORK_REMOTE_PATTERN,
     PARTIAL_STATE_SUFFIX,
     PASSED_KEY,
     REFUSAL_MESSAGE,
@@ -51,6 +52,19 @@ def _git(repo_dir: Path, *arguments: str) -> str:
         check=True,
     )
     return completed.stdout.strip()
+
+
+def _is_network_remote(repo_dir: Path, remote: str) -> bool:
+    completed = subprocess.run(
+        ["git", "remote", "get-url", "--push", remote],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    destination = completed.stdout.strip() if completed.returncode == 0 else remote
+    return NETWORK_REMOTE_PATTERN.match(destination) is not None
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
@@ -96,15 +110,19 @@ def review_allows_push(
     base_commit: str,
     local_object: str,
     remote_ref: str,
+    remote: str,
     all_environment: Mapping[str, str] | None = None,
 ) -> bool:
     """Return whether this push may go ahead, explaining on stderr when it matters.
+
+    A push to a repository on this machine is not checked.
 
     Args:
         repo_dir: The repository being pushed from.
         base_commit: The merge base of the pushed commit, empty when the push is not checked.
         local_object: The object name git is about to push.
         remote_ref: The remote ref that receives it.
+        remote: The remote name or address git was given.
         all_environment: The environment that says whether an agent is pushing.
 
     Returns:
@@ -112,7 +130,7 @@ def review_allows_push(
     """
     environment = os.environ if all_environment is None else all_environment
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
-    if not is_agent or not base_commit:
+    if not is_agent or not base_commit or not _is_network_remote(repo_dir, remote):
         return True
     common_directory, repository, commit = _git(
         repo_dir,

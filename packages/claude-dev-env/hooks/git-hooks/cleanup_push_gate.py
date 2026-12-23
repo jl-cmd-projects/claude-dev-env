@@ -431,6 +431,7 @@ def run_pre_push_gate(
     """Run the blocking cleanup and review gates for a git pre-push invocation."""
     target_dir = Path.cwd() if repo_dir is None else repo_dir
     remote_name = resolve_remote_name_from_arguments(["pre-push", *all_hook_arguments])
+    pushed_to = all_hook_arguments[0] if all_hook_arguments else remote_name
     for each_target in parse_pre_push_stdin(stdin_bytes.decode("utf-8", errors="replace")):
         if should_skip_push_target(each_target.local_ref, each_target.local_sha, each_target.remote_ref, all_environment):
             continue
@@ -439,7 +440,7 @@ def run_pre_push_gate(
             each_target.local_ref, each_target.remote_ref, (), all_environment,
         )
         if _emit_if_denied(evaluation) != 0 or not review_allows_push(
-            target_dir, evaluation.base_commit, each_target.local_sha, each_target.remote_ref, all_environment
+            target_dir, evaluation.base_commit, each_target.local_sha, each_target.remote_ref, pushed_to, all_environment
         ):
             return 1
     return 0
