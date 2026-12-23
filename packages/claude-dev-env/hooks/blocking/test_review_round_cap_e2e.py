@@ -53,7 +53,7 @@ def _commit_round(checkout: Path, round_number: int) -> str:
 
 def _record(checkout: Path, head: str, findings: int, *all_options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(RECORDER), "acme/tools", "open", head, str(findings), *all_options],
+        [sys.executable, str(RECORDER), "acme/tools", "12", head, str(findings), *all_options],
         cwd=checkout,
         env=os.environ.copy(),
         capture_output=True,

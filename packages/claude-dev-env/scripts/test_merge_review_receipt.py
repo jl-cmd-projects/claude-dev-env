@@ -388,7 +388,6 @@ def test_should_print_clean_for_an_open_pass_ruled_out_at_file_and_line(
         "ruled_out": 2,
         "ruling_lines": ["a.py:1", "a.py:3"],
         "branch": "feature",
-        "pass": 1,
     }
 
 
@@ -421,7 +420,6 @@ def test_should_report_reviewed_and_keep_the_rulings_when_some_open_findings_sta
         "ruled_out": 2,
         "ruling_lines": ["a.py:1", "a.py:2"],
         "branch": "feature",
-        "pass": 1,
     }
 
 
@@ -1353,7 +1351,7 @@ def test_should_print_filed_and_exit_zero_for_filed_findings_on_pass_four(
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK}). Fix them in a follow-up pull request\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
     )
     assert _stored_receipt(receipt_folder) == {
         "head": HEAD,
@@ -1383,7 +1381,7 @@ def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK}). Fix them in a follow-up pull request\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
     )
 
 

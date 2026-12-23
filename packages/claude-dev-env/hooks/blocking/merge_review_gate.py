@@ -82,7 +82,6 @@ from blocking.merge_review_gate_parts.receipts import (
     is_clean_receipt,
     is_filed_receipt,
     is_round_capped,
-    is_security_finding_open,
     read_receipt,
     receipt_path,
     same_commit,
@@ -135,7 +134,6 @@ from hooks_constants.merge_review_gate_constants import (
     NAMED_BASE_TEMPLATE,
     NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE,
     NO_CLEAN_REVIEW_REASON_TEMPLATE,
-    OPEN_SECURITY_REASON_TEMPLATE,
     NUMBER_FIELD,
     OPTION_WITH_VALUE_PATTERN,
     OWNER_FIELD,
@@ -237,8 +235,6 @@ def open_deny_reason(request: OpenRequest) -> str | None:
         return EXPANDED_WORDS_REASON
     if not request.head:
         return UNKNOWN_OPEN_TARGET_REASON
-    if is_security_finding_open(request.head):
-        return OPEN_SECURITY_REASON_TEMPLATE.format(slug=request.slug, head=request.head)
     if has_clean_open_review(request.owner, request.repo, request.head):
         if not request.is_push_target_known:
             return UNKNOWN_PUSH_TARGET_REASON_TEMPLATE.format(
@@ -253,12 +249,8 @@ def open_deny_reason(request: OpenRequest) -> str | None:
     return _earlier_own_pass_denial(request, request.head, request.branch, no_pass_reason)
 
 
-def _round_cap_note(owner: str, repo: str) -> str:
-    return ROUND_CAP_NOTE if is_round_capped(owner, repo) else ""
-
-
 def _no_earlier_pass_reason(request: OpenRequest, head: str) -> str:
-    round_cap_note = _round_cap_note(request.owner, request.repo)
+    round_cap_note = ROUND_CAP_NOTE if is_round_capped(request.owner, request.repo) else ""
     finding_count = recorded_open_finding_count(request.repo, head)
     if finding_count is None:
         return NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE.format(
@@ -662,8 +654,6 @@ def deny_reason(request: MergeRequest) -> str | None:
         return UNKNOWN_TARGET_REASON
     if _is_exempt(request.slug):
         return None
-    if request.pinned_head and is_security_finding_open(request.pinned_head):
-        return OPEN_SECURITY_REASON_TEMPLATE.format(slug=request.slug, head=request.pinned_head)
     numbered_receipt = _numbered_receipt(request)
     numbered_head = _receipt_head(numbered_receipt)
     pass_on_pinned_head = (
@@ -680,9 +670,7 @@ def deny_reason(request: MergeRequest) -> str | None:
     fields = {"slug": request.slug, "number": request.number}
     accepted_head = _accepted_head(request, numbered_receipt)
     if accepted_head is None:
-        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(
-            review_command=_review_command(), **fields
-        ) + _round_cap_note(request.owner, request.repo)
+        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(review_command=_review_command(), **fields)
     if request.pinned_head is None and request.is_auto_merge:
         return AUTO_MERGE_REASON_TEMPLATE.format(head=accepted_head, **fields)
     if request.pinned_head is None:

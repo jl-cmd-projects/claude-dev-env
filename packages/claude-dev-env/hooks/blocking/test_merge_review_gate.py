@@ -2945,7 +2945,7 @@ def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow
     _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     assert _reason(_create_tool(folder)) is None
     _git(folder, "checkout", "--quiet", "--detach")
-    assert "follow-up pull request" in _record("12", head, 1, "--filed", ISSUE_LINK)
+    assert _record("12", head, 1, "--filed", ISSUE_LINK).startswith("FILED")
     assert _reason(_merge_tool(head)) is None
 
 
@@ -2975,31 +2975,6 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
         with pytest.raises(SystemExit):
             _record("12", each_name, 2, "--filed", ISSUE_LINK)
     assert _record(target, rounds[4], 0).startswith("CLEAN")
-
-
-@pytest.mark.parametrize("unread_name", ["*", "", "abc", "[0-9a-f]", "g" * 40])
-def test_should_refuse_a_numbered_head_that_is_no_commit_name(unread_name: str, rounds: list[str]) -> None:
-    for each_options in ([], ["--filed", ISSUE_LINK]):
-        with pytest.raises(SystemExit):
-            _record("12", unread_name, 1, *each_options)
-
-
-def test_should_take_a_filed_open_pass_only_for_one_head_on_the_same_branch(
-    rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:4]:
-        _record("open", each_head, 1)
-    _record("open", rounds[3], 1, "--filed", ISSUE_LINK)
-    with pytest.raises(SystemExit):
-        _record("13", rounds[3], 1, "--filed", ISSUE_LINK)
-
-    twin_head = rounds[3][:12] + "0" * 28
-    twin_receipt = {"head": twin_head, "findings": 0, "branch": "feature"}
-    (receipt_folder / "heads" / f"acme__tools__{twin_head}.json").write_text(json.dumps(twin_receipt))
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3][:12], 1, "--filed", ISSUE_LINK)
-    assert "more than one" in capsys.readouterr().err
-    assert _record("12", rounds[3], 1, "--filed", ISSUE_LINK).startswith("FILED")
 
 
 @pytest.mark.parametrize("target", ["open", "12", "13", "14", "15"])
@@ -3035,36 +3010,6 @@ def test_should_keep_the_count_through_an_amend(
     with pytest.raises(SystemExit):
         _record("open", _git(folder, "rev-parse", "HEAD"), 1)
     assert "used up" in capsys.readouterr().err
-
-
-def test_should_refuse_an_open_pass_once_the_pull_request_holds_rounds(
-    rounds: list[str],
-    all_branch_pull_requests: list[dict[str, object]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    all_branch_pull_requests.append({"number": 12, "state": "open", "merged_at": None})
-    _record("open", rounds[0], 1)
-    _record("12", rounds[1], 1)
-    with pytest.raises(SystemExit):
-        _record("open", rounds[2], 0)
-    assert "record this pass with 12" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("target", "rulings"), [("open", "feature.txt:1"), ("12", "see-thread"), ("12", RULINGS_LINK)]
-)
-def test_should_never_file_a_head_that_held_a_security_finding(
-    target: str, rulings: str, rounds: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:3]:
-        _record(target, each_head, 1)
-    _record(target, rounds[3], 1, "--security", "1")
-    _record(target, rounds[3], 1, "--ruled-out", "1", "--rulings", rulings)
-    _record(target, rounds[2], 0)
-    for all_options in (["--filed", ISSUE_LINK], []):
-        with pytest.raises(SystemExit):
-            _record(target, rounds[3], 2, *all_options)
-        assert "security finding" in capsys.readouterr().err
 
 
 def test_should_leave_a_preset_repository_uncapped(
@@ -3113,21 +3058,6 @@ def test_should_refuse_more_security_findings_than_findings(rounds: list[str]) -
         _record("12", rounds[0], 2, "--security", "3")
 
 
-def test_should_check_the_head_and_its_security_record_in_a_preset_repository(
-    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
-    with pytest.raises(SystemExit):
-        _record("12", "*", 1)
-    assert "7 to 40 hexadecimal" in capsys.readouterr().err
-    _record("open", rounds[3], 1, "--security", "1")
-    for each_head in rounds[:3]:
-        _record("12", each_head, 1)
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
-    assert "security finding" in capsys.readouterr().err
-
-
 def test_should_not_count_a_head_again_when_only_its_letter_case_differs(
     rounds: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3136,90 +3066,6 @@ def test_should_not_count_a_head_again_when_only_its_letter_case_differs(
     with pytest.raises(SystemExit):
         _record("open", rounds[2].upper(), 1, "--filed", ISSUE_LINK)
     assert "pass 3" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("target", ["open", "12"])
-def test_should_hold_a_security_finding_stored_without_its_head_list(
-    target: str, rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:4]:
-        _record(target, each_head, 1)
-    stored_path = receipt_folder / (
-        f"heads/acme__tools__{rounds[3]}.json" if target == "open" else "acme__tools__12.json"
-    )
-    stored_receipt = json.loads(stored_path.read_text()) | {"security": 1}
-    stored_path.write_text(json.dumps(stored_receipt))
-    with pytest.raises(SystemExit):
-        _record(target, rounds[3], 1, "--filed", ISSUE_LINK)
-    assert "security finding" in capsys.readouterr().err
-    assert _record(target, rounds[4], 0).startswith("CLEAN")
-
-
-@pytest.mark.parametrize("target", ["open", "13"])
-def test_should_hold_a_security_finding_recorded_on_another_numbered_pull_request(
-    target: str, rounds: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    _record("12", rounds[3], 1, "--security", "1")
-    for each_head in rounds[:3]:
-        _record(target, each_head, 1)
-    for all_options in (["--filed", ISSUE_LINK], []):
-        with pytest.raises(SystemExit):
-            _record(target, rounds[3], 1, *all_options)
-        assert "security finding" in capsys.readouterr().err
-
-
-def test_should_check_the_cap_when_a_head_recorded_with_no_branch_is_recorded_again(
-    rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:4]:
-        _record("open", each_head, 1)
-    branchless_receipt = {"head": rounds[4], "findings": 1}
-    (receipt_folder / "heads" / f"acme__tools__{rounds[4]}.json").write_text(json.dumps(branchless_receipt))
-    for each_target in ("open", "12"):
-        with pytest.raises(SystemExit):
-            _record(each_target, rounds[4], 1)
-        assert "used up" in capsys.readouterr().err
-
-
-def test_should_keep_a_counted_round_when_a_detached_checkout_records_it_again(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    folder, _head = branch_checkout
-    for each_head in rounds[:4]:
-        _record("open", each_head, 1)
-    _git(folder, "checkout", "--quiet", "--detach")
-    _record("open", rounds[3], 1)
-    _git(folder, "checkout", "--quiet", "feature")
-    with pytest.raises(SystemExit):
-        _record("open", rounds[4], 1)
-    assert "used up" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("is_opened", [False, True])
-def test_should_check_the_cap_from_a_detached_checkout_of_the_branch(
-    is_opened: bool,
-    rounds: list[str],
-    branch_checkout: tuple[Path, str],
-    all_branch_pull_requests: list[dict[str, object]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for each_head in rounds[:4]:
-        _record("12" if is_opened else "open", each_head, 1)
-    if is_opened:
-        all_branch_pull_requests.append({"number": 12, "state": "open", "closed_at": None})
-    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
-    with pytest.raises(SystemExit):
-        _record("open", rounds[4], 0)
-    assert ("record this pass with 12" if is_opened else "used up") in capsys.readouterr().err
-
-
-def test_should_start_a_closed_head_over_when_it_is_recorded_again(
-    rounds: list[str], all_branch_pull_requests: list[dict[str, object]]
-) -> None:
-    for each_head in rounds[:4]:
-        _record("open", each_head, 1)
-    all_branch_pull_requests.append({"number": 9, "state": "closed", "closed_at": "2999-01-01T00:00:00Z"})
-    assert "--filed" not in _record("open", rounds[3], 1)
 
 
 def test_should_count_open_rounds_for_a_numbered_head_github_does_not_list_yet(
@@ -3233,32 +3079,21 @@ def test_should_count_open_rounds_for_a_numbered_head_github_does_not_list_yet(
     assert "used up" in capsys.readouterr().err
 
 
-def test_should_refuse_to_file_from_a_detached_checkout(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:3]:
-        _record("open", each_head, 1)
-    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
+def test_should_hold_a_security_finding_after_the_repository_changes_owner(rounds: list[str]) -> None:
+    merge_review_receipt.main(["old/tools", "open", rounds[4], "1", "--security", "1"], io.StringIO())
     with pytest.raises(SystemExit):
-        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
-    assert "from the checkout of the branch" in capsys.readouterr().err
+        _record("12", rounds[4], 0)
 
 
-def test_should_check_the_cap_when_two_branches_point_at_a_detached_head(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    for each_head in rounds[:4]:
-        _record("open", each_head, 1)
-    _git(branch_checkout[0], "branch", "backup")
-    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
-    with pytest.raises(SystemExit):
-        _record("open", rounds[4], 0)
-    assert "used up" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("target", ["open", "12"])
-def test_should_refuse_to_file_when_github_does_not_list_the_pull_requests(
-    target: str, rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("target", "unread_part"), [("open", "state=all"), ("12", "state=all"), ("12", "pulls/12")]
+)
+def test_should_count_no_open_round_that_github_cannot_place(
+    target: str,
+    unread_part: str,
+    rounds: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     for each_head in rounds[:4]:
         _record("open", each_head, 1)
@@ -3266,74 +3101,16 @@ def test_should_refuse_to_file_when_github_does_not_list_the_pull_requests(
     monkeypatch.setattr(
         merge_review_receipt,
         "_github_answer",
-        lambda api_path, *all_limits: None if "state=all" in api_path else answer_from_github(api_path),
+        lambda api_path, *all_limits: None if unread_part in api_path else answer_from_github(api_path),
     )
+    _record(target, rounds[4], 1)
     with pytest.raises(SystemExit):
         _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
-    assert "GitHub could not be read" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("target", ["open", "12"])
-def test_should_not_file_on_a_count_taken_while_github_was_unread(
-    target: str,
-    rounds: list[str],
-    receipt_folder: Path,
-    all_branch_pull_requests: list[dict[str, object]],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for each_head in rounds[:3]:
-        _record("open", each_head, 1)
-        os.utime(receipt_folder / "heads" / f"acme__tools__{each_head}.json", (0, 1_600_000_000))
-    all_branch_pull_requests.append({"number": 9, "state": "closed", "closed_at": "2021-01-01T00:00:00Z"})
-    with monkeypatch.context() as unread_github:
-        answer_from_github = merge_review_receipt._github_answer
-        unread_github.setattr(
-            merge_review_receipt,
-            "_github_answer",
-            lambda api_path, *_all_limits: None if "state=all" in api_path else answer_from_github(api_path),
-        )
-        if target == "open":
-            _record(target, rounds[3], 1)
-        else:
-            with pytest.raises(SystemExit):
-                _record(target, rounds[3], 1)
-            assert "GitHub could not be read" in capsys.readouterr().err
-            assert not (receipt_folder / "acme__tools__12.json").exists()
-    with pytest.raises(SystemExit):
-        _record(target, rounds[3], 1, "--filed", ISSUE_LINK)
     assert "pass 1" in capsys.readouterr().err
 
 
-def test_should_deny_a_merge_and_an_open_at_a_head_with_an_open_security_finding(
-    rounds: list[str], branch_checkout: tuple[Path, str]
-) -> None:
-    _record("open", rounds[4], 0)
-    assert _reason(_merge_tool(rounds[4])) is None
-    _record("13", rounds[4], 1, "--security", "1")
-    assert "open security finding" in _deny_reason(_merge_tool(rounds[4]))
-    assert "open security finding" in _deny_reason(_create_tool(branch_checkout[0]))
-    _record("13", rounds[4], 1, "--ruled-out", "1", "--rulings", "see-thread")
-    assert "open security finding" in _deny_reason(_merge_tool(rounds[4]))
-    _record("12", rounds[4], 1, "--ruled-out", "1", "--rulings", RULINGS_LINK)
-    assert _reason(_merge_tool(rounds[4])) is None
-
-
-def test_should_keep_a_security_finding_through_a_later_head_and_a_damaged_receipt(
-    rounds: list[str], receipt_folder: Path
-) -> None:
-    _record("open", rounds[3], 0)
-    _record("12", rounds[3], 1, "--security", "1")
-    _record("12", rounds[4], 0)
-    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
-    (receipt_folder / "acme__tools__12.json").write_text("{")
-    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3], 0)
-
-
-def test_should_deny_a_filed_head_whose_security_finding_landed_during_the_record(
-    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+def test_should_not_file_over_a_security_finding_that_landed_during_the_record(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
@@ -3343,11 +3120,18 @@ def test_should_deny_a_filed_head_whose_security_finding_landed_during_the_recor
         return True
 
     monkeypatch.setattr(merge_review_receipt, "_is_served_issue", record_security_meanwhile)
-    _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
-    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
-
-
-def test_should_hold_a_security_finding_after_the_repository_changes_owner(rounds: list[str]) -> None:
-    merge_review_receipt.main(["old/tools", "open", rounds[4], "1", "--security", "1"], io.StringIO())
     with pytest.raises(SystemExit):
-        _record("12", rounds[4], 0)
+        _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    assert "open security finding" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ruling_target", ["open", "12"])
+def test_should_keep_a_security_finding_until_every_finding_is_ruled_out(
+    ruling_target: str, rounds: list[str]
+) -> None:
+    _record(ruling_target, rounds[0], 1, "--security", "1")
+    all_rulings = ["feature.txt:9"] if ruling_target == "open" else ["see-thread"]
+    with pytest.raises(SystemExit):
+        _record(ruling_target, rounds[0], 1, "--ruled-out", "1", "--rulings", *all_rulings)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[0], 1)

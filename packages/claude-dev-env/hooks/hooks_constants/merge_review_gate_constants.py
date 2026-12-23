@@ -284,7 +284,6 @@ ALL_BRANCH_REFERENCE_PREFIXES = ("refs/heads", "refs/remotes")
 ALL_CHECKOUT_BRANCH_ARGUMENTS = ("symbolic-ref", "--quiet", "--short", "HEAD")
 ALL_HOLDING_REFERENCE_ARGUMENTS = ("for-each-ref", "--format=%(refname)")
 LOCAL_BRANCH_REFERENCE_TEMPLATE = "refs/heads/{branch}"
-POINTS_AT_OPTION_TEMPLATE = "--points-at={commit}"
 CURRENT_BRANCH_PLACEHOLDER = "<branch>"
 REMOTE_TRACKING_REFERENCE_PREFIX = "refs/remotes/"
 ORIGIN_TRACKING_REFERENCE_TEMPLATE = REMOTE_TRACKING_REFERENCE_PREFIX + ORIGIN_REMOTE_NAME + "/{branch}"
@@ -389,12 +388,9 @@ REVIEW_COMMIT_KEY = "commit_id"
 REVIEW_SUBMITTED_AT_KEY = "submitted_at"
 PULL_REQUEST_API_PATH_TEMPLATE = "repos/{owner}/{repo}/pulls/{number}"
 PULL_REQUEST_CREATED_AT_KEY = "created_at"
+PULL_REQUEST_CLOSED_AT_KEY = "closed_at"
 PULL_REQUEST_HEAD_KEY = "head"
 PULL_REQUEST_REFERENCE_KEY = "ref"
-PULL_REQUEST_NUMBER_KEY = "number"
-PULL_REQUEST_STATE_KEY = "state"
-PULL_REQUEST_OPEN_STATE = "open"
-PULL_REQUEST_CLOSED_AT_KEY = "closed_at"
 PULL_REQUEST_REPOSITORY_KEY = "repo"
 REPOSITORY_FULL_NAME_KEY = "full_name"
 BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE = (
@@ -472,24 +468,15 @@ RECEIPT_RULING_LINES_KEY = "ruling_lines"
 RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
 RECEIPT_SECURITY_KEY = "security"
-SECURITY_MARK_DIRECTORY_NAME = "security"
-SECURITY_HELD_SUFFIX = ".held"
-SECURITY_RULED_OUT_SUFFIX = ".ruled-out"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
 ROUND_CAP_NOTE = (
-    " Review rounds before the open count toward the cap: three rounds with fixes, then a fourth "
-    "whose findings are fixed in a follow-up pull request. From round 4 on, file the open "
-    "findings in one issue, record the pass again with `--filed <issue url>`, and go on at that "
-    "head. Only a security finding gets another round. A round that ran with no receipt counts "
-    "once you record it at the head it saw."
+    " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
+    "findings are fixed in a follow-up pull request. From round 4 on, file the open findings in one "
+    "issue and record the pass again with `--filed <issue url>`. Only a security finding gets "
+    "another round. A round that ran with no receipt counts once you record it at the head it saw."
 )
 
-OPEN_SECURITY_REASON_TEMPLATE = (
-    "{slug} at {head} is recorded with an open security finding. Fix it in this pull request and "
-    "review the new head, or rule out every finding at this head and record it again with "
-    "`--ruled-out` and `--rulings`. A security finding is never filed."
-)
 NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "{slug}#{number} has no clean review on the head you are merging. Run the review "
     "loop, three full passes with fixes: review the pull request head with "

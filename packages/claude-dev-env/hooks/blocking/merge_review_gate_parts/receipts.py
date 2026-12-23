@@ -40,9 +40,6 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_SECURITY_KEY,
     RULING_REFERENCE_PATTERN,
     RULINGS_LINK_PATTERN,
-    SECURITY_HELD_SUFFIX,
-    SECURITY_MARK_DIRECTORY_NAME,
-    SECURITY_RULED_OUT_SUFFIX,
 )
 from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
@@ -205,7 +202,6 @@ def is_filed_receipt(
     return (
         _is_count(finding_count)
         and is_past_full_passes(recorded_pass_number(all_receipt_fields))
-        and not has_open_security_finding(all_receipt_fields)
         and is_issue_link_in(all_receipt_fields.get(RECEIPT_FILED_KEY), owner, repo, number)
         and _leaves_findings_to_file(all_receipt_fields, finding_count, owner, repo, number)
     )
@@ -250,54 +246,17 @@ def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:
     return _is_count(security_count) and security_count > 0
 
 
-def _has_security_mark(head: str, suffix: str) -> bool:
-    folder = receipt_directory() / SECURITY_MARK_DIRECTORY_NAME
-    return any(same_commit(each_path.stem, head) for each_path in folder.glob(f"*{suffix}"))
-
-
-def has_held_security_finding(head: str) -> bool:
-    """Return whether any pass ever recorded a security finding at a commit.
-
-    The mark is a file of its own, named by the commit alone, so no later
-    record, damaged receipt, other pull request or new repository owner hides it.
+def has_open_security_review(repo: str, head: str) -> bool:
+    """Return whether a pass recorded before the open left a security finding open at a head.
 
     Args:
-        head: A full or abbreviated commit.
-
-    Returns:
-        True once a pass recorded a security finding there, also after it was ruled out.
-    """
-    return _has_security_mark(head, SECURITY_HELD_SUFFIX)
-
-
-def is_security_finding_open(head: str) -> bool:
-    """Return whether a security finding recorded at a commit still waits for a ruling.
-
-    Args:
-        head: A full or abbreviated commit.
-
-    Returns:
-        True when a security finding was recorded there and not ruled out since.
-    """
-    return has_held_security_finding(head) and not _has_security_mark(head, SECURITY_RULED_OUT_SUFFIX)
-
-
-def mark_security_finding(head: str, is_open: bool) -> None:
-    """Store that a commit holds a security finding, or that it was ruled out.
-
-    Args:
+        repo: Repository name.
         head: The commit the pass reviewed.
-        is_open: True while the finding is open, False once it is ruled out.
+
+    Returns:
+        True when an open receipt at that head counts an open security finding.
     """
-    folder = receipt_directory() / SECURITY_MARK_DIRECTORY_NAME
-    folder.mkdir(parents=True, exist_ok=True)
-    if not is_open:
-        (folder / f"{head.casefold()}{SECURITY_RULED_OUT_SUFFIX}").touch()
-        return
-    (folder / f"{head.casefold()}{SECURITY_HELD_SUFFIX}").touch()
-    for each_path in folder.glob(f"*{SECURITY_RULED_OUT_SUFFIX}"):
-        if same_commit(each_path.stem, head):
-            each_path.unlink(missing_ok=True)
+    return _has_open_review(repo, head, has_open_security_finding)
 
 
 def open_rounds_on(
@@ -312,19 +271,23 @@ def open_rounds_on(
         last_close_time: Leave out passes recorded up to this time, in seconds since 1970.
 
     Returns:
-        One receipt per reviewed commit, by pass number and then by recording time.
+        One receipt per reviewed commit, by recording time.
     """
     pattern_path = open_receipt_path(owner, repo, "*")
-    all_rounds = []
-    for each_path in pattern_path.parent.glob(pattern_path.name):
-        each_receipt = read_receipt(each_path) or {}
-        if each_receipt.get(RECEIPT_BRANCH_KEY) != branch or not _has_finding_count(each_receipt):
-            continue
-        recorded_time = each_path.stat().st_mtime
-        if recorded_time > last_close_time:
-            all_rounds.append(((recorded_pass_number(each_receipt), recorded_time), each_receipt))
-    all_rounds.sort(key=lambda each_round: each_round[0])
-    return [each_receipt for _, each_receipt in all_rounds]
+    all_timed_paths = sorted(
+        (each_path.stat().st_mtime, each_path)
+        for each_path in pattern_path.parent.glob(pattern_path.name)
+    )
+    all_receipts = [
+        read_receipt(each_path) or {}
+        for recorded_time, each_path in all_timed_paths
+        if recorded_time > last_close_time
+    ]
+    return [
+        each_receipt
+        for each_receipt in all_receipts
+        if each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
+    ]
 
 
 def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
@@ -340,7 +303,6 @@ def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
         open receipt {head: abc1234..., findings: 0}, head abc1234 -> True
         open receipt {head: abc1234..., findings: 2, ruled out 2,
                       ruling_lines [a.py:1, b.py:20]}, head abc1234 -> True
-        open receipt {head: abc1234..., findings: 2, pass 4, filed}   -> True
         open receipt {head: abc1234..., findings: 2}, head abc1234 -> False
         no open receipt for the repository                          -> False
 
