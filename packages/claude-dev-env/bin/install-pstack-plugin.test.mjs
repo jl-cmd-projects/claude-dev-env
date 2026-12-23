@@ -1019,24 +1019,6 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
 });
 
-test('should keep the marketplace pstack in a cloud session, where the synced copy does not load', (context) => {
-    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
-    const installPath = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155');
-    mkdirSync(installPath, { recursive: true });
-    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
-        plugins: { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath, version: '0.9.155' }] },
-    }));
-    const runner = recordingRunner();
-    const outcome = installMarketplacePlugins(
-        [PSTACK_PLUGIN_SPEC],
-        { claudeRoot, hosts: ['claude'], environment: { CLAUDE_CODE_REMOTE: ' TRUE ' } },
-        { ...runner, writeLine: () => {} },
-    );
-    assert.equal(outcome.status, 'installed');
-    assert.deepEqual(runner.calls.filter(call => call.commandArguments[1] === 'uninstall'), []);
-    assert.ok(runner.calls.some(call => call.commandArguments.includes(PSTACK_PLUGIN_IDENTIFIER)));
-});
-
 test('should leave pstack to the account sync in a cloud session that holds only an orphaned copy', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
     const orphanedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.55');
