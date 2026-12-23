@@ -59,8 +59,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(work, "checkout", "--quiet", "-b", "feat/work")
     hook = work / ".git" / "hooks" / "pre-push"
     hook.write_text(
-        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{_GATE_SCRIPT.as_posix()}" '
-        'check --stdin --remote="$1"\n',
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -c "import sys; '
+        f"sys.path.insert(0, '{_GATE_SCRIPT.parent.as_posix()}'); import cleanup_push_gate; "
+        'sys.exit(cleanup_push_gate.run_pre_push_gate(sys.stdin.buffer.read(), sys.argv[1:]))" "$@"\n',
         encoding="utf-8",
         newline="\n",
     )

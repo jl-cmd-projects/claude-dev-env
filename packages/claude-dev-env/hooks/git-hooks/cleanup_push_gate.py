@@ -265,6 +265,7 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
         completed = subprocess.run(
             ["git", *all_git_prefix, *all_arguments], cwd=repo_dir, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS, check=False,
+            env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:
         return 1, str(run_error)
@@ -571,7 +572,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(all_argv: list[str] | None = None) -> int:
     """Entry point for CLI invocations."""
-    os.environ.update(ALL_STORED_HISTORY_GIT_SETTINGS)
     args = build_parser().parse_args(all_argv)
     return _check_command(args) if args.command == SUBCOMMAND_CHECK else _write_record_command(args)
 

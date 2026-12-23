@@ -16,6 +16,7 @@ from git_hooks_constants.push_review_constants import (
     AGENT_SESSION_VALUE,
     ALL_DISABLED_PUSH_ADDRESSES,
     ALL_STATE_DIRECTORY_SUBPATH,
+    ALL_STORED_HISTORY_GIT_SETTINGS,
     BLOCKED_COMMIT_MESSAGE,
     BLOCKED_KEY,
     BLOCKING_ROUND_LIMIT,
@@ -68,6 +69,7 @@ def _git(repo_dir: Path, *arguments: str) -> str:
         encoding="utf-8",
         errors="replace",
         check=True,
+        env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
     )
     return completed.stdout.strip()
 
