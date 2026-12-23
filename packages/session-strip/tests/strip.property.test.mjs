@@ -187,10 +187,33 @@ test('a verdict that lands after a new turn began is dropped', () => {
 
 const stopped = stop => [{ kind: 'waiting', count: 1, on: waitingOn(stop) }, ended]
 
-test('the waiting line names each task by its description, else its command, else its type', () => {
+test('the waiting line names each task by its description, else its type in plain words', () => {
   const background_tasks = [{ description: 'Run the tests', command: 'npm test', type: 'shell' }, { command: 'make build', type: 'shell' }]
-  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Run the tests · make build')
-  assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }] })), '⏳ Waiting on: subagent')
+  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Run the tests · a command')
+  assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }, { type: 'something new' }] })), '⏳ Waiting on: a helper · a background task')
+})
+
+test('a command or a secret never reaches the waiting line or the saved state', () => {
+  const canary = 'Zq7canary'
+  const held = [
+    `export API_TOKEN=${canary}`,
+    `curl -u admin:${canary} host`,
+    `mysql -p${canary} main`,
+    `clone https://bob:${canary}@host/repo`,
+    `send Authorization: Bearer ${canary}`,
+    `use ghp_${canary}abcdefghijklmnop`,
+    `${'word '.repeat(10)}password ${canary}`,
+    `fetch 9f8e7d6c5b4a39281706f5e4d3c2b1a0`,
+  ]
+  for (const description of held) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `deploy ${canary}`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
+})
+
+test('plain descriptions keep their words', () => {
+  for (const description of ['Watch the review checks', 'Run pytest in tests/', 'Build the passing-state page']) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), description)
+  }
 })
 
 test('past two names the rest are counted, and a cron is a scheduled check', () => {

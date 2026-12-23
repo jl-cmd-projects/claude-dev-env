@@ -38,6 +38,10 @@ const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
+const SCANNED = 400
+const SECRET_LIKE = /password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
+const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
@@ -195,8 +199,13 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
-const taskName = (task: unknown): string =>
-  clean(record(task)['description'], NAME_LIMIT) || clean(record(task)['command'], NAME_LIMIT) || clean(record(task)['type'], NAME_LIMIT)
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
+  const said = text(description).slice(0, SCANNED)
+  const isSafe = said !== text(command).slice(0, SCANNED) && !SECRET_LIKE.test(said)
+  const kind = text(type)
+  return (isSafe ? clean(said, NAME_LIMIT) : '') || (kind && (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK))
+}
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
   const tasks = listOf(stop.background_tasks).map(taskName)

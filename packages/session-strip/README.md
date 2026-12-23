@@ -1,6 +1,6 @@
 # session-strip
 
-A strip above the message box in Claude Code. It shows the steps of the session you are in and always says where the agent stands: it needs you, is working, waits on running work it names, has work left, stopped early, or is done. Green shows only when every step is finished, nothing still runs, and a small model reads the closing message as finished. That reading also checks off the step the agent ended on. An Archive button then appears in the desktop app. A question from the agent stays on screen until you answer it.
+A strip above the message box in Claude Code. It shows the steps of the session you are in and always says where the agent stands: it needs you, is working, waits on running work it names (by its description, never its command, and not at all if the description looks like it holds a secret), has work left, stopped early, or is done. Green shows only when every step is finished, nothing still runs, and a small model reads the closing message as finished. That reading also checks off the step the agent ended on. An Archive button then appears in the desktop app. A question from the agent stays on screen until you answer it.
 
 ## Install
 
