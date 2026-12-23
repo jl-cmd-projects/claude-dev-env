@@ -390,6 +390,13 @@ PULL_REQUEST_API_PATH_TEMPLATE = "repos/{owner}/{repo}/pulls/{number}"
 PULL_REQUEST_CREATED_AT_KEY = "created_at"
 PULL_REQUEST_HEAD_KEY = "head"
 PULL_REQUEST_REFERENCE_KEY = "ref"
+PULL_REQUEST_NUMBER_KEY = "number"
+PULL_REQUEST_STATE_KEY = "state"
+PULL_REQUEST_OPEN_STATE = "open"
+PULL_REQUEST_MERGED_AT_KEY = "merged_at"
+BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE = (
+    "repos/{owner}/{repo}/pulls?state=all&head={owner}:{branch}&per_page=100"
+)
 ISO_DATE_LENGTH = 10
 REVIEW_RUN_COMPLETED_STATUS = "completed"
 REVIEW_RUN_SUCCESS_CONCLUSION = "success"
@@ -462,8 +469,8 @@ RECEIPT_RULING_LINES_KEY = "ruling_lines"
 RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
 RECEIPT_SECURITY_KEY = "security"
+RECEIPT_SECURITY_HEADS_KEY = "security_heads"
 FULL_REVIEW_PASS_COUNT = 3
-ALL_EARLIER_COMMIT_ARGUMENTS = ("rev-list", "--reverse")
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
 ROUND_CAP_NOTE = (
     " Review rounds before the open count toward the cap: three rounds with fixes, then a fourth "

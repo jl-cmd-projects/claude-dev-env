@@ -388,6 +388,7 @@ def test_should_print_clean_for_an_open_pass_ruled_out_at_file_and_line(
         "ruled_out": 2,
         "ruling_lines": ["a.py:1", "a.py:3"],
         "branch": "feature",
+        "pass": 1,
     }
 
 
@@ -420,6 +421,7 @@ def test_should_report_reviewed_and_keep_the_rulings_when_some_open_findings_sta
         "ruled_out": 2,
         "ruling_lines": ["a.py:1", "a.py:2"],
         "branch": "feature",
+        "pass": 1,
     }
 
 

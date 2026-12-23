@@ -247,28 +247,31 @@ def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:
     return _is_count(security_count) and security_count > 0
 
 
-def open_rounds_at(
-    owner: str, repo: str, all_heads: Sequence[str], branch: str | None = None
+def open_rounds_on(
+    owner: str, repo: str, branch: str, last_merge_time: float = 0.0
 ) -> list[dict[str, object]]:
-    """Return the receipts of the passes recorded before the open at some commits.
+    """Return the receipts of the passes recorded before the open on one branch.
 
     Args:
         owner: Repository owner.
         repo: Repository name.
-        all_heads: Full commit names, oldest first.
-        branch: Keep only the passes recorded on this branch, or None for any.
+        branch: The branch the passes name.
+        last_merge_time: Leave out passes recorded up to this time, in seconds since 1970.
 
     Returns:
-        One receipt per reviewed commit, in the order given.
+        One receipt per reviewed commit, by pass number and then by recording time.
     """
-    all_receipts = (read_receipt(open_receipt_path(owner, repo, each_head)) for each_head in all_heads)
-    return [
-        each_receipt
-        for each_receipt in all_receipts
-        if each_receipt is not None
-        and _has_finding_count(each_receipt)
-        and branch in (None, each_receipt.get(RECEIPT_BRANCH_KEY))
-    ]
+    pattern_path = open_receipt_path(owner, repo, "*")
+    all_rounds = []
+    for each_path in pattern_path.parent.glob(pattern_path.name):
+        each_receipt = read_receipt(each_path) or {}
+        if each_receipt.get(RECEIPT_BRANCH_KEY) != branch or not _has_finding_count(each_receipt):
+            continue
+        recorded_time = each_path.stat().st_mtime
+        if recorded_time > last_merge_time:
+            all_rounds.append(((recorded_pass_number(each_receipt), recorded_time), each_receipt))
+    all_rounds.sort(key=lambda each_round: each_round[0])
+    return [each_receipt for _, each_receipt in all_rounds]
 
 
 def has_clean_open_review(owner: str, repo: str, head: str) -> bool:

@@ -84,16 +84,16 @@ import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 from typing import TextIO
+from urllib.parse import quote
 
 hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
-from blocking.merge_review_gate_parts.open_request import adds_content_to_base, is_stored_locally
 from blocking.merge_review_gate_parts.receipts import (
-    has_open_security_finding,
     is_clean_open_pass,
     is_clean_receipt,
     is_filed_receipt,
@@ -101,7 +101,7 @@ from blocking.merge_review_gate_parts.receipts import (
     is_past_full_passes,
     is_round_capped,
     open_receipt_path,
-    open_rounds_at,
+    open_rounds_on,
     read_receipt,
     receipt_path,
     recorded_open_finding_count,
@@ -110,7 +110,7 @@ from blocking.merge_review_gate_parts.receipts import (
 )
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
-    ALL_EARLIER_COMMIT_ARGUMENTS,
+    BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
     ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
@@ -120,7 +120,6 @@ from hooks_constants.merge_review_gate_constants import (
     CREATOR_LOGIN_KEY,
     CREATOR_TYPE_KEY,
     EARLIER_COMMIT_READ_LIMIT,
-    EXCLUDE_FROM_WALK_OPTION,
     FAILED_REVIEW_STATUS_STATE,
     FALLBACK_DEFAULT_BRANCH_NAME,
     FILED_ISSUE_API_PATH_TEMPLATE,
@@ -149,10 +148,14 @@ from hooks_constants.merge_review_gate_constants import (
     PULL_REQUEST_COMMITS_PAGE_SIZE,
     PULL_REQUEST_CREATED_AT_KEY,
     PULL_REQUEST_HEAD_KEY,
+    PULL_REQUEST_MERGED_AT_KEY,
+    PULL_REQUEST_NUMBER_KEY,
+    PULL_REQUEST_OPEN_STATE,
     PULL_REQUEST_REFERENCE_KEY,
     PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
     PULL_REQUEST_REVIEWS_PAGE_LIMIT,
     PULL_REQUEST_REVIEWS_PAGE_SIZE,
+    PULL_REQUEST_STATE_KEY,
     RECEIPT_BRANCH_KEY,
     RECEIPT_FILED_KEY,
     RECEIPT_FINDINGS_KEY,
@@ -161,6 +164,7 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
+    RECEIPT_SECURITY_HEADS_KEY,
     RECEIPT_SECURITY_KEY,
     REMOTE_TRACKING_REFERENCE_PREFIX,
     REPOSITORY_SLUG_PATTERN,
@@ -299,8 +303,9 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     it, so it only ever raises a pass. A commit counts once, when any
     source below shows a review round on it:
 
-    - A pass recorded on it before the pull request opened, outside a
-      repository on the preset list.
+    - A pass recorded on the pull request's branch before it opened and after
+      that branch's last merged pull request, outside a repository on the
+      preset list. A commit a rebase dropped counts too.
     - A review bot the reviewer logins setting names for this repository
       submitted a review on it. See ``_bot_reviewed_earlier_heads``.
     - Its newest ``Merge review`` status is ``failure``, the review app
@@ -341,7 +346,8 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(
         [
             str(each_round[RECEIPT_HEAD_KEY])
-            for each_round in _pull_request_open_rounds(owner, repo, number, all_earlier_shas, deadline)
+            for each_round in _pull_request_rounds(owner, repo, number, deadline)
+            if not same_commit(str(each_round[RECEIPT_HEAD_KEY]), head)
         ],
         all_bot_reviewed_shas,
     )
@@ -367,58 +373,60 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         executor.shutdown(wait=True, cancel_futures=True)
 
 
-class UnreadRoundsError(Exception):
-    """Raised when git cannot read the rounds recorded before the pull request opened."""
-
-
-def _capped_open_rounds(
-    owner: str, repo: str, all_earlier_shas: list[str], branch: str
+def _branch_pull_requests(
+    owner: str, repo: str, branch: str, deadline: float | None = None
 ) -> list[dict[str, object]]:
-    all_rounds = open_rounds_at(owner, repo, all_earlier_shas, branch) if is_round_capped(owner, repo) else []
-    if not all_rounds:
+    all_pull_requests = _github_answer(
+        BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE.format(
+            owner=owner, repo=repo, branch=quote(branch, safe="")
+        ),
+        deadline,
+    )
+    if not isinstance(all_pull_requests, list):
         return []
-    default_branch = _default_branch()
-    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch)
-    all_heads = [str(each_round[RECEIPT_HEAD_KEY]) for each_round in all_rounds]
-    if not all(is_stored_locally(each_commit, None) for each_commit in (base, *all_heads)):
-        raise UnreadRoundsError(
-            f"{len(all_heads)} earlier rounds are recorded on {branch}, and git cannot read them or "
-            f"{base} here: run `git fetch origin +refs/heads/{default_branch}:{base}`, then run this "
-            "from the checkout of the branch"
-        )
-    return open_rounds_at(owner, repo, _shas_after_merged_work(all_earlier_shas, base), branch)
+    return [each_entry for each_entry in all_pull_requests if isinstance(each_entry, dict)]
 
 
-def _shas_after_merged_work(all_earlier_shas: list[str], base: str) -> list[str]:
-    """Return the commits after the newest one whose content the base holds.
+def _unmerged_rounds(
+    owner: str, repo: str, branch: str, all_pull_requests: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """Return the rounds recorded on a branch since its last merged pull request.
 
-    A squash on the base conflicts with the older commits it holds when they
-    changed the same lines, so the newest held commit marks them all merged::
+    The count reads the branch name, so a rebase or an amend keeps it. When
+    GitHub cannot be read, every round recorded on the branch counts::
 
-        c1, c2 edit one line, base squashed c2, then c3 -> [c3]
-        base holds none of c1, c2                       -> [c1, c2]
+        4 rounds, no merged pull request            -> 4 rounds
+        4 rounds, then a merge, then 1 round        -> 1 round
+        a repository on the preset list             -> no rounds
 
     Args:
-        all_earlier_shas: Full commit names, oldest first.
-        base: The base branch reference git reads.
+        owner: Repository owner.
+        repo: Repository name.
+        branch: The branch the rounds name.
+        all_pull_requests: What GitHub lists for the branch.
 
     Returns:
-        The commits that hold unmerged work, oldest first.
+        The receipts, in pass order.
     """
-    for each_position in range(len(all_earlier_shas), 0, -1):
-        each_sha = all_earlier_shas[each_position - 1]
-        if is_stored_locally(each_sha, None) and not adds_content_to_base(each_sha, base, None):
-            return all_earlier_shas[each_position:]
-    return all_earlier_shas
-
-
-def _pull_request_open_rounds(
-    owner: str, repo: str, number: int, all_earlier_shas: list[str], deadline: float
-) -> list[dict[str, object]]:
-    if not open_rounds_at(owner, repo, all_earlier_shas):
+    if not is_round_capped(owner, repo):
         return []
-    branch = _pull_request_branch(owner, repo, number, deadline)
-    return _capped_open_rounds(owner, repo, all_earlier_shas, branch) if branch else []
+    all_merge_times = [
+        datetime.fromisoformat(str(each_pull_request[PULL_REQUEST_MERGED_AT_KEY])).timestamp()
+        for each_pull_request in all_pull_requests
+        if each_pull_request.get(PULL_REQUEST_MERGED_AT_KEY)
+    ]
+    return open_rounds_on(owner, repo, branch, max(all_merge_times, default=0.0))
+
+
+def _pull_request_rounds(
+    owner: str, repo: str, number: int, deadline: float
+) -> list[dict[str, object]]:
+    branch = _pull_request_branch(owner, repo, number, deadline) if is_round_capped(owner, repo) else None
+    if branch is None or not open_rounds_on(owner, repo, branch):
+        return []
+    return _unmerged_rounds(
+        owner, repo, branch, _branch_pull_requests(owner, repo, branch, deadline)
+    )
 
 
 def _pull_request_branch(
@@ -432,36 +440,23 @@ def _pull_request_branch(
     return branch if isinstance(branch, str) else None
 
 
-def _open_receipt_path_named(
+def _open_receipt_named(
     parser: argparse.ArgumentParser, owner: str, repo: str, head: str
-) -> Path:
+) -> dict[str, object]:
+    if not is_round_capped(owner, repo):
+        return {}
     if not OPEN_HEAD_PATTERN.fullmatch(head):
         parser.error("head must be a commit name of 7 to 40 hexadecimal characters")
     exact_path = open_receipt_path(owner, repo, head)
-    all_paths = [
-        each_path
+    all_receipts = [
+        each_receipt
         for each_path in exact_path.parent.glob(f"{exact_path.stem}*{exact_path.suffix}")
-        if same_commit(str((read_receipt(each_path) or {}).get(RECEIPT_HEAD_KEY)), head)
+        if (each_receipt := read_receipt(each_path))
+        and same_commit(str(each_receipt.get(RECEIPT_HEAD_KEY)), head)
     ]
-    if len(all_paths) > 1:
+    if len(all_receipts) > 1:
         parser.error(f"{head} names more than one reviewed head: pass the full 40 character commit")
-    return all_paths[0] if all_paths else exact_path
-
-
-def _open_rounds_before(owner: str, repo: str, head: str) -> list[dict[str, object]]:
-    branch = _checkout_branch()
-    if branch is None:
-        return []
-    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
-    all_exclusions = [EXCLUDE_FROM_WALK_OPTION, base] if is_stored_locally(base, None) else []
-    completed = subprocess.run(
-        ["git", *ALL_EARLIER_COMMIT_ARGUMENTS, head, *all_exclusions],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    all_earlier_shas = [each_sha for each_sha in completed.stdout.split() if each_sha != head.lower()]
-    return _capped_open_rounds(owner, repo, all_earlier_shas, branch)
+    return all_receipts[0] if all_receipts else {}
 
 
 def _round_before_number(
@@ -475,8 +470,7 @@ def _round_before_number(
     if recorded_open_finding_count(repo, head) is not None:
         return None
     deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
-    all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline) or []
-    all_rounds = _pull_request_open_rounds(owner, repo, number, all_earlier_shas, deadline)
+    all_rounds = _pull_request_rounds(owner, repo, number, deadline)
     return all_rounds[-1] if len(all_rounds) > FULL_REVIEW_PASS_COUNT else None
 
 
@@ -490,7 +484,8 @@ def _refuse_a_round_past_the_cap(
     if (
         all_previous_fields is None
         or not is_round_capped(owner, repo)
-        or has_open_security_finding(all_previous_fields)
+        or all_previous_fields.get(RECEIPT_HEAD_KEY)
+        in all_previous_fields.get(RECEIPT_SECURITY_HEADS_KEY, [])
         or is_clean_open_pass(all_previous_fields)
         or is_clean_receipt(all_previous_fields, owner, repo, number)
         or is_filed_receipt(all_previous_fields, owner, repo, number)
@@ -1017,10 +1012,15 @@ def record_open_review(
     if problem:
         raise ValueError(problem)
     all_receipt_fields = _open_receipt(head, finding_count, all_rulings) | (all_round_fields or {})
-    branch = _checkout_branch()
-    if branch and _is_own_work_of(branch, head):
+    branch = _own_branch_of(head)
+    if branch:
         all_receipt_fields[RECEIPT_BRANCH_KEY] = branch
     return _write_open_receipt(slug, head, all_receipt_fields)
+
+
+def _own_branch_of(head: str) -> str | None:
+    branch = _checkout_branch()
+    return branch if branch and _is_own_work_of(branch, head) else None
 
 
 def _checkout_branch() -> str | None:
@@ -1194,12 +1194,44 @@ def _checked_open_rulings(
     return all_rulings
 
 
+def _refuse_an_open_pass_on_a_numbered_review(
+    parser: argparse.ArgumentParser,
+    owner: str,
+    repo: str,
+    all_pull_requests: list[dict[str, object]],
+) -> None:
+    for each_pull_request in all_pull_requests:
+        number = each_pull_request.get(PULL_REQUEST_NUMBER_KEY)
+        if (
+            each_pull_request.get(PULL_REQUEST_STATE_KEY) == PULL_REQUEST_OPEN_STATE
+            and isinstance(number, int)
+            and read_receipt(receipt_path(owner, repo, number)) is not None
+        ):
+            parser.error(
+                f"pull request {number} is open on this branch and holds its review rounds: "
+                f"record this pass with {number} in place of {OPEN_TARGET_WORD}"
+            )
+
+
 def _checked_open_round(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace
 ) -> tuple[int, dict[str, object]]:
     owner, repo = parsed.slug.split("/", 1)
-    all_earlier_rounds = _open_rounds_before(owner, repo, parsed.head)
-    pass_number = len(all_earlier_rounds) + 1
+    stored_receipt = read_receipt(open_receipt_path(owner, repo, parsed.head)) or {}
+    all_security_fields = _checked_security_fields(parser, parsed, stored_receipt)
+    all_other_rounds: list[dict[str, object]] = []
+    branch = _own_branch_of(parsed.head) if is_round_capped(owner, repo) else None
+    if branch:
+        all_pull_requests = _branch_pull_requests(owner, repo, branch)
+        _refuse_an_open_pass_on_a_numbered_review(parser, owner, repo, all_pull_requests)
+        all_other_rounds = [
+            each_round
+            for each_round in _unmerged_rounds(owner, repo, branch, all_pull_requests)
+            if each_round[RECEIPT_HEAD_KEY] != parsed.head
+        ]
+    pass_number = len(all_other_rounds) + 1
+    if stored_receipt and not parsed.filed.strip():
+        pass_number = recorded_pass_number(stored_receipt)
     if parsed.filed.strip() and not is_past_full_passes(pass_number):
         parser.error(
             f"an {OPEN_TARGET_WORD} pass cannot take --filed on pass {pass_number}, "
@@ -1207,13 +1239,13 @@ def _checked_open_round(
             f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes, counted from the "
             "checkout of the branch"
         )
-    _check_security_count(parser, parsed, open_receipt_path(owner, repo, parsed.head))
     filed = _checked_filed_link(parser, parsed, pass_number)
-    is_new_head = read_receipt(open_receipt_path(owner, repo, parsed.head)) is None
-    if is_new_head and is_past_full_passes(len(all_earlier_rounds)):
-        _refuse_a_round_past_the_cap(parser, parsed, all_earlier_rounds[-1])
-    filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
-    return pass_number, _security_fields(parsed) | filed_fields
+    if not stored_receipt and is_past_full_passes(len(all_other_rounds)):
+        _refuse_a_round_past_the_cap(parser, parsed, all_other_rounds[-1])
+    all_round_fields = all_security_fields | ({RECEIPT_FILED_KEY: filed} if filed else {})
+    if branch:
+        all_round_fields[RECEIPT_PASS_KEY] = pass_number
+    return pass_number, all_round_fields
 
 
 def _record_open_pass(
@@ -1322,35 +1354,50 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
     parsed.number = parsed.number if is_open_pass else int(parsed.number)
     record_pass = _record_open_pass if is_open_pass else _record_numbered_pass
-    try:
-        return record_pass(parser, parsed, stdout)
-    except UnreadRoundsError as problem:
-        parser.error(str(problem))
+    return record_pass(parser, parsed, stdout)
 
 
-def _check_security_count(
-    parser: argparse.ArgumentParser, parsed: argparse.Namespace, receipt_file: Path
-) -> None:
-    stored_fields = read_receipt(receipt_file) or {}
-    if has_open_security_finding(stored_fields) and same_commit(
-        str(stored_fields.get(RECEIPT_HEAD_KEY)), parsed.head
-    ):
-        settled_count = parsed.security + parsed.ruled_out - int(
-            str(stored_fields.get(RECEIPT_RULED_OUT_KEY, 0))
-        )
-        if settled_count < int(str(stored_fields[RECEIPT_SECURITY_KEY])):
-            parser.error(
-                "this head is recorded with an open security finding: fix it and review the new "
-                "head, or rule it out with --ruled-out and --rulings"
-            )
+def _checked_security_fields(
+    parser: argparse.ArgumentParser,
+    parsed: argparse.Namespace,
+    *all_stored_receipts: dict[str, object],
+) -> dict[str, object]:
+    """Return the security fields to store, or stop on a record that would lose a finding.
+
+    A head once recorded with a security finding never takes ``--filed``, and
+    a later record of it keeps ``--security`` or rules out every finding. The
+    heads carry over from receipt to receipt, so a record of another head in
+    between does not clear them.
+
+    Args:
+        parser: The parser that reports the refusal.
+        parsed: The parsed command.
+        all_stored_receipts: The receipts already stored for the pull request and the head.
+
+    Returns:
+        The open security count and the heads that held one, each left out when empty.
+    """
     if not 0 <= parsed.security <= parsed.findings - parsed.ruled_out:
         parser.error("--security must be between 0 and the findings left after --ruled-out")
-    if parsed.security and parsed.filed.strip():
+    all_security_heads = [
+        each_head
+        for each_receipt in all_stored_receipts
+        for each_head in each_receipt.get(RECEIPT_SECURITY_HEADS_KEY, [])
+    ]
+    is_security_head = any(same_commit(each_head, parsed.head) for each_head in all_security_heads)
+    if parsed.filed.strip() and (parsed.security or is_security_head):
         parser.error("a security finding is never filed: fix it in this pull request, then review the new head")
-
-
-def _security_fields(parsed: argparse.Namespace) -> dict[str, object]:
-    return {RECEIPT_SECURITY_KEY: parsed.security} if parsed.security else {}
+    if is_security_head and not parsed.security and not 0 < parsed.findings == parsed.ruled_out:
+        parser.error(
+            "this head is recorded with a security finding: fix it and review the new head, record "
+            "it again with --security, or rule out every finding with --ruled-out and --rulings"
+        )
+    if parsed.security and not is_security_head:
+        all_security_heads.append(parsed.head)
+    all_fields: dict[str, object] = {RECEIPT_SECURITY_KEY: parsed.security} if parsed.security else {}
+    if all_security_heads:
+        all_fields[RECEIPT_SECURITY_HEADS_KEY] = list(dict.fromkeys(all_security_heads))
+    return all_fields
 
 
 def _checked_filed_link(
@@ -1428,10 +1475,10 @@ def _record_numbered_pass(
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
     owner, repo = parsed.slug.split("/", 1)
-    open_path = _open_receipt_path_named(parser, owner, repo, parsed.head)
-    for each_path in (receipt_path(owner, repo, parsed.number), open_path):
-        _check_security_count(parser, parsed, each_path)
-    open_receipt = read_receipt(open_path) or {}
+    open_receipt = _open_receipt_named(parser, owner, repo, parsed.head)
+    all_security_fields = _checked_security_fields(
+        parser, parsed, read_receipt(receipt_path(owner, repo, parsed.number)) or {}, open_receipt
+    )
     is_filed_before_open = is_filed_receipt(open_receipt, owner, repo, 0) and open_receipt.get(
         RECEIPT_BRANCH_KEY
     ) == _pull_request_branch(owner, repo, parsed.number)
@@ -1446,7 +1493,7 @@ def _record_numbered_pass(
     if is_past_full_passes(pass_number):
         previous_round = _round_before_number(owner, repo, parsed.number, parsed.head)
         _refuse_a_round_past_the_cap(parser, parsed, previous_round, parsed.number)
-    receipt = _security_fields(parsed) | _numbered_receipt(
+    receipt = all_security_fields | _numbered_receipt(
         parsed.head, parsed.findings, parsed.ruled_out, rulings, filed, pass_number
     )
     _write_receipt(parsed.slug, parsed.number, receipt)

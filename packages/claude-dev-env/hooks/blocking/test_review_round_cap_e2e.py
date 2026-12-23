@@ -31,6 +31,9 @@ def _git(checkout: Path, *all_arguments: str) -> str:
 @pytest.fixture
 def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CLAUDE_MERGE_REVIEW_RECEIPT_DIR", str(tmp_path / "receipts"))
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "signed-out"))
+    for each_name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(each_name, raising=False)
     monkeypatch.delenv("CLAUDE_MERGE_REVIEW_EXEMPT_REPOSITORIES", raising=False)
     folder = tmp_path / "checkout"
     subprocess.run(["git", "init", "-q", "-b", "main", str(folder)], check=True)
