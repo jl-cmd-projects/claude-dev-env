@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.210.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.209.1...claude-dev-env-v8.210.0) (2026-12-23)
+
+
+### Features
+
+* **hooks:** block text-art diagrams in agent messages ([#3157](https://github.com/jl-cmd-projects/claude-dev-env/issues/3157)) ([85fdb39](https://github.com/jl-cmd-projects/claude-dev-env/commit/85fdb3921b4a0594bc110e3aa1483ff9f44e2ed6))
+
+
+### Bug Fixes
+
+* **hooks:** stop the message checks printing their instructions into the chat ([#3132](https://github.com/jl-cmd-projects/claude-dev-env/issues/3132)) ([32c2d4c](https://github.com/jl-cmd-projects/claude-dev-env/commit/32c2d4c72b3ff135fd96da5e21e3e62dfd0ad48d))
+
 ## [8.209.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.209.0...claude-dev-env-v8.209.1) (2026-12-23)
 
 
