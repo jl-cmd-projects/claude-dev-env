@@ -83,6 +83,7 @@ import {
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     SESSION_STRIP_PLUGIN_SPEC,
+    enableMarketplaceAutoUpdate,
     installMarketplacePlugins,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
@@ -3577,6 +3578,13 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         });
         summary.sessionStripPlugin = sessionStripPlugin;
         printPluginHostOutcomes([SESSION_STRIP_PLUGIN_SPEC], sessionStripPlugin);
+        if (sessionStripPlugin.status === 'installed') {
+            const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
+            const { addedKeys } = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
+            if (addedKeys.length > 0) {
+                console.log(`  \u2713 ${settingsPath} (plugin auto-update: ${addedKeys.join(', ')})`);
+            }
+        }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {

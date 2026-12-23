@@ -21,6 +21,7 @@ import {
     SUBAGENT_MODELS_PLUGIN_SPEC,
     USAGE_WRAPUP_PLUGIN_SPEC,
     accountSyncedPluginIdentifiers,
+    enableMarketplaceAutoUpdate,
     hostCommandInvocation,
     installMarketplacePlugins,
     marketplacePluginsPlan,
@@ -1088,4 +1089,84 @@ test('the session strip installs for Claude from this repository marketplace and
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], {}), true);
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, ['--no-session-strip'], {}), false);
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], { CDE_INSTALL_SESSION_STRIP: '0' }), false);
+});
+
+function withSettingsFile(initialSettings, check) {
+    const claudeRoot = mkdtempSync(join(tmpdir(), 'auto-update-'));
+    const settingsPath = join(claudeRoot, 'settings.json');
+    try {
+        if (initialSettings) writeFileSync(settingsPath, JSON.stringify(initialSettings));
+        check(settingsPath, () => JSON.parse(readFileSync(settingsPath, 'utf8')));
+    } finally {
+        rmSync(claudeRoot, { recursive: true, force: true });
+    }
+}
+
+const SESSION_STRIP_MARKETPLACE_ENTRY = Object.freeze({
+    source: Object.freeze({ source: 'github', repo: 'jl-cmd-projects/claude-dev-env' }),
+});
+
+test('auto-update adds the marketplace entry and the override to a home without settings', () => {
+    withSettingsFile(null, (settingsPath, readSettings) => {
+        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.deepEqual(readSettings(), {
+            extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true } },
+            env: { FORCE_AUTOUPDATE_PLUGINS: '1' },
+        });
+    });
+});
+
+test('auto-update keeps every other key', () => {
+    const initialSettings = {
+        model: 'opus',
+        env: { OTHER: 'x' },
+        extraKnownMarketplaces: {
+            'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY },
+            other: { source: { source: 'github', repo: 'owner/other' } },
+        },
+    };
+    withSettingsFile(initialSettings, (settingsPath, readSettings) => {
+        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.deepEqual(readSettings(), {
+            model: 'opus',
+            env: { OTHER: 'x', FORCE_AUTOUPDATE_PLUGINS: '1' },
+            extraKnownMarketplaces: {
+                'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true },
+                other: { source: { source: 'github', repo: 'owner/other' } },
+            },
+        });
+    });
+});
+
+test('auto-update leaves settings alone when the session strip is opted out', () => {
+    for (const [argumentList, environment] of [
+        [['--no-session-strip'], {}],
+        [[], { CDE_INSTALL_SESSION_STRIP: '0' }],
+    ]) {
+        withSettingsFile({ model: 'opus' }, (settingsPath, readSettings) => {
+            enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, argumentList, environment);
+            assert.deepEqual(readSettings(), { model: 'opus' });
+        });
+    }
+});
+
+test('a second auto-update run changes nothing', () => {
+    withSettingsFile({ model: 'opus' }, (settingsPath) => {
+        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        const afterFirstRun = readFileSync(settingsPath, 'utf8');
+        const secondRun = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.deepEqual(secondRun.addedKeys, []);
+        assert.equal(readFileSync(settingsPath, 'utf8'), afterFirstRun);
+    });
+});
+
+test('auto-update turned off by hand stays off', () => {
+    const turnedOff = {
+        env: { FORCE_AUTOUPDATE_PLUGINS: '0' },
+        extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: false } },
+    };
+    withSettingsFile(turnedOff, (settingsPath, readSettings) => {
+        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        assert.deepEqual(readSettings(), turnedOff);
+    });
 });
