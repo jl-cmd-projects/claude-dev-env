@@ -16,10 +16,11 @@ const INSTALLER_PATH = join(PACKAGE_ROOT, 'bin', 'install.mjs');
 const INSTALLED_VERSION = ['plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155'];
 
 const STAND_IN_CLI = `
-const { mkdirSync, rmSync, writeFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const [group, verb, identifier] = process.argv.slice(2);
 const isPstack = identifier === '${PSTACK_PLUGIN_IDENTIFIER}';
+if (isPstack && ['install', 'update', 'uninstall'].includes(verb)) appendFileSync(join(process.env.HOME, 'pstack-commands.log'), verb + '\\n');
 if (group === 'plugin' && isPstack && (verb === 'install' || verb === 'uninstall')) {
     const plugins = join(process.env.CLAUDE_CONFIG_DIR, 'plugins');
     const [name, marketplace] = identifier.split('@');
@@ -71,7 +72,8 @@ function standInHome(context) {
         });
         assert.equal(run.status, 0, run.stderr);
     };
-    return { claudeRoot, runSetup };
+    const pstackCommands = () => readFileSync(join(homeDirectory, 'pstack-commands.log'), 'utf8').trim().split('\n');
+    return { claudeRoot, runSetup, pstackCommands };
 }
 
 function writeAccountSyncedPstack(claudeRoot) {
@@ -97,7 +99,9 @@ for (const [label, cloudFlag, keepsCopy] of [
         home.runSetup(cloudFlag);
         assert.equal(recordsPstack(home.claudeRoot), true);
         writeAccountSyncedPstack(home.claudeRoot);
+        const firstRunCommandCount = home.pstackCommands().length;
         home.runSetup(cloudFlag);
+        assert.deepEqual(home.pstackCommands().slice(firstRunCommandCount), keepsCopy ? ['install', 'update'] : ['uninstall']);
         assert.equal(recordsPstack(home.claudeRoot), keepsCopy);
         assert.equal(existsSync(join(home.claudeRoot, ...INSTALLED_VERSION)), keepsCopy);
     });
