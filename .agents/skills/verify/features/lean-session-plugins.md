@@ -34,7 +34,7 @@ Preconditions:
 
 - The stand-in server answers with fixed text and one fixed `ToolSearch` call. It proves what Claude Code sends, and it cannot show whether a model follows a skill or fetches a tool.
 - A headless session against the stand-in gets no scratchpad, so the driver loads a small helper plugin that names one. Without a scratchpad, `lean-compaction` keeps the full text.
-- Claude Code reads rule files from every parent folder. The driver excludes the ones in the user's home, and the isolation check fails if any other rule file gets in. When it fails, delete the evidence folder, because it can hold private rules.
+- Claude Code reads rule files from every parent folder. The driver excludes the ones in the user's home, and the isolation check fails if a session loads any other one. When it fails, delete the evidence folder, because it can hold private rules.
 - `Characters sent` measures size. Plan usage also depends on prompt caching and on extra trips to reread a skill, so read it from live session logs.
 - `ToolSearch` finds the tools that `lean-start` holds back, but Claude Code does not list their names until the first `ToolSearch` call. An agent cannot see before that call that `Workflow` or `ScheduleWakeup` exists.
 - The desktop app's browser tools are absent in a headless session. The driver checks `Workflow` in their place.
