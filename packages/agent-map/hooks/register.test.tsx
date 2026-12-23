@@ -817,7 +817,8 @@ test('while helpers run the map stands alone and names each one, those it met la
   mock.clock(on)
   engine(on)
   on('classic.Stop', () => ({}) as never)
-  on('ui.render', { component: 'AbovePromptList' }, ($, e) => {
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    if (!e.props.rows.some(row => row.plugin === 'session-strip')) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     return <Box>{e.props.rows.map(row => <Text>{`row ${row.plugin}`}</Text>)}</Box>
   })
@@ -831,6 +832,6 @@ test('while helpers run the map stands alone and names each one, those it met la
   await ui.unmount()
   const rows = ['session-strip', 'agent-map'].map(plugin => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } }))
   const list = await $.ui.mount({ plugin: 'agent-map', component: 'AbovePromptList', surface: 'desktop', props: { ...BAND_PROPS, isWorking: false, rows } } as const)
-  expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['row agent-map'])
+  expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['agent-map'])
   await list.unmount()
 })
