@@ -19,6 +19,7 @@ const NAMED_BY_EQUALS = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\
 const NAMED_BY_COLON = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}[*\`]{0,3}\\\\?["']?[^\\S\\r\\n]{0,200}:[*\`]{0,3}[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\r\\n"',}]+)`, 'gi')
 const NAMED_BY_FLAG = new RegExp(`((?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}\\s+)(?:${QUOTED}|\\S+)`, 'gi')
 const NAMED_IN_WORDS = /\b((?:password|passphrase|passcode|pin|secret|token|api key)[*`]{0,3}\s+(?:is|was|to)\s+)\S+/gi
+const NAMED_BEFORE_A_VALUE = /\b((?:password|passphrase|passcode|secret|token|api key)[*`]{0,3}\s+)(?=[^\s?!,;'"]{0,200}[A-Za-z])(?=[^\s?!,;'"]{0,200}\d)[^\s?!,;'"]{6,}/gi
 const KNOWN_TOKEN =
   /\b(?:sk-[\w-]{8,}|[sr]k_(?:live|test)_\w+|whsec_\w+|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{12,}|xox[a-z]-[\w-]{8,}|xapp-[\w-]{8,}|A(?:KIA|SIA)[A-Z0-9]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|npm_\w{20,}|eyJ[\w-]{8,}(?:\.[\w-]+){1,2})/g
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
@@ -55,6 +56,7 @@ export function redact(text: string): string {
     .replace(NAMED_BY_COLON, `$1${HIDDEN}`)
     .replace(NAMED_BY_FLAG, `$1${HIDDEN}`)
     .replace(NAMED_IN_WORDS, `$1${HIDDEN}`)
+    .replace(NAMED_BEFORE_A_VALUE, `$1${HIDDEN}`)
     .replace(KNOWN_TOKEN, HIDDEN)
     .replace(CLOUD_KEY, HIDDEN)
     .replace(LONG_RUN, run => (looksGenerated(run) ? HIDDEN : run))

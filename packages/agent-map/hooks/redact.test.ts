@@ -20,6 +20,8 @@ const SECRETS: Record<string, string> = {
   'an address query': `https://a.test/?token=${CANARY}&page=1`,
   'an authorization header': `Authorization: Basic ${CANARY}`,
   'a sentence': `The password is ${CANARY}`,
+  'a password named with no verb': `Is the password fake-${CANARY} still right?`,
+  'a secret named with no verb': `use secret ${CANARY} here`,
   'a private key': `-----BEGIN RSA PRIVATE KEY-----\n${CANARY}\n-----END RSA PRIVATE KEY-----`,
   'a short pass name': `DB_PASS=${CANARY}`,
   'an attached login': `curl -uadmin:${CANARY} https://a.test`,
