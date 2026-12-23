@@ -40,7 +40,7 @@ ALL_ALLOWED = {
     "empty header": "| | |\n|---|---|\n| a | b |",
     "short separator": "| a | b |\n|-|-|\n| ↑ | ↓ |\n| | |",
     "caret line": "```\n    x = (\n        ^\nSyntaxError\n```",
-    "annotations": "```\ndef a() -> int\ndef b() -> str\nx: 30  ← was 10\ny: 5  <-- was 3\n+-- add it\n+--max 3\n```",
+    "annotations": "```\ndef a() -> int\ndef b() -> str\nx: 30  ← was 10\ny: 5  <-- was 3\n+-- add it\n+--max 3\n`--json` prints.\n`--quiet` hides.\n```",
     "arrow prose": "Cookies --> Clear, Settings -> Privacy.\n- old → new\n- red → green",
     "tables": "| from | to |\n|------|----|\n| a → b | c |\n\nfrom | to\n-----|----\na | b",
     "mermaid": "```mermaid\nflowchart TD\n  A --> B\n  B --> C\n```",
