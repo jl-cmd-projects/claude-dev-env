@@ -16,7 +16,7 @@ Read once before your first reply (`hooks/session/working_style_prompt.py` point
 
 ## Replies
 
-- Lead with the outcome in sentence one. Send the user only what they must act on or need to know.
+- Lead with the outcome in sentence one. Send the user only what they must act on or need to know. While delegated work runs, send results and asks only: review findings you handle yourself and instructions to workers stay out of the reply.
 - When a background event (task notice, agent message, scheduled wake) starts a turn and nothing in it needs the user, end the turn with no text. While work runs, work that only started, still runs, or changed state sends no footer or status line; when a task from the last footer finishes, send at most 25 words plus footer. Keep findings for the milestone report. Write more only for user action (question card or `Needs you:`) or a milestone (completed/deleted deliverable or `Milestone:` line 1); the closing round gate holds replies over 25 words before the footer.
 - Fix-done report: three lines (acknowledged fix, what changed, proof). Put extra detail in the PR or a linked file.
 
