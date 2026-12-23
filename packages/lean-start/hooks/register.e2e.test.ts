@@ -18,9 +18,9 @@ test('a long description is cut, and the text around the list stays', async ($, 
   expect(text).toMatch(/^Skills:\n\n- chart: Draws a chart [^\n]{60,90}…\n- a:b: Short\.\nClosing rule\.\n<\/system-reminder>$/)
 })
 
-test('a description that sets a rule, a quoted one and a saved skill file stay whole', async ($, on) => {
+test('a description with a limit word, a quoted one and a saved skill file stay whole', async ($, on) => {
   echo(on as never)
-  const limits = ['Always', 'Never', 'Must', 'Requires', 'Mandatory', 'Only', 'Solely', 'Not', 'Cannot', 'Avoid', 'Except', 'Unless', 'Skip', 'Before', "Don't"]
+  const limits = ['Always', 'Never', 'Must', 'Requires', 'Mandatory', 'Only', 'Solely', 'Not', 'Cannot', 'Avoid', 'Except', 'Unless', 'Skip', 'Before', 'After', 'Instead', 'Rather than', "Don't"]
   const listing = `${limits.map((limit, position) => `- ship${position}: ${LONG} ${limit}`).join('\n')}\n- mcp: "${LONG}"\n- ledger: C:/${'folder/'.repeat(20)}ledger.md`
   expect((await $.prompt.attachment(attachment('skill_listing', listing))).text).toBe(listing)
 })
