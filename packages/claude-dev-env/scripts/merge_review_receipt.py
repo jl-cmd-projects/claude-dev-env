@@ -94,21 +94,21 @@ if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking.merge_review_gate_parts.receipts import (
+    has_held_security_finding,
+    has_open_security_finding,
+    mark_security_finding,
     is_clean_open_pass,
     is_clean_receipt,
     is_filed_receipt,
     is_issue_link_in,
     is_past_full_passes,
     is_round_capped,
-    numbered_receipts_in,
     open_receipt_path,
     open_rounds_on,
     read_receipt,
     receipt_path,
     recorded_pass_number,
     same_commit,
-    security_heads_of,
-    unreadable_receipts_in,
 )
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
@@ -144,7 +144,6 @@ from hooks_constants.merge_review_gate_constants import (
     OPEN_TARGET_WORD,
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
     PENDING_REVIEW_STATE,
-    PARTIAL_RECEIPT_SUFFIX_TEMPLATE,
     POINTS_AT_OPTION_TEMPLATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
@@ -169,7 +168,6 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
-    RECEIPT_SECURITY_HEADS_KEY,
     RECEIPT_SECURITY_KEY,
     REMOTE_TRACKING_REFERENCE_PREFIX,
     REPOSITORY_FULL_NAME_KEY,
@@ -267,7 +265,7 @@ def _next_pass_number(
         no receipt, 3 earlier heads a review bot reviewed -> 4
         --filed, previous receipt pass 1, 3 earlier ones -> 4
 
-    The command stops earlier when a stored receipt cannot be read. A local pass
+    A previous receipt that cannot be read counts as no receipt. A local pass
     past the full pass count already allows a filed pass, so GitHub is not
     read for it.
 
@@ -504,7 +502,8 @@ def _refuse_a_round_past_the_cap(
     if (
         all_previous_fields is None
         or not is_round_capped(owner, repo)
-        or _is_among(str(all_previous_fields.get(RECEIPT_HEAD_KEY)), security_heads_of(all_previous_fields))
+        or has_open_security_finding(all_previous_fields)
+        or has_held_security_finding(str(all_previous_fields.get(RECEIPT_HEAD_KEY)))
         or is_clean_open_pass(all_previous_fields)
         or is_clean_receipt(all_previous_fields, owner, repo, number)
         or is_filed_receipt(all_previous_fields, owner, repo, number)
@@ -1163,9 +1162,7 @@ def _write_receipt(slug: str, number: int, all_receipt_fields: dict[str, object]
 
 def _write_receipt_at(path: Path, all_receipt_fields: dict[str, object]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial_path = path.with_suffix(PARTIAL_RECEIPT_SUFFIX_TEMPLATE.format(process_id=os.getpid()))
-    partial_path.write_text(json.dumps(all_receipt_fields) + "\n", encoding="utf-8")
-    os.replace(partial_path, path)
+    path.write_text(json.dumps(all_receipt_fields) + "\n", encoding="utf-8")
     return path
 
 
@@ -1342,6 +1339,7 @@ def _record_open_pass(
     except ValueError as problem:
         parser.error(str(problem))
     if is_clean_open_pass(_open_receipt(parsed.head, parsed.findings, all_rulings)):
+        _settle_security_finding(parsed)
         ruled_out_note = (
             f" ({parsed.ruled_out} findings ruled out: {RULING_SEPARATOR.join(all_rulings)})"
             if parsed.ruled_out
@@ -1431,12 +1429,6 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
     if not is_open_pass and not parsed.number.isdigit():
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
     parsed.number = parsed.number if is_open_pass else int(parsed.number)
-    all_damaged_paths = unreadable_receipts_in(*parsed.slug.split("/", 1))
-    if all_damaged_paths:
-        parser.error(
-            f"the stored receipt {all_damaged_paths[0]} cannot be read, and it may hold an open security "
-            "finding: restore it, or remove it and record again each pass it held, then run this again"
-        )
     record_pass = _record_open_pass if is_open_pass else _record_numbered_pass
     try:
         return record_pass(parser, parsed, stdout)
@@ -1444,22 +1436,17 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         parser.error(str(problem))
 
 
-def _is_among(head: str, all_heads: Sequence[str]) -> bool:
-    return any(same_commit(each_head, head) for each_head in all_heads)
-
-
 def _checked_security_fields(
     parser: argparse.ArgumentParser,
     parsed: argparse.Namespace,
     *all_stored_receipts: dict[str, object],
 ) -> dict[str, object]:
-    """Return the security fields to store, or stop on a record that would lose a finding.
+    """Return the security count to store, or stop on a record that would lose a finding.
 
     A head once recorded with a security finding never takes ``--filed``, and
-    a later record of it keeps ``--security`` or rules out every finding. The
-    heads carry over from receipt to receipt, so a record of another head in
-    between does not clear them, and the receipts of every pull request in
-    the repository are read.
+    a later record of it keeps ``--security`` or rules out every finding. An
+    open finding is marked before the receipt is written, and the gate denies
+    that head until ``_settle_security_finding`` marks it ruled out.
 
     Args:
         parser: The parser that reports the refusal.
@@ -1467,18 +1454,14 @@ def _checked_security_fields(
         all_stored_receipts: The receipts already stored for the pull request and the head.
 
     Returns:
-        The open security count and the heads that held one, each left out when empty.
+        The open security count, left out when there is none.
     """
     if not 0 <= parsed.security <= parsed.findings - parsed.ruled_out:
         parser.error("--security must be between 0 and the findings left after --ruled-out")
-    all_security_heads = [
-        each_head
+    is_security_head = has_held_security_finding(parsed.head) or any(
+        has_open_security_finding(each_receipt)
+        and same_commit(str(each_receipt.get(RECEIPT_HEAD_KEY)), parsed.head)
         for each_receipt in all_stored_receipts
-        for each_head in security_heads_of(each_receipt)
-    ]
-    is_security_head = _is_among(parsed.head, all_security_heads) or any(
-        _is_among(parsed.head, security_heads_of(each_receipt))
-        for each_receipt in numbered_receipts_in(*parsed.slug.split("/", 1))
     )
     if parsed.filed.strip() and (parsed.security or is_security_head):
         parser.error("a security finding is never filed: fix it in this pull request, then review the new head")
@@ -1487,12 +1470,15 @@ def _checked_security_fields(
             "this head is recorded with a security finding: fix it and review the new head, record "
             "it again with --security, or rule out every finding with --ruled-out and --rulings"
         )
-    if parsed.security or is_security_head:
-        all_security_heads.append(parsed.head)
-    all_fields: dict[str, object] = {RECEIPT_SECURITY_KEY: parsed.security} if parsed.security else {}
-    if all_security_heads:
-        all_fields[RECEIPT_SECURITY_HEADS_KEY] = list(dict.fromkeys(all_security_heads))
-    return all_fields
+    if parsed.security:
+        mark_security_finding(parsed.head, is_open=True)
+        return {RECEIPT_SECURITY_KEY: parsed.security}
+    return {}
+
+
+def _settle_security_finding(parsed: argparse.Namespace) -> None:
+    if parsed.ruled_out and has_held_security_finding(parsed.head):
+        mark_security_finding(parsed.head, is_open=False)
 
 
 def _checked_filed_link(
@@ -1596,6 +1582,7 @@ def _record_numbered_pass(
     _write_receipt(parsed.slug, parsed.number, receipt)
     target = f"{parsed.slug}#{parsed.number} {parsed.head}"
     if is_clean_receipt(receipt, owner, repo, parsed.number):
+        _settle_security_finding(parsed)
         ruled_out_note = (
             f" ({parsed.ruled_out} findings ruled out: {rulings})" if parsed.ruled_out else ""
         )

@@ -82,6 +82,7 @@ from blocking.merge_review_gate_parts.receipts import (
     is_clean_receipt,
     is_filed_receipt,
     is_round_capped,
+    is_security_finding_open,
     read_receipt,
     receipt_path,
     same_commit,
@@ -134,6 +135,7 @@ from hooks_constants.merge_review_gate_constants import (
     NAMED_BASE_TEMPLATE,
     NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE,
     NO_CLEAN_REVIEW_REASON_TEMPLATE,
+    OPEN_SECURITY_REASON_TEMPLATE,
     NUMBER_FIELD,
     OPTION_WITH_VALUE_PATTERN,
     OWNER_FIELD,
@@ -235,6 +237,8 @@ def open_deny_reason(request: OpenRequest) -> str | None:
         return EXPANDED_WORDS_REASON
     if not request.head:
         return UNKNOWN_OPEN_TARGET_REASON
+    if is_security_finding_open(request.head):
+        return OPEN_SECURITY_REASON_TEMPLATE.format(slug=request.slug, head=request.head)
     if has_clean_open_review(request.owner, request.repo, request.head):
         if not request.is_push_target_known:
             return UNKNOWN_PUSH_TARGET_REASON_TEMPLATE.format(
@@ -658,6 +662,8 @@ def deny_reason(request: MergeRequest) -> str | None:
         return UNKNOWN_TARGET_REASON
     if _is_exempt(request.slug):
         return None
+    if request.pinned_head and is_security_finding_open(request.pinned_head):
+        return OPEN_SECURITY_REASON_TEMPLATE.format(slug=request.slug, head=request.pinned_head)
     numbered_receipt = _numbered_receipt(request)
     numbered_head = _receipt_head(numbered_receipt)
     pass_on_pinned_head = (

@@ -460,7 +460,6 @@ ALL_RECEIPT_DIRECTORY_SEGMENTS = (".claude", "merge-reviews")
 RECEIPT_FILE_NAME_TEMPLATE = "{owner}__{repo}__{number}.json"
 OPEN_RECEIPT_DIRECTORY_NAME = "heads"
 OPEN_RECEIPT_FILE_NAME_TEMPLATE = "{owner}__{repo}__{head}.json"
-PARTIAL_RECEIPT_SUFFIX_TEMPLATE = ".{process_id}.partial"
 OPEN_RECEIPT_GLOB_TEMPLATE = "*__{repo}__*.json"
 OPEN_TARGET_WORD = "open"
 REPOSITORY_SEPARATOR = ","
@@ -473,7 +472,9 @@ RECEIPT_RULING_LINES_KEY = "ruling_lines"
 RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
 RECEIPT_SECURITY_KEY = "security"
-RECEIPT_SECURITY_HEADS_KEY = "security_heads"
+SECURITY_MARK_DIRECTORY_NAME = "security"
+SECURITY_HELD_SUFFIX = ".held"
+SECURITY_RULED_OUT_SUFFIX = ".ruled-out"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
 ROUND_CAP_NOTE = (
@@ -484,6 +485,11 @@ ROUND_CAP_NOTE = (
     "once you record it at the head it saw."
 )
 
+OPEN_SECURITY_REASON_TEMPLATE = (
+    "{slug} at {head} is recorded with an open security finding. Fix it in this pull request and "
+    "review the new head, or rule out every finding at this head and record it again with "
+    "`--ruled-out` and `--rulings`. A security finding is never filed."
+)
 NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "{slug}#{number} has no clean review on the head you are merging. Run the review "
     "loop, three full passes with fixes: review the pull request head with "

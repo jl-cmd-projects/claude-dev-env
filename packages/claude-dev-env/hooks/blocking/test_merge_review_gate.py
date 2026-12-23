@@ -3305,37 +3305,49 @@ def test_should_not_file_on_a_count_taken_while_github_was_unread(
     assert "pass 1" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("target", ["open", "12"])
-def test_should_stop_when_a_stored_receipt_cannot_be_read(
-    target: str, rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+def test_should_deny_a_merge_and_an_open_at_a_head_with_an_open_security_finding(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    _record("open", rounds[4], 0)
+    assert _reason(_merge_tool(rounds[4])) is None
+    _record("13", rounds[4], 1, "--security", "1")
+    assert "open security finding" in _deny_reason(_merge_tool(rounds[4]))
+    assert "open security finding" in _deny_reason(_create_tool(branch_checkout[0]))
+    _record("13", rounds[4], 1, "--ruled-out", "1", "--rulings", "see-thread")
+    assert "open security finding" in _deny_reason(_merge_tool(rounds[4]))
+    _record("12", rounds[4], 1, "--ruled-out", "1", "--rulings", RULINGS_LINK)
+    assert _reason(_merge_tool(rounds[4])) is None
+
+
+def test_should_keep_a_security_finding_through_a_later_head_and_a_damaged_receipt(
+    rounds: list[str], receipt_folder: Path
+) -> None:
+    _record("open", rounds[3], 0)
+    _record("12", rounds[3], 1, "--security", "1")
+    _record("12", rounds[4], 0)
+    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
+    (receipt_folder / "acme__tools__12.json").write_text("{")
+    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 0)
+
+
+def test_should_deny_a_filed_head_whose_security_finding_landed_during_the_record(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for each_head in rounds[:3]:
-        _record(target, each_head, 1)
-    _record(target, rounds[3], 1, "--security", "1")
-    damaged_path = receipt_folder / (
-        f"heads/acme__tools__{rounds[3]}.json" if target == "open" else "acme__tools__12.json"
-    )
-    damaged_path.write_text('{"head": "')
-    for each_target in ("open", "12"):
-        for all_options in (["--filed", ISSUE_LINK], []):
-            with pytest.raises(SystemExit):
-                _record(each_target, rounds[3], 1, *all_options)
-            assert f"{damaged_path.name} cannot be read" in capsys.readouterr().err
+        _record("12", each_head, 1)
+
+    def record_security_meanwhile(*_all_arguments: str) -> bool:
+        _record("12", rounds[3], 1, "--security", "1")
+        return True
+
+    monkeypatch.setattr(merge_review_receipt, "_is_served_issue", record_security_meanwhile)
+    _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    assert "open security finding" in _deny_reason(_merge_tool(rounds[3]))
 
 
-def test_should_leave_the_old_receipt_whole_when_a_write_stops_midway(
-    rounds: list[str], receipt_folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _record("12", rounds[0], 1, "--security", "1")
-    stored_path = receipt_folder / "acme__tools__12.json"
-    stored_text = stored_path.read_text()
-
-    def stop_midway(path: Path, text: str, **_all_options: object) -> int:
-        with path.open("w") as partial_file:
-            partial_file.write(text[:5])
-        raise OSError("disk full")
-
-    monkeypatch.setattr(Path, "write_text", stop_midway)
-    with pytest.raises(OSError, match="disk full"):
-        _record("12", rounds[1], 0)
-    assert stored_path.read_text() == stored_text
+def test_should_hold_a_security_finding_after_the_repository_changes_owner(rounds: list[str]) -> None:
+    merge_review_receipt.main(["old/tools", "open", rounds[4], "1", "--security", "1"], io.StringIO())
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)

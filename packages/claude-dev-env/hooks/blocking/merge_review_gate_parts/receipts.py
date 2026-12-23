@@ -37,10 +37,12 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
-    RECEIPT_SECURITY_HEADS_KEY,
     RECEIPT_SECURITY_KEY,
     RULING_REFERENCE_PATTERN,
     RULINGS_LINK_PATTERN,
+    SECURITY_HELD_SUFFIX,
+    SECURITY_MARK_DIRECTORY_NAME,
+    SECURITY_RULED_OUT_SUFFIX,
 )
 from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
@@ -248,63 +250,54 @@ def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:
     return _is_count(security_count) and security_count > 0
 
 
-def security_heads_of(all_receipt_fields: dict[str, object]) -> list[str]:
-    """Return the heads a receipt says held a security finding.
-
-    ::
-
-        {head: abc1234, security: 1}                -> [abc1234]
-        {head: def5678, security_heads: [abc1234]}  -> [abc1234]
-        {head: abc1234, findings: 2}                -> []
-
-    Args:
-        all_receipt_fields: The parsed receipt of one review pass.
-
-    Returns:
-        The listed heads, and the receipt's own head while its security finding is open.
-    """
-    all_listed_heads = all_receipt_fields.get(RECEIPT_SECURITY_HEADS_KEY)
-    all_heads = [str(each) for each in all_listed_heads] if isinstance(all_listed_heads, list) else []
-    if has_open_security_finding(all_receipt_fields):
-        all_heads.append(str(all_receipt_fields.get(RECEIPT_HEAD_KEY)))
-    return all_heads
+def _has_security_mark(head: str, suffix: str) -> bool:
+    folder = receipt_directory() / SECURITY_MARK_DIRECTORY_NAME
+    return any(same_commit(each_path.stem, head) for each_path in folder.glob(f"*{suffix}"))
 
 
-def unreadable_receipts_in(owner: str, repo: str) -> list[Path]:
-    """Return the stored receipt files of a repository that cannot be read.
+def has_held_security_finding(head: str) -> bool:
+    """Return whether any pass ever recorded a security finding at a commit.
+
+    The mark is a file of its own, named by the commit alone, so no later
+    record, damaged receipt, other pull request or new repository owner hides it.
 
     Args:
-        owner: Repository owner.
-        repo: Repository name.
+        head: A full or abbreviated commit.
 
     Returns:
-        The damaged files, for numbered passes and for passes before the open.
+        True once a pass recorded a security finding there, also after it was ruled out.
     """
-    pattern_path = open_receipt_path(owner, repo, "*")
-    all_folders = (receipt_directory(), pattern_path.parent)
-    return [
-        each_path
-        for each_folder in all_folders
-        for each_path in sorted(each_folder.glob(pattern_path.name))
-        if read_receipt(each_path) is None
-    ]
+    return _has_security_mark(head, SECURITY_HELD_SUFFIX)
 
 
-def numbered_receipts_in(owner: str, repo: str) -> list[dict[str, object]]:
-    """Return every numbered pull request receipt stored for a repository.
+def is_security_finding_open(head: str) -> bool:
+    """Return whether a security finding recorded at a commit still waits for a ruling.
 
     Args:
-        owner: Repository owner.
-        repo: Repository name.
+        head: A full or abbreviated commit.
 
     Returns:
-        The parsed receipts, unreadable files left out.
+        True when a security finding was recorded there and not ruled out since.
     """
-    file_name = RECEIPT_FILE_NAME_TEMPLATE.format(
-        owner=owner.casefold(), repo=repo.casefold(), number="*"
-    )
-    all_receipts = (read_receipt(each_path) for each_path in receipt_directory().glob(file_name))
-    return [each_receipt for each_receipt in all_receipts if each_receipt]
+    return has_held_security_finding(head) and not _has_security_mark(head, SECURITY_RULED_OUT_SUFFIX)
+
+
+def mark_security_finding(head: str, is_open: bool) -> None:
+    """Store that a commit holds a security finding, or that it was ruled out.
+
+    Args:
+        head: The commit the pass reviewed.
+        is_open: True while the finding is open, False once it is ruled out.
+    """
+    folder = receipt_directory() / SECURITY_MARK_DIRECTORY_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    if not is_open:
+        (folder / f"{head.casefold()}{SECURITY_RULED_OUT_SUFFIX}").touch()
+        return
+    (folder / f"{head.casefold()}{SECURITY_HELD_SUFFIX}").touch()
+    for each_path in folder.glob(f"*{SECURITY_RULED_OUT_SUFFIX}"):
+        if same_commit(each_path.stem, head):
+            each_path.unlink(missing_ok=True)
 
 
 def open_rounds_on(
