@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.213.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.0...claude-dev-env-v8.213.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **working-style:** keep internal process out of replies ([#3181](https://github.com/jl-cmd-projects/claude-dev-env/issues/3181)) ([6edf735](https://github.com/jl-cmd-projects/claude-dev-env/commit/6edf735bde330701c56634545326e5a7bd4b1d13))
+
 ## [8.213.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.3...claude-dev-env-v8.213.0) (2026-12-23)
 
 
