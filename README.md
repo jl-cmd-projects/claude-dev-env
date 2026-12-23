@@ -286,7 +286,7 @@ Automated enforcement that runs on Claude Code events. The installer detects you
 | AskUserQuestion | `attention-needed-notify` | Desktop notification when Claude needs your input |
 | mcp__hearthbot__start_thread_session | `thread_spawn_pace_hook` | When the five-hour (if the account has one) or seven-day usage window runs ahead of its clock after its first 10%, or usage cannot be read, moves the thread to Opus 5.6 at low effort |
 | Agent\|Task\|mcp__hearthbot__start_thread_session\|multi_agent_v1__spawn_agent\|Workflow\|mcp__github__actions_run_trigger | `spawn_readiness_hook` | Adds a reminder to an agent spawn when the transcript shows no read step since the request or no answer to an interactive question (AskUserQuestion, a decision card, or a widget). The spawn runs with its normal permission flow. A brief line that starts `Scope settled:` passes the interview check, and the hook logs it. A workflow dispatch counts when its inputs carry a `prompt`. A Codex spawn gets one reminder, because Codex documents its transcript format as unstable for hooks |
-| Artifact\|Skill\|mcp__claude-artifacts__guide | `artifact_template_pointer` | Adds one paragraph routing by scope: a self-updating page for work someone watches, a fresh drawing for a status or progress report, one flow, one comparison or an explainer unless the person asks for another shape, the decision page for questions, html-plan for a multi-part plan or evidence, and the template README for any other page, when a session starts an artifact page (an `Artifact` quickstart, the artifacts guide tool or the `artifact-design` skill) |
+| Artifact\|Skill | `artifact_template_pointer` | Adds one paragraph routing by scope: the diagram template for a status or progress report, one flow or one comparison unless the person asks for another shape, the decision page for questions, html-plan for a multi-part plan or evidence, and the template README for any other page, when a session starts an artifact page (an `Artifact` quickstart or the `artifact-design` skill) |
 | Bash\|PowerShell | `npx_pele_guidance` | When a command runs `npx pele`, which fails because pele is a library with no command, adds a Node snippet that renders with the installed copy, or points to the pele.run playground when no copy is installed. The command runs with its normal permission flow |
 | Bash\|PowerShell\|mcp__\*__create_pull_request | `pieces_per_level_note` | When a `git commit` subject or a pull request title joins verb-led clauses, or a pull request body holds several without/with proof pairs or bold-led topic bullets, adds one note that names the pieces and says each gets its own commit and its own pull request based on `main`. Never blocks |
 | * | `step_note_gate` | Off by default; after `/step-notes on`, asks for a short status line before each tool call |
@@ -318,6 +318,15 @@ If you prefer the Claude Code plugin system over npm:
 
 ```bash
 claude plugin install jl-cmd/claude-dev-env
+```
+
+## agent-map Plugin
+
+[agent-map](packages/agent-map/README.md) draws the big picture of a running agent above the message box. The installer does not add it. Install it from this repository's marketplace:
+
+```bash
+claude plugin marketplace add jl-cmd-projects/claude-dev-env
+claude plugin install agent-map@claude-dev-env
 ```
 
 ## Recommended Companion Plugins
