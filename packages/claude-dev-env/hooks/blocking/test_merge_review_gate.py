@@ -3254,3 +3254,23 @@ def test_should_check_the_cap_when_two_branches_point_at_a_detached_head(
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_refuse_to_file_when_github_does_not_list_the_pull_requests(
+    target: str, rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    answer_from_github = merge_review_receipt._github_answer
+    monkeypatch.setattr(
+        merge_review_receipt,
+        "_github_answer",
+        lambda api_path, *all_limits: None if "state=all" in api_path else answer_from_github(api_path),
+    )
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
+    assert "GitHub could not be read" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 1)
+    assert "used up" in capsys.readouterr().err

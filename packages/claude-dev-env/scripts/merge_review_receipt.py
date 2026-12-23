@@ -284,7 +284,9 @@ def _next_pass_number(
     is_fresh_session = previous_receipt is None
     if not (should_read_github or is_fresh_session) or local_pass_number > FULL_REVIEW_PASS_COUNT:
         return local_pass_number
-    reviewed_pass_number = _earlier_review_round_count(owner, repo, number, head) + 1
+    reviewed_pass_number = (
+        _earlier_review_round_count(owner, repo, number, head, is_filing=should_read_github) + 1
+    )
     return max(local_pass_number, reviewed_pass_number)
 
 
@@ -299,7 +301,9 @@ def _local_pass_number(all_previous_receipt_fields: dict[str, object] | None, he
     return previous_pass_number if is_same_pass else previous_pass_number + 1
 
 
-def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -> int:
+def _earlier_review_round_count(
+    owner: str, repo: str, number: int, head: str, is_filing: bool = False
+) -> int:
     """Return how many earlier commits of the pull request had a review round.
 
     Earlier commits are the ones the pull request lists before the head. The
@@ -337,6 +341,7 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         repo: Repository name.
         number: Pull request number.
         head: The commit the pass reviewed, left out of the count.
+        is_filing: True when the record carries ``--filed``, so an unread list raises.
 
     Returns:
         The count, from 0 to the full pass count.
@@ -344,7 +349,9 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
     all_round_heads = [
         str(each_round[RECEIPT_HEAD_KEY])
-        for each_round in _rounds_apart_from(head, _pull_request_rounds(owner, repo, number, deadline))
+        for each_round in _rounds_apart_from(
+            head, _pull_request_rounds(owner, repo, number, deadline, is_filing)
+        )
     ]
     all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline)
     if all_earlier_shas is None:
@@ -375,8 +382,18 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         executor.shutdown(wait=True, cancel_futures=True)
 
 
+class UnreadPullRequestsError(Exception):
+    """Raised when a pass is being filed and GitHub does not list the branch's pull requests."""
+
+    def __init__(self, branch: str) -> None:
+        super().__init__(
+            f"GitHub could not be read for the pull requests of {branch}, so the round count is not "
+            "certain and --filed is refused: check that gh can read the repository, then run this again"
+        )
+
+
 def _branch_pull_requests(
-    owner: str, repo: str, branch: str, deadline: float | None = None
+    owner: str, repo: str, branch: str, is_filing: bool, deadline: float | None = None
 ) -> list[dict[str, object]]:
     all_pull_requests = _github_answer(
         BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE.format(
@@ -385,6 +402,8 @@ def _branch_pull_requests(
         deadline,
     )
     if not isinstance(all_pull_requests, list):
+        if is_filing:
+            raise UnreadPullRequestsError(branch)
         return []
     return [each_entry for each_entry in all_pull_requests if isinstance(each_entry, dict)]
 
@@ -395,7 +414,8 @@ def _current_rounds(
     """Return the rounds recorded on a branch since its last closed pull request.
 
     The count reads the branch name, so a rebase or an amend keeps it. When
-    GitHub cannot be read, every round recorded on the branch counts::
+    GitHub cannot be read, every round recorded on the branch counts and
+    ``--filed`` is refused::
 
         4 rounds, no closed pull request            -> 4 rounds
         4 rounds, then a close, then 1 round        -> 1 round
@@ -421,13 +441,13 @@ def _current_rounds(
 
 
 def _pull_request_rounds(
-    owner: str, repo: str, number: int, deadline: float
+    owner: str, repo: str, number: int, deadline: float, is_filing: bool = False
 ) -> list[dict[str, object]]:
     branch = _pull_request_branch(owner, repo, number, deadline) if is_round_capped(owner, repo) else None
     if branch is None or not open_rounds_on(owner, repo, branch):
         return []
     return _current_rounds(
-        owner, repo, branch, _branch_pull_requests(owner, repo, branch, deadline)
+        owner, repo, branch, _branch_pull_requests(owner, repo, branch, is_filing, deadline)
     )
 
 
@@ -1277,7 +1297,9 @@ def _checked_open_round(
     all_rounds: list[dict[str, object]] = []
     all_branches = [str(branch)] if branch else _branches_at(parsed.head)
     for each_branch in all_branches if is_round_capped(owner, repo) else []:
-        all_pull_requests = _branch_pull_requests(owner, repo, each_branch)
+        all_pull_requests = _branch_pull_requests(
+            owner, repo, each_branch, is_filing=bool(parsed.filed.strip())
+        )
         _refuse_an_open_pass_on_a_numbered_review(parser, owner, repo, all_pull_requests)
         all_rounds = max(
             all_rounds, _current_rounds(owner, repo, each_branch, all_pull_requests), key=len
@@ -1413,7 +1435,10 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
     parsed.number = parsed.number if is_open_pass else int(parsed.number)
     record_pass = _record_open_pass if is_open_pass else _record_numbered_pass
-    return record_pass(parser, parsed, stdout)
+    try:
+        return record_pass(parser, parsed, stdout)
+    except UnreadPullRequestsError as problem:
+        parser.error(str(problem))
 
 
 def _is_among(head: str, all_heads: Sequence[str]) -> bool:
