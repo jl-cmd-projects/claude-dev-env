@@ -1,14 +1,14 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressGroup, pressMark, pressMove, showEarlier } from './drill'
+import { BEADS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressGroup, pressMark, pressMove, pressPart, showEarlier } from './drill'
 import type { GroupView } from './drill'
 import { movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
 import { ICON_SIZE, TILE_HEIGHT, colorOf, icon, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
-import { rowsOf, runsOf, shortLabel } from './ribbon'
-import type { Run, StepRow } from './ribbon'
+import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
+import type { Part, Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
 import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, glyphOf, hasContent, standingOf, stepsOf } from './view'
@@ -204,6 +204,9 @@ function wordTiles<Item>(table: Table, scene: Scene, items: readonly Item[], isK
   )
 }
 
+const partTiles = (table: Table, scene: Scene, actions: readonly AgentMapAction[]): RenderElement =>
+  wordTiles<Part>(table, scene, partsOf(actions), () => false, part => wordTile(table, scene, `part:${part.id}`, part.label, part.actions, scene.press(pressPart(part))))
+
 const actionTiles = (table: Table, scene: Scene, actions: readonly AgentMapAction[]): RenderElement =>
   wordTiles<AgentMapAction>(table, scene, actions, action => action.id === scene.drill.actionId, action =>
     wordTile(table, scene, `action:${action.id}`, shortLabel(action), [action], scene.press(pressAction(action.id))),
@@ -244,7 +247,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       {step && step.title !== step.short && <Text weight="bold" wrap="truncate-end">{step.title}</Text>}
       {group.learned !== '' && edged(table, 'text', <Text wrap="wrap">{`Learned: ${group.learned}`}</Text>)}
-      {actionTiles(table, scene, group.actions)}
+      {step ? partTiles(table, scene, group.actions) : actionTiles(table, scene, group.actions)}
       {opened && actionDetail(table, opened)}
     </Box>
   )
@@ -255,7 +258,10 @@ function detail(table: Table, scene: Scene): RenderElement | null {
   return group ? groupDetail(table, scene, group) : null
 }
 
-const openedStepId = ({ drill }: Scene): string => (drill.group?.kind === 'step' ? drill.group.id : '')
+function openedStepId({ journal, drill }: Scene): string {
+  if (drill.group?.kind === 'step') return drill.group.id
+  return drill.group?.kind === 'part' ? (groupOf(journal, drill.group)?.actions[0]?.stepId ?? '') : ''
+}
 
 function moveSteps(table: Table, scene: Scene): RenderElement | null {
   const { Box, Text } = table
@@ -291,7 +297,7 @@ function moveSteps(table: Table, scene: Scene): RenderElement | null {
 export function drawMap(table: Table, scene: Scene): RenderElement {
   const { Box } = table
   const { journal, drill, isWorking } = scene
-  const isInMove = drill.moveId !== '' && drill.group?.kind === 'step'
+  const isInMove = drill.moveId !== '' && (drill.group?.kind === 'step' || drill.group?.kind === 'part')
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       {header(table, scene)}

@@ -1,5 +1,7 @@
 import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal } from '../types'
-import { stepsOf } from './view'
+import { partsOf } from './ribbon'
+import type { Part } from './ribbon'
+import { actionsOf, stepsOf } from './view'
 
 export type GroupView = { learned: string; actions: readonly AgentMapAction[] }
 
@@ -19,6 +21,10 @@ export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDri
 export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
 export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>
   drill.actionId === action.id ? paged(drill) : { ...paged(drill), group: { kind: 'step', id: action.stepId }, actionId: action.id }
+export const pressPart = (part: Part) => (drill: AgentMapDrill): AgentMapDrill => {
+  const [only, ...others] = part.actions
+  return only && others.length === 0 ? pressMark(only)(drill) : pressGroup({ kind: 'part', id: part.id })(drill)
+}
 export const pressAction = (actionId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
 export const showEarlier = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, pages: drill.pages + 1 })
 
@@ -27,6 +33,10 @@ export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupVi
     case 'step': {
       const step = stepsOf(journal).find(each => each.id === group.id)
       return step ? { learned: step.learned, actions: step.actions } : null
+    }
+    case 'part': {
+      const part = partsOf(actionsOf(journal)).find(each => each.id === group.id)
+      return part ? { learned: '', actions: part.actions } : null
     }
     case 'asked':
       return { learned: '', actions: [] }

@@ -9,6 +9,7 @@ export type AgentMapAction = {
   stepId: string
   kind: AgentMapKind
   label: string
+  place: string
   outcome: AgentMapOutcome
 }
 
@@ -35,7 +36,7 @@ export type AgentMapJournal = {
   serial: number
 }
 
-export type AgentMapGroup = { kind: 'step' | 'asked'; id: string }
+export type AgentMapGroup = { kind: 'step' | 'part' | 'asked'; id: string }
 export type AgentMapDrill = { moveId: string; group: AgentMapGroup | null; actionId: string; pages: number }
 
 declare module 'claude-code' {

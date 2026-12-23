@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, planChange } from './calls'
+import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange } from './calls'
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
@@ -69,7 +69,7 @@ export const register: Register = on => {
     }
     if (helperOf(call)) return next(e)
     const id = e.tool_use_id
-    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call) })
+    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call) })
     const answer = await next(e).catch(async (error: unknown) => {
       await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped' })
       throw error

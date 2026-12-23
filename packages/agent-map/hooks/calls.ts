@@ -1,4 +1,6 @@
 import type { AgentMapKind, AgentMapOutcome } from '../types'
+import { placeFor } from './places'
+import { boundedHead } from './redact'
 import { safeLine } from './text'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -63,6 +65,9 @@ export function labelOf(call: ToolCall): string {
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return safeLine(`${shape.verb} ${named}`, LABEL_LIMIT)
 }
+
+export const placeOf = (call: ToolCall): string =>
+  placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
 

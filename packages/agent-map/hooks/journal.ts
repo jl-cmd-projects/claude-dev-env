@@ -8,7 +8,7 @@ export type JournalEvent =
   | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; question: string }
-  | { kind: 'actionStarted'; id: string; shape: AgentMapKind; label: string }
+  | { kind: 'actionStarted'; id: string; shape: AgentMapKind; label: string; place: string }
   | { kind: 'actionEnded'; id: string; shape: AgentMapKind; outcome: AgentMapOutcome }
   | { kind: 'said'; intention: string; learned: string }
 
@@ -150,7 +150,7 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
     case 'turnEnded':
       return turnEnded(journal, event)
     case 'actionStarted':
-      return addAction(journal, { id: event.id, kind: event.shape, label: event.label })
+      return addAction(journal, { id: event.id, kind: event.shape, label: event.label, place: event.place })
     case 'actionEnded':
       return actionEnded(journal, event)
     case 'said':
