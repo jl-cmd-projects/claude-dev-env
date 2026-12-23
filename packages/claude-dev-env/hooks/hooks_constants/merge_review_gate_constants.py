@@ -465,6 +465,10 @@ RECEIPT_REVIEWED_HEADS_KEY = "reviewed_heads"
 RECEIPT_SECURITY_HEADS_KEY = "security_heads"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
+DEFAULT_BRANCH_FETCH_STEP = (
+    'In the checkout of the branch, run `git fetch origin "+refs/heads/*:refs/remotes/origin/*"` '
+    "and `git remote set-head origin --auto`"
+)
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
     "findings are fixed in a follow-up pull request. From round 4 on, file the open findings in one "
