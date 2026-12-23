@@ -41,6 +41,7 @@ import {
     retiredManagedPermissions,
 } from './merge_managed_permissions.mjs';
 import {
+    loadClaudeSettingsObject,
     mergeMissingSettingsDefaults,
     settingsDefaultsFromPackageSettings,
 } from './merge_settings_defaults.mjs';
@@ -2451,27 +2452,6 @@ function reportRetiredHookStandIns(allHookRootPaths, standInPaths) {
     console.log(
         `  Restart open sessions: this install retired ${allNames.join(', ')} and left an inert stand-in at each path, so a session started before it keeps working until you restart it.`,
     );
-}
-
-
-function loadClaudeSettingsObject(settingsPath) {
-    if (!existsSync(settingsPath)) {
-        return {};
-    }
-    const raw = readFileSync(settingsPath, 'utf8').trim();
-    if (!raw) {
-        return {};
-    }
-    let settings;
-    try {
-        settings = JSON.parse(raw);
-    } catch {
-        throw new Error('settings.json is malformed JSON. Fix it and rerun.');
-    }
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-        throw new Error('settings.json holds a value other than a JSON object. Fix it and rerun.');
-    }
-    return settings;
 }
 
 function mergeHooksAtPath(

@@ -13,10 +13,32 @@
  * the user's block lacks and keeps each variable the user already set.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+
 export const MANAGED_LIST_SETTING_KEYS = Object.freeze(['permissions']);
 
-function isPlainObject(candidate) {
+export function isPlainObject(candidate) {
     return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate);
+}
+
+export function loadClaudeSettingsObject(settingsPath) {
+    if (!existsSync(settingsPath)) {
+        return {};
+    }
+    const raw = readFileSync(settingsPath, 'utf8').trim();
+    if (!raw) {
+        return {};
+    }
+    let settings;
+    try {
+        settings = JSON.parse(raw);
+    } catch {
+        throw new Error('settings.json is malformed JSON. Fix it and rerun.');
+    }
+    if (!isPlainObject(settings)) {
+        throw new Error('settings.json holds a value other than a JSON object. Fix it and rerun.');
+    }
+    return settings;
 }
 
 function addMissingField(targetFields, fieldName, fieldDefault) {

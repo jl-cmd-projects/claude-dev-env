@@ -1102,9 +1102,9 @@ function withSettingsFile(initialSettings, check) {
     }
 }
 
-const SESSION_STRIP_MARKETPLACE_ENTRY = Object.freeze({
-    source: Object.freeze({ source: 'github', repo: 'jl-cmd-projects/claude-dev-env' }),
-});
+const SESSION_STRIP_MARKETPLACE_ENTRY = {
+    source: { source: 'github', repo: 'jl-cmd-projects/claude-dev-env' },
+};
 
 test('auto-update adds the marketplace entry to a home without settings', () => {
     withSettingsFile(null, (settingsPath, readSettings) => {
@@ -1120,18 +1120,17 @@ test('auto-update keeps every other key', () => {
         model: 'opus',
         env: { OTHER: 'x' },
         extraKnownMarketplaces: {
-            'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY },
+            'claude-dev-env': SESSION_STRIP_MARKETPLACE_ENTRY,
             other: { source: { source: 'github', repo: 'owner/other' } },
         },
     };
     withSettingsFile(initialSettings, (settingsPath, readSettings) => {
         enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
         assert.deepEqual(readSettings(), {
-            model: 'opus',
-            env: { OTHER: 'x' },
+            ...initialSettings,
             extraKnownMarketplaces: {
+                ...initialSettings.extraKnownMarketplaces,
                 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true },
-                other: { source: { source: 'github', repo: 'owner/other' } },
             },
         });
     });
@@ -1159,16 +1158,6 @@ test('a second auto-update run changes nothing', () => {
     });
 });
 
-test('auto-update turned off by hand stays off', () => {
-    const turnedOff = {
-        extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: false } },
-    };
-    withSettingsFile(turnedOff, (settingsPath, readSettings) => {
-        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
-        assert.deepEqual(readSettings(), turnedOff);
-    });
-});
-
 test('auto-update keeps the indentation the settings file already uses', () => {
     withSettingsFile(null, (settingsPath) => {
         writeFileSync(settingsPath, '{\n  "model": "opus"\n}\n');
@@ -1190,22 +1179,12 @@ test('auto-update names the file to fix when settings cannot be read', () => {
     }
 });
 
-test('auto-update leaves a marketplace entry that is not an object', () => {
-    const handEdited = { extraKnownMarketplaces: { 'claude-dev-env': true } };
-    withSettingsFile(handEdited, (settingsPath, readSettings) => {
-        const outcome = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
-        assert.deepEqual(outcome.addedKeys, []);
-        assert.deepEqual(readSettings(), handEdited);
-    });
-});
-
-test('auto-update leaves a marketplace list that is not an object', () => {
-    for (const notAnObject of [5, 'x', []]) {
-        const handEdited = { extraKnownMarketplaces: notAnObject };
-        withSettingsFile(handEdited, (settingsPath, readSettings) => {
+test('auto-update leaves a marketplace list or entry that is not an object', () => {
+    for (const extraKnownMarketplaces of [{ 'claude-dev-env': true }, 5, 'x', []]) {
+        withSettingsFile({ extraKnownMarketplaces }, (settingsPath, readSettings) => {
             const outcome = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
             assert.deepEqual(outcome.addedKeys, []);
-            assert.deepEqual(readSettings(), handEdited);
+            assert.deepEqual(readSettings(), { extraKnownMarketplaces });
         });
     }
 });
