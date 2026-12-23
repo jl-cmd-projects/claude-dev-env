@@ -4,7 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from hooks_constants.turn_review_gate_constants import BLOCK_REASON_TEMPLATE
+from hooks_constants.turn_review_gate_constants import (
+    BLOCK_REASON_TEMPLATE,
+    KEEP_OUT_OF_REPLY_TEXT,
+)
 from turn_review_claim import (
     _claim_locked_stop,
     _is_wake_prompt,
@@ -15,7 +18,7 @@ from turn_review_claim import (
 )
 from turn_review_findings import JudgeVerdict
 from turn_review_snapshot import working_tree_snapshot
-from turn_review_state import _Finding, _load_state, _ReviewState, _save_state
+from turn_review_state import _dismiss_path, _Finding, _load_state, _ReviewState, _save_state
 
 SESSION_ID = "claim-session"
 BASE_COMMIT = "a" * 40
@@ -163,8 +166,11 @@ def test_should_wake_with_the_rejections_in_id_order_and_the_new_findings(tmp_pa
         "Dismissal of TR-2 rejected: The diff still drops it. Fix it.\n"
         "Dismissal of TR-10 rejected: Nothing retries. Fix it.\n\n"
         + BLOCK_REASON_TEMPLATE.format(
-            all_findings="app:\n[TR-11] src/service.py:9 - The update is lost."
+            dismiss_path=_dismiss_path(SESSION_ID),
+            all_findings="app:\n[TR-11] src/service.py:9 - The update is lost.",
         )
+        + "\n\n"
+        + KEEP_OUT_OF_REPLY_TEXT
     )
     saved_state = _load_state(SESSION_ID)
     assert {each_id: each.status for each_id, each in saved_state.all_findings.items()} == {

@@ -323,8 +323,8 @@ RULINGS_LINK_PATTERN = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
     r"#issuecomment-\d+"
 )
-FILED_ISSUE_LINK_PATTERN = re.compile(
-    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/issues/(?P<number>\d+)"
+FILED_LINK_PATTERN = re.compile(
+    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?P<kind>issues|pull)/(?P<number>\d+)"
 )
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(
@@ -341,6 +341,11 @@ GITHUB_API_HOST = "github.com"
 FILED_ISSUE_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/{number}"
 FILED_ISSUE_PAGE_KEY = "html_url"
 FILED_ISSUE_PULL_REQUEST_KEY = "pull_request"
+PULL_REQUEST_LINK_KIND = "pull"
+PULL_REQUEST_BODY_KEY = "body"
+PULL_REQUEST_STATE_KEY = "state"
+PULL_REQUEST_MERGED_AT_KEY = "merged_at"
+OPEN_PULL_REQUEST_STATE = "open"
 PULL_REQUEST_COMMITS_API_PATH_TEMPLATE = (
     "repos/{owner}/{repo}/pulls/{number}/commits?per_page=100&page={page}"
 )
@@ -462,6 +467,7 @@ RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
 RECEIPT_SECURITY_KEY = "security"
 RECEIPT_REVIEWED_HEADS_KEY = "reviewed_heads"
+RECEIPT_ROUND_KEY = "round"
 RECEIPT_SECURITY_HEADS_KEY = "security_heads"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
@@ -469,11 +475,16 @@ DEFAULT_BRANCH_FETCH_STEP = (
     'In the checkout of the branch, run `git fetch origin "+refs/heads/*:refs/remotes/origin/*"` '
     "and `git remote set-head origin --auto`"
 )
+FOLLOW_UP_STEP_TEMPLATE = (
+    "fix these findings in a new follow-up pull request whose body says `Follow-up to #{number}`, "
+    "and record this head {target} with `--filed <follow-up pull request url>`"
+)
+ISSUE_STEP = "file these findings in one issue and record this pass again with --filed <issue url>"
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
-    "findings are fixed in a follow-up pull request. From round 4 on, file the open findings in one "
-    "issue and record the pass again with `--filed <issue url> --rounds <the 3 earlier reviewed "
-    "commits, comma separated>`. Only a security finding gets "
+    "findings are fixed in a new follow-up pull request. From round 4 on, record the pass again "
+    "with `--rounds <the 3 earlier reviewed commits, comma separated>`, and the open goes on. The "
+    "merge then asks for the follow-up pull request. Only a security finding gets "
     "another round. A round that ran with no receipt counts once you record it at the head it saw."
 )
 
@@ -488,8 +499,7 @@ NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "--rulings <link to the rulings comment on this pull request>` when every finding is "
     "ruled out. After the third pass, review the new head with `/code-review low {number}`, "
     "which names the pull request so the diff covers its base. If that pass still reports "
-    "findings, do not loop again: file one issue in {slug} that lists them, record the pass "
-    "with `--filed <issue url>`, and merge. Fix a security finding in this pull request or "
+    "findings, do not loop again: {follow_up_step}, and merge. Fix a security finding in this pull request or "
     "rule it out with evidence; never file it. Then merge pinned to the recorded head."
 )
 UNPINNED_MERGE_REASON_TEMPLATE = (

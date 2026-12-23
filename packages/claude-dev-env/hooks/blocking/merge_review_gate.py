@@ -5,9 +5,8 @@ request and fixes its findings in new commits. It then loops a code review
 on the pull request, fixing and pushing each finding, until one
 pass reports zero findings or every finding it reports is ruled out with a
 link to the posted rulings. After three full passes with fixes, a later pass
-whose findings the agent filed in one issue of the same repository also lets
-the merge go on. Passes before the open count, and one filed there lets the
-open go on. The merge names that exact head. The open names the head
+whose findings a follow-up pull request fixes also lets the merge go on.
+Passes before the open count, and a fourth one there lets the open go on. The merge names that exact head. The open names the head
 the pass saw or a fix commit on top of it::
 
     open, open receipt says 0 findings at abc123, branch head abc123 -> allow
@@ -22,7 +21,7 @@ the pass saw or a fix commit on top of it::
     merge, receipt says 0 findings at abc123, merge pinned to abc123 -> allow
     merge, open receipt clean at abc123, merge pinned to abc123      -> allow
     merge, receipt rules out all 3 findings with a link, pinned       -> allow
-    merge, pass 4 filed its findings in an issue, pinned to its head -> allow
+    merge, pass 4 names its follow-up pull request, pinned to its head -> allow
     merge, pass 3 names an issue for its findings                    -> deny, fix them
     merge, receipt at abc123, merge pinned to def456                 -> deny, review again
     merge, receipt at abc123, merge names no head                    -> deny, pin it
@@ -134,6 +133,8 @@ from hooks_constants.merge_review_gate_constants import (
     NAMED_BASE_TEMPLATE,
     NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE,
     NO_CLEAN_REVIEW_REASON_TEMPLATE,
+    FOLLOW_UP_STEP_TEMPLATE,
+    ISSUE_STEP,
     NUMBER_FIELD,
     OPTION_WITH_VALUE_PATTERN,
     OWNER_FIELD,
@@ -235,7 +236,7 @@ def open_deny_reason(request: OpenRequest) -> str | None:
         return EXPANDED_WORDS_REASON
     if not request.head:
         return UNKNOWN_OPEN_TARGET_REASON
-    if has_clean_open_review(request.owner, request.repo, request.head):
+    if has_clean_open_review(request.repo, request.head):
         if not request.is_push_target_known:
             return UNKNOWN_PUSH_TARGET_REASON_TEMPLATE.format(
                 slug=request.slug, head=request.head, branch=request.branch
@@ -247,6 +248,12 @@ def open_deny_reason(request: OpenRequest) -> str | None:
     if not request.branch:
         return no_pass_reason
     return _earlier_own_pass_denial(request, request.head, request.branch, no_pass_reason)
+
+
+def _follow_up_step(owner: str, repo: str, number: int) -> str:
+    if not is_round_capped(owner, repo):
+        return ISSUE_STEP
+    return FOLLOW_UP_STEP_TEMPLATE.format(number=number, target=f"under number {number}")
 
 
 def _no_earlier_pass_reason(request: OpenRequest, head: str) -> str:
@@ -670,7 +677,11 @@ def deny_reason(request: MergeRequest) -> str | None:
     fields = {"slug": request.slug, "number": request.number}
     accepted_head = _accepted_head(request, numbered_receipt)
     if accepted_head is None:
-        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(review_command=_review_command(), **fields)
+        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(
+            review_command=_review_command(),
+            follow_up_step=_follow_up_step(request.owner, request.repo, request.number),
+            **fields,
+        )
     if request.pinned_head is None and request.is_auto_merge:
         return AUTO_MERGE_REASON_TEMPLATE.format(head=accepted_head, **fields)
     if request.pinned_head is None:

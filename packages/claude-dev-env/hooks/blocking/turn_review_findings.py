@@ -15,7 +15,7 @@ when ``file`` is a changed path and ``line`` is a number. With no such array,
 each line that opens with a changed path, a colon and a line number counts,
 after an optional list marker, backtick or emphasis mark.
 
-The agent contests a finding with a reply line, and the judge answers in JSON::
+The agent contests a finding with a line in its dismissal file, and the judge answers in JSON::
 
     "Dismiss TR-3: the caller retries"  ->  {"TR-3": "the caller retries"}
     '[{"id": "TR-3", "verdict": "reject", "reason": "nothing retries"}]'
@@ -145,11 +145,11 @@ def finding_lines(review_text: str, all_changed_paths: list[str]) -> list[str]:
     ]
 
 
-def dismiss_requests(reply_text: str) -> dict[str, str]:
-    """Return the reason of each ``Dismiss TR-<n>: <reason>`` line in a reply, by finding id.
+def dismiss_requests(dismiss_text: str) -> dict[str, str]:
+    """Return the reason of each ``Dismiss TR-<n>: <reason>`` line, by finding id.
 
     Args:
-        reply_text: The text of the agent's last reply.
+        dismiss_text: The text of the session's dismissal file.
 
     Returns:
         The reason for each finding id, cut to its first
@@ -157,7 +157,7 @@ def dismiss_requests(reply_text: str) -> dict[str, str]:
     """
     prefix_pattern = re.compile(DISMISS_LINE_PREFIX_PATTERN)
     all_requests: dict[str, str] = {}
-    for each_line in reply_text.split(REPLY_LINE_SEPARATOR):
+    for each_line in dismiss_text.split(REPLY_LINE_SEPARATOR):
         prefix_match = prefix_pattern.match(each_line)
         if prefix_match is None:
             continue

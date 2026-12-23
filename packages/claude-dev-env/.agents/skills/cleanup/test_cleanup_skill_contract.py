@@ -25,10 +25,10 @@ def test_report_asks_for_the_pushed_fix_of_each_finding() -> None:
     assert "with its pushed fix commit and test" in text
 
 
-def test_the_review_round_cap_keeps_its_issue_route() -> None:
+def test_the_review_round_cap_keeps_its_follow_up_route() -> None:
     text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    assert "sends to its one issue goes there" in text
+    assert "sends to a follow-up pull request goes there" in text
     assert "](../pr-lifecycle/reference/review-loop-before-merge.md)" in text
     assert (_SKILL_DIR.parent / "pr-lifecycle/reference/review-loop-before-merge.md").is_file()
     report = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
-    assert "the link to the issue that holds it under the review round cap" in report
+    assert "the link to the follow-up pull request that fixes it under the review round cap" in report
