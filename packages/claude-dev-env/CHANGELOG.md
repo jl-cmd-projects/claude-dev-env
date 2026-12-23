@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.212.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.211.0...claude-dev-env-v8.212.0) (2026-12-23)
+
+
+### Features
+
+* **hooks:** refuse an agent push until a reviewer subagent passes the commit ([#3169](https://github.com/jl-cmd-projects/claude-dev-env/issues/3169)) ([b48e402](https://github.com/jl-cmd-projects/claude-dev-env/commit/b48e4020fbfbfbde092445b89763c0837e59b9d5))
+
 ## [8.211.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.2...claude-dev-env-v8.211.0) (2026-12-23)
 
 
