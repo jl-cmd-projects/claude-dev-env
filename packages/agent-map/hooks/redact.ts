@@ -18,8 +18,11 @@ const ATTACHED_LOGIN_FLAG = /(\s-u)(?=[^\s:-][^\s:]{0,100}:)\S+/g
 const SECRET_NAME = '(?:password|passwd|passphrase|(?<!by|com|sur)pass(?![a-z])|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?key|credential|cookie)'
 const QUOTED = `\\\\"[^"\\n]*"|"[^"\\n]*"|'[^'\\n]*'`
 const PASSWORD_FLAG = new RegExp(`(\\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\\b[^\\n|;&]{0,200}?\\s-p[ \\t]*)(?:${QUOTED}|[^\\s"']+)`, 'g')
-const NAMED_BY_EQUALS = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}[^\\S\\r\\n]{0,200}=[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\s"';&]+(?:${QUOTED})?)`, 'gi')
-const NAMED_BY_COLON = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}[*\`]{0,3}\\\\?["']?[^\\S\\r\\n]{0,200}:[*\`]{0,3}[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\r\\n"',}]+)`, 'gi')
+const GAP = '[^\\S\\r\\n]{0,200}'
+const NAMED = `(?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}`
+const VALUE_GAP = `${GAP}(?:(?:[|>][+-]?)?${GAP}\\r?\\n(?!${GAP}["']?${NAMED}["']?${GAP}[=:])${GAP})?`
+const NAMED_BY_EQUALS = new RegExp(`(${NAMED}${GAP}=${VALUE_GAP})(?:${QUOTED}|[^\\s"';&]+(?:${QUOTED})?)`, 'gi')
+const NAMED_BY_COLON = new RegExp(`(${NAMED}[*\`]{0,3}\\\\?["']?${GAP}:[*\`]{0,3}${VALUE_GAP})(?:${QUOTED}|[^\\s"',}][^\\r\\n"',}]*)`, 'gi')
 const NAMED_BY_FLAG = new RegExp(`((?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}\\s+)(?:${QUOTED}|\\S+)`, 'gi')
 const NAMED_IN_WORDS = /\b((?:password|passphrase|passcode|pin|secret|token|api key)[*`]{0,3}\s+(?:is|was|to)\s+)\S+/gi
 const NAMED_BEFORE_A_VALUE = /\b((?:password|passphrase|passcode|secret|token|api key)[*`]{0,3}\s+)(?=[^\s?!,;'"]{0,200}[A-Za-z])(?=[^\s?!,;'"]{0,200}\d)[^\s?!,;'"]{6,}/gi

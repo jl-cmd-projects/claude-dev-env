@@ -33,6 +33,11 @@ const SECRETS: Record<string, string> = {
   'a bold field': `**password**: ${CANARY}`,
   'a bold field with the colon inside': `**password:** ${CANARY}`,
   'a cut private key': `-----BEGIN PRIVATE KEY-----\n${CANARY}`,
+  'a value on the line after a colon': `Password:\n${CANARY}`,
+  'a value on the line after an equals sign': `DB_PASSWORD=\r\n${CANARY}`,
+  'a JSON value on the next line': `"password":\n  "${CANARY}"`,
+  'a value on the line after two empty names': `TOKEN=\nPASSWORD:\n  ${CANARY}`,
+  'a YAML block value': `password: |\n  ${CANARY}`,
 }
 
 const TOKENS: Record<string, string> = {
@@ -70,6 +75,7 @@ test('a token cut by a length limit is masked or left out', () => {
 test('a long run of secret words is scanned quickly', () => {
   const started = Date.now()
   redact('token'.repeat(1600))
+  redact(`token:${' '.repeat(190)}\n${' '.repeat(190)}`.repeat(20))
   expect(Date.now() - started).toBeLessThan(1000)
 })
 
