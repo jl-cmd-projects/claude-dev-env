@@ -51,7 +51,7 @@ puts back a line another candidate already holds at that spot is not
 reviewed. When HEAD left H, an edit left before the prompt that HEAD lacks
 is reviewed. Without a saved H, the stop keeps snapshot A as the base.
 
-The claim also lists the findings the reply contests. The judge gets the
+The claim also lists the findings the dismissal file contests. The judge gets the
 checkout path and one JSON object of data::
 
     {"requests": [{"id": "TR-1", "commit_range": "A..B",
@@ -98,6 +98,7 @@ from hooks_constants.turn_review_gate_constants import (
     JUDGE_REQUEST_FINDING_KEY,
     JUDGE_REQUEST_RANGE_KEY,
     JUDGE_REQUEST_REASON_KEY,
+    KEEP_OUT_OF_REPLY_TEXT,
     MACHINE_PROMPT_PREFIX,
     MAXIMUM_BLOCKS_IN_A_ROW,
     MAXIMUM_USER_MESSAGE_CHARACTERS,
@@ -127,6 +128,7 @@ from turn_review_snapshot import (
 from turn_review_state import (
     _Finding,
     _ReviewState,
+    _dismiss_path,
     _finding_number,
     _load_state,
     _log,
@@ -405,10 +407,12 @@ def _locked_stop_wake(
     if all_repository_blocks:
         all_wake_parts.append(
             BLOCK_REASON_TEMPLATE.format(
-                all_findings=REPOSITORY_FINDINGS_SEPARATOR.join(all_repository_blocks)
+                dismiss_path=_dismiss_path(session_id),
+                all_findings=REPOSITORY_FINDINGS_SEPARATOR.join(all_repository_blocks),
             )
         )
     if all_wake_parts:
+        all_wake_parts.append(KEEP_OUT_OF_REPLY_TEXT)
         review_state.blocks_in_a_row += 1
     elif review_state.blocks_in_a_row < MAXIMUM_BLOCKS_IN_A_ROW:
         review_state.blocks_in_a_row = 0
