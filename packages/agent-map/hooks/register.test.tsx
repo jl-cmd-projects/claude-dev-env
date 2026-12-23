@@ -52,7 +52,7 @@ const labels = async (ui: Mounted, prefix: string) => (await buttons(ui, prefix)
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 const press = async (ui: Mounted, prefix: string, index = 0) => ui.press({ key: (await buttons(ui, prefix))[index]!.key! })
 
-test('pressing a move shows each step with one bead per action; a bead opens its action', async ($, on) => {
+test('pressing a move shows each step with one bead per action; a bead opens its command, a step its actions', async ($, on) => {
   mock.clock(on)
   engine(on, { 'npm test': { result: {}, text: '2 tests failed: login', isError: true } })
   await plan($, 'completed', 'completed', 'in_progress', 'pending')
@@ -72,7 +72,9 @@ test('pressing a move shows each step with one bead per action; a bead opens its
     await press(ui, 'bead:', 2)
     expect(await words(ui)).not.toContain('Run the tests failed')
     await press(ui, 'step:', 1)
-    expect(await words(ui)).toContain('Step C')
+    expect(await labels(ui, 'action:')).toEqual(['⌕ Read a.ts', '⌕ Read b.ts', '✕ Run the tests failed'])
+    await press(ui, 'action:', 2)
+    expect(await words(ui)).toContain('Run the tests failed')
     await ui.press({ key: 'move:1' })
     expect(await buttons(ui, 'step:')).toHaveLength(0)
     expect(await words(ui)).not.toContain('Run the tests failed')

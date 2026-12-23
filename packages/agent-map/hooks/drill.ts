@@ -1,8 +1,9 @@
 import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal } from '../types'
 import { stepsOf } from './view'
 
-type GroupView = { actions: readonly AgentMapAction[] }
+export type GroupView = { actions: readonly AgentMapAction[] }
 
+export const TILES_PER_PAGE = 5
 export const BEADS_PER_PAGE = 24
 export const CLOSED: AgentMapDrill = { moveId: '', group: null, actionId: '', pages: 1 }
 
@@ -18,6 +19,7 @@ export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDri
 export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
 export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>
   drill.actionId === action.id ? paged(drill) : { ...paged(drill), group: { kind: 'step', id: action.stepId }, actionId: action.id }
+export const pressAction = (actionId: string) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
 export const showEarlier = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, pages: drill.pages + 1 })
 
 export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupView | null {

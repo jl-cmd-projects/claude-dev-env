@@ -1,12 +1,13 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAllSteps, pressGroup, pressMark, pressMove, showEarlier } from './drill'
+import { BEADS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressGroup, pressMark, pressMove, showEarlier } from './drill'
+import type { GroupView } from './drill'
 import { movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
 import { ICON_SIZE, TILE_HEIGHT, colorOf, icon, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
-import { rowsOf, runsOf } from './ribbon'
+import { rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
@@ -19,6 +20,8 @@ const BAR_ROWS = 0.3
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
 const STEP_CELLS = 19
+const TILES_ACROSS = 3
+const NARROWEST_TILE = 20
 const EDGE_CELLS = 0.4
 const PANEL_INDENT = 2
 const CARD_PADDING = 1
@@ -164,6 +167,48 @@ function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark 
   )
 }
 
+function wordTile({ Box, Button, Svg, Text }: Table, scene: Scene, key: string, label: string, actions: readonly AgentMapAction[], press: () => Promise<unknown>): RenderElement | null {
+  const [first] = actions
+  if (!first) return null
+  const notes = actions.length === 1 ? OUTCOME_WORDS[first.outcome] : ''
+  const isOpen = scene.drill.actionId === first.id && actions.length === 1
+  const said = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label}`
+  const width = Math.max(NARROWEST_TILE, Math.floor((scene.columns - STEP_CELLS - CARD_PADDING * 2) / TILES_ACROSS) - GAP_CELLS * 2)
+  return (
+    <Button key={key} plain label={said} onPress={press}>
+      {Svg ? (
+        <Box width={width} gap={GAP_CELLS / 2} alignItems="center" overflow="hidden">
+          <Svg source={icon(first)} alt={KINDS[first.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />
+          <Text weight={isOpen ? 'bold' : 'regular'} wrap="truncate-end">{label}</Text>
+        </Box>
+      ) : (
+        <Text>
+          <Text color={colorOf(first)}>{glyphOf(first)}</Text>
+          {` ${label}`}
+          {notes !== '' && <Text dimColor>{` ${notes}`}</Text>}
+        </Text>
+      )}
+    </Button>
+  )
+}
+
+function wordTiles<Item>(table: Table, scene: Scene, items: readonly Item[], isKept: (item: Item) => boolean, draw: (item: Item) => RenderElement | null): RenderElement {
+  const { Box, Button, Text } = table
+  const { shown, earlier } = newest(items, TILES_PER_PAGE * scene.drill.pages, isKept)
+  return (
+    <Box columnGap={GAP_CELLS} flexWrap="wrap">
+      {shown.map(draw)}
+      {items.length === 0 && <Text dimColor>Nothing yet</Text>}
+      {earlier > 0 && <Button key="earlier" plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
+    </Box>
+  )
+}
+
+const actionTiles = (table: Table, scene: Scene, actions: readonly AgentMapAction[]): RenderElement =>
+  wordTiles<AgentMapAction>(table, scene, actions, action => action.id === scene.drill.actionId, action =>
+    wordTile(table, scene, `action:${action.id}`, shortLabel(action), [action], scene.press(pressAction(action.id))),
+  )
+
 function edged({ Box, Svg }: Table, color: string, content: RenderElement): RenderElement {
   if (!Svg) return <Box paddingLeft={PANEL_INDENT}>{content}</Box>
   return (
@@ -187,15 +232,26 @@ function actionDetail(table: Table, action: AgentMapAction): RenderElement {
   )
 }
 
-function detail(table: Table, scene: Scene): RenderElement | null {
-  const { Text } = table
+function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElement {
+  const { Box, Text } = table
   const { journal, drill } = scene
   const kind = drill.group?.kind
   const opened = journal.actions.find(action => action.id === drill.actionId)
-  if (opened) return actionDetail(table, opened)
+  if (kind === 'step' && opened) return actionDetail(table, opened)
   if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || 'Nothing'}</Text>)
-  const step = stepsOf(journal).find(each => kind === 'step' && each.id === drill.group?.id)
-  return step ? <Text weight="bold" wrap="truncate-end">{step.title}</Text> : null
+  const step = kind === 'step' ? stepsOf(journal).find(each => each.id === drill.group?.id) : undefined
+  return (
+    <Box flexDirection="column" gap={GAP_CELLS / 2}>
+      {step && step.title !== step.short && <Text weight="bold" wrap="truncate-end">{step.title}</Text>}
+      {actionTiles(table, scene, group.actions)}
+      {opened && actionDetail(table, opened)}
+    </Box>
+  )
+}
+
+function detail(table: Table, scene: Scene): RenderElement | null {
+  const group = scene.drill.group && groupOf(scene.journal, scene.drill.group)
+  return group ? groupDetail(table, scene, group) : null
 }
 
 const openedStepId = ({ drill }: Scene): string => (drill.group?.kind === 'step' ? drill.group.id : '')

@@ -1,8 +1,13 @@
 import type { AgentMapAction } from '../types'
+import { fewWords } from './plain'
+import { STEP_WORDS } from './view'
 import type { Mark, StepView } from './view'
 
 export type Run = { actions: readonly AgentMapAction[] }
 export type StepRow = { step: StepView; mark: Mark }
+
+const HELPER_PREFIX = /^Helpers?: /
+export const shortLabel = (action: AgentMapAction): string => fewWords(action.label.replace(HELPER_PREFIX, ''), STEP_WORDS)
 
 const continues = (earlier: AgentMapAction | undefined, action: AgentMapAction): boolean =>
   earlier !== undefined && action.kind !== 'helper' && earlier.kind === action.kind && (earlier.outcome === 'failed') === (action.outcome === 'failed')
