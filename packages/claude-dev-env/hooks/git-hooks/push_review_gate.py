@@ -124,6 +124,11 @@ def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str
     return base_commit if holding_ref else ""
 
 
+def _carries_no_files(repo_dir: Path, commit: str) -> bool:
+    all_parents = _git(repo_dir, "rev-parse", f"{commit}^@")
+    return not all_parents and not _git(repo_dir, "ls-tree", commit)
+
+
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
     if published_base:
         return f"git diff {published_base} {commit}"
@@ -178,7 +183,8 @@ def review_allows_push(
 ) -> bool:
     """Return whether this push may go ahead, explaining on stderr when it matters.
 
-    A push to a repository on this machine is not checked.
+    A push to a repository on this machine is not checked. A commit with no
+    parent and no files, such as a lock commit, has nothing to review.
 
     Args:
         repo_dir: The repository being pushed from.
@@ -204,7 +210,7 @@ def review_allows_push(
     ).splitlines()
     all_remote_names = _network_remote_names(repo_dir)
     published_base = _published_base(repo_dir, base_commit, all_remote_names)
-    if commit == published_base:
+    if commit == published_base or _carries_no_files(repo_dir, commit):
         return True
     branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)

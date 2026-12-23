@@ -145,6 +145,26 @@ def test_push_to_a_scratch_remote_on_this_machine_is_not_blocked(repo: Path) -> 
     assert _push(repo, mirror.as_uri()).returncode == 0
 
 
+def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    empty_tree = _git(repo, "hash-object", "-t", "tree", "-w", os.devnull)
+    lock = _git(repo, "commit-tree", empty_tree, "-m", "lock")
+    lock_above_unreviewed_work = _git(repo, "commit-tree", empty_tree, "-p", head, "-m", "lock")
+    parentless_with_files = _git(repo, "commit-tree", f"{head}^{{tree}}", "-m", "files")
+
+    def push(commit: str) -> int:
+        return subprocess.run(
+            ["git", "push", "origin", f"{commit}:refs/heads/claims/one"],
+            cwd=repo,
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    assert push(lock_above_unreviewed_work) != 0
+    assert push(parentless_with_files) != 0
+    assert push(lock) == 0
+
+
 def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> None:
     _commit(repo, "one.txt")
     bare = repo.parent / "bare.git"
