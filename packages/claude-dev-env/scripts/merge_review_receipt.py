@@ -108,6 +108,7 @@ from blocking.merge_review_gate_parts.receipts import (
     recorded_pass_number,
     same_commit,
     security_heads_of,
+    unreadable_receipts_in,
 )
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
@@ -143,6 +144,7 @@ from hooks_constants.merge_review_gate_constants import (
     OPEN_TARGET_WORD,
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
     PENDING_REVIEW_STATE,
+    PARTIAL_RECEIPT_SUFFIX_TEMPLATE,
     POINTS_AT_OPTION_TEMPLATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
@@ -265,7 +267,7 @@ def _next_pass_number(
         no receipt, 3 earlier heads a review bot reviewed -> 4
         --filed, previous receipt pass 1, 3 earlier ones -> 4
 
-    A previous receipt that cannot be read counts as no receipt. A local pass
+    The command stops earlier when a stored receipt cannot be read. A local pass
     past the full pass count already allows a filed pass, so GitHub is not
     read for it.
 
@@ -1161,7 +1163,9 @@ def _write_receipt(slug: str, number: int, all_receipt_fields: dict[str, object]
 
 def _write_receipt_at(path: Path, all_receipt_fields: dict[str, object]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(all_receipt_fields) + "\n", encoding="utf-8")
+    partial_path = path.with_suffix(PARTIAL_RECEIPT_SUFFIX_TEMPLATE.format(process_id=os.getpid()))
+    partial_path.write_text(json.dumps(all_receipt_fields) + "\n", encoding="utf-8")
+    os.replace(partial_path, path)
     return path
 
 
@@ -1427,6 +1431,12 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
     if not is_open_pass and not parsed.number.isdigit():
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
     parsed.number = parsed.number if is_open_pass else int(parsed.number)
+    all_damaged_paths = unreadable_receipts_in(*parsed.slug.split("/", 1))
+    if all_damaged_paths:
+        parser.error(
+            f"the stored receipt {all_damaged_paths[0]} cannot be read, and it may hold an open security "
+            "finding: restore it, or remove it and record again each pass it held, then run this again"
+        )
     record_pass = _record_open_pass if is_open_pass else _record_numbered_pass
     try:
         return record_pass(parser, parsed, stdout)

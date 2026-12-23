@@ -1311,8 +1311,6 @@ def test_should_keep_the_pass_count_when_the_same_head_is_recorded_again(
 @pytest.mark.parametrize(
     ("previous_text", "expected_pass"),
     [
-        ("not json", 1),
-        ("[1, 2]", 1),
         ('{"head": "' + "0" * 40 + '", "findings": 2}', 2),
         ('{"head": "' + "0" * 40 + '", "findings": 2, "pass": "3"}', 2),
     ],
@@ -1323,6 +1321,18 @@ def test_should_read_a_previous_receipt_it_cannot_count_as_at_most_one_pass(
     (receipt_folder / "acme__tools__12.json").write_text(previous_text, encoding="utf-8")
     merge_review_receipt.main(["acme/tools", "12", HEAD, "2"], StringIO())
     assert _stored_receipt(receipt_folder)["pass"] == expected_pass
+
+
+@pytest.mark.parametrize("previous_text", ["not json", "[1, 2]", ""])
+def test_should_refuse_a_record_past_a_damaged_receipt(
+    previous_text: str, receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    receipt_file = receipt_folder / "acme__tools__12.json"
+    receipt_file.write_text(previous_text, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        merge_review_receipt.main(["acme/tools", "12", HEAD, "2"], StringIO())
+    assert "cannot be read" in capsys.readouterr().err
+    assert receipt_file.read_text(encoding="utf-8") == previous_text
 
 
 @pytest.mark.parametrize("earlier_pass_count", [0, 1, 2])

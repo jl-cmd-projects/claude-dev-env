@@ -460,6 +460,7 @@ ALL_RECEIPT_DIRECTORY_SEGMENTS = (".claude", "merge-reviews")
 RECEIPT_FILE_NAME_TEMPLATE = "{owner}__{repo}__{number}.json"
 OPEN_RECEIPT_DIRECTORY_NAME = "heads"
 OPEN_RECEIPT_FILE_NAME_TEMPLATE = "{owner}__{repo}__{head}.json"
+PARTIAL_RECEIPT_SUFFIX_TEMPLATE = ".{process_id}.partial"
 OPEN_RECEIPT_GLOB_TEMPLATE = "*__{repo}__*.json"
 OPEN_TARGET_WORD = "open"
 REPOSITORY_SEPARATOR = ","

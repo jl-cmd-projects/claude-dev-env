@@ -3303,3 +3303,39 @@ def test_should_not_file_on_a_count_taken_while_github_was_unread(
     with pytest.raises(SystemExit):
         _record(target, rounds[3], 1, "--filed", ISSUE_LINK)
     assert "pass 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_stop_when_a_stored_receipt_cannot_be_read(
+    target: str, rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record(target, each_head, 1)
+    _record(target, rounds[3], 1, "--security", "1")
+    damaged_path = receipt_folder / (
+        f"heads/acme__tools__{rounds[3]}.json" if target == "open" else "acme__tools__12.json"
+    )
+    damaged_path.write_text('{"head": "')
+    for each_target in ("open", "12"):
+        for all_options in (["--filed", ISSUE_LINK], []):
+            with pytest.raises(SystemExit):
+                _record(each_target, rounds[3], 1, *all_options)
+            assert f"{damaged_path.name} cannot be read" in capsys.readouterr().err
+
+
+def test_should_leave_the_old_receipt_whole_when_a_write_stops_midway(
+    rounds: list[str], receipt_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _record("12", rounds[0], 1, "--security", "1")
+    stored_path = receipt_folder / "acme__tools__12.json"
+    stored_text = stored_path.read_text()
+
+    def stop_midway(path: Path, text: str, **_all_options: object) -> int:
+        with path.open("w") as partial_file:
+            partial_file.write(text[:5])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", stop_midway)
+    with pytest.raises(OSError, match="disk full"):
+        _record("12", rounds[1], 0)
+    assert stored_path.read_text() == stored_text

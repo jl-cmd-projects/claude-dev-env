@@ -270,6 +270,26 @@ def security_heads_of(all_receipt_fields: dict[str, object]) -> list[str]:
     return all_heads
 
 
+def unreadable_receipts_in(owner: str, repo: str) -> list[Path]:
+    """Return the stored receipt files of a repository that cannot be read.
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+
+    Returns:
+        The damaged files, for numbered passes and for passes before the open.
+    """
+    pattern_path = open_receipt_path(owner, repo, "*")
+    all_folders = (receipt_directory(), pattern_path.parent)
+    return [
+        each_path
+        for each_folder in all_folders
+        for each_path in sorted(each_folder.glob(pattern_path.name))
+        if read_receipt(each_path) is None
+    ]
+
+
 def numbered_receipts_in(owner: str, repo: str) -> list[dict[str, object]]:
     """Return every numbered pull request receipt stored for a repository.
 
