@@ -203,50 +203,72 @@ for (const seed of [5, 41, 909, 123456])
     }
   })
 
-const FIRST_LINES = ['credentials:', 'credentials=', 'secrets:', 'secrets=', '"password":', 'TOKEN = ', 'api_key:   ']
+const WAYS: Record<string, (said: string) => string> = {
+  redact,
+  safeLine: said => safeLine(said, 9000),
+  sentences: said => sentences(said).join('\n'),
+  closingSentences: said => closingSentences(said).join('\n'),
+}
+
+function expectHidden(said: string): void {
+  for (const [way, shownBy] of Object.entries(WAYS)) expect({ way, said, isLeaked: shownBy(said).includes(CANARY) }).toEqual({ way, said, isLeaked: false })
+}
+
+const NAMES = ['credentials:', 'credentials=', 'secrets:', 'secrets =', '"password":', '**password:**', '- api_key:', 'issue #4 password:', 'deploy --auth-token']
+const OPEN_VALUES = ['', '  ', ' |', ' >-', ' |2-', ' >+1', ' | # note', ' !!str |', ' &main >-', ' # note', ' # set token: later', ' \\', ' [', ' {', ' (', ' "', " '", ' \\"', ' "other', " 'other", ' "other\\"', ' \"\"\"']
 const NEXT_LINES = [
-  `${CANARY}`,
+  CANARY,
   `"${CANARY}"`,
   `  - password: "${CANARY}"`,
-  `  password="${CANARY}"`,
   `  deploy --auth-token "${CANARY}"`,
-  `  deploy --auth-token=${CANARY}`,
   `  ${CANARY} --token other`,
-  `  "${CANARY} with no closing quote`,
-  `  db: ${CANARY}`,
-  `  password:\n    ${CANARY}`,
-  `PASSWORD:\n  ${CANARY}`,
-  `\n  ${CANARY}`,
-  `  - other\n  - ${CANARY}`,
-  `- other\n- ${CANARY}`,
+  `\n\n  ${CANARY}`,
+  `# note\n${CANARY}`,
+  `- other\n  more\n- ${CANARY}`,
   `  password:\n    other\n  db: ${CANARY}`,
+  `other\nport: 80\n${CANARY}`,
 ]
 
-for (const first of FIRST_LINES)
-  test(`masks what stands on the lines after ${first.trim()}`, () => {
-    for (const next of NEXT_LINES) {
-      const said = `${first}\n${next}`
-      expect({ said, isLeaked: redact(said).includes(CANARY) }).toEqual({ said, isLeaked: false })
-    }
+for (const name of NAMES)
+  test(`hides all that follows ${name} when its value is left open`, () => {
+    for (const open of OPEN_VALUES) for (const next of NEXT_LINES) expectHidden(`${name}${open}\n${next}`)
   })
 
-test('masks every line of a YAML block value and nothing after it', () => {
-  for (const mark of ['|', '>', '|-', '>+', '|2'])
-    expect(redact(`password: ${mark}\n  other\n\n  ${CANARY}\nport: 80`)).toBe(`password: ${mark}\n  [hidden]\n\n  [hidden]\nport: 80`)
+test('hides all that follows a quote that is not closed or not the whole value', () => {
+  for (const name of [...NAMES, 'The password is', 'The password is:', 'use the token'])
+    for (const value of [`"${CANARY}`, `"other ${CANARY}`, `'other ${CANARY}`, `\\"other ${CANARY}`, `"other\\" ${CANARY}"`, `"other"${CANARY}`, `ot"her ${CANARY}`.replace('ot"her', '"ot"her')]) expectHidden(`${name} ${value}`)
 })
 
-test('a private key on the lines after its name is masked whole', () => {
-  expect(redact(`private_key:\n-----BEGIN PRIVATE KEY-----\nother\n${CANARY}\n-----END PRIVATE KEY-----\nport: 80`)).toBe('private_key:\n[hidden]\nport: 80')
+test('hides the lines after a sentence that ends on its secret', () => {
+  for (const said of [`The password is\nother ${CANARY}`, `The password is:\n\nother ${CANARY}`, `The password is: ${CANARY}`]) expectHidden(said)
 })
 
-test('a name with its value beside it leaves the next line alone', () => {
+test('what stands before an open value stays, and a closed value leaves what follows', () => {
+  expect(redact(`port: 80\npassword: |\n  other\nhost: a`)).toBe('port: 80\npassword: [hidden]')
+  expect(redact(`private_key:\n-----BEGIN PRIVATE KEY-----\n${CANARY}\n-----END PRIVATE KEY-----\nport: 80`)).toBe('private_key:\n[hidden]')
   expect(redact(`password: ${CANARY}\nport: 80`)).toBe('password: [hidden]\nport: 80')
+  expect(redact(`{"apiKey": "${CANARY}", "port": 80}`)).toBe('{"apiKey": [hidden], "port": 80}')
+  expect(redact('Enter the password:')).toBe('Enter the password:')
   expect(redact('steps:\n  - run the tests')).toBe('steps:\n  - run the tests')
+})
+
+test('the end of a key after an open value still hides what came before it', () => {
+  expect(redact(`${CANARY}\ntoken:\n-----END PRIVATE KEY-----`)).not.toContain(CANARY)
+})
+
+test('an open value split by control characters stays hidden', () => {
+  for (const said of [`x --token\u0000"other\u0000${CANARY} more`, `x\u0000password:\u0000|\n${CANARY}`, `x --token\u0000\\\n${CANARY}`]) expectHidden(said)
+})
+
+test('a value that looks like a block header is still hidden', () => {
+  for (const value of [`#${CANARY}`, `!${CANARY}`, `&${CANARY}`, `|${CANARY}`, `# ${CANARY}`, `| ${CANARY}`, `!a ${CANARY}`])
+    for (const first of ['password:', 'password: ', 'TOKEN=', 'TOKEN = '])
+      expect({ first, value, isLeaked: redact(`${first}${value}`).includes(CANARY) }).toEqual({ first, value, isLeaked: false })
 })
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', ' \n', '\u200d', '\u200b']
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b']
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()
@@ -255,7 +277,7 @@ test('empty names, padded gaps and unclosed quotes over many lines are masked qu
     }
 })
 
-const ZERO_WIDTH = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u200b\u200d', '\u0085\u200d\u0085']
+const ZERO_WIDTH = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u00ad', '\u061c', '\u180e', '\u200e', '\u202e', '\u2063', '\u2069', '\ufff9', '\u{e0061}', '\u200d\u00ad\u200d', '\u200b\u200d', '\u0085\u200d\u0085']
 
 test('a zero-width character anywhere in a secret or its name does not uncover it', () => {
   for (const [before, after] of AROUND)
@@ -263,7 +285,7 @@ test('a zero-width character anywhere in a secret or its name does not uncover i
       const plain = `${before}${VALUE}${after}`
       for (let at = 0; at <= plain.length; at += 1) {
         const said = `${plain.slice(0, at)}${hidden}${plain.slice(at)}`
-        const shown = redact(said).replace(/[\u0085\u200b-\u200d\u2060\ufeff]/g, '')
+        const shown = redact(said).replace(/[\u0085\p{Cf}]/gu, '')
         expect({ said: JSON.stringify(said), isLeaked: /Zq7X|w9Kp|4Lm2/.test(shown) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
       }
     }
