@@ -65,6 +65,7 @@ def _git(repo_dir: Path, *arguments: str) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return completed.stdout.strip()
@@ -206,6 +207,7 @@ def review_allows_push(
         return True
     common_directory, commit = _git(
         repo_dir,
+        "--no-replace-objects",
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",

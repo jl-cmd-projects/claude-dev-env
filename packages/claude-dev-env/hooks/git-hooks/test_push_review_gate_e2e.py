@@ -186,6 +186,30 @@ def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> No
     assert "Traceback" not in refused.stderr
 
 
+def test_a_commit_message_outside_utf8_is_reviewed_and_pushed(repo: Path) -> None:
+    latin_message = ["commit", "--quiet", "--allow-empty", "-m", b"caf\xe9 fix"]
+    subprocess.run(["git", "-c", "i18n.commitEncoding=ISO-8859-1", *latin_message], cwd=repo, check=True)
+    refused = _push(repo)
+    _subagent_stops(_marker(refused.stderr, 0))
+    assert _push(repo).returncode == 0
+
+
+def test_a_replaced_tag_does_not_carry_unreviewed_files(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    _git(repo, "tag", "-a", "unreviewed", "-m", "unreviewed")
+    _git(repo, "tag", "-a", "published", "-m", "published", "refs/remotes/origin/main")
+    _git(repo, "replace", "refs/tags/unreviewed", "refs/tags/published")
+    refused = subprocess.run(
+        ["git", "push", "origin", "refs/tags/unreviewed"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert "Review gate" in refused.stderr
+
+
 def test_a_fenced_verdict_counts_and_a_passed_commit_holds_under_another_name(repo: Path) -> None:
     _commit(repo, "one.txt")
     refused = _push(repo)
