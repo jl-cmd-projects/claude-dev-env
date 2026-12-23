@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.213.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.1...claude-dev-env-v8.213.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **hooks:** store round number, refuse earlier commits, and cache git reads ([#3184](https://github.com/jl-cmd-projects/claude-dev-env/issues/3184)) ([f2f7d64](https://github.com/jl-cmd-projects/claude-dev-env/commit/f2f7d64ebdc31cea4cf1d4f364cbaae810eaead1))
+
 ## [8.213.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.0...claude-dev-env-v8.213.1) (2026-12-23)
 
 
