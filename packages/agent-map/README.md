@@ -64,7 +64,11 @@ For every session started from a shell, set `CLAUDE_CODE_PLUGIN_DIRS=packages/ag
 ```sh
 claude plugin validate packages/agent-map
 claude plugin test packages/agent-map
+node --test --test-timeout=300000 packages/agent-map/e2e/*.e2e.mjs packages/session-strip/e2e/*.e2e.mjs
+node --test packages/agent-map/e2e/inventory.test.mjs
 ```
+
+The second command drives the installed `claude` against a local stand-in model, over the desktop app's protocol and in a terminal (tmux). Set `SHOTS=<folder>` to keep pictures, which needs Playwright. `e2e/inventory.json` maps each behavior to its tests.
 
 ## Files
 

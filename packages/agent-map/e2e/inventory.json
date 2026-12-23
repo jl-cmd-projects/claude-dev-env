@@ -1,0 +1,536 @@
+[
+  {
+    "feature": "nothing is drawn before work or under a survey",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "nothing is drawn before any work, and nothing under a survey"
+      }
+    ],
+    "sources": [
+      "hook:ui.render:AbovePrompt"
+    ]
+  },
+  {
+    "feature": "headline follows the work and names it",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "the headline follows the work and names what is worked on"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "the current plan step is the headline, and all steps done reads as finishing up"
+      }
+    ],
+    "sources": [
+      "hook:turn.start",
+      "hook:tool.call"
+    ]
+  },
+  {
+    "feature": "small model words the headline, goal flag and moves",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "the small model words the headline, the goal flag and the three moves"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a status sentence is never flown as the goal flag"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "garbage, failing, wrong-shaped or silent small model",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "a ${name} small model leaves the map drawing from the plan"
+      },
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "a small model that never answers does not hold up the turn"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "labelling at most once a minute, new named step",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "the small model is asked at most once a minute between milestones, and can open a new named step"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "labelling backs off after misses and stops at its session cap",
+    "tests": [
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "between milestones the model is asked at most once a minute, less after a miss, and a failing model leaves the map working"
+      },
+      {
+        "file": "agent-map/hooks/pace.test.ts",
+        "name": "actions queue for labelling only while labels are still asked for"
+      }
+    ],
+    "sources": [],
+    "kitOnlyBecause": "reaching the cap takes more than an hour of live time"
+  },
+  {
+    "feature": "question needs the person and opens in full",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a question from the agent reads Needs you, opens in full, and clears when answered"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a turn that closes on a plain question still needs the person"
+      }
+    ],
+    "sources": [
+      "hook:turn.complete",
+      "key:needs"
+    ]
+  },
+  {
+    "feature": "permission wait names what is waited on",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a permission prompt reads Permission needed until it is answered"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "a wait for the person with nothing running names the request"
+      }
+    ],
+    "sources": [
+      "hook:session.state"
+    ]
+  },
+  {
+    "feature": "stuck, and Stuck opens the failing action",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "the same command failing twice reads Stuck, and Stuck opens the failing action"
+      }
+    ],
+    "sources": [
+      "key:stuck"
+    ]
+  },
+  {
+    "feature": "stopped, paused and done",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "an interrupted turn reads Stopped"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "an interrupted turn reads Stopped and leaves no bead running"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a finished turn with plan steps left reads Paused with the count"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a finished turn reads Done with the gain, else the step count, else nothing left"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "waiting on helpers names each job",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "background helpers read Waiting until their reports arrive, one bead each"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "while helpers run the map stands alone and names each one, those it met late included"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "a waiting line always names what is waited on"
+      }
+    ],
+    "sources": [
+      "hook:agent.spawn",
+      "hook:classic.Stop"
+    ]
+  },
+  {
+    "feature": "other strip hidden while the map is busy, both surfaces",
+    "tests": [
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "while helpers run the map stands alone and names them, and the strip comes back after"
+      },
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "with both strips loaded, the other strip is hidden only while the map is busy"
+      },
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "the sibling strip hides while the map draws and returns when the agent is idle"
+      }
+    ],
+    "sources": [
+      "hook:ui.render:AbovePromptList"
+    ]
+  },
+  {
+    "feature": "helpers: one bead each, own calls",
+    "tests": [
+      {
+        "file": "agent-map/e2e/states.e2e.mjs",
+        "name": "a helper run in place is one bead whose calls are counted under it"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "two helpers at once each keep their own calls, whichever reports first"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "closed map, move opens and closes",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "the closed map is three moves with one bar segment per step, and a move opens and closes"
+      },
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "a move with no work yet says Nothing yet"
+      },
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "clicking opens a move, a step, a part and the cross folds it all"
+      }
+    ],
+    "sources": [
+      "key:move"
+    ]
+  },
+  {
+    "feature": "beads open and close",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "each action is a bead, a bead opens its plain label and fades the others, and a second press hides it"
+      }
+    ],
+    "sources": [
+      "key:bead",
+      "key:action"
+    ]
+  },
+  {
+    "feature": "step, part and action detail",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "a step shows its title, what was learned and its parts, a part its actions, an action its detail"
+      },
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "a part with one action opens that action at once"
+      }
+    ],
+    "sources": [
+      "key:step",
+      "key:part",
+      "key:detail"
+    ]
+  },
+  {
+    "feature": "close folds everything",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "the cross folds everything and only then leaves, and no other views are offered"
+      }
+    ],
+    "sources": [
+      "key:all-steps"
+    ]
+  },
+  {
+    "feature": "stacks of one kind",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "six or more of one kind stack into one tile that opens and folds"
+      }
+    ],
+    "sources": [
+      "key:run"
+    ]
+  },
+  {
+    "feature": "long lists keep the newest, Earlier brings back the rest",
+    "tests": [
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "a long stack and a long part keep the newest and Earlier brings back the rest"
+      },
+      {
+        "file": "agent-map/e2e/panel.e2e.mjs",
+        "name": "older steps fold into one mark each, a mark opens its step, and planned steps count the rest"
+      }
+    ],
+    "sources": [
+      "key:earlier",
+      "key:fold",
+      "key:more"
+    ]
+  },
+  {
+    "feature": "every tool drawn by kind and place, refusals failed",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "every tool is drawn as its kind and grouped by its place"
+      },
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "a refused tool shows as failed"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "task tools and the desktop plan tool",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "task tools fill, move, rename and delete the steps"
+      },
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "the desktop plan tool moves steps by place, and replaced work stays on the route"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "request boundaries: new, short reply, slash command",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "a new request starts fresh, a short reply does not, and a slash command becomes the request"
+      },
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "a background report does not replace the request"
+      }
+    ],
+    "sources": [
+      "hook:prompt.submit",
+      "hook:session.append"
+    ]
+  },
+  {
+    "feature": "clear empties the map",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "clearing the conversation empties the map"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "labels asked for before the session ended do not reach the next session"
+      }
+    ],
+    "sources": [
+      "hook:session.end"
+    ]
+  },
+  {
+    "feature": "secrets masked on screen and to the model",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "secrets never reach the screen or the small model"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "control codes in a label do not take the map away or uncover a secret"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "masks ${name}"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "a secret among NUL separated words is hidden whether the NUL divides words or a value"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "a carriage return between a secret name and its value hides nothing from the mask"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "runs of openers, nested codes and control characters are masked quickly"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "long and unicode text",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "long and unicode words are kept short and drawn whole characters"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "every width",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "every width draws every press"
+      },
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "a narrow window keeps the map drawn"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "the map still draws when the band is only one column wide"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "vscode and mobile surfaces",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "the ${surface} surface gets the same rows without pictures, and they press"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "reload after a save keeps what was drawn",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "code saved in the middle of a turn reloads and keeps what was drawn"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "state of an earlier shape reads as empty",
+    "tests": [
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "state kept by an earlier shape is read as empty, not drawn"
+      }
+    ],
+    "sources": [],
+    "kitOnlyBecause": "a live session cannot be handed state written by an older copy"
+  },
+  {
+    "feature": "out of order, repeated, malformed and racing events",
+    "tests": [
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "calls that finish out of order keep their own outcome"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "a broken plan, an unknown task and a missing file leave the map drawing"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "the same call id sent twice is one bead that still presses"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "hammering presses while calls arrive never leaves a broken drawing"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "seeded properties: no secret, bare label, chat text or second current step",
+    "tests": [
+      {
+        "file": "agent-map/hooks/property.test.tsx",
+        "name": "seed ${seed}: any run of events draws safely, keeps secrets out, names its work and never pastes chat"
+      }
+    ],
+    "sources": [],
+    "kitOnlyBecause": "hundreds of random events per seed are not practical live"
+  },
+  {
+    "feature": "waiting line names the work",
+    "tests": [
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a description names the work"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a long description is cut short"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a task with no description of its own is a command"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "past two names the rest are counted"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a helper is named by its task"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a scheduled check is named"
+      },
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "a background command leaves the strip to name what is waited on"
+      },
+      {
+        "file": "session-strip/tests/strip.property.test.mjs",
+        "name": "with nothing to name, or in state saved before names, the waiting line still says what is waited on"
+      }
+    ],
+    "sources": [
+      "strip:hook:classic.Stop"
+    ]
+  },
+  {
+    "feature": "waiting line hides secrets and clears next turn",
+    "tests": [
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a description that looks secret is not shown"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "the next turn clears the line"
+      }
+    ],
+    "sources": []
+  }
+]
