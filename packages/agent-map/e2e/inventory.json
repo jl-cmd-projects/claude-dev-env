@@ -356,5 +356,181 @@
     "sources": [
       "hook:session.end"
     ]
+  },
+  {
+    "feature": "secrets masked on screen and to the model",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "secrets never reach the screen or the small model"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "control codes in a label do not take the map away or uncover a secret"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "masks ${name}"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "a secret among NUL separated words is hidden whether the NUL divides words or a value"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "a carriage return between a secret name and its value hides nothing from the mask"
+      },
+      {
+        "file": "agent-map/hooks/redact.test.ts",
+        "name": "runs of openers, nested codes and control characters are masked quickly"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "long and unicode text",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "long and unicode words are kept short and drawn whole characters"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "every width",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "every width draws every press"
+      },
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "a narrow window keeps the map drawn"
+      },
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "the map still draws when the band is only one column wide"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "vscode and mobile surfaces",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "the ${surface} surface gets the same rows without pictures, and they press"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "reload after a save keeps what was drawn",
+    "tests": [
+      {
+        "file": "agent-map/e2e/data.e2e.mjs",
+        "name": "code saved in the middle of a turn reloads and keeps what was drawn"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "state of an earlier shape reads as empty",
+    "tests": [
+      {
+        "file": "agent-map/hooks/register.test.tsx",
+        "name": "state kept by an earlier shape is read as empty, not drawn"
+      }
+    ],
+    "sources": [],
+    "kitOnlyBecause": "a live session cannot be handed state written by an older copy"
+  },
+  {
+    "feature": "out of order, repeated, malformed and racing events",
+    "tests": [
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "calls that finish out of order keep their own outcome"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "a broken plan, an unknown task and a missing file leave the map drawing"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "the same call id sent twice is one bead that still presses"
+      },
+      {
+        "file": "agent-map/e2e/chaos.e2e.mjs",
+        "name": "hammering presses while calls arrive never leaves a broken drawing"
+      }
+    ],
+    "sources": []
+  },
+  {
+    "feature": "seeded properties: no secret, bare label, chat text or second current step",
+    "tests": [
+      {
+        "file": "agent-map/hooks/property.test.tsx",
+        "name": "seed ${seed}: any run of events draws safely, keeps secrets out, names its work and never pastes chat"
+      }
+    ],
+    "sources": [],
+    "kitOnlyBecause": "hundreds of random events per seed are not practical live"
+  },
+  {
+    "feature": "waiting line names the work",
+    "tests": [
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a description names the work"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a long description is cut short"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a task with no description of its own is a command"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "past two names the rest are counted"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a helper is named by its task"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a scheduled check is named"
+      },
+      {
+        "file": "agent-map/e2e/terminal.e2e.mjs",
+        "name": "a background command leaves the strip to name what is waited on"
+      },
+      {
+        "file": "session-strip/tests/strip.property.test.mjs",
+        "name": "with nothing to name, or in state saved before names, the waiting line still says what is waited on"
+      }
+    ],
+    "sources": [
+      "strip:hook:classic.Stop"
+    ]
+  },
+  {
+    "feature": "waiting line hides secrets and clears next turn",
+    "tests": [
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "a description that looks secret is not shown"
+      },
+      {
+        "file": "session-strip/e2e/waiting.e2e.mjs",
+        "name": "the next turn clears the line"
+      }
+    ],
+    "sources": []
   }
 ]
