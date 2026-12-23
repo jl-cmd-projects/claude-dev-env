@@ -18,15 +18,7 @@ function modelHookEntries(hooksConfig) {
     ));
 }
 
-function shippedReplyJudgeEntries() {
-    return modelHookEntries(SHIPPED_HOOKS_CONFIG).filter(
-        eachEntry => eachEntry.eventName === 'PreToolUse' && eachEntry.matcher.split('|').includes(REPLY_MATCHER),
-    );
-}
-
-const [SHIPPED_REPLY_JUDGE_ENTRY] = shippedReplyJudgeEntries();
-assert.ok(SHIPPED_REPLY_JUDGE_ENTRY, 'the shipped hooks.json needs a claim judge on reply');
-const MANAGED_STATUS = SHIPPED_REPLY_JUDGE_ENTRY.hook.statusMessage;
+const MANAGED_STATUS = 'claude-dev-env: checking each claim for its source';
 
 function mergeInto(settings, hooksConfig) {
     mergeHooksIntoSettings(settings, hooksConfig, `${EXAMPLE_HOME}/.claude`, 'python3', null, EXAMPLE_HOME);
@@ -72,18 +64,6 @@ test('should remove the managed prompt hook on uninstall and keep the user promp
     assert.deepEqual(replyHooks(settings), [USER_PROMPT_HOOK]);
 });
 
-test('should mark the shipped claim judge on reply, and any other shipped model hook, as managed', () => {
-    assert.ok(modelHookEntries(SHIPPED_HOOKS_CONFIG).every(eachEntry => isManagedPromptHook(eachEntry.hook)));
-});
-
-test('should keep the shipped claim judge once, under its own event and matcher, after two installs', () => {
-    const settings = {};
-    mergeInto(settings, structuredClone(SHIPPED_HOOKS_CONFIG));
-    mergeInto(settings, structuredClone(SHIPPED_HOOKS_CONFIG));
-
-    assert.deepEqual(modelHookEntries(settings), modelHookEntries(SHIPPED_HOOKS_CONFIG));
-});
-
 test('should drop a managed prompt hook left under a retired matcher of an event the shipped config lists', () => {
     const staleMatcher = 'mcp__hearthbot__retired';
     const judgeOnlyMatcher = 'mcp__hearthbot__retired_alone';
@@ -102,4 +82,13 @@ test('should drop a managed prompt hook left under a retired matcher of an event
     const staleGroup = settings.hooks.PreToolUse.find(eachGroup => eachGroup.matcher === staleMatcher);
     assert.deepEqual(staleGroup.hooks, [USER_PROMPT_HOOK]);
     assert.equal(settings.hooks.PreToolUse.some(eachGroup => eachGroup.matcher === judgeOnlyMatcher), false);
+});
+
+test('should remove the retired chat judge from the reply matcher on upgrade', () => {
+    const settings = { hooks: { PreToolUse: [{ matcher: REPLY_MATCHER, hooks: [USER_PROMPT_HOOK] }] } };
+    mergeInto(settings, hooksConfigWithPrompt('Old judge. $ARGUMENTS'));
+
+    mergeInto(settings, structuredClone(SHIPPED_HOOKS_CONFIG));
+
+    assert.deepEqual(modelHookEntries(settings).map(eachEntry => eachEntry.hook), [USER_PROMPT_HOOK]);
 });

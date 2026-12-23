@@ -14,6 +14,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/agent_status_refresh_stop_gate.py',
     'blocking/artifact_current_page_gate.py',
     'blocking/artifact_dark_mode_gate.py',
+    'blocking/ask_judge.py',
     'blocking/auto_mode_refusal_stop_gate.py',
     'blocking/artifact_look_gate.py',
     'blocking/ask_user_question_shape_blocker.py',

@@ -22,6 +22,7 @@ ALL_CONTEXT_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "Subagen
 SCRIPT_PATTERN = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([^\s\"]+\.py)")
 CONTEXT_OUTPUT_PATTERN = re.compile(r"additionalContext|ADDITIONAL_CONTEXT|additional_context")
 UNMEASURED_REASON_BY_SCRIPT = {
+    "blocking/ask_judge.py": "emits the judge's verdict on a faulty message, or a self-check reminder with no judge",
     "blocking/pre_tool_use_dispatcher.py": "relays its hosted hooks' output",
     "blocking/bash_pre_tool_use_dispatcher.py": "relays its hosted hooks' output",
     "lifecycle/nested_project_hooks.py": "relays a nested project's own hooks",
