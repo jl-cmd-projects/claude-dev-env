@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.210.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.0...claude-dev-env-v8.210.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pr-lifecycle:** keep the privacy sweep and the target-branch test count base ([344601a](https://github.com/jl-cmd-projects/claude-dev-env/commit/344601aed048e8408826985bda9fdc430e3aa95c))
+* **pr-lifecycle:** keep the stacked base exception in the slice reference ([ae99246](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae9924616f25f312af321c3df8c44b8ac529313d))
+* **pr-lifecycle:** leave a release bot description out of the template step ([7bb219d](https://github.com/jl-cmd-projects/claude-dev-env/commit/7bb219df578f5e5b0b6d8bbcc0759d0f3a975f0f))
+* **pr-lifecycle:** restore the release bot no-edit guard ([1179c66](https://github.com/jl-cmd-projects/claude-dev-env/commit/1179c66c0f072c985c6da87861332a0866f39b81))
+* **pr-lifecycle:** template only pull request descriptions ([d80ec39](https://github.com/jl-cmd-projects/claude-dev-env/commit/d80ec39f35f8e8b1a66e9f7c32513833c6acdb53))
+
+
+### Refactoring
+
+* cut unused and repeated pull request guidance ([be10114](https://github.com/jl-cmd-projects/claude-dev-env/commit/be10114d2cab7b30c8e7474109bb05f8c8f52a49))
+* **pr-lifecycle:** delete unused tools and duplicate or conflicting guidance ([bf21708](https://github.com/jl-cmd-projects/claude-dev-env/commit/bf21708b2407720ffd59b488ec73fb32ac7b61a7))
+
 ## [8.210.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.209.1...claude-dev-env-v8.210.0) (2026-12-23)
 
 

@@ -1664,10 +1664,7 @@ def test_should_name_the_newest_recorded_pass_when_every_pass_gets_no_credit(
 
 def test_should_name_every_refused_character_in_the_reason_and_the_docs() -> None:
     spelled_by_character = {"\n": "a line break", "\r": "a line break", "`": "a backtick"}
-    all_doc_paths = [
-        HOOKS_DIRECTORY / "features" / "conduct-gates.md",
-        HOOKS_DIRECTORY.parent / ".agents" / "skills" / "pr-lifecycle" / "reference" / "review-loop-before-merge.md",
-    ]
+    all_doc_paths = [HOOKS_DIRECTORY / "features" / "conduct-gates.md"]
     all_doc_list_pairs = []
     for each_path in all_doc_paths:
         [doc_list_pair] = re.findall(
