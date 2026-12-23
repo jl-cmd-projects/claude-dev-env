@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.213.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.3...claude-dev-env-v8.213.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **turn-review:** keep review findings out of chat replies ([#3188](https://github.com/jl-cmd-projects/claude-dev-env/issues/3188)) ([6e655b3](https://github.com/jl-cmd-projects/claude-dev-env/commit/6e655b3ef1aaf6d9562243483e472ce2cfa47ae6))
+
+## [8.213.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.2...claude-dev-env-v8.213.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **turn-review:** leave out commits pulled from main during a turn ([#3187](https://github.com/jl-cmd-projects/claude-dev-env/issues/3187)) ([1c2b0c0](https://github.com/jl-cmd-projects/claude-dev-env/commit/1c2b0c07deb8d8beaf9508c5efa091f8fe844300))
+
 ## [8.213.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.1...claude-dev-env-v8.213.2) (2026-12-23)
 
 
