@@ -210,8 +210,47 @@ test('a command or a secret never reaches the waiting line or the saved state', 
   assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
 })
 
+test('a description carrying a secret in any shape is not shown', () => {
+  const canary = 'zqcanary'
+  const held = [
+    `docker login -p ${canary}`,
+    `redis-cli -a ${canary}`,
+    `send X-Auth: ${canary}`,
+    `push with ${'gl'}pat-Ab3${canary}Cd9`,
+    `call with ${'AI'}zaSyB3${canary}Qd9`,
+    `sign in as admin:${canary}`,
+    `log in with pass: ${canary}`,
+    `set DB_PASS: ${canary}`,
+    `sshpass ${canary}`,
+    `use session 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c`,
+    `unlock with pin ${canary}`,
+    `call with auth ${canary}`,
+    `decrypt with key ${canary}`,
+    `unlock with Zq7${canary}`,
+    `${'word '.repeat(100)}${canary}`,
+  ]
+  for (const description of held) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+})
+
+test('a description that repeats or quotes the command, however spaced, is not shown', () => {
+  const pairs = [
+    ['flush the zqcanary cache', 'flush   the zqcanary\ncache'],
+    ['flush   the zqcanary', 'flush the zqcanary'],
+    ['Run make zqcanary now', 'make zqcanary'],
+    ['flush the zqcanary', 'cd app && flush  the "zqcanary" --now'],
+  ]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
+})
+
+test('tasks sharing a name are each still counted', () => {
+  const shell = { type: 'shell' }
+  assert.equal(waitingOn({ background_tasks: [shell, shell, shell] }), 'a command +2 more')
+  assert.equal(waitingOn({ background_tasks: [shell, shell, { type: 'subagent' }] }), 'a command · a helper +1 more')
+  assert.equal(waitingOn({ session_crons: [{}, {}] }), 'a scheduled check +1 more')
+})
+
 test('plain descriptions keep their words', () => {
-  for (const description of ['Watch the review checks', 'Run pytest in tests/', 'Build the passing-state page']) {
+  for (const description of ['Watch the review checks', 'Run pytest in tests/', 'Build the passing-state page', 'Watch GitHub checks on PR #3160', 'Run the e2e suite (step 2)']) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), description)
   }
 })

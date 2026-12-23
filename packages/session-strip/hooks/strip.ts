@@ -38,8 +38,11 @@ const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
-const SCANNED = 400
-const SECRET_LIKE = /password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const DESCRIPTION_LIMIT = 200
+const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey)s?\b/i
+const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
+const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
+const TOKEN_LIMIT = 24
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -199,10 +202,20 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
+const isPlain = (said: string): boolean =>
+  said.length <= DESCRIPTION_LIMIT && !CREDENTIAL_WORD.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
+
+const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `
+
+function isFromCommand(said: string, command: string): boolean {
+  const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
+  return ofCommand.trim() !== '' && (ofCommand.includes(ofSaid) || ofSaid.includes(ofCommand))
+}
+
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = text(description).slice(0, SCANNED)
-  const isSafe = said !== text(command).slice(0, SCANNED) && !SECRET_LIKE.test(said)
+  const said = text(description)
+  const isSafe = isPlain(said) && !isFromCommand(said, text(command))
   const kind = text(type)
   return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
@@ -210,9 +223,10 @@ function taskName(task: unknown): string {
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
   const tasks = listOf(stop.background_tasks).map(taskName)
   const crons = listOf(stop.session_crons).map(() => SCHEDULED)
-  const names = [...new Set([...tasks, ...crons].filter(Boolean))]
-  const more = names.length > NAMES_SHOWN ? ` +${names.length - NAMES_SHOWN} more` : ''
-  return `${names.slice(0, NAMES_SHOWN).join(' · ')}${more}`
+  const all = [...tasks, ...crons]
+  const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
+  const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
+  return `${shown.join(' · ')}${more}`
 }
 
 export function questionAsked(call: ToolCall): string {
