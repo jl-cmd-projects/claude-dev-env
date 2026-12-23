@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.213.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.3...claude-dev-env-v8.213.0) (2026-12-23)
+
+
+### Features
+
+* **antigravity:** bridge subagent replies to SubagentStop hooks ([#3178](https://github.com/jl-cmd-projects/claude-dev-env/issues/3178)) ([269ee84](https://github.com/jl-cmd-projects/claude-dev-env/commit/269ee84b8e34359f8274d584f5dd12b5fddbe9df))
+
 ## [8.212.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.2...claude-dev-env-v8.212.3) (2026-12-23)
 
 
