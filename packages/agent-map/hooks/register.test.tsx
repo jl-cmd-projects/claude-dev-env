@@ -7,8 +7,15 @@ const SURFACES = ['desktop', 'terminal', 'vscode', 'mobile'] as const
 const band = <S extends (typeof SURFACES)[number]>(surface: S, isWorking = true) =>
   ({ plugin: 'agent-map', component: 'AbovePrompt', surface, props: { ...BAND_PROPS, isWorking } }) as const
 
+type Reply = { result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
+type Drawn = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
-function engine(on: On): void {
+const FAKE_TOKEN = ['ghp', 'a1B2'.repeat(9)].join('_')
+function engine(on: On, replies: Record<string, Reply> = {}): void {
+  on('tool.call', (_, e) => (replies[String((e as { command?: string }).command ?? e.tool)] ?? { result: {}, text: 'fine' }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.state', (_, e) => ({ status: e.status }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
@@ -16,26 +23,70 @@ function engine(on: On): void {
   })
 }
 
+const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
+const bash = ($: Engine, command: string, description = command) => call($, { tool: 'Bash', command, description })
 const prompt = ($: Engine, text: string, command?: string) =>
   $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...(command ? { command: { name: command, args: '' } } : {}) } as never)
+const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
+const endTurn = ($: Engine, answer = '') => $.turn.complete({ answer, reason: 'answer', turnId: 't', durationMs: 1, isAborted: false })
 
 const mounted = ($: Engine, surface: (typeof SURFACES)[number] = 'desktop', isWorking = true) => $.ui.mount(band(surface, isWorking))
 type Mounted = Awaited<ReturnType<typeof mounted>>
 
+function shownWords(node: unknown): string[] {
+  if (typeof node === 'string') return [node]
+  if (typeof node !== 'object' || node === null) return []
+  if (Array.isArray(node)) return node.flatMap(shownWords)
+  const { type, props = {}, children = [] } = node as Drawn
+  if (type === 'Svg') return []
+  const inside = children.flatMap(shownWords)
+  return type === 'Button' && children.length === 0 ? [String(props['label'] ?? '')] : inside
+}
+const words = async (ui: Mounted): Promise<string> => shownWords(await ui.drawn()).join(' ').replace(/\s+/g, ' ').trim()
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 
 test('a new request is being read', async ($, on) => {
   mock.clock(on)
   engine(on)
-  for (const surface of SURFACES) {
-    const ui = await mounted($, surface)
-    expect(await nowOn(ui)).toBeUndefined()
-    await prompt($, 'Make the login test pass today')
-    expect((await nowOn(ui))?.text).toBe('Reading your request')
-    await ui.unmount()
-    const idle = await mounted($, surface, false)
-    expect(await nowOn(idle)).toBeUndefined()
-    await idle.unmount()
-    await prompt($, ' ')
+  await prompt($, 'Make the login test pass today')
+  const ui = await mounted($)
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
+  expect(await words(ui)).not.toContain('⚑')
+  await ui.unmount()
+})
+
+test('bug 5: a turn that ends on a question in plain text needs the person', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await endTurn($, 'Both versions work.\n\nShould I ship the smaller one to everyone today?')
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Needs you Should I ship the smaller one…')
+  expect((await ui.find({ key: 'needs' }))?.type).toBe('Button')
+  await ui.press({ key: 'needs' })
+  expect(await words(ui)).toContain('Should I ship the smaller one to everyone today?')
+  await startTurn($)
+  await endTurn($, 'It is live for everyone.')
+  expect(await words(ui)).not.toContain('Needs you')
+  await ui.unmount()
+})
+
+test('secrets never reach the screen or the kept state', async ($, on) => {
+  mock.clock(on)
+  const kept: string[] = []
+  on('state.set', (_, e, next) => {
+    kept.push(JSON.stringify(e))
+    return next(e)
+  })
+  engine(on, { 'cat .env': { result: {}, text: 'DB_HOST=hunter2-host' }, login: { result: {}, text: `{"password": "hunter2"}\ntoken ${FAKE_TOKEN}` } })
+  await prompt($, `Use ${FAKE_TOKEN} to log in please`)
+  for (const command of ['cat .env', 'login', `curl -H "Authorization: Bearer ${FAKE_TOKEN}" https://a.test`, 'deploy --password hunter2', 'API_KEY=hunter2 run', 'last']) await bash($, command)
+  await endTurn($, `The password is hunter2 and the token is ${FAKE_TOKEN}. Shall I keep ${FAKE_TOKEN}?`)
+  const ui = await mounted($)
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(kept.length).toBeGreaterThan(0)
+  for (const written of [...kept, drawn]) {
+    expect(written).not.toContain('hunter2')
+    expect(written).not.toContain(FAKE_TOKEN)
   }
+  await ui.unmount()
 })

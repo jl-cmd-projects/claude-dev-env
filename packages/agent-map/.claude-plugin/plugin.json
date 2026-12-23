@@ -1,6 +1,6 @@
 {
   "name": "agent-map",
-  "description": "The big picture above the message box: what the agent is doing",
+  "description": "The big picture above the message box: what the agent is doing, and the question it waits on",
   "version": "0.1.0",
   "license": "MIT",
   "author": { "name": "jl-cmd" },
