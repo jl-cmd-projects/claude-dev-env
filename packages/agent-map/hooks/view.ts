@@ -88,10 +88,16 @@ function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
 }
 
 const DOING_BY_KIND: Record<AgentMapKind, string> = {
-  look: 'Finding out how it works',
-  change: 'Making the change',
-  run: 'Checking that it works',
-  helper: 'Helpers are looking into it',
+  look: 'Reading',
+  change: 'Changing',
+  run: 'Testing',
+  helper: 'Helpers on',
+}
+const SUBJECT_WORDS = 4
+
+export function subjectOf(journal: AgentMapJournal): string {
+  const subject = bigPicture(gainOf(journal) || journal.request || journal.goal, SUBJECT_WORDS)
+  return subject.charAt(0).toLowerCase() + subject.slice(1)
 }
 
 const STATUS_SENTENCE = /^(?:i\b|i'm\b|we\b|still\b|waiting\b|done\b|paused\b|stopped\b|working\b|blocked\b|finished\b)/i
@@ -105,7 +111,7 @@ function doingOf(journal: AgentMapJournal): string {
   const named = title && bigPicture(doing(title) || title, NOW_WORDS)
   if (named) return named
   const action = latestAction(journal)
-  return action ? DOING_BY_KIND[action.kind] : 'Reading your request'
+  return action ? `${DOING_BY_KIND[action.kind]}: ${subjectOf(journal) || 'your request'}` : 'Reading your request'
 }
 
 function sentenceOf(journal: AgentMapJournal): string {

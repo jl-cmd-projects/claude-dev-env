@@ -1,12 +1,12 @@
 import type { AgentMapAction, AgentMapJournal } from '../types'
 import { bigPicture } from './plain'
-import { STEP_WORDS, actionsOf, stepsOf } from './view'
+import { STEP_WORDS, actionsOf, stepsOf, subjectOf } from './view'
 import type { Mark, StepView } from './view'
 
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
 type Span = { label: string; steps: readonly StepView[] }
 
-const PHASES = ['Understand it', 'Make it', 'Check it'] as const
+const PHASES = ['Reading', 'Building', 'Testing'] as const
 const UNDERSTAND = 0
 const MAKE = 1
 const CHECK = 2
@@ -70,12 +70,13 @@ function unplannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[
     phaseById.set(action.id, now)
   }
   const all = stepsOf(journal)
-  return PHASES.map((label, index) => {
+  const subject = subjectOf(journal)
+  return PHASES.map((phase, index) => {
     const steps = all
       .map(step => ({ ...step, actions: step.actions.filter(action => phaseById.get(action.id) === index) }))
       .filter(step => step.actions.length > 0)
     const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length ? 'done' : 'planned'
-    return { id: String(index), label: journal.moves[index]?.label || label, mark, steps }
+    return { id: String(index), label: journal.moves[index]?.label || (subject && index === now ? `${phase}: ${subject}` : phase), mark, steps }
   })
 }
 
