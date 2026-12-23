@@ -3271,6 +3271,35 @@ def test_should_refuse_to_file_when_github_does_not_list_the_pull_requests(
     with pytest.raises(SystemExit):
         _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
     assert "GitHub could not be read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_not_file_on_a_count_taken_while_github_was_unread(
+    target: str,
+    rounds: list[str],
+    receipt_folder: Path,
+    all_branch_pull_requests: list[dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+        os.utime(receipt_folder / "heads" / f"acme__tools__{each_head}.json", (0, 1_600_000_000))
+    all_branch_pull_requests.append({"number": 9, "state": "closed", "closed_at": "2021-01-01T00:00:00Z"})
+    with monkeypatch.context() as unread_github:
+        answer_from_github = merge_review_receipt._github_answer
+        unread_github.setattr(
+            merge_review_receipt,
+            "_github_answer",
+            lambda api_path, *_all_limits: None if "state=all" in api_path else answer_from_github(api_path),
+        )
+        if target == "open":
+            _record(target, rounds[3], 1)
+        else:
+            with pytest.raises(SystemExit):
+                _record(target, rounds[3], 1)
+            assert "GitHub could not be read" in capsys.readouterr().err
+            assert not (receipt_folder / "acme__tools__12.json").exists()
     with pytest.raises(SystemExit):
-        _record(target, rounds[4], 1)
-    assert "used up" in capsys.readouterr().err
+        _record(target, rounds[3], 1, "--filed", ISSUE_LINK)
+    assert "pass 1" in capsys.readouterr().err
