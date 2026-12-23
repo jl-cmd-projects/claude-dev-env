@@ -250,6 +250,12 @@ test('a long word the description shares with its command is not shown', () => {
   for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
 })
 
+test('a command that handles a credential hides its description', () => {
+  for (const command of ['sshpass -p zqword host', 'docker login -p zqword', 'DB_PASSWORD_FILE=x ./run zqword', 'gh auth login']) {
+    assert.equal(waitingOn({ background_tasks: [{ description: 'Deploy zqword', command, type: 'shell' }] }), 'a command', command)
+  }
+})
+
 test('a one word command does not hide a description that uses the word', () => {
   for (const [description, command] of [['Make sure the migrations run', 'make'], ['Test the parser', 'test']]) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
