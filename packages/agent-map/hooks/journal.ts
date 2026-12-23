@@ -1,6 +1,6 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapMove, AgentMapOutcome, AgentMapStatus, AgentMapStep } from '../types'
 import type { PlanChange, PlanItem } from './calls'
-import { helperCalled, helperEnded, helperStarted } from './helpers'
+import { helperCalled, helperEnded, helperNamed, helperStarted } from './helpers'
 import type { HelperEvent } from './helpers'
 import { isFollowUp } from './plain'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps'
@@ -236,6 +236,8 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
       return actionEnded(journal, event)
     case 'helperStarted':
       return helperStarted(journal, event)
+    case 'helperNamed':
+      return helperNamed(journal, event)
     case 'helperCalled':
       return helperCalled(journal, event)
     case 'helperEnded':

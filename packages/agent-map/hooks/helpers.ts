@@ -4,19 +4,21 @@ import type { FreshAction } from './steps'
 
 type HelperStarted = { kind: 'helperStarted'; helperId: string; callId: string; parentId: string; name: string }
 type HelperCalled = { kind: 'helperCalled'; helperId: string }
+type HelperNamed = { kind: 'helperNamed'; helperId: string; name: string }
 type HelperEnded = { kind: 'helperEnded'; helperId: string; outcome: AgentMapOutcome }
-export type HelperEvent = HelperStarted | HelperCalled | HelperEnded
+export type HelperEvent = HelperStarted | HelperCalled | HelperEnded | HelperNamed
 
 const isHelpedBy = (helperId: string) => (action: AgentMapAction): boolean => action.helpers.some(helper => helper.id === helperId)
-export const UNNAMED_HELPER = 'Helper at work'
-
 const withRunning = (helpers: readonly AgentMapHelper[], helperId: string, isRunning: boolean): AgentMapHelper[] =>
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
+
+const UNNAMED = 'Helper at work'
+export const isUnnamed = (action: AgentMapAction): boolean => action.label === UNNAMED
 
 const loneHelper = (helperId: string, name: string): FreshAction => ({
   id: `helper:${helperId}`,
   kind: 'helper',
-  label: name ? `Helper: ${name}` : UNNAMED_HELPER,
+  label: name ? `Helper: ${name}` : UNNAMED,
   place: 'Helpers',
   attempt: '',
   helpers: [{ id: helperId, isRunning: true }],
@@ -48,6 +50,13 @@ export function helperCalled(journal: AgentMapJournal, event: HelperCalled): Age
     outcome: 'running',
   }))
 }
+
+export const helperNamed = (journal: AgentMapJournal, event: HelperNamed): AgentMapJournal =>
+  withAction(
+    journal,
+    action => isUnnamed(action) && isHelpedBy(event.helperId)(action),
+    action => ({ ...action, label: `Helper: ${event.name}` }),
+  )
 
 export const helperEnded = (journal: AgentMapJournal, event: HelperEnded): AgentMapJournal =>
   withAction(journal, isHelpedBy(event.helperId), action => {

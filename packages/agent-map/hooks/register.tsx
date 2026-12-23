@@ -119,6 +119,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('classic.Stop', async ($, e, next) => {
+    for (const task of e.background_tasks ?? []) {
+      const name = safeLine(task.description, HELPER_NAME_LIMIT)
+      if (name) await apply($, { kind: 'helperNamed', helperId: task.id, name })
+    }
+    return next(e)
+  })
+
   on('session.state', async ($, e, next) => {
     const waitingFor = e.status === 'waiting' ? (WAITING_WORDS[e.waitingFor ?? ''] ?? WAITING_FOR_ANYTHING) : ''
     await apply($, { kind: 'waited', on: waitingFor })

@@ -1,8 +1,8 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
+import { isUnnamed } from './helpers'
 import { stuckOn } from './journal'
 import { bigPicture, doing, fewWords, openingWords } from './plain'
 import { isUnfinishedPlan } from './steps'
-import { UNNAMED_HELPER } from './helpers'
 
 type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
 export type Standing = { word: string; tone: Tone; now: string; sentence: string; stuckActionId: string }
@@ -71,13 +71,16 @@ export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] =
   return journal.actions.filter(action => stepIds.has(action.stepId))
 }
 
+const isAwaitingHelpers = (journal: AgentMapJournal): boolean =>
+  journal.actions.some(action => action.kind === 'helper' && action.outcome === 'running')
+
 const isHeldUp = (journal: AgentMapJournal): boolean => (journal.question !== '' && journal.ending === 'none') || journal.waitingFor !== ''
 
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
   journal.steps.length > 0 || journal.question !== '' || isHeldUp(journal) || (isWorking && journal.goal !== '')
 
 export const isMapOpen = (journal: AgentMapJournal, isPanelOpen: boolean, isWorking: boolean): boolean =>
-  hasContent(journal, isWorking) && (isWorking || isHeldUp(journal) || isPanelOpen)
+  hasContent(journal, isWorking) && (isWorking || isHeldUp(journal) || isAwaitingHelpers(journal) || isPanelOpen)
 
 function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   const own = journal.actions.filter(action => action.kind !== 'helper')
@@ -92,7 +95,6 @@ const DOING_BY_KIND: Record<AgentMapKind, string> = {
   helper: 'Helpers on',
 }
 const SUBJECT_WORDS = 4
-const NAMES_SHOWN = 2
 
 export function subjectOf(journal: AgentMapJournal): string {
   const asked = journal.request || journal.goal
@@ -117,19 +119,18 @@ function doingOf(journal: AgentMapJournal): string {
 
 type Resting = Omit<Standing, 'stuckActionId'>
 
-function helperNames(journal: AgentMapJournal, atWork: readonly AgentMapAction[]): string {
-  const unnamed = `a helper for ${subjectOf(journal) || 'your request'}`
-  const given = atWork.map(action => (action.label === UNNAMED_HELPER ? '' : action.label.replace(/^Helpers?:\s*/, '')))
-  const names = [...new Set(given.map(name => name || unnamed))]
-  const more = names.length > NAMES_SHOWN ? ` +${names.length - NAMES_SHOWN} more` : ''
-  return `${names.slice(0, NAMES_SHOWN).join(' · ')}${more}`
+function waitedOn(journal: AgentMapJournal, atWork: readonly AgentMapAction[]): string {
+  const named = atWork.filter(action => !isUnnamed(action)).map(action => action.label.replace(/^Helpers?:\s*/, ''))
+  const rest = atWork.length - named.length
+  if (named.length === 0) return `${rest === 1 ? 'a helper' : `${rest} helpers`} for ${subjectOf(journal) || 'your request'}`
+  return [...named, ...(rest ? [`${rest} more`] : [])].join(', ')
 }
 
 function restingStanding(journal: AgentMapJournal): Resting {
   const resting = (word: string, tone: Tone, now: string): Resting => ({ word, tone, now, sentence: now })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
   const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
-  if (atWork.length > 0) return resting('Waiting', 'suggestion', `On: ${helperNames(journal, atWork)}`)
+  if (atWork.length > 0) return resting('Waiting on', 'suggestion', waitedOn(journal, atWork))
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)

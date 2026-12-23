@@ -710,7 +710,7 @@ test('one call with several helpers running says helpers, not one helper', async
   await call($, { tool: 'Workflow', tool_use_id: 'w', description: 'Survey' })
   await $.agent.spawn({ tool_use_id: 'w', prompt: 'x', description: 'two', subagentType: 'Explore' } as never)
   const ui = await mounted($, 'desktop', false)
-  expect(await words(ui)).toContain('On: Survey')
+  expect(await words(ui)).toContain('Waiting on Survey')
   await ui.unmount()
 })
 
@@ -798,9 +798,9 @@ test('a waiting line always names what is waited on', async ($, on) => {
   await $.agent.spawn({ tool_use_id: 'none', prompt: 'x', description: '', subagentType: 'Explore' } as never)
   await endTurn($)
   const ui = await mounted($, 'desktop', false)
-  expect(await words(ui)).toContain('On: a helper for rebuild checkout page')
+  expect(await words(ui)).toContain('Waiting on a helper for rebuild checkout page')
   for (const name of ['Survey', 'Measure', 'Publish']) await $.agent.spawn({ tool_use_id: name, prompt: 'x', description: name, subagentType: 'Explore' } as never)
-  expect(await words(ui)).toContain('On: a helper for rebuild checkout page · Survey +2 more')
+  expect(await words(ui)).toContain('Waiting on Survey, Measure, Publish, 1 more')
   await ui.unmount()
 })
 
@@ -823,4 +823,27 @@ test('the map still draws when the band is only one column wide', async ($, on) 
     expect(await ui.find({ type: 'Text', text: /Step A/ })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('while helpers run the map stands alone and names each one, those it met late included', { plugins: [strip] }, async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  on('classic.Stop', () => ({}) as never)
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    if (!e.props.rows.some(row => row.plugin === 'session-strip')) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return <Box>{e.props.rows.map(row => <Text>{`row ${row.plugin}`}</Text>)}</Box>
+  })
+  await prompt($, 'Split the branch into small slices.')
+  await call($, { tool: 'Bash', command: 'ls', description: 'List files', agentId: 'late-one' })
+  await endTurn($)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [{ id: 'late-one', type: 'subagent', status: 'running', description: 'Split the branch' }] } as never)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Waiting on Split the branch')
+  expect(await words(ui)).not.toContain('Helper at work')
+  await ui.unmount()
+  const rows = ['session-strip', 'agent-map'].map(plugin => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } }))
+  const list = await $.ui.mount({ plugin: 'agent-map', component: 'AbovePromptList', surface: 'desktop', props: { ...BAND_PROPS, isWorking: false, rows } } as const)
+  expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['agent-map'])
+  await list.unmount()
 })
