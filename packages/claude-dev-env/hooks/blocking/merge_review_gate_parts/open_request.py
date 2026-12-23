@@ -8,6 +8,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from itertools import takewhile
 from pathlib import Path
 
 hooks_directory = str(Path(__file__).resolve().parent.parent.parent)
@@ -33,6 +34,9 @@ from hooks_constants.followup_pr_dedupe_constants import (
     WINDOWS_EXECUTABLE_SUFFIX,
 )
 from hooks_constants.merge_review_gate_constants import (
+    ALL_BYPASS_OFF_VALUES,
+    ASSIGNMENT_SEPARATOR,
+    BYPASS_ENVIRONMENT_VARIABLE,
     ALL_LONE_CREATE_SUBCOMMANDS,
     ALL_LONE_CREATE_REFUSED_CHARACTERS,
     ALL_LONE_LAUNCHER_FLAG_OPTIONS,
@@ -157,7 +161,8 @@ from hooks_constants.merge_review_gate_constants import (
     TILDE_CHARACTER,
     UNREADABLE_WORD_MARK,
 )
-from hooks_constants.shell_command_segments import token_basename
+from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.shell_command_segments import LEADING_ASSIGNMENT_PATTERN, token_basename
 from hooks_constants.shell_command_wrappers import segment_program_and_arguments
 
 
@@ -302,6 +307,8 @@ class ShellOpenCall:
             before gh opens it. Equal calls compare equal
             either way, and a command that gives two equal calls keeps False
             when either is False.
+        has_bypass_flag: True when ``CLAUDE_REVIEW_GATE_BYPASS=1`` stands in front
+            of the create. Two equal calls keep True only when both carry it.
     """
 
     repository: tuple[str, str] | None
@@ -314,6 +321,7 @@ class ShellOpenCall:
     is_lone_create: bool = field(default=False, compare=False)
     is_plain_words: bool = True
     is_head_settled: bool = field(default=True, compare=False)
+    has_bypass_flag: bool = field(default=False, compare=False)
 
 
 OpenCall = ToolOpenCall | ShellOpenCall
@@ -1005,20 +1013,43 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
                 each_call,
                 is_plain_words=each_create.is_plain_words,
                 is_head_settled=each_create.is_head_settled,
+                has_bypass_flag=_has_bypass_flag(each_create),
             )
             for each_call in _placed_open_calls(each_create, is_gh_repository_set, is_lone_create)
         )
     floor_call = _floor_open_call(command, folder, is_lone_create)
     if floor_call is not None:
         is_first_create_settled = bool(all_creates) and all_creates[0].is_head_settled
-        all_calls.append(replace(floor_call, is_head_settled=is_lone_create or is_first_create_settled))
+        is_bypassed = bool(all_creates) and _has_bypass_flag(all_creates[0])
+        is_settled = is_lone_create or is_first_create_settled
+        all_calls.append(replace(floor_call, is_head_settled=is_settled, has_bypass_flag=is_bypassed))
     is_settled_by_call: dict[ShellOpenCall, bool] = {}
+    is_bypassed_by_call: dict[ShellOpenCall, bool] = {}
     for each_call in all_calls:
         is_settled_by_call[each_call] = is_settled_by_call.get(each_call, True) and each_call.is_head_settled
+        is_bypassed_by_call[each_call] = is_bypassed_by_call.get(each_call, True) and each_call.has_bypass_flag
     return [
-        replace(each_call, is_head_settled=each_is_settled)
+        replace(each_call, is_head_settled=each_is_settled, has_bypass_flag=is_bypassed_by_call[each_call])
         for each_call, each_is_settled in is_settled_by_call.items()
     ]
+
+
+def _has_bypass_flag(placed_create: PlacedCreate) -> bool:
+    """Return whether the last ``CLAUDE_REVIEW_GATE_BYPASS=`` in front of a create turns the bypass on.
+
+    ::
+
+        CLAUDE_REVIEW_GATE_BYPASS=1 gh pr create --fill             -> True
+        CLAUDE_REVIEW_GATE_BYPASS=0 gh pr create --fill             -> False
+        export CLAUDE_REVIEW_GATE_BYPASS=1; gh pr create --fill     -> False
+        gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1            -> False
+    """
+    all_words = [unquoted_token(each_word) for each_word in placed_create.all_command_words]
+    value_by_name = dict(
+        each_prefix.split(ASSIGNMENT_SEPARATOR, 1)
+        for each_prefix in takewhile(LEADING_ASSIGNMENT_PATTERN.match, all_words)
+    )
+    return value_by_name.get(BYPASS_ENVIRONMENT_VARIABLE, "") not in ALL_BYPASS_OFF_VALUES
 
 
 def _is_lone_create(command: str) -> bool:

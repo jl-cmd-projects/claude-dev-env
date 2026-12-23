@@ -29,6 +29,8 @@ the pass saw or a fix commit on top of it::
     auto-merge or enqueue pinned to the clean head                    -> allow
     auto-merge that names no head                                     -> deny, pin it
     gh pr merge --disable-auto, which only turns auto-merge off        -> allow
+    open refused before for the same repository, branch, head and base -> allow, logged
+    open with CLAUDE_REVIEW_GATE_BYPASS=1 in front of gh pr create    -> allow, logged
     repository listed in CLAUDE_MERGE_REVIEW_EXEMPT_REPOSITORIES      -> allow
     open or merge whose check raises                                  -> deny, naming the error
 
@@ -84,6 +86,11 @@ from blocking.merge_review_gate_parts.receipts import (
     read_receipt,
     receipt_path,
     same_commit,
+)
+from blocking.merge_review_gate_parts.unreviewed_opens import (
+    record_unreviewed_open,
+    unreviewed_route,
+    unreviewed_ways_sentence,
 )
 from hooks_constants.followup_pr_dedupe_constants import GH_REPOSITORY_ENVIRONMENT_NAME
 from hooks_constants.gate_fault import gate_fault_reason
@@ -783,18 +790,32 @@ def _first_open_deny_reason(all_open_calls: list[OpenCall]) -> str | None:
     A missing review needs a review before any create can run, so that
     reason comes first even when an earlier create shares its command with
     an unsettled step.
+
+    An open refused before, or one with the bypass flag in front, goes on without
+    a review. Those opens are logged only when no open in the call is denied.
     """
     unsettled_reason: str | None = None
+    all_unreviewed_opens: list[tuple[OpenRequest, str]] = []
     for each_call in all_open_calls:
         request = open_request_for(each_call)
         reason = open_deny_reason(request)
         if reason is None:
             continue
+        if request.head and request.is_plain_words:
+            has_bypass_flag = isinstance(each_call, ShellOpenCall) and each_call.has_bypass_flag
+            route = unreviewed_route(request, has_bypass_flag)
+            if route is not None:
+                all_unreviewed_opens.append((request, route))
+                continue
+            reason += unreviewed_ways_sentence(request)
         if isinstance(each_call, ShellOpenCall) and each_call.is_prefix_origin_check:
             reason += PREFIX_ORIGIN_CHECK_SENTENCE
         if not reason.startswith(UNSETTLED_HEAD_REASON_TEMPLATE.format(slug=request.slug, head=request.head)):
             return reason
         unsettled_reason = unsettled_reason or reason
+    if unsettled_reason is None:
+        for each_request, each_route in all_unreviewed_opens:
+            record_unreviewed_open(each_request, each_route)
     return unsettled_reason
 
 

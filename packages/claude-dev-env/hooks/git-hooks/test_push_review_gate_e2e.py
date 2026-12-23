@@ -389,3 +389,67 @@ def test_only_a_closing_marker_line_is_recorded(
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     push_review_gate.record_review_report(report)
     assert not (tmp_path / ".claude").exists()
+
+
+def _unreviewed_log(repo: Path) -> str:
+    log_path = repo.parent / "home" / ".claude" / "push-review" / "unreviewed.log"
+    return log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+
+
+def test_the_same_push_goes_through_on_its_second_try_and_a_new_commit_starts_over(repo: Path) -> None:
+    commit = _commit(repo, "one.txt")
+    refused = _push(repo)
+    assert refused.returncode != 0
+    assert "run the same push again" in refused.stderr
+    assert f"CLAUDE_REVIEW_GATE_BYPASS={commit} git push" in refused.stderr
+    assert _unreviewed_log(repo) == ""
+
+    repeated = _push(repo)
+    assert repeated.returncode == 0, repeated.stderr
+    assert "without a passing review (second try)" in repeated.stderr
+    assert f"second try: {commit} to origin refs/heads/feat/work" in _unreviewed_log(repo)
+
+    _commit(repo, "two.txt")
+    assert _push(repo).returncode != 0
+
+
+def test_a_first_push_goes_through_only_when_the_flag_names_its_commit(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = _commit(repo, "one.txt")
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", commit[:12])
+    flagged = _push(repo)
+    assert flagged.returncode == 0, flagged.stderr
+    assert "(bypass flag)" in flagged.stderr
+    assert f"bypass flag: {commit}" in _unreviewed_log(repo)
+
+    _commit(repo, "two.txt")
+    assert _push(repo).returncode != 0
+
+
+def test_a_second_try_for_another_branch_or_remote_is_refused(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    other = repo.parent / "other.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(other)], check=True)
+    _git(repo, "remote", "add", "other", f"example.invalid:{other.as_posix()}")
+    assert _push(repo).returncode != 0
+    assert _push(repo, "other").returncode != 0
+    renamed = subprocess.run(
+        ["git", "push", "origin", "feat/work:feat/renamed"], cwd=repo, capture_output=True, check=False
+    )
+    assert renamed.returncode != 0
+    assert _push(repo).returncode == 0
+
+
+def test_a_state_file_written_before_second_tries_is_still_read(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    refused = _push(repo)
+    _subagent_stops(f"old-finding\n{_marker(refused.stderr, 1)}")
+    (state_path,) = (repo.parent / "home" / ".claude" / "push-review").glob("*.json")
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    del state["refused"]
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    shown = _push(repo)
+    assert shown.returncode != 0
+    assert "old-finding" in shown.stderr
+    assert _push(repo).returncode == 0

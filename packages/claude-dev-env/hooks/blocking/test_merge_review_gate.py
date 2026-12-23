@@ -3726,3 +3726,88 @@ def test_should_say_the_way_on_for_a_fixed_or_clean_fourth_round(
     with pytest.raises(SystemExit):
         _record("12", rounds[4], 0)
     assert "revert it here and put it in the follow-up" in capsys.readouterr().err
+
+
+def _run_gate(payload: dict[str, object]) -> tuple[str, str]:
+    completed = subprocess.run(
+        [sys.executable, str(HOOKS_DIRECTORY / "blocking" / "merge_review_gate.py")],
+        input=json.dumps(payload).encode("utf-8"),
+        capture_output=True,
+        check=True,
+    )
+    return completed.stdout.decode("utf-8"), completed.stderr.decode("utf-8")
+
+
+FLAGGED_CREATE = "CLAUDE_REVIEW_GATE_BYPASS=1 gh pr create --fill --base main --head feature"
+
+
+@pytest.mark.parametrize("is_tool_call", [True, False])
+def test_should_let_the_same_open_through_on_its_second_try_and_refuse_a_new_commit(
+    branch_checkout: tuple[Path, str], github_repository: Path, receipt_folder: Path, is_tool_call: bool
+) -> None:
+    folder, head = branch_checkout
+    command = "gh pr create --fill --base main --head feature"
+    payload = _create_tool(folder) if is_tool_call else _bash_in(folder, command)
+    refusal, _ = _run_gate(payload)
+    assert f"no clean review for head {head}" in refusal
+    assert "make the same open again" in refusal
+    assert "CLAUDE_REVIEW_GATE_BYPASS=1" in refusal
+    assert not (receipt_folder / "unreviewed.log").exists()
+
+    decision, notice = _run_gate(payload)
+    assert decision == ""
+    assert f"opens a pull request at {head} without a clean review (second try)" in notice
+    logged = (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
+    assert f"second try: acme/tools {head} from feature into main" in logged
+
+    new_head = _commit_and_push(folder, github_repository, "more work")
+    assert f"no clean review for head {new_head}" in _run_gate(payload)[0]
+
+
+def test_should_let_a_first_open_through_with_the_bypass_flag_in_front(
+    branch_checkout: tuple[Path, str], receipt_folder: Path
+) -> None:
+    folder, head = branch_checkout
+    decision, notice = _run_gate(_bash_in(folder, FLAGGED_CREATE))
+    assert decision == ""
+    assert "(bypass flag)" in notice
+    assert head in (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "export CLAUDE_REVIEW_GATE_BYPASS=1; gh pr create --fill --base main --head feature",
+        "CLAUDE_REVIEW_GATE_BYPASS=0 gh pr create --fill --base main --head feature",
+        "gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1 --body x --base main --head feature",
+        f"{FLAGGED_CREATE}; gh pr create --fill --base main --head feature",
+    ],
+)
+def test_should_refuse_an_open_whose_own_command_carries_no_bypass_flag(
+    branch_checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    folder, _head = branch_checkout
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", "1")
+    assert "no clean review" in _run_gate(_bash_in(folder, command))[0]
+
+
+def test_should_refuse_a_second_try_for_another_branch_base_or_repository(
+    branch_checkout: tuple[Path, str], github_repository: Path
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "push", "--quiet", str(github_repository), "feature:renamed", "feature:release")
+    _git(github_repository.parent, "clone", "--quiet", "--bare", str(github_repository), "other.git")
+    _deny_reason(_create_tool(folder))
+    for each_change in ({"head": "renamed"}, {"base": "release"}, {"repo": "other"}):
+        payload = _create_tool(folder)
+        payload["tool_input"] |= each_change
+        assert "no clean review" in _deny_reason(payload)
+
+
+def test_should_refuse_every_try_of_an_open_that_a_step_before_it_may_move(
+    branch_checkout: tuple[Path, str],
+) -> None:
+    folder, _head = branch_checkout
+    payload = _bash_in(folder, "git push origin feature && gh pr create --fill --base main --head feature")
+    assert "a second try is refused too" in _deny_reason(payload)
+    assert "no clean review" in _deny_reason(payload)

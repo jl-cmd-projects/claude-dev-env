@@ -1,0 +1,74 @@
+"""Let a pull request open through without a review on its second try or with the bypass flag, and log it.
+
+The first refusal leaves a marker file named for the repository, head branch, head commit and base,
+so the same open made again is known, while a new commit, branch, base or repository starts over.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from blocking.merge_review_gate_parts.open_request import OpenRequest
+from blocking.merge_review_gate_parts.receipts import receipt_directory
+from hooks_constants import merge_review_gate_constants as constants
+
+
+def _marker_path(request: OpenRequest) -> Path:
+    all_parts = [request.slug.casefold(), request.head_owner, request.branch, request.head]
+    open_identity = "\n".join(each_part or "" for each_part in [*all_parts, request.base])
+    marker_name = hashlib.sha256(open_identity.encode()).hexdigest()
+    return receipt_directory() / constants.REFUSED_OPEN_DIRECTORY_NAME / marker_name
+
+
+def _is_repeatable(request: OpenRequest) -> bool:
+    return request.is_head_settled and request.is_push_target_known
+
+
+def unreviewed_route(request: OpenRequest, has_bypass_flag: bool) -> str | None:
+    """Return how an unreviewed open may go through, or None after recording its refusal.
+
+    An open whose head another step in its command may move, or whose push target is unknown,
+    has no second try, since that try may open another commit.
+
+    Args:
+        request: The open the tool call asks for.
+        has_bypass_flag: Whether the bypass flag stands in front of the create.
+    """
+    if has_bypass_flag:
+        return constants.BYPASS_FLAG_LABEL
+    if not _is_repeatable(request):
+        return None
+    marker_path = _marker_path(request)
+    if marker_path.is_file():
+        return constants.SECOND_TRY_LABEL
+    marker_path.parent.mkdir(parents=True, exist_ok=True)
+    marker_path.touch()
+    return None
+
+
+def unreviewed_ways_sentence(request: OpenRequest) -> str:
+    """Return the sentence that names each way this open can go through without a review."""
+    template = (
+        constants.SECOND_TRY_SENTENCE if _is_repeatable(request) else constants.FLAG_ONLY_SENTENCE
+    )
+    return template.format(log_path=receipt_directory() / constants.UNREVIEWED_LOG_NAME)
+
+
+def record_unreviewed_open(request: OpenRequest, route: str) -> None:
+    """Log an open that goes through without a review, and say so on stderr."""
+    log_path = receipt_directory() / constants.UNREVIEWED_LOG_NAME
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    moment = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    base = request.base or constants.DEFAULT_BASE_LABEL
+    with log_path.open("a", encoding="utf-8") as log_file:
+        log_file.write(
+            f"{moment} {route}: {request.slug} {request.head} from {request.branch} into {base}\n"
+        )
+    sys.stderr.write(
+        constants.UNREVIEWED_OPEN_MESSAGE.format(
+            slug=request.slug, head=request.head, route=route, log_path=log_path
+        )
+    )

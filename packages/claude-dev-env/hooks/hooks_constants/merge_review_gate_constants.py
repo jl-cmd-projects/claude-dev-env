@@ -456,6 +456,27 @@ OPEN_RECEIPT_DIRECTORY_NAME = "heads"
 OPEN_RECEIPT_FILE_NAME_TEMPLATE = "{owner}__{repo}__{head}.json"
 OPEN_RECEIPT_GLOB_TEMPLATE = "*__{repo}__*.json"
 OPEN_TARGET_WORD = "open"
+BYPASS_ENVIRONMENT_VARIABLE = "CLAUDE_REVIEW_GATE_BYPASS"
+ALL_BYPASS_OFF_VALUES = frozenset({"", "0"})
+REFUSED_OPEN_DIRECTORY_NAME = "refused-opens"
+UNREVIEWED_LOG_NAME = "unreviewed.log"
+SECOND_TRY_LABEL = "second try"
+BYPASS_FLAG_LABEL = "bypass flag"
+UNREVIEWED_OPEN_MESSAGE = (
+    "Merge review gate: {slug} opens a pull request at {head} without a clean review ({route}). "
+    "Logged in {log_path}.\n"
+)
+DEFAULT_BASE_LABEL = "the default branch"
+SECOND_TRY_SENTENCE = (
+    " Two ways through without a review: make the same open again, or put "
+    "`" + BYPASS_ENVIRONMENT_VARIABLE + "=1` in front of `gh pr create`. Each is logged in {log_path}."
+)
+FLAG_ONLY_SENTENCE = (
+    " The gate cannot tell that a second try of this command opens the same commit, so a second try "
+    "is refused too. To go through without a review, run the create as its own command with "
+    "`--head <branch>` and make that open twice, or put `" + BYPASS_ENVIRONMENT_VARIABLE + "=1` in "
+    "front of `gh pr create`. Each is logged in {log_path}."
+)
 REPOSITORY_SEPARATOR = ","
 RECEIPT_HEAD_KEY = "head"
 RECEIPT_BRANCH_KEY = "branch"
