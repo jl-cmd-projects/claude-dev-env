@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.211.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.2...claude-dev-env-v8.211.0) (2026-12-23)
+
+
+### Features
+
+* **hooks:** stop reviews after three rounds with fixes and one follow-up round ([#3166](https://github.com/jl-cmd-projects/claude-dev-env/issues/3166)) ([825f2d3](https://github.com/jl-cmd-projects/claude-dev-env/commit/825f2d3a8f01becd7bef3356d90d5551bd66cbef))
+
 ## [8.210.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.1...claude-dev-env-v8.210.2) (2026-12-23)
 
 
