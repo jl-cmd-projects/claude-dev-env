@@ -27,7 +27,12 @@ export const KIND_ORDER = Object.keys(KINDS) as AgentMapKind[]
 export const DONE_COLOR = '#2fa57a'
 export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as const
 
-const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
+const DOING_BY_KIND: Record<AgentMapKind, string> = {
+  look: 'Reading',
+  change: 'Changing',
+  run: 'Testing',
+  helper: 'Helpers on',
+}
 export const NEEDS_PERSON = 'Needs you'
 export const NOW_WORDS = 6
 export const ADDS_WORDS = 6
@@ -39,10 +44,10 @@ const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number
 const isFailed = (action: AgentMapAction): boolean => action.outcome === 'failed'
 export const glyphOf = (action: AgentMapAction): string => (isFailed(action) ? FAILED.glyph : KINDS[action.kind].glyph)
 
-function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string {
+function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[], subject: string): string {
   if (step.title) return step.title
   const busiest = KIND_ORDER.reduce((most, kind) => (countOf(actions, kind) > countOf(actions, most) ? kind : most))
-  return PLACEHOLDER_TITLES[busiest]
+  return `${DOING_BY_KIND[busiest]}: ${subject || 'your request'}`
 }
 
 function actionsByStep(actions: readonly AgentMapAction[]): Map<string, AgentMapAction[]> {
@@ -61,7 +66,7 @@ export function stepsOf(journal: AgentMapJournal): StepView[] {
     .filter(step => step.title || step.origin === 'grouped')
     .map(step => {
       const actions = heldByStep.get(step.id) ?? []
-      const title = titleOf(step, actions)
+      const title = titleOf(step, actions, subjectOf(journal))
       return { id: step.id, title, short: step.short || fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions, failures: actions.filter(isFailed).length }
     })
 }
@@ -88,12 +93,6 @@ function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   return own.findLast(isRunning) ?? (isHeldUp(journal) ? journal.actions.findLast(isRunning) : undefined) ?? own.at(-1) ?? journal.actions.at(-1)
 }
 
-const DOING_BY_KIND: Record<AgentMapKind, string> = {
-  look: 'Reading',
-  change: 'Changing',
-  run: 'Testing',
-  helper: 'Helpers on',
-}
 const SUBJECT_WORDS = 4
 
 export function subjectOf(journal: AgentMapJournal): string {
@@ -107,7 +106,7 @@ const STATUS_SENTENCE = /^(?:i\b|i'm\b|we\b|still\b|waiting\b|done\b|paused\b|st
 export const gainOf = (journal: AgentMapJournal): string => (STATUS_SENTENCE.test(journal.adds) ? '' : journal.adds)
 
 function doingOf(journal: AgentMapJournal): string {
-  if (journal.steps.length > 0 && journal.steps.every(step => step.status === 'completed')) return 'Finishing up'
+  if (journal.steps.length > 0 && journal.steps.every(step => step.status === 'completed')) return `Finishing: ${subjectOf(journal) || 'your request'}`
   if (journal.doing) return journal.doing
   const title = journal.steps.find(step => step.id === journal.currentStepId)?.title ?? ''
   const named = title && bigPicture(doing(title) || title, NOW_WORDS)
