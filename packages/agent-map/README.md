@@ -18,10 +18,9 @@ A word in front of row 1 says when something is up: **Needs you**, **Stuck**, **
 - **A move** opens its steps, one row each. After the step's name comes a bead for every action, oldest first, so a long row is a lot of work. Planned steps stand in the last row.
 - **A bead** opens that action under its row: its plain label, and whether it failed. The other beads fade.
 - **A step** names its newest parts. A part opens its actions.
-- **+3** shows three earlier ones.
-- **A count** stands for six or more actions of one kind in a row. It opens them; **−** closes them.
+- **A stacked tile** stands for six or more actions of one kind in a row. It opens them; **−** closes them.
 - **9 earlier** stands above the newest steps of a long move, with one mark for each older step. A mark opens its step.
-- **⋯** shows the plan, and four more views: Timeline, Places, Scoreboard and Branches. Every mark in them opens its action or its group.
+- **⋯** shows the plan, and three more views: Timeline, Places and Branches. Every mark in them opens its action or its group.
 - **Stuck** opens the failing action. **Needs you** opens the full question.
 - **✕** folds everything.
 

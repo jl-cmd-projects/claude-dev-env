@@ -18,7 +18,7 @@ import { safeLine } from './text'
 import { hasContent, isMapOpen } from './view'
 
 const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-4' })
-const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-6' })
+const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-7' })
 
 const OWN_ROW = 'agent-map'
 const SIBLING_ROW = 'session-strip'

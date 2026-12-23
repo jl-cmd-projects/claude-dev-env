@@ -52,9 +52,8 @@ export type AgentMapJournal = {
   serial: number
 }
 
-export type AgentMapView = 'map' | 'plan' | 'timeline' | 'places' | 'scoreboard' | 'branches'
-export type AgentMapScore = 'learned' | 'change' | 'run' | 'failed' | 'asked'
-export type AgentMapGroup = { kind: 'step' | 'part' | 'place'; id: string } | { kind: 'score'; id: AgentMapScore }
+export type AgentMapView = 'map' | 'plan' | 'timeline' | 'places' | 'branches'
+export type AgentMapGroup = { kind: 'step' | 'part' | 'place' | 'asked'; id: string }
 export type AgentMapDrill = { view: AgentMapView; moveId: string; group: AgentMapGroup | null; actionId: string; pages: number; runId: string }
 
 declare module 'claude-code' {

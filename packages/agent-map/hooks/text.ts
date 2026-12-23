@@ -5,12 +5,19 @@ const MARKUP = /<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>/gi
 const DECORATION = /[*`#>|]+/g
 const CURLY_APOSTROPHE = /\u2019/g
 const LIST_MARK = /^\s*(?:[-•]|\d+\.)\s+/
+const SPEAKER = /^\s{0,8}(?:(?:me|you|worker)\s{0,8}:\s{0,8})+/i
+
+function unspoken(said: string): string {
+  const named = said.replace(SPEAKER, '')
+  return named === said ? said : named.charAt(0).toUpperCase() + named.slice(1)
+}
+
 export function clip(text: string, limit: number): string {
   const points = [...text.replace(/\s+/g, ' ').trim()]
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
-export const safeLine = (said: unknown, limit: number): string => (typeof said === 'string' ? clip(redact(said), limit) : '')
+export const safeLine = (said: unknown, limit: number): string => (typeof said === 'string' ? clip(unspoken(redact(said)), limit) : '')
 
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
@@ -20,7 +27,7 @@ const sentencesOf = (masked: string): string[] =>
   masked
     .replace(CURLY_APOSTROPHE, "'")
     .split(/\n+|(?<=[.!?])\s+/)
-    .map(sentence => sentence.replace(LIST_MARK, '').trim())
+    .map(sentence => unspoken(sentence.replace(LIST_MARK, '').trim()))
     .filter(Boolean)
 
 export const sentences = (said: string): string[] => sentencesOf(redact(undecorated(boundedHead(said))))

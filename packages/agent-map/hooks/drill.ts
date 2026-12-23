@@ -1,7 +1,7 @@
 import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal, AgentMapView } from '../types'
 import { partsOf } from './ribbon'
 import type { Part } from './ribbon'
-import { actionsOf, placesOf, scoreActions, scoresOf, stepsOf } from './view'
+import { actionsOf, placesOf, stepsOf } from './view'
 
 export type GroupView = { title: string; learned: string; actions: readonly AgentMapAction[] }
 type Overview = Exclude<AgentMapView, 'map'>
@@ -11,7 +11,7 @@ export const BEADS_PER_PAGE = 24
 export const ROWS_PER_PAGE = 6
 export const LONG_RUN = 6
 export const CLOSED: AgentMapDrill = { view: 'map', moveId: '', group: null, actionId: '', pages: 1, runId: '' }
-export const VIEWS: Record<Overview, string> = { plan: 'Plan', timeline: 'Timeline', places: 'Places', scoreboard: 'Scoreboard', branches: 'Branches' }
+export const VIEWS: Record<Overview, string> = { plan: 'Plan', timeline: 'Timeline', places: 'Places', branches: 'Branches' }
 export const VIEW_ORDER = Object.keys(VIEWS) as Overview[]
 
 const within = (drill: AgentMapDrill): AgentMapDrill => ({ ...CLOSED, view: drill.view, moveId: drill.moveId })
@@ -49,10 +49,8 @@ export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupVi
       const place = placesOf(journal).find(each => each.id === group.id)
       return place ? { title: place.id, learned: '', actions: place.actions } : null
     }
-    case 'score': {
-      const words = scoresOf(journal).find(score => score.id === group.id)?.words ?? ''
-      return { title: words.charAt(0).toUpperCase() + words.slice(1), learned: '', actions: scoreActions(journal, group.id) }
-    }
+    case 'asked':
+      return { title: '', learned: '', actions: [] }
   }
 }
 

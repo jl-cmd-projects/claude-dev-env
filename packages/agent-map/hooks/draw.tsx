@@ -5,7 +5,7 @@ import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, VIEWS, VIEW_OR
 import type { GroupView } from './drill'
 import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
-import { ICON_SIZE, TILE_HEIGHT, colorOf, countTile, countWidth, icon, tile, tileWidth } from './pictures'
+import { ICON_SIZE, STACK_WIDTH, TILE_HEIGHT, colorOf, icon, stackTile, tile, tileWidth } from './pictures'
 import type { Focus } from './pictures'
 import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
@@ -13,7 +13,7 @@ import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
 import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, hasContent, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
-import { DRAWINGS, learnedList } from './views'
+import { DRAWINGS } from './views'
 
 type Look = { glyph: string; words: string; bar: string; ink: string }
 
@@ -38,9 +38,7 @@ const MARKS: Record<Mark, Look> = {
 const OUTCOME_WORDS = { running: 'running', passed: '', failed: 'failed', stopped: 'stopped' } as const
 
 const glyphOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.glyph : KINDS[action.kind].glyph)
-const callCount = (action: AgentMapAction): string => (action.helperCalls ? `${action.helperCalls} ${action.helperCalls === 1 ? 'call' : 'calls'}` : '')
-const notesOf = (action: AgentMapAction): string => [callCount(action), OUTCOME_WORDS[action.outcome]].filter(Boolean).join(' ')
-const inWords = (action: AgentMapAction): string => [glyphOf(action), action.label, notesOf(action)].filter(Boolean).join(' ')
+const inWords = (action: AgentMapAction): string => [glyphOf(action), action.label, OUTCOME_WORDS[action.outcome]].filter(Boolean).join(' ')
 
 function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing): RenderElement {
   const words = (
@@ -58,7 +56,7 @@ function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing)
   }
   if (standing.word !== NEEDS_PERSON) return words
   return (
-    <Button key="needs" plain label={`${standing.word}: ${standing.sentence}`} onPress={scene.press(pressGroup({ kind: 'score', id: 'asked' }))}>
+    <Button key="needs" plain label={`${standing.word}: ${standing.sentence}`} onPress={scene.press(pressGroup({ kind: 'asked', id: '' }))}>
       {words}
     </Button>
   )
@@ -92,13 +90,13 @@ function header(table: Table, scene: Scene): RenderElement {
 }
 
 function moveBox({ Box, Button, Svg, Text }: Table, scene: Scene, move: MoveView, width: number): RenderElement {
-  const { glyph, words, ink } = MARKS[move.mark]
+  const { glyph, ink } = MARKS[move.mark]
   const segments = stepMarksOf(move)
   const press = scene.press(pressMove(move.id))
   const isOpen = scene.drill.moveId === move.id
   if (!Svg) return <Button key={`move:${move.id}`} plain label={`${glyph} ${move.label}`} dimColor={move.mark === 'planned'} onPress={press} />
   return (
-    <Button key={`move:${move.id}`} plain label={`${move.label}, ${words}`} onPress={press}>
+    <Button key={`move:${move.id}`} plain label={move.label} onPress={press}>
       <Box flexDirection="column" width={width} overflow="hidden" {...(isOpen ? { backgroundColor: CARD_FILL } : {})}>
         <Box width={width} gap={segments.length > MOST_GAPPED_SEGMENTS ? 0 : SEGMENT_GAP}>
           {segments.map(mark => (
@@ -134,17 +132,17 @@ function route(table: Table, scene: Scene): RenderElement {
   const { Box } = table
   const moves = movesOf(scene.journal, scene.isWorking)
   const gain = gainOf(scene.journal)
-  const isSaid = gain.words === '' || gain.words === standingOf(scene.journal, scene.isWorking).now
+  const isSaid = gain === '' || gain === standingOf(scene.journal, scene.isWorking).now
   const isReached = moves.every(move => move.mark === 'done')
   const isWide = scene.columns >= FEWEST_CELLS_FOR_GOAL
   const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
-  const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain.words])]
+  const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain])]
   const needed = inRow.reduce((sum, words) => sum + roomFor(words), 0)
   const cellsFor = (words: string): number => Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed)
   return (
     <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={isWide && table.Svg ? 'nowrap' : 'wrap'}>
       {moves.map(move => moveBox(table, scene, move, cellsFor(move.label)))}
-      {!isSaid && goalEnd(table, gain.words, isReached, isWide ? cellsFor(gain.words) : scene.columns)}
+      {!isSaid && goalEnd(table, gain, isReached, isWide ? cellsFor(gain) : scene.columns)}
     </Box>
   )
 }
@@ -153,7 +151,7 @@ const litActions = (scene: Scene): readonly AgentMapAction[] | null => {
   const { journal, drill } = scene
   const opened = journal.actions.filter(action => action.id === drill.actionId)
   if (opened.length > 0) return opened
-  return drill.group && drill.group.kind !== 'score' ? (groupOf(journal, drill.group)?.actions ?? null) : null
+  return drill.group && drill.group.kind !== 'asked' ? (groupOf(journal, drill.group)?.actions ?? null) : null
 }
 
 function bead({ Box, Button, Svg, Text }: Table, scene: Scene, action: AgentMapAction, isLead: boolean, focus: Focus): RenderElement {
@@ -172,13 +170,13 @@ function bead({ Box, Button, Svg, Text }: Table, scene: Scene, action: AgentMapA
 function countBead({ Button, Svg, Text }: Table, scene: Scene, key: string, actions: readonly AgentMapAction[], focus: Focus): RenderElement | null {
   const [first] = actions
   if (!first) return null
-  const label = `${glyphOf(first)} ${actions.length} ${first.outcome === 'failed' ? FAILED.past : KINDS[first.kind].lane.toLowerCase()}`
+  const label = `${glyphOf(first)} ${first.outcome === 'failed' ? FAILED.past : KINDS[first.kind].lane.toLowerCase()}`
   return (
     <Button key={key} plain label={label} onPress={scene.press(pressRun(first.id))}>
       {Svg ? (
-        <Svg source={countTile(actions, focus)} alt={label} width={countWidth(actions.length)} height={TILE_HEIGHT} />
+        <Svg source={stackTile(actions, focus)} alt={label} width={STACK_WIDTH} height={TILE_HEIGHT} />
       ) : (
-        <Text color={colorOf(first)} inverse={focus === 'lit'}>{`${glyphOf(first)}${actions.length}`}</Text>
+        <Text color={colorOf(first)} inverse={focus === 'lit'}>{`${glyphOf(first)}…`}</Text>
       )}
     </Button>
   )
@@ -192,7 +190,7 @@ function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]):
   const room = BEADS_PER_PAGE * drill.pages
   const isOpened = (action: AgentMapAction): boolean => action.id === drill.actionId
   const { shown } = newest(runsOf(actions), room, run => run.actions.some(isOpened))
-  const hidden = actions.length - shown.reduce((sum, run) => sum + run.actions.length, 0)
+  const isCutShort = shown.reduce((sum, run) => sum + run.actions.length, 0) < actions.length
   const beads = (held: readonly AgentMapAction[], lead: AgentMapAction): RenderElement[] =>
     held.map(action => bead(table, scene, action, action === lead, focusOf(action)))
   const run = ({ actions: held }: Run): RenderElement | null => {
@@ -206,7 +204,7 @@ function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]):
     const open = newest(held, room, isOpened)
     return (
       <Box flexShrink={1} minWidth={0} flexWrap="wrap" alignItems="center">
-        {open.earlier > 0 && <Button key={`earlier:run:${first.id}`} plain dimColor label={`+${open.earlier}`} onPress={scene.press(showEarlier)} />}
+        {open.earlier > 0 && <Button key={`earlier:run:${first.id}`} plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
         {beads(open.shown, open.shown[0] ?? first)}
         <Button key={`run:${first.id}`} plain dimColor label="−" onPress={scene.press(pressFold)} />
       </Box>
@@ -214,19 +212,19 @@ function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]):
   }
   return (
     <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" alignItems="center" columnGap={GAP_CELLS / 2}>
-      {hidden > 0 && <Button key={`earlier:${actions[0]?.stepId}`} plain dimColor label={`+${hidden}`} onPress={scene.press(showEarlier)} />}
+      {isCutShort && <Button key={`earlier:${actions[0]?.stepId}`} plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
       {shown.map(run)}
     </Box>
   )
 }
 
 function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
-  const { glyph, words, ink } = MARKS[mark]
+  const { glyph, ink } = MARKS[mark]
   const press = scene.press(pressGroup({ kind: 'step', id: step.id }))
   const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
   if (!Svg) return <Button key={`step:${step.id}`} plain label={`${glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
   return (
-    <Button key={`step:${step.id}`} plain label={`Step ${step.number}: ${step.title}, ${words}`} onPress={press}>
+    <Button key={`step:${step.id}`} plain label={step.title} onPress={press}>
       <Box width={STEP_CELLS} gap={GAP_CELLS / 2} flexShrink={0} overflow="hidden">
         <Text color={ink}>{glyph}</Text>
         <Text weight={mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={mark === 'planned'} wrap="truncate-end">
@@ -240,10 +238,9 @@ function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark 
 function wordTile({ Box, Button, Svg, Text }: Table, scene: Scene, key: string, label: string, actions: readonly AgentMapAction[], press: () => Promise<unknown>): RenderElement | null {
   const [first] = actions
   if (!first) return null
-  const count = actions.length > 1 ? `${actions.length}` : ''
-  const notes = actions.length === 1 ? notesOf(first) : count
+  const notes = actions.length === 1 ? OUTCOME_WORDS[first.outcome] : ''
   const isOpen = scene.drill.actionId === first.id && actions.length === 1
-  const said = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label} ${count}`
+  const said = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label}`
   const width = Math.max(NARROWEST_TILE, Math.floor((scene.columns - STEP_CELLS - CARD_PADDING * 2) / TILES_ACROSS) - GAP_CELLS * 2)
   return (
     <Button key={key} plain label={said} onPress={press}>
@@ -251,7 +248,6 @@ function wordTile({ Box, Button, Svg, Text }: Table, scene: Scene, key: string, 
         <Box width={width} gap={GAP_CELLS / 2} alignItems="center" overflow="hidden">
           <Svg source={icon(first)} alt={KINDS[first.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />
           <Text weight={isOpen ? 'bold' : 'regular'} wrap="truncate-end">{label}</Text>
-          {count !== '' && <Text dimColor tabular>{count}</Text>}
         </Box>
       ) : (
         <Text>
@@ -271,7 +267,7 @@ function wordTiles<Item>(table: Table, scene: Scene, items: readonly Item[], isK
     <Box columnGap={GAP_CELLS} flexWrap="wrap">
       {shown.map(draw)}
       {items.length === 0 && <Text dimColor>Nothing yet</Text>}
-      {earlier > 0 && <Button key="earlier" plain dimColor label={`+${earlier}`} onPress={scene.press(showEarlier)} />}
+      {earlier > 0 && <Button key="earlier" plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
     </Box>
   )
 }
@@ -313,8 +309,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
   const kind = drill.group?.kind
   const opened = journal.actions.find(action => action.id === drill.actionId)
   if (kind === 'step' && opened) return actionDetail(table, scene, opened)
-  if (kind === 'score' && drill.group?.id === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || journal.waitingFor || 'Nothing'}</Text>)
-  if (kind === 'score' && drill.group?.id === 'learned') return learnedList(table, scene)
+  if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || journal.waitingFor || 'Nothing'}</Text>)
   const step = kind === 'step' ? stepsOf(journal).find(each => each.id === drill.group?.id) : undefined
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
@@ -338,9 +333,9 @@ function openedStepId({ journal, drill }: Scene): string {
 
 function foldedMark({ Button, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
   const isFailed = step.failures > 0
-  const { glyph, words, ink } = MARKS[mark]
+  const { glyph, ink } = MARKS[mark]
   return (
-    <Button key={`fold:${step.id}`} plain label={`Step ${step.number}: ${step.title}, ${isFailed ? FAILED.past : words}`} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
+    <Button key={`fold:${step.id}`} plain label={step.title} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
       <Text color={isFailed ? FAILED.color : ink} weight={isOpened(scene.drill, { kind: 'step', id: step.id }) ? 'bold' : 'regular'}>
         {isFailed ? FAILED.glyph : glyph}
       </Text>

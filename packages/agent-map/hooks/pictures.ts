@@ -1,9 +1,8 @@
 import type { AgentMapAction } from '../types'
-import { DONE_COLOR, FAILED, KINDS } from './view'
+import { FAILED, KINDS } from './view'
 
 export const PIPS_HEIGHT = 5
 export const BRANCH_HEIGHT = 40
-export const RING_SIZE = 42
 export const TILE_HEIGHT = 24
 export const ICON_SIZE = 16
 
@@ -14,7 +13,6 @@ const PIP_SLOT = 12
 const PIP_WIDTH = 10
 const MOST_PIPS = 12
 const STRETCHED_WIDTH = 2000
-const TRACK_COLOR = '#80808040'
 const LINE_COLOR = '#808080'
 const BRANCH_WIDTH = 24
 const TRUNK_TOP = 11
@@ -34,8 +32,6 @@ const ICONS: Record<Icon, string> = {
   helper: '<circle cx="8" cy="5.4" r="2.3"/><path d="M3.6 12.8a4.4 4 0 0 1 8.8 0"/>',
   failed: '<path d="M4.4 4.4l7.2 7.2m0-7.2l-7.2 7.2"/>',
 }
-const RING_RADIUS = 17
-const RING_LENGTH = 2 * Math.PI * RING_RADIUS
 const STYLE = '<style>.live{animation:live 1.4s ease-in-out infinite}@keyframes live{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.live{animation:none}}</style>'
 
 export const colorOf = (action: AgentMapAction): string => (action.outcome === 'failed' ? FAILED.color : KINDS[action.kind].color)
@@ -64,13 +60,6 @@ export function branch(action: AgentMapAction): string {
   return picture(BRANCH_WIDTH, BRANCH_HEIGHT, trunk + fork + dot + cross, `width="${STRETCHED_WIDTH}" height="${BRANCH_HEIGHT}" preserveAspectRatio="none"`)
 }
 
-export function ring(percent: number): string {
-  const middle = RING_SIZE / 2
-  const circle = (color: string, dash: string): string => `<circle cx="${middle}" cy="${middle}" r="${RING_RADIUS}" fill="none" stroke="${color}" stroke-width="5"${dash}/>`
-  const done = circle(DONE_COLOR, ` stroke-dasharray="${(percent / 100) * RING_LENGTH} ${RING_LENGTH}" transform="rotate(-90 ${middle} ${middle})"`)
-  return picture(RING_SIZE, RING_SIZE, circle(TRACK_COLOR, '') + done, `width="${RING_SIZE}" height="${RING_SIZE}"`)
-}
-
 const iconOf = (action: AgentMapAction): Icon => (action.outcome === 'failed' ? 'failed' : action.kind)
 
 const drawnIcon = (icon: Icon, color: string, x: number, y: number): string =>
@@ -79,20 +68,19 @@ const drawnIcon = (icon: Icon, color: string, x: number, y: number): string =>
 export const icon = (action: AgentMapAction): string =>
   picture(ICON_SIZE, ICON_SIZE, drawnIcon(iconOf(action), colorOf(action), 0, 0), `width="${ICON_SIZE}" height="${ICON_SIZE}"`)
 
-const COUNT_DIGIT = 8
-const COUNT_BASELINE = 16.5
+const STACK_OFFSET = 4
 
-export const countWidth = (count: number): number => LEAD_WIDTH + String(count).length * COUNT_DIGIT + TILE_INSET * 2
+export const STACK_WIDTH = LEAD_WIDTH + STACK_OFFSET
 
-export function countTile(actions: readonly AgentMapAction[], focus: Focus): string {
+export function stackTile(actions: readonly AgentMapAction[], focus: Focus): string {
   const first = actions.find(action => action.outcome === 'running') ?? actions[0]
   if (!first) return ''
-  const width = countWidth(actions.length)
   const opacity = focus === 'faded' ? FADED_OPACITY : 1
-  const ground = `<rect x="${TILE_INSET}" y="${TILE_INSET}" width="${width - TILE_INSET * 2}" height="${TILE_HEIGHT - TILE_INSET * 2}" rx="${TILE_ROUNDING}" fill="${colorOf(first)}"/>`
+  const plate = (x: number, strength: number): string =>
+    `<rect x="${x}" y="${TILE_INSET}" width="${LEAD_WIDTH - TILE_INSET * 2}" height="${TILE_HEIGHT - TILE_INSET * 2}" rx="${TILE_ROUNDING}" fill="${colorOf(first)}" opacity="${strength}"/>`
   const sign = drawnIcon(iconOf(first), ICON_INK, (LEAD_WIDTH - ICON_SIZE) / 2, (TILE_HEIGHT - ICON_SIZE) / 2)
-  const said = `<text x="${LEAD_WIDTH - TILE_INSET}" y="${COUNT_BASELINE}" font-family="sans-serif" font-size="12" font-weight="600" fill="${ICON_INK}">${actions.length}</text>`
-  return picture(width, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(first)}>${ground}${sign}${said}</g></g>`, `width="${width}" height="${TILE_HEIGHT}"`)
+  const body = plate(TILE_INSET + STACK_OFFSET, FOLLOWER_OPACITY) + plate(TILE_INSET, 1) + sign
+  return picture(STACK_WIDTH, TILE_HEIGHT, `<g opacity="${opacity}"><g${liveClass(first)}>${body}</g></g>`, `width="${STACK_WIDTH}" height="${TILE_HEIGHT}"`)
 }
 
 export const tileWidth = (isLead: boolean): number => (isLead ? LEAD_WIDTH : FOLLOWER_WIDTH)

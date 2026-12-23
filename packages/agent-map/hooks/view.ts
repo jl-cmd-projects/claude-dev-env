@@ -1,4 +1,4 @@
-import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapScore, AgentMapStatus, AgentMapStep } from '../types'
+import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
 import { stuckOn } from './journal'
 import { bigPicture, doing, fewWords, openingWords, withReason } from './plain'
 import { isUnfinishedPlan } from './steps'
@@ -17,7 +17,6 @@ export type StepView = {
 }
 export type Mark = 'done' | 'now' | 'planned'
 export type PlaceView = { id: string; actions: readonly AgentMapAction[]; isHere: boolean }
-export type ScoreView = { id: AgentMapScore; count: number; words: string }
 
 export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: string }> = {
   look: { glyph: '⌕', color: '#7d8896', lane: 'Looked' },
@@ -41,7 +40,6 @@ export const NOW_WORDS = 6
 export const ADDS_WORDS = 6
 export const STEP_WORDS = 3
 const NOW_LASTS_ACTIONS = 8
-const PERCENT = 100
 
 const callsIn = (action: AgentMapAction): number => Math.max(1, action.helperCalls)
 const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number =>
@@ -90,8 +88,9 @@ const DOING_BY_KIND: Record<AgentMapKind, string> = {
   helper: 'Helpers are looking into it',
 }
 
-export const gainOf = (journal: AgentMapJournal): { name: string; words: string } =>
-  journal.adds ? { name: 'Adds', words: journal.adds } : { name: 'Asked', words: bigPicture(journal.goal, ADDS_WORDS) }
+const STATUS_SENTENCE = /^(?:i\b|i'm\b|we\b|still\b|waiting\b|done\b|paused\b|stopped\b|working\b|blocked\b|finished\b)/i
+
+export const gainOf = (journal: AgentMapJournal): string => (STATUS_SENTENCE.test(journal.adds) ? '' : journal.adds)
 
 function doingOf(journal: AgentMapJournal): string {
   if (journal.steps.length > 0 && journal.steps.every(step => step.status === 'completed')) return 'Finishing up'
@@ -117,11 +116,11 @@ function restingStanding(journal: AgentMapJournal): Resting {
   const resting = (word: string, tone: Tone, now: string, sentence = now): Resting => ({ word, tone, now, sentence })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early', 'It stopped before it finished.')
   const helpers = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running').length
-  if (helpers) return resting('Waiting', 'suggestion', helpers === 1 ? 'A helper is working' : `${helpers} helpers are working`)
+  if (helpers) return resting('Waiting', 'suggestion', helpers === 1 ? 'A helper is working' : 'Helpers are working')
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
-  const added = journal.adds || (plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do')
+  const added = gainOf(journal) || (plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do')
   return resting('Done', 'success', added, journal.answer || added)
 }
 
@@ -141,25 +140,4 @@ export function placesOf(journal: AgentMapJournal): PlaceView[] {
   const actions = actionsOf(journal)
   const here = actions.at(-1)?.place
   return [...new Set(actions.map(action => action.place))].map(id => ({ id, actions: actions.filter(action => action.place === id), isHere: id === here }))
-}
-
-export function scoreActions(journal: AgentMapJournal, score: AgentMapScore): readonly AgentMapAction[] {
-  if (score === 'learned' || score === 'asked') return []
-  return actionsOf(journal).filter(action => (score === 'failed' ? isFailed(action) : action.kind === score))
-}
-
-export function scoresOf(journal: AgentMapJournal): ScoreView[] {
-  const count = (score: AgentMapScore): number => scoreActions(journal, score).length
-  return [
-    { id: 'learned', count: journal.steps.filter(step => step.learned).length, words: 'things learned' },
-    { id: 'change', count: count('change'), words: 'changes made' },
-    { id: 'run', count: count('run'), words: 'checks and commands' },
-    { id: 'failed', count: count('failed'), words: 'failures' },
-    { id: 'asked', count: journal.question || journal.waitingFor ? 1 : 0, words: 'waiting on you' },
-  ]
-}
-
-export function percentDone(journal: AgentMapJournal): number {
-  const steps = stepsOf(journal)
-  return steps.length ? Math.round((PERCENT * steps.filter(step => step.status === 'completed').length) / steps.length) : 0
 }

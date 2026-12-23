@@ -12,5 +12,5 @@ export const GAP_CELLS = 1
 export const OPENED_FILL = '#80808033'
 export const CARD_FILL = '#80808022'
 
-export const failureMark = (step: StepView): string => (step.failures ? ` ${FAILED.glyph}${step.failures}` : '')
+export const failureMark = (step: StepView): string => (step.failures ? ` ${FAILED.glyph}` : '')
 export const stepLine = (step: StepView): string => `${STATUS_MARKS[step.status].glyph} ${step.title}${failureMark(step)}`

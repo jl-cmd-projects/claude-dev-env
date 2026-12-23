@@ -2,11 +2,11 @@ import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction, AgentMapView } from '../types'
 import { pressGroup, pressMark } from './drill'
-import { BRANCH_HEIGHT, PIPS_HEIGHT, RING_SIZE, branch, colorOf, pips, ring } from './pictures'
+import { BRANCH_HEIGHT, PIPS_HEIGHT, branch, colorOf, pips } from './pictures'
 import { CARD_FILL, GAP_CELLS, OPENED_FILL, failureMark, stepLine } from './scene'
 import type { Scene, Table } from './scene'
-import { FAILED, KINDS, KIND_ORDER, STATUS_MARKS, actionsOf, percentDone, placesOf, scoresOf, standingOf, stepsOf } from './view'
-import type { PlaceView, ScoreView, StepView } from './view'
+import { FAILED, KINDS, KIND_ORDER, STATUS_MARKS, actionsOf, placesOf, standingOf, stepsOf } from './view'
+import type { PlaceView, StepView } from './view'
 
 type Lane = { name: string; holds: (action: AgentMapAction) => boolean }
 type Drawing = (table: Table, scene: Scene) => RenderElement
@@ -18,8 +18,6 @@ const MARK_FILL_ROWS = 0.8
 const MARK_INK = '#111111'
 const BRANCH_CELLS = 3
 const PLACE_CELLS = 19
-const RING_CELLS = 7
-const NARROWEST_TILE = 12
 const SEGMENT_FEWEST_CELLS = 4
 const LEARNED_SHARE = 0.45
 
@@ -92,7 +90,7 @@ function stepNames({ Box, Button, Text }: Table, scene: Scene, shown: readonly A
         return (
           <Box width={cells} flexShrink={0} overflow="hidden">
             {cells >= SEGMENT_FEWEST_CELLS && (
-              <Button key={`segment:${index}:${step.id}`} plain label={`Step ${step.number}: ${step.title}`} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
+              <Button key={`segment:${index}:${step.id}`} plain label={step.title} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
                 <Box width={cells} overflow="hidden">
                   <Text size="caption" dimColor={step.status !== 'in_progress'} wrap="truncate-end">{step.short}</Text>
                 </Box>
@@ -106,7 +104,7 @@ function stepNames({ Box, Button, Text }: Table, scene: Scene, shown: readonly A
 }
 
 const earlierNote = ({ Text }: Table, earlier: number): RenderElement | null =>
-  earlier > 0 ? <Text size="caption" dimColor>{`+${earlier} earlier`}</Text> : null
+  earlier > 0 ? <Text size="caption" dimColor>… earlier</Text> : null
 
 function lanes(table: Table, scene: Scene, rows: readonly Lane[]): RenderElement {
   const { Box } = table
@@ -147,16 +145,11 @@ function branches(table: Table, scene: Scene): RenderElement {
 function placeCard({ Box, Button, Svg, Text }: Table, scene: Scene, place: PlaceView): RenderElement {
   const name = `${place.isHere ? '● ' : ''}${place.id}`
   const press = scene.press(pressGroup({ kind: 'place', id: place.id }))
-  if (!Svg) return <Button key={`place:${place.id}`} plain label={`${name} ${place.actions.length}`} onPress={press} />
+  if (!Svg) return <Button key={`place:${place.id}`} plain label={name} onPress={press} />
   return (
-    <Button key={`place:${place.id}`} plain label={`${place.id}${place.isHere ? ', here now' : ''}`} onPress={press}>
+    <Button key={`place:${place.id}`} plain label={place.id} onPress={press}>
       <Box flexDirection="column" width={PLACE_CELLS} paddingX="xs" overflow="hidden" backgroundColor={place.isHere ? OPENED_FILL : CARD_FILL}>
-        <Box gap={GAP_CELLS}>
-          <Box flexGrow={1} flexShrink={1} minWidth={0}>
-            <Text wrap="truncate-end" weight={place.isHere ? 'semibold' : 'regular'}>{name}</Text>
-          </Box>
-          <Text dimColor tabular>{`${place.actions.length}`}</Text>
-        </Box>
+        <Text wrap="truncate-end" weight={place.isHere ? 'semibold' : 'regular'}>{name}</Text>
         <Svg source={pips(place.actions)} alt={place.id} height={PIPS_HEIGHT} />
       </Box>
     </Button>
@@ -170,37 +163,6 @@ function places(table: Table, scene: Scene): RenderElement {
     <Box gap={GAP_CELLS} flexWrap="wrap">
       {visited.map(place => placeCard(table, scene, place))}
       {visited.length === 0 && <Text dimColor>It has not been anywhere yet.</Text>}
-    </Box>
-  )
-}
-
-function scoreTile({ Box, Button, Svg, Text }: Table, scene: Scene, score: ScoreView, width: number): RenderElement {
-  const press = scene.press(pressGroup({ kind: 'score', id: score.id }))
-  const label = `${score.count} ${score.words}`
-  if (!Svg) return <Button key={`score:${score.id}`} plain label={label} onPress={press} />
-  const color = score.id === 'failed' ? FAILED.color : score.id === 'asked' ? 'warning' : score.id === 'learned' ? 'text' : KINDS[score.id].color
-  return (
-    <Button key={`score:${score.id}`} plain label={label} onPress={press}>
-      <Box flexDirection="column" width={width} paddingX="xs" overflow="hidden" backgroundColor={CARD_FILL}>
-        <Text size="title" weight="semibold" tabular color={score.count ? color : 'inactive'}>{`${score.count}`}</Text>
-        <Text size="caption" dimColor wrap="truncate-end">{score.words}</Text>
-      </Box>
-    </Button>
-  )
-}
-
-function scoreboard(table: Table, scene: Scene): RenderElement {
-  const { Box, Svg, Text } = table
-  const scores = scoresOf(scene.journal)
-  const percent = percentDone(scene.journal)
-  const width = Math.max(NARROWEST_TILE, Math.floor((scene.columns - RING_CELLS) / scores.length) - GAP_CELLS)
-  return (
-    <Box gap={GAP_CELLS} alignItems="center" flexWrap="wrap">
-      <Box flexDirection="column" alignItems="center" width={RING_CELLS}>
-        {Svg && <Svg source={ring(percent)} alt={`${percent}% of the steps are done`} width={RING_SIZE} height={RING_SIZE} />}
-        <Text size="caption" tabular>{`${percent}%`}</Text>
-      </Box>
-      {scores.map(score => scoreTile(table, scene, score, width))}
     </Box>
   )
 }
@@ -222,7 +184,6 @@ function planRow({ Box, Button, Svg, Text }: Table, scene: Scene, step: StepView
               <Text dimColor wrap="truncate-end" maxLines={1}>{step.learned}</Text>
             </Box>
           )}
-          <Text dimColor tabular>{`${step.actions.length || ''}`}</Text>
         </Box>
       )}
     </Button>
@@ -254,22 +215,9 @@ function plan(table: Table, scene: Scene): RenderElement {
   )
 }
 
-export function learnedList({ Box, Button, Text }: Table, scene: Scene): RenderElement {
-  const learned = stepsOf(scene.journal).filter(step => step.learned)
-  return (
-    <Box flexDirection="column">
-      {learned.map(step => (
-        <Button key={`learned:${step.id}`} plain label={`${step.learned} (${stepLine(step)})`} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))} />
-      ))}
-      {learned.length === 0 && <Text dimColor>Nothing yet.</Text>}
-    </Box>
-  )
-}
-
 export const DRAWINGS: Record<Exclude<AgentMapView, 'map'>, Drawing> = {
   plan,
   timeline: (table, scene) => lanes(table, scene, TIMELINE_LANES),
   places,
-  scoreboard,
   branches,
 }
