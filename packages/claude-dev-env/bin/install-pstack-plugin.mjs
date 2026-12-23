@@ -361,6 +361,7 @@ export function enableMarketplaceAutoUpdate(
     const settingsText = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8').trim() : '';
     const settings = parseSettingsObject(settingsText);
     settings.extraKnownMarketplaces ??= {};
+    if (!isPlainObject(settings.extraKnownMarketplaces)) return { addedKeys: [] };
     const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName] ??= {
         source: { source: 'github', repo: spec.marketplaceRepository },
     };

@@ -1198,3 +1198,14 @@ test('auto-update leaves a marketplace entry that is not an object', () => {
         assert.deepEqual(readSettings(), handEdited);
     });
 });
+
+test('auto-update leaves a marketplace list that is not an object', () => {
+    for (const notAnObject of [5, 'x', []]) {
+        const handEdited = { extraKnownMarketplaces: notAnObject };
+        withSettingsFile(handEdited, (settingsPath, readSettings) => {
+            const outcome = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+            assert.deepEqual(outcome.addedKeys, []);
+            assert.deepEqual(readSettings(), handEdited);
+        });
+    }
+});
