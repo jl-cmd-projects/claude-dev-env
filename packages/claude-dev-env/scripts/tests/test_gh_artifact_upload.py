@@ -52,7 +52,8 @@ def _make_gh_stub(
         recorded_calls.append(all_command_arguments)
         is_release_view = "view" in all_command_arguments
         is_asset_read_back = is_release_view and "assets" in all_command_arguments
-        if is_asset_read_back:
+        is_created = any("create" in each_call for each_call in recorded_calls)
+        if is_asset_read_back and (view_return_code == 0 or is_created):
             return types.SimpleNamespace(
                 returncode=0,
                 stdout=json.dumps({"assets": readback_assets}),
@@ -296,3 +297,68 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
 
     assert source_file.read_bytes() == b"PK archive"
     assert recorded_calls == []
+
+
+def _stub_releases(
+    monkeypatch: pytest.MonkeyPatch,
+    file_count_by_tag: dict[str, int],
+    rival_tag: str = "",
+    is_upload_refused: bool = False,
+) -> None:
+    def fake_run(
+        all_command_arguments: list[str], **_keyword_arguments: object
+    ) -> types.SimpleNamespace:
+        action, tag = all_command_arguments[2:4]
+        is_done = tag in file_count_by_tag
+        if action == "create":
+            is_done = tag != rival_tag
+            file_count_by_tag[tag] = 0
+        elif action == "upload":
+            is_done = not is_upload_refused
+            file_count_by_tag[tag] += 1
+        asset_url = f"https://github.com/owner/repo/releases/download/{tag}/out.zip"
+        asset = {"url": asset_url, "createdAt": "2026-12-22T20:38:28Z"}
+        return types.SimpleNamespace(
+            returncode=0 if is_done else 1,
+            stdout=json.dumps({"assets": [asset] * file_count_by_tag.get(tag, 0)}),
+            stderr="" if is_done else "HTTP 422: Validation Failed",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+@pytest.mark.parametrize(
+    ("file_count_by_tag", "rival_tag", "expected_tag"),
+    [
+        ({"artifacts": 899}, "", "artifacts"),
+        ({"artifacts": 900, "artifacts-2": 5}, "", "artifacts-2"),
+        ({"artifacts": 1000, "artifacts-2": 900}, "", "artifacts-3"),
+        ({"artifacts": 1000}, "artifacts-2", "artifacts-2"),
+    ],
+    ids=["room", "first-full", "first-and-second-full", "lost-create"],
+)
+def test_upload_artifact_lands_on_the_first_release_with_room(
+    file_count_by_tag: dict[str, int],
+    rival_tag: str,
+    expected_tag: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_file = tmp_path / "out.zip"
+    source_file.write_bytes(b"binary")
+    _stub_releases(monkeypatch, dict(file_count_by_tag), rival_tag)
+
+    asset_url = mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert asset_url.split("/")[-2] == expected_tag
+
+
+def test_upload_artifact_raises_when_a_release_with_room_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "out.zip"
+    source_file.write_bytes(b"binary")
+    _stub_releases(monkeypatch, {"artifacts": 5}, is_upload_refused=True)
+
+    with pytest.raises(mod.ArtifactUploadError, match="422"):
+        mod.upload_artifact(str(source_file), "owner/repo")
