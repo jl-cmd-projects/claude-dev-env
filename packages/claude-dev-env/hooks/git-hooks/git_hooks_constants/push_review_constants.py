@@ -16,10 +16,10 @@ PASSED_KEY: str = "passed"
 REMOTE_TRACKING_NAMESPACE_TEMPLATE: str = "refs/remotes/{remote}/"
 COMMAND_WORD_SEPARATOR: str = " "
 BLOCKED_KEY: str = "blocked"
-FILE_ADDRESS_PREFIX: str = "file:"
-ALL_PATH_SEPARATORS: tuple[str, ...] = ("/", "\\")
+ALL_DISABLED_PUSH_ADDRESSES: frozenset[str] = frozenset({"no_push", "nopush", "no-push", "disable", "disabled"})
+_LOOPBACK_HOST: str = r"(?i:localhost|127\.0\.0\.1|\[::1\])"
 NETWORK_REMOTE_PATTERN: re.Pattern[str] = re.compile(
-    r"(?:(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:]{2,}:(?!//)|file://(?!(?i:localhost|127\.0\.0\.1)/|[A-Za-z]:)[^/]|file:////+(?!(?i:localhost|127\.0\.0\.1)/)[^/]|(?://|\\\\)(?!(?i:localhost|127\.0\.0\.1)[/\\])[^/\\])"
+    rf"(?:(?!file:)[A-Za-z][A-Za-z0-9+.-]*://|[^/\\:]{{2,}}:(?!//)|file://(?!{_LOOPBACK_HOST}[/\\]|[A-Za-z]:)[^/\\]|file:////+(?!{_LOOPBACK_HOST}[/\\])[^/\\]|[/\\]{{2}}(?!{_LOOPBACK_HOST}[/\\])[^/\\])"
 )
 MARKER_PATTERN: re.Pattern[str] = re.compile(
     r"REVIEW-VERDICT (?P<branch_key>[0-9a-f]{16}) (?P<commit>[0-9a-f]{40,64}) blocking=(?P<blocking>\d+)"

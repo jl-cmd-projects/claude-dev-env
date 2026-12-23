@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -265,10 +266,26 @@ def test_a_deleted_local_push_folder_still_counts_as_local(repo: Path) -> None:
     assert _push(repo).returncode != 0
 
 
-def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Path) -> None:
+def test_a_deleted_single_segment_local_push_folder_still_counts_as_local(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    mirror = repo / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    _git(repo, "remote", "add", "split", _git(repo, "remote", "get-url", "origin"))
+    _git(repo, "remote", "set-url", "--push", "split", "mirror.git")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    assert _push(repo, "split").returncode == 0
+    shutil.rmtree(mirror, onexc=lambda action, path, _: (os.chmod(path, 0o700), action(path)))
+    assert _push(repo).returncode != 0
+
+
+@pytest.mark.parametrize("disabled_push_address", ["no_push", "DISABLED"])
+def test_history_fetched_over_the_network_counts_without_a_push_address(
+    repo: Path, disabled_push_address: str
+) -> None:
     head = _commit(repo, "one.txt")
     _git(repo, "remote", "add", "upstream", "https://example.invalid/upstream.git")
-    _git(repo, "remote", "set-url", "--push", "upstream", "no_push")
+    _git(repo, "remote", "set-url", "--push", "upstream", disabled_push_address)
     _git(repo, "update-ref", "refs/remotes/upstream/main", head)
     _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
     _git(repo, "branch", "-f", "main", "HEAD")
@@ -283,6 +300,8 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Pa
     [
         ("//nas.invalid/share/repo.git", True),
         ("\\\\nas.invalid\\share\\repo.git", True),
+        ("/\\nas.invalid/share/repo.git", True),
+        ("\\/nas.invalid/share/repo.git", True),
         ("file://nas.invalid/share/repo.git", True),
         ("file:////nas.invalid/share/repo.git", True),
         ("file://C:/scratch/repo.git", False),
@@ -290,11 +309,17 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Pa
         ("file:////localhost/C$/scratch/repo.git", False),
         ("//localhost/C$/scratch/repo.git", False),
         ("\\\\localhost\\C$\\scratch\\repo.git", False),
+        ("\\\\localhost/C$/scratch/repo.git", False),
+        ("/\\localhost\\C$\\scratch\\repo.git", False),
         ("//127.0.0.1/C$/scratch/repo.git", False),
         ("//LOCALHOST/C$/scratch/repo.git", False),
+        ("//[::1]/C$/scratch/repo.git", False),
+        ("\\\\[::1]\\C$\\scratch\\repo.git", False),
         ("file://LocalHost/C$/scratch/repo.git", False),
         ("file://127.0.0.1/C$/scratch/repo.git", False),
         ("file:////127.0.0.1/C$/scratch/repo.git", False),
+        ("file://[::1]/C$/scratch/repo.git", False),
+        ("file:////[::1]/C$/scratch/repo.git", False),
     ],
 )
 def test_only_a_file_address_on_another_machine_is_reviewed(
