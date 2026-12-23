@@ -213,9 +213,9 @@ function isFromCommand(said: string, command: string): boolean {
   const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
   if (ofCommand.trim() === '') return false
   if (CREDENTIAL_WORD.test(command) || LOGS_IN.test(command)) return true
-  const quotesIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
-  const sharesLongWord = ofSaid.split(' ').some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
-  return ofCommand.includes(ofSaid) || quotesIt || sharesLongWord
+  const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
+  const hasSharedLongWord = ofSaid.split(' ').some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
+  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedLongWord
 }
 
 function taskName(task: unknown): string {
