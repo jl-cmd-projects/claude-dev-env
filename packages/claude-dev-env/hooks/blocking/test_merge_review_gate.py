@@ -21,7 +21,7 @@ import merge_review_receipt
 from blocking import gate_run_reads
 from blocking import merge_review_gate as gate
 from blocking.gate_run_reads import read_deadlines_started
-from blocking.merge_review_gate_parts import open_request
+from blocking.merge_review_gate_parts import open_request, receipts
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 from hooks_constants.merge_review_gate_constants import (
     ALL_LONE_CREATE_REFUSED_CHARACTERS,
@@ -2897,12 +2897,15 @@ def rounds(
     all_heads = [first_head] + [
         _commit_and_push(folder, github_repository, f"round {each_round}") for each_round in range(2, 6)
     ]
-    all_answers = {
+    all_answers: dict[str, object] = {
         "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
-        "repos/acme/tools/pulls/12/commits?per_page=100&page=1": [
-            {"sha": each_head} for each_head in all_heads
-        ],
+        "repos/acme/tools/pulls/12": {"head": {"ref": "feature"}},
+        "repos/acme/tools/pulls/13": {"head": {"ref": "follow-up"}},
     }
+    for each_number in (12, 13):
+        all_answers[f"repos/acme/tools/pulls/{each_number}/commits?per_page=100&page=1"] = [
+            {"sha": each_head} for each_head in all_heads
+        ]
     monkeypatch.setattr(
         merge_review_receipt, "_github_answer", lambda api_path, *_all_limits: all_answers.get(api_path)
     )
@@ -2949,15 +2952,33 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
         _record(target, each_head, 2)
     with pytest.raises(SystemExit):
         _record(target, rounds[3], 2, "--security", "1", "--filed", ISSUE_LINK)
-    _record(target, rounds[3], 2, "--security", "1")
+    assert "--filed" not in _record(target, rounds[3], 2, "--security", "1")
+    for all_options in ([], ["--filed", ISSUE_LINK]):
+        with pytest.raises(SystemExit):
+            _record(target, rounds[3], 2, *all_options)
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
-def test_should_leave_a_preset_repository_uncapped(
-    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("target", ["open", "12", "13"])
+def test_should_not_count_rounds_of_merged_work_or_another_branch(
+    target: str, rounds: list[str], branch_checkout: tuple[Path, str], github_repository: Path
 ) -> None:
-    preset_digest = merge_review_receipt.name_digest("acme/tools")
-    monkeypatch.setattr(merge_review_receipt, "ALL_PRESET_REPOSITORY_DIGESTS", {preset_digest})
+    folder, _head = branch_checkout
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    if target != "13":
+        _push_squash_of_to_main(folder, github_repository, rounds[3])
+        _git(folder, "fetch", "--quiet", "origin")
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 1, "--filed", ISSUE_LINK)
+
+
+def test_should_leave_a_preset_repository_uncapped(
+    rounds: list[str], branch_checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    assert "follow-up pull request" not in _deny_reason(_create_tool(branch_checkout[0]))
+    assert "follow-up pull request" not in _deny_reason(_merge_tool(rounds[4]))
     for each_target in ("open", "12"):
         for each_head in rounds:
             assert "follow-up pull request" not in _record(each_target, each_head, 1)

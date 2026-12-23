@@ -17,6 +17,7 @@ hooks_directory = str(Path(__file__).resolve().parent.parent.parent)
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
+from advisory.owned_pr_review_loop import name_digest
 from hooks_constants.merge_review_gate_constants import (
     ALL_RECEIPT_DIRECTORY_SEGMENTS,
     FILED_ISSUE_LINK_PATTERN,
@@ -40,6 +41,7 @@ from hooks_constants.merge_review_gate_constants import (
     RULING_REFERENCE_PATTERN,
     RULINGS_LINK_PATTERN,
 )
+from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
 
 def receipt_directory() -> Path:
@@ -217,6 +219,19 @@ def _leaves_findings_to_file(
         or _links_rulings_on(all_receipt_fields.get(RECEIPT_RULINGS_KEY), owner, repo, number)
         or _rules_out_every_finding_at_file_and_line(all_receipt_fields, ruled_out_count)
     )
+
+
+def is_round_capped(owner: str, repo: str) -> bool:
+    """Return whether the review round cap applies to a repository.
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+
+    Returns:
+        False for a repository on the preset list, which keeps its own rounds.
+    """
+    return name_digest(f"{owner}/{repo}") not in ALL_PRESET_REPOSITORY_DIGESTS
 
 
 def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:

@@ -81,6 +81,7 @@ from blocking.merge_review_gate_parts.receipts import (
     recorded_open_finding_count,
     is_clean_receipt,
     is_filed_receipt,
+    is_round_capped,
     read_receipt,
     receipt_path,
     same_commit,
@@ -152,6 +153,7 @@ from hooks_constants.merge_review_gate_constants import (
     SHELL_WHITESPACE_CHARACTERS,
     SHELL_WORD_SEPARATOR,
     SHORT_OPTION_PREFIX,
+    ROUND_CAP_NOTE,
     STALE_REVIEW_REASON_TEMPLATE,
     UNKNOWN_OPEN_TARGET_REASON,
     UNKNOWN_TARGET_REASON,
@@ -247,18 +249,23 @@ def open_deny_reason(request: OpenRequest) -> str | None:
     return _earlier_own_pass_denial(request, request.head, request.branch, no_pass_reason)
 
 
+def _round_cap_note(owner: str, repo: str) -> str:
+    return ROUND_CAP_NOTE if is_round_capped(owner, repo) else ""
+
+
 def _no_earlier_pass_reason(request: OpenRequest, head: str) -> str:
+    round_cap_note = _round_cap_note(request.owner, request.repo)
     finding_count = recorded_open_finding_count(request.repo, head)
     if finding_count is None:
         return NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE.format(
             slug=request.slug, head=head, review_command=_review_command()
-        )
+        ) + round_cap_note
     return FINDINGS_AT_HEAD_REASON_TEMPLATE.format(
         slug=request.slug,
         head=head,
         finding_count=finding_count,
         branch=request.branch or CURRENT_BRANCH_PLACEHOLDER,
-    )
+    ) + round_cap_note
 
 
 @dataclass(frozen=True)
@@ -667,7 +674,9 @@ def deny_reason(request: MergeRequest) -> str | None:
     fields = {"slug": request.slug, "number": request.number}
     accepted_head = _accepted_head(request, numbered_receipt)
     if accepted_head is None:
-        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(review_command=_review_command(), **fields)
+        return NO_CLEAN_REVIEW_REASON_TEMPLATE.format(
+            review_command=_review_command(), **fields
+        ) + _round_cap_note(request.owner, request.repo)
     if request.pinned_head is None and request.is_auto_merge:
         return AUTO_MERGE_REASON_TEMPLATE.format(head=accepted_head, **fields)
     if request.pinned_head is None:

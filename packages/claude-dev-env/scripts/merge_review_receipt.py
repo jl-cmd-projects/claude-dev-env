@@ -91,7 +91,7 @@ hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
-from advisory.owned_pr_review_loop import name_digest
+from blocking.merge_review_gate_parts.open_request import adds_content_to_base
 from blocking.merge_review_gate_parts.receipts import (
     has_open_security_finding,
     is_clean_open_pass,
@@ -99,6 +99,7 @@ from blocking.merge_review_gate_parts.receipts import (
     is_filed_receipt,
     is_issue_link_in,
     is_past_full_passes,
+    is_round_capped,
     open_receipt_path,
     open_rounds_at,
     read_receipt,
@@ -146,6 +147,8 @@ from hooks_constants.merge_review_gate_constants import (
     PULL_REQUEST_COMMITS_PAGE_LIMIT,
     PULL_REQUEST_COMMITS_PAGE_SIZE,
     PULL_REQUEST_CREATED_AT_KEY,
+    PULL_REQUEST_HEAD_KEY,
+    PULL_REQUEST_REFERENCE_KEY,
     PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
     PULL_REQUEST_REVIEWS_PAGE_LIMIT,
     PULL_REQUEST_REVIEWS_PAGE_SIZE,
@@ -197,7 +200,6 @@ from hooks_constants.merge_review_gate_constants import (
     STATUS_TARGET_URL_KEY,
 )
 
-from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
 
 def record_review(
@@ -336,7 +338,10 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         owner, repo, number, head, all_earlier_shas, deadline
     )
     all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(
-        [str(each_round[RECEIPT_HEAD_KEY]) for each_round in _capped_open_rounds(owner, repo, all_earlier_shas)],
+        [
+            str(each_round[RECEIPT_HEAD_KEY])
+            for each_round in _pull_request_open_rounds(owner, repo, number, all_earlier_shas, deadline)
+        ],
         all_bot_reviewed_shas,
     )
     if len(all_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
@@ -361,14 +366,30 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         executor.shutdown(wait=True, cancel_futures=True)
 
 
-def _is_capped(owner: str, repo: str) -> bool:
-    return name_digest(f"{owner}/{repo}") not in ALL_PRESET_REPOSITORY_DIGESTS
-
-
 def _capped_open_rounds(
-    owner: str, repo: str, all_earlier_shas: list[str], branch: str | None = None
+    owner: str, repo: str, all_earlier_shas: list[str], branch: str
 ) -> list[dict[str, object]]:
-    return open_rounds_at(owner, repo, all_earlier_shas, branch) if _is_capped(owner, repo) else []
+    if not is_round_capped(owner, repo):
+        return []
+    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
+    return [
+        each_round
+        for each_round in open_rounds_at(owner, repo, all_earlier_shas, branch)
+        if adds_content_to_base(str(each_round[RECEIPT_HEAD_KEY]), base, None)
+    ]
+
+
+def _pull_request_open_rounds(
+    owner: str, repo: str, number: int, all_earlier_shas: list[str], deadline: float
+) -> list[dict[str, object]]:
+    if not open_rounds_at(owner, repo, all_earlier_shas):
+        return []
+    pull_request = _github_answer(
+        PULL_REQUEST_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=number), deadline
+    )
+    head_fields = pull_request.get(PULL_REQUEST_HEAD_KEY) if isinstance(pull_request, dict) else None
+    branch = head_fields.get(PULL_REQUEST_REFERENCE_KEY) if isinstance(head_fields, dict) else None
+    return _capped_open_rounds(owner, repo, all_earlier_shas, branch) if isinstance(branch, str) else []
 
 
 def _open_rounds_before(owner: str, repo: str, head: str) -> list[dict[str, object]]:
@@ -403,7 +424,7 @@ def _round_before_number(
         return None
     deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
     all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline) or []
-    all_rounds = _capped_open_rounds(owner, repo, all_earlier_shas)
+    all_rounds = _pull_request_open_rounds(owner, repo, number, all_earlier_shas, deadline)
     return all_rounds[-1] if len(all_rounds) > FULL_REVIEW_PASS_COUNT else None
 
 
@@ -416,7 +437,7 @@ def _refuse_a_round_past_the_cap(
     owner, repo = parsed.slug.split("/", 1)
     if (
         all_previous_fields is None
-        or not _is_capped(owner, repo)
+        or not is_round_capped(owner, repo)
         or has_open_security_finding(all_previous_fields)
         or is_clean_open_pass(all_previous_fields)
         or is_clean_receipt(all_previous_fields, owner, repo, number)
@@ -1133,7 +1154,7 @@ def _checked_open_round(
             "so fix its findings in new commits and open the pull request. Findings are "
             f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes"
         )
-    _check_security_count(parser, parsed)
+    _check_security_count(parser, parsed, open_receipt_path(owner, repo, parsed.head))
     filed = _checked_filed_link(parser, parsed, pass_number)
     is_new_head = read_receipt(open_receipt_path(owner, repo, parsed.head)) is None
     if is_new_head and is_past_full_passes(len(all_earlier_rounds)):
@@ -1251,7 +1272,21 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
     return _record_numbered_pass(parser, parsed, stdout)
 
 
-def _check_security_count(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> None:
+def _check_security_count(
+    parser: argparse.ArgumentParser, parsed: argparse.Namespace, receipt_file: Path
+) -> None:
+    stored_fields = read_receipt(receipt_file) or {}
+    if has_open_security_finding(stored_fields) and same_commit(
+        str(stored_fields.get(RECEIPT_HEAD_KEY)), parsed.head
+    ):
+        settled_count = parsed.security + parsed.ruled_out - int(
+            str(stored_fields.get(RECEIPT_RULED_OUT_KEY, 0))
+        )
+        if settled_count < int(str(stored_fields[RECEIPT_SECURITY_KEY])):
+            parser.error(
+                "this head is recorded with an open security finding: fix it and review the new "
+                "head, or rule it out with --ruled-out and --rulings"
+            )
     if not 0 <= parsed.security <= parsed.findings - parsed.ruled_out:
         parser.error("--security must be between 0 and the findings left after --ruled-out")
     if parsed.security and parsed.filed.strip():
@@ -1336,8 +1371,8 @@ def _record_numbered_pass(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, stdout: TextIO
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
-    _check_security_count(parser, parsed)
     owner, repo = parsed.slug.split("/", 1)
+    _check_security_count(parser, parsed, receipt_path(owner, repo, parsed.number))
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )
@@ -1359,13 +1394,13 @@ def _record_numbered_pass(
     if is_filed_receipt(receipt, owner, repo, parsed.number):
         stdout.write(f"FILED {target} ({parsed.findings - parsed.ruled_out} findings filed: {filed}){_follow_up_note(parsed.slug)}\n")
         return 0
-    unfiled_note = _unfiled_note(parsed.slug, pass_number, filed, rulings)
+    unfiled_note = "" if parsed.security else _unfiled_note(parsed.slug, pass_number, filed, rulings)
     stdout.write(f"REVIEWED {target} {parsed.findings} findings{unfiled_note}\n")
     return 1
 
 
 def _follow_up_note(slug: str) -> str:
-    return ". Fix them in a follow-up pull request" if _is_capped(*slug.split("/", 1)) else ""
+    return ". Fix them in a follow-up pull request" if is_round_capped(*slug.split("/", 1)) else ""
 
 
 def _unfiled_note(slug: str, pass_number: int, filed: str, rulings: str) -> str:

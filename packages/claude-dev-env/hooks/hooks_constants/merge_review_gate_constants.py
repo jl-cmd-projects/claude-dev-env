@@ -388,6 +388,8 @@ REVIEW_COMMIT_KEY = "commit_id"
 REVIEW_SUBMITTED_AT_KEY = "submitted_at"
 PULL_REQUEST_API_PATH_TEMPLATE = "repos/{owner}/{repo}/pulls/{number}"
 PULL_REQUEST_CREATED_AT_KEY = "created_at"
+PULL_REQUEST_HEAD_KEY = "head"
+PULL_REQUEST_REFERENCE_KEY = "ref"
 ISO_DATE_LENGTH = 10
 REVIEW_RUN_COMPLETED_STATUS = "completed"
 REVIEW_RUN_SUCCESS_CONCLUSION = "success"
@@ -463,17 +465,17 @@ RECEIPT_SECURITY_KEY = "security"
 FULL_REVIEW_PASS_COUNT = 3
 ALL_EARLIER_COMMIT_ARGUMENTS = ("rev-list", "--reverse")
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
-OPEN_ROUND_CAP_NOTE = (
+ROUND_CAP_NOTE = (
     " Review rounds before the open count toward the cap: three rounds with fixes, then a fourth "
     "whose findings are fixed in a follow-up pull request. From round 4 on, file the open "
-    "findings in one issue, record the pass again with `--filed <issue url>`, and open at that "
+    "findings in one issue, record the pass again with `--filed <issue url>`, and go on at that "
     "head. Only a security finding gets another round. A round that ran with no receipt counts "
     "once you record it at the head it saw."
 )
 
 NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "{slug}#{number} has no clean review on the head you are merging. Run the review "
-    "loop, three full passes with fixes, counting the passes before the open: review the pull request head with "
+    "loop, three full passes with fixes: review the pull request head with "
     "`{review_command}`, fix and push every finding, record the pass, and review the new "
     "head. Rule a finding out only with file:line evidence. A pass that reports zero "
     "findings, or rules out every one, is clean: record it with `"
@@ -483,7 +485,7 @@ NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "ruled out. After the third pass, review the new head with `/code-review low {number}`, "
     "which names the pull request so the diff covers its base. If that pass still reports "
     "findings, do not loop again: file one issue in {slug} that lists them, record the pass "
-    "with `--filed <issue url>`, merge, and fix them in a follow-up pull request. Fix a security finding in this pull request or "
+    "with `--filed <issue url>`, and merge. Fix a security finding in this pull request or "
     "rule it out with evidence; never file it. Then merge pinned to the recorded head."
 )
 UNPINNED_MERGE_REASON_TEMPLATE = (
@@ -518,7 +520,7 @@ NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE = (
     "A pass with zero findings opens at the reviewed head itself, and so does a pass whose "
     "every finding is ruled out with `--ruled-out <finding count> --rulings <path:line for "
     "each finding, comma separated>`, each path:line a line this head holds. A merge pinned "
-    "to {head} accepts an open pass only at zero findings." + OPEN_ROUND_CAP_NOTE
+    "to {head} accepts an open pass only at zero findings."
 )
 FINDINGS_AT_HEAD_REASON_TEMPLATE = (
     "{slug} has no clean review for head {head}, which this pull request would open with. "
@@ -528,7 +530,7 @@ FINDINGS_AT_HEAD_REASON_TEMPLATE = (
     "`git push origin HEAD:refs/heads/{branch}`, then open the pull request again. When the "
     "fix commits are already made, push them: "
     "gh and the create pull request tool open the pull request at the head GitHub holds, and "
-    "the gate reads that head." + OPEN_ROUND_CAP_NOTE
+    "the gate reads that head."
 )
 BRANCHLESS_PASS_REASON_TEMPLATE = (
     "{slug} has no clean review for head {head}, which this pull request would open with. "
