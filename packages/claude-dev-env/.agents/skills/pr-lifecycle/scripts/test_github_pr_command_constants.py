@@ -41,18 +41,3 @@ def test_durable_post_linter_location_uses_managed_root() -> None:
         "scripts",
         "durable_post_lint.py",
     )
-
-
-def test_legacy_recovery_constants_define_one_record_boundary() -> None:
-    assert constants.ALL_GH_AUTH_SWITCH_COMMAND_HEAD == (
-        "gh",
-        "auth",
-        "switch",
-        "--user",
-    )
-    assert constants.LEGACY_RECORD_NAME_PATTERN.fullmatch(
-        "gh_pr_author_swap_session-a.json"
-    )
-    assert not constants.LEGACY_RECORD_NAME_PATTERN.fullmatch("other.json")
-    assert constants.LEGACY_RECORD_STALE_AGE_SECONDS == 1800
-    assert constants.RECOVERY_UNRESOLVED_EXIT_CODE == 3

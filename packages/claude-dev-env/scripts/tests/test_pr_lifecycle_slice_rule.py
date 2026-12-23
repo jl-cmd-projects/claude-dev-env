@@ -8,13 +8,13 @@ PR_LIFECYCLE_PATH = SKILL_DIRECTORY / "SKILL.md"
 SLICE_REFERENCE_PATH = SKILL_DIRECTORY / "reference" / "split-a-pull-request.md"
 
 
-def _decision_tree(skill_text: str) -> str:
-    return skill_text.split("### Workflow decision tree", 1)[1].split("\n### ", 1)[0]
+def _opening_steps(skill_text: str) -> str:
+    return skill_text.split("## Before you open one", 1)[1].split("\n## ", 1)[0]
 
 
-def test_the_decision_tree_points_at_the_slice_reference() -> None:
-    decision_tree = _decision_tree(PR_LIFECYCLE_PATH.read_text(encoding="utf-8"))
-    assert "(reference/split-a-pull-request.md)" in decision_tree
+def test_the_opening_steps_point_at_the_slice_reference() -> None:
+    opening_steps = _opening_steps(PR_LIFECYCLE_PATH.read_text(encoding="utf-8"))
+    assert "(reference/split-a-pull-request.md)" in opening_steps
 
 
 def test_the_reference_lists_the_four_slice_tests_in_order() -> None:
@@ -83,18 +83,11 @@ def test_the_retro_split_keeps_the_tree_and_names_the_approvals_each_slice_needs
     assert "links the original pull request" in reference_text
 
 
-def test_the_retro_split_links_the_stack_level_proof_and_does_not_copy_it() -> None:
-    reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
-    assert "(../SKILL.md#each-stack-level-stands-on-its-own)" in reference_text
-    assert "A symbol belongs at the level that first" not in reference_text
-    assert "CI runs only on the stack tip" in reference_text
-
-
-def test_the_decision_tree_points_every_pull_request_at_the_size_bar() -> None:
-    decision_tree = _decision_tree(PR_LIFECYCLE_PATH.read_text(encoding="utf-8"))
+def test_the_opening_steps_point_every_pull_request_at_the_size_bar() -> None:
+    opening_steps = _opening_steps(PR_LIFECYCLE_PATH.read_text(encoding="utf-8"))
     assert (
-        "Every PR, stacked or not, checks [the size bar](reference/split-a-pull-request.md#size-bar)."
-        in decision_tree
+        "Every pull request checks [the size bar](reference/split-a-pull-request.md#size-bar)."
+        in opening_steps
     )
 
 
@@ -109,9 +102,9 @@ def test_the_reference_sets_a_size_bar_after_the_four_tests() -> None:
     assert size_bar_position < retro_split_position
     size_bar = reference_text[size_bar_position:retro_split_position]
     all_required_phrases = (
-        "Apply the bar to each pull request, including each stack level.",
+        "Apply the bar to each pull request.",
         "A renamed or moved file counts only its edited lines.",
-        "Count against the merge base with the target branch, which for a stack level is the branch below it.",
+        "Count against the merge base with the target branch.",
         "Every cut still passes the four tests.",
         "Count added plus deleted lines, tests included, without lockfiles",
         "without files marked `linguist-generated`",
@@ -138,7 +131,6 @@ def test_the_submission_rules_compare_the_test_count_before_push() -> None:
         "**Compare the test count before you push.**",
         "`python -m pytest --collect-only -q` once for each pytest command CI runs",
         "`git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`",
-        "For a stack level, the base is the level below it.",
         "When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.",
     )
     for each_phrase in all_required_phrases:
@@ -160,11 +152,10 @@ def test_the_proof_test_lands_a_proof_harness_on_main_before_the_change_it_prove
     assert "A proof harness lands on `main` first, as its own pull request" in proof_test
 
 
-def test_the_proof_test_requires_a_scaffolding_or_types_slice_to_have_a_caller_at_its_level() -> None:
+def test_the_proof_test_requires_a_scaffolding_or_types_slice_to_have_a_caller() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     proof_test = reference_text.split("2. It has its own proof", 1)[1].split("\n", 1)[0]
-    assert "A scaffolding or types slice must already have a caller at its own level" in proof_test
-    assert "(../SKILL.md#each-stack-level-stands-on-its-own)" in proof_test
+    assert "A scaffolding or types slice must already have a caller of its own" in proof_test
 
 
 def test_the_proof_harness_level_holds_only_support_code_and_the_failing_test_rides_with_the_change() -> None:
