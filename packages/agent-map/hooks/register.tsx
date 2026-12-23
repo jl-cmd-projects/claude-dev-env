@@ -3,11 +3,13 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
 import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
-import type { ToolAnswer, ToolCall } from './calls'
+import type { PlanChange, ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
 import { LEARNED_LIMIT, record } from './journal'
 import type { JournalEvent } from './journal'
+import { labelRequest, labelsFrom } from './labels'
+import { FRESH_PACE, queued, waitBeforeLabel } from './pace'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain'
 import { boundedHead } from './redact'
 import type { Press } from './scene'
@@ -27,10 +29,64 @@ const WAITING_FOR_ANYTHING = 'Waiting for you'
 const apply = ($: EngineInterface, event: JournalEvent) => update($, journal, current => record(current, event))
 const pressing = ($: EngineInterface): Press => (next: (current: AgentMapDrill) => AgentMapDrill) => () => update($, drill, next)
 
+let pace = FRESH_PACE
+let sessionsEnded = 0
+
+const logFault = ($: EngineInterface) => (error: unknown): null => {
+  $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' })
+  return null
+}
+
+async function askForLabels($: EngineInterface, now: number): Promise<void> {
+  const { batch } = pace
+  pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, isBusy: true }
+  const askedIn = sessionsEnded
+  const question = { journal: await read($, journal), batch }
+  const reply = await $.model.complete(labelRequest(question)).catch(logFault($))
+  if (askedIn !== sessionsEnded) return
+  const labels = reply?.isAnswered ? labelsFrom(reply.text, question) : null
+  pace = { ...pace, isBusy: false, misses: labels ? 0 : pace.misses + 1 }
+  if (labels) await apply($, labels)
+}
+
+async function label($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const wait = pace.isBusy ? null : waitBeforeLabel(pace, now)
+  if (wait === null) return
+  if (wait === 0) {
+    await askForLabels($, now)
+    return label($)
+  }
+  pace = { ...pace, isBusy: true }
+  $.clock.after(wait, () => {
+    pace = { ...pace, isBusy: false }
+    labelInBackground($)
+  })
+}
+
+const labelInBackground = ($: EngineInterface): void => void label($).catch(logFault($))
+
+async function labelMilestone($: EngineInterface): Promise<void> {
+  pace = { ...pace, milestoneAt: await $.clock.now() }
+  labelInBackground($)
+}
+
+async function changePlan($: EngineInterface, change: PlanChange): Promise<void> {
+  const before = await read($, journal)
+  await apply($, change)
+  const after = await read($, journal)
+  const earlier = new Map(before.steps.map(step => [step.id, step]))
+  const isFinished = after.steps.some(step => step.status === 'completed' && earlier.get(step.id)?.status !== 'completed')
+  const isReworded = after.steps.some(step => step.title !== '' && step.title !== earlier.get(step.id)?.title)
+  if (isFinished || isReworded) await labelMilestone($)
+}
+
 export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     await update($, journal, () => EMPTY_JOURNAL)
     await update($, drill, () => CLOSED)
+    pace = FRESH_PACE
+    sessionsEnded += 1
     return next(e)
   })
 
@@ -38,7 +94,9 @@ export const register: Register = on => {
     if (AUTOMATED_ORIGINS.has(e.origin.kind) || e.isMeta) return next(e)
     const isCommand = e.command !== undefined
     const words = requestWords(boundedHead(e.text), isCommand)
+    const { ask } = await read($, journal)
     await apply($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
+    if ((await read($, journal)).ask !== ask) await labelMilestone($)
     return next(e)
   })
 
@@ -98,7 +156,7 @@ export const register: Register = on => {
     if (!isDrawn(call)) {
       const answer = await next(e)
       const change = planChange(call, answer as ToolAnswer)
-      if (change) await apply($, change)
+      if (change) await changePlan($, change)
       return answer
     }
     const helperId = helperOf(call)
@@ -114,6 +172,8 @@ export const register: Register = on => {
     })
     const said = answer as ToolAnswer
     await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said), helperId: helperStarted(said) })
+    pace = queued(pace, id)
+    labelInBackground($)
     return answer
   })
 

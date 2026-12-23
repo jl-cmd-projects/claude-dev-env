@@ -5,9 +5,18 @@ import type { HelperEvent } from './helpers'
 import { isFollowUp } from './plain'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, withAction, withStep } from './steps'
 
+export type Labels = {
+  kind: 'labelled'
+  ask: number
+  adds: string
+  askedInStepId: string
+  doing: string
+}
+
 export type JournalEvent =
   | PlanChange
   | HelperEvent
+  | Labels
   | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; question: string }
@@ -146,7 +155,7 @@ function prompted(journal: AgentMapJournal, event: Extract<JournalEvent, { kind:
 function turnStarted(journal: AgentMapJournal): AgentMapJournal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
   const isMidPlan = current?.origin === 'plan' && current.status === 'in_progress'
-  return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, ending: 'none', question: '', waitingFor: '' }
+  return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
 }
 
 function turnEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): AgentMapJournal {
@@ -162,6 +171,16 @@ function turnEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { kind
 function said(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'said' }>): AgentMapJournal {
   const learned = learn(journal, journal.currentStepId, event.learned)
   return event.intention ? { ...learned, now: { sentence: event.intention, age: 0 } } : learned
+}
+
+function labelled(journal: AgentMapJournal, event: Labels): AgentMapJournal {
+  if (event.ask !== journal.ask) return journal
+  const isStillThere = event.askedInStepId === journal.currentStepId && journal.ending === 'none'
+  return {
+    ...journal,
+    adds: event.adds || journal.adds,
+    doing: (isStillThere && event.doing) || journal.doing,
+  }
 }
 
 export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJournal {
@@ -200,5 +219,7 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
       return { ...journal, waitingFor: event.on }
     case 'said':
       return said(journal, event)
+    case 'labelled':
+      return labelled(journal, event)
   }
 }

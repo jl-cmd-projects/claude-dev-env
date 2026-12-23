@@ -112,3 +112,11 @@ export function openingWords(said: string, most: number): string {
 }
 
 export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS
+
+const EMPTY_WORDS = new Set(
+  'a an the it its this that these those and or to of in on for with how up is are be if into out about find finding found check checking checked make making made build building change changing setup set read reading look looking understand understanding get getting do doing start starting started work working works task tasks thing things stuff job code file files project feature features step steps test testing tests done sure new more some helper helpers'.split(' '),
+)
+
+export const isVague = (label: string): boolean => label.toLowerCase().split(/[^\p{L}\p{N}]+/u).every(word => word === '' || EMPTY_WORDS.has(word))
+
+export const specific = (label: string): string => (isVague(label) ? '' : label)

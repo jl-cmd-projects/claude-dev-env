@@ -15,7 +15,7 @@ export type PlanChange =
 
 type Shape = { kind: AgentMapKind | 'by answer'; verb: string; target: string }
 
-const LABEL_LIMIT = 90
+export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 60
 export const SENTENCE_LIMIT = 130
 const QUESTION_LIMIT = 200

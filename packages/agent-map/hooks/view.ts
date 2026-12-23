@@ -29,7 +29,8 @@ export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as cons
 
 const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
 export const NEEDS_PERSON = 'Needs you'
-const NOW_WORDS = 6
+export const NOW_WORDS = 6
+export const ADDS_WORDS = 6
 export const STEP_WORDS = 3
 
 const callsIn = (action: AgentMapAction): number => Math.max(1, action.helperCalls)
@@ -91,12 +92,17 @@ const SUBJECT_WORDS = 4
 
 export function subjectOf(journal: AgentMapJournal): string {
   const asked = journal.request || journal.goal
-  const subject = bigPicture(doing(asked) ? asked : '', SUBJECT_WORDS)
+  const subject = bigPicture(gainOf(journal) || (doing(asked) ? asked : ''), SUBJECT_WORDS)
   return subject.charAt(0).toLowerCase() + subject.slice(1)
 }
 
+const STATUS_SENTENCE = /^(?:i\b|i'm\b|we\b|still\b|waiting\b|done\b|paused\b|stopped\b|working\b|blocked\b|finished\b)/i
+
+export const gainOf = (journal: AgentMapJournal): string => (STATUS_SENTENCE.test(journal.adds) ? '' : journal.adds)
+
 function doingOf(journal: AgentMapJournal): string {
   if (journal.steps.length > 0 && journal.steps.every(step => step.status === 'completed')) return 'Finishing up'
+  if (journal.doing) return journal.doing
   const title = journal.steps.find(step => step.id === journal.currentStepId)?.title ?? ''
   const named = title && bigPicture(doing(title) || title, NOW_WORDS)
   if (named) return named
@@ -123,7 +129,7 @@ function restingStanding(journal: AgentMapJournal): Resting {
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
-  const added = plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do'
+  const added = gainOf(journal) || (plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do')
   return resting('Done', 'success', added)
 }
 

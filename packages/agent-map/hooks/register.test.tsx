@@ -11,6 +11,9 @@ type Reply = { result?: unknown; text?: string; isError?: boolean; isReadOnly?: 
 type Drawn = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
 const FAKE_TOKEN = ['ghp', 'a1B2'.repeat(9)].join('_')
+const LABELS = { adds: 'Sign in that lasts', now: 'Fixing the sign in page' }
+const answered = (labels: Record<string, unknown>) => ({ value: { isAnswered: true, text: JSON.stringify(labels), usage: {} } }) as never
+
 function engine(on: On, replies: Record<string, Reply> = {}): void {
   on('tool.call', (_, e) => (replies[String((e as { command?: string }).command ?? e.tool)] ?? { result: {}, text: 'fine' }) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -128,8 +131,11 @@ test('an opened move colors one bead per action, as a picture on desktop and as 
   await terminal.unmount()
 })
 
-test('now is the current step in plain words, or the kind of work, with no file names', async ($, on) => {
+test('without the model, now is the current step in plain words, or the kind of work, with no file names', async ($, on) => {
   mock.clock(on)
+  on('model.complete', () => {
+    throw new Error('the model is away')
+  })
   engine(on)
   await prompt($, 'Make the login test pass today')
   const ui = await mounted($)
@@ -305,25 +311,85 @@ test('an idle map keeps its moves, so a step opens without another button', asyn
   await ui.unmount()
 })
 
-test('secrets never reach the screen or the kept state', async ($, on) => {
-  mock.clock(on)
+test('secrets never reach the screen, the kept state or the model', async ($, on) => {
+  const clock = mock.clock(on)
   const kept: string[] = []
+  const sent: string[] = []
   on('state.set', (_, e, next) => {
     kept.push(JSON.stringify(e))
     return next(e)
+  })
+  on('model.complete', (_, e) => {
+    sent.push(JSON.stringify(e))
+    return answered({ ...LABELS, now: `Using ${FAKE_TOKEN}` })
   })
   engine(on, { 'cat .env': { result: {}, text: 'DB_HOST=hunter2-host' }, login: { result: {}, text: `{"password": "hunter2"}\ntoken ${FAKE_TOKEN}` } })
   await prompt($, `Use ${FAKE_TOKEN} to log in please`)
   await say($, `The login works with ${FAKE_TOKEN} now. Let me use ${FAKE_TOKEN} again.`)
   for (const command of ['cat .env', 'login', `curl -H "Authorization: Bearer ${FAKE_TOKEN}" https://a.test`, 'deploy --password hunter2', 'API_KEY=hunter2 run', 'last']) await bash($, command)
+  await clock.advance(1_500)
+  await clock.settle()
   await endTurn($, `The password is hunter2 and the token is ${FAKE_TOKEN}. Shall I keep ${FAKE_TOKEN}?`)
   const ui = await mounted($)
   const drawn = JSON.stringify(await ui.drawn())
   expect(kept.length).toBeGreaterThan(0)
-  for (const written of [...kept, drawn]) {
+  expect(sent).toHaveLength(1)
+  for (const written of [...kept, ...sent, drawn]) {
     expect(written).not.toContain('hunter2')
     expect(written).not.toContain(FAKE_TOKEN)
   }
+  await ui.unmount()
+})
+
+test('the small model writes the big picture for a request, a plan and a finished step, clipped to the word limits', async ($, on) => {
+  const clock = mock.clock(on)
+  const sent: string[] = []
+  let labelled: Record<string, unknown> = { ...LABELS, adds: 'A shop page that opens much faster for everyone' }
+  on('model.complete', (_, e) => {
+    sent.push(String((e as { prompt?: unknown }).prompt))
+    return answered(labelled)
+  })
+  engine(on)
+  await prompt($, 'I think the shop page has become very slow so please look into it')
+  const ui = await mounted($, 'terminal')
+  await clock.advance(1_500)
+  await clock.settle()
+  expect(sent).toHaveLength(1)
+  expect(await words(ui)).toContain('⚑ Shop page that opens much faster')
+
+  labelled = LABELS
+  await listed($, ['Go through project guidance', 'in_progress'], ['Optimise rendering', 'pending'])
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(sent).toHaveLength(2)
+  expect((await nowOn(ui))?.text).toBe('Fixing sign in page')
+
+  await listed($, ['Go through project guidance', 'completed'], ['Optimise rendering', 'in_progress'])
+  await clock.advance(5_000)
+  await clock.settle()
+  expect(sent).toHaveLength(2)
+  await clock.advance(5_000)
+  await clock.settle()
+  expect(sent).toHaveLength(3)
+  await ui.unmount()
+})
+
+test('labels that arrive after a new request are dropped', async ($, on) => {
+  const clock = mock.clock(on)
+  let reply: (labelled: unknown) => void = () => undefined
+  on('model.complete', () => new Promise(resolve => (reply = resolve)) as never)
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'completed')
+  await clock.advance(1_500)
+  await clock.settle()
+  await prompt($, 'Write the release notes for Friday')
+  reply(answered(LABELS))
+  await clock.settle()
+  const ui = await mounted($)
+  expect(await words(ui)).not.toContain('Sign in that lasts')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading: write release notes')
   await ui.unmount()
 })
 
@@ -378,11 +444,16 @@ test('the desktop plan tool moves steps by place, and old work stays on the rout
 
 test('a pressed action shows its plain label and whether it failed, and nothing it ran or said', async ($, on) => {
   const kept: string[] = []
+  const sent: string[] = []
   on('state.set', (_, e, next) => {
     kept.push(JSON.stringify(e))
     return next(e)
   })
-  mock.clock(on)
+  on('model.complete', (_, e) => {
+    sent.push(JSON.stringify(e))
+    return answered(LABELS)
+  })
+  const clock = mock.clock(on)
   engine(on, {
     'cat plaincanarycommand': { result: {}, text: 'plaincanaryoutput', isError: true },
     Grep: { result: {}, text: 'plaincanarymatch' },
@@ -393,11 +464,14 @@ test('a pressed action shows its plain label and whether it failed, and nothing 
   await call($, { tool: 'Grep', pattern: 'plaincanarypattern' })
   await call($, { tool: 'Agent', description: 'Survey', prompt: 'plaincanaryprompt' })
   await endTurn($, 'plaincanaryreport', 'h1')
+  await clock.advance(1_500)
+  await clock.settle()
   const ui = await mounted($, 'terminal')
   await ui.press({ key: 'move:0' })
   await press(ui, 'bead:', 0)
   expect(await words(ui)).toContain('Run a command failed')
-  for (const written of [...kept, JSON.stringify(await ui.drawn())]) expect(written).not.toContain('plaincanary')
+  expect(sent.length).toBeGreaterThan(0)
+  for (const written of [...kept, ...sent, JSON.stringify(await ui.drawn())]) expect(written).not.toContain('plaincanary')
   await ui.unmount()
 })
 
@@ -439,6 +513,25 @@ test('one call with several helpers running says helpers, not one helper', async
   await ui.unmount()
 })
 
+test('labels asked for before the session ended do not reach the next session', async ($, on) => {
+  const clock = mock.clock(on)
+  const replies: ((labelled: unknown) => void)[] = []
+  on('model.complete', () => new Promise(resolve => replies.push(resolve)) as never)
+  on('session.end', () => ({ sessionId: 's' }) as never)
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'completed')
+  await clock.advance(1_500)
+  await clock.settle()
+  await $.session.end({ reason: 'clear' } as never)
+  await prompt($, 'Write the release notes for Friday')
+  replies[0]!(answered(LABELS))
+  await clock.settle()
+  const ui = await mounted($)
+  expect(await words(ui)).not.toContain('Sign in that lasts')
+  await ui.unmount()
+})
+
 test('the same failing run counts as stuck although another run passed between', async ($, on) => {
   mock.clock(on)
   engine(on, { 'make check': { result: {}, text: 'no', isError: true } })
@@ -447,6 +540,25 @@ test('the same failing run counts as stuck although another run passed between',
   const ui = await mounted($)
   expect(await words(ui)).toContain('Stuck')
   await ui.unmount()
+})
+
+test('a labelling call that throws is written to the debug log by name alone', async ($, on) => {
+  const clock = mock.clock(on)
+  const logged: string[] = []
+  on('model.complete', () => {
+    throw new TypeError('private words')
+  })
+  on('ui.log', (_, e) => {
+    logged.push(`${e.to} ${e.text}`)
+    return { value: undefined } as never
+  })
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'completed')
+  await clock.advance(1_500)
+  await clock.settle()
+  expect(logged.join('\n')).toContain('debug labels:')
+  expect(logged.join('\n')).not.toContain('private words')
 })
 
 test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {

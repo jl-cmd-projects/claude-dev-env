@@ -33,7 +33,9 @@ export type AgentMapJournal = {
   ask: number
   request: string
   goal: string
+  adds: string
   now: AgentMapNow
+  doing: string
   steps: readonly AgentMapStep[]
   actions: readonly AgentMapAction[]
   currentStepId: string

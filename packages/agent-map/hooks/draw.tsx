@@ -11,14 +11,16 @@ import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon'
 import type { Part, Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
-import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, glyphOf, hasContent, needOf, standingOf, stepsOf } from './view'
+import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, glyphOf, hasContent, needOf, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
 
 type Look = { glyph: string; bar: string; ink: string }
 
 const BAR_ROWS = 0.3
+const GOAL_GLYPH = '⚑'
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
+const FEWEST_CELLS_FOR_GOAL = 72
 const STEP_CELLS = 19
 const TILES_ACROSS = 3
 const NARROWEST_TILE = 20
@@ -105,15 +107,35 @@ function moveBox({ Box, Button, Svg, Text }: Table, scene: Scene, move: MoveView
   )
 }
 
+function goalEnd({ Box, Svg, Text }: Table, words: string, isReached: boolean, width: number): RenderElement {
+  const color = isReached ? DONE_COLOR : 'inactive'
+  if (!Svg) return <Text dimColor>{`${GOAL_GLYPH} ${words}`}</Text>
+  return (
+    <Box flexDirection="column" width={width} flexShrink={0} overflow="hidden">
+      <Box width={width} height={BAR_ROWS} backgroundColor={isReached ? DONE_COLOR : MARKS.planned.bar} />
+      <Box gap={GAP_CELLS / 2} paddingX={GAP_CELLS / 2}>
+        <Text color={color}>{GOAL_GLYPH}</Text>
+        <Text wrap="truncate-end">{words}</Text>
+      </Box>
+    </Box>
+  )
+}
+
 function route(table: Table, scene: Scene): RenderElement {
   const { Box } = table
   const moves = movesOf(scene.journal, scene.isWorking)
+  const gain = gainOf(scene.journal)
+  const isSaid = gain === '' || gain === standingOf(scene.journal, scene.isWorking).now
+  const isReached = moves.every(move => move.mark === 'done')
+  const isWide = scene.columns >= FEWEST_CELLS_FOR_GOAL
   const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
-  const needed = moves.reduce((sum, move) => sum + roomFor(move.label), 0)
-  const cellsFor = (words: string): number => Math.floor(((scene.columns - GAP_CELLS * moves.length) * roomFor(words)) / needed)
+  const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain])]
+  const needed = inRow.reduce((sum, words) => sum + roomFor(words), 0)
+  const cellsFor = (words: string): number => Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed)
   return (
-    <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={table.Svg ? 'nowrap' : 'wrap'}>
+    <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={isWide && table.Svg ? 'nowrap' : 'wrap'}>
       {moves.map(move => moveBox(table, scene, move, cellsFor(move.label)))}
+      {!isSaid && goalEnd(table, gain, isReached, isWide ? cellsFor(gain) : scene.columns)}
     </Box>
   )
 }

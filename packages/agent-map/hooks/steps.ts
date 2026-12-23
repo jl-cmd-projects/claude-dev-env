@@ -6,7 +6,9 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
   ask: 0,
   request: '',
   goal: '',
+  adds: '',
   now: { sentence: '', age: 0 },
+  doing: '',
   steps: [],
   actions: [],
   currentStepId: '',
@@ -43,6 +45,7 @@ export function enter(journal: AgentMapJournal, stepId: string): AgentMapJournal
     steps: journal.steps.map(step => onlyUnderWay(step, stepId)),
     currentStepId: stepId,
     now: isStale ? EMPTY_JOURNAL.now : journal.now,
+    doing: stepId === journal.currentStepId ? journal.doing : '',
   }
 }
 
