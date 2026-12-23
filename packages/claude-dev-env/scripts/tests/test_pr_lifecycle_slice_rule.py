@@ -130,7 +130,8 @@ def test_the_submission_rules_compare_the_test_count_before_push() -> None:
     all_required_phrases = (
         "**Compare the test count before you push.**",
         "`python -m pytest --collect-only -q` once for each pytest command CI runs",
-        "`git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`",
+        "`git worktree add <scratch folder> $(git merge-base HEAD origin/<target branch>)`",
+        "where the target branch is the one the pull request merges into",
         "When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.",
     )
     for each_phrase in all_required_phrases:

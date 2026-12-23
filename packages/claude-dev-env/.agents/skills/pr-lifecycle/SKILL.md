@@ -12,13 +12,14 @@ The target repository's own rules win over every line here: its checks, its draf
 - Slices: follow `~/.claude/rules/direct-to-main.md`. To decide where to cut, or to split an open pull request, read [the slice test](reference/split-a-pull-request.md). Every pull request checks [the size bar](reference/split-a-pull-request.md#size-bar).
 - Run the tests for what you changed, and name the commands and their results in the body.
 - **Never commit a working document**, such as `docs/plans/*.md`, `*.plan.md`, or `SESSION_STATE.md`.
-- **Compare the test count before you push.** Run `python -m pytest --collect-only -q` once for each pytest command CI runs, on your head and on the base. Run the base in a worktree: `git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`. When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.
+- **Compare the test count before you push.** Run `python -m pytest --collect-only -q` once for each pytest command CI runs, on your head and on the base. Run the base in a worktree: `git worktree add <scratch folder> $(git merge-base HEAD origin/<target branch>)`, where the target branch is the one the pull request merges into. When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.
 
 ## Publish
 
 1. `pull_request.py template --body-file <path>` appends each required heading the file lacks. Fill the body in the order [body sections](reference/body-sections.md) gives. Load a repository's own description skill and run the checker it supplies. Check each behavior claim against the final diff and the proof, and refresh the claims after a rebase or a correction.
-2. Run `~/.agents/skills/pr-lifecycle/scripts/pull_request.py` with one of `create`, `edit`, `comment`, or `review` and a body file. It runs `durable_post_lint.py` first and calls `gh` only on a clean result. Set `GITHUB_DEFAULT_ACCOUNT` to publish as that account; the script passes it to the child `gh` process only.
-3. Read the pull request or comment back before you report success.
+2. Before any GitHub post, read `~/.agents/skills/privacy-hygiene/SKILL.md` and follow it.
+3. Run `~/.agents/skills/pr-lifecycle/scripts/pull_request.py` with one of `create`, `edit`, `comment`, or `review` and a body file. It runs `durable_post_lint.py` first and calls `gh` only on a clean result. Set `GITHUB_DEFAULT_ACCOUNT` to publish as that account; the script passes it to the child `gh` process only.
+4. Read the pull request or comment back before you report success.
 
 ## CI Owns the Gate
 
