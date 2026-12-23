@@ -26,6 +26,11 @@ then the fewest deleted lines, with snapshot A first on a tie::
     A                          always
     the clean merge of A, T    when HEAD took in T: T is in HEAD's history
                                and not in H's
+    the clean merge of A, P    when HEAD took in P: the newest commit of the
+                               remote default branch that arrived after the
+                               prompt, none of them made in this checkout
+    P                          when P exists, H left HEAD's history but a
+                               branch still holds H
     HEAD                       when H left HEAD's history but a branch still
                                holds H, and HEAD is in the history of H or of T
     merge-base(HEAD, T)        when H left HEAD's history but a branch still holds H
@@ -40,6 +45,9 @@ candidate leaves it out::
     stop      ->  A..B adds main's version of the line feature changed;
                   HEAD..B adds nothing, so HEAD is the base and no review runs
 
+P covers a checkout that something else brings up to date while the turn runs.
+Those commits come from the remote, so the turn wrote none of them.
+
 The merge of A and T covers a turn that rebases its branch onto main or
 merges main into it. A turn that stays on its branch without taking in T
 keeps only A, so a line it writes as main has it is still reviewed. A turn
@@ -51,7 +59,7 @@ puts back a line another candidate already holds at that spot is not
 reviewed. When HEAD left H, an edit left before the prompt that HEAD lacks
 is reviewed. Without a saved H, the stop keeps snapshot A as the base.
 
-The claim also lists the findings the reply contests. The judge gets the
+The claim also lists the findings the dismissal file contests. The judge gets the
 checkout path and one JSON object of data::
 
     {"requests": [{"id": "TR-1", "commit_range": "A..B",
@@ -98,6 +106,7 @@ from hooks_constants.turn_review_gate_constants import (
     JUDGE_REQUEST_FINDING_KEY,
     JUDGE_REQUEST_RANGE_KEY,
     JUDGE_REQUEST_REASON_KEY,
+    KEEP_OUT_OF_REPLY_TEXT,
     MACHINE_PROMPT_PREFIX,
     MAXIMUM_BLOCKS_IN_A_ROW,
     MAXIMUM_USER_MESSAGE_CHARACTERS,
@@ -121,12 +130,14 @@ from turn_review_snapshot import (
     is_on_a_branch,
     merge_base,
     merged_snapshot,
+    pulled_default_tip,
     snapshot_onto,
     working_tree_snapshot,
 )
 from turn_review_state import (
     _Finding,
     _ReviewState,
+    _dismiss_path,
     _finding_number,
     _load_state,
     _log,
@@ -183,16 +194,20 @@ def _candidate_bases(
         and not is_ancestor(repository_root, default_tip, baseline_head)
     ):
         all_candidates.append(merged_snapshot(repository_root, base_commit, default_tip))
+    all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
+    pulled_tip = pulled_default_tip(repository_root, all_known_tips)
+    if pulled_tip is not None:
+        all_candidates.append(merged_snapshot(repository_root, base_commit, pulled_tip))
     if is_ancestor(repository_root, baseline_head, HEAD_REVISION) or not is_on_a_branch(
         repository_root, baseline_head
     ):
         return [each for each in all_candidates if each is not None]
     head = head_commit(repository_root)
-    all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
     if head is not None and any(
         is_ancestor(repository_root, head, each_tip) for each_tip in all_known_tips
     ):
         all_candidates.append(head)
+    all_candidates.append(pulled_tip)
     if default_tip is not None:
         all_candidates.append(merge_base(repository_root, HEAD_REVISION, default_tip))
     return [each for each in all_candidates if each is not None]
@@ -405,10 +420,12 @@ def _locked_stop_wake(
     if all_repository_blocks:
         all_wake_parts.append(
             BLOCK_REASON_TEMPLATE.format(
-                all_findings=REPOSITORY_FINDINGS_SEPARATOR.join(all_repository_blocks)
+                dismiss_path=_dismiss_path(session_id),
+                all_findings=REPOSITORY_FINDINGS_SEPARATOR.join(all_repository_blocks),
             )
         )
     if all_wake_parts:
+        all_wake_parts.append(KEEP_OUT_OF_REPLY_TEXT)
         review_state.blocks_in_a_row += 1
     elif review_state.blocks_in_a_row < MAXIMUM_BLOCKS_IN_A_ROW:
         review_state.blocks_in_a_row = 0
