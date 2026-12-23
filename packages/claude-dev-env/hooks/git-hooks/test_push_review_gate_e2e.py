@@ -195,6 +195,16 @@ def test_a_late_pass_for_an_older_commit_keeps_newer_findings(repo: Path) -> Non
     assert "newer-finding" in _push(repo).stderr
 
 
+def test_an_unpushed_local_main_does_not_count_as_reviewed(repo: Path) -> None:
+    _git(repo, "checkout", "--quiet", "main")
+    head = _commit(repo, "on-main.txt")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "checkout", "--quiet", "-B", "feat/work")
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes" in refused.stderr
+
+
 @pytest.mark.parametrize(
     "report",
     [

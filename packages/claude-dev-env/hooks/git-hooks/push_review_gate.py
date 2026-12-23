@@ -149,7 +149,9 @@ def review_allows_push(
         "--git-common-dir",
         f"{local_object}^{{commit}}",
     ).splitlines()
-    if commit == base_commit:
+    is_published = base_commit and _git(repo_dir, "for-each-ref", "--count=1", "--contains", base_commit, "refs/remotes")
+    published_base = base_commit if is_published else ""
+    if commit == published_base:
         return True
     branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)
@@ -166,7 +168,7 @@ def review_allows_push(
         return True
     if commit in findings_by_blocked_commit:
         sys.stderr.write(BLOCKED_COMMIT_MESSAGE.format(findings=findings_by_blocked_commit[commit]))
-    diff_command = f"git diff {base_commit} {commit}" if base_commit else f"git log -p {commit} --not --remotes"
+    diff_command = f"git diff {published_base} {commit}" if published_base else f"git log -p {commit} --not --remotes"
     sys.stderr.write(
         REFUSAL_MESSAGE.format(
             commit=commit,
