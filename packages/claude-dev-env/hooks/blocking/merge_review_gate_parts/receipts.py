@@ -260,7 +260,7 @@ def has_open_security_review(repo: str, head: str) -> bool:
 
 
 def open_rounds_on(
-    owner: str, repo: str, branch: str, last_close_time: float = 0.0
+    owner: str, repo: str, branch: str, all_heads: Sequence[str], last_close_time: float = 0.0
 ) -> list[dict[str, object]]:
     """Return the receipts of the passes recorded before the open on one branch.
 
@@ -268,26 +268,22 @@ def open_rounds_on(
         owner: Repository owner.
         repo: Repository name.
         branch: The branch the passes name.
+        all_heads: The commits of the branch, oldest first.
         last_close_time: Leave out passes recorded up to this time, in seconds since 1970.
 
     Returns:
-        One receipt per reviewed commit, by recording time.
+        One receipt per reviewed commit, in the order of the commits.
     """
-    pattern_path = open_receipt_path(owner, repo, "*")
-    all_timed_paths = sorted(
-        (each_path.stat().st_mtime, each_path)
-        for each_path in pattern_path.parent.glob(pattern_path.name)
-    )
+    all_paths = [open_receipt_path(owner, repo, each_head) for each_head in all_heads]
     all_receipts = [
-        (each_path, read_receipt(each_path) or {})
-        for recorded_time, each_path in all_timed_paths
-        if recorded_time > last_close_time
+        read_receipt(each_path) or {}
+        for each_path in all_paths
+        if each_path.is_file() and each_path.stat().st_mtime > last_close_time
     ]
     return [
         each_receipt
-        for each_path, each_receipt in all_receipts
-        if each_path == open_receipt_path(owner, repo, str(each_receipt.get(RECEIPT_HEAD_KEY)))
-        and each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
+        for each_receipt in all_receipts
+        if each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
     ]
 
 

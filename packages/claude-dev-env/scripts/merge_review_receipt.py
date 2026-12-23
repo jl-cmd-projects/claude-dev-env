@@ -111,6 +111,7 @@ from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
     ALL_ORIGIN_HEAD_ARGUMENTS,
+    ALL_OWN_COMMITS_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
     COMMIT_SHA_KEY,
     COMMIT_STATUSES_API_PATH_TEMPLATE,
@@ -276,15 +277,15 @@ def _next_pass_number(
     is_fresh_session = previous_receipt is None
     if not (should_read_github or is_fresh_session) or local_pass_number > FULL_REVIEW_PASS_COUNT:
         return local_pass_number
-    all_open_rounds = _rounds_apart_from(head, _pull_request_rounds(owner, repo, number))
+    all_open_rounds = _rounds_apart_from(head, _pull_request_rounds(owner, repo, number, head))
     reviewed_pass_number = (
         max(_earlier_review_round_count(owner, repo, number, head), len(all_open_rounds)) + 1
     )
     return max(local_pass_number, reviewed_pass_number)
 
 
-def _open_rounds(owner: str, repo: str, branch: str) -> list[dict[str, object]]:
-    """Return the open passes recorded on a branch since its last closed pull request.
+def _open_rounds(owner: str, repo: str, branch: str, head: str) -> list[dict[str, object]]:
+    """Return the open passes a head builds on, since the last closed pull request of its branch.
 
     A count that is not certain is no count, so the rules of a pull request
     with no open pass apply::
@@ -292,17 +293,20 @@ def _open_rounds(owner: str, repo: str, branch: str) -> list[dict[str, object]]:
         4 passes, no closed pull request           -> 4 passes
         4 passes, then a close, then 1 pass        -> 1 pass
         GitHub does not list the pull requests     -> none
+        older work under the same branch name      -> none
         a repository on the preset list            -> none
 
     Args:
         owner: Repository owner.
         repo: Repository name.
         branch: The branch the passes name.
+        head: The commit under review.
 
     Returns:
-        The receipts, oldest first.
+        The receipts, oldest commit first.
     """
-    if not is_round_capped(owner, repo) or not open_rounds_on(owner, repo, branch):
+    all_heads = _own_commits_up_to(head) if is_round_capped(owner, repo) else []
+    if not open_rounds_on(owner, repo, branch, all_heads):
         return []
     all_pull_requests = _github_answer(
         BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE.format(
@@ -316,10 +320,26 @@ def _open_rounds(owner: str, repo: str, branch: str) -> list[dict[str, object]]:
         for each_pull_request in all_pull_requests
         if each_pull_request.get(PULL_REQUEST_CLOSED_AT_KEY)
     ]
-    return open_rounds_on(owner, repo, branch, max(all_close_times, default=0.0))
+    return open_rounds_on(owner, repo, branch, all_heads, max(all_close_times, default=0.0))
 
 
-def _pull_request_rounds(owner: str, repo: str, number: int) -> list[dict[str, object]]:
+def _own_commits_up_to(head: str) -> list[str]:
+    default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
+    try:
+        completed = subprocess.run(
+            ["git", *ALL_OWN_COMMITS_ARGUMENTS, head, f"^{default_reference}"],
+            capture_output=True,
+            text=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+            env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return completed.stdout.split() if completed.returncode == 0 else []
+
+
+def _pull_request_rounds(owner: str, repo: str, number: int, head: str) -> list[dict[str, object]]:
     pull_request = _github_answer(
         PULL_REQUEST_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=number)
     )
@@ -329,7 +349,7 @@ def _pull_request_rounds(owner: str, repo: str, number: int) -> list[dict[str, o
     head_repository = head_fields.get(PULL_REQUEST_REPOSITORY_KEY) or {}
     if str(head_repository.get(REPOSITORY_FULL_NAME_KEY)).casefold() != f"{owner}/{repo}".casefold():
         return []
-    return _open_rounds(owner, repo, str(head_fields.get(PULL_REQUEST_REFERENCE_KEY)))
+    return _open_rounds(owner, repo, str(head_fields.get(PULL_REQUEST_REFERENCE_KEY)), head)
 
 
 def _rounds_apart_from(head: str, all_rounds: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -1163,7 +1183,7 @@ def _checked_open_round(
 ) -> tuple[int, dict[str, object]]:
     owner, repo = parsed.slug.split("/", 1)
     branch = _own_branch_of(parsed.head)
-    all_rounds = _open_rounds(owner, repo, branch) if branch else []
+    all_rounds = _open_rounds(owner, repo, branch, parsed.head) if branch else []
     all_other_rounds = _rounds_apart_from(parsed.head, all_rounds)
     pass_number = len(all_other_rounds) + 1
     if parsed.filed.strip() and not is_past_full_passes(pass_number):
@@ -1363,7 +1383,7 @@ def _check_numbered_cap(parser: argparse.ArgumentParser, parsed: argparse.Namesp
     owner, repo = parsed.slug.split("/", 1)
     previous_receipt = read_receipt(receipt_path(owner, repo, parsed.number))
     if previous_receipt is None:
-        all_rounds = _pull_request_rounds(owner, repo, parsed.number)
+        all_rounds = _pull_request_rounds(owner, repo, parsed.number, parsed.head)
         is_new_head = len(_rounds_apart_from(parsed.head, all_rounds)) == len(all_rounds)
         round_count = len(all_rounds)
     else:

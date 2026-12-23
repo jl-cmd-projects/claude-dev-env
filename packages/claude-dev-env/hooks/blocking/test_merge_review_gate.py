@@ -2943,7 +2943,6 @@ def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow
         _record("open", each_head, 1)
 
     assert _record("open", head, 1, "--filed", ISSUE_LINK).startswith("FILED")
-    _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     assert _reason(_create_tool(folder)) is None
     _git(folder, "checkout", "--quiet", "--detach")
     assert _record("12", head, 1, "--filed", ISSUE_LINK).startswith("FILED")
@@ -3000,17 +2999,46 @@ def test_should_not_count_rounds_of_closed_work_another_branch_or_a_fork(
     assert "pass 1" in capsys.readouterr().err
 
 
-def test_should_keep_the_count_through_an_amend(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+def test_should_review_a_rewritten_branch_as_a_new_one(
+    rounds: list[str], branch_checkout: tuple[Path, str]
 ) -> None:
     folder, _head = branch_checkout
     for each_head in rounds[:4]:
         _record("open", each_head, 1)
-    _git(folder, "reset", "--quiet", "--hard", rounds[2])
+    _git(folder, "reset", "--quiet", "--hard", rounds[0])
     _git(folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--amend", "-m", "x")
+    assert _record("open", _git(folder, "rev-parse", "HEAD"), 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_not_count_rounds_of_older_work_under_the_same_branch_name(
+    target: str, rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    _git(folder, "checkout", "--quiet", "-B", "feature", "main")
+    (folder / "own.txt").write_text("own\n", encoding="utf-8")
+    _git(folder, "add", "own.txt")
+    _git(folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "own")
     with pytest.raises(SystemExit):
-        _record("open", _git(folder, "rev-parse", "HEAD"), 1)
-    assert "used up" in capsys.readouterr().err
+        _record(target, _git(folder, "rev-parse", "HEAD"), 5, "--filed", ISSUE_LINK)
+    assert "pass 1" in capsys.readouterr().err
+
+
+def test_should_take_the_last_round_from_history_when_it_was_recorded_first(rounds: list[str]) -> None:
+    _record("open", rounds[3], 0)
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+def test_should_not_file_an_earlier_round(rounds: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[1], 1, "--filed", ISSUE_LINK)
+    assert "pass 2" in capsys.readouterr().err
 
 
 def test_should_leave_a_preset_repository_uncapped(
