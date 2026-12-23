@@ -3539,3 +3539,36 @@ def test_should_not_stamp_the_branch_below_one_that_only_origin_holds(
     _git(amending_checkout, "update-ref", "refs/remotes/origin/child", rounds[2])
     _git(amending_checkout, "update-ref", "-d", "refs/remotes/origin/feature")
     assert "recorded with no branch" in _record("open", rounds[2], 1)
+
+
+@pytest.mark.parametrize("round_four_args", [(0,), (1, "--security", "1")])
+def test_should_refuse_round_six_after_a_newer_unfiled_open_round_five(
+    round_four_args: tuple[object, ...],
+    rounds: list[str],
+    branch_checkout: tuple[Path, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    _record("12", rounds[3], round_four_args[0], *round_four_args[1:])
+    _record("open", rounds[4], 1)
+    _git(folder, "commit", "--quiet", "--allow-empty", "-m", "round 6")
+    with pytest.raises(SystemExit):
+        _record("12", _git(folder, "rev-parse", "HEAD"), 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_keep_stored_round_cap_across_branch_rename_and_detached_rerecord(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    _record("12", rounds[3], 1)
+    _git(folder, "checkout", "--quiet", "--detach")
+    _record("12", rounds[3], 1)
+    _git(folder, "checkout", "--quiet", "-b", "feature-renamed")
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err

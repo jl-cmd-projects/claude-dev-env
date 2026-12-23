@@ -1531,27 +1531,28 @@ def _position(head: str, all_commits: Sequence[str]) -> int:
     )
 
 
-def _is_round_past_the_cap(all_pull_request_fields: dict[str, object] | None, head: str) -> bool:
+def _is_round_past_the_cap(all_pull_request_fields: dict[str, object] | None) -> bool:
     """Return whether the last record of a pull request was itself round four or later.
 
     Such a round is settled at its own commit, so no open round and no other
-    commit takes its place. A checkout of another branch is other work.
+    commit takes its place.
 
     Args:
         all_pull_request_fields: The newest receipt of the pull request, if any.
-        head: The commit under review.
 
     Returns:
-        True when the stored round is past the full passes and the branch is the same or unknown.
+        True when the stored pass or round is past the full passes.
     """
     if not all_pull_request_fields:
         return False
     if is_past_full_passes(recorded_pass_number(all_pull_request_fields)):
         return True
     stored_round = all_pull_request_fields.get(RECEIPT_ROUND_KEY)
-    stored_branch = all_pull_request_fields.get(RECEIPT_BRANCH_KEY)
-    is_same_work = _own_branch_of(head) in (None, stored_branch) or stored_branch is None
-    return isinstance(stored_round, int) and is_past_full_passes(stored_round) and is_same_work
+    return (
+        isinstance(stored_round, int)
+        and not isinstance(stored_round, bool)
+        and is_past_full_passes(stored_round)
+    )
 
 
 def _is_recorded_after(slug: str, open_head: str, number: int) -> bool:
@@ -1577,21 +1578,21 @@ def _last_rounds_of(
         return [all_pull_request_fields] if all_pull_request_fields else []
     if not all_pull_request_fields:
         return [all_earlier_open_rounds[-1]]
-    if is_used_up:
-        return [all_pull_request_fields]
     previous_head = str(all_pull_request_fields.get(RECEIPT_HEAD_KEY))
     previous_position = _position(previous_head, all_own_commits)
     last_open_head = str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY])
     if previous_position >= 0:
-        return [
-            all_earlier_open_rounds[-1]
-            if _position(last_open_head, all_own_commits) > previous_position
-            else all_pull_request_fields
-        ]
+        if _position(last_open_head, all_own_commits) > previous_position:
+            return (
+                [all_earlier_open_rounds[-1], all_pull_request_fields]
+                if is_used_up
+                else [all_earlier_open_rounds[-1]]
+            )
+        return [all_pull_request_fields]
     ancestry = _is_ancestor(last_open_head, previous_head)
     if ancestry is True:
         return [all_pull_request_fields]
-    if ancestry is False and _is_recorded_after(slug, last_open_head, number):
+    if not is_used_up and ancestry is False and _is_recorded_after(slug, last_open_head, number):
         return [all_earlier_open_rounds[-1]]
     return [all_earlier_open_rounds[-1], all_pull_request_fields]
 
@@ -1632,7 +1633,7 @@ def _check_cap(
     all_earlier_open_rounds = _rounds_apart_from(parsed.head, all_open_rounds)
     all_own_commits = _own_commits_up_to(parsed.head) or []
     previous_head = str((all_pull_request_fields or {}).get(RECEIPT_HEAD_KEY))
-    is_used_up = _is_round_past_the_cap(all_pull_request_fields, parsed.head)
+    is_used_up = _is_round_past_the_cap(all_pull_request_fields)
     round_count = max(recorded_count, len(all_earlier_heads))
     all_last_rounds = _last_rounds_of(
         parsed.slug, number, all_pull_request_fields, all_earlier_open_rounds, all_own_commits, is_used_up
@@ -1680,7 +1681,9 @@ def _record_numbered_pass(
         previous_receipt,
         _open_rounds(owner, repo, parsed.head),
     )
-    likely_pass_number = max(pass_number, round_number)
+    stored_round = (previous_receipt or {}).get(RECEIPT_ROUND_KEY)
+    previous_round = stored_round if isinstance(stored_round, int) and not isinstance(stored_round, bool) else 0
+    likely_pass_number = max(pass_number, round_number, previous_round)
     receipt[RECEIPT_ROUND_KEY] = likely_pass_number
     branch = _own_branch_of(parsed.head) or (previous_receipt or {}).get(RECEIPT_BRANCH_KEY)
     if branch:
