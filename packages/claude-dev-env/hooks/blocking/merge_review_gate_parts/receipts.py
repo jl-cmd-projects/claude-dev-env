@@ -279,14 +279,15 @@ def open_rounds_on(
         for each_path in pattern_path.parent.glob(pattern_path.name)
     )
     all_receipts = [
-        read_receipt(each_path) or {}
+        (each_path, read_receipt(each_path) or {})
         for recorded_time, each_path in all_timed_paths
         if recorded_time > last_close_time
     ]
     return [
         each_receipt
-        for each_receipt in all_receipts
-        if each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
+        for each_path, each_receipt in all_receipts
+        if each_path == open_receipt_path(owner, repo, str(each_receipt.get(RECEIPT_HEAD_KEY)))
+        and each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
     ]
 
 

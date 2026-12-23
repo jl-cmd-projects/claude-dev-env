@@ -2909,7 +2909,8 @@ def rounds(
         all_heads.append(_commit_and_push(folder, github_repository, f"round {each_round}"))
     all_answers: dict[str, object] = {
         "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
-        "repos/acme/tools/pulls?state=all&head=acme:feature&per_page=100": all_branch_pull_requests,
+        "repos/acme/tools/pulls?state=all&head=acme%3Afeature&per_page=100": all_branch_pull_requests,
+        "repos/acme/tools/pulls?state=all&head=acme%3Aown-work&per_page=100": [],
         "repos/acme/tools/pulls/12": {"head": {"ref": "feature", "repo": {"full_name": "Acme/tools"}}},
         "repos/acme/tools/pulls/13": {"head": {"ref": "follow-up", "repo": {"full_name": "acme/tools"}}},
         "repos/acme/tools/pulls/14": {"head": {"ref": "feature", "repo": {"full_name": "fork/tools"}}},
@@ -3145,3 +3146,36 @@ def test_should_refuse_a_numbered_head_that_is_no_commit_name(
         _record("12", bad_head, 0)
     assert "7 to 40 hexadecimal" in capsys.readouterr().err
     assert not (receipt_folder / "acme__tools__12.json").exists()
+
+
+def test_should_not_count_rounds_of_a_branch_the_checkout_does_not_hold(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "checkout", "--quiet", "-b", "own-work", "main")
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    (folder / "own.txt").write_text("own\n", encoding="utf-8")
+    _git(folder, "add", "own.txt")
+    _git(folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "own")
+    with pytest.raises(SystemExit):
+        _record("open", _git(folder, "rev-parse", "HEAD"), 1, "--filed", ISSUE_LINK)
+    assert "pass 1" in capsys.readouterr().err
+
+
+def test_should_not_count_rounds_of_a_repository_whose_name_starts_the_same(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        merge_review_receipt.main(["acme/tools__extra", "open", each_head, "1"], io.StringIO())
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
+    assert "pass 1" in capsys.readouterr().err
+
+
+def test_should_ask_for_the_issue_when_an_open_fourth_round_leaves_findings(rounds: list[str]) -> None:
+    assert "fix them in new commits" in _record("open", rounds[0], 1)
+    for each_head in rounds[1:3]:
+        _record("open", each_head, 1)
+    assert "--filed <issue url>" in _record("open", rounds[3], 1)
+    assert "fix them in new commits" in _record("open", rounds[3], 1, "--security", "1")

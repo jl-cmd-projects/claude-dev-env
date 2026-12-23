@@ -394,7 +394,7 @@ PULL_REQUEST_REFERENCE_KEY = "ref"
 PULL_REQUEST_REPOSITORY_KEY = "repo"
 REPOSITORY_FULL_NAME_KEY = "full_name"
 BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE = (
-    "repos/{owner}/{repo}/pulls?state=all&head={owner}:{branch}&per_page=100"
+    "repos/{owner}/{repo}/pulls?state=all&head={owner}%3A{branch}&per_page=100"
 )
 ISO_DATE_LENGTH = 10
 REVIEW_RUN_COMPLETED_STATUS = "completed"

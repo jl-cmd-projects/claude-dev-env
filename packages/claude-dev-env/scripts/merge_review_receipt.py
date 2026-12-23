@@ -1041,8 +1041,9 @@ def _is_own_work_of(branch: str, head: str) -> bool:
         return False
     if completed.returncode != 0:
         return False
-    return all(
-        _is_reference_of(each_reference, branch) for each_reference in completed.stdout.split()
+    all_holding_references = completed.stdout.split()
+    return bool(all_holding_references) and all(
+        _is_reference_of(each_reference, branch) for each_reference in all_holding_references
     )
 
 
@@ -1159,9 +1160,8 @@ def _checked_open_rulings(
 
 def _checked_open_round(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, is_clean: bool
-) -> dict[str, object]:
+) -> tuple[int, dict[str, object]]:
     owner, repo = parsed.slug.split("/", 1)
-    all_security_fields = _checked_security_fields(parser, parsed, is_clean)
     branch = _own_branch_of(parsed.head)
     all_rounds = _open_rounds(owner, repo, branch) if branch else []
     all_other_rounds = _rounds_apart_from(parsed.head, all_rounds)
@@ -1176,9 +1176,8 @@ def _checked_open_round(
     if len(all_other_rounds) == len(all_rounds) and is_past_full_passes(len(all_rounds)):
         _refuse_a_round_past_the_cap(parser, parsed, all_rounds)
     filed = _checked_filed_link(parser, parsed, pass_number)
-    return all_security_fields | (
-        {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
-    )
+    all_filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
+    return pass_number, _checked_security_fields(parser, parsed, is_clean) | all_filed_fields
 
 
 def _record_open_pass(
@@ -1190,7 +1189,7 @@ def _record_open_pass(
         parser.error(f"an {OPEN_TARGET_WORD} pass needs the full 40 character commit")
     all_rulings = _checked_open_rulings(parser, parsed)
     is_clean = is_clean_open_pass(_open_receipt(parsed.head, parsed.findings, all_rulings))
-    all_round_fields = _checked_open_round(parser, parsed, is_clean)
+    pass_number, all_round_fields = _checked_open_round(parser, parsed, is_clean)
     try:
         receipt_written = record_open_review(
             parsed.slug, parsed.head, parsed.findings, all_rulings, all_round_fields
@@ -1224,10 +1223,13 @@ def _record_open_pass(
             "work, so review this branch's own commits\n"
         )
         return 1
+    unfiled_note = "" if parsed.security else _unfiled_note(pass_number, "", "")
+    next_step = unfiled_note or (
+        f" (fix them in new commits on top of {parsed.head}, re-verify the new head with a "
+        "fresh review pass and receipt, then open the pull request)"
+    )
     stdout.write(
-        f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings "
-        f"(fix them in new commits on top of {parsed.head}, re-verify the new head with a "
-        "fresh review pass and receipt, then open the pull request)\n"
+        f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings{next_step}\n"
     )
     return 1
 
