@@ -72,6 +72,7 @@ a numbered pass that links the rulings comment on the pull request.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -144,6 +145,7 @@ from hooks_constants.merge_review_gate_constants import (
     PENDING_REVIEW_STATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     RECEIPT_REVIEWED_HEADS_KEY,
+    RECEIPT_ROUND_KEY,
     RECEIPT_SECURITY_HEADS_KEY,
     RECEIPT_SECURITY_KEY,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
@@ -336,6 +338,7 @@ def _named_rounds(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -
     return sorted(all_named_heads)
 
 
+@functools.cache
 def _own_commits_up_to(head: str) -> list[str] | None:
     default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
     try:
@@ -1031,17 +1034,25 @@ def record_open_review(
     if problem:
         raise ValueError(problem)
     all_receipt_fields = _open_receipt(head, finding_count, all_rulings) | (all_round_fields or {})
+    _forget_git_answers()
     branch = _own_branch_of(head)
     if branch:
         all_receipt_fields[RECEIPT_BRANCH_KEY] = branch
     return _write_open_receipt(slug, head, all_receipt_fields)
 
 
+@functools.cache
 def _own_branch_of(head: str) -> str | None:
     branch = _checkout_branch()
     return branch if branch and _is_own_work_of(branch, head) else None
 
 
+def _forget_git_answers() -> None:
+    for each_read in (_own_commits_up_to, _own_branch_of, _checkout_branch, _default_branch):
+        each_read.cache_clear()
+
+
+@functools.cache
 def _checkout_branch() -> str | None:
     try:
         completed = subprocess.run(
@@ -1056,6 +1067,7 @@ def _checkout_branch() -> str | None:
     return completed.stdout.strip() if completed.returncode == 0 else None
 
 
+@functools.cache
 def _default_branch() -> str:
     try:
         completed = subprocess.run(
@@ -1101,19 +1113,39 @@ def _is_own_work_of(branch: str, head: str) -> bool:
     if not all_holding_references:
         branch_reference = LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch)
         default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch)
+        local_default_reference = LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=default_branch)
         return (
             _is_ancestor(branch_reference, head) is True
             and _is_ancestor(branch_reference, default_reference) is False
+            and _is_ancestor(branch_reference, local_default_reference) is not True
+            and not _is_on_a_named_branch(head)
         )
     return all(
         _is_reference_of(each_reference, branch) for each_reference in all_holding_references
     )
 
 
+def _is_on_a_named_branch(head: str) -> bool:
+    completed = _quiet_history_read(
+        [
+            *ALL_HOLDING_REFERENCE_ARGUMENTS,
+            CONTAINS_OPTION_TEMPLATE.format(commit=head),
+            LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch="").rstrip("/"),
+            ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch="").rstrip("/"),
+        ]
+    )
+    return completed is None or completed.returncode != 0 or bool(completed.stdout.strip())
+
+
 def _is_ancestor(earlier: str, later: str) -> bool | None:
+    completed = _quiet_history_read(["merge-base", "--is-ancestor", earlier, later])
+    return None if completed is None else {0: True, 1: False}.get(completed.returncode)
+
+
+def _quiet_history_read(all_arguments: Sequence[str]) -> subprocess.CompletedProcess[bytes] | None:
     try:
-        completed = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", earlier, later],
+        return subprocess.run(
+            ["git", *all_arguments],
             capture_output=True,
             timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
             check=False,
@@ -1121,7 +1153,6 @@ def _is_ancestor(earlier: str, later: str) -> bool | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return {0: True, 1: False}.get(completed.returncode)
 
 
 def _is_reference_of(reference: str, branch: str) -> bool:
@@ -1252,10 +1283,10 @@ def _checked_open_round(
             f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes{rounds_step}"
         )
     all_rounds = _open_rounds(owner, repo, parsed.head)
-    all_likely_passes = [(_check_cap(parser, parsed, 0, None, all_rounds), 0)]
-    for each_number, each_receipt in _pull_request_rounds_below(owner, repo, parsed.head):
-        likely_pass = _check_cap(parser, parsed, each_number, each_receipt, all_rounds)
-        all_likely_passes.append((likely_pass, each_number))
+    all_likely_passes = [(_check_cap(parser, parsed, 0, None, all_rounds), 0)] + [
+        (_check_cap(parser, parsed, each_number, each_receipt, all_rounds), each_number)
+        for each_number, each_receipt in _pull_request_rounds_below(owner, repo, parsed.head)
+    ]
     filed = _checked_filed_link(parser, parsed, pass_number)
     all_filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
     likely_pass_number, likely_number = max(all_likely_passes, key=lambda each_likely: each_likely[0])
@@ -1376,16 +1407,17 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         help="Security findings left open, which are fixed in this pull request and never filed.",
     )
     parsed = parser.parse_args(all_arguments)
+    _forget_git_answers()
     if not REPOSITORY_SLUG_PATTERN.fullmatch(parsed.slug) or ".." in parsed.slug:
         parser.error("slug must be owner/name")
     if parsed.number == OPEN_TARGET_WORD:
-        exit_code = _record_open_pass(parser, parsed, stdout)
-        _write_uncounted_note(parsed, stdout)
-        return exit_code
-    if not parsed.number.isdigit():
+        record_pass = _record_open_pass
+    elif parsed.number.isdigit():
+        parsed.number = int(parsed.number)
+        record_pass = _record_numbered_pass
+    else:
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
-    parsed.number = int(parsed.number)
-    exit_code = _record_numbered_pass(parser, parsed, stdout)
+    exit_code = record_pass(parser, parsed, stdout)
     _write_uncounted_note(parsed, stdout)
     return exit_code
 
@@ -1499,10 +1531,35 @@ def _position(head: str, all_commits: Sequence[str]) -> int:
     )
 
 
+def _is_round_past_the_cap(all_pull_request_fields: dict[str, object] | None) -> bool:
+    """Return whether the last record of a pull request was itself round four or later.
+
+    Such a round is settled at its own commit, so no open round and no other
+    commit takes its place.
+
+    Args:
+        all_pull_request_fields: The newest receipt of the pull request, if any.
+
+    Returns:
+        True when the stored pass or round is past the full passes.
+    """
+    if not all_pull_request_fields:
+        return False
+    if is_past_full_passes(recorded_pass_number(all_pull_request_fields)):
+        return True
+    stored_round = all_pull_request_fields.get(RECEIPT_ROUND_KEY)
+    return (
+        isinstance(stored_round, int)
+        and not isinstance(stored_round, bool)
+        and is_past_full_passes(stored_round)
+    )
+
+
 def _last_rounds_of(
     all_pull_request_fields: dict[str, object] | None,
     all_earlier_open_rounds: list[dict[str, object]],
     all_own_commits: Sequence[str],
+    is_used_up: bool,
 ) -> list[dict[str, object]]:
     if not all_earlier_open_rounds:
         return [all_pull_request_fields] if all_pull_request_fields else []
@@ -1512,14 +1569,16 @@ def _last_rounds_of(
     previous_position = _position(previous_head, all_own_commits)
     last_open_head = str(all_earlier_open_rounds[-1][RECEIPT_HEAD_KEY])
     if previous_position >= 0:
-        return [
-            all_earlier_open_rounds[-1]
-            if _position(last_open_head, all_own_commits) > previous_position
-            else all_pull_request_fields
-        ]
-    if _is_ancestor(last_open_head, previous_head) is not True:
-        return [all_earlier_open_rounds[-1], all_pull_request_fields]
-    return [all_pull_request_fields]
+        if _position(last_open_head, all_own_commits) > previous_position:
+            return (
+                [all_earlier_open_rounds[-1], all_pull_request_fields]
+                if is_used_up
+                else [all_earlier_open_rounds[-1]]
+            )
+        return [all_pull_request_fields]
+    if _is_ancestor(last_open_head, previous_head) is True:
+        return [all_pull_request_fields]
+    return [all_earlier_open_rounds[-1], all_pull_request_fields]
 
 
 def _check_cap(
@@ -1558,12 +1617,16 @@ def _check_cap(
     all_earlier_open_rounds = _rounds_apart_from(parsed.head, all_open_rounds)
     all_own_commits = _own_commits_up_to(parsed.head) or []
     previous_head = str((all_pull_request_fields or {}).get(RECEIPT_HEAD_KEY))
-    all_last_rounds = _last_rounds_of(all_pull_request_fields, all_earlier_open_rounds, all_own_commits)
+    is_used_up = _is_round_past_the_cap(all_pull_request_fields)
+    round_count = max(recorded_count, len(all_earlier_heads))
+    all_last_rounds = _last_rounds_of(
+        all_pull_request_fields, all_earlier_open_rounds, all_own_commits, is_used_up
+    )
     is_open_head = len(all_earlier_open_rounds) < len(all_open_rounds)
     is_new_head = not same_commit(previous_head, parsed.head) and not (
         is_open_head and (parsed.number == OPEN_TARGET_WORD or not all_pull_request_fields)
     )
-    if is_new_head and is_past_full_passes(max(recorded_count, len(all_earlier_heads))):
+    if is_new_head and (is_used_up or is_past_full_passes(round_count)):
         for each_last_round in all_last_rounds:
             _refuse_a_round_past_the_cap(parser, parsed, each_last_round, number)
     return len(all_earlier_heads) + 1
@@ -1602,7 +1665,13 @@ def _record_numbered_pass(
         previous_receipt,
         _open_rounds(owner, repo, parsed.head),
     )
-    likely_pass_number = max(pass_number, round_number)
+    stored_round = (previous_receipt or {}).get(RECEIPT_ROUND_KEY)
+    previous_round = stored_round if isinstance(stored_round, int) and not isinstance(stored_round, bool) else 0
+    previous_head = str((previous_receipt or {}).get(RECEIPT_HEAD_KEY, ""))
+    is_new_head = not previous_head or not same_commit(previous_head, parsed.head)
+    next_stored_round = previous_round + (1 if is_new_head and previous_round > 0 else 0)
+    likely_pass_number = max(pass_number, round_number, next_stored_round)
+    receipt[RECEIPT_ROUND_KEY] = likely_pass_number
     branch = _own_branch_of(parsed.head) or (previous_receipt or {}).get(RECEIPT_BRANCH_KEY)
     if branch:
         receipt[RECEIPT_BRANCH_KEY] = branch
