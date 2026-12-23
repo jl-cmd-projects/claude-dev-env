@@ -3299,3 +3299,81 @@ def test_should_give_new_work_on_a_used_up_branch_a_way_on(
     assert "new branch name" in capsys.readouterr().err
     _git(branch_checkout[0], "checkout", "--quiet", "-b", "new-work")
     assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+def _amended(folder: Path) -> str:
+    _git(folder, "commit", "--quiet", "--allow-empty", "--amend", "-m", f"amend of {_git(folder, 'rev-parse', 'HEAD')}")
+    return _git(folder, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def amending_checkout(rounds: list[str], branch_checkout: tuple[Path, str]) -> Path:
+    folder, _head = branch_checkout
+    _git(folder, "config", "user.name", "t")
+    _git(folder, "config", "user.email", "t@example.com")
+    _git(folder, "reset", "--quiet", "--hard", rounds[3])
+    return folder
+
+
+def test_should_review_a_security_fix_that_amends_the_last_round(
+    rounds: list[str], amending_checkout: Path
+) -> None:
+    _record("open", rounds[0], 1)
+    for each_head in rounds[1:3]:
+        _record("12", each_head, 1)
+    _record("12", rounds[3], 1, "--security", "1")
+    assert _record("12", _amended(amending_checkout), 0).startswith("CLEAN")
+
+
+@pytest.mark.parametrize("first_findings", [0, 1])
+def test_should_hold_the_cap_through_an_amend_on_a_pull_request(
+    first_findings: int, rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record("open", rounds[0], first_findings)
+    for each_head in rounds[1:4]:
+        _record("12", each_head, 1)
+    amended_head = _amended(amending_checkout)
+    with pytest.raises(SystemExit):
+        _record("12", amended_head, 1)
+    _record("open", amended_head, 0)
+    with pytest.raises(SystemExit):
+        _record("12", amended_head, 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_file_an_earlier_head_in_place_of_the_last_round(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[0], 1, "--filed", ISSUE_LINK)
+    assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("default_name", ["main", "master"])
+def test_should_not_stamp_a_branch_with_no_work_of_its_own(
+    default_name: str, rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "checkout", "--quiet", "-B", "fresh" if default_name == "main" else "master", "main")
+    if default_name == "master":
+        _git(folder, "branch", "--quiet", "-D", "main")
+        _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
+    assert "recorded with no branch" in _record("open", rounds[1], 1)
+
+
+def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:2]:
+        _record("12", each_head, 1)
+    _record("open", rounds[2], 1)
+    verdict = _record("open", rounds[3], 1)
+    assert "--filed <issue url>" in verdict
+    assert "under number 12" in verdict
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "under number 12" in capsys.readouterr().err
+    assert _record("12", rounds[3], 1, *_filing([rounds[2]])).startswith("FILED")
+    assert _record("open", rounds[4], 0).startswith("CLEAN")
