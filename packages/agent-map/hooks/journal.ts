@@ -1,13 +1,15 @@
-import type { AgentMapJournal, AgentMapStatus, AgentMapStep } from '../types'
+import type { AgentMapJournal, AgentMapKind, AgentMapOutcome, AgentMapStatus, AgentMapStep } from '../types'
 import type { PlanItem } from './calls'
 import { isFollowUp } from './plain'
-import { EMPTY_JOURNAL, enter, isUnfinishedPlan } from './steps'
+import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, withAction } from './steps'
 
 export type JournalEvent =
   | { kind: 'planned'; items: readonly PlanItem[] }
   | { kind: 'prompted'; request: string; isCommand: boolean }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; question: string }
+  | { kind: 'actionStarted'; id: string; shape: AgentMapKind }
+  | { kind: 'actionEnded'; id: string; shape: AgentMapKind; outcome: AgentMapOutcome }
 
 const isStatus = (word: string): word is AgentMapStatus => word === 'pending' || word === 'in_progress' || word === 'completed'
 const statusFrom = (word: string, fallback: AgentMapStatus): AgentMapStatus => (isStatus(word) ? word : fallback)
@@ -19,37 +21,73 @@ function pairs(old: readonly AgentMapStep[], items: readonly PlanItem[]): (Agent
   return byWords.map((step, index) => step ?? (old.length === items.length ? claim(old[index]) : undefined))
 }
 
+function besideHistory(journal: AgentMapJournal, plan: readonly AgentMapStep[]): AgentMapStep[] {
+  const planIds = new Set(plan.map(step => step.id))
+  const isWorkedOn = (step: AgentMapStep): boolean => journal.actions.some(action => action.stepId === step.id)
+  const followers = new Map<string, AgentMapStep[]>()
+  let anchor = ''
+  for (const step of journal.steps) {
+    if (planIds.has(step.id)) anchor = step.id
+    else if (step.origin !== 'plan' || isWorkedOn(step)) {
+      const kept: AgentMapStep = step.origin === 'plan' ? { ...step, origin: 'past', status: 'completed' } : step
+      followers.set(anchor, [...(followers.get(anchor) ?? []), kept])
+    }
+  }
+  return [...(followers.get('') ?? []), ...plan.flatMap(step => [step, ...(followers.get(step.id) ?? [])])]
+}
+
 function planned(journal: AgentMapJournal, items: readonly PlanItem[]): AgentMapJournal {
-  const paired = pairs(journal.steps, items)
+  const paired = pairs(journal.steps.filter(step => step.origin === 'plan'), items)
   const plan = items.map((planItem, index): AgentMapStep => {
     const before = paired[index]
     return {
       id: before?.id ?? `plan:${journal.serial + index + 1}`,
       title: planItem.status === 'deleted' ? '' : planItem.title,
       status: statusFrom(planItem.status, 'pending'),
+      origin: 'plan',
     }
   })
-  const listed = { ...journal, serial: journal.serial + items.length, steps: plan }
+  const listed = { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, plan) }
   const underWay = plan.filter(step => step.status === 'in_progress')
   const active = underWay.find(step => step.id === journal.currentStepId) ?? underWay[0]
   return active ? enter(listed, active.id) : listed
 }
 
+const actionEnded = (journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'actionEnded' }>): AgentMapJournal =>
+  withAction(
+    journal,
+    action => action.id === event.id,
+    action => ({ ...action, kind: event.shape, outcome: event.outcome }),
+  )
+
 function prompted(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'prompted' }>): AgentMapJournal {
   if (!event.request || (journal.request && !event.isCommand && isFollowUp(event.request))) return { ...journal, question: '' }
-  const isUnfinished = journal.steps.some(isUnfinishedPlan)
+  const steps = journal.steps.some(isUnfinishedPlan) ? journal.steps.filter(step => step.origin !== 'grouped') : []
+  const keptIds = new Set(steps.map(step => step.id))
   return {
     ...EMPTY_JOURNAL,
     serial: journal.serial,
     request: event.request,
-    steps: isUnfinished ? journal.steps : [],
-    currentStepId: isUnfinished ? journal.currentStepId : '',
+    steps,
+    actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
+    currentStepId: keptIds.has(journal.currentStepId) ? journal.currentStepId : '',
   }
 }
 
 function turnStarted(journal: AgentMapJournal): AgentMapJournal {
-  const isMidPlan = journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')
+  const current = journal.steps.find(step => step.id === journal.currentStepId)
+  const isMidPlan = current?.origin === 'plan' && current.status === 'in_progress'
   return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', ending: 'none', question: '' }
+}
+
+function turnEnded(journal: AgentMapJournal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): AgentMapJournal {
+  const settled = withAction(
+    journal,
+    action => action.outcome === 'running',
+    action => ({ ...action, outcome: 'stopped' }),
+  )
+  const steps = settled.steps.map((step): AgentMapStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
+  return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question }
 }
 
 export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJournal {
@@ -61,6 +99,10 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':
-      return { ...journal, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question }
+      return turnEnded(journal, event)
+    case 'actionStarted':
+      return addAction(journal, { id: event.id, kind: event.shape })
+    case 'actionEnded':
+      return actionEnded(journal, event)
   }
 }

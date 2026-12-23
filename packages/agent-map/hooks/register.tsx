@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, plannedItems } from './calls'
+import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, outcomeOf, plannedItems } from './calls'
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
@@ -50,9 +50,22 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const answer = await next(e)
-    const items = plannedItems(e as unknown as ToolCall, answer as ToolAnswer)
-    if (items) await apply($, { kind: 'planned', items })
+    const call = e as unknown as ToolCall
+    if (!isDrawn(call)) {
+      const answer = await next(e)
+      const items = plannedItems(call, answer as ToolAnswer)
+      if (items) await apply($, { kind: 'planned', items })
+      return answer
+    }
+    if (helperOf(call)) return next(e)
+    const id = e.tool_use_id
+    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call) })
+    const answer = await next(e).catch(async (error: unknown) => {
+      await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped' })
+      throw error
+    })
+    const said = answer as ToolAnswer
+    await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said) })
     return answer
   })
 

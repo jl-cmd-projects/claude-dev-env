@@ -1,12 +1,19 @@
-import type { AgentMapJournal } from '../types'
+import type { AgentMapAction, AgentMapJournal } from '../types'
 import { bigPicture } from './plain'
-import { STEP_WORDS, stepsOf } from './view'
+import { STEP_WORDS, actionsOf, stepsOf, subjectOf } from './view'
 import type { Mark, StepView } from './view'
 
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
 type Span = { label: string; steps: readonly StepView[] }
 
-const MOVES = 3
+const PHASES = ['Reading', 'Building', 'Testing'] as const
+const UNDERSTAND = 0
+const MAKE = 1
+const CHECK = 2
+const MOVES = PHASES.length
+
+const isPlanStep = (step: { origin: string; title: string }): boolean => step.origin === 'plan' && step.title !== ''
+const isPlanned = (journal: AgentMapJournal): boolean => journal.steps.some(isPlanStep)
 
 function spokenFor(steps: readonly StepView[]): string {
   const current = steps.find(step => step.status === 'in_progress') ?? steps.find(step => step.status !== 'completed') ?? steps.at(-1)
@@ -21,7 +28,7 @@ function evenSpans(steps: readonly StepView[]): Span[] {
   })
 }
 
-export function movesOf(journal: AgentMapJournal, isWorking: boolean): MoveView[] {
+function plannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const spans = evenSpans(steps)
   const isDone = (span: Span): boolean => span.steps.every(step => step.status === 'completed')
@@ -29,6 +36,32 @@ export function movesOf(journal: AgentMapJournal, isWorking: boolean): MoveView[
   const now = current === -1 ? spans.findIndex(span => !isDone(span)) : current
   return spans.map((span, index) => ({ ...span, id: String(index), mark: isWorking && index === now ? 'now' : isDone(span) ? 'done' : 'planned' }))
 }
+
+function phaseAfter(phase: number, action: AgentMapAction): number {
+  if (action.kind === 'change') return MAKE
+  return action.kind === 'run' && phase !== UNDERSTAND ? CHECK : phase
+}
+
+function unplannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[] {
+  const phaseById = new Map<string, number>()
+  let now = UNDERSTAND
+  for (const action of actionsOf(journal)) {
+    now = phaseAfter(now, action)
+    phaseById.set(action.id, now)
+  }
+  const all = stepsOf(journal)
+  const subject = subjectOf(journal)
+  return PHASES.map((phase, index) => {
+    const steps = all
+      .map(step => ({ ...step, actions: step.actions.filter(action => phaseById.get(action.id) === index) }))
+      .filter(step => step.actions.length > 0)
+    const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length ? 'done' : 'planned'
+    return { id: String(index), label: subject && index === now ? `${phase}: ${subject}` : phase, mark, steps }
+  })
+}
+
+export const movesOf = (journal: AgentMapJournal, isWorking: boolean): MoveView[] =>
+  isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking)
 
 export function stepMarksOf(move: MoveView): Mark[] {
   if (move.mark === 'done' || move.steps.length === 0) return move.steps.length ? move.steps.map(() => move.mark) : [move.mark]

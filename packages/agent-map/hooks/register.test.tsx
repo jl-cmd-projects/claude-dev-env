@@ -74,17 +74,51 @@ test('pressing a move shows its steps, and a step opens its full name', async ($
   }
 })
 
-test('now is the current step in plain words, with no file names', async ($, on) => {
+test('with no plan the three moves follow the work: understand, make, check', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  const ui = await mounted($, 'terminal')
+  expect(await labels(ui, 'move:')).toEqual(['▶ Reading: make login test pass', '○ Building', '○ Testing'])
+  await bash($, 'npm test')
+  expect(await labels(ui, 'move:')).toEqual(['▶ Reading: make login test pass', '○ Building', '○ Testing'])
+  await call($, { tool: 'Edit', file_path: '/work/a.ts' })
+  await readFile($, '/work/a.ts')
+  expect(await labels(ui, 'move:')).toEqual(['✓ Reading', '▶ Building: make login test pass', '○ Testing'])
+  await bash($, 'npm test')
+  expect(await labels(ui, 'move:')).toEqual(['✓ Reading', '✓ Building', '▶ Testing: make login test pass'])
+  await ui.unmount()
+})
+
+test('now is the current step in plain words, or the kind of work, with no file names', async ($, on) => {
   mock.clock(on)
   engine(on)
   await prompt($, 'Make the login test pass today')
   const ui = await mounted($)
   expect((await nowOn(ui))?.text).toBe('Reading your request')
   expect(await words(ui)).not.toContain('⚑')
+  await readFile($, '/work/login.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading: make login test pass')
+  await call($, { tool: 'Edit', file_path: '/work/login.ts' })
+  expect((await nowOn(ui))?.text).toBe('Changing: make login test pass')
   await listed($, ['Rebuild the login code in src/login.ts', 'in_progress'])
   expect((await nowOn(ui))?.text).toBe('Rebuilding login code')
   await listed($, ['Rebuild the login code in src/login.ts', 'completed'])
   expect((await nowOn(ui))?.text).toBe('Finishing up')
+  await ui.unmount()
+})
+
+test('bug 2: work done before any step starts comes ahead of the planned steps', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'completed', 'pending', 'pending')
+  await readFile($, '/work/a.ts')
+  const ui = await mounted($, 'terminal')
+  expect(await labels(ui, 'move:')).toEqual(['✓ Step A', '▶ Looking around', '○ Step C'])
+  await press(ui, 'move:', 1)
+  expect(await labels(ui, 'step:')).toEqual(['▶ Looking around', '○ Step B'])
+  await plan($, 'completed', 'in_progress', 'pending')
+  expect(await labels(ui, 'step:')).toEqual(['✓ Looking around', '▶ Step B'])
   await ui.unmount()
 })
 
@@ -137,5 +171,16 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
     expect(written).not.toContain('hunter2')
     expect(written).not.toContain(FAKE_TOKEN)
   }
+  await ui.unmount()
+})
+
+test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await prompt($, 'i am seeing a weird mod ui now')
+  await readFile($, '/work/src/session.ts')
+  const ui = await mounted($)
+  expect(await words(ui)).not.toMatch(/seeing|weird/i)
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
   await ui.unmount()
 })

@@ -1,15 +1,27 @@
+export type AgentMapKind = 'look' | 'change' | 'run' | 'helper'
+export type AgentMapOutcome = 'running' | 'passed' | 'failed' | 'stopped'
 export type AgentMapStatus = 'pending' | 'in_progress' | 'paused' | 'completed'
+export type AgentMapOrigin = 'plan' | 'past' | 'grouped'
 export type AgentMapEnding = 'none' | 'finished' | 'interrupted'
+
+export type AgentMapAction = {
+  id: string
+  stepId: string
+  kind: AgentMapKind
+  outcome: AgentMapOutcome
+}
 
 export type AgentMapStep = {
   id: string
   title: string
   status: AgentMapStatus
+  origin: AgentMapOrigin
 }
 
 export type AgentMapJournal = {
   request: string
   steps: readonly AgentMapStep[]
+  actions: readonly AgentMapAction[]
   currentStepId: string
   question: string
   ending: AgentMapEnding

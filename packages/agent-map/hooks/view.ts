@@ -1,4 +1,4 @@
-import type { AgentMapJournal, AgentMapStatus } from '../types'
+import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
 import { bigPicture, doing, fewWords, openingWords } from './plain'
 import { isUnfinishedPlan } from './steps'
 
@@ -9,32 +9,89 @@ export type StepView = {
   title: string
   short: string
   status: AgentMapStatus
+  actions: readonly AgentMapAction[]
 }
 export type Mark = 'done' | 'now' | 'planned'
 
 export const DONE_COLOR = '#2fa57a'
 
+const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
+const KIND_ORDER = Object.keys(PLACEHOLDER_TITLES) as AgentMapKind[]
 export const NEEDS_PERSON = 'Needs you'
 const NOW_WORDS = 6
 export const STEP_WORDS = 3
 
-export const stepsOf = (journal: AgentMapJournal): StepView[] =>
-  journal.steps.filter(step => step.title).map(({ id, title, status }) => ({ id, title, short: fewWords(title, STEP_WORDS), status }))
+const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number => actions.filter(action => action.kind === kind).length
+
+function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string {
+  if (step.title) return step.title
+  const busiest = KIND_ORDER.reduce((most, kind) => (countOf(actions, kind) > countOf(actions, most) ? kind : most))
+  return PLACEHOLDER_TITLES[busiest]
+}
+
+function actionsByStep(actions: readonly AgentMapAction[]): Map<string, AgentMapAction[]> {
+  const grouped = new Map<string, AgentMapAction[]>()
+  for (const action of actions) {
+    const held = grouped.get(action.stepId)
+    if (held) held.push(action)
+    else grouped.set(action.stepId, [action])
+  }
+  return grouped
+}
+
+export function stepsOf(journal: AgentMapJournal): StepView[] {
+  const heldByStep = actionsByStep(journal.actions)
+  return journal.steps
+    .filter(step => step.title || step.origin === 'grouped')
+    .map(step => {
+      const actions = heldByStep.get(step.id) ?? []
+      const title = titleOf(step, actions)
+      return { id: step.id, title, short: fewWords(title, STEP_WORDS), status: step.status, actions }
+    })
+}
+
+export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] => {
+  const stepIds = new Set(journal.steps.map(step => step.id))
+  return journal.actions.filter(action => stepIds.has(action.stepId))
+}
 
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
   journal.steps.length > 0 || journal.question !== '' || (isWorking && journal.request !== '')
+
+function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
+  const own = journal.actions.filter(action => action.kind !== 'helper')
+  const isRunning = (action: AgentMapAction): boolean => action.outcome === 'running'
+  return own.findLast(isRunning) ?? own.at(-1) ?? journal.actions.at(-1)
+}
+
+const DOING_BY_KIND: Record<AgentMapKind, string> = {
+  look: 'Reading',
+  change: 'Changing',
+  run: 'Testing',
+  helper: 'Helpers on',
+}
+const SUBJECT_WORDS = 4
+
+export function subjectOf(journal: AgentMapJournal): string {
+  const asked = journal.request
+  const subject = bigPicture(doing(asked) ? asked : '', SUBJECT_WORDS)
+  return subject.charAt(0).toLowerCase() + subject.slice(1)
+}
 
 function doingOf(journal: AgentMapJournal): string {
   if (journal.steps.length > 0 && journal.steps.every(step => step.status === 'completed')) return 'Finishing up'
   const title = journal.steps.find(step => step.id === journal.currentStepId)?.title ?? ''
   const named = title && bigPicture(doing(title) || title, NOW_WORDS)
-  return named || (journal.steps.length > 0 ? 'Working on it' : 'Reading your request')
+  if (named) return named
+  const action = latestAction(journal)
+  const subject = subjectOf(journal)
+  return action && subject ? `${DOING_BY_KIND[action.kind]}: ${subject}` : 'Reading your request'
 }
 
 function restingStanding(journal: AgentMapJournal): Standing {
   const resting = (word: string, tone: Tone, now: string): Standing => ({ word, tone, now })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
-  const plan = journal.steps.filter(step => step.title)
+  const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
   const added = plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do'
