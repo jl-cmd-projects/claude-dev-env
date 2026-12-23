@@ -1,7 +1,7 @@
 const LONGEST = 100
 const KEPT_WHOLE = /\b(?:always|never|must|requires?|mandatory|only|solely|not|cannot|avoid|except|unless|skip|before|after|instead|rather than)\b|n['’]t\b/i
 
-/** Cuts each one-line skill description to its opening words. A description with a limit word, a quoted one and a file path stay whole. */
+/** Cuts the first line of each long skill description to its opening words. A line with a limit word, a quoted one and a file path stay whole. */
 export const shortenListing = (listing: string) =>
   listing.replace(/^(- \S+: )([^"\s].*)$/gm, (line: string, head: string, text: string) =>
     text.length <= LONGEST || KEPT_WHOLE.test(text) || /[\\/][^\\/]+\.md$/.test(text) ? line : `${head}${text.slice(0, LONGEST).replace(/\s+\S*$/, '')}…`)
