@@ -1,4 +1,5 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
+import { isUnnamed } from './helpers'
 import { stuckOn } from './journal'
 import { bigPicture, doing, fewWords, openingWords, withReason } from './plain'
 import { isUnfinishedPlan } from './steps'
@@ -73,13 +74,16 @@ export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] =
   return journal.actions.filter(action => stepIds.has(action.stepId))
 }
 
+const isAwaitingHelpers = (journal: AgentMapJournal): boolean =>
+  journal.actions.some(action => action.kind === 'helper' && action.outcome === 'running')
+
 const isHeldUp = (journal: AgentMapJournal): boolean => (journal.question !== '' && journal.ending === 'none') || journal.waitingFor !== ''
 
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
   journal.steps.length > 0 || journal.question !== '' || isHeldUp(journal) || (isWorking && journal.goal !== '')
 
 export const isMapOpen = (journal: AgentMapJournal, isPanelOpen: boolean, isWorking: boolean): boolean =>
-  hasContent(journal, isWorking) && (isWorking || isHeldUp(journal) || isPanelOpen)
+  hasContent(journal, isWorking) && (isWorking || isHeldUp(journal) || isAwaitingHelpers(journal) || isPanelOpen)
 
 function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   const own = journal.actions.filter(action => action.kind !== 'helper')
@@ -126,13 +130,19 @@ function sentenceOf(journal: AgentMapJournal): string {
 
 type Resting = Omit<Standing, 'stuckActionId'>
 
+function waitedOn(atWork: readonly AgentMapAction[]): string {
+  const named = atWork.filter(action => !isUnnamed(action)).map(action => action.label.replace(/^Helpers?:\s*/, ''))
+  const rest = atWork.length - named.length
+  if (named.length === 0) return rest === 1 ? 'a helper' : `${rest} helpers`
+  return [...named, ...(rest ? [`${rest} more`] : [])].join(', ')
+}
+
 function restingStanding(journal: AgentMapJournal): Resting {
   const resting = (word: string, tone: Tone, now: string, sentence = now): Resting => ({ word, tone, now, sentence })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early', 'It stopped before it finished.')
   const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
   const helpers = atWork.reduce((sum, action) => sum + Math.max(1, action.helpers.filter(helper => helper.isRunning).length), 0)
-  const named = atWork.map(action => action.label.replace(/^Helpers?:\s*/, '')).join(', ')
-  if (helpers) return resting('Waiting', 'suggestion', `On: ${named}`)
+  if (helpers) return resting('Waiting on', 'suggestion', waitedOn(atWork))
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)

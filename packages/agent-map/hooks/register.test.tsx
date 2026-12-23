@@ -734,7 +734,7 @@ test('one call with several helpers running says helpers, not one helper', async
   await call($, { tool: 'Workflow', tool_use_id: 'w', description: 'Survey' })
   await $.agent.spawn({ tool_use_id: 'w', prompt: 'x', description: 'two', subagentType: 'Explore' } as never)
   const ui = await mounted($, 'desktop', false)
-  expect(await words(ui)).toContain('On: Survey')
+  expect(await words(ui)).toContain('Waiting on Survey')
   await ui.unmount()
 })
 
@@ -811,4 +811,26 @@ test('chat that is not an instruction is never pasted into the headline or a mov
   expect(await words(ui)).not.toMatch(/seeing|weird/i)
   expect((await nowOn(ui))?.text).toBe('Reading your request')
   await ui.unmount()
+})
+
+test('while helpers run the map stands alone and names each one, those it met late included', { plugins: [strip] }, async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  on('classic.Stop', () => ({}) as never)
+  on('ui.render', { component: 'AbovePromptList' }, ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    return <Box>{e.props.rows.map(row => <Text>{`row ${row.plugin}`}</Text>)}</Box>
+  })
+  await prompt($, 'Split the branch into small slices.')
+  await call($, { tool: 'Bash', command: 'ls', description: 'List files', agentId: 'late-one' })
+  await endTurn($)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [{ id: 'late-one', type: 'subagent', status: 'running', description: 'Split the branch' }] } as never)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Waiting on Split the branch')
+  expect(await words(ui)).not.toContain('Helper at work')
+  await ui.unmount()
+  const rows = ['session-strip', 'agent-map'].map(plugin => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } }))
+  const list = await $.ui.mount({ plugin: 'agent-map', component: 'AbovePromptList', surface: 'desktop', props: { ...BAND_PROPS, isWorking: false, rows } } as const)
+  expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['row agent-map'])
+  await list.unmount()
 })
