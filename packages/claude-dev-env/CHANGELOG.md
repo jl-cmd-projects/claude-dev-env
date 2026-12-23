@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.212.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.1...claude-dev-env-v8.212.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **handoff:** carry the finish line past the saved samples ([#3173](https://github.com/jl-cmd-projects/claude-dev-env/issues/3173)) ([3c9e41f](https://github.com/jl-cmd-projects/claude-dev-env/commit/3c9e41fd41c375efaab40e10fb7f827aa97ec873))
+
 ## [8.212.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.0...claude-dev-env-v8.212.1) (2026-12-23)
 
 
