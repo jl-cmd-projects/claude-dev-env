@@ -131,7 +131,7 @@ function route(table: Table, scene: Scene): RenderElement {
   const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
   const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain])]
   const needed = inRow.reduce((sum, words) => sum + roomFor(words), 0)
-  const cellsFor = (words: string): number => Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed)
+  const cellsFor = (words: string): number => Math.max(0, Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed))
   return (
     <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={isWide && table.Svg ? 'nowrap' : 'wrap'}>
       {moves.map(move => moveBox(table, scene, move, cellsFor(move.label)))}

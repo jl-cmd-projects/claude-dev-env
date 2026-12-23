@@ -813,3 +813,14 @@ test('a wait for the person with nothing running names the request', async ($, o
   expect(await words(ui)).toContain('Permission needed: rebuild checkout page')
   await ui.unmount()
 })
+
+test('the map still draws when the band is only one column wide', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'completed', 'in_progress', 'pending')
+  for (const columns of [1, 2, 3]) {
+    const ui = await $.ui.mount({ ...band('desktop', true), props: { ...band('desktop', true).props, bodyColumns: columns } } as never)
+    expect(await ui.find({ type: 'Text', text: /Step A/ })).toBeDefined()
+    await ui.unmount()
+  }
+})
