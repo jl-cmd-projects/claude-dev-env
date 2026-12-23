@@ -41,7 +41,7 @@ const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
 const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey|pw|cred)s?\b/i
 const LOGS_IN = /\blogin\b|:\/\/[^\s/]*@/i
-const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*(?:=|\s+)|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
+const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*[=\s]|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
 const SHELL_BREAK = /[\s;|&<>()"']+/
 const PLAIN_ARGUMENT = /^(?:\p{L}{4,}|(?!-)(?=[^./]*\p{L})(?=[^./]*[^\p{L}./])[^./]+)$/u
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
@@ -218,7 +218,7 @@ function isFromCommand(said: string, command: string): boolean {
   if (CREDENTIAL_WORD.test(ofCommand) || LOGS_IN.test(command)) return true
   const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
   const plainArguments = command.split(SHELL_BREAK).slice(1).filter(token => PLAIN_ARGUMENT.test(token))
-  const passed = wordsOf([...(command.match(FLAG_VALUE) ?? []), ...plainArguments].join(' ')).split(' ')
+  const passed = wordsOf([...(command.replace(/\s+/g, ' ').match(FLAG_VALUE) ?? []), ...plainArguments].join(' ')).split(' ')
   const hasSharedWord = ofSaid.split(' ').some(word => word !== '' && (passed.includes(word) || (word.length >= SHARED_WORD && ofCommand.includes(word))))
   return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedWord
 }

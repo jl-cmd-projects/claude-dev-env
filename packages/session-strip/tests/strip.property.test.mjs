@@ -315,6 +315,13 @@ test('a test run is still named when its command points at the test by path', ()
   }
 })
 
+test('a flag followed by a very long gap is read quickly', () => {
+  const task = { description: 'Unzip with letme', command: `tool -p${' '.repeat(200000)}letme`, type: 'shell' }
+  const startedAt = performance.now()
+  assert.equal(waitingOn({ background_tasks: [task] }), 'a command')
+  assert.ok(performance.now() - startedAt < 1000)
+})
+
 test('a description with no letter or digit is not a name', () => {
   for (const description of ['...', '…', '( - )']) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
 })
