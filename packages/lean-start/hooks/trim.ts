@@ -1,5 +1,5 @@
 const LONGEST = 100
-const KEPT_WHOLE = /\b(?:never|must|mandatory|only|solely|not|cannot|avoid|except|unless|skip|before)\b|n['’]t\b/i
+const KEPT_WHOLE = /\b(?:always|never|must|requires?|mandatory|only|solely|not|cannot|avoid|except|unless|skip|before)\b|n['’]t\b/i
 
 /** Cuts each one-line skill description to its opening words. A description that sets a rule, a quoted one and a file path stay whole. */
 export const shortenListing = (listing: string) =>
