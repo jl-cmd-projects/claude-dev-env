@@ -2,6 +2,8 @@ const HIDDEN = '[hidden]'
 const ANSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c\u009d]*(?:\u0007|\u001b\\|\u009c)/g
 const CONTROL_INSIDE_A_CODE = /[\u0000-\u0006\u0008\u000e-\u001a\u001c-\u001f\u007f-\u009a\u009e\u009f]+/g
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]+/g
+const ZERO_WIDTH = /[\u200b\u2060\ufeff]+/g
+const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u200c\u200d])[\u200c\u200d]+(?![^\u0000-\u009f])/g
 
 const SCAN_LIMIT = 8000
 const LONGEST_PLAIN_RUN = 20
@@ -18,8 +20,13 @@ const ATTACHED_LOGIN_FLAG = /(\s-u)(?=[^\s:-][^\s:]{0,100}:)\S+/g
 const SECRET_NAME = '(?:password|passwd|passphrase|(?<!by|com|sur)pass(?![a-z])|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?key|credential|cookie)'
 const QUOTED = `\\\\"[^"\\n]*"|"[^"\\n]*"|'[^'\\n]*'`
 const PASSWORD_FLAG = new RegExp(`(\\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\\b[^\\n|;&]{0,200}?\\s-p[ \\t]*)(?:${QUOTED}|[^\\s"']+)`, 'g')
-const NAMED_BY_EQUALS = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}[^\\S\\r\\n]{0,200}=[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\s"';&]+(?:${QUOTED})?)`, 'gi')
-const NAMED_BY_COLON = new RegExp(`((?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}[*\`]{0,3}\\\\?["']?[^\\S\\r\\n]{0,200}:[*\`]{0,3}[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\r\\n"',}]+)`, 'gi')
+const NAMED = `(?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}`
+const BLOCK_MARK = '[|>][+-]?\\d?'
+const NAMED_BY_EQUALS = new RegExp(`(${NAMED}[^\\S\\r\\n]{0,200}=[^\\S\\r\\n]{0,200})(?:${QUOTED}|[^\\s"';&]+(?:${QUOTED})?)`, 'gi')
+const NAMED_BY_COLON = new RegExp(`(${NAMED}[*\`]{0,3}\\\\?["']?[^\\S\\r\\n]{0,200}:[*\`]{0,3}[^\\S\\r\\n]{0,200})(?![^\\S\\r\\n]{0,200}${BLOCK_MARK}(?:\\n|$))(?:${QUOTED}|[^\\r\\n"',}]+)`, 'gi')
+const ENDS_IN_BLOCK_MARK = new RegExp(`:[^\\S\\n]{0,200}${BLOCK_MARK}$`)
+const ENDS_IN_A_NAME = new RegExp(`${NAMED}[*\`]{0,3}\\\\?["']?[^\\S\\n]{0,200}[:=][*\`]{0,3}$`, 'i')
+const LIST_ITEM = /^\s*-\s/
 const NAMED_BY_FLAG = new RegExp(`((?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}\\s+)(?:${QUOTED}|\\S+)`, 'gi')
 const NAMED_IN_WORDS = /\b((?:password|passphrase|passcode|pin|secret|token|api key)[*`]{0,3}\s+(?:is|was|to)\s+)\S+/gi
 const NAMED_BEFORE_A_VALUE = /\b((?:password|passphrase|passcode|secret|token|api key)[*`]{0,3}\s+)(?=[^\s?!,;'"]{0,200}[A-Za-z])(?=[^\s?!,;'"]{0,200}\d)[^\s?!,;'"]{6,}/gi
@@ -76,19 +83,44 @@ function withoutCodes(text: string): string {
   return held
 }
 
+const withoutLineEnds = (text: string): string =>
+  text
+    .split('\n')
+    .map(line => line.trimEnd())
+    .join('\n')
+
+function withNextLinesHidden(text: string, hide: (line: string, indent: string) => string): string {
+  let isWaiting = false
+  let isList = false
+  let depth = Infinity
+  return text
+    .split('\n')
+    .map(line => {
+      if (line.trim() === '') return line
+      const start = line.search(/\S/)
+      const isItem = LIST_ITEM.test(line)
+      const isUnder = isWaiting || start > depth || (isList && isItem && start === depth)
+      isList = isUnder && isItem && (isWaiting || isList)
+      isWaiting = ENDS_IN_A_NAME.test(line.replace(ENDS_IN_BLOCK_MARK, ':'))
+      if (isWaiting) depth = isUnder ? Math.min(depth, start) : start
+      else if (!isUnder) depth = Infinity
+      return isUnder ? hide(line, line.slice(0, start)) : line
+    })
+    .join('\n')
+}
+
 function masked(text: string, found: Set<string>): string {
   const hide = (match: string, first: unknown, suffix: string): string => {
     const kept = typeof first === 'string' ? first : ''
     found.add(match.slice(kept.length, match.length - suffix.length).trim().replace(/^\\?["']|\\?["']$/g, ''))
     return `${kept}${HIDDEN}${suffix}`
   }
-  return RULES.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), text).replace(LONG_RUN, run =>
-    looksGenerated(run) ? hide(run, '', '') : run,
-  )
+  const ruled = RULES.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), withoutLineEnds(text))
+  return withNextLinesHidden(ruled, (line, indent) => hide(line, indent, '')).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run, '', '') : run))
 }
 
 export function redact(text: string): string {
-  const uncoded = withoutCodes(boundedHead(text).replace(/\r\n/g, '\n').replace(/\r/g, ' '))
+  const uncoded = withoutCodes(boundedHead(text).replace(ZERO_WIDTH, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
   const shown = masked(joined, new Set())
   const spaced = uncoded.replace(CONTROL, ' ')
