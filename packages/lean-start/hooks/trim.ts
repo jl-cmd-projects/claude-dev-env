@@ -1,5 +1,5 @@
 const LONGEST = 100
-const KEPT_WHOLE = /\b(?:never|must|mandatory|only|solely|not|unless|skip|before)\b|n['’]t\b/i
+const KEPT_WHOLE = /\b(?:never|must|mandatory|only|solely|not|cannot|avoid|except|unless|skip|before)\b|n['’]t\b/i
 
 /** Cuts each one-line skill description to its opening words. A description that sets a rule, a quoted one and a file path stay whole. */
 export const shortenListing = (listing: string) =>
@@ -23,4 +23,4 @@ const sectionsOf = (instructions: string) => {
 
 /** Drops each `In Plain Words` section, which says again what the rule above it says. One with a link or a code fence stays. */
 export const dropRestatements = (instructions: string) =>
-  sectionsOf(instructions).filter(section => !/^## In Plain Words\r?\n/.test(section) || /\]\(|```|~~~/.test(section)).join('')
+  sectionsOf(instructions).filter(section => !/^## In Plain Words\r?\n/.test(section) || /\]\(|\]\[|https?:\/\/|```|~~~/.test(section)).join('')
