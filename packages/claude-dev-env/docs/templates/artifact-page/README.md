@@ -1,10 +1,11 @@
 # Artifact page template
 
-Find the ask, open its template, and fill in the data before you write a line of your own.
+Find the ask first. A live page and a drawn page have no template. Every other page starts from its template.
 
 | Ask | Template |
 |---|---|
-| A status or progress report on one piece of work, one flow, one comparison, or a map of how things connect. Also any ask for "only visuals" or "no words" | [`diagram.html`](diagram.html) |
+| Numbers or a list that someone watches while work moves, such as open pull requests | No template: see [Let it update itself](#let-it-update-itself) |
+| A status or progress report on one piece of work, an explainer, one flow, one comparison, or a map of how things connect. Also any ask for "only visuals" or "no words" | No template: see [Draw it fresh](#draw-it-fresh) |
 | A tracker, board, review page or dashboard that lists many items for people to read and click | The work tracker, built from a JSON file: see [Fill in the tracker](#fill-in-the-tracker) |
 | Questions a person must answer, each with its own background, choices and notes. Also any ask for option cards | [`decision.html`](decision.html) |
 | A plan or evidence in several parts, where each claim opens to its reasons | [html-plan](../html-plan/README.md) |
@@ -15,16 +16,30 @@ Four pages have their own skill, which fills them: `agent-status-page` for one a
 Show every picture whole when the page opens, scaled to the page width, and never in a box with a fixed or maximum height. A wide one may add a full-size button.
 Keep each label in a picture to three plain words or fewer, with no abbreviations or item numbers.
 
-## Fill in the diagram
+## Let it update itself
 
-Replace the `<title>` and the JSON in `<script type="application/json" id="diagram-data">`. The page draws one thick line and fits the screen by itself. The line fills as steps finish and breaks where a step is `stuck` or `you`, with the reason beside the gap.
+A page that an agent publishes again and again costs tokens on each update and is old between them. When a connector the reader has can answer the question, build the page once from the artifacts server's **Data** type (`list_types`, then `create_from_type`), with each number as a live query on that connector. The reader's browser runs the queries when the page opens, and a page script can call `dash.refresh` every few minutes while the tab is in view, so the page stays current after the session ends. Save a small file beside the queries only for numbers no connector holds, and replace that file alone when they change. Say on the page which numbers are live and when the rest were measured.
 
-- `headline` is the page heading and tab title. It overrides `<title>`. `stamp` is the line above it. Leave either out to hide it.
-- `nodes` is an object keyed by step id. Each step has a `label`, a `state` from the kit, an optional `kind` (`step`, `check` for a yes-or-no question, `end`), and an optional `detail` of one sentence, shown beside the step. Give every step its state: one left out reads Done before a finished or moving step, and Not started otherwise. A check with no state takes the `stuck` or `you` state of the reason linked to it.
-- `links` lists connections as `from` and `to`, with a `label` such as Yes or No. `back: true` marks a return to an earlier step.
-- To show why a check is held, link it to the reason with a No, and link the reason back to it with `back: true`. The way back to the check draws only when that link has a label, such as Recheck.
-- A picture is a flow when any node has a `kind` or the links form one chain. Otherwise it is a map: each thing that others use gets its own line, and its users are the stops on it.
-- `key` renames a state for this picture, such as `{"done": "Keep", "stuck": "Retire"}`.
+Draw it as the next section says, so a watched page is as much fun as a finished one.
+
+Each reader's own connector access decides what they see. When no connector holds the data, use the tracker below.
+
+## Draw it fresh
+
+The whole brief is one prompt, in the reader's own words:
+
+> Show me a visual, so easy to understand, which shows me what you've done, what you're working on, and how you're going to save me, or why I can't live without it. Make it fun.
+
+The pages that readers kept have these things in common:
+
+- **One joke carries the page.** Pick an everyday scene that fits this work, such as laundry, a train or a bomb squad, and draw every part of the page inside it. Pick a new scene for each subject.
+- **The top is a drawing.** A large inline SVG with characters in it tells the story before anyone reads. Its headline says what happened.
+- **Three stops follow.** What is done, what is in progress or stuck, and life with it against life without it, side by side. For an explainer, the first two become how it was and how it is now.
+- **Numbers are drawn.** Show 48 as a big 48 or as 48 things.
+- **Each card holds one short line** in plain words. A card that names an item links to it.
+- **Small print stays honest.** Say what is unfinished, unchecked or unmeasured, and put what needs the reader where they see it.
+
+Use bold flat colors and a heavy display font. Leave the kit off this page. The house rules below still apply.
 
 ## The kit
 

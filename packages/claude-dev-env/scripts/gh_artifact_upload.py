@@ -9,6 +9,8 @@ shrinks a PNG losslessly with oxipng, uploads the file under a timestamped asset
 name, and prints the permanent download URL a post can safely link. The timestamped name keeps each upload a
 distinct asset. An upload never overwrites an earlier one. A same-name collision
 fails loudly instead of replacing the bytes an existing URL already serves.
+GitHub holds 1,000 files on one release. At 900 files ``artifacts`` hands over to
+``artifacts-2``, then ``artifacts-3``, each created when it is missing.
 
 Usage::
 
@@ -29,9 +31,11 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
+    ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
     ARTIFACTS_RELEASE_TAG,
     ARTIFACTS_RELEASE_TITLE,
+    ARTIFACTS_ROLLOVER_TAG_TEMPLATE,
     ASSET_CREATED_AT_JSON_KEY,
     ASSET_NAME_TEMPLATE,
     ASSET_NAME_TIMESTAMP_FORMAT,
@@ -64,20 +68,23 @@ def _run_gh(all_arguments: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def artifacts_release_exists(repository: str) -> bool:
-    """Return whether the durable artifacts release already exists in the repo.
+def artifacts_release_exists(
+    repository: str, release_tag: str = ARTIFACTS_RELEASE_TAG
+) -> bool:
+    """Return whether a durable artifacts release already exists in the repo.
 
     Args:
         repository: The ``owner/repo`` slug.
+        release_tag: The release to look for.
 
     Returns:
-        True when ``gh release view`` finds the ``artifacts`` release.
+        True when ``gh release view`` finds the release.
     """
     completion = _run_gh(
         [
             "release",
             "view",
-            ARTIFACTS_RELEASE_TAG,
+            release_tag,
             "--repo",
             repository,
             "--json",
@@ -87,16 +94,21 @@ def artifacts_release_exists(repository: str) -> bool:
     return completion.returncode == 0
 
 
-def ensure_artifacts_release(repository: str) -> None:
-    """Create the artifacts prerelease when the repo does not already have it.
+def ensure_artifacts_release(
+    repository: str, release_tag: str = ARTIFACTS_RELEASE_TAG
+) -> None:
+    """Create an artifacts prerelease when the repo does not already have it.
+
+    A create that fails because another run made the release first counts as done.
 
     Args:
         repository: The ``owner/repo`` slug.
+        release_tag: The release to create.
 
     Raises:
         ArtifactUploadError: When the release cannot be created.
     """
-    if artifacts_release_exists(repository):
+    if artifacts_release_exists(repository, release_tag):
         return
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=NOTES_FILE_SUFFIX, delete=False, encoding=UTF8_ENCODING
@@ -107,7 +119,7 @@ def ensure_artifacts_release(repository: str) -> None:
         [
             "release",
             "create",
-            ARTIFACTS_RELEASE_TAG,
+            release_tag,
             "--repo",
             repository,
             "--prerelease",
@@ -118,7 +130,9 @@ def ensure_artifacts_release(repository: str) -> None:
         ]
     )
     Path(notes_path).unlink(missing_ok=True)
-    if completion.returncode != 0:
+    if completion.returncode != 0 and not artifacts_release_exists(
+        repository, release_tag
+    ):
         raise ArtifactUploadError(completion.stderr.strip())
 
 
@@ -180,7 +194,71 @@ def optimize_png_losslessly(staged_path: Path) -> None:
     print(size_report, file=sys.stderr)
 
 
-def _uploaded_asset_download_url(repository: str) -> str:
+def _release_assets(repository: str, release_tag: str) -> list[object]:
+    completion = _run_gh(
+        [
+            "release",
+            "view",
+            release_tag,
+            "--repo",
+            repository,
+            "--json",
+            RELEASE_ASSETS_JSON_KEY,
+        ]
+    )
+    if completion.returncode != 0:
+        raise ArtifactUploadError(completion.stderr.strip())
+    try:
+        parsed_release = json.loads(completion.stdout)
+    except json.JSONDecodeError as decode_error:
+        raise ArtifactUploadError(f"could not read release assets: {decode_error}")
+    return (
+        parsed_release.get(RELEASE_ASSETS_JSON_KEY, [])
+        if isinstance(parsed_release, dict)
+        else []
+    )
+
+
+def _assets_of_ensured_release(repository: str, release_tag: str) -> list[object]:
+    try:
+        return _release_assets(repository, release_tag)
+    except ArtifactUploadError:
+        ensure_artifacts_release(repository, release_tag)
+        return _release_assets(repository, release_tag)
+
+
+def _release_tag_with_room(repository: str) -> str:
+    """Return the first artifacts release that can take one more file.
+
+    ::
+
+        artifacts holds 900 files, artifacts-2 holds 12  ->  "artifacts-2"
+
+    A release that is missing is created on the way.
+
+    Args:
+        repository: The ``owner/repo`` slug.
+
+    Returns:
+        The tag of the release to upload to.
+
+    Raises:
+        ArtifactUploadError: When a release cannot be created or read.
+    """
+    release_tag = ARTIFACTS_RELEASE_TAG
+    ordinal = 1
+    while (
+        len(_assets_of_ensured_release(repository, release_tag))
+        >= ARTIFACTS_RELEASE_ASSET_LIMIT
+    ):
+        ordinal += 1
+        release_tag = ARTIFACTS_ROLLOVER_TAG_TEMPLATE.format(
+            tag=ARTIFACTS_RELEASE_TAG, ordinal=ordinal
+        )
+    return release_tag
+
+
+def _uploaded_asset_download_url(repository: str, release_tag: str) -> str:
     """Read the just-uploaded asset's real download URL back from GitHub.
 
     ::
@@ -195,36 +273,16 @@ def _uploaded_asset_download_url(repository: str) -> str:
 
     Args:
         repository: The ``owner/repo`` slug.
+        release_tag: The release that took the upload.
 
     Returns:
-        The browser download URL of the newest artifacts-release asset.
+        The browser download URL of that release's newest asset.
 
     Raises:
         ArtifactUploadError: When the read-back fails, the response cannot be
             parsed, or no asset carries a download URL.
     """
-    completion = _run_gh(
-        [
-            "release",
-            "view",
-            ARTIFACTS_RELEASE_TAG,
-            "--repo",
-            repository,
-            "--json",
-            RELEASE_ASSETS_JSON_KEY,
-        ]
-    )
-    if completion.returncode != 0:
-        raise ArtifactUploadError(completion.stderr.strip())
-    try:
-        parsed_release = json.loads(completion.stdout)
-    except json.JSONDecodeError as decode_error:
-        raise ArtifactUploadError(f"could not read release assets: {decode_error}")
-    all_assets = (
-        parsed_release.get(RELEASE_ASSETS_JSON_KEY, [])
-        if isinstance(parsed_release, dict)
-        else []
-    )
+    all_assets = _release_assets(repository, release_tag)
     all_dated_assets = [
         each_asset
         for each_asset in all_assets
@@ -262,7 +320,7 @@ def upload_artifact(file_path: str, repository: str) -> str:
     source_path = Path(file_path)
     if not source_path.is_file():
         raise ArtifactUploadError(f"file not found: {file_path}")
-    ensure_artifacts_release(repository)
+    release_tag = _release_tag_with_room(repository)
     asset_name = timestamped_asset_name(file_path)
     with tempfile.TemporaryDirectory() as staging_directory:
         staged_asset_path = Path(staging_directory) / asset_name
@@ -272,7 +330,7 @@ def upload_artifact(file_path: str, repository: str) -> str:
             [
                 "release",
                 "upload",
-                ARTIFACTS_RELEASE_TAG,
+                release_tag,
                 str(staged_asset_path),
                 "--repo",
                 repository,
@@ -280,7 +338,7 @@ def upload_artifact(file_path: str, repository: str) -> str:
         )
     if completion.returncode != 0:
         raise ArtifactUploadError(completion.stderr.strip())
-    return _uploaded_asset_download_url(repository)
+    return _uploaded_asset_download_url(repository, release_tag)
 
 
 def main() -> int:

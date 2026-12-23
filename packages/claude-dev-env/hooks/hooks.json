@@ -317,7 +317,7 @@
         ]
       },
       {
-        "matcher": "Artifact|Skill",
+        "matcher": "Artifact|Skill|mcp__claude-artifacts__guide",
         "hooks": [
           {
             "type": "command",
