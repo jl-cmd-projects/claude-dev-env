@@ -74,6 +74,7 @@ a numbered pass that links the rulings comment on the pull request.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -1372,11 +1373,16 @@ def _record_numbered_pass(
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
     owner, repo = parsed.slug.split("/", 1)
-    for each_path in (receipt_path(owner, repo, parsed.number), open_receipt_path(owner, repo, parsed.head)):
+    open_pattern = open_receipt_path(owner, repo, f"{glob.escape(parsed.head)}*")
+    all_open_paths = list(open_pattern.parent.glob(open_pattern.name))
+    for each_path in (receipt_path(owner, repo, parsed.number), *all_open_paths):
         _check_security_count(parser, parsed, each_path)
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )
+    for each_receipt in filter(None, map(read_receipt, all_open_paths)):
+        if is_filed_receipt(each_receipt, owner, repo, 0):
+            pass_number = max(pass_number, recorded_pass_number(each_receipt))
     filed = _checked_filed_link(parser, parsed, pass_number)
     if is_past_full_passes(pass_number):
         previous_round = _round_before_number(owner, repo, parsed.number, parsed.head)

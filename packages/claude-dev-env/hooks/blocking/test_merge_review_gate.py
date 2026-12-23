@@ -2929,7 +2929,9 @@ def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow
         _record("open", each_head, 1)
 
     assert _record("open", head, 1, "--filed", ISSUE_LINK).startswith("FILED")
+    _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     assert _reason(_create_tool(folder)) is None
+    _git(folder, "checkout", "--quiet", "--detach")
     assert "follow-up pull request" in _record("12", head, 1, "--filed", ISSUE_LINK)
     assert _reason(_merge_tool(head)) is None
 
@@ -2956,8 +2958,9 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
     for all_options in ([], ["--filed", ISSUE_LINK]):
         with pytest.raises(SystemExit):
             _record(target, rounds[3], 2, *all_options)
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3], 2, "--filed", ISSUE_LINK)
+    for each_name in (rounds[3], rounds[3][:7]):
+        with pytest.raises(SystemExit):
+            _record("12", each_name, 2, "--filed", ISSUE_LINK)
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
