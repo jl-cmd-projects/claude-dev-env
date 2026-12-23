@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -183,4 +183,31 @@ const headline = events => view(after(events), false, 8)[0].text
 
 test('a verdict that lands after a new turn began is dropped', () => {
   assert.equal(headline([ended, { kind: 'started' }, { kind: 'judged', outcome: 'done' }]), HEADLINES.none)
+})
+
+const stopped = stop => [{ kind: 'waiting', count: 1, on: waitingOn(stop) }, ended]
+
+test('the waiting line names each task by its description, else its command, else its type', () => {
+  const background_tasks = [{ description: 'Run the tests', command: 'npm test', type: 'shell' }, { command: 'make build', type: 'shell' }]
+  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Run the tests · make build')
+  assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }] })), '⏳ Waiting on: subagent')
+})
+
+test('past two names the rest are counted, and a cron is a scheduled check', () => {
+  const background_tasks = [{ description: 'One' }, { description: 'Two' }, { description: 'Three' }]
+  assert.equal(headline(stopped({ background_tasks, session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: One · Two +2 more')
+  assert.equal(headline(stopped({ session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: a scheduled check')
+})
+
+test('with nothing to name, or in state saved before names, the waiting line keeps its words', () => {
+  assert.equal(headline(stopped({ background_tasks: [{}] })), HEADLINES.waiting)
+  assert.equal(view({ ...EMPTY, waits: 1, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting)
+})
+
+holds('a waiting line stays one short line whatever the tasks are', fc.anything({ maxDepth: 3 }), anythingListed => {
+  const long = { description: 'x'.repeat(300) }
+  for (const background_tasks of [anythingListed, [long, { command: 'y'.repeat(300) }, anythingListed]]) {
+    const text = headline(stopped({ background_tasks }))
+    assert.ok([...text].length <= 102 && !/[\n\r]/.test(text))
+  }
 })
