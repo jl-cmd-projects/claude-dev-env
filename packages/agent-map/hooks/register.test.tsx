@@ -756,3 +756,13 @@ test('labels asked for before the session ended do not reach the next session', 
   expect(await words(ui)).not.toContain('Sign in that lasts')
   await ui.unmount()
 })
+
+test('the same failing run counts as stuck although another run passed between', async ($, on) => {
+  mock.clock(on)
+  engine(on, { 'make check': { result: {}, text: 'no', isError: true } })
+  await plan($, 'in_progress')
+  for (const command of ['make check', 'make docs', 'make check']) await bash($, command, `Run ${command}`)
+  const ui = await mounted($)
+  expect(await words(ui)).toContain('Stuck')
+  await ui.unmount()
+})
