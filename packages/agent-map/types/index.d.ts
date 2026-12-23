@@ -29,11 +29,14 @@ export type AgentMapStep = {
 
 export type AgentMapNow = { sentence: string; age: number }
 
+export type AgentMapMove = { label: string; stepIds: readonly string[] }
+
 export type AgentMapJournal = {
   ask: number
   request: string
   goal: string
   adds: string
+  moves: readonly AgentMapMove[]
   now: AgentMapNow
   doing: string
   steps: readonly AgentMapStep[]

@@ -1,4 +1,4 @@
-import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapOutcome, AgentMapStatus, AgentMapStep } from '../types'
+import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapMove, AgentMapOutcome, AgentMapStatus, AgentMapStep } from '../types'
 import type { PlanChange, PlanItem } from './calls'
 import { helperCalled, helperEnded, helperNamed, helperStarted } from './helpers'
 import type { HelperEvent } from './helpers'
@@ -9,6 +9,7 @@ export type Labels = {
   kind: 'labelled'
   ask: number
   adds: string
+  moves: readonly AgentMapMove[]
   askedInStepId: string
   doing: string
 }
@@ -179,6 +180,7 @@ function labelled(journal: AgentMapJournal, event: Labels): AgentMapJournal {
   return {
     ...journal,
     adds: event.adds || journal.adds,
+    moves: event.moves.length ? event.moves : journal.moves,
     doing: (isStillThere && event.doing) || journal.doing,
   }
 }

@@ -10,10 +10,18 @@ const PHASES = ['Reading', 'Building', 'Testing'] as const
 const UNDERSTAND = 0
 const MAKE = 1
 const CHECK = 2
-const MOVES = PHASES.length
+export const MOVES = PHASES.length
 
 const isPlanStep = (step: { origin: string; title: string }): boolean => step.origin === 'plan' && step.title !== ''
-const isPlanned = (journal: AgentMapJournal): boolean => journal.steps.some(isPlanStep)
+export const isPlanned = (journal: AgentMapJournal): boolean => journal.steps.some(isPlanStep)
+
+const movedIds = (journal: AgentMapJournal): Set<string> => new Set(journal.moves.flatMap(move => move.stepIds))
+
+export function needsMoves(journal: AgentMapJournal): boolean {
+  if (!isPlanned(journal)) return journal.moves.length === 0
+  const moved = movedIds(journal)
+  return journal.steps.some(step => isPlanStep(step) && !moved.has(step.id))
+}
 
 function spokenFor(steps: readonly StepView[]): string {
   const current = steps.find(step => step.status === 'in_progress') ?? steps.find(step => step.status !== 'completed') ?? steps.at(-1)
@@ -28,9 +36,21 @@ function evenSpans(steps: readonly StepView[]): Span[] {
   })
 }
 
+function namedSpans(journal: AgentMapJournal, steps: readonly StepView[]): Span[] {
+  const held = journal.moves.map(({ label }) => ({ label, steps: [] as StepView[] }))
+  let place = 0
+  for (const step of steps) {
+    const named = journal.moves.findIndex(move => move.stepIds.includes(step.id))
+    place = named === -1 ? place : named
+    held[place]?.steps.push(step)
+  }
+  return held.filter(span => span.steps.length > 0)
+}
+
 function plannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
-  const spans = evenSpans(steps)
+  const moved = movedIds(journal)
+  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps)
   const isDone = (span: Span): boolean => span.steps.every(step => step.status === 'completed')
   const current = spans.findIndex(span => span.steps.some(step => step.status === 'in_progress'))
   const now = current === -1 ? spans.findIndex(span => !isDone(span)) : current
@@ -56,7 +76,7 @@ function unplannedMoves(journal: AgentMapJournal, isWorking: boolean): MoveView[
       .map(step => ({ ...step, actions: step.actions.filter(action => phaseById.get(action.id) === index) }))
       .filter(step => step.actions.length > 0)
     const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length ? 'done' : 'planned'
-    return { id: String(index), label: subject && index === now ? `${phase}: ${subject}` : phase, mark, steps }
+    return { id: String(index), label: journal.moves[index]?.label || (subject && index === now ? `${phase}: ${subject}` : phase), mark, steps }
   })
 }
 

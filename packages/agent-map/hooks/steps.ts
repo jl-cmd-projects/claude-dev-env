@@ -7,6 +7,7 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
   request: '',
   goal: '',
   adds: '',
+  moves: [],
   now: { sentence: '', age: 0 },
   doing: '',
   steps: [],

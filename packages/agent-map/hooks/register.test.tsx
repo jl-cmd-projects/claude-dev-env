@@ -11,7 +11,7 @@ type Reply = { result?: unknown; text?: string; isError?: boolean; isReadOnly?: 
 type Drawn = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
 const FAKE_TOKEN = ['ghp', 'a1B2'.repeat(9)].join('_')
-const LABELS = { adds: 'Sign in that lasts', now: 'Fixing the sign in page' }
+const LABELS = { adds: 'Sign in that lasts', moves: [], now: 'Fixing the sign in page' }
 const answered = (labels: Record<string, unknown>) => ({ value: { isAnswered: true, text: JSON.stringify(labels), usage: {} } }) as never
 
 function engine(on: On, replies: Record<string, Reply> = {}): void {
@@ -54,21 +54,58 @@ function shownWords(node: unknown): string[] {
   return type === 'Button' && children.length === 0 ? [String(props['label'] ?? '')] : inside
 }
 const words = async (ui: Mounted): Promise<string> => shownWords(await ui.drawn()).join(' ').replace(/\s+/g, ' ').trim()
+const countWords = (shown: string): number => shown.split(' ').filter(word => /[\p{L}\p{N}]/u.test(word)).length
 const buttons = async (ui: Mounted, prefix: string) => (await ui.findAll({ type: 'Button' })).filter(button => button.key?.startsWith(prefix))
 const labels = async (ui: Mounted, prefix: string) => (await buttons(ui, prefix)).map(button => String(button.props['label']))
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 const press = async (ui: Mounted, prefix: string, index = 0) => ui.press({ key: (await buttons(ui, prefix))[index]!.key! })
 
+const ANY_DETAIL = /[A-Za-z]\.[a-z]{2}|\$ |\d/
+const CHECKOUT_MOVES = [{ label: 'Find the slow parts', steps: [1, 2, 3] }, { label: 'Rebuild them', steps: [4, 5] }, { label: 'Share it with everyone', steps: [6] }]
+
+test('at a glance: what it is doing, what it adds, and three big moves with the current one marked', async ($, on) => {
+  const clock = mock.clock(on)
+  on('model.complete', () => answered({ ...LABELS, adds: 'A checkout that opens fast', moves: CHECKOUT_MOVES, now: 'Making the pictures smaller' }))
+  engine(on)
+  await prompt($, 'Can you make the whole checkout page load much faster for people on phones? It is slow today.')
+  await listed(
+    $,
+    ['Read AGENTS.md and the rules', 'completed'],
+    ['Measure how slow the page is today', 'completed'],
+    ['Pick the simplest plan that works', 'completed'],
+    ['Rebuild the slow parts of the page', 'in_progress'],
+    ['Prove that nothing else broke', 'pending'],
+    ['Publish the finished page', 'pending'],
+  )
+  await readFile($, '/work/src/checkout.ts')
+  await bash($, 'npm run build', 'Build the page')
+  await clock.advance(1_500)
+  await clock.settle()
+  const ui = await mounted($)
+  const now = await nowOn(ui)
+  expect(now?.text).toBe('Making pictures smaller')
+  const shown = await words(ui)
+  expect(shown).toBe('Making pictures smaller ✓ Find slow parts ▶ Rebuild them ○ Share it ⚑ Checkout that opens fast')
+  expect(shown).not.toMatch(ANY_DETAIL)
+  expect(countWords(shown)).toBeLessThanOrEqual(20)
+  expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+  expect(await buttons(ui, 'step:')).toHaveLength(0)
+  await ui.unmount()
+})
+
 test('pressing a move shows each step with one bead per action; a bead opens its command, a step its parts, a part its actions', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
+  on('model.complete', () => answered({ ...LABELS, moves: [{ label: 'Learn it', steps: [1] }, { label: 'Build login', steps: [2, 3] }, { label: 'Share it', steps: [4] }] }))
   engine(on, { 'npm test': { result: {}, text: '2 tests failed: login', isError: true } })
   await plan($, 'completed', 'completed', 'in_progress', 'pending')
   await readFile($, '/work/src/a.ts')
   await readFile($, '/work/src/b.ts')
   await bash($, 'npm test', 'Run the tests')
+  await clock.advance(1_500)
+  await clock.settle()
   for (const surface of SURFACES) {
     const ui = await mounted($, surface)
-    expect((await labels(ui, 'move:')).map(label => label.replace(/^\W+|,.*/g, ''))).toEqual(['Step A', 'Step C', 'Step D'])
+    expect((await labels(ui, 'move:')).map(label => label.replace(/^\W+|,.*/g, ''))).toEqual(['Learn it', 'Build login', 'Share it'])
     await ui.press({ key: 'move:1' })
     expect((await buttons(ui, 'step:')).map(step => step.key)).toEqual(['step:plan:2', 'step:plan:3'])
     expect(await labels(ui, 'step:')).toEqual(surface === 'desktop' ? ['Step B', 'Step C'] : ['✓ Step B', '▶ Step C'])
@@ -344,7 +381,7 @@ test('secrets never reach the screen, the kept state or the model', async ($, on
 test('the small model writes the big picture for a request, a plan and a finished step, clipped to the word limits', async ($, on) => {
   const clock = mock.clock(on)
   const sent: string[] = []
-  let labelled: Record<string, unknown> = { ...LABELS, adds: 'A shop page that opens much faster for everyone' }
+  let labelled: Record<string, unknown> = { ...LABELS, adds: 'A shop page that opens much faster for everyone', moves: [{ label: 'See why', steps: [] }, { label: 'Speed it up', steps: [] }, { label: 'Try it out', steps: [] }] }
   on('model.complete', (_, e) => {
     sent.push(String((e as { prompt?: unknown }).prompt))
     return answered(labelled)
@@ -356,13 +393,15 @@ test('the small model writes the big picture for a request, a plan and a finishe
   await clock.settle()
   expect(sent).toHaveLength(1)
   expect(await words(ui)).toContain('⚑ Shop page that opens much faster')
+  expect(await labels(ui, 'move:')).toEqual(['▶ See why', '○ Speed it up', '○ Try it out'])
 
-  labelled = LABELS
+  labelled = { ...LABELS, moves: [{ label: 'Learn all of the rules', steps: [1] }, { label: 'Speed up src/shop.ts', steps: [2] }] }
   await listed($, ['Go through project guidance', 'in_progress'], ['Optimise rendering', 'pending'])
   await clock.advance(10_000)
   await clock.settle()
   expect(sent).toHaveLength(2)
   expect((await nowOn(ui))?.text).toBe('Fixing sign in page')
+  expect(await labels(ui, 'move:')).toEqual(['▶ Learn all', '○ Speed up'])
 
   await listed($, ['Go through project guidance', 'completed'], ['Optimise rendering', 'in_progress'])
   await clock.advance(5_000)
@@ -442,6 +481,29 @@ test('the desktop plan tool moves steps by place, and old work stays on the rout
   await ui.unmount()
 })
 
+test('the bar over a move has one segment for each of its steps, each with its own state', async ($, on) => {
+  const clock = mock.clock(on)
+  on('model.complete', () => answered({ ...LABELS, moves: [{ label: 'Build the report', steps: [1, 2, 3] }, { label: 'Share it', steps: [4] }] }))
+  engine(on)
+  await plan($, 'completed', 'in_progress', 'pending', 'pending')
+  await readFile($, '/work/a.ts')
+  await clock.advance(1_500)
+  await clock.settle()
+  const ui = await mounted($)
+  const bars = async (key: string): Promise<unknown[]> => {
+    const found: unknown[] = []
+    const walk = (node: Drawn): void => {
+      if (node.type === 'Box' && node.props?.['height'] === 0.3) found.push(node.props['backgroundColor'])
+      for (const child of [node.children, node.props?.['children']].flat(3)) if (child && typeof child === 'object') walk(child as Drawn)
+    }
+    walk((await ui.find({ key })) as unknown as Drawn)
+    return [...found]
+  }
+  expect(await bars('move:0')).toEqual(['#2fa57a', 'text', '#80808055'])
+  expect(await bars('move:1')).toEqual(['#80808055'])
+  await ui.unmount()
+})
+
 test('a pressed action shows its plain label and whether it failed, and nothing it ran or said', async ($, on) => {
   const kept: string[] = []
   const sent: string[] = []
@@ -496,6 +558,29 @@ test('a long run of one kind shows its count, which opens every action in it', a
     expect(await reads()).toHaveLength(30)
     await press(ui, 'run:')
     expect(await reads()).toHaveLength(0)
+    await ui.press({ key: 'move:0' })
+    await ui.unmount()
+  }
+})
+
+test('speaker names are dropped, the flag never shows a status sentence, and no action is counted', async ($, on) => {
+  const clock = mock.clock(on)
+  on('model.complete', () => answered({ ...LABELS, adds: 'I am waiting', moves: [], now: 'Worker: saving the map' }))
+  engine(on)
+  await prompt($, 'I am waiting on the map to be saved today')
+  await listed($, ['Me: save the map', 'in_progress'], ['You: remove the counts', 'pending'])
+  for (let index = 0; index < 8; index += 1) await readFile($, `/work/${index}.ts`)
+  await clock.advance(1_500)
+  await clock.settle()
+  for (const surface of SURFACES) {
+    const ui = await mounted($, surface)
+    const closed = await words(ui)
+    expect(closed).toContain('Saving map')
+    expect(closed).not.toMatch(/\b(?:Me|You|Worker):|⚑|waiting/i)
+    await ui.press({ key: 'move:0' })
+    const names = (await ui.findAll({ type: 'Button' })).map(button => String(button.props['label']))
+    expect(names.join(' ')).not.toMatch(/\d|\b(?:Me|You|Worker):/)
+    expect(await words(ui)).not.toMatch(/\d|\b(?:Me|You|Worker):/)
     await ui.press({ key: 'move:0' })
     await ui.unmount()
   }
