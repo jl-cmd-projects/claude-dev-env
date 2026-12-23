@@ -22,7 +22,7 @@ TABLE_BLOCK_PATTERN = re.compile(
     re.MULTILINE,
 )
 BOX_CHARACTER_PATTERN = re.compile(r"[─-╿]")
-ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+|^[ \t|]*[|`+]--[ \t]*[\w./-]+[ \t]*$")
+ASCII_BORDER_PATTERN = re.compile(r"\+[-=]{2,}\+|^[ \t|]*[|`+]--[ \t]*[\w./-]+(?:[ \t]+#.*|[ \t]*)$")
 ASCII_EDGE_PATTERN = re.compile(r"<?-{2,}>|<?={2,}>|(?<!\))(?:^|\s)->(?=\s|$)")
 ARROW_GLYPH_PATTERN = re.compile(r"[↑-⇿▲▶▼◀➔➜⟵-⟿]")
 CONNECTOR_LINE_PATTERN = re.compile(r"^[\s|v^+<>=/\\─-╿←-⇿▲▶▼◀➔➜⟵-⟿-]+$")
