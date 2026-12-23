@@ -60,7 +60,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     hook = work / ".git" / "hooks" / "pre-push"
     hook.write_text(
         f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{_GATE_SCRIPT.as_posix()}" '
-        'check --stdin --remote "$1"\n',
+        'check --stdin --remote="$1"\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -308,9 +308,26 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(
     assert pushed.returncode == 0, pushed.stderr
 
 
+def test_a_dash_prefixed_network_remote_is_still_reviewed(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    network_address = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "add", "--", "-foo", network_address)
+    refused = subprocess.run(
+        ["git", "push", "--", "-foo", "feat/work"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode != 0, refused.stderr
+    assert "REVIEW-VERDICT" in refused.stderr, refused.stderr
+
+
 @pytest.mark.parametrize(
     ("address", "is_reviewed"),
     [
+        ("[::2]:/path/to/remote.git", True),
+        ("git@[::ffff:192.0.2.1]:/path/to/remote.git", True),
         ("//nas.invalid/share/repo.git", True),
         ("\\\\nas.invalid\\share\\repo.git", True),
         ("/\\nas.invalid/share/repo.git", True),

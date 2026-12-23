@@ -72,7 +72,7 @@ def _git(repo_dir: Path, *arguments: str) -> str:
 
 def _remote_addresses(repo_dir: Path, remote: str, *address_options: str) -> list[str]:
     completed = subprocess.run(
-        ["git", "remote", "get-url", *address_options, remote],
+        ["git", "remote", "get-url", *address_options, "--", remote],
         cwd=repo_dir,
         capture_output=True,
         text=True,
