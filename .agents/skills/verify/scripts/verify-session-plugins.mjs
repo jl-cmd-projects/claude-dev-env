@@ -160,7 +160,10 @@ function doctor() {
 
 async function run() {
     if (!doctor()) return false;
-    const [plain, lean] = await Promise.all([[], PLUGINS].map(runSession));
+    const sessions = await Promise.allSettled([[], PLUGINS].map(runSession));
+    const failed = sessions.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+    const [plain, lean] = sessions.map(({ value }) => value);
     const checks = checksFor(plain, lean);
     const evidence = mkdtempSync(join(tmpdir(), 'session-plugins-evidence-'));
     writeFileSync(join(evidence, 'plain-requests.json'), JSON.stringify(plain.requests, null, 1));
