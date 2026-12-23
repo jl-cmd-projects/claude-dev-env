@@ -389,17 +389,6 @@ REVIEW_COMMIT_KEY = "commit_id"
 REVIEW_SUBMITTED_AT_KEY = "submitted_at"
 PULL_REQUEST_API_PATH_TEMPLATE = "repos/{owner}/{repo}/pulls/{number}"
 PULL_REQUEST_CREATED_AT_KEY = "created_at"
-PULL_REQUEST_CLOSED_AT_KEY = "closed_at"
-PULL_REQUEST_HEAD_KEY = "head"
-PULL_REQUEST_REFERENCE_KEY = "ref"
-PULL_REQUEST_REPOSITORY_KEY = "repo"
-REPOSITORY_FULL_NAME_KEY = "full_name"
-BRANCH_PULL_REQUESTS_API_PATH_TEMPLATE = (
-    "repos/{owner}/{repo}/pulls?state=all&head={owner}%3A{branch}&per_page=100"
-)
-CLOSED_PULL_REQUESTS_API_PATH_TEMPLATE = (
-    "repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100"
-)
 ISO_DATE_LENGTH = 10
 REVIEW_RUN_COMPLETED_STATUS = "completed"
 REVIEW_RUN_SUCCESS_CONCLUSION = "success"
@@ -477,7 +466,8 @@ RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
     "findings are fixed in a follow-up pull request. From round 4 on, file the open findings in one "
-    "issue and record the pass again with `--filed <issue url>`. Only a security finding gets "
+    "issue and record the pass again with `--filed <issue url> --rounds <the 3 earlier reviewed "
+    "commits, comma separated>`. Only a security finding gets "
     "another round. A round that ran with no receipt counts once you record it at the head it saw."
 )
 

@@ -260,7 +260,7 @@ def has_open_security_review(repo: str, head: str) -> bool:
 
 
 def open_rounds_on(
-    owner: str, repo: str, branch: str, all_heads: Sequence[str], last_close_time: float = 0.0
+    owner: str, repo: str, branch: str, all_heads: Sequence[str]
 ) -> list[dict[str, object]]:
     """Return the receipts of the passes recorded before the open on one branch.
 
@@ -269,16 +269,12 @@ def open_rounds_on(
         repo: Repository name.
         branch: The branch the passes name.
         all_heads: The commits of the branch, oldest first.
-        last_close_time: Leave out passes recorded up to this time, in seconds since 1970.
 
     Returns:
         One receipt per reviewed commit, in the order of the commits.
     """
-    all_paths = [open_receipt_path(owner, repo, each_head) for each_head in all_heads]
     all_receipts = [
-        read_receipt(each_path) or {}
-        for each_path in all_paths
-        if each_path.is_file() and each_path.stat().st_mtime > last_close_time
+        read_receipt(open_receipt_path(owner, repo, each_head)) or {} for each_head in all_heads
     ]
     return [
         each_receipt
