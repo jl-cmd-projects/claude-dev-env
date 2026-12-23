@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -183,4 +183,54 @@ const headline = events => view(after(events), false, 8)[0].text
 
 test('a verdict that lands after a new turn began is dropped', () => {
   assert.equal(headline([ended, { kind: 'started' }, { kind: 'judged', outcome: 'done' }]), HEADLINES.none)
+})
+
+const stopped = stop => [{ kind: 'waiting', count: 1, on: waitingOn(stop) }, ended]
+
+test('the waiting line names each task by its description, else its type in plain words', () => {
+  const background_tasks = [{ description: 'Run the tests', command: 'npm test', type: 'shell' }, { command: 'make build', type: 'shell' }]
+  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Run the tests · a command')
+  assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }, { type: 'something new' }] })), '⏳ Waiting on: a helper · a background task')
+})
+
+test('a command or a secret never reaches the waiting line or the saved state', () => {
+  const canary = 'Zq7canary'
+  const held = [
+    `export API_TOKEN=${canary}`,
+    `curl -u admin:${canary} host`,
+    `mysql -p${canary} main`,
+    `clone https://bob:${canary}@host/repo`,
+    `send Authorization: Bearer ${canary}`,
+    `use ghp_${canary}abcdefghijklmnop`,
+    `${'word '.repeat(10)}password ${canary}`,
+    `fetch 9f8e7d6c5b4a39281706f5e4d3c2b1a0`,
+  ]
+  for (const description of held) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `deploy ${canary}`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
+})
+
+test('plain descriptions keep their words', () => {
+  for (const description of ['Watch the review checks', 'Run pytest in tests/', 'Build the passing-state page']) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), description)
+  }
+})
+
+test('past two names the rest are counted, and a cron is a scheduled check', () => {
+  const background_tasks = [{ description: 'One' }, { description: 'Two' }, { description: 'Three' }]
+  assert.equal(headline(stopped({ background_tasks, session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: One · Two +2 more')
+  assert.equal(headline(stopped({ session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: a scheduled check')
+})
+
+test('with nothing to name, or in state saved before names, the waiting line keeps its words', () => {
+  assert.equal(headline(stopped({ background_tasks: [{}] })), HEADLINES.waiting)
+  assert.equal(view({ ...EMPTY, waits: 1, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting)
+})
+
+holds('a waiting line stays one short line whatever the tasks are', fc.anything({ maxDepth: 3 }), anythingListed => {
+  const long = { description: 'x'.repeat(300) }
+  for (const background_tasks of [anythingListed, [long, { command: 'y'.repeat(300) }, anythingListed]]) {
+    const text = headline(stopped({ background_tasks }))
+    assert.ok([...text].length <= 102 && !/[\n\r]/.test(text))
+  }
 })
