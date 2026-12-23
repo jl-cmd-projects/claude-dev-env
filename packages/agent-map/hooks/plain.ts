@@ -1,8 +1,15 @@
-import { clip, closingSentences, wordCount } from './text'
+import { clip, closingSentences, sentences, wordCount } from './text'
 
 const FEWEST_WORDS = 4
 const CLOSING_SENTENCES = 6
+const OPENING_WORD = /^(?:(?:ok|okay|sure|great|good|perfect|alright|right|now|next|first|then|so|and)\b[,.!:]?\s*)+/i
+const INTENT = /^(?:let me|let's|i'll|i will|i'm going to|i am going to|i'm about to|i need to)\s+/i
+const FILLER = /^(?:(?:now|also|first|next|then|just|quickly|go ahead and|start by|begin by|try to)\s+)+/i
+const UNDER_WAY = /^(?:i'm|i am)\s+(?=[a-z]+ing\b)/i
+const ADDRESSED_TO_PERSON = /^(?:know|wait|be|have|stop|do so)\b/i
+const PLANNED_PART = /\b(?:i'll|i will|i'm going to|let me|let's)\b/i
 const ASKS = /\?["')]*$/
+const ENDS_OPEN = /[?:]$/
 const TRAILING_MARK = /[\s.:;,…!]+$/
 const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig'])
 const VERBS = new Set([
@@ -13,6 +20,7 @@ const JOINED_VERB = /\b(and|then) ([a-z]+)\b/g
 const PURPOSE = /\s(?:to|so|because|since|before|after|that)\s/
 
 const capitalized = (said: string): string => said.charAt(0).toUpperCase() + said.slice(1)
+const ended = (said: string): string => (/[.!?…]$/.test(said) ? said : `${said}.`)
 
 function ongoing(verb: string): string {
   if (verb.endsWith('ie')) return `${verb.slice(0, -2)}ying`
@@ -20,18 +28,57 @@ function ongoing(verb: string): string {
   return DOUBLED.has(verb) ? `${verb}${verb.at(-1)}ing` : `${verb}ing`
 }
 
-export function doing(instruction: string): string {
-  const [first = '', ...others] = instruction.replace(TRAILING_MARK, '').split(' ')
+function underWay(phrase: string, isVerbCertain: boolean): string {
+  const [first = '', ...others] = phrase.split(' ')
   const verb = first.toLowerCase()
-  if (!VERBS.has(verb)) return ''
+  if (/^[a-z]+ing$/.test(verb) && !VERBS.has(verb)) return isVerbCertain ? capitalized(phrase) : ''
+  if (!/^[a-z]+$/.test(verb) || !(isVerbCertain || VERBS.has(verb))) return ''
   const rest = others.join(' ')
   const purpose = PURPOSE.exec(` ${rest}`)?.index ?? rest.length
   const joined = rest.slice(0, purpose).replace(JOINED_VERB, (whole, join: string, next: string) => (VERBS.has(next) ? `${join} ${ongoing(next)}` : whole))
   return capitalized(`${ongoing(verb)} ${joined}${rest.slice(purpose)}`.trim())
 }
 
+export const doing = (instruction: string): string => underWay(instruction.replace(TRAILING_MARK, ''), false)
+
+function intentIn(sentence: string): string {
+  const body = sentence.replace(OPENING_WORD, '')
+  if (ASKS.test(body)) return ''
+  if (UNDER_WAY.test(body)) return capitalized(body.replace(UNDER_WAY, '').replace(TRAILING_MARK, ''))
+  const isAnnounced = INTENT.test(body)
+  const phrase = body.replace(INTENT, '').replace(FILLER, '').replace(TRAILING_MARK, '')
+  if (isAnnounced) return ADDRESSED_TO_PERSON.test(phrase) ? '' : underWay(phrase, true)
+  const verb = phrase.split(' ')[0]?.toLowerCase() ?? ''
+  const isUnderWay = [...VERBS].some(each => ongoing(each) === verb)
+  if (isUnderWay) return capitalized(phrase)
+  return body === sentence ? '' : doing(phrase)
+}
+
+export function intention(said: string, limit: number): string {
+  const stated = sentences(said).map(intentIn).findLast(Boolean)
+  return stated ? clip(ended(stated), limit) : ''
+}
+
+const isStated = (sentence: string): boolean =>
+  !intentIn(sentence) && !PLANNED_PART.test(sentence) && !ENDS_OPEN.test(sentence) && wordCount(sentence) >= FEWEST_WORDS
+
+export const finding = (said: string, limit: number): string => clip(sentences(said).find(isStated) ?? '', limit)
+
+export function firstSentence(said: string, limit: number): string {
+  const all = sentences(said)
+  return clip(all.find(sentence => wordCount(sentence) >= FEWEST_WORDS) ?? all[0] ?? '', limit)
+}
+
 export const closingQuestion = (answer: string, limit: number): string =>
   clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
+
+const COMMAND_NAME = /^\s*\/[\w:.-]+\s*/
+
+export function requestWords(said: string, isCommand: boolean): string {
+  if (!isCommand) return said
+  const words = said.replace(COMMAND_NAME, '').trim()
+  return wordCount(words) >= FEWEST_WORDS ? words : `Run ${said.trim()}`
+}
 
 const PLEASANTRY = /^(?:(?:please|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me)\s+)+/i
 const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those', 'just', 'please'])

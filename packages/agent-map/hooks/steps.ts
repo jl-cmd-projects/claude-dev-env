@@ -4,9 +4,12 @@ type FreshAction = Omit<AgentMapAction, 'stepId' | 'outcome'>
 
 export const EMPTY_JOURNAL: AgentMapJournal = {
   request: '',
+  goal: '',
+  now: { sentence: '', age: 0 },
   steps: [],
   actions: [],
   currentStepId: '',
+  learned: '',
   question: '',
   ending: 'none',
   serial: 0,
@@ -14,6 +17,11 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
 
 const ACTIONS_KEPT = 400
 export const isUnfinishedPlan = (step: AgentMapStep): boolean => step.origin === 'plan' && step.title !== '' && step.status !== 'completed'
+
+export const withStep = (journal: AgentMapJournal, id: string, change: Partial<AgentMapStep>): AgentMapJournal => ({
+  ...journal,
+  steps: journal.steps.map(step => (step.id === id ? { ...step, ...change } : step)),
+})
 
 export const withAction = (journal: AgentMapJournal, isMeant: (action: AgentMapAction) => boolean, change: (action: AgentMapAction) => AgentMapAction): AgentMapJournal => ({
   ...journal,
@@ -26,15 +34,19 @@ function onlyUnderWay(step: AgentMapStep, stepId: string): AgentMapStep {
   return { ...step, status: step.origin === 'grouped' ? 'completed' : 'paused' }
 }
 
-export const enter = (journal: AgentMapJournal, stepId: string): AgentMapJournal => ({
-  ...journal,
-  steps: journal.steps.map(step => onlyUnderWay(step, stepId)),
-  currentStepId: stepId,
-})
+export function enter(journal: AgentMapJournal, stepId: string): AgentMapJournal {
+  const isStale = stepId !== journal.currentStepId && journal.now.age > 0
+  return {
+    ...journal,
+    steps: journal.steps.map(step => onlyUnderWay(step, stepId)),
+    currentStepId: stepId,
+    now: isStale ? EMPTY_JOURNAL.now : journal.now,
+  }
+}
 
 function openGrouped(journal: AgentMapJournal): AgentMapJournal {
   const serial = journal.serial + 1
-  const opened: AgentMapStep = { id: `grouped:${serial}`, title: '', status: 'in_progress', origin: 'grouped' }
+  const opened: AgentMapStep = { id: `grouped:${serial}`, title: '', status: 'in_progress', origin: 'grouped', learned: '' }
   const ahead = journal.steps.findIndex(isUnfinishedPlan)
   const steps = journal.steps.toSpliced(ahead === -1 ? journal.steps.length : ahead, 0, opened)
   return enter({ ...journal, serial, steps }, opened.id)
@@ -44,5 +56,5 @@ export function addAction(journal: AgentMapJournal, fresh: FreshAction): AgentMa
   const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
   const placed = hasStep ? journal : openGrouped(journal)
   const action: AgentMapAction = { ...fresh, stepId: placed.currentStepId, outcome: 'running' }
-  return { ...placed, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
+  return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions, action].slice(-ACTIONS_KEPT) }
 }

@@ -29,6 +29,8 @@ const readFile = ($: Engine, path: string) => call($, { tool: 'Read', file_path:
 const listed = ($: Engine, ...steps: [string, string][]) =>
   call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
 const plan = ($: Engine, ...statuses: string[]) => listed($, ...statuses.map((status, index): [string, string] => [`Step ${'ABCDEFGHIJKLMN'[index]}`, status]))
+const say = ($: Engine, text: string) =>
+  $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: text, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] } } as never)
 const prompt = ($: Engine, text: string, command?: string) =>
   $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...(command ? { command: { name: command, args: '' } } : {}) } as never)
 const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
@@ -135,6 +137,25 @@ test('now is the current step in plain words, or the kind of work, with no file 
   await ui.unmount()
 })
 
+test('bug 1: after a slash command the headline follows the new request', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  const ui = await mounted($)
+  await prompt($, 'Make the login test pass today')
+  expect(await words(ui)).not.toContain('⚑')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading: make login test pass')
+  await prompt($, '/goal fix the signup page today', 'goal')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading: fix signup page today')
+  await prompt($, 'yes')
+  expect((await nowOn(ui))?.text).toBe('Reading: fix signup page today')
+  await prompt($, '/deploy', 'deploy')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
+  await ui.unmount()
+})
+
 test('bug 2: work done before any step starts comes ahead of the planned steps', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -146,6 +167,27 @@ test('bug 2: work done before any step starts comes ahead of the planned steps',
   expect(await labels(ui, 'step:')).toEqual(['▶ Looking around', '○ Step B'])
   await plan($, 'completed', 'in_progress', 'pending')
   expect(await labels(ui, 'step:')).toEqual(['✓ Looking around', '▶ Step B'])
+  await ui.unmount()
+})
+
+test('bug 3: what was learned for one request does not show for the next', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'in_progress')
+  await say($, 'The cookie expires far too early.')
+  await plan($, 'completed')
+  const ui = await mounted($)
+  await press(ui, 'move:')
+  await press(ui, 'step:')
+  expect(await words(ui)).toContain('Learned: The cookie expires far too early.')
+  await prompt($, 'Write the release notes for Friday')
+  await plan($, 'in_progress')
+  await ui.press({ key: 'all-steps' })
+  await press(ui, 'move:')
+  await press(ui, 'step:')
+  expect(await words(ui)).toContain('Step A')
+  expect(await words(ui)).not.toContain('cookie')
   await ui.unmount()
 })
 
@@ -189,6 +231,7 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
   })
   engine(on, { 'cat .env': { result: {}, text: 'DB_HOST=hunter2-host' }, login: { result: {}, text: `{"password": "hunter2"}\ntoken ${FAKE_TOKEN}` } })
   await prompt($, `Use ${FAKE_TOKEN} to log in please`)
+  await say($, `The login works with ${FAKE_TOKEN} now. Let me use ${FAKE_TOKEN} again.`)
   for (const command of ['cat .env', 'login', `curl -H "Authorization: Bearer ${FAKE_TOKEN}" https://a.test`, 'deploy --password hunter2', 'API_KEY=hunter2 run', 'last']) await bash($, command)
   await endTurn($, `The password is hunter2 and the token is ${FAKE_TOKEN}. Shall I keep ${FAKE_TOKEN}?`)
   const ui = await mounted($)

@@ -9,6 +9,7 @@ export type StepView = {
   title: string
   short: string
   status: AgentMapStatus
+  learned: string
   actions: readonly AgentMapAction[]
 }
 export type Mark = 'done' | 'now' | 'planned'
@@ -55,7 +56,7 @@ export function stepsOf(journal: AgentMapJournal): StepView[] {
     .map(step => {
       const actions = heldByStep.get(step.id) ?? []
       const title = titleOf(step, actions)
-      return { id: step.id, title, short: fewWords(title, STEP_WORDS), status: step.status, actions }
+      return { id: step.id, title, short: fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions }
     })
 }
 
@@ -65,7 +66,7 @@ export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] =
 }
 
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
-  journal.steps.length > 0 || journal.question !== '' || (isWorking && journal.request !== '')
+  journal.steps.length > 0 || journal.question !== '' || (isWorking && journal.goal !== '')
 
 function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   const own = journal.actions.filter(action => action.kind !== 'helper')
@@ -82,7 +83,7 @@ const DOING_BY_KIND: Record<AgentMapKind, string> = {
 const SUBJECT_WORDS = 4
 
 export function subjectOf(journal: AgentMapJournal): string {
-  const asked = journal.request
+  const asked = journal.request || journal.goal
   const subject = bigPicture(doing(asked) ? asked : '', SUBJECT_WORDS)
   return subject.charAt(0).toLowerCase() + subject.slice(1)
 }

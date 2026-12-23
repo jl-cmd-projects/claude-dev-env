@@ -1,7 +1,7 @@
 import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal } from '../types'
 import { stepsOf } from './view'
 
-export type GroupView = { actions: readonly AgentMapAction[] }
+export type GroupView = { learned: string; actions: readonly AgentMapAction[] }
 
 export const TILES_PER_PAGE = 5
 export const BEADS_PER_PAGE = 24
@@ -26,10 +26,10 @@ export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupVi
   switch (group.kind) {
     case 'step': {
       const step = stepsOf(journal).find(each => each.id === group.id)
-      return step ? { actions: step.actions } : null
+      return step ? { learned: step.learned, actions: step.actions } : null
     }
     case 'asked':
-      return { actions: [] }
+      return { learned: '', actions: [] }
   }
 }
 

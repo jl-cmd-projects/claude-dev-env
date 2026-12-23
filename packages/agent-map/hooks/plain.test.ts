@@ -1,8 +1,27 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bigPicture, closingQuestion, doing, fewWords } from './plain'
+import { bigPicture, closingQuestion, doing, fewWords, finding, intention, requestWords } from './plain'
 
 const LIMIT = 130
+
+const INTENTIONS: Record<string, string> = {
+  "I'll run the tests to check the fix.": 'Running the tests to check the fix.',
+  'Let me check the config:': 'Checking the config.',
+  "Now I'll read the parser and fix the bug.": 'Reading the parser and fixing the bug.',
+  'Ok, let me quickly look at the build.': 'Looking at the build.',
+  "I'm updating the notes so the next run is clear.": 'Updating the notes so the next run is clear.',
+  'The build fails. I will commit the change.': 'Committing the change.',
+  'Next, write the summary.': 'Writing the summary.',
+  'Let me know if you want more.': '',
+  'The build fails because the lock file is stale.': '',
+  'Should I run it again?': '',
+}
+
+for (const [said, understood] of Object.entries(INTENTIONS)) {
+  test(`what the agent says becomes what it is doing: ${said}`, () => {
+    expect(intention(said, LIMIT)).toBe(understood)
+  })
+}
 
 const LABELS: readonly [string, number, string][] = [
   ['Make the login test pass', 3, 'Make login test'],
@@ -31,8 +50,18 @@ test('a name that is not an instruction is never bent into one', () => {
   expect(doing('Syntax check')).toBe('')
 })
 
+test('a finding is a statement, never a plan', () => {
+  expect(finding("Let me look. The cookie expires too early. I'll fix it.", LIMIT)).toBe('The cookie expires too early.')
+})
+
 test('a closing question is found, and a question that was answered earlier is not', () => {
   expect(closingQuestion('Both ways work.\n\nWhich one should I **ship**?', LIMIT)).toBe('Which one should I ship?')
   expect(closingQuestion(`Why did it fail? ${'It was the lock file. '.repeat(8)}`, LIMIT)).toBe('')
   expect(closingQuestion('```sql\nselect ?\n```\nAll done.', LIMIT)).toBe('')
+})
+
+test('the words after a slash command are the request', () => {
+  expect(requestWords('/review the login page for bugs', true)).toBe('the login page for bugs')
+  expect(requestWords('/deploy now', true)).toBe('Run /deploy now')
+  expect(requestWords('/home/me/notes.md is out of date', false)).toBe('/home/me/notes.md is out of date')
 })

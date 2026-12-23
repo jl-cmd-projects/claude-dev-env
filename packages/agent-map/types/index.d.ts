@@ -17,13 +17,19 @@ export type AgentMapStep = {
   title: string
   status: AgentMapStatus
   origin: AgentMapOrigin
+  learned: string
 }
+
+export type AgentMapNow = { sentence: string; age: number }
 
 export type AgentMapJournal = {
   request: string
+  goal: string
+  now: AgentMapNow
   steps: readonly AgentMapStep[]
   actions: readonly AgentMapAction[]
   currentStepId: string
+  learned: string
   question: string
   ending: AgentMapEnding
   serial: number

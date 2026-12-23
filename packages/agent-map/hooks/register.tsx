@@ -6,9 +6,10 @@ import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, out
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
-import { record } from './journal'
+import { LEARNED_LIMIT, record } from './journal'
 import type { JournalEvent } from './journal'
-import { closingQuestion } from './plain'
+import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain'
+import { boundedHead } from './redact'
 import type { Press } from './scene'
 import { EMPTY_JOURNAL } from './steps'
 import { safeLine } from './text'
@@ -32,7 +33,9 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (AUTOMATED_ORIGINS.has(e.origin.kind) || e.isMeta) return next(e)
-    await apply($, { kind: 'prompted', request: safeLine(e.text, REQUEST_LIMIT), isCommand: e.command !== undefined })
+    const isCommand = e.command !== undefined
+    const words = requestWords(boundedHead(e.text), isCommand)
+    await apply($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
     return next(e)
   })
 
@@ -46,6 +49,13 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return next(e)
     const question = isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : ''
     await apply($, { kind: 'turnEnded', isAnswered, question })
+    return next(e)
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    const said = e.agentId === undefined ? e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('\n') : ''
+    const event = { kind: 'said', intention: intention(said, SENTENCE_LIMIT), learned: finding(said, LEARNED_LIMIT) } as const
+    if (event.intention || event.learned) await apply($, event)
     return next(e)
   })
 

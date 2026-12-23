@@ -243,6 +243,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       {step && step.title !== step.short && <Text weight="bold" wrap="truncate-end">{step.title}</Text>}
+      {group.learned !== '' && edged(table, 'text', <Text wrap="wrap">{`Learned: ${group.learned}`}</Text>)}
       {actionTiles(table, scene, group.actions)}
       {opened && actionDetail(table, opened)}
     </Box>
