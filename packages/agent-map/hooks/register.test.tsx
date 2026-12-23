@@ -881,3 +881,13 @@ test('no move or step is drawn as a bare activity', async ($, on) => {
   expect(await stepsShown(ui)).toEqual(['▶ Reading: rebuild checkout'])
   await ui.unmount()
 })
+
+test('state kept by an earlier shape is read as empty, not drawn', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  on('state.get', (_, e, next) => (e.plugin === 'agent-map' ? ({ value: { steps: 'left by an older copy', view: 'plan' }, version: 1 } as never) : next(e)))
+  const ui = await mounted($, 'desktop')
+  expect(await buttons(ui, 'move:')).toHaveLength(0)
+  expect(await words(ui)).toBe('')
+  await ui.unmount()
+})
