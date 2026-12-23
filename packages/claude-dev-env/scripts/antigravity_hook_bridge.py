@@ -347,19 +347,19 @@ def _read_subagent_stop_state(conversation_id: str) -> tuple[int, list[str], str
     raw_offset = loaded.get("offset")
     offset = raw_offset if type(raw_offset) is int and raw_offset >= 0 else 0
     raw_seen = loaded.get("seen")
-    seen = [item for item in raw_seen if isinstance(item, str)] if isinstance(raw_seen, list) else []
+    seen = [each_key for each_key in raw_seen if isinstance(each_key, str)] if isinstance(raw_seen, list) else []
     saved_path = loaded.get("transcript_path")
     return offset, seen, saved_path if isinstance(saved_path, str) else ""
 
 
 def _write_subagent_stop_state(
-    conversation_id: str, offset: int, seen_keys: list[str], transcript_path: str
+    conversation_id: str, offset: int, all_seen_keys: list[str], transcript_path: str
 ) -> None:
     state_path = _subagent_stop_state_path(conversation_id)
     state_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "offset": offset,
-        "seen": seen_keys[-MAX_SEEN_SUBAGENT_STOPS:],
+        "seen": all_seen_keys[-MAX_SEEN_SUBAGENT_STOPS:],
         "transcript_path": transcript_path,
     }
     state_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -746,17 +746,17 @@ def _read_new_system_steps(
         return [], start_offset
     steps: list[tuple[dict[str, object], str]] = []
     cursor = offset
-    for raw_line in chunk.splitlines(keepends=True):
-        stripped = raw_line.strip()
+    for each_raw_line in chunk.splitlines(keepends=True):
+        stripped = each_raw_line.strip()
         if not stripped or b"[Message]" not in stripped:
-            if not stripped or raw_line.endswith(b"\n"):
-                cursor += len(raw_line)
+            if not stripped or each_raw_line.endswith(b"\n"):
+                cursor += len(each_raw_line)
             continue
         try:
             parsed = _parse_system_step_line(stripped, cursor)
         except ValueError:
             break
-        cursor += len(raw_line)
+        cursor += len(each_raw_line)
         if parsed is not None:
             steps.append(parsed)
     return steps, cursor
@@ -765,11 +765,11 @@ def _read_new_system_steps(
 def _read_full_step_content(full_path: Path, target_index: int) -> str | None:
     try:
         with full_path.open("r", encoding="utf-8") as stream:
-            for line_number, raw_line in enumerate(stream):
-                if line_number != target_index and str(target_index) not in raw_line:
+            for each_line_number, each_raw_line in enumerate(stream):
+                if each_line_number != target_index and str(target_index) not in each_raw_line:
                     continue
                 try:
-                    entry = json.loads(raw_line)
+                    entry = json.loads(each_raw_line)
                 except ValueError:
                     continue
                 if isinstance(entry, dict) and entry.get("step_index") == target_index:
@@ -779,10 +779,10 @@ def _read_full_step_content(full_path: Path, target_index: int) -> str | None:
     return None
 
 
-def _full_step_content(transcript_path: Path, step: dict[str, object]) -> str:
-    content = _string_field(step, "content")
-    truncated = step.get("truncated_fields")
-    target_index = step.get("step_index")
+def _full_step_content(transcript_path: Path, all_step_fields: dict[str, object]) -> str:
+    content = _string_field(all_step_fields, "content")
+    truncated = all_step_fields.get("truncated_fields")
+    target_index = all_step_fields.get("step_index")
     if (
         isinstance(truncated, list)
         and "content" in truncated
@@ -813,11 +813,11 @@ def _spawned_subagent_ids(transcript_path: Path) -> set[str]:
     spawned: set[str] = set()
     try:
         with transcript_path.open("r", encoding="utf-8") as stream:
-            for raw_line in stream:
-                if SUBAGENT_CREATED_MARKER not in raw_line:
+            for each_raw_line in stream:
+                if SUBAGENT_CREATED_MARKER not in each_raw_line:
                     continue
                 try:
-                    step = json.loads(raw_line)
+                    step = json.loads(each_raw_line)
                 except ValueError:
                     continue
                 if (
@@ -876,23 +876,23 @@ def _unseen_subagent_replies(
     transcript_path: Path,
     conversation_id: str,
     start_offset: int,
-    seen_set: set[str],
+    all_seen_identities: set[str],
 ) -> tuple[list[tuple[str, str, str]], int]:
     new_steps, next_offset = _read_new_system_steps(transcript_path, start_offset)
     if not new_steps:
         return [], next_offset
     spawned_ids: set[str] | None = None
     replies: list[tuple[str, str, str]] = []
-    for step, identity in new_steps:
-        if identity in seen_set:
+    for each_step, each_identity in new_steps:
+        if each_identity in all_seen_identities:
             continue
-        parsed = _parse_subagent_message(_full_step_content(transcript_path, step))
+        parsed = _parse_subagent_message(_full_step_content(transcript_path, each_step))
         if parsed is None or parsed[0] == conversation_id:
             continue
         if spawned_ids is None:
             spawned_ids = _spawned_subagent_ids(transcript_path)
         if parsed[0] in spawned_ids:
-            replies.append((identity, parsed[0], parsed[1]))
+            replies.append((each_identity, parsed[0], parsed[1]))
     return replies, next_offset
 
 
@@ -915,10 +915,12 @@ def _dispatch_subagent_stops(
         Path(transcript_str), conversation_id, scan_offset, set(seen_keys)
     )
     contexts: list[str] = []
-    for identity, sender_id, message_body in replies:
-        seen_keys.append(identity)
+    for each_identity, each_sender_id, each_message_body in replies:
+        seen_keys.append(each_identity)
         contexts.extend(
-            _run_subagent_stop_hooks(all_payload_fields, all_commands, sender_id, message_body, default_cwd)
+            _run_subagent_stop_hooks(
+                all_payload_fields, all_commands, each_sender_id, each_message_body, default_cwd
+            )
         )
     if replies or next_offset != offset or transcript_str != saved_path:
         _write_subagent_stop_state(conversation_id, next_offset, seen_keys, transcript_str)
