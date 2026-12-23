@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.210.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.1...claude-dev-env-v8.210.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **installer:** keep marketplace plugins when a cloud session reruns setup ([#3162](https://github.com/jl-cmd-projects/claude-dev-env/issues/3162)) ([bb7960b](https://github.com/jl-cmd-projects/claude-dev-env/commit/bb7960b06f48d581dbc54bbbd2f8d8833582b165))
+
 ## [8.210.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.210.0...claude-dev-env-v8.210.1) (2026-12-23)
 
 
