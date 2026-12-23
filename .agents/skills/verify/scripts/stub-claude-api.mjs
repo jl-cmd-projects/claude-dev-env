@@ -40,7 +40,7 @@ export async function startStubClaudeApi() {
     const server = createServer(async (request, response) => {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
-        const isMessage = request.method === 'POST' && new URL(request.url, 'http://stub').pathname === '/v1/messages';
+        const isMessage = request.method === 'POST' && request.url.split('?')[0] === '/v1/messages';
         const body = isMessage ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
         if (!body?.stream) {
             response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ input_tokens: 1, data: [] }));
