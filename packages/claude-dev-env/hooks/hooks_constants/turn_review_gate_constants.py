@@ -60,6 +60,7 @@ __all__ = [
     "JSON_ARRAY_START",
     "NO_FINDINGS_MARKER",
     "STATE_FILE_TEMPLATE",
+    "DISMISS_FILE_TEMPLATE",
     "STATE_BASELINES_KEY",
     "STATE_BASELINE_HEADS_KEY",
     "STATE_DEFAULT_TIPS_KEY",
@@ -71,6 +72,7 @@ __all__ = [
     "FINDING_LINE_SEPARATOR",
     "REPOSITORY_FINDINGS_SEPARATOR",
     "BLOCK_REASON_TEMPLATE",
+    "KEEP_OUT_OF_REPLY_TEXT",
     "TOO_MANY_FILES_DIAGNOSTIC_TEMPLATE",
     "REVIEW_FAILURE_DIAGNOSTIC_TEMPLATE",
     "STATE_SAVE_FAILURE_DIAGNOSTIC_TEMPLATE",
@@ -94,7 +96,6 @@ __all__ = [
     "LOG_UNENCODABLE_HANDLER",
     "JUDGE_REASON_TEXT_ENCODING",
     "JUDGE_REASON_UNENCODABLE_HANDLER",
-    "REPLY_TEXT_KEY",
     "TRANSCRIPT_PATH_KEY",
     "TRANSCRIPT_TEXT_ENCODING",
     "TRANSCRIPT_ENTRY_TYPE_KEY",
@@ -268,6 +269,7 @@ JSON_FINDING_LINE_TEMPLATE = "{path}:{line} {summary}"
 JSON_ARRAY_START = "["
 NO_FINDINGS_MARKER = "(none)"
 STATE_FILE_TEMPLATE = "turn-review-{session_id}.json"
+DISMISS_FILE_TEMPLATE = "turn-review-dismiss-{session_id}.txt"
 STATE_BASELINES_KEY = "baselines"
 STATE_BASELINE_HEADS_KEY = "baseline_heads"
 STATE_DEFAULT_TIPS_KEY = "default_tips"
@@ -282,10 +284,15 @@ BLOCK_REASON_TEMPLATE = (
     "A fresh-context review of the changes you made since the last review found these "
     "problems. Fix each one. Code the user pasted or described is not a "
     "request for the problem it causes. Keep a finding's behavior only when the user's own "
-    "words ask for that behavior, and quote those words in your reply as the reason of a "
-    "Dismiss line. The one way to contest a finding is a line `Dismiss TR-<n>: <reason>` "
-    "in your reply. A separate judge reads the code and decides.\n\n"
+    "words ask for that behavior, and quote those words as the reason of a "
+    "Dismiss line. The one way to contest a finding is to append a line "
+    "`Dismiss TR-<n>: <reason>` to the file {dismiss_path} with a shell command. A separate "
+    "judge reads the code and decides.\n\n"
     "{all_findings}"
+)
+KEEP_OUT_OF_REPLY_TEXT = (
+    "The user does not see this review. Leave the review, its finding ids and any "
+    "dismissal out of your reply."
 )
 TOO_MANY_FILES_DIAGNOSTIC_TEMPLATE = (
     "[turn_review_gate] {repository}: {count} files changed this turn, over the "
@@ -320,7 +327,6 @@ LOG_TEXT_ENCODING = "utf-8"
 LOG_UNENCODABLE_HANDLER = "backslashreplace"
 JUDGE_REASON_TEXT_ENCODING = "utf-8"
 JUDGE_REASON_UNENCODABLE_HANDLER = "backslashreplace"
-REPLY_TEXT_KEY = "last_assistant_message"
 TRANSCRIPT_PATH_KEY = "transcript_path"
 TRANSCRIPT_TEXT_ENCODING = "utf-8"
 TRANSCRIPT_ENTRY_TYPE_KEY = "type"

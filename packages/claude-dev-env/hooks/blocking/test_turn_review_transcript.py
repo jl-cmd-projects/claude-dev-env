@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from turn_review_transcript import _ReversedTranscript, _reply_text, _typed_user_messages
+from turn_review_transcript import _last_assistant_message_text, _ReversedTranscript, _typed_user_messages
 
 
 @pytest.fixture(autouse=True)
@@ -53,13 +53,6 @@ def stop_input(
     return {"transcript_path": str(transcript_path), **all_extra_fields}
 
 
-def test_should_take_the_reply_field_even_when_it_is_empty(tmp_path: Path) -> None:
-    hook_input = stop_input(
-        tmp_path, [assistant_entry("m1", "Dismiss TR-1: an older reply")], last_assistant_message=""
-    )
-    assert _reply_text(hook_input, _ReversedTranscript(hook_input)) == ""
-
-
 def test_should_join_the_entries_of_the_last_assistant_message_oldest_first(tmp_path: Path) -> None:
     hook_input = stop_input(
         tmp_path,
@@ -71,7 +64,7 @@ def test_should_join_the_entries_of_the_last_assistant_message_oldest_first(tmp_
             tool_result_entry(),
         ],
     )
-    assert _reply_text(hook_input, _ReversedTranscript(hook_input)) == "first part\nsecond part"
+    assert _last_assistant_message_text(_ReversedTranscript(hook_input)) == "first part\nsecond part"
 
 
 def test_should_still_see_every_entry_after_the_reply_read_part_of_the_transcript(
@@ -81,7 +74,7 @@ def test_should_still_see_every_entry_after_the_reply_read_part_of_the_transcrip
         tmp_path, [typed_entry("first ask"), assistant_entry("m1", "the reply")]
     )
     transcript = _ReversedTranscript(hook_input)
-    assert _reply_text(hook_input, transcript) == "the reply"
+    assert _last_assistant_message_text(transcript) == "the reply"
     assert _typed_user_messages(transcript) == ["first ask"]
     assert len(list(transcript)) == 2
 
