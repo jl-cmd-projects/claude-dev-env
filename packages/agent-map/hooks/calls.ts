@@ -82,6 +82,11 @@ export function attemptOf(call: ToolCall): string {
 
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
 
+export function helperStarted(answer: ToolAnswer): string {
+  const launched = record(answer.result)
+  return launched['status'] === 'async_launched' ? text(launched['agentId']) : ''
+}
+
 export function questionOf(call: ToolCall): string {
   if (helperOf(call) || call.tool !== 'AskUserQuestion') return ''
   const asked = Array.isArray(call['questions']) ? call['questions'][0] : undefined

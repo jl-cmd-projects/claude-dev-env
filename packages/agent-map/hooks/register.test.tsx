@@ -35,7 +35,8 @@ const say = ($: Engine, text: string) =>
 const prompt = ($: Engine, text: string, command?: string) =>
   $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...(command ? { command: { name: command, args: '' } } : {}) } as never)
 const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
-const endTurn = ($: Engine, answer = '') => $.turn.complete({ answer, reason: 'answer', turnId: 't', durationMs: 1, isAborted: false })
+const endTurn = ($: Engine, answer = '', agentId?: string) =>
+  $.turn.complete({ answer, reason: 'answer', turnId: 't', durationMs: 1, isAborted: false, ...(agentId ? { agentId } : {}) })
 
 const mounted = ($: Engine, surface: (typeof SURFACES)[number] = 'desktop', isWorking = true) => $.ui.mount(band(surface, isWorking))
 type Mounted = Awaited<ReturnType<typeof mounted>>
@@ -199,6 +200,28 @@ test('bug 3: what was learned for one request does not show for the next', async
   await ui.unmount()
 })
 
+test('bug 4: two helpers started together are two beads, each with its own calls', async ($, on) => {
+  const clock = mock.clock(on)
+  const settle: (() => void)[] = []
+  on('tool.call', { tool: 'Agent' }, () => new Promise(resolve => settle.push(() => resolve({ result: {}, text: 'reported' } as never))) as never)
+  engine(on)
+  on('agent.spawn', (_, e) => ({ model: 'haiku', agentId: `agent-of-${e.tool_use_id}` }))
+  await plan($, 'in_progress')
+  const running = ['one', 'two'].map(id => call($, { tool: 'Agent', tool_use_id: id, description: `Survey ${id}`, prompt: 'x' }))
+  await clock.settle()
+  for (const id of ['one', 'two']) await call($, { tool: 'Read', file_path: '/work/a.ts', agentId: `agent-of-${id}` })
+  for (const id of ['one', 'two']) await $.agent.spawn({ tool_use_id: id, prompt: 'x', description: `Survey ${id}`, subagentType: 'Explore' } as never)
+  await call($, { tool: 'Read', file_path: '/work/b.ts', agentId: 'agent-of-two' })
+  const ui = await mounted($)
+  await ui.press({ key: 'move:0' })
+  expect((await ui.findAll({ type: 'Svg' })).map(picture => String(picture.props['source'])).join('').match(/<g class="live"/g)).toHaveLength(2)
+  expect(await labels(ui, 'bead:')).toEqual(['⑂ Helper: Survey one running', '⑂ Helper: Survey two running'])
+  settle.forEach(finish => finish())
+  await Promise.all(running)
+  expect(await labels(ui, 'bead:')).toEqual(['⑂ Helper: Survey one', '⑂ Helper: Survey two'])
+  await ui.unmount()
+})
+
 test('bug 5: a turn that ends on a question in plain text needs the person', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -304,6 +327,24 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
   await ui.unmount()
 })
 
+test('a helper left in the background is one bead until its report arrives', async ($, on) => {
+  mock.clock(on)
+  engine(on, { Agent: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
+  await plan($, 'in_progress')
+  await call($, { tool: 'Agent', description: 'Map the parser', prompt: 'x' })
+  for (let index = 0; index < 9; index += 1) await call($, { tool: 'Read', file_path: `/work/${index}.ts`, agentId: 'h1' })
+  await call($, { tool: 'TodoWrite', todos: [{ content: 'Helper list', status: 'in_progress' }], agentId: 'h1' })
+  const ui = await mounted($)
+  await ui.press({ key: 'move:0' })
+  expect((await ui.find({ type: 'Svg' }))?.props['alt']).toBe('⑂ Helper: Map the parser running')
+  expect(await words(ui)).not.toContain('Helper list')
+  await press(ui, 'bead:')
+  await endTurn($, 'The parser has two entry points.', 'h1')
+  expect(await words(ui)).not.toContain('two entry points')
+  expect(await labels(ui, 'bead:')).toEqual(['⑂ Helper: Map the parser'])
+  await ui.unmount()
+})
+
 test('an opened move with many steps folds the older ones into one mark each, and a mark opens its step', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -351,6 +392,7 @@ test('a pressed action shows its plain label and whether it failed, and nothing 
   await call($, { tool: 'Bash', command: 'cat plaincanarycommand' })
   await call($, { tool: 'Grep', pattern: 'plaincanarypattern' })
   await call($, { tool: 'Agent', description: 'Survey', prompt: 'plaincanaryprompt' })
+  await endTurn($, 'plaincanaryreport', 'h1')
   const ui = await mounted($, 'terminal')
   await ui.press({ key: 'move:0' })
   await press(ui, 'bead:', 0)
@@ -385,6 +427,18 @@ test('a long run of one kind shows its count, which opens every action in it', a
   }
 })
 
+test('one call with several helpers running says helpers, not one helper', async ($, on) => {
+  mock.clock(on)
+  engine(on, { Workflow: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
+  on('agent.spawn', (_, e) => ({ model: 'm', agentId: `agent-of-${e.description}` }))
+  await plan($, 'in_progress')
+  await call($, { tool: 'Workflow', tool_use_id: 'w', description: 'Survey' })
+  await $.agent.spawn({ tool_use_id: 'w', prompt: 'x', description: 'two', subagentType: 'Explore' } as never)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Waiting on Survey')
+  await ui.unmount()
+})
+
 test('the same failing run counts as stuck although another run passed between', async ($, on) => {
   mock.clock(on)
   engine(on, { 'make check': { result: {}, text: 'no', isError: true } })
@@ -403,5 +457,19 @@ test('chat that is not an instruction is never pasted into the headline or a mov
   const ui = await mounted($)
   expect(await words(ui)).not.toMatch(/seeing|weird/i)
   expect((await nowOn(ui))?.text).toBe('Reading your request')
+  await ui.unmount()
+})
+
+test('while helpers run the map names each one, those it met late included', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  on('classic.Stop', () => ({}) as never)
+  await prompt($, 'Split the branch into small slices.')
+  await call($, { tool: 'Bash', command: 'ls', description: 'List files', agentId: 'late-one' })
+  await endTurn($)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [{ id: 'late-one', type: 'subagent', status: 'running', description: 'Split the branch' }] } as never)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('Waiting on Split the branch')
+  expect(await words(ui)).not.toContain('Helper at work')
   await ui.unmount()
 })

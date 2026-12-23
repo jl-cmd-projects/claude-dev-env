@@ -4,6 +4,8 @@ export type AgentMapStatus = 'pending' | 'in_progress' | 'paused' | 'completed'
 export type AgentMapOrigin = 'plan' | 'past' | 'grouped'
 export type AgentMapEnding = 'none' | 'finished' | 'interrupted'
 
+export type AgentMapHelper = { id: string; isRunning: boolean }
+
 export type AgentMapAction = {
   id: string
   ask: number
@@ -13,6 +15,8 @@ export type AgentMapAction = {
   place: string
   attempt: string
   outcome: AgentMapOutcome
+  helpers: readonly AgentMapHelper[]
+  helperCalls: number
 }
 
 export type AgentMapStep = {

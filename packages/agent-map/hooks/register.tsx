@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, attemptOf, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
+import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
@@ -19,6 +19,7 @@ const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOU
 const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-8' })
 
 const REQUEST_LIMIT = 500
+const HELPER_NAME_LIMIT = 90
 const AUTOMATED_ORIGINS = new Set<string>(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation'])
 const WAITING_WORDS: Record<string, string> = { 'permission prompt': 'Permission needed', 'input needed': 'Your answer is needed' }
 const WAITING_FOR_ANYTHING = 'Waiting for you'
@@ -48,9 +49,20 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const isAnswered = e.reason === 'answer'
-    if (e.agentId !== undefined) return next(e)
+    if (e.agentId !== undefined) {
+      await apply($, { kind: 'helperEnded', helperId: e.agentId, outcome: isAnswered ? 'passed' : 'stopped' })
+      return next(e)
+    }
     const question = isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : ''
     await apply($, { kind: 'turnEnded', isAnswered, question })
+    return next(e)
+  })
+
+  on('classic.Stop', async ($, e, next) => {
+    for (const task of e.background_tasks ?? []) {
+      const name = safeLine(task.description, HELPER_NAME_LIMIT)
+      if (name) await apply($, { kind: 'helperNamed', helperId: task.id, name })
+    }
     return next(e)
   })
 
@@ -67,6 +79,15 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    if (spawned.agentId) {
+      const name = safeLine(e.description, HELPER_NAME_LIMIT)
+      await apply($, { kind: 'helperStarted', helperId: spawned.agentId, callId: e.tool_use_id, parentId: e.parentAgentId ?? '', name })
+    }
+    return spawned
+  })
+
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall
     const question = questionOf(call)
@@ -80,15 +101,19 @@ export const register: Register = on => {
       if (change) await apply($, change)
       return answer
     }
-    if (helperOf(call)) return next(e)
+    const helperId = helperOf(call)
+    if (helperId) {
+      await apply($, { kind: 'helperCalled', helperId })
+      return next(e)
+    }
     const id = e.tool_use_id
     await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call), attempt: attemptOf(call) })
     const answer = await next(e).catch(async (error: unknown) => {
-      await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped' })
+      await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
       throw error
     })
     const said = answer as ToolAnswer
-    await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said) })
+    await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said), helperId: helperStarted(said) })
     return answer
   })
 
