@@ -1372,7 +1372,8 @@ def _record_numbered_pass(
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
     owner, repo = parsed.slug.split("/", 1)
-    _check_security_count(parser, parsed, receipt_path(owner, repo, parsed.number))
+    for each_path in (receipt_path(owner, repo, parsed.number), open_receipt_path(owner, repo, parsed.head)):
+        _check_security_count(parser, parsed, each_path)
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )

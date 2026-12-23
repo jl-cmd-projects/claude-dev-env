@@ -2956,6 +2956,8 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
     for all_options in ([], ["--filed", ISSUE_LINK]):
         with pytest.raises(SystemExit):
             _record(target, rounds[3], 2, *all_options)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 2, "--filed", ISSUE_LINK)
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
