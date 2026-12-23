@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.212.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.2...claude-dev-env-v8.212.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **hooks:** enforce one review round cap across amends and detached checkouts ([#3176](https://github.com/jl-cmd-projects/claude-dev-env/issues/3176)) ([012a5cb](https://github.com/jl-cmd-projects/claude-dev-env/commit/012a5cb062e76f5f1f35ff94cc115e6bf9fd6814))
+
 ## [8.212.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.212.1...claude-dev-env-v8.212.2) (2026-12-23)
 
 
