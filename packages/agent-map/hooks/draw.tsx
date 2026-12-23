@@ -1,13 +1,16 @@
 import type { RenderElement } from 'claude-code'
 
-import { isClosed, isOpened, pressAllSteps, pressGroup, pressMove } from './drill'
+import type { AgentMapAction } from '../types'
+import { BEADS_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAllSteps, pressGroup, pressMark, pressMove, showEarlier } from './drill'
 import { movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
-import { rowsOf } from './ribbon'
-import type { StepRow } from './ribbon'
+import { ICON_SIZE, TILE_HEIGHT, colorOf, icon, tile, tileWidth } from './pictures'
+import type { Focus } from './pictures'
+import { rowsOf, runsOf } from './ribbon'
+import type { Run, StepRow } from './ribbon'
 import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
-import { DONE_COLOR, NEEDS_PERSON, hasContent, standingOf, stepsOf } from './view'
+import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, glyphOf, hasContent, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
 
 type Look = { glyph: string; bar: string; ink: string }
@@ -26,6 +29,10 @@ const MARKS: Record<Mark, Look> = {
   now: { glyph: '▶', bar: 'text', ink: 'text' },
   planned: { glyph: '○', bar: '#80808055', ink: 'inactive' },
 }
+const OUTCOME_WORDS = { running: 'running', passed: '', failed: 'failed', stopped: 'stopped' } as const
+
+const inWords = (action: AgentMapAction): string => [glyphOf(action), action.label, OUTCOME_WORDS[action.outcome]].filter(Boolean).join(' ')
+
 function standingWord({ Button, Text }: Table, scene: Scene, standing: Standing): RenderElement {
   const words = (
     <Text color={standing.tone} weight="bold">
@@ -100,10 +107,50 @@ function route(table: Table, scene: Scene): RenderElement {
   )
 }
 
+const litActions = (scene: Scene): readonly AgentMapAction[] | null => {
+  const { journal, drill } = scene
+  const opened = journal.actions.filter(action => action.id === drill.actionId)
+  if (opened.length > 0) return opened
+  return drill.group && drill.group.kind !== 'asked' ? (groupOf(journal, drill.group)?.actions ?? null) : null
+}
+
+function bead({ Button, Svg, Text }: Table, scene: Scene, action: AgentMapAction, isLead: boolean, focus: Focus): RenderElement {
+  const label = inWords(action)
+  return (
+    <Button key={`bead:${action.id}`} plain label={label} onPress={scene.press(pressMark(action))}>
+      {Svg ? (
+        <Svg source={tile(action, isLead, focus)} alt={label} width={tileWidth(isLead)} height={TILE_HEIGHT} />
+      ) : (
+        <Text color={colorOf(action)} inverse={focus === 'lit'}>{glyphOf(action)}</Text>
+      )}
+    </Button>
+  )
+}
+
+function ribbon(table: Table, scene: Scene, actions: readonly AgentMapAction[]): RenderElement {
+  const { Box, Button } = table
+  const { drill } = scene
+  const lit = litActions(scene)
+  const focusOf = (action: AgentMapAction): Focus => (!lit ? 'none' : lit.some(each => each.id === action.id) ? 'lit' : 'faded')
+  const room = BEADS_PER_PAGE * drill.pages
+  const isOpened = (action: AgentMapAction): boolean => action.id === drill.actionId
+  const { shown } = newest(runsOf(actions), room, run => run.actions.some(isOpened))
+  const isCutShort = shown.reduce((sum, run) => sum + run.actions.length, 0) < actions.length
+  const beads = (held: readonly AgentMapAction[], lead: AgentMapAction): RenderElement[] =>
+    held.map(action => bead(table, scene, action, action === lead, focusOf(action)))
+  const run = ({ actions: held }: Run): RenderElement | null => (held[0] ? <Box flexShrink={0}>{beads(held, held[0])}</Box> : null)
+  return (
+    <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" alignItems="center" columnGap={GAP_CELLS / 2}>
+      {isCutShort && <Button key={`earlier:${actions[0]?.stepId}`} plain dimColor label="Earlier" onPress={scene.press(showEarlier)} />}
+      {shown.map(run)}
+    </Box>
+  )
+}
+
 function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
   const { glyph, ink } = MARKS[mark]
   const press = scene.press(pressGroup({ kind: 'step', id: step.id }))
-  const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id })
+  const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
   if (!Svg) return <Button key={`step:${step.id}`} plain label={`${glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
   return (
     <Button key={`step:${step.id}`} plain label={step.title} onPress={press}>
@@ -127,10 +174,25 @@ function edged({ Box, Svg }: Table, color: string, content: RenderElement): Rend
   )
 }
 
+function actionDetail(table: Table, action: AgentMapAction): RenderElement {
+  const { Box, Svg, Text } = table
+  return edged(
+    table,
+    colorOf(action),
+    <Box key={`detail:${action.id}`} gap={GAP_CELLS / 2} alignItems="center">
+      {Svg && <Svg source={icon(action)} alt={KINDS[action.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />}
+      <Text weight="bold">{action.label}</Text>
+      {action.outcome === 'failed' && <Text color={FAILED.color}>{FAILED.past}</Text>}
+    </Box>,
+  )
+}
+
 function detail(table: Table, scene: Scene): RenderElement | null {
   const { Text } = table
   const { journal, drill } = scene
   const kind = drill.group?.kind
+  const opened = journal.actions.find(action => action.id === drill.actionId)
+  if (opened) return actionDetail(table, opened)
   if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || 'Nothing'}</Text>)
   const step = stepsOf(journal).find(each => kind === 'step' && each.id === drill.group?.id)
   return step ? <Text weight="bold" wrap="truncate-end">{step.title}</Text> : null
@@ -150,6 +212,7 @@ function moveSteps(table: Table, scene: Scene): RenderElement | null {
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       <Box gap={GAP_CELLS} alignItems="center">
         {stepName(table, scene, row)}
+        {ribbon(table, scene, row.step.actions)}
       </Box>
       {row.step.id === openedId && panel}
     </Box>

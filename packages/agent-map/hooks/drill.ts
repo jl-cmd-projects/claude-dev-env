@@ -1,10 +1,39 @@
-import type { AgentMapDrill, AgentMapGroup } from '../types'
+import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal } from '../types'
+import { stepsOf } from './view'
 
-export const CLOSED: AgentMapDrill = { moveId: '', group: null }
+type GroupView = { actions: readonly AgentMapAction[] }
+
+export const BEADS_PER_PAGE = 24
+export const CLOSED: AgentMapDrill = { moveId: '', group: null, actionId: '', pages: 1 }
+
+const within = (drill: AgentMapDrill): AgentMapDrill => ({ ...CLOSED, moveId: drill.moveId })
+
+const paged = (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), pages: drill.pages })
 
 export const isClosed = (drill: AgentMapDrill): boolean => drill.moveId === '' && drill.group === null
 export const isOpened = (drill: AgentMapDrill, group: AgentMapGroup): boolean => drill.group?.kind === group.kind && drill.group.id === group.id
 
 export const pressAllSteps = (): AgentMapDrill => CLOSED
 export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDrill => (drill.moveId === moveId ? CLOSED : { ...CLOSED, moveId })
-export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, group: isOpened(drill, group) ? null : group })
+export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
+export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>
+  drill.actionId === action.id ? paged(drill) : { ...paged(drill), group: { kind: 'step', id: action.stepId }, actionId: action.id }
+export const showEarlier = (drill: AgentMapDrill): AgentMapDrill => ({ ...drill, pages: drill.pages + 1 })
+
+export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupView | null {
+  switch (group.kind) {
+    case 'step': {
+      const step = stepsOf(journal).find(each => each.id === group.id)
+      return step ? { actions: step.actions } : null
+    }
+    case 'asked':
+      return { actions: [] }
+  }
+}
+
+export function newest<Item>(items: readonly Item[], room: number, isKept: (item: Item) => boolean): { shown: readonly Item[]; earlier: number } {
+  const start = Math.max(0, items.length - room)
+  const kept = items.findIndex(isKept)
+  const from = kept === -1 ? start : Math.min(start, kept)
+  return { shown: items.slice(from), earlier: from }
+}

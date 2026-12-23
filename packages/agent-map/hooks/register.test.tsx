@@ -52,7 +52,7 @@ const labels = async (ui: Mounted, prefix: string) => (await buttons(ui, prefix)
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 const press = async (ui: Mounted, prefix: string, index = 0) => ui.press({ key: (await buttons(ui, prefix))[index]!.key! })
 
-test('pressing a move shows its steps, and a step opens its full name', async ($, on) => {
+test('pressing a move shows each step with one bead per action; a bead opens its action', async ($, on) => {
   mock.clock(on)
   engine(on, { 'npm test': { result: {}, text: '2 tests failed: login', isError: true } })
   await plan($, 'completed', 'completed', 'in_progress', 'pending')
@@ -65,6 +65,12 @@ test('pressing a move shows its steps, and a step opens its full name', async ($
     await ui.press({ key: 'move:1' })
     expect((await buttons(ui, 'step:')).map(step => step.key)).toEqual(['step:plan:2', 'step:plan:3'])
     expect(await labels(ui, 'step:')).toEqual(surface === 'desktop' ? ['Step B', 'Step C'] : ['✓ Step B', '▶ Step C'])
+    expect(await labels(ui, 'bead:')).toEqual(['⌕ Read a.ts', '⌕ Read b.ts', '✕ Run the tests failed'])
+    expect(await words(ui)).not.toContain('Read')
+    await press(ui, 'bead:', 2)
+    expect(await words(ui)).toContain('Run the tests failed')
+    await press(ui, 'bead:', 2)
+    expect(await words(ui)).not.toContain('Run the tests failed')
     await press(ui, 'step:', 1)
     expect(await words(ui)).toContain('Step C')
     await ui.press({ key: 'move:1' })
@@ -88,6 +94,25 @@ test('with no plan the three moves follow the work: understand, make, check', as
   await bash($, 'npm test')
   expect(await labels(ui, 'move:')).toEqual(['✓ Reading', '✓ Building', '▶ Testing: make login test pass'])
   await ui.unmount()
+})
+
+test('an opened move colors one bead per action, as a picture on desktop and as a glyph in the terminal', async ($, on) => {
+  mock.clock(on)
+  engine(on, { 'npm test': { result: {}, isError: true } })
+  await plan($, 'in_progress')
+  await readFile($, '/work/a.ts')
+  await call($, { tool: 'Edit', file_path: '/work/a.ts' })
+  await bash($, 'npm test')
+  const desktop = await mounted($)
+  await desktop.press({ key: 'move:0' })
+  const pictures = await desktop.findAll({ type: 'Svg' })
+  expect(pictures.map(picture => picture.props['alt'])).toEqual(['⌕ Read a.ts', '✎ Edit a.ts', '✕ npm test failed'])
+  expect(pictures.map(picture => /fill="(#\w+)"/.exec(String(picture.props['source']))?.[1])).toEqual(['#7d8896', '#b8841a', '#d63f3f'])
+  await desktop.unmount()
+  const terminal = await mounted($, 'terminal')
+  expect(await terminal.find({ type: 'Svg' })).toBeUndefined()
+  expect(await words(terminal)).toContain('▶ Step A ⌕ ✎ ✕')
+  await terminal.unmount()
 })
 
 test('now is the current step in plain words, or the kind of work, with no file names', async ($, on) => {
@@ -171,6 +196,30 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
     expect(written).not.toContain('hunter2')
     expect(written).not.toContain(FAKE_TOKEN)
   }
+  await ui.unmount()
+})
+
+test('a pressed action shows its plain label and whether it failed, and nothing it ran or said', async ($, on) => {
+  const kept: string[] = []
+  on('state.set', (_, e, next) => {
+    kept.push(JSON.stringify(e))
+    return next(e)
+  })
+  mock.clock(on)
+  engine(on, {
+    'cat plaincanarycommand': { result: {}, text: 'plaincanaryoutput', isError: true },
+    Grep: { result: {}, text: 'plaincanarymatch' },
+    Agent: { result: {}, text: 'plaincanaryanswer' },
+  })
+  await plan($, 'in_progress')
+  await call($, { tool: 'Bash', command: 'cat plaincanarycommand' })
+  await call($, { tool: 'Grep', pattern: 'plaincanarypattern' })
+  await call($, { tool: 'Agent', description: 'Survey', prompt: 'plaincanaryprompt' })
+  const ui = await mounted($, 'terminal')
+  await ui.press({ key: 'move:0' })
+  await press(ui, 'bead:', 0)
+  expect(await words(ui)).toContain('Run a command failed')
+  for (const written of [...kept, JSON.stringify(await ui.drawn())]) expect(written).not.toContain('plaincanary')
   await ui.unmount()
 })
 

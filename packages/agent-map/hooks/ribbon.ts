@@ -1,6 +1,21 @@
+import type { AgentMapAction } from '../types'
 import type { Mark, StepView } from './view'
 
+export type Run = { actions: readonly AgentMapAction[] }
 export type StepRow = { step: StepView; mark: Mark }
+
+const continues = (earlier: AgentMapAction | undefined, action: AgentMapAction): boolean =>
+  earlier !== undefined && action.kind !== 'helper' && earlier.kind === action.kind && (earlier.outcome === 'failed') === (action.outcome === 'failed')
+
+export function runsOf(actions: readonly AgentMapAction[]): Run[] {
+  const runs: { actions: AgentMapAction[] }[] = []
+  for (const [index, action] of actions.entries()) {
+    const last = runs.at(-1)
+    if (last && continues(actions[index - 1], action)) last.actions.push(action)
+    else runs.push({ actions: [action] })
+  }
+  return runs
+}
 
 const isAhead = (step: StepView): boolean => step.status === 'pending' && step.actions.length === 0
 

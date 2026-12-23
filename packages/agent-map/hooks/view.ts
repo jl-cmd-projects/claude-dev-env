@@ -13,15 +13,24 @@ export type StepView = {
 }
 export type Mark = 'done' | 'now' | 'planned'
 
+export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: string }> = {
+  look: { glyph: '⌕', color: '#7d8896', lane: 'Looked' },
+  change: { glyph: '✎', color: '#b8841a', lane: 'Changed' },
+  run: { glyph: '▶', color: '#3987e5', lane: 'Ran' },
+  helper: { glyph: '⑂', color: '#cf74c9', lane: 'Helpers' },
+}
+const KIND_ORDER = Object.keys(KINDS) as AgentMapKind[]
 export const DONE_COLOR = '#2fa57a'
+export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as const
 
 const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
-const KIND_ORDER = Object.keys(PLACEHOLDER_TITLES) as AgentMapKind[]
 export const NEEDS_PERSON = 'Needs you'
 const NOW_WORDS = 6
 export const STEP_WORDS = 3
 
 const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number => actions.filter(action => action.kind === kind).length
+const isFailed = (action: AgentMapAction): boolean => action.outcome === 'failed'
+export const glyphOf = (action: AgentMapAction): string => (isFailed(action) ? FAILED.glyph : KINDS[action.kind].glyph)
 
 function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string {
   if (step.title) return step.title
