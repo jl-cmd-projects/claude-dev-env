@@ -43,6 +43,7 @@ const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pwd|sshpass|secret|
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
 const TOKEN_LIMIT = 24
+const SHARED_WORD = 8
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -209,7 +210,10 @@ const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\
 
 function isFromCommand(said: string, command: string): boolean {
   const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
-  return ofCommand.trim() !== '' && (ofCommand.includes(ofSaid) || ofSaid.includes(ofCommand))
+  if (ofCommand.trim() === '') return false
+  const quotesIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
+  const sharesLongWord = ofSaid.split(' ').some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
+  return ofCommand.includes(ofSaid) || quotesIt || sharesLongWord
 }
 
 function taskName(task: unknown): string {

@@ -242,6 +242,20 @@ test('a description that repeats or quotes the command, however spaced, is not s
   for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
 })
 
+test('a long word the description shares with its command is not shown', () => {
+  const pairs = [
+    ['Connect to zqcanaryword db', 'psql postgres://admin:zqcanaryword@db'],
+    ['Open the zqcanaryword store', 'mysql -pzqcanaryword main'],
+  ]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
+})
+
+test('a one word command does not hide a description that uses the word', () => {
+  for (const [description, command] of [['Make sure the migrations run', 'make'], ['Test the parser', 'test']]) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
+  }
+})
+
 test('tasks sharing a name are each still counted', () => {
   const shell = { type: 'shell' }
   assert.equal(waitingOn({ background_tasks: [shell, shell, shell] }), 'a command +2 more')
