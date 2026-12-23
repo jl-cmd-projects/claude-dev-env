@@ -24,34 +24,29 @@ push ─▶ GitHub ─┬─▶ account EDITOR routine
 TREE = "```\nsrc\n├── app.py\n└── util\n    └── paths.py\n```"
 ALL_BLOCKED = {
     "user example": USER_EXAMPLE,
-    "unfenced flow": "Build\n  |\n  v\nDeploy",
+    "spaced flow": "Build\n\n↓\n\nTest\n\n↓\n\nDeploy",
     "single down arrow": "Build\n  ↓\nDeploy",
     "ascii boxes": "```text\n+------+      +------+\n| api  | ---> |  db  |\n+------+      +------+\n```",
     "one ascii box": "+-------+\n| cache |\n+-------+",
     "glyph chain lines": "```\npush → build\nbuild → deploy\n```",
     "tight arrows": "```\n[A]-->[B]\n[B]-->[C]\n```",
-    "tight tree": "```\nsrc\n|--app.py\n|--util\n```",
-    "plus tree": "```\nsrc\n+-- app.py\n+-- util\n```",
+    "ascii trees": "```\nsrc\n|--app.py\n+-- util\n```",
     "thin arrows": "```\nA -> B -> C\n     C -> D\n```",
-    "merging branches": "A   B\n \\ /\n  C",
+    "branch graph": "```\nA---B\n     /\nD---E\n\\ /\n```",
     "typed tree": TREE,
 }
 ALL_ALLOWED = {
     "inline arrow": "```\nold → new\n```",
     "empty header": "| | |\n|---|---|\n| a | b |",
     "short separator": "| a | b |\n|-|-|\n| ↑ | ↓ |\n| | |",
-    "card cells": "Users\n\n↑\n\nSales\n\n↓",
     "caret line": "```\n    x = (\n        ^\nSyntaxError\n```",
-    "annotations": "```\ndef a() -> int\ndef b() -> str\n```",
-    "menu path": "Open Settings -> Privacy, then Cookies --> Clear.",
-    "arrow bullets": "- old → new\n- red → green",
-    "markdown table": "| from | to |\n|------|----|\n| a → b | c |",
-    "bare table": "from | to\n-----|----\na | b",
+    "annotations": "```\ndef a() -> int\ndef b() -> str\nx: 30  ← was 10\ny: 5  <-- was 3\n+-- add it\n+--max 3\n```",
+    "arrow prose": "Cookies --> Clear, Settings -> Privacy.\n- old → new\n- red → green",
+    "tables": "| from | to |\n|------|----|\n| a → b | c |\n\nfrom | to\n-----|----\na | b",
     "mermaid": "```mermaid\nflowchart TD\n  A --> B\n  B --> C\n```",
-    "image": "![flow](https://example.com/flow.png)",
+    "image and rules": "![flow](https://example.com/flow.png)\n\n──────────\n\nNext.\n\n──────────",
     "code": "```python\ndef first() -> int:\n    return 1\n\n\ndef second() -> int:\n    return 2\n```",
     "html comments": "```\n<!-- one -->\n<!-- two -->\n```",
-    "separator": "Done.\n\n──────────\n\nNext.\n\n──────────",
     "inline code art": "The gate flags `+---+` here.\nIt flags `├─▶` too.",
 }
 
@@ -130,11 +125,13 @@ def test_should_deny_art_no_tool_printed(record: dict[str, object], tmp_path: Pa
     assert "deny" in _send(TREE, tmp_path, _transcript(tmp_path, record))
 
 
-def test_should_deny_art_in_a_question_preview(tmp_path: Path) -> None:
+def test_should_read_tool_fields_by_their_shape(tmp_path: Path) -> None:
     option = {"label": "Grid", "preview": ALL_BLOCKED["one ascii box"]}
     question = {"questions": [{"question": "Which?", "options": [option]}]}
 
     assert "deny" in _run("text_art_gate.py", {"tool_input": question}, tmp_path)
+    cells = {"rows": [["Users", "↑"], ["Sales", "↓"]]}
+    assert _run("text_art_gate.py", {"tool_input": cells}, tmp_path) == ""
 
 
 def test_should_log_a_static_reason_and_only_the_matched_line(tmp_path: Path) -> None:

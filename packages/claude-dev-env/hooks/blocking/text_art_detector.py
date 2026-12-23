@@ -25,7 +25,7 @@ from hooks_constants.text_art_gate_constants import (
     RULE_LINE_PATTERN,
     SWITCH_ENVIRONMENT_VARIABLE,
     SWITCH_OFF_VALUE,
-    IGNORED_BLOCK_PATTERN,
+    TABLE_BLOCK_PATTERN,
     TOOL_LINE_NUMBER_PATTERN,
     VERTICAL_CONNECTOR_PATTERN,
 )
@@ -33,7 +33,7 @@ from hooks_constants.text_art_gate_constants import (
 
 def _segments(text: str) -> Iterator[tuple[bool, list[str]]]:
     unquoted_text = LINE_BREAK.join(QUOTE_PREFIX_PATTERN.sub("", each) for each in text.splitlines())
-    unquoted_text = IGNORED_BLOCK_PATTERN.sub("", unquoted_text)
+    unquoted_text = TABLE_BLOCK_PATTERN.sub("", unquoted_text)
     for each_block in FENCE_BLOCK_PATTERN.finditer(unquoted_text):
         if each_block["language"].lower() in ALL_DRAWING_FENCE_LANGUAGES:
             yield True, each_block["body"].splitlines()

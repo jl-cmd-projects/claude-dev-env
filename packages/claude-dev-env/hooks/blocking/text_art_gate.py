@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.text_art_gate_constants import (
     DENY_REASON,
     HOOK_EVENT_NAME,
+    SYMBOL_CELL_PATTERN,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
 )
@@ -26,7 +28,8 @@ from hooks_constants.text_art_gate_constants import (
 
 def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | None:
     """Return a deny for a message that draws a diagram in text, else None."""
-    message_text = user_facing_text(all_payload_fields.get(TOOL_INPUT_KEY))
+    fields_text = json.dumps(all_payload_fields.get(TOOL_INPUT_KEY), ensure_ascii=False)
+    message_text = user_facing_text(json.loads(SYMBOL_CELL_PATTERN.sub('""', fields_text)))
     matched_line = text_art_line(message_text, all_payload_fields.get(TRANSCRIPT_PATH_KEY))
     if matched_line is None:
         return None
