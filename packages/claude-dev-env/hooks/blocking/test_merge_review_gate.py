@@ -3135,3 +3135,13 @@ def test_should_keep_a_security_finding_until_every_finding_is_ruled_out(
         _record(ruling_target, rounds[0], 1, "--ruled-out", "1", "--rulings", *all_rulings)
     with pytest.raises(SystemExit):
         _record("12", rounds[0], 1)
+
+
+@pytest.mark.parametrize("bad_head", ["", "abc", "*", "../../x", "g" * 40, "a" * 41])
+def test_should_refuse_a_numbered_head_that_is_no_commit_name(
+    bad_head: str, receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        _record("12", bad_head, 0)
+    assert "7 to 40 hexadecimal" in capsys.readouterr().err
+    assert not (receipt_folder / "acme__tools__12.json").exists()

@@ -135,6 +135,7 @@ from hooks_constants.merge_review_gate_constants import (
     ISO_DATE_LENGTH,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     MERGE_REVIEW_STATUS_CONTEXT,
+    OPEN_HEAD_PATTERN,
     OPEN_RECEIPT_HEAD_PATTERN,
     OPEN_TARGET_WORD,
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
@@ -1374,6 +1375,8 @@ def _check_numbered_cap(parser: argparse.ArgumentParser, parsed: argparse.Namesp
 def _record_numbered_pass(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, stdout: TextIO
 ) -> int:
+    if not OPEN_HEAD_PATTERN.fullmatch(parsed.head):
+        parser.error("head must be a commit name of 7 to 40 hexadecimal characters")
     rulings = _checked_rulings_link(parser, parsed)
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
