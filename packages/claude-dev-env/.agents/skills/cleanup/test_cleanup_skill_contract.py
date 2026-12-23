@@ -31,4 +31,4 @@ def test_the_review_round_cap_keeps_its_follow_up_route() -> None:
     assert "](../pr-lifecycle/reference/review-loop-before-merge.md)" in text
     assert (_SKILL_DIR.parent / "pr-lifecycle/reference/review-loop-before-merge.md").is_file()
     report = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
-    assert "the link to the issue that holds it under the review round cap" in report
+    assert "the link to the follow-up pull request that fixes it under the review round cap" in report

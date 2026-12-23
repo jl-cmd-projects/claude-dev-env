@@ -3693,3 +3693,36 @@ def test_should_open_past_the_cap_but_ask_for_the_follow_up_at_the_merge(
     assert _reason(_merge_tool(rounds[4])) is None
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 1, "--security", "1", *all_names)
+
+
+def test_should_take_a_follow_up_that_names_several_parents(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_page_fields = {
+        "html_url": FOLLOW_UP_LINK,
+        "state": "open",
+        "pull_request": {"merged_at": None},
+        "body": "Follow-up to #5\nFollow-up to #12",
+    }
+    monkeypatch.setattr(
+        merge_review_receipt,
+        "_github_answer",
+        lambda api_path, *_all_limits: all_page_fields if api_path.endswith("issues/40") else None,
+    )
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    assert _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK).startswith("FILED")
+
+
+def test_should_say_the_way_on_for_a_fixed_or_clean_fourth_round(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[3], 0, "--rounds", ",".join(rounds[:3]))
+    assert "record this clean pass without it" in capsys.readouterr().err
+    _record("12", rounds[3], 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)
+    assert "revert it here and put it in the follow-up" in capsys.readouterr().err

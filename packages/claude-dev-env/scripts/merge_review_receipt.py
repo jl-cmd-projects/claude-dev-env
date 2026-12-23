@@ -91,7 +91,6 @@ hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
-from blocking.followup_pr_dedupe import followup_parent_number
 from blocking.merge_review_gate_parts.receipts import (
     has_open_security_finding,
     has_open_security_review,
@@ -110,6 +109,7 @@ from blocking.merge_review_gate_parts.receipts import (
     recorded_pass_number,
     same_commit,
 )
+from hooks_constants.followup_pr_dedupe_constants import FOLLOWUP_PARENT_PATTERN
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
@@ -412,6 +412,7 @@ def _refuse_a_round_past_the_cap(
         f"the review rounds are used up: {FULL_REVIEW_PASS_COUNT} rounds with fixes and one more are "
         f"done, and the last one, at {all_last_round_fields.get(RECEIPT_HEAD_KEY)}, left findings that are not "
         f"security findings. For that head: {_follow_up_step(parsed.slug, number)}. "
+        "If a later commit here already fixes them, revert it here and put it in the follow-up. "
         "If one is a security finding, record that head again with --security <count> instead. If "
         "those rounds reviewed other work, record this one from a new branch name"
     )
@@ -1293,7 +1294,9 @@ def _checked_open_round(
         )
     all_named_rounds = _named_rounds(parser, parsed)
     pass_number = len(all_named_rounds) + 1
-    if all_named_rounds and (is_clean or parsed.security or not is_past_full_passes(pass_number)):
+    if all_named_rounds and is_clean:
+        parser.error("--rounds is for a pass that leaves findings: record this clean pass without it")
+    if all_named_rounds and ( parsed.security or not is_past_full_passes(pass_number)):
         parser.error(
             f"--rounds is for pass {FULL_REVIEW_PASS_COUNT + 1} or later with findings left and none of "
             f"them a security finding, and this is pass {pass_number}. Fix the findings in new commits, "
@@ -1525,13 +1528,16 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
     served_fields = served_page.get(FILED_ISSUE_PULL_REQUEST_KEY)
     if link_match["kind"] != PULL_REQUEST_LINK_KIND:
         return served_fields is None
+    all_parent_numbers = re.findall(
+        FOLLOWUP_PARENT_PATTERN, str(served_page.get(PULL_REQUEST_BODY_KEY) or ""), re.IGNORECASE
+    )
     return (
         isinstance(served_fields, dict)
         and (
             served_page.get(PULL_REQUEST_STATE_KEY) == OPEN_PULL_REQUEST_STATE
             or bool(served_fields.get(PULL_REQUEST_MERGED_AT_KEY))
         )
-        and followup_parent_number(str(served_page.get(PULL_REQUEST_BODY_KEY) or "")) == parent_number
+        and parent_number in {int(each_number) for each_number in all_parent_numbers}
     )
 
 
