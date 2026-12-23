@@ -30,7 +30,7 @@ ALL_BLOCKED = {
     "one ascii box": "+-------+\n| cache |\n+-------+",
     "glyph chain lines": "```\npush → build\nbuild → deploy\n```",
     "tight arrows": "```\n[A]-->[B]\n[B]-->[C]\n```",
-    "ascii trees": "```\nsrc\n|--app.py  # entry\n+-- util    # helpers\n```",
+    "ascii trees": "```\nsrc\n|--app.py (new)\n+-- util    # helpers\n```",
     "thin arrows": "```\nA -> B -> C\n     C -> D\n```",
     "branch graph": "```\nA---B\n     /\nD---E\n\\ /\n```",
     "typed tree": TREE,
