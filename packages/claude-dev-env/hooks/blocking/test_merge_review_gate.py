@@ -3167,3 +3167,112 @@ def test_should_ask_for_the_issue_when_an_open_fourth_round_leaves_findings(roun
         _record("open", each_head, 1)
     assert "--filed <issue url>" in _record("open", rounds[3], 1)
     assert "fix them in new commits" in _record("open", rounds[3], 1, "--security", "1")
+
+
+def _filing(all_heads: list[str]) -> tuple[str, ...]:
+    return ("--filed", ISSUE_LINK, "--rounds", ",".join(all_heads))
+
+
+@pytest.mark.parametrize("open_count", [1, 2, 3])
+def test_should_add_rounds_before_and_after_the_open(
+    open_count: int, rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:open_count]:
+        _record("open", each_head, 1)
+    for each_head in rounds[open_count:3]:
+        assert "--filed" not in _record("12", each_head, 1)
+    assert "--filed <issue url>" in _record("12", rounds[3], 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+    assert _record("12", rounds[3], 1, *_filing(rounds[:open_count])).startswith("FILED")
+
+
+def test_should_not_count_a_round_twice_when_it_has_both_records(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:2]:
+        _record("open", each_head, 1)
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[2], 1, *_filing(rounds[:2]))
+    assert "pass 3" in capsys.readouterr().err
+
+
+def test_should_refuse_an_open_round_the_pull_request_has_no_room_for(
+    rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+    _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+    assert _record("open", rounds[4], 0).startswith("CLEAN")
+
+
+def test_should_name_the_fetch_when_the_default_branch_is_missing(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, _head = branch_checkout
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[3], 1, *_filing(rounds[:3]))
+    assert "git fetch origin main" in capsys.readouterr().err
+
+
+def test_should_not_name_rounds_to_a_preset_repository(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    verdict = _record("12", rounds[3], 1)
+    assert "--filed <issue url>" in verdict
+    assert "--rounds" not in verdict
+
+
+def test_should_keep_the_branch_of_a_head_the_local_branch_does_not_have_yet(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "reset", "--quiet", "--hard", rounds[0])
+    _git(folder, "update-ref", "-d", "refs/remotes/origin/feature")
+    assert "recorded with no branch" not in _record("open", rounds[1], 1)
+
+
+def test_should_say_that_a_clean_pass_on_a_detached_checkout_has_no_branch(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    assert "no branch" not in _record("open", rounds[0], 0)
+    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
+    assert "no branch" in _record("open", rounds[0], 0)
+
+
+@pytest.mark.parametrize("filing_target", ["12", "13"])
+def test_should_hold_a_security_finding_after_another_head_is_recorded(
+    filing_target: str, rounds: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    _record("12", rounds[3], 1, "--security", "1")
+    _record("12", rounds[4], 0)
+    with pytest.raises(SystemExit):
+        _record(filing_target, rounds[3], 1, *_filing(rounds[:3]))
+    assert "open security finding" in capsys.readouterr().err
+    _record("12", rounds[3], 1, "--ruled-out", "1", "--rulings", RULINGS_LINK)
+    assert _record(filing_target, rounds[3], 1, *_filing(rounds[:3])).startswith("FILED")
+
+
+def test_should_give_new_work_on_a_used_up_branch_a_way_on(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "new branch name" in capsys.readouterr().err
+    _git(branch_checkout[0], "checkout", "--quiet", "-b", "new-work")
+    assert _record("open", rounds[4], 0).startswith("CLEAN")

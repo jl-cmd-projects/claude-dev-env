@@ -283,6 +283,42 @@ def open_rounds_on(
     ]
 
 
+def numbered_receipts_of(repo: str) -> list[tuple[int, dict[str, object]]]:
+    """Return the newest receipt of each pull request recorded for a repository.
+
+    Args:
+        repo: Repository name.
+
+    Returns:
+        Each pull request number with its receipt.
+    """
+    all_numbered_paths = [
+        (each_path.stem.rpartition("__"), each_path)
+        for each_path in receipt_directory().glob(
+            OPEN_RECEIPT_GLOB_TEMPLATE.format(repo=repo.casefold())
+        )
+    ]
+    return [
+        (int(number), read_receipt(each_path) or {})
+        for (slug, _separator, number), each_path in all_numbered_paths
+        if number.isdigit() and slug.partition("__")[2] == repo.casefold()
+    ]
+
+
+def listed_heads(all_receipt_fields: dict[str, object], key: str) -> list[str]:
+    """Return the commits a receipt lists under one key.
+
+    Args:
+        all_receipt_fields: The parsed receipt of one review pass.
+        key: The receipt key that holds the list.
+
+    Returns:
+        The commits, or an empty list when the receipt holds no list there.
+    """
+    all_heads = all_receipt_fields.get(key)
+    return [str(each_head) for each_head in all_heads] if isinstance(all_heads, list) else []
+
+
 def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
     """Return whether a pass recorded before the pull request opened lets it open at a head.
 
