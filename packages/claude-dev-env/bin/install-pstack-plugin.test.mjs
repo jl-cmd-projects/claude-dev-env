@@ -1106,12 +1106,11 @@ const SESSION_STRIP_MARKETPLACE_ENTRY = Object.freeze({
     source: Object.freeze({ source: 'github', repo: 'jl-cmd-projects/claude-dev-env' }),
 });
 
-test('auto-update adds the marketplace entry and the override to a home without settings', () => {
+test('auto-update adds the marketplace entry to a home without settings', () => {
     withSettingsFile(null, (settingsPath, readSettings) => {
         enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
         assert.deepEqual(readSettings(), {
             extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true } },
-            env: { FORCE_AUTOUPDATE_PLUGINS: '1' },
         });
     });
 });
@@ -1129,7 +1128,7 @@ test('auto-update keeps every other key', () => {
         enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
         assert.deepEqual(readSettings(), {
             model: 'opus',
-            env: { OTHER: 'x', FORCE_AUTOUPDATE_PLUGINS: '1' },
+            env: { OTHER: 'x' },
             extraKnownMarketplaces: {
                 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true },
                 other: { source: { source: 'github', repo: 'owner/other' } },
@@ -1162,7 +1161,6 @@ test('a second auto-update run changes nothing', () => {
 
 test('auto-update turned off by hand stays off', () => {
     const turnedOff = {
-        env: { FORCE_AUTOUPDATE_PLUGINS: '0' },
         extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: false } },
     };
     withSettingsFile(turnedOff, (settingsPath, readSettings) => {

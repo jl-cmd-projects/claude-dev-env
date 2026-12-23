@@ -318,21 +318,13 @@ export function shouldInstallMarketplacePlugin(
     return environment[spec.optOutVariable] !== '0';
 }
 
-export const PLUGIN_AUTO_UPDATE_OVERRIDE_VARIABLE = 'FORCE_AUTOUPDATE_PLUGINS';
-
 /**
  * Turn on auto-update for one plugin's marketplace in a user settings file.
  *
- * Claude Code leaves auto-update off for a third-party marketplace, and turns
- * every auto-update off when `DISABLE_AUTOUPDATER` is set, as a desktop app
- * session sets it. So the step writes `autoUpdate` on the marketplace entry and
- * the `FORCE_AUTOUPDATE_PLUGINS` settings variable. Both cover more than the one
- * plugin: the first updates every plugin of that marketplace, and the second
- * keeps plugin auto-update on for every marketplace that has it turned on.
- *
- * A value already present stays, so `"autoUpdate": false` or
- * `"FORCE_AUTOUPDATE_PLUGINS": "0"` turns the behavior off across later runs.
- * The spec's opt-out skips the step.
+ * Claude Code leaves auto-update off for a third-party marketplace, so the step
+ * writes `autoUpdate` on the marketplace entry, which covers every plugin of
+ * that marketplace. A value already present stays, so `"autoUpdate": false`
+ * turns the behavior off across later runs. The spec's opt-out skips the step.
  *
  * @param {typeof SESSION_STRIP_PLUGIN_SPEC} spec The plugin whose marketplace updates itself.
  * @param {string} settingsPath The absolute user settings.json path.
@@ -346,8 +338,7 @@ export function enableMarketplaceAutoUpdate(
     argumentList = process.argv.slice(2),
     environment = process.env,
 ) {
-    const addedKeys = [];
-    if (!shouldInstallMarketplacePlugin(spec, argumentList, environment)) return { addedKeys };
+    if (!shouldInstallMarketplacePlugin(spec, argumentList, environment)) return { addedKeys: [] };
     const settingsText = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8').trim() : '';
     const settings = settingsText ? JSON.parse(settingsText) : {};
     settings.extraKnownMarketplaces ??= {};
@@ -355,19 +346,10 @@ export function enableMarketplaceAutoUpdate(
         source: { source: 'github', repo: spec.marketplaceRepository },
     };
     const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName];
-    if (marketplaceEntry.autoUpdate === undefined) {
-        marketplaceEntry.autoUpdate = true;
-        addedKeys.push(`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`);
-    }
-    settings.env ??= {};
-    if (settings.env[PLUGIN_AUTO_UPDATE_OVERRIDE_VARIABLE] === undefined) {
-        settings.env[PLUGIN_AUTO_UPDATE_OVERRIDE_VARIABLE] = '1';
-        addedKeys.push(`env.${PLUGIN_AUTO_UPDATE_OVERRIDE_VARIABLE}`);
-    }
-    if (addedKeys.length > 0) {
-        writeFileAtomically(settingsPath, JSON.stringify(settings, null, 4) + '\n');
-    }
-    return { addedKeys };
+    if (marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
+    marketplaceEntry.autoUpdate = true;
+    writeFileAtomically(settingsPath, JSON.stringify(settings, null, 4) + '\n');
+    return { addedKeys: [`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`] };
 }
 
 const ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH = join('plugins', 'synced');
