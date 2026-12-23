@@ -23,8 +23,10 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
+    ANTIGRAVITY_SYSTEM_CLOSE_TAG,
     CLAUDE_CODE_REMOTE_ENV,
     CLAUDE_CONFIG_DIR_ENV,
     CLAUDE_DIRECTORY_NAME,
@@ -35,6 +37,7 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     DECISION_DENY,
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_CODE_BLOCK,
+    MAX_SEEN_SUBAGENT_STOPS,
     MAX_TIMEOUT_SECONDS,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
     SCOPE_ALL,
@@ -42,9 +45,16 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SCOPE_WORKSPACE,
     SETTINGS_FILE_NAME,
     STATE_DIRECTORY_NAME,
+    SUBAGENT_CREATED_MARKER,
+    SUBAGENT_CREATED_PATTERN,
+    SUBAGENT_MESSAGE_HEADER_PATTERN,
+    SUBAGENT_STOP_EVENT,
+    SUBAGENT_SYSTEM_SOURCE,
     SWARM_ADD_ACTION,
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
+    TRANSCRIPT_COMPACT_NAME,
+    TRANSCRIPT_FULL_NAME,
 )
 from hooks_constants.background_silence_prompt_constants import (
     ALL_ANTIGRAVITY_NON_PROMPTS,
@@ -320,6 +330,39 @@ def _advisory_buffer_path(conversation_id: str) -> Path:
 
 def _prompt_state_path(conversation_id: str) -> Path:
     return _STATE_ROOT / f"{_conversation_key(conversation_id)}-prompt.json"
+
+
+def _subagent_stop_state_path(conversation_id: str) -> Path:
+    return _STATE_ROOT / f"{_conversation_key(conversation_id)}-subagent-stops.json"
+
+
+def _read_subagent_stop_state(conversation_id: str) -> tuple[int, list[str], str]:
+    state_path = _subagent_stop_state_path(conversation_id)
+    try:
+        loaded = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        return 0, [], ""
+    if not isinstance(loaded, dict):
+        return 0, [], ""
+    raw_offset = loaded.get("offset")
+    offset = raw_offset if type(raw_offset) is int and raw_offset >= 0 else 0
+    raw_seen = loaded.get("seen")
+    seen = [each_key for each_key in raw_seen if isinstance(each_key, str)] if isinstance(raw_seen, list) else []
+    saved_path = loaded.get("transcript_path")
+    return offset, seen, saved_path if isinstance(saved_path, str) else ""
+
+
+def _write_subagent_stop_state(
+    conversation_id: str, offset: int, all_seen_keys: list[str], transcript_path: str
+) -> None:
+    state_path = _subagent_stop_state_path(conversation_id)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "offset": offset,
+        "seen": all_seen_keys[-MAX_SEEN_SUBAGENT_STOPS:],
+        "transcript_path": transcript_path,
+    }
+    state_path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _append_advisory(conversation_id: str, message: str) -> None:
@@ -673,6 +716,217 @@ def _turn_prompt(
     return "", ""
 
 
+def _parse_system_step_line(
+    raw_line: bytes, line_offset: int
+) -> tuple[dict[str, object], str] | None:
+    step = json.loads(raw_line)
+    if (
+        isinstance(step, dict)
+        and step.get("type") == ANTIGRAVITY_SYSTEM_TYPE
+        and step.get("source") == SUBAGENT_SYSTEM_SOURCE
+    ):
+        index = step.get("step_index")
+        identity = str(index) if isinstance(index, int) else f"offset:{line_offset}"
+        return step, identity
+    return None
+
+
+def _read_new_system_steps(
+    transcript_path: Path, start_offset: int
+) -> tuple[list[tuple[dict[str, object], str]], int]:
+    try:
+        file_size = transcript_path.stat().st_size
+        offset = start_offset if 0 <= start_offset <= file_size else 0
+        if offset == file_size:
+            return [], offset
+        with transcript_path.open("rb") as transcript:
+            transcript.seek(offset)
+            chunk = transcript.read()
+    except OSError:
+        return [], start_offset
+    steps: list[tuple[dict[str, object], str]] = []
+    cursor = offset
+    for each_raw_line in chunk.splitlines(keepends=True):
+        stripped = each_raw_line.strip()
+        if not stripped or b"[Message]" not in stripped:
+            if not stripped or each_raw_line.endswith(b"\n"):
+                cursor += len(each_raw_line)
+            continue
+        try:
+            parsed = _parse_system_step_line(stripped, cursor)
+        except ValueError:
+            break
+        cursor += len(each_raw_line)
+        if parsed is not None:
+            steps.append(parsed)
+    return steps, cursor
+
+
+def _read_full_step_content(full_path: Path, target_index: int) -> str | None:
+    try:
+        with full_path.open("r", encoding="utf-8") as stream:
+            for each_line_number, each_raw_line in enumerate(stream):
+                if each_line_number != target_index and str(target_index) not in each_raw_line:
+                    continue
+                try:
+                    entry = json.loads(each_raw_line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict) and entry.get("step_index") == target_index:
+                    return _string_field(entry, "content")
+    except OSError:
+        return None
+    return None
+
+
+def _full_step_content(transcript_path: Path, all_step_fields: dict[str, object]) -> str:
+    content = _string_field(all_step_fields, "content")
+    truncated = all_step_fields.get("truncated_fields")
+    target_index = all_step_fields.get("step_index")
+    if (
+        isinstance(truncated, list)
+        and "content" in truncated
+        and isinstance(target_index, int)
+        and transcript_path.name == TRANSCRIPT_COMPACT_NAME
+    ):
+        full_path = transcript_path.with_name(TRANSCRIPT_FULL_NAME)
+        if full_path.is_file():
+            full_content = _read_full_step_content(full_path, target_index)
+            if full_content is not None:
+                return full_content
+    return content
+
+
+def _parse_subagent_message(content: str) -> tuple[str, str] | None:
+    match = SUBAGENT_MESSAGE_HEADER_PATTERN.search(content)
+    if match is None:
+        return None
+    sender_id = match.group(1)
+    body = content[match.end() :]
+    if body.rstrip().endswith(ANTIGRAVITY_SYSTEM_CLOSE_TAG):
+        body = body.rstrip()[: -len(ANTIGRAVITY_SYSTEM_CLOSE_TAG)]
+    body = body.strip()
+    return (sender_id, body) if sender_id and body else None
+
+
+def _spawned_subagent_ids(transcript_path: Path) -> set[str]:
+    spawned: set[str] = set()
+    try:
+        with transcript_path.open("r", encoding="utf-8") as stream:
+            for each_raw_line in stream:
+                if SUBAGENT_CREATED_MARKER not in each_raw_line:
+                    continue
+                try:
+                    step = json.loads(each_raw_line)
+                except ValueError:
+                    continue
+                if (
+                    not isinstance(step, dict)
+                    or step.get("type") != ANTIGRAVITY_GENERIC_TYPE
+                    or step.get("exit_code") is not None
+                ):
+                    continue
+                match = SUBAGENT_CREATED_PATTERN.match(_string_field(step, "content"))
+                if match is not None:
+                    spawned.add(match.group(1))
+    except OSError:
+        return set()
+    return spawned
+
+
+def _collect_subagent_stop_commands(
+    all_sources: list[tuple[Path, Path | None]],
+) -> list[tuple[str, int, Path | None]]:
+    commands: list[tuple[str, int, Path | None]] = []
+    for each_settings_path, each_project_dir in all_sources:
+        for each_command, each_timeout in _collect_commands(
+            each_settings_path, SUBAGENT_STOP_EVENT, ()
+        ):
+            commands.append((each_command, each_timeout, each_project_dir))
+    return commands
+
+
+def _run_subagent_stop_hooks(
+    all_payload_fields: dict[str, object],
+    all_commands: list[tuple[str, int, Path | None]],
+    sender_id: str,
+    message_body: str,
+    default_cwd: str,
+) -> list[str]:
+    claude_payload = _base_claude_payload(
+        all_payload_fields, SUBAGENT_STOP_EVENT, default_cwd
+    )
+    claude_payload["agent_id"] = sender_id
+    claude_payload["last_assistant_message"] = message_body
+    contexts: list[str] = []
+    for each_command, each_timeout, each_project_dir in all_commands:
+        outcome = _run_hook_command(
+            each_command,
+            each_timeout,
+            claude_payload,
+            each_project_dir,
+            default_cwd,
+        )
+        if outcome["context"]:
+            contexts.append(outcome["context"])
+    return contexts
+
+
+def _unseen_subagent_replies(
+    transcript_path: Path,
+    conversation_id: str,
+    start_offset: int,
+    all_seen_identities: set[str],
+) -> tuple[list[tuple[str, str, str]], int]:
+    new_steps, next_offset = _read_new_system_steps(transcript_path, start_offset)
+    if not new_steps:
+        return [], next_offset
+    spawned_ids: set[str] | None = None
+    replies: list[tuple[str, str, str]] = []
+    for each_step, each_identity in new_steps:
+        if each_identity in all_seen_identities:
+            continue
+        parsed = _parse_subagent_message(_full_step_content(transcript_path, each_step))
+        if parsed is None or parsed[0] == conversation_id:
+            continue
+        if spawned_ids is None:
+            spawned_ids = _spawned_subagent_ids(transcript_path)
+        if parsed[0] in spawned_ids:
+            replies.append((each_identity, parsed[0], parsed[1]))
+    return replies, next_offset
+
+
+def _dispatch_subagent_stops(
+    all_payload_fields: dict[str, object],
+    all_sources: list[tuple[Path, Path | None]],
+    conversation_id: str,
+    default_cwd: str,
+) -> list[str]:
+    all_commands = _collect_subagent_stop_commands(all_sources)
+    if not all_commands:
+        return []
+    offset, seen_keys, saved_path = _read_subagent_stop_state(conversation_id)
+    raw_transcript = all_payload_fields.get("transcriptPath")
+    transcript_str = raw_transcript if isinstance(raw_transcript, str) and raw_transcript else saved_path
+    if not transcript_str:
+        return []
+    scan_offset = 0 if saved_path and transcript_str != saved_path else offset
+    replies, next_offset = _unseen_subagent_replies(
+        Path(transcript_str), conversation_id, scan_offset, set(seen_keys)
+    )
+    contexts: list[str] = []
+    for each_identity, each_sender_id, each_message_body in replies:
+        seen_keys.append(each_identity)
+        contexts.extend(
+            _run_subagent_stop_hooks(
+                all_payload_fields, all_commands, each_sender_id, each_message_body, default_cwd
+            )
+        )
+    if replies or next_offset != offset or transcript_str != saved_path:
+        _write_subagent_stop_state(conversation_id, next_offset, seen_keys, transcript_str)
+    return contexts
+
+
 def _dispatch_pre_invocation(
     all_payload_fields: dict[str, object],
     all_sources: list[tuple[Path, Path | None]],
@@ -680,6 +934,11 @@ def _dispatch_pre_invocation(
     default_cwd: str,
 ) -> dict[str, object]:
     contexts = _drain_advisories(conversation_id)
+    contexts.extend(
+        _dispatch_subagent_stops(
+            all_payload_fields, all_sources, conversation_id, default_cwd
+        )
+    )
     last_user_input, source = _turn_prompt(all_payload_fields, conversation_id)
     if last_user_input:
         claude_payload = _base_claude_payload(
@@ -727,6 +986,10 @@ def _dispatch_pre_tool_use(
     conversation_id: str,
     default_cwd: str,
 ) -> dict[str, object]:
+    for each_context in _dispatch_subagent_stops(
+        all_payload_fields, all_sources, conversation_id, default_cwd
+    ):
+        _append_advisory(conversation_id, each_context)
     raw_tool_call = all_payload_fields.get("toolCall")
     tool_call_dict = raw_tool_call if isinstance(raw_tool_call, dict) else {}
     raw_name = str(tool_call_dict.get("name", ""))
@@ -813,6 +1076,10 @@ def _dispatch_stop(
     all_sources: list[tuple[Path, Path | None]],
     default_cwd: str,
 ) -> dict[str, object]:
+    conversation_id = str(all_payload_fields.get("conversationId", ""))
+    _dispatch_subagent_stops(
+        all_payload_fields, all_sources, conversation_id, default_cwd
+    )
     if all_payload_fields.get("fullyIdle") is False:
         return {"decision": "allow"}
     claude_payload = _base_claude_payload(all_payload_fields, "Stop", default_cwd)
