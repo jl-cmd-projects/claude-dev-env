@@ -15,7 +15,6 @@ const loneHelper = (helperId: string, name: string): FreshAction => ({
   id: `helper:${helperId}`,
   kind: 'helper',
   label: name ? `Helper: ${name}` : 'Helper at work',
-  doing: 'Waiting for a helper',
   place: 'Helpers',
   attempt: '',
   helpers: [{ id: helperId, isRunning: true }],

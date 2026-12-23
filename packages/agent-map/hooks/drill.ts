@@ -1,28 +1,24 @@
-import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal, AgentMapView } from '../types'
+import type { AgentMapAction, AgentMapDrill, AgentMapGroup, AgentMapJournal } from '../types'
 import { partsOf } from './ribbon'
 import type { Part } from './ribbon'
-import { actionsOf, placesOf, stepsOf } from './view'
+import { actionsOf, stepsOf } from './view'
 
 export type GroupView = { learned: string; actions: readonly AgentMapAction[] }
-type Overview = Exclude<AgentMapView, 'map'>
 
 export const TILES_PER_PAGE = 5
 export const BEADS_PER_PAGE = 24
 export const ROWS_PER_PAGE = 6
 export const LONG_RUN = 6
-export const CLOSED: AgentMapDrill = { view: 'map', moveId: '', group: null, actionId: '', pages: 1, runId: '' }
-export const VIEWS: Record<Overview, string> = { plan: 'Plan', timeline: 'Timeline', places: 'Places', branches: 'Branches' }
-export const VIEW_ORDER = Object.keys(VIEWS) as Overview[]
+export const CLOSED: AgentMapDrill = { moveId: '', group: null, actionId: '', pages: 1, runId: '' }
 
-const within = (drill: AgentMapDrill): AgentMapDrill => ({ ...CLOSED, view: drill.view, moveId: drill.moveId })
+const within = (drill: AgentMapDrill): AgentMapDrill => ({ ...CLOSED, moveId: drill.moveId })
 
 const paged = (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), pages: drill.pages })
 
-export const isClosed = (drill: AgentMapDrill): boolean => drill.view === 'map' && drill.moveId === '' && drill.group === null
+export const isClosed = (drill: AgentMapDrill): boolean => drill.moveId === '' && drill.group === null
 export const isOpened = (drill: AgentMapDrill, group: AgentMapGroup): boolean => drill.group?.kind === group.kind && drill.group.id === group.id
 
-export const pressAllSteps = (drill: AgentMapDrill): AgentMapDrill => (isClosed(drill) ? { ...CLOSED, view: 'plan' } : CLOSED)
-export const pressView = (view: AgentMapView) => (): AgentMapDrill => ({ ...CLOSED, view })
+export const pressClose = (): AgentMapDrill => CLOSED
 export const pressMove = (moveId: string) => (drill: AgentMapDrill): AgentMapDrill => (drill.moveId === moveId ? CLOSED : { ...CLOSED, moveId })
 export const pressGroup = (group: AgentMapGroup) => (drill: AgentMapDrill): AgentMapDrill => ({ ...within(drill), group: isOpened(drill, group) && drill.actionId === '' ? null : group })
 export const pressMark = (action: AgentMapAction) => (drill: AgentMapDrill): AgentMapDrill =>
@@ -46,10 +42,6 @@ export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupVi
     case 'part': {
       const part = partsOf(actionsOf(journal)).find(each => each.id === group.id)
       return part ? { learned: '', actions: part.actions } : null
-    }
-    case 'place': {
-      const place = placesOf(journal).find(each => each.id === group.id)
-      return place ? { learned: '', actions: place.actions } : null
     }
     case 'asked':
       return { learned: '', actions: [] }

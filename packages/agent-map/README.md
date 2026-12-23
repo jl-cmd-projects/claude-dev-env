@@ -20,7 +20,6 @@ A word in front of row 1 says when something is up: **Needs you**, **Stuck**, **
 - **A step** names its newest parts. A part opens its actions.
 - **A stacked tile** stands for six or more actions of one kind in a row. It opens them; **−** closes them.
 - **9 earlier** stands above the newest steps of a long move, with one mark for each older step. A mark opens its step.
-- **⋯** shows the plan, and three more views: Timeline, Places and Branches. Every mark in them opens its action or its group.
 - **Stuck** opens the failing action. **Needs you** opens the full question.
 - **✕** folds everything.
 
@@ -36,7 +35,7 @@ Actions of one kind in a row join: the first bead carries the sign and the rest 
 
 ## Where the content comes from
 
-- Steps come from the agent's task list: `TaskCreate`, `TaskUpdate`, `TodoWrite` or `update_plan`. With no list, the moves are Understand it, Make it and Check it, and they follow the work.
+- Steps come from the agent's task list: `TaskCreate`, `TaskUpdate`, `TodoWrite` or `update_plan`. With no list, the moves are Reading, Building and Testing, each naming what is worked on, and they follow the work.
 - A small model writes the three rows. It is asked when a request arrives, when the plan changes, when a step finishes, and at most once a minute between those. It stops at 60 calls a session or after 4 misses in a row. Without it the map draws from the plan and the tool calls.
 - A label stops at the first file name, path or code word.
 - Command lines, tool output and failure text are never kept, drawn or sent to the model. In the labels, step titles and sentences that are kept, text that looks like a secret is masked.
@@ -79,5 +78,5 @@ claude plugin test packages/agent-map
 | `ribbon.ts` | A move's step rows, a step's parts, and runs of one kind of action |
 | `view.ts` | What it is doing, what it adds, the state word, counts |
 | `drill.ts` | What each press opens |
-| `draw.tsx`, `views.tsx`, `pictures.ts`, `scene.ts` | Draw the map and its views |
+| `draw.tsx`, `pictures.ts`, `scene.ts` | Draw the map |
 | `plain.ts`, `text.ts`, `redact.ts` | Shorten text, drop technical words, mask secrets |

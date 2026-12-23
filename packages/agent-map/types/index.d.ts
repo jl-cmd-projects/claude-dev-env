@@ -12,7 +12,6 @@ export type AgentMapAction = {
   stepId: string
   kind: AgentMapKind
   label: string
-  doing: string
   place: string
   attempt: string
   outcome: AgentMapOutcome
@@ -47,14 +46,12 @@ export type AgentMapJournal = {
   learned: string
   question: string
   waitingFor: string
-  answer: string
   ending: AgentMapEnding
   serial: number
 }
 
-export type AgentMapView = 'map' | 'plan' | 'timeline' | 'places' | 'branches'
-export type AgentMapGroup = { kind: 'step' | 'part' | 'place' | 'asked'; id: string }
-export type AgentMapDrill = { view: AgentMapView; moveId: string; group: AgentMapGroup | null; actionId: string; pages: number; runId: string }
+export type AgentMapGroup = { kind: 'step' | 'part' | 'asked'; id: string }
+export type AgentMapDrill = { moveId: string; group: AgentMapGroup | null; actionId: string; pages: number; runId: string }
 
 declare module 'claude-code' {
   interface PluginState {

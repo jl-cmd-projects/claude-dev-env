@@ -59,9 +59,28 @@ const buttons = async (ui: Mounted, prefix: string) => (await ui.findAll({ type:
 const labels = async (ui: Mounted, prefix: string) => (await buttons(ui, prefix)).map(button => String(button.props['label']))
 const nowOn = async (ui: Mounted) => (await ui.findAll({ type: 'Text' })).find(text => text.props['size'] === 'title')
 const press = async (ui: Mounted, prefix: string, index = 0) => ui.press({ key: (await buttons(ui, prefix))[index]!.key! })
-const openPlan = async (ui: Mounted) => {
-  await press(ui, 'move:')
-  await ui.press({ key: 'views' })
+const openSteps = async (ui: Mounted) => press(ui, 'move:')
+const stepsShown = async (ui: Mounted): Promise<string[]> => {
+  const seen: string[] = []
+  for (const move of await buttons(ui, 'move:')) {
+    await ui.press({ key: move.key! })
+    seen.push(...(await labels(ui, 'step:')))
+    await ui.press({ key: move.key! })
+  }
+  return seen
+}
+const learnedShown = async (ui: Mounted): Promise<string> => {
+  const seen: string[] = []
+  for (const move of await buttons(ui, 'move:')) {
+    await ui.press({ key: move.key! })
+    for (const step of await buttons(ui, 'step:')) {
+      await ui.press({ key: step.key! })
+      seen.push(await words(ui))
+      await ui.press({ key: step.key! })
+    }
+    await ui.press({ key: move.key! })
+  }
+  return seen.join(' ')
 }
 
 const ANY_DETAIL = /[A-Za-z]\.[a-z]{2}|\$ |\d/
@@ -153,7 +172,7 @@ test('with no plan the three moves follow the work: understand, make, check', as
   await ui.unmount()
 })
 
-test('a person presses from the closed map to the plan, each of the four views, and an action with its command and result', async ($, on) => {
+test('a person presses from the closed map into a step and an action, on every surface, and folds it all', async ($, on) => {
   mock.clock(on)
   engine(on, { 'npm test': { result: {}, text: 'Exit code 1\n2 tests failed: login', isError: true } })
   await prompt($, 'Make the login test pass today')
@@ -162,38 +181,16 @@ test('a person presses from the closed map to the plan, each of the four views, 
   await bash($, 'npm test', 'Run the tests')
   for (const surface of SURFACES) {
     const ui = await mounted($, surface)
-    expect(await buttons(ui, 'view:')).toHaveLength(0)
-    await openPlan(ui)
-    expect(await labels(ui, 'view:')).toEqual(['Plan', 'Timeline', 'Places', 'Branches'])
-    expect(await labels(ui, 'list:')).toEqual(['✓ Step A', '● Step B ✕', '○ Step C'])
-    expect(await words(ui)).not.toContain('Run the tests failed')
-
-    for (const view of ['timeline', 'branches']) {
-      await ui.press({ key: `view:${view}` })
-      expect(await buttons(ui, 'mark:')).toHaveLength(2)
-      await press(ui, 'mark:', 1)
-      expect(await words(ui)).toContain('Run the tests failed')
-      expect(await buttons(ui, 'mark:')).toHaveLength(2)
-    }
-
-    await ui.press({ key: 'view:places' })
-    expect((await buttons(ui, 'place:')).map(place => place.key)).toEqual(['place:src folder', 'place:Tests'])
-    expect(await labels(ui, 'place:')).toEqual(surface === 'desktop' ? ['src folder', 'Tests'] : ['src folder', '● Tests'])
-    if (surface === 'desktop') expect((await ui.findAll({ type: 'Svg' })).map(picture => picture.props['alt'])).toEqual(['src folder', 'Tests'])
-    await ui.press({ key: 'place:Tests' })
-    expect(await labels(ui, 'action:')).toEqual(['✕ Run the tests failed'])
-    await press(ui, 'action:')
-    expect(await words(ui)).toContain('Run the tests failed')
-    await press(ui, 'action:')
-    expect(await words(ui)).not.toContain('Run the tests failed')
-
-    await ui.press({ key: 'view:plan' })
-    await press(ui, 'list:', 1)
+    expect(await buttons(ui, 'all-steps')).toHaveLength(0)
+    await press(ui, 'move:', 1)
+    expect(await buttons(ui, 'views')).toHaveLength(0)
+    expect(await labels(ui, 'step:')).toEqual(surface === 'desktop' ? ['Step B'] : ['▶ Step B'])
+    await press(ui, 'step:')
     expect(await labels(ui, 'part:')).toEqual(['⌕ Read login.ts', '✕ Run the tests failed'])
-    await press(ui, 'list:', 1)
-    expect(await buttons(ui, 'part:')).toHaveLength(0)
+    await press(ui, 'part:', 1)
+    expect(await words(ui)).toContain('Run the tests failed')
     await ui.press({ key: 'all-steps' })
-    expect(await buttons(ui, 'view:')).toHaveLength(0)
+    expect(await buttons(ui, 'step:')).toHaveLength(0)
     await ui.unmount()
   }
 })
@@ -234,24 +231,8 @@ test('without the model, now is the current step in plain words, or the kind of 
   await listed($, ['Rebuild the login code in src/login.ts', 'in_progress'])
   expect((await nowOn(ui))?.text).toBe('Rebuilding login code')
   await readFile($, '/work/login.ts')
-  await openPlan(ui)
-  expect(await words(ui)).toContain('Now: Reading login.ts for “Rebuild the login code in src/login.ts”.')
   await listed($, ['Rebuild the login code in src/login.ts', 'completed'])
   expect((await nowOn(ui))?.text).toBe('Finishing up')
-  await ui.unmount()
-})
-
-test('in the plan, an old sentence from the agent gives way to what it does now', async ($, on) => {
-  mock.clock(on)
-  engine(on)
-  await plan($, 'in_progress')
-  await say($, 'Let me look at the build.')
-  const ui = await mounted($)
-  await openPlan(ui)
-  await readFile($, '/work/0.ts')
-  expect(await words(ui)).toContain('Now: Looking at the build.')
-  for (let index = 1; index < 9; index += 1) await readFile($, `/work/${index}.ts`)
-  expect(await words(ui)).toContain('Now: Reading 8.ts for “Step A”.')
   await ui.unmount()
 })
 
@@ -261,14 +242,16 @@ test('bug 1: after a slash command the goal is the new request', async ($, on) =
   const ui = await mounted($)
   await prompt($, 'Make the login test pass today')
   expect(await words(ui)).not.toContain('⚑')
-  await openPlan(ui)
-  expect(await words(ui)).toContain('You asked: Make the login test pass today')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading: make login test pass')
   await prompt($, '/review the signup page for bugs', 'review')
-  expect(await words(ui)).toContain('You asked: the signup page for bugs')
-  await prompt($, '/deploy', 'deploy')
-  expect(await words(ui)).toContain('You asked: Run /deploy')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
+  await prompt($, '/fix the signup form for phones', 'fix')
+  await readFile($, '/work/a.ts')
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
   await prompt($, 'yes')
-  expect(await words(ui)).toContain('You asked: Run /deploy')
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
   await ui.unmount()
 })
 
@@ -278,10 +261,9 @@ test('bug 2: work done before any step starts comes ahead of the planned steps',
   await plan($, 'completed', 'pending', 'pending')
   await readFile($, '/work/a.ts')
   const ui = await mounted($, 'terminal')
-  await openPlan(ui)
-  expect(await labels(ui, 'list:')).toEqual(['✓ Step A', '● Looking around', '○ Step B', '○ Step C'])
+  expect(await stepsShown(ui)).toEqual(['✓ Step A', '▶ Looking around', '○ Step B', '○ Step C'])
   await plan($, 'completed', 'in_progress', 'pending')
-  expect(await labels(ui, 'list:')).toEqual(['✓ Step A', '✓ Looking around', '● Step B', '○ Step C'])
+  expect(await stepsShown(ui)).toEqual(['✓ Step A', '✓ Looking around', '▶ Step B', '○ Step C'])
   await ui.unmount()
 })
 
@@ -289,14 +271,14 @@ test('bug 3: what was learned for one request does not show for the next', async
   mock.clock(on)
   engine(on)
   await prompt($, 'Make the login test pass today')
-  await plan($, 'completed')
+  await plan($, 'in_progress')
   await say($, 'The cookie expires far too early.')
-  const ui = await mounted($)
-  await openPlan(ui)
-  expect(await words(ui)).toContain('Just learned: The cookie expires far too early.')
+  const ui = await mounted($, 'terminal')
+  expect(await learnedShown(ui)).toContain('Learned: The cookie expires far too early.')
+  await plan($, 'completed')
   await prompt($, 'Write the release notes for Friday')
   expect(await words(ui)).not.toContain('cookie')
-  expect(await words(ui)).toContain('You asked: Write the release notes for Friday')
+  expect(await learnedShown(ui)).not.toContain('cookie')
   await ui.unmount()
 })
 
@@ -345,12 +327,11 @@ test('bug 6: one task at a time shows as under way', async ($, on) => {
   engine(on)
   for (const subject of ['Build it', 'Test it']) await call($, { tool: 'TaskCreate', subject, description: '' })
   const ui = await mounted($, 'terminal')
-  await openPlan(ui)
   await task($, '1', 'in_progress')
   await task($, '2', 'in_progress')
-  expect(await labels(ui, 'list:')).toEqual(['◐ Build it', '● Test it'])
+  expect(await stepsShown(ui)).toEqual(['○ Build it', '▶ Test it'])
   await task($, '2', 'completed')
-  expect(await labels(ui, 'list:')).toEqual(['● Build it', '✓ Test it'])
+  expect(await stepsShown(ui)).toEqual(['▶ Build it', '✓ Test it'])
   await ui.unmount()
 })
 
@@ -433,8 +414,7 @@ test('an idle map keeps its moves, so a step opens without another button', asyn
   expect(await ui.find({ type: 'Svg' })).toBeUndefined()
   await plan($, 'completed', 'completed')
   expect(await words(ui)).toBe('Done 2 of 2 steps ✓ Step A ✓ Step B')
-  await openPlan(ui)
-  expect(await buttons(ui, 'list:')).toHaveLength(2)
+  expect(await stepsShown(ui)).toHaveLength(2)
   await ui.unmount()
 })
 
@@ -525,12 +505,11 @@ test('between milestones the model is asked at most once a minute, less after a 
   }
   const ui = await mounted($, 'terminal')
   await work(4)
-  await openPlan(ui)
   expect(asks).toBe(0)
-  expect(await labels(ui, 'list:')).toEqual(['● Looking around'])
+  expect(await stepsShown(ui)).toEqual(['▶ Looking around'])
   await work(1)
   expect(asks).toBe(1)
-  expect(await labels(ui, 'list:')).toEqual(['● Fix sign in'])
+  expect(await stepsShown(ui)).toEqual(['▶ Fix sign in'])
   await work(12)
   expect(asks).toBe(1)
   reply = () => {
@@ -539,7 +518,7 @@ test('between milestones the model is asked at most once a minute, less after a 
   await clock.advance(60_000)
   await clock.settle()
   expect(asks).toBe(2)
-  expect(await labels(ui, 'list:')).toEqual(['● Fix sign in'])
+  expect(await stepsShown(ui)).toEqual(['▶ Fix sign in'])
   reply = () => answered({ ...LABELS, group: 'Test sign in', isNewGroup: true, learned: '' })
   await work(6)
   await clock.advance(60_000)
@@ -548,7 +527,7 @@ test('between milestones the model is asked at most once a minute, less after a 
   await clock.advance(60_000)
   await clock.settle()
   expect(asks).toBe(3)
-  expect(await labels(ui, 'list:')).toEqual(['✓ Fix sign in', '● Test sign in'])
+  expect(await stepsShown(ui)).toEqual(['✓ Fix sign in', '▶ Test sign in'])
   await ui.unmount()
 })
 
@@ -566,8 +545,6 @@ test('labels that arrive after a new request are dropped', async ($, on) => {
   await clock.settle()
   const ui = await mounted($)
   expect(await words(ui)).not.toContain('Sign in that lasts')
-  await openPlan(ui)
-  expect(await words(ui)).toContain('You asked: Write the release notes for Friday')
   await ui.unmount()
 })
 
@@ -613,11 +590,10 @@ test('the desktop plan tool moves steps by place, and old work stays on the rout
   await change({ items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
   await bash($, 'make')
   await change({ advance: true })
-  const ui = await mounted($)
-  await openPlan(ui)
-  expect(await labels(ui, 'list:')).toEqual(['✓ Build it', '● Test it'])
+  const ui = await mounted($, 'terminal')
+  expect(await stepsShown(ui)).toEqual(['✓ Build it', '▶ Test it'])
   await change({ items: [{ content: 'Write the notes', status: 'in_progress' }] })
-  expect(await labels(ui, 'list:')).toEqual(['✓ Build it', '● Write the notes'])
+  expect(await stepsShown(ui)).toEqual(['✓ Build it', '▶ Write notes'])
   await ui.unmount()
 })
 

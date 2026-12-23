@@ -1,7 +1,7 @@
 import type { RenderElement } from 'claude-code'
 
 import type { AgentMapAction } from '../types'
-import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, VIEWS, VIEW_ORDER, groupOf, isClosed, isOpened, newest, pressAction, pressAllSteps, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, pressView, showEarlier } from './drill'
+import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressClose, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, pressStuck, showEarlier } from './drill'
 import type { GroupView } from './drill'
 import { moveHolding, movesOf, stepMarksOf } from './moves'
 import type { MoveView } from './moves'
@@ -13,7 +13,6 @@ import { CARD_FILL, GAP_CELLS } from './scene'
 import type { Scene, Table } from './scene'
 import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, glyphOf, hasContent, standingOf, stepsOf } from './view'
 import type { Mark, Standing } from './view'
-import { DRAWINGS } from './views'
 
 type Look = { glyph: string; bar: string; ink: string }
 
@@ -74,12 +73,7 @@ function header(table: Table, scene: Scene): RenderElement {
       </Box>
       {!isClosed(scene.drill) && (
         <Box flexShrink={0} gap={GAP_CELLS}>
-          {scene.drill.view === 'map' && (
-            <Button key="views" plain dimColor label="Other views" onPress={scene.press(pressView('plan'))}>
-              <Text dimColor>⋯</Text>
-            </Button>
-          )}
-          <Button key="all-steps" plain dimColor label="Close" onPress={scene.press(pressAllSteps)}>
+          <Button key="all-steps" plain dimColor label="Close" onPress={scene.press(pressClose)}>
             <Text dimColor>✕</Text>
           </Button>
         </Box>
@@ -388,31 +382,15 @@ function moveSteps(table: Table, scene: Scene): RenderElement | null {
   )
 }
 
-function overview(table: Table, scene: Scene, view: keyof typeof VIEWS): RenderElement {
-  const { Box, Button } = table
-  return (
-    <Box flexDirection="column" gap="xs">
-      <Box gap={GAP_CELLS} flexWrap="wrap">
-        {VIEW_ORDER.map(each => (
-          <Button key={`view:${each}`} label={VIEWS[each]} variant={each === view ? 'primary' : 'secondary'} onPress={scene.press(pressView(each))} />
-        ))}
-      </Box>
-      {DRAWINGS[view](table, scene)}
-    </Box>
-  )
-}
-
 export function drawMap(table: Table, scene: Scene): RenderElement {
   const { Box } = table
   const { journal, drill, isWorking } = scene
-  const { view } = drill
-  const isInMove = view === 'map' && drill.moveId !== '' && (drill.group?.kind === 'step' || drill.group?.kind === 'part')
+  const isInMove = drill.moveId !== '' && (drill.group?.kind === 'step' || drill.group?.kind === 'part')
   return (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       {header(table, scene)}
-      {view === 'map' && hasContent(journal, isWorking) && route(table, scene)}
-      {view === 'map' && drill.moveId !== '' && moveSteps(table, scene)}
-      {view !== 'map' && overview(table, scene, view)}
+      {hasContent(journal, isWorking) && route(table, scene)}
+      {drill.moveId !== '' && moveSteps(table, scene)}
       {!isInMove && detail(table, scene)}
     </Box>
   )

@@ -1,23 +1,12 @@
 import type { AgentMapAction } from '../types'
 import { FAILED, KINDS } from './view'
 
-export const PIPS_HEIGHT = 5
-export const BRANCH_HEIGHT = 40
 export const TILE_HEIGHT = 24
 export const ICON_SIZE = 16
 
 export type Focus = 'none' | 'lit' | 'faded'
 type Icon = 'look' | 'change' | 'run' | 'helper' | 'failed'
 
-const PIP_SLOT = 12
-const PIP_WIDTH = 10
-const MOST_PIPS = 12
-const STRETCHED_WIDTH = 2000
-const LINE_COLOR = '#808080'
-const BRANCH_WIDTH = 24
-const TRUNK_TOP = 11
-const HELPER_TOP = 31
-const DOT = 6
 const LEAD_WIDTH = 24
 const FOLLOWER_WIDTH = 16
 const TILE_INSET = 1
@@ -38,27 +27,6 @@ export const colorOf = (action: AgentMapAction): string => (action.outcome === '
 const liveClass = (action: AgentMapAction): string => (action.outcome === 'running' ? ' class="live"' : '')
 const picture = (width: number, height: number, body: string, shape = `width="${width}" height="${height}"`): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" ${shape}>${STYLE}${body}</svg>`
-
-const pip = (action: AgentMapAction, index: number): string =>
-  `<rect${liveClass(action)} x="${index * PIP_SLOT}" y="0" width="${PIP_WIDTH}" height="${PIPS_HEIGHT}" rx="1" fill="${colorOf(action)}"/>`
-
-export function pips(actions: readonly AgentMapAction[]): string {
-  const shown = actions.slice(-MOST_PIPS)
-  const width = shown.length * PIP_SLOT
-  return picture(width, PIPS_HEIGHT, shown.map(pip).join(''), `width="${width}" height="${PIPS_HEIGHT}" preserveAspectRatio="xMinYMid meet"`)
-}
-
-export function branch(action: AgentMapAction): string {
-  const middle = BRANCH_WIDTH / 2
-  const isHelper = action.kind === 'helper'
-  const trunk = `<path d="M0 ${TRUNK_TOP}H${BRANCH_WIDTH}" stroke="${LINE_COLOR}" stroke-width="2"/>`
-  const back = action.outcome === 'running' ? '' : `M${middle} ${HELPER_TOP}Q${BRANCH_WIDTH} ${HELPER_TOP} ${BRANCH_WIDTH} ${TRUNK_TOP}`
-  const fork = isHelper ? `<path d="M0 ${TRUNK_TOP}Q0 ${HELPER_TOP} ${middle} ${HELPER_TOP}${back}" fill="none" stroke="${KINDS.helper.color}" stroke-width="2"/>` : ''
-  const top = isHelper ? HELPER_TOP : TRUNK_TOP
-  const cross = action.outcome === 'failed' ? `<path d="M${middle - 3} ${top - 3}l6 6m0 -6l-6 6" stroke="#111111" stroke-width="2"/>` : ''
-  const dot = `<circle${liveClass(action)} cx="${middle}" cy="${top}" r="${DOT}" fill="${colorOf(action)}"/>`
-  return picture(BRANCH_WIDTH, BRANCH_HEIGHT, trunk + fork + dot + cross, `width="${STRETCHED_WIDTH}" height="${BRANCH_HEIGHT}" preserveAspectRatio="none"`)
-}
 
 const iconOf = (action: AgentMapAction): Icon => (action.outcome === 'failed' ? 'failed' : action.kind)
 

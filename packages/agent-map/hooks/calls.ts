@@ -1,5 +1,4 @@
 import type { AgentMapKind, AgentMapOutcome } from '../types'
-import { doing } from './plain'
 import { placeFor } from './places'
 import { boundedHead } from './redact'
 import { safeLine } from './text'
@@ -69,12 +68,6 @@ export function labelOf(call: ToolCall): string {
   if (shape.target === '') return safeLine(shape.verb, LABEL_LIMIT)
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return safeLine(`${shape.verb} ${named}`, LABEL_LIMIT)
-}
-
-export function doingOf(call: ToolCall): string {
-  const label = labelOf(call)
-  if (shapeOf(text(call.tool)).kind === 'helper') return `Handing “${safeLine(call['description'], LABEL_LIMIT) || 'a task'}” to a helper`
-  return doing(label) || `Working on “${label}”`
 }
 
 export const placeOf = (call: ToolCall): string =>

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, attemptOf, doingOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
+import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
 import type { PlanChange, ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED, isClosed } from './drill'
@@ -17,8 +17,8 @@ import { EMPTY_JOURNAL } from './steps'
 import { safeLine } from './text'
 import { hasContent, isMapOpen } from './view'
 
-const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-4' })
-const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-7' })
+const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-5' })
+const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-8' })
 
 const OWN_ROW = 'agent-map'
 const SIBLING_ROW = 'session-strip'
@@ -115,7 +115,7 @@ export const register: Register = on => {
       return next(e)
     }
     const question = isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : ''
-    await apply($, { kind: 'turnEnded', isAnswered, answer: firstSentence(e.answer, SENTENCE_LIMIT), question })
+    await apply($, { kind: 'turnEnded', isAnswered, question })
     return next(e)
   })
 
@@ -160,7 +160,7 @@ export const register: Register = on => {
       return next(e)
     }
     const id = e.tool_use_id
-    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), doing: doingOf(call), place: placeOf(call), attempt: attemptOf(call) })
+    await apply($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call), attempt: attemptOf(call) })
     const answer = await next(e).catch(async (error: unknown) => {
       await apply($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
       throw error

@@ -1,6 +1,6 @@
 import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, AgentMapStep } from '../types'
 import { stuckOn } from './journal'
-import { bigPicture, doing, fewWords, openingWords, withReason } from './plain'
+import { bigPicture, doing, fewWords, openingWords } from './plain'
 import { isUnfinishedPlan } from './steps'
 
 type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
@@ -15,7 +15,6 @@ export type StepView = {
   failures: number
 }
 export type Mark = 'done' | 'now' | 'planned'
-export type PlaceView = { id: string; actions: readonly AgentMapAction[]; isHere: boolean }
 
 export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: string }> = {
   look: { glyph: '⌕', color: '#7d8896', lane: 'Looked' },
@@ -26,14 +25,12 @@ export const KINDS: Record<AgentMapKind, { glyph: string; color: string; lane: s
 export const KIND_ORDER = Object.keys(KINDS) as AgentMapKind[]
 export const DONE_COLOR = '#2fa57a'
 export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as const
-export const STATUS_GLYPHS: Record<AgentMapStatus, string> = { completed: '✓', in_progress: '●', paused: '◐', pending: '○' }
 
 const PLACEHOLDER_TITLES: Record<AgentMapKind, string> = { look: 'Looking around', change: 'Making changes', run: 'Running commands', helper: 'Helpers at work' }
 export const NEEDS_PERSON = 'Needs you'
 export const NOW_WORDS = 6
 export const ADDS_WORDS = 6
 export const STEP_WORDS = 3
-const NOW_LASTS_ACTIONS = 8
 
 const callsIn = (action: AgentMapAction): number => Math.max(1, action.helperCalls)
 const countOf = (actions: readonly AgentMapAction[], kind: AgentMapKind): number =>
@@ -116,19 +113,11 @@ function doingOf(journal: AgentMapJournal): string {
   return action && subject ? `${DOING_BY_KIND[action.kind]}: ${subject}` : 'Reading your request'
 }
 
-function sentenceOf(journal: AgentMapJournal): string {
-  if (journal.now.sentence && journal.now.age <= NOW_LASTS_ACTIONS) return journal.now.sentence
-  const title = journal.steps.find(step => step.id === journal.currentStepId)?.title ?? ''
-  const action = latestAction(journal)
-  if (action && (action.stepId === journal.currentStepId || !title)) return withReason(action.doing, title)
-  return title ? `Starting on “${title}”.` : 'Reading your request.'
-}
-
 type Resting = Omit<Standing, 'stuckActionId'>
 
 function restingStanding(journal: AgentMapJournal): Resting {
-  const resting = (word: string, tone: Tone, now: string, sentence = now): Resting => ({ word, tone, now, sentence })
-  if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early', 'It stopped before it finished.')
+  const resting = (word: string, tone: Tone, now: string): Resting => ({ word, tone, now, sentence: now })
+  if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
   const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
   const helpers = atWork.reduce((sum, action) => sum + Math.max(1, action.helpers.filter(helper => helper.isRunning).length), 0)
   if (helpers) return resting('Waiting', 'suggestion', helpers === 1 ? 'A helper is working' : 'Helpers are working')
@@ -136,7 +125,7 @@ function restingStanding(journal: AgentMapJournal): Resting {
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
   const added = gainOf(journal) || (plan.length ? `${plan.length} of ${plan.length} steps` : 'Nothing left to do')
-  return resting('Done', 'success', added, journal.answer || added)
+  return resting('Done', 'success', added)
 }
 
 export function standingOf(journal: AgentMapJournal, isWorking: boolean): Standing {
@@ -147,11 +136,6 @@ export function standingOf(journal: AgentMapJournal, isWorking: boolean): Standi
   }
   if (!isWorking) return { ...restingStanding(journal), stuckActionId: '' }
   const stuck = stuckOn(journal)
-  return { word: stuck ? 'Stuck' : '', tone: stuck ? 'error' : 'suggestion', now: doingOf(journal), sentence: sentenceOf(journal), stuckActionId: stuck?.id ?? '' }
-}
-
-export function placesOf(journal: AgentMapJournal): PlaceView[] {
-  const actions = actionsOf(journal)
-  const here = actions.at(-1)?.place
-  return [...new Set(actions.map(action => action.place))].map(id => ({ id, actions: actions.filter(action => action.place === id), isHere: id === here }))
+  const now = doingOf(journal)
+  return { word: stuck ? 'Stuck' : '', tone: stuck ? 'error' : 'suggestion', now, sentence: now, stuckActionId: stuck?.id ?? '' }
 }

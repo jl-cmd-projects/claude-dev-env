@@ -72,9 +72,6 @@ export function firstSentence(said: string, limit: number): string {
 export const closingQuestion = (answer: string, limit: number): string =>
   clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
 
-export const withReason = (activity: string, stepTitle: string): string =>
-  ended(stepTitle ? `${activity} for “${stepTitle.replace(TRAILING_MARK, '')}”` : activity)
-
 const COMMAND_NAME = /^\s*\/[\w:.-]+\s*/
 
 export function requestWords(said: string, isCommand: boolean): string {

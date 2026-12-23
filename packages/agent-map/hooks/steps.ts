@@ -16,7 +16,6 @@ export const EMPTY_JOURNAL: AgentMapJournal = {
   learned: '',
   question: '',
   waitingFor: '',
-  answer: '',
   ending: 'none',
   serial: 0,
 }
