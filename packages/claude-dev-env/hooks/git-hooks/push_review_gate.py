@@ -112,7 +112,6 @@ def record_review_report(report: object) -> None:
         findings_by_blocked_commit[commit] = findings[:MAXIMUM_FINDINGS_CHARACTERS]
     else:
         all_passed.append(commit)
-        findings_by_blocked_commit = {}
     _write_state(marker["branch_key"], all_passed, findings_by_blocked_commit)
 
 
@@ -130,7 +129,7 @@ def review_allows_push(
 
     Args:
         repo_dir: The repository being pushed from.
-        base_commit: The merge base of the pushed commit, empty when the push is not checked.
+        base_commit: The merge base of the pushed commit, empty when no base branch is found.
         local_object: The object name git is about to push.
         remote_ref: The remote ref that receives it.
         remote: The remote name or address git was given.
@@ -141,7 +140,7 @@ def review_allows_push(
     """
     environment = os.environ if all_environment is None else all_environment
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
-    if not is_agent or not base_commit or not _is_network_remote(repo_dir, remote):
+    if not is_agent or not _is_network_remote(repo_dir, remote):
         return True
     common_directory, commit = _git(
         repo_dir,
@@ -156,6 +155,8 @@ def review_allows_push(
     all_passed, findings_by_blocked_commit = _read_state(branch_key)
     all_state_files = _state_path(branch_key).parent.glob("*.json")
     if any(commit in _read_state(each_file.stem)[0] for each_file in all_state_files):
+        if findings_by_blocked_commit:
+            _write_state(branch_key, all_passed, {})
         return True
     rounds = len(findings_by_blocked_commit)
     if rounds >= BLOCKING_ROUND_LIMIT:
@@ -165,10 +166,11 @@ def review_allows_push(
         return True
     if commit in findings_by_blocked_commit:
         sys.stderr.write(BLOCKED_COMMIT_MESSAGE.format(findings=findings_by_blocked_commit[commit]))
+    diff_command = f"git diff {base_commit} {commit}" if base_commit else f"git log -p {commit} --not --remotes"
     sys.stderr.write(
         REFUSAL_MESSAGE.format(
             commit=commit,
-            base=base_commit,
+            diff_command=diff_command,
             branch_key=branch_key,
             rounds=rounds,
             limit=BLOCKING_ROUND_LIMIT,

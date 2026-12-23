@@ -177,6 +177,24 @@ def test_any_network_push_address_gets_the_gate(repo: Path) -> None:
     assert _push(repo).returncode != 0
 
 
+def test_a_push_with_no_base_branch_still_needs_a_review(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    _git(repo, "branch", "-D", "main")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes" in refused.stderr
+
+
+def test_a_late_pass_for_an_older_commit_keeps_newer_findings(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    older = _marker(_push(repo).stderr, 0)
+    _commit(repo, "two.txt")
+    _subagent_stops(f"newer-finding\n{_marker(_push(repo).stderr, 1)}")
+    _subagent_stops(older)
+    assert "newer-finding" in _push(repo).stderr
+
+
 @pytest.mark.parametrize(
     "report",
     [

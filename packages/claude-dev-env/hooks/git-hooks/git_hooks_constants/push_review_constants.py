@@ -21,7 +21,7 @@ MARKER_PATTERN: re.Pattern[str] = re.compile(
 REFUSAL_MESSAGE: str = (
     "Review gate: commit {commit} has no passing review ({rounds} of {limit} blocking rounds used on this branch).\n"
     "Spawn a reviewer subagent with the Agent tool, wait for it to finish, then push again. Give it this prompt:\n\n"
-    "Review `git diff {base} {commit}` in {repository}. Report each blocking finding: a bug, a broken test, "
+    "Review `{diff_command}` in {repository}. Report each blocking finding: a bug, a broken test, "
     "a security hole, or a broken repository rule. End your reply with this line, with the number of "
     "blocking findings in place of <count>:\n"
     "REVIEW-VERDICT {branch_key} {commit} blocking=<count>\n"
