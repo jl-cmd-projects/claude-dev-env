@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 DEFAULT_TIMEOUT_SECONDS = 30
 MAX_TIMEOUT_SECONDS = 60
 STATE_DIRECTORY_NAME = "antigravity-hook-bridge"
@@ -43,3 +45,18 @@ MULTI_EDIT_CLAUDE_TOOL_NAME = "MultiEdit"
 SWARM_TOOL_NAME = "swarm"
 SWARM_ADD_ACTION = "add"
 SWARM_ADD_CLAUDE_TOOL_NAME = "Agent"
+SUBAGENT_STOP_EVENT = "SubagentStop"
+SUBAGENT_SYSTEM_SOURCE = "SYSTEM"
+ANTIGRAVITY_GENERIC_TYPE = "GENERIC"
+ANTIGRAVITY_SYSTEM_CLOSE_TAG = "</SYSTEM_MESSAGE>"
+TRANSCRIPT_COMPACT_NAME = "transcript.jsonl"
+TRANSCRIPT_FULL_NAME = "transcript_full.jsonl"
+SUBAGENT_CREATED_MARKER = "Created the following subagent:"
+MAX_SEEN_SUBAGENT_STOPS = 200
+SUBAGENT_CREATED_PATTERN = re.compile(
+    r'^(?:(?:Created|Completed) At: [^\n]*\n)*Created the following subagent:\s*\{[^{}]*?"conversationId"\s*:\s*"([^"]+)"',
+    re.DOTALL,
+)
+SUBAGENT_MESSAGE_HEADER_PATTERN = re.compile(
+    r"(?:^|\n)\[Message\]\s+timestamp=\S+\s+sender=([^\s/]+)\s+priority=\S+\s+content=",
+)
