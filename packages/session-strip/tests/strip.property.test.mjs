@@ -256,6 +256,14 @@ test('a command that handles a credential hides its description', () => {
   }
 })
 
+test('a short word a command passes to a one letter flag is not shown', () => {
+  for (const command of ['unzip -P letmein a.zip', 'redis-cli -a letmein ping', 'mysql -pletmein main', "tool -x 'letmein'"]) {
+    assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with Letmein', command, type: 'shell' }] }), 'a command', command)
+  }
+  const kept = { description: 'Run the cart tests', command: 'pytest -q tests/test_cart.py', type: 'shell' }
+  assert.equal(waitingOn({ background_tasks: [kept] }), 'Run the cart tests')
+})
+
 test('a one word command does not hide a description that uses the word', () => {
   for (const [description, command] of [['Make sure the migrations run', 'make'], ['Test the parser', 'test']]) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)

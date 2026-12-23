@@ -41,6 +41,7 @@ const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
 const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey)s?\b/i
 const LOGS_IN = /\blogin\b/i
+const FLAG_VALUE = /(?<=(?:^|\s)-[A-Za-z]\s*["']?)\p{L}+(?=["']?(?:\s|$))/gu
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
 const TOKEN_LIMIT = 24
@@ -215,7 +216,8 @@ function isFromCommand(said: string, command: string): boolean {
   if (CREDENTIAL_WORD.test(command) || LOGS_IN.test(command)) return true
   const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
   const hasSharedLongWord = ofSaid.split(' ').some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
-  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedLongWord
+  const hasFlagValue = (command.match(FLAG_VALUE) ?? []).some(flagged => ofSaid.includes(wordsOf(flagged)))
+  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedLongWord || hasFlagValue
 }
 
 function taskName(task: unknown): string {
