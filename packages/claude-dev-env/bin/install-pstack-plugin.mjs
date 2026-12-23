@@ -544,6 +544,17 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
 
 const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json');
 
+function installedPluginEntries(claudeRoot, pluginIdentifier) {
+    let installedPlugins;
+    try {
+        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
+    } catch {
+        return [];
+    }
+    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
+    return Array.isArray(allEntries) ? allEntries : [];
+}
+
 /**
  * Read whether the home folder's project install of one plugin pins an older version than the user install.
  *
@@ -561,14 +572,7 @@ const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json'
  */
 export function staleHomeFolderInstall(claudeRoot, pluginIdentifier) {
     if (!claudeRoot) return null;
-    let installedPlugins;
-    try {
-        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
-    } catch {
-        return null;
-    }
-    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
-    if (!Array.isArray(allEntries)) return null;
+    const allEntries = installedPluginEntries(claudeRoot, pluginIdentifier);
     const userVersion = allEntries.find(eachEntry => eachEntry?.scope === 'user')?.version;
     if (!userVersion) return null;
     const homeFolder = dirname(resolve(claudeRoot));
@@ -629,13 +633,20 @@ function identifiersLeftToAccountSync(allRequestedSpecs, host, homeDirectory, en
     if (!isCloudSession) return allSyncedIdentifiers;
     for (const eachSpec of allRequestedSpecs) {
         if (!allSyncedIdentifiers.has(eachSpec.pluginIdentifier)) continue;
-        const versionsDirectory = definition.orphanedVersionsDirectory(homeDirectory, eachSpec);
-        const holdsLiveVersion = existsSync(versionsDirectory) && readdirSync(versionsDirectory).some(
-            versionName => !existsSync(join(versionsDirectory, versionName, ORPHANED_VERSION_MARKER)),
-        );
-        if (holdsLiveVersion) allSyncedIdentifiers.delete(eachSpec.pluginIdentifier);
+        if (holdsInstalledCopy(homeDirectory, eachSpec.pluginIdentifier)) {
+            allSyncedIdentifiers.delete(eachSpec.pluginIdentifier);
+        }
     }
     return allSyncedIdentifiers;
+}
+
+function holdsInstalledCopy(claudeRoot, pluginIdentifier) {
+    return installedPluginEntries(claudeRoot, pluginIdentifier).some(
+        eachEntry => eachEntry?.scope === 'user'
+            && typeof eachEntry.installPath === 'string'
+            && existsSync(eachEntry.installPath)
+            && !existsSync(join(eachEntry.installPath, ORPHANED_VERSION_MARKER)),
+    );
 }
 
 function installForHost(allRequestedSpecs, host, homeDirectory, environment, runCommand, findLockers) {
