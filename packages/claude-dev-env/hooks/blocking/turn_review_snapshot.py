@@ -203,15 +203,15 @@ def pulled_default_tip(repository_root: Path, all_known_commits: list[str]) -> s
     if remote_tip is None:
         return None
     shared_commit = merge_base(repository_root, HEAD_REVISION, remote_tip)
-    if shared_commit is None:
+    if shared_commit is None or shared_commit in all_known_commits:
         return None
     new_commits = _git_output(
         repository_root, ["rev-list", shared_commit, "--not", *all_known_commits], None
     )
-    commits_made_here = _commits_made_here(repository_root)
-    if not new_commits or commits_made_here is None:
+    if not new_commits:
         return None
-    if commits_made_here & set(new_commits.splitlines()):
+    commits_made_here = _commits_made_here(repository_root)
+    if commits_made_here is None or commits_made_here & set(new_commits.splitlines()):
         return None
     return shared_commit
 
