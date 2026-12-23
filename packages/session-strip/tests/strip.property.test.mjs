@@ -222,9 +222,9 @@ test('past two names the rest are counted, and a cron is a scheduled check', () 
   assert.equal(headline(stopped({ session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: a scheduled check')
 })
 
-test('with nothing to name, or in state saved before names, the waiting line keeps its words', () => {
-  assert.equal(headline(stopped({ background_tasks: [{}] })), HEADLINES.waiting)
-  assert.equal(view({ ...EMPTY, waits: 1, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting)
+test('with nothing to name, or in state saved before names, the waiting line still says what is waited on', () => {
+  assert.equal(headline(stopped({ background_tasks: [{}] })), '⏳ Waiting on: a background task')
+  assert.equal(view({ ...EMPTY, waits: 1, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: a background task')
 })
 
 holds('a waiting line stays one short line whatever the tasks are', fc.anything({ maxDepth: 3 }), anythingListed => {

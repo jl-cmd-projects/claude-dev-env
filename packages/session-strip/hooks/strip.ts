@@ -25,7 +25,7 @@ export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
   working: '⚙️ I am working',
-  waiting: '⏳ Not done. I am waiting on work that is still running',
+  waiting: '⏳ Waiting on: a background task',
   left: '⏸️ Not done. Work is left',
   stopped: '⏹️ I stopped before finishing',
   checking: '👀 Checking whether I am done',
@@ -204,7 +204,7 @@ function taskName(task: unknown): string {
   const said = text(description).slice(0, SCANNED)
   const isSafe = said !== text(command).slice(0, SCANNED) && !SECRET_LIKE.test(said)
   const kind = text(type)
-  return (isSafe ? clean(said, NAME_LIMIT) : '') || (kind && (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK))
+  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
