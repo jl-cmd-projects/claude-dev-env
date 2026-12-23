@@ -17,8 +17,12 @@ const ACTIONS_PER_LABEL = 5
 const LABELS_PER_SESSION = 60
 const MOST_MISSES = 4
 
+const isSpent = (pace: LabelPace): boolean => pace.asked >= LABELS_PER_SESSION || pace.misses >= MOST_MISSES
+
+export const queued = (pace: LabelPace, actionId: string): LabelPace => (isSpent(pace) ? { ...pace, batch: [] } : { ...pace, batch: [...pace.batch, actionId] })
+
 export function waitBeforeLabel(pace: LabelPace, now: number): number | null {
-  if (pace.asked >= LABELS_PER_SESSION || pace.misses >= MOST_MISSES) return null
+  if (isSpent(pace)) return null
   const isMilestone = pace.milestoneAt !== null
   if (!isMilestone && pace.batch.length < ACTIONS_PER_LABEL) return null
   const gap = (isMilestone ? MILESTONE_GAP_MS : LABEL_GAP_MS) * 2 ** pace.misses

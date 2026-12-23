@@ -766,3 +766,22 @@ test('the same failing run counts as stuck although another run passed between',
   expect(await words(ui)).toContain('Stuck')
   await ui.unmount()
 })
+
+test('a labelling call that throws is written to the debug log by name alone', async ($, on) => {
+  const clock = mock.clock(on)
+  const logged: string[] = []
+  on('model.complete', () => {
+    throw new TypeError('private words')
+  })
+  on('ui.log', (_, e) => {
+    logged.push(`${e.to} ${e.text}`)
+    return { value: undefined } as never
+  })
+  engine(on)
+  await prompt($, 'Make the login test pass today')
+  await plan($, 'completed')
+  await clock.advance(1_500)
+  await clock.settle()
+  expect(logged.join('\n')).toContain('debug labels:')
+  expect(logged.join('\n')).not.toContain('private words')
+})

@@ -9,7 +9,7 @@ import { CLOSED, isClosed } from './drill'
 import { LEARNED_LIMIT, record } from './journal'
 import type { JournalEvent } from './journal'
 import { labelRequest, labelsFrom } from './labels'
-import { FRESH_PACE, waitBeforeLabel } from './pace'
+import { FRESH_PACE, queued, waitBeforeLabel } from './pace'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain'
 import { boundedHead } from './redact'
 import type { Press } from './scene'
@@ -34,12 +34,17 @@ const pressing = ($: EngineInterface): Press => (next: (current: AgentMapDrill) 
 let pace = FRESH_PACE
 let sessionsEnded = 0
 
+const logFault = ($: EngineInterface) => (error: unknown): null => {
+  $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' })
+  return null
+}
+
 async function askForLabels($: EngineInterface, now: number): Promise<void> {
   const { batch, finishedStepId } = pace
   pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, finishedStepId: '', isBusy: true }
   const askedIn = sessionsEnded
   const question = { journal: await read($, journal), batch, finishedStepId }
-  const reply = await $.model.complete(labelRequest(question)).catch(() => null)
+  const reply = await $.model.complete(labelRequest(question)).catch(logFault($))
   if (askedIn !== sessionsEnded) return
   const labels = reply?.isAnswered ? labelsFrom(reply.text, question) : null
   pace = { ...pace, isBusy: false, misses: labels ? 0 : pace.misses + 1 }
@@ -61,7 +66,7 @@ async function label($: EngineInterface): Promise<void> {
   })
 }
 
-const labelInBackground = ($: EngineInterface): void => void label($).catch(() => undefined)
+const labelInBackground = ($: EngineInterface): void => void label($).catch(logFault($))
 
 async function labelMilestone($: EngineInterface, finishedStepId: string): Promise<void> {
   pace = { ...pace, milestoneAt: await $.clock.now(), finishedStepId }
@@ -162,7 +167,7 @@ export const register: Register = on => {
     })
     const said = answer as ToolAnswer
     await apply($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said), helperId: helperStarted(said) })
-    pace = { ...pace, batch: [...pace.batch, id] }
+    pace = queued(pace, id)
     labelInBackground($)
     return answer
   })
