@@ -245,6 +245,26 @@ def test_tracking_refs_moved_by_a_push_to_this_machine_are_not_reviewed(repo: Pa
     assert f"git log -p {head} --not --remotes=origin" in refused.stderr
 
 
+def test_a_remote_that_also_pushes_to_a_server_keeps_its_history(repo: Path) -> None:
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    network_address = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "set-url", "--push", "origin", network_address)
+    _git(repo, "remote", "set-url", "--add", "--push", "origin", str(mirror))
+    pushed = _push(repo)
+    assert pushed.returncode == 0, pushed.stderr
+
+
+def test_a_deleted_local_push_folder_still_counts_as_local(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    _git(repo, "remote", "add", "split", _git(repo, "remote", "get-url", "origin"))
+    _git(repo, "remote", "set-url", "--push", "split", str(repo.parent / "gone.git"))
+    _git(repo, "update-ref", "refs/remotes/split/main", "HEAD")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    assert _push(repo).returncode != 0
+
+
 def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Path) -> None:
     head = _commit(repo, "one.txt")
     _git(repo, "remote", "add", "upstream", "https://example.invalid/upstream.git")
@@ -271,6 +291,10 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Pa
         ("//localhost/C$/scratch/repo.git", False),
         ("\\\\localhost\\C$\\scratch\\repo.git", False),
         ("//127.0.0.1/C$/scratch/repo.git", False),
+        ("//LOCALHOST/C$/scratch/repo.git", False),
+        ("file://LocalHost/C$/scratch/repo.git", False),
+        ("file://127.0.0.1/C$/scratch/repo.git", False),
+        ("file:////127.0.0.1/C$/scratch/repo.git", False),
     ],
 )
 def test_only_a_file_address_on_another_machine_is_reviewed(

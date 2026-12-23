@@ -14,6 +14,7 @@ from git_hooks_constants import LOCAL_BRANCH_REFERENCE_PREFIX
 from git_hooks_constants.push_review_constants import (
     AGENT_SESSION_ENVIRONMENT_VARIABLE,
     AGENT_SESSION_VALUE,
+    ALL_PATH_SEPARATORS,
     ALL_STATE_DIRECTORY_SUBPATH,
     BLOCKED_COMMIT_MESSAGE,
     BLOCKED_KEY,
@@ -90,14 +91,18 @@ def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bo
 def _is_folder_on_this_machine(repo_dir: Path, address: str) -> bool:
     if NETWORK_REMOTE_PATTERN.match(address):
         return False
-    return address.startswith(FILE_ADDRESS_PREFIX) or (repo_dir / address).is_dir()
+    if address.startswith(FILE_ADDRESS_PREFIX) or any(each_mark in address for each_mark in ALL_PATH_SEPARATORS):
+        return True
+    return (repo_dir / address).is_dir()
 
 
 def _holds_server_history(repo_dir: Path, remote: str) -> bool:
     all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
-    return _is_network_remote(repo_dir, remote) and not any(
-        _is_folder_on_this_machine(repo_dir, each_address) for each_address in all_push_addresses
-    )
+    if not _is_network_remote(repo_dir, remote):
+        return False
+    if _is_network_remote(repo_dir, remote, "--push", "--all"):
+        return True
+    return not any(_is_folder_on_this_machine(repo_dir, each_address) for each_address in all_push_addresses)
 
 
 def _network_remote_names(repo_dir: Path) -> list[str]:
