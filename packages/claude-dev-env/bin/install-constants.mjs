@@ -200,6 +200,7 @@ export const CURSOR_HOOK_TIMEOUT_SECONDS = 10;
 export const CURSOR_GUIDANCE_HOOK_RELATIVE_PATH = Object.freeze(['session', 'cursor_agents_guidance.py']);
 export const CURSOR_OPEN_TASKS_HOOK_RELATIVE_PATH = Object.freeze(['blocking', 'open_tasks_stop_gate.py']);
 export const CLOSING_QUESTION_ROUND_HOOK_RELATIVE_PATH = Object.freeze(['blocking', 'closing_question_round_gate.py']);
+export const REVIEW_RECORDER_HOOK_RELATIVE_PATH = Object.freeze(['lifecycle', 'push_review_record.py']);
 export const ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS = Object.freeze([
     CURSOR_OPEN_TASKS_HOOK_RELATIVE_PATH,
     CLOSING_QUESTION_ROUND_HOOK_RELATIVE_PATH,

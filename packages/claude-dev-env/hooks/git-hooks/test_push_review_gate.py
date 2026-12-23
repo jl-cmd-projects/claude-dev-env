@@ -156,6 +156,27 @@ def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> No
     assert "Traceback" not in refused.stderr
 
 
+def test_a_fenced_verdict_counts_and_a_passed_commit_holds_under_another_name(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    refused = _push(repo)
+    _subagent_stops(f"No problems.\n```\n{_marker(refused.stderr, 0)}\n```")
+    assert _push(repo).returncode == 0
+    renamed = subprocess.run(
+        ["git", "push", "origin", "feat/work:feat/renamed"], cwd=repo, capture_output=True, check=False
+    )
+    assert renamed.returncode == 0
+
+
+def test_any_network_push_address_gets_the_gate(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    network_address = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "set-url", "--push", "origin", str(mirror))
+    _git(repo, "remote", "set-url", "--add", "--push", "origin", network_address)
+    assert _push(repo).returncode != 0
+
+
 @pytest.mark.parametrize(
     "report",
     [

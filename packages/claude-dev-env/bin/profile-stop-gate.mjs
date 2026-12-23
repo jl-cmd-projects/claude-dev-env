@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS } from './install-constants.mjs';
+import {
+    ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS,
+    REVIEW_RECORDER_HOOK_RELATIVE_PATH,
+} from './install-constants.mjs';
 import {
     discoverProfileSettingsPaths,
     hostConfigurationIndent,
@@ -11,6 +14,8 @@ import { normalizePathForComparison } from './resolve-install-root.mjs';
 import { writeFileAtomically } from './write-file-atomically.mjs';
 
 const STOP_EVENT_NAME = 'Stop';
+const SUBAGENT_STOP_EVENT_NAME = 'SubagentStop';
+const ALL_REMOVABLE_HOOK_RELATIVE_PATHS = [...ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS, REVIEW_RECORDER_HOOK_RELATIVE_PATH];
 const MANAGED_HOOKS_DIRECTORY_NAME = 'hooks';
 const SETTINGS_INDENT = '    ';
 
@@ -46,11 +51,11 @@ function isGateHook(eachHook, claudeHome, allHookRelativePaths = ALL_PROFILE_STO
     );
 }
 
-function stopHooks(settingsPath) {
+function stopHooks(settingsPath, eventName = STOP_EVENT_NAME) {
     const settingsText = readFileSync(settingsPath, 'utf8');
     if (!settingsText.trim()) return [];
     const settings = JSON.parse(settingsText);
-    const stopGroups = settings?.hooks?.[STOP_EVENT_NAME];
+    const stopGroups = settings?.hooks?.[eventName];
     if (!Array.isArray(stopGroups)) return [];
     return stopGroups.flatMap((eachGroup) => (Array.isArray(eachGroup?.hooks) ? eachGroup.hooks : []));
 }
@@ -146,7 +151,7 @@ export function unparsedSettingsMayHoldGate(settingsPath, claudeHome) {
         return true;
     }
     const comparableText = comparableCommand(settingsText.replace(/\\\\/g, '/'));
-    return ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS.some(
+    return ALL_REMOVABLE_HOOK_RELATIVE_PATHS.some(
         (eachRelativePath) => comparableText.includes(gateScriptCommandFragment(claudeHome, eachRelativePath)),
     );
 }
@@ -167,9 +172,9 @@ function profileGateHooks(settingsPath, claudeHome, hookRelativePath) {
  * @param {readonly string[]} hookRelativePath The gate script's path segments under the hooks directory.
  * @returns {boolean}
  */
-export function profileRunsItsOwnGate(settingsPath, claudeHome, hookRelativePath) {
+export function profileRunsItsOwnGate(settingsPath, claudeHome, hookRelativePath, eventName = STOP_EVENT_NAME) {
     const scriptPathSuffix = `/${comparableCommand(join(MANAGED_HOOKS_DIRECTORY_NAME, ...hookRelativePath))}`;
-    return stopHooks(settingsPath).some((eachHook) => typeof eachHook?.command === 'string'
+    return stopHooks(settingsPath, eventName).some((eachHook) => typeof eachHook?.command === 'string'
         && comparableCommand(eachHook.command).includes(scriptPathSuffix)
         && !isGateHook(eachHook, claudeHome, [hookRelativePath]));
 }
@@ -264,31 +269,71 @@ export function addStopGatesToProfiles(options) {
  * @returns {string[]} The settings paths that changed.
  */
 export function removeStopGatesFromProfiles(options) {
-    const allHookRelativePaths = options.allHookRelativePaths ?? ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS;
+    const allHookRelativePaths = options.allHookRelativePaths ?? ALL_REMOVABLE_HOOK_RELATIVE_PATHS;
     const allChangedPaths = [];
     for (const eachPath of options.allProfileSettingsPaths) {
         const settingsText = readFileSync(eachPath, 'utf8');
         if (!settingsText.trim()) continue;
         const settings = JSON.parse(settingsText);
-        const stopGroups = settings?.hooks?.[STOP_EVENT_NAME];
-        if (!Array.isArray(stopGroups)) continue;
         let removedCount = 0;
-        for (const eachGroup of stopGroups) {
-            if (!Array.isArray(eachGroup?.hooks)) continue;
-            const keptHooks = eachGroup.hooks.filter(
-                (eachHook) => !isGateHook(eachHook, options.claudeHome, allHookRelativePaths),
+        for (const eachEventName of [STOP_EVENT_NAME, SUBAGENT_STOP_EVENT_NAME]) {
+            const eventGroups = settings?.hooks?.[eachEventName];
+            if (!Array.isArray(eventGroups)) continue;
+            let removedFromEvent = 0;
+            for (const eachGroup of eventGroups) {
+                if (!Array.isArray(eachGroup?.hooks)) continue;
+                const keptHooks = eachGroup.hooks.filter(
+                    (eachHook) => !isGateHook(eachHook, options.claudeHome, allHookRelativePaths),
+                );
+                removedFromEvent += eachGroup.hooks.length - keptHooks.length;
+                eachGroup.hooks = keptHooks;
+            }
+            if (removedFromEvent === 0) continue;
+            removedCount += removedFromEvent;
+            settings.hooks[eachEventName] = eventGroups.filter(
+                (eachGroup) => !Array.isArray(eachGroup?.hooks) || eachGroup.hooks.length > 0,
             );
-            removedCount += eachGroup.hooks.length - keptHooks.length;
-            eachGroup.hooks = keptHooks;
+            if (settings.hooks[eachEventName].length === 0) delete settings.hooks[eachEventName];
         }
         if (removedCount === 0) continue;
-        settings.hooks[STOP_EVENT_NAME] = stopGroups.filter(
-            (eachGroup) => !Array.isArray(eachGroup?.hooks) || eachGroup.hooks.length > 0,
-        );
-        if (settings.hooks[STOP_EVENT_NAME].length === 0) delete settings.hooks[STOP_EVENT_NAME];
         if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
         writeFileAtomically(eachPath, JSON.stringify(settings, null, hostConfigurationIndent(settingsText, SETTINGS_INDENT)) + '\n');
         allChangedPaths.push(eachPath);
     }
     return allChangedPaths;
+}
+
+/**
+ * Give every other profile the reviewer-verdict recorder the main settings hold.
+ *
+ * The push review gate is a global git hook, so a profile without the recorder
+ * could never record a passing review.
+ *
+ * @param {{ mainSettingsPath: string, claudeHome: string, allProfileSettingsPaths: string[],
+ *   homeDirectory: string }} options
+ * @returns {string[]} The settings paths that changed.
+ */
+export function addReviewRecorderToProfiles(options) {
+    if (!existsSync(options.mainSettingsPath)) return [];
+    const recorder = stopHooks(options.mainSettingsPath, SUBAGENT_STOP_EVENT_NAME)
+        .find((eachHook) => isGateHook(eachHook, options.claudeHome, [REVIEW_RECORDER_HOOK_RELATIVE_PATH]));
+    if (!recorder) return [];
+    const allWantingPaths = options.allProfileSettingsPaths.filter((eachPath) => !profileRunsItsOwnGate(
+        eachPath, options.claudeHome, REVIEW_RECORDER_HOOK_RELATIVE_PATH, SUBAGENT_STOP_EVENT_NAME,
+    ) && !stopHooks(eachPath, SUBAGENT_STOP_EVENT_NAME).some((eachHook) => eachHook.command === recorder.command));
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    for (const eachPath of allWantingPaths) {
+        removeStopGatesFromProfiles({
+            claudeHome: options.claudeHome,
+            allProfileSettingsPaths: [eachPath],
+            allHookRelativePaths: [REVIEW_RECORDER_HOOK_RELATIVE_PATH],
+        });
+        mergeProfileSettingsFile(eachPath, {
+            dryRun: false,
+            homeDirectory: options.homeDirectory,
+            timestamp,
+            declaredSettings: [{ keyPath: ['hooks', SUBAGENT_STOP_EVENT_NAME], items: [{ hooks: [recorder] }] }],
+        });
+    }
+    return allWantingPaths;
 }

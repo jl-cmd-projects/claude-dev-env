@@ -9,6 +9,7 @@ import { mergeHooksIntoSettings } from './install.mjs';
 
 import { ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS } from './install-constants.mjs';
 import {
+    addReviewRecorderToProfiles,
     addStopGatesToProfiles,
     otherProfileSettingsPaths,
     removeStopGatesFromProfiles,
@@ -436,4 +437,22 @@ test('should raise a profile gate timeout of 10 to 45 on install', (context) => 
         stopCommands(profilePath).filter((eachCommand) => eachCommand.includes('open_tasks_stop_gate.py')),
         [gateCommand],
     );
+});
+
+test('a profile with its own settings.json gets the review recorder once, and removal takes it out', (context) => {
+    const { homeDirectory, claudeHome, mainSettingsPath } = makeHome(context);
+    const recorderCommand = `python3 ${join(claudeHome, 'hooks', 'lifecycle', 'push_review_record.py').replace(/\\/g, '/')}`;
+    writeFileSync(mainSettingsPath, JSON.stringify({
+        hooks: { SubagentStop: [{ hooks: [{ type: 'command', command: recorderCommand, timeout: 10 }] }] },
+    }, null, 4));
+    const profilePath = writeProfile(homeDirectory, 'own', { model: 'sonnet' });
+    const options = { mainSettingsPath, claudeHome, allProfileSettingsPaths: [profilePath], homeDirectory };
+    const recorderCommands = () => (JSON.parse(readFileSync(profilePath, 'utf8')).hooks?.SubagentStop ?? [])
+        .flatMap((eachGroup) => eachGroup.hooks.map((eachHook) => eachHook.command));
+
+    assert.deepEqual(addReviewRecorderToProfiles(options), [profilePath]);
+    assert.deepEqual(addReviewRecorderToProfiles(options), []);
+    assert.deepEqual(recorderCommands(), [recorderCommand]);
+    removeStopGatesFromProfiles({ claudeHome, allProfileSettingsPaths: [profilePath] });
+    assert.deepEqual(recorderCommands(), []);
 });

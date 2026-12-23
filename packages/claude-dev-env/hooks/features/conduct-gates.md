@@ -71,7 +71,7 @@ This family checks chat replies, edited messages, and tool calls against session
 - `blocking/send_user_file_worktree_root_gate.py` runs on `PreToolUse`, matcher `SendUserFile`, timeout `10` seconds in `hooks.json`.
 - `blocking/sent_file_question_gate.py` runs on `PreToolUse`, matcher `SendUserFile|Artifact`, timeout `10` seconds in `hooks.json`. It runs in Claude Code only.
 - `blocking/turn_review_gate.py` runs on `UserPromptSubmit`, matcher empty, timeout `30` seconds, and on `Stop`, timeout `300` seconds with `"async": true`, in `hooks.json`. The review itself times out after 240 seconds. A stop's work stops at 280 seconds and a prompt's at 25. The installer keeps it out of the Codex prompt hooks through `ALL_CODEX_EXCLUDED_USER_PROMPT_SUBMIT_HOOK_SCRIPT_NAMES`, and it writes no turn review into the Codex or Cursor Stop hooks. A copy of `~/.claude/settings.json` that Cursor imports is not tested.
-- `lifecycle/push_review_record.py` runs on `SubagentStop` for every subagent, timeout `10` seconds, and writes only when the reply's last line is the marker.
+- `lifecycle/push_review_record.py` runs on `SubagentStop` for every subagent, timeout `10` seconds, and writes only when the reply's last line is the marker, a closing code fence aside. The installer copies it into each profile that keeps its own `settings.json`.
 
 ## Proving it
 

@@ -69,15 +69,15 @@ def _git(repo_dir: Path, *arguments: str) -> str:
 
 def _is_network_remote(repo_dir: Path, remote: str) -> bool:
     completed = subprocess.run(
-        ["git", "remote", "get-url", "--push", remote],
+        ["git", "remote", "get-url", "--push", "--all", remote],
         cwd=repo_dir,
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
-    destination = completed.stdout.strip() if completed.returncode == 0 else remote
-    return NETWORK_REMOTE_PATTERN.match(destination) is not None
+    all_destinations = completed.stdout.splitlines() if completed.returncode == 0 else [remote]
+    return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_destinations)
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
@@ -94,7 +94,12 @@ def record_review_report(report: object) -> None:
     """
     if not isinstance(report, str) or not report.strip():
         return
-    *all_finding_lines, last_line = report.strip().splitlines()
+    all_lines = report.strip().splitlines()
+    while all_lines and all_lines[-1].strip().startswith("```"):
+        all_lines.pop()
+    if not all_lines:
+        return
+    *all_finding_lines, last_line = all_lines
     marker = MARKER_PATTERN.fullmatch(last_line.strip().strip("`"))
     if marker is None:
         return
@@ -149,7 +154,8 @@ def review_allows_push(
         return True
     branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)
-    if commit in all_passed:
+    all_state_files = _state_path(branch_key).parent.glob("*.json")
+    if any(commit in _read_state(each_file.stem)[0] for each_file in all_state_files):
         return True
     rounds = len(findings_by_blocked_commit)
     if rounds >= BLOCKING_ROUND_LIMIT:

@@ -140,6 +140,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'lifecycle/mcp_session_lifecycle.py',
     'lifecycle/nested_project_hooks.py',
     'lifecycle/pr_converge_bugteam_skill_tracker.py',
+    'lifecycle/push_review_record.py',
     'lifecycle/session-end-cleanup.py',
     'lifecycle/session_end_cleanup.py',
     'lifecycle/status_page_wake.mjs',
