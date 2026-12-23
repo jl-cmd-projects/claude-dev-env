@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentMapDrill } from '../types'
-import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, plannedItems } from './calls'
+import { SENTENCE_LIMIT, helperOf, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, planChange } from './calls'
 import type { ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
 import { CLOSED } from './drill'
@@ -63,8 +63,8 @@ export const register: Register = on => {
     const call = e as unknown as ToolCall
     if (!isDrawn(call)) {
       const answer = await next(e)
-      const items = plannedItems(call, answer as ToolAnswer)
-      if (items) await apply($, { kind: 'planned', items })
+      const change = planChange(call, answer as ToolAnswer)
+      if (change) await apply($, change)
       return answer
     }
     if (helperOf(call)) return next(e)

@@ -5,6 +5,12 @@ export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknow
 export type ToolAnswer = { deny?: string; result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
 export type PlanItem = { title: string; status: string }
 
+export type PlanChange =
+  | { kind: 'planned'; items: readonly PlanItem[] }
+  | { kind: 'moved'; isAdvance: boolean; done: readonly number[]; start: number }
+  | { kind: 'taskAdded'; id: string; title: string }
+  | { kind: 'taskChanged'; id: string; title: string; status: string }
+
 type Shape = { kind: AgentMapKind | 'by answer'; verb: string; target: string }
 
 const LABEL_LIMIT = 90
@@ -27,6 +33,7 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
 }
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
+const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 
 const text = (held: unknown): string => (typeof held === 'string' ? held : '')
@@ -36,7 +43,7 @@ const plainName = (tool: string): string => tool.replace(/^mcp__.*?__/, '').repl
 const shapeOf = (tool: string): Shape => SHAPE_BY_TOOL[tool] ?? { kind: 'by answer', verb: plainName(tool), target: '' }
 const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
-export const isDrawn = (call: ToolCall): boolean => !UNDRAWN_TOOLS.has(text(call.tool))
+export const isDrawn = (call: ToolCall): boolean => !UNDRAWN_TOOLS.has(text(call.tool)) && !text(call.tool).endsWith(PLAN_TOOL)
 
 export const helperOf = (call: ToolCall): string => text(call.agentId)
 
@@ -59,7 +66,23 @@ export function labelOf(call: ToolCall): string {
 
 export const outcomeOf = (answer: ToolAnswer): AgentMapOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
 
-export function plannedItems(call: ToolCall, answer: ToolAnswer): PlanItem[] | null {
-  if (helperOf(call) || outcomeOf(answer) === 'failed' || call.tool !== 'TodoWrite' || !Array.isArray(call['todos'])) return null
-  return call['todos'].map(entry => ({ title: safeLine(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
+const planItems = (listed: readonly unknown[]): PlanItem[] =>
+  listed.map(entry => ({ title: safeLine(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
+
+export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | null {
+  if (helperOf(call) || outcomeOf(answer) === 'failed') return null
+  const tool = text(call.tool)
+  if (tool.endsWith(PLAN_TOOL)) {
+    if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']) }
+    const done = Array.isArray(call['done']) ? call['done'].filter((position): position is number => typeof position === 'number') : []
+    return { kind: 'moved', isAdvance: call['advance'] === true, done, start: typeof call['start'] === 'number' ? call['start'] : 0 }
+  }
+  if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']) }
+  if (tool === 'TaskUpdate')
+    return { kind: 'taskChanged', id: text(call['taskId']), title: safeLine(call['subject'], TITLE_LIMIT), status: text(call['status']) }
+  if (tool === 'TaskCreate') {
+    const task = record(record(answer.result)['task'])
+    return text(task['id']) ? { kind: 'taskAdded', id: text(task['id']), title: safeLine(task['subject'], TITLE_LIMIT) } : null
+  }
+  return null
 }

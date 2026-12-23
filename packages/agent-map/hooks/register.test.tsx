@@ -29,6 +29,7 @@ const readFile = ($: Engine, path: string) => call($, { tool: 'Read', file_path:
 const listed = ($: Engine, ...steps: [string, string][]) =>
   call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
 const plan = ($: Engine, ...statuses: string[]) => listed($, ...statuses.map((status, index): [string, string] => [`Step ${'ABCDEFGHIJKLMN'[index]}`, status]))
+const task = ($: Engine, taskId: string, status: string) => call($, { tool: 'TaskUpdate', taskId, status })
 const say = ($: Engine, text: string) =>
   $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: text, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] } } as never)
 const prompt = ($: Engine, text: string, command?: string) =>
@@ -207,6 +208,21 @@ test('bug 5: a turn that ends on a question in plain text needs the person', asy
   await ui.unmount()
 })
 
+test('bug 6: one task at a time shows as under way', async ($, on) => {
+  mock.clock(on)
+  let made = 0
+  on('tool.call', { tool: 'TaskCreate' }, (_, e) => ({ result: { task: { id: String((made += 1)), subject: (e as { subject?: string }).subject } } }) as never)
+  engine(on)
+  for (const subject of ['Build it', 'Test it']) await call($, { tool: 'TaskCreate', subject, description: '' })
+  const ui = await mounted($, 'terminal')
+  await task($, '1', 'in_progress')
+  await task($, '2', 'in_progress')
+  expect(await labels(ui, 'move:')).toEqual(['○ Build it', '▶ Test it'])
+  await task($, '2', 'completed')
+  expect(await labels(ui, 'move:')).toEqual(['▶ Build it', '✓ Test it'])
+  await ui.unmount()
+})
+
 test('an idle map keeps its moves, so a step opens without another button', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -241,6 +257,20 @@ test('secrets never reach the screen or the kept state', async ($, on) => {
     expect(written).not.toContain('hunter2')
     expect(written).not.toContain(FAKE_TOKEN)
   }
+  await ui.unmount()
+})
+
+test('the desktop plan tool moves steps by place, and old work stays on the route when the plan is replaced', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  const change = (input: Record<string, unknown>) => call($, { tool: 'mcp__ccd_turn__update_plan', ...input })
+  await change({ items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
+  await bash($, 'make')
+  await change({ advance: true })
+  const ui = await mounted($, 'terminal')
+  expect(await labels(ui, 'move:')).toEqual(['✓ Build it', '▶ Test it'])
+  await change({ items: [{ content: 'Write the notes', status: 'in_progress' }] })
+  expect(await labels(ui, 'move:')).toEqual(['✓ Build it', '▶ Write notes'])
   await ui.unmount()
 })
 

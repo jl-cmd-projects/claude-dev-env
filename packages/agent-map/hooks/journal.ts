@@ -1,10 +1,10 @@
 import type { AgentMapJournal, AgentMapKind, AgentMapOutcome, AgentMapStatus, AgentMapStep } from '../types'
-import type { PlanItem } from './calls'
+import type { PlanChange, PlanItem } from './calls'
 import { isFollowUp } from './plain'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, withAction, withStep } from './steps'
 
 export type JournalEvent =
-  | { kind: 'planned'; items: readonly PlanItem[] }
+  | PlanChange
   | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; question: string }
@@ -57,6 +57,36 @@ function planned(journal: AgentMapJournal, items: readonly PlanItem[]): AgentMap
   return active ? enter(listed, active.id) : listed
 }
 
+function moved(journal: AgentMapJournal, change: Extract<PlanChange, { kind: 'moved' }>): AgentMapJournal {
+  const plan = journal.steps.filter(step => step.origin === 'plan')
+  const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && step.status === 'in_progress')).map(step => step.id))
+  const steps = journal.steps.map((step): AgentMapStep => (doneIds.has(step.id) ? { ...step, status: 'completed' } : step))
+  const following = change.isAdvance ? steps.find(isUnfinishedPlan) : undefined
+  const nextId = (plan[change.start - 1] ?? following)?.id
+  return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }
+}
+
+function resumePaused(journal: AgentMapJournal): AgentMapJournal {
+  if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
+  const paused = journal.steps.findLast(step => step.status === 'paused')
+  return paused ? enter(journal, paused.id) : journal
+}
+
+type TaskChange = { id: string; title: string; status: string }
+
+function taskChanged(journal: AgentMapJournal, change: TaskChange): AgentMapJournal {
+  const id = `task:${change.id}`
+  const before = journal.steps.find(step => step.id === id)
+  if (change.status === 'deleted') return { ...journal, steps: journal.steps.filter(step => step.id !== id) }
+  if (!before && !change.title) return journal
+  const task: AgentMapStep = before ?? { id, title: change.title, status: 'pending', origin: 'plan', learned: '' }
+  const listed = before ? journal : { ...journal, steps: [...journal.steps, task] }
+  const wording = change.title ? { title: change.title } : {}
+  if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)
+  const updated = withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) })
+  return id === journal.currentStepId ? resumePaused(updated) : updated
+}
+
 const learn = (journal: AgentMapJournal, stepId: string, learned: string): AgentMapJournal =>
   learned ? { ...withStep(journal, stepId, { learned }), learned } : journal
 
@@ -107,6 +137,12 @@ export function record(journal: AgentMapJournal, event: JournalEvent): AgentMapJ
   switch (event.kind) {
     case 'planned':
       return planned(journal, event.items)
+    case 'moved':
+      return moved(journal, event)
+    case 'taskAdded':
+      return taskChanged(journal, { ...event, status: '' })
+    case 'taskChanged':
+      return taskChanged(journal, event)
     case 'prompted':
       return prompted(journal, event)
     case 'turnStarted':
