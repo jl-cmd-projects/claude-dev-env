@@ -72,6 +72,7 @@ a numbered pass that links the rulings comment on the pull request.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -337,6 +338,7 @@ def _named_rounds(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -
     return sorted(all_named_heads)
 
 
+@functools.cache
 def _own_commits_up_to(head: str) -> list[str] | None:
     default_reference = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
     try:
@@ -1032,17 +1034,25 @@ def record_open_review(
     if problem:
         raise ValueError(problem)
     all_receipt_fields = _open_receipt(head, finding_count, all_rulings) | (all_round_fields or {})
+    _forget_git_answers()
     branch = _own_branch_of(head)
     if branch:
         all_receipt_fields[RECEIPT_BRANCH_KEY] = branch
     return _write_open_receipt(slug, head, all_receipt_fields)
 
 
+@functools.cache
 def _own_branch_of(head: str) -> str | None:
     branch = _checkout_branch()
     return branch if branch and _is_own_work_of(branch, head) else None
 
 
+def _forget_git_answers() -> None:
+    for each_read in (_own_commits_up_to, _own_branch_of, _checkout_branch, _default_branch):
+        each_read.cache_clear()
+
+
+@functools.cache
 def _checkout_branch() -> str | None:
     try:
         completed = subprocess.run(
@@ -1057,6 +1067,7 @@ def _checkout_branch() -> str | None:
     return completed.stdout.strip() if completed.returncode == 0 else None
 
 
+@functools.cache
 def _default_branch() -> str:
     try:
         completed = subprocess.run(
@@ -1401,6 +1412,7 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         help="Security findings left open, which are fixed in this pull request and never filed.",
     )
     parsed = parser.parse_args(all_arguments)
+    _forget_git_answers()
     if not REPOSITORY_SLUG_PATTERN.fullmatch(parsed.slug) or ".." in parsed.slug:
         parser.error("slug must be owner/name")
     if parsed.number == OPEN_TARGET_WORD:
