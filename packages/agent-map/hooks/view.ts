@@ -71,10 +71,16 @@ export const actionsOf = (journal: AgentMapJournal): readonly AgentMapAction[] =
   return journal.actions.filter(action => stepIds.has(action.stepId))
 }
 
+const isAwaitingHelpers = (journal: AgentMapJournal): boolean =>
+  journal.actions.some(action => action.kind === 'helper' && action.outcome === 'running')
+
 const isHeldUp = (journal: AgentMapJournal): boolean => (journal.question !== '' && journal.ending === 'none') || journal.waitingFor !== ''
 
 export const hasContent = (journal: AgentMapJournal, isWorking: boolean): boolean =>
   journal.steps.length > 0 || journal.question !== '' || isHeldUp(journal) || (isWorking && journal.goal !== '')
+
+export const isMapOpen = (journal: AgentMapJournal, isPanelOpen: boolean, isWorking: boolean): boolean =>
+  hasContent(journal, isWorking) && (isWorking || isHeldUp(journal) || isAwaitingHelpers(journal) || isPanelOpen)
 
 function latestAction(journal: AgentMapJournal): AgentMapAction | undefined {
   const own = journal.actions.filter(action => action.kind !== 'helper')

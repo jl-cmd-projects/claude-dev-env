@@ -333,6 +333,38 @@ test('the same command failing again counts as stuck despite edits between, and 
   await ui.unmount()
 })
 
+const strip = {
+  name: 'session-strip',
+  register(on: On) {
+    on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+      const { Text } = $.ui.resolve(e)
+      return <Text>the strip</Text>
+    })
+  },
+}
+
+test('the sibling strip hides while the map draws and returns when the agent is idle', { plugins: [strip] }, async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  on('ui.render', { component: 'AbovePromptList' }, ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    return <Box>{e.props.rows.map(row => <Text>{`row ${row.plugin}`}</Text>)}</Box>
+  })
+  const rows = ['session-strip', 'agent-map', 'other'].map(plugin => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } }))
+  const list = (isWorking: boolean, drawn = rows) => ({ plugin: 'agent-map', component: 'AbovePromptList', surface: 'desktop', props: { ...BAND_PROPS, isWorking, rows: drawn } }) as const
+  const shown = async (isWorking: boolean, drawn = rows): Promise<string[]> => {
+    const ui = await $.ui.mount(list(isWorking, drawn))
+    const names = (await ui.findAll({ type: 'Text' })).map(row => row.text)
+    await ui.unmount()
+    return names
+  }
+  expect(await shown(true)).toEqual(['row session-strip', 'row agent-map', 'row other'])
+  await plan($, 'in_progress')
+  expect(await shown(true)).toEqual(['row agent-map', 'row other'])
+  expect(await shown(true, rows.slice(0, 1))).toEqual(['row session-strip'])
+  expect(await shown(false)).toEqual(['row session-strip', 'row agent-map', 'row other'])
+})
+
 test('an idle map keeps its moves, so a step opens without another button', async ($, on) => {
   mock.clock(on)
   engine(on)
@@ -722,10 +754,15 @@ test('chat that is not an instruction is never pasted into the headline or a mov
   await ui.unmount()
 })
 
-test('while helpers run the map names each one, those it met late included', async ($, on) => {
+test('while helpers run the map stands alone and names each one, those it met late included', { plugins: [strip] }, async ($, on) => {
   mock.clock(on)
   engine(on)
   on('classic.Stop', () => ({}) as never)
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    if (!e.props.rows.some(row => row.plugin === 'session-strip')) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return <Box>{e.props.rows.map(row => <Text>{`row ${row.plugin}`}</Text>)}</Box>
+  })
   await prompt($, 'Split the branch into small slices.')
   await call($, { tool: 'Bash', command: 'ls', description: 'List files', agentId: 'late-one' })
   await endTurn($)
@@ -734,4 +771,8 @@ test('while helpers run the map names each one, those it met late included', asy
   expect(await words(ui)).toContain('Waiting on Split the branch')
   expect(await words(ui)).not.toContain('Helper at work')
   await ui.unmount()
+  const rows = ['session-strip', 'agent-map'].map(plugin => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } }))
+  const list = await $.ui.mount({ plugin: 'agent-map', component: 'AbovePromptList', surface: 'desktop', props: { ...BAND_PROPS, isWorking: false, rows } } as const)
+  expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['agent-map'])
+  await list.unmount()
 })

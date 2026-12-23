@@ -5,7 +5,7 @@ import type { AgentMapDrill } from '../types'
 import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls'
 import type { PlanChange, ToolAnswer, ToolCall } from './calls'
 import { drawMap } from './draw'
-import { CLOSED } from './drill'
+import { CLOSED, isClosed } from './drill'
 import { LEARNED_LIMIT, record } from './journal'
 import type { JournalEvent } from './journal'
 import { labelRequest, labelsFrom } from './labels'
@@ -15,11 +15,13 @@ import { boundedHead } from './redact'
 import type { Press } from './scene'
 import { EMPTY_JOURNAL } from './steps'
 import { safeLine } from './text'
-import { hasContent } from './view'
+import { hasContent, isMapOpen } from './view'
 
 const journal = atom({ plugin: 'agent-map', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-5' })
 const drill = atom({ plugin: 'agent-map', key: 'drill' } as const, CLOSED, { shape: 'drill-8' })
 
+const OWN_ROW = 'agent-map'
+const SIBLING_ROW = 'session-strip'
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
 const AUTOMATED_ORIGINS = new Set<string>(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation'])
@@ -191,5 +193,13 @@ export const register: Register = on => {
         {below}
       </Box>
     )
+  })
+
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const { rows, isWorking, hasSurvey } = e.props
+    const isDrawnHere = !hasSurvey && rows.some(row => row.plugin === OWN_ROW)
+    const isPanelOpen = !isClosed(await read($, drill))
+    if (!isDrawnHere || !isMapOpen(await read($, journal), isPanelOpen, isWorking)) return next(e)
+    return next({ ...e, props: { ...e.props, rows: rows.filter(row => row.plugin !== SIBLING_ROW) } })
   })
 }
