@@ -41,7 +41,7 @@ const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
 const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey)s?\b/i
 const LOGS_IN = /\blogin\b/i
-const FLAG_VALUE = /(?<=(?:^|\s)-[A-Za-z]\s*["']?)\p{L}+(?=["']?(?:\s|$))/gu
+const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*(?:=|\s+)|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
 const TOKEN_LIMIT = 24
@@ -206,7 +206,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
 const isPlain = (said: string): boolean =>
-  said.length <= DESCRIPTION_LIMIT && !CREDENTIAL_WORD.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
+  said.length <= DESCRIPTION_LIMIT && /[\p{L}\p{N}]/u.test(said) && !CREDENTIAL_WORD.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
 
 const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `
 
@@ -215,9 +215,9 @@ function isFromCommand(said: string, command: string): boolean {
   if (ofCommand.trim() === '') return false
   if (CREDENTIAL_WORD.test(command) || LOGS_IN.test(command)) return true
   const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
-  const hasSharedLongWord = ofSaid.split(' ').some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
-  const hasFlagValue = (command.match(FLAG_VALUE) ?? []).some(flagged => ofSaid.includes(wordsOf(flagged)))
-  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedLongWord || hasFlagValue
+  const flagged = wordsOf((command.match(FLAG_VALUE) ?? []).join(' ')).split(' ')
+  const hasSharedWord = ofSaid.split(' ').some(word => word !== '' && (flagged.includes(word) || (word.length >= SHARED_WORD && ofCommand.includes(word))))
+  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedWord
 }
 
 function taskName(task: unknown): string {

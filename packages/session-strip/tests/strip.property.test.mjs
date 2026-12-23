@@ -260,8 +260,32 @@ test('a short word a command passes to a one letter flag is not shown', () => {
   for (const command of ['unzip -P letmein a.zip', 'redis-cli -a letmein ping', 'mysql -pletmein main', "tool -x 'letmein'"]) {
     assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with Letmein', command, type: 'shell' }] }), 'a command', command)
   }
-  const kept = { description: 'Run the cart tests', command: 'pytest -q tests/test_cart.py', type: 'shell' }
+  const kept = { description: 'Run the cart tests', command: 'pytest tests/test_cart.py -q', type: 'shell' }
   assert.equal(waitingOn({ background_tasks: [kept] }), 'Run the cart tests')
+})
+
+test('a flag or assignment value of any shape that the description repeats is not shown', () => {
+  const pairs = [
+    ['4821', 'unzip -P 4821 a.zip'],
+    ['q7x', 'unzip -P q7x a.zip'],
+    ['let-me', 'unzip -P let-me a.zip'],
+    ['letme', 'tool -u bob:letme host'],
+    ['letme', 'unzip -P "my letme" a.zip'],
+    ['letme', 'tool -P letme;echo done'],
+    ['letme', 'tool -p=letme'],
+    ['letme', 'tool -vp letme'],
+    ['letme', 'tool --pw letme'],
+    ['letme', 'tool --pw=letme'],
+    ['letme', "tool --pw='letme'"],
+    ['letme', 'PW=letme tool'],
+  ]
+  for (const [value, command] of pairs) {
+    assert.equal(waitingOn({ background_tasks: [{ description: `Unzip with ${value}`, command, type: 'shell' }] }), 'a command', command)
+  }
+})
+
+test('a description with no letter or digit is not a name', () => {
+  for (const description of ['...', '…', '( - )']) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
 })
 
 test('a one word command does not hide a description that uses the word', () => {
