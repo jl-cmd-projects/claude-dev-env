@@ -213,7 +213,7 @@ const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\
 function isFromCommand(said: string, command: string): boolean {
   const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
   if (ofCommand.trim() === '') return false
-  if (CREDENTIAL_WORD.test(command) || LOGS_IN.test(command)) return true
+  if (CREDENTIAL_WORD.test(ofCommand) ||LOGS_IN.test(command)) return true
   const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
   const flagged = wordsOf((command.match(FLAG_VALUE) ?? []).join(' ')).split(' ')
   const hasSharedWord = ofSaid.split(' ').some(word => word !== '' && (flagged.includes(word) || (word.length >= SHARED_WORD && ofCommand.includes(word))))
