@@ -24,7 +24,10 @@ __all__ = [
     "GIT_OUTPUT_ERROR_HANDLING",
     "SNAPSHOT_COMMIT_MESSAGE",
     "HEAD_REVISION",
+    "ALL_REMOTE_DEFAULT_BRANCH_REFERENCES",
     "ALL_DEFAULT_BRANCH_REFERENCES",
+    "ALL_HEAD_MOVE_ARGUMENTS",
+    "HEAD_MOVE_WITHOUT_COMMIT_PATTERN",
     "ALL_MERGE_TREE_ARGUMENTS",
     "ALL_BRANCH_CONTAINING_ARGUMENTS",
     "LOCAL_BRANCH_NAMESPACE",
@@ -197,16 +200,24 @@ GIT_OUTPUT_ENCODING = "utf-8"
 GIT_OUTPUT_ERROR_HANDLING = "surrogateescape"
 SNAPSHOT_COMMIT_MESSAGE = "turn review snapshot"
 HEAD_REVISION = "HEAD"
-ALL_DEFAULT_BRANCH_REFERENCES = (
+ALL_REMOTE_DEFAULT_BRANCH_REFERENCES = (
     "refs/remotes/origin/HEAD",
     "refs/remotes/origin/main",
     "refs/remotes/origin/master",
+)
+ALL_DEFAULT_BRANCH_REFERENCES = (
+    *ALL_REMOTE_DEFAULT_BRANCH_REFERENCES,
     "refs/heads/main",
     "refs/heads/master",
 )
 ALL_MERGE_TREE_ARGUMENTS = ("merge-tree", "--write-tree")
 ALL_BRANCH_CONTAINING_ARGUMENTS = ("for-each-ref", "--count=1", "--format=%(refname)", "--contains")
 LOCAL_BRANCH_NAMESPACE = "refs/heads"
+ALL_HEAD_MOVE_ARGUMENTS = ("log", "--walk-reflogs", "--format=%H%x09%gs", HEAD_REVISION)
+HEAD_MOVE_WITHOUT_COMMIT_PATTERN = (
+    r"(?:checkout|reset|clone)\b|(?:merge|pull)\b[^:]*: Fast-forward$"
+    r"|(?:rebase|pull)\b[^:]*\((?:start|finish)\):"
+)
 ALL_LINE_COUNT_ARGUMENTS = ("diff", "--numstat")
 LINE_COUNT_COLUMN_SEPARATOR = "\t"
 BINARY_FILE_LINE_COUNT = 1

@@ -18,6 +18,9 @@ snapshot A holds the old line's files::
     default_branch_tip(root)         ->  the commit of the first of origin/HEAD,
                                          origin/main, origin/master, main, master
                                          that exists, or None
+    pulled_default_tip(root, [old])  ->  the newest commit of the remote default
+                                         branch HEAD took in since old, or None
+                                         when HEAD made one of those commits here
     merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
     is_ancestor(root, base, old)     ->  True when base is in old's history
     is_on_a_branch(root, old)        ->  whether a local branch still holds old
@@ -30,6 +33,7 @@ snapshot A holds the old line's files::
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -41,9 +45,11 @@ from hooks_constants.turn_review_gate_constants import (
     ALL_BRANCH_CONTAINING_ARGUMENTS,
     ALL_CHANGED_PATH_ARGUMENTS,
     ALL_DEFAULT_BRANCH_REFERENCES,
+    ALL_HEAD_MOVE_ARGUMENTS,
     ALL_INDEX_PATH_ARGUMENTS,
     ALL_LINE_COUNT_ARGUMENTS,
     ALL_MERGE_TREE_ARGUMENTS,
+    ALL_REMOTE_DEFAULT_BRANCH_REFERENCES,
     ALL_SNAPSHOT_IDENTITY_VARIABLES,
     BINARY_FILE_LINE_COUNT,
     CHANGED_PATH_SEPARATOR,
@@ -51,6 +57,7 @@ from hooks_constants.turn_review_gate_constants import (
     GIT_OUTPUT_ENCODING,
     GIT_OUTPUT_ERROR_HANDLING,
     GIT_INDEX_FILE_ENVIRONMENT_VARIABLE,
+    HEAD_MOVE_WITHOUT_COMMIT_PATTERN,
     HEAD_REVISION,
     LINE_COUNT_COLUMN_SEPARATOR,
     LOCAL_BRANCH_NAMESPACE,
@@ -151,13 +158,62 @@ def default_branch_tip(repository_root: Path) -> str | None:
         The commit of the first of origin/HEAD, origin/main, origin/master,
         main and master that exists, or None when none exists.
     """
-    for each_reference in ALL_DEFAULT_BRANCH_REFERENCES:
+    return _first_commit(repository_root, ALL_DEFAULT_BRANCH_REFERENCES)
+
+
+def _first_commit(repository_root: Path, all_references: tuple[str, ...]) -> str | None:
+    for each_reference in all_references:
         tip = _git_output(
             repository_root, ["rev-parse", "--verify", "-q", f"{each_reference}^{{commit}}"], None
         )
         if tip:
             return tip
     return None
+
+
+def _commits_made_here(repository_root: Path) -> set[str] | None:
+    head_moves = _git_output(repository_root, list(ALL_HEAD_MOVE_ARGUMENTS), None)
+    if not head_moves:
+        return None
+    all_moves = [each_line.partition("\t") for each_line in head_moves.splitlines()]
+    return {
+        commit
+        for commit, _, description in all_moves
+        if re.match(HEAD_MOVE_WITHOUT_COMMIT_PATTERN, description) is None
+    }
+
+
+def pulled_default_tip(repository_root: Path, all_known_commits: list[str]) -> str | None:
+    """Return the newest remote default branch commit HEAD took in since the known commits.
+
+    ::
+
+        an updater fast-forwards main onto origin/main  ->  that origin/main commit
+        the turn commits on main and pushes it          ->  None, so its work is reviewed
+
+    Args:
+        repository_root: The checkout to read.
+        all_known_commits: The commits the checkout already knew.
+
+    Returns:
+        That commit, or None when HEAD took in nothing new, HEAD's own log cannot be
+        read, or that log shows that one of the new commits was made in this checkout.
+    """
+    remote_tip = _first_commit(repository_root, ALL_REMOTE_DEFAULT_BRANCH_REFERENCES)
+    if remote_tip is None:
+        return None
+    shared_commit = merge_base(repository_root, HEAD_REVISION, remote_tip)
+    if shared_commit is None:
+        return None
+    new_commits = _git_output(
+        repository_root, ["rev-list", shared_commit, "--not", *all_known_commits], None
+    )
+    commits_made_here = _commits_made_here(repository_root)
+    if not new_commits or commits_made_here is None:
+        return None
+    if commits_made_here & set(new_commits.splitlines()):
+        return None
+    return shared_commit
 
 
 def merge_base(repository_root: Path, first_revision: str, second_revision: str) -> str | None:
