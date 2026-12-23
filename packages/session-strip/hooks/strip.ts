@@ -125,7 +125,7 @@ export function reduce(state: State, event: Event): State {
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
-      return { ...state, waits: event.count, waitingOn: event.on ?? '' }
+      return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
