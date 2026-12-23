@@ -91,7 +91,7 @@ hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
-from blocking.merge_review_gate_parts.open_request import adds_content_to_base
+from blocking.merge_review_gate_parts.open_request import adds_content_to_base, is_stored_locally
 from blocking.merge_review_gate_parts.receipts import (
     has_open_security_finding,
     is_clean_open_pass,
@@ -367,16 +367,27 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         executor.shutdown(wait=True, cancel_futures=True)
 
 
+class UnreadRoundsError(Exception):
+    """Raised when git cannot read the rounds recorded before the pull request opened."""
+
+
 def _capped_open_rounds(
     owner: str, repo: str, all_earlier_shas: list[str], branch: str
 ) -> list[dict[str, object]]:
     if not is_round_capped(owner, repo):
         return []
     base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
+    all_rounds = open_rounds_at(owner, repo, all_earlier_shas, branch)
+    all_heads = [str(each_round[RECEIPT_HEAD_KEY]) for each_round in all_rounds]
+    if all_heads and not all(is_stored_locally(each_commit, None) for each_commit in (base, *all_heads)):
+        raise UnreadRoundsError(
+            f"{len(all_heads)} earlier rounds are recorded on {branch}, and git cannot read them or "
+            f"{base} here: fetch the default branch and run this from the checkout of the branch"
+        )
     return [
         each_round
-        for each_round in open_rounds_at(owner, repo, all_earlier_shas, branch)
-        if adds_content_to_base(str(each_round[RECEIPT_HEAD_KEY]), base, None)
+        for each_round, each_head in zip(all_rounds, all_heads)
+        if adds_content_to_base(each_head, base, None)
     ]
 
 
@@ -420,14 +431,10 @@ def _open_rounds_before(owner: str, repo: str, head: str) -> list[dict[str, obje
     branch = _checkout_branch()
     if branch is None:
         return []
+    base = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch())
+    all_exclusions = [EXCLUDE_FROM_WALK_OPTION, base] if is_stored_locally(base, None) else []
     completed = subprocess.run(
-        [
-            "git",
-            *ALL_EARLIER_COMMIT_ARGUMENTS,
-            head,
-            EXCLUDE_FROM_WALK_OPTION,
-            ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=_default_branch()),
-        ],
+        ["git", *ALL_EARLIER_COMMIT_ARGUMENTS, head, *all_exclusions],
         capture_output=True,
         text=True,
         check=False,
@@ -1176,7 +1183,8 @@ def _checked_open_round(
         parser.error(
             f"an {OPEN_TARGET_WORD} pass cannot take --filed on pass {pass_number}, "
             "so fix its findings in new commits and open the pull request. Findings are "
-            f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes"
+            f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes, counted from the "
+            "checkout of the branch"
         )
     _check_security_count(parser, parsed, open_receipt_path(owner, repo, parsed.head))
     filed = _checked_filed_link(parser, parsed, pass_number)
@@ -1288,12 +1296,15 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
     parsed = parser.parse_args(all_arguments)
     if not REPOSITORY_SLUG_PATTERN.fullmatch(parsed.slug) or ".." in parsed.slug:
         parser.error("slug must be owner/name")
-    if parsed.number == OPEN_TARGET_WORD:
-        return _record_open_pass(parser, parsed, stdout)
-    if not parsed.number.isdigit():
+    is_open_pass = parsed.number == OPEN_TARGET_WORD
+    if not is_open_pass and not parsed.number.isdigit():
         parser.error(f"number must be a pull request number or {OPEN_TARGET_WORD}")
-    parsed.number = int(parsed.number)
-    return _record_numbered_pass(parser, parsed, stdout)
+    parsed.number = parsed.number if is_open_pass else int(parsed.number)
+    record_pass = _record_open_pass if is_open_pass else _record_numbered_pass
+    try:
+        return record_pass(parser, parsed, stdout)
+    except UnreadRoundsError as problem:
+        parser.error(str(problem))
 
 
 def _check_security_count(
@@ -1399,14 +1410,17 @@ def _record_numbered_pass(
     open_path = _open_receipt_path_named(parser, owner, repo, parsed.head)
     for each_path in (receipt_path(owner, repo, parsed.number), open_path):
         _check_security_count(parser, parsed, each_path)
-    pass_number = _next_pass_number(
-        parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
-    )
     open_receipt = read_receipt(open_path) or {}
-    if is_filed_receipt(open_receipt, owner, repo, 0) and open_receipt.get(
+    is_filed_before_open = is_filed_receipt(open_receipt, owner, repo, 0) and open_receipt.get(
         RECEIPT_BRANCH_KEY
-    ) == _pull_request_branch(owner, repo, parsed.number):
-        pass_number = max(pass_number, recorded_pass_number(open_receipt))
+    ) == _pull_request_branch(owner, repo, parsed.number)
+    pass_number = (
+        recorded_pass_number(open_receipt)
+        if is_filed_before_open
+        else _next_pass_number(
+            parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
+        )
+    )
     filed = _checked_filed_link(parser, parsed, pass_number)
     if is_past_full_passes(pass_number):
         previous_round = _round_before_number(owner, repo, parsed.number, parsed.head)

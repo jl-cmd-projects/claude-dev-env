@@ -2964,6 +2964,26 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
+@pytest.mark.parametrize("target", ["open", "12"])
+def test_should_name_the_checkout_step_when_git_cannot_read_the_earlier_rounds(
+    target: str,
+    rounds: list[str],
+    branch_checkout: tuple[Path, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    if target == "open":
+        _git(branch_checkout[0], "update-ref", "-d", "refs/remotes/origin/main")
+    else:
+        monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        _record(target, rounds[4], 0)
+    assert "from the checkout of the branch" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("unread_name", ["*", "", "abc", "[0-9a-f]", "g" * 40])
 def test_should_refuse_a_numbered_head_that_is_no_commit_name(unread_name: str, rounds: list[str]) -> None:
     for each_options in ([], ["--filed", ISSUE_LINK]):
