@@ -13,7 +13,7 @@ export type Event =
   | { kind: 'replied' }
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
-  | { kind: 'waiting'; count: number }
+  | { kind: 'waiting'; count: number; on?: string }
   | { kind: 'judged'; outcome: Verdict }
 
 export type Verdict = 'left' | 'unknown' | 'done'
@@ -35,13 +35,20 @@ export const HEADLINES = {
 } as const
 
 const TEXT_LIMIT = 100
+const NAME_LIMIT = 36
+const NAMES_SHOWN = 2
+const SCHEDULED = 'a scheduled check'
+const SCANNED = 400
+const SECRET_LIKE = /password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
+const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
-export function clean(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
-  return points.length > TEXT_LIMIT ? `${points.slice(0, TEXT_LIMIT - 1).join('').trimEnd()}…` : points.join('')
+export function clean(said: unknown, limit: number = TEXT_LIMIT): string {
+  if (typeof said !== 'string') return ''
+  const points = [...said.replace(/[\s\u0085]+/g, ' ').trim()]
+  return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
@@ -118,11 +125,11 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, waits: 0, outcome: 'none' }
+      return { ...state, waits: 0, waitingOn: '', outcome: 'none' }
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
-      return { ...state, waits: event.count }
+      return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
@@ -168,9 +175,14 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
+function headline(state: State, isWorking: boolean): string {
+  const now = standing(state, isWorking)
+  return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
+}
+
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
   const steps = shownSteps(state.steps)
-  const top: Line[] = [{ text: HEADLINES[standing(state, isWorking)], tone: 'headline' }]
+  const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
   if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
   return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
 }
@@ -184,6 +196,24 @@ const listedFrom = (value: unknown): Listed[] =>
   (Array.isArray(value) ? value : []).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
+
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
+  const said = text(description).slice(0, SCANNED)
+  const isSafe = said !== text(command).slice(0, SCANNED) && !SECRET_LIKE.test(said)
+  const kind = text(type)
+  return (isSafe ? clean(said, NAME_LIMIT) : '') || (kind && (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK))
+}
+
+export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
+  const tasks = listOf(stop.background_tasks).map(taskName)
+  const crons = listOf(stop.session_crons).map(() => SCHEDULED)
+  const names = [...new Set([...tasks, ...crons].filter(Boolean))]
+  const more = names.length > NAMES_SHOWN ? ` +${names.length - NAMES_SHOWN} more` : ''
+  return `${names.slice(0, NAMES_SHOWN).join(' · ')}${more}`
+}
 
 export function questionAsked(call: ToolCall): string {
   if (call.agentId !== undefined || call.tool !== 'AskUserQuestion') return ''
