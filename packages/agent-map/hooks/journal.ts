@@ -66,14 +66,14 @@ function besideHistory(journal: AgentMapJournal, plan: readonly AgentMapStep[]):
 
 function planned(journal: AgentMapJournal, items: readonly PlanItem[]): AgentMapJournal {
   const paired = pairs(journal.steps.filter(step => step.origin === 'plan'), items)
-  const plan = items.map((item, index): AgentMapStep => {
+  const plan = items.map((planItem, index): AgentMapStep => {
     const before = paired[index]
-    const isSame = before?.title === item.title
+    const isSame = before?.title === planItem.title
     return {
       id: before?.id ?? `plan:${journal.serial + index + 1}`,
-      title: item.status === 'deleted' ? '' : item.title,
+      title: planItem.status === 'deleted' ? '' : planItem.title,
       short: isSame ? before.short : '',
-      status: statusFrom(item.status, 'pending'),
+      status: statusFrom(planItem.status, 'pending'),
       origin: 'plan',
       learned: before?.learned ?? '',
     }

@@ -45,9 +45,9 @@ const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
-export function clean(value: unknown, limit: number = TEXT_LIMIT): string {
-  if (typeof value !== 'string') return ''
-  const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
+export function clean(said: unknown, limit: number = TEXT_LIMIT): string {
+  if (typeof said !== 'string') return ''
+  const points = [...said.replace(/[\s\u0085]+/g, ' ').trim()]
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 

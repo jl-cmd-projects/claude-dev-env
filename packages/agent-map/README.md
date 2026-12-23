@@ -41,7 +41,7 @@ Actions of one kind in a row join: the first bead carries the sign and the rest 
 - A label stops at the first file name, path or code word.
 - Command lines, tool output and failure text are never kept, drawn or sent to the model. In the labels, step titles and sentences that are kept, text that looks like a secret is masked.
 
-While the map draws, it hides the `session-strip` row so steps show once. That row returns when the agent is idle.
+While the agent works, needs you, or you have the panel open, the map hides the `session-strip` row so steps show once. When the agent is idle that row returns, under the map.
 
 ## Turn it on
 
