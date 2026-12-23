@@ -1357,7 +1357,7 @@ def test_should_print_filed_and_exit_zero_for_filed_findings_on_pass_four(
     )
     receipt = _stored_receipt(receipt_folder)
     assert receipt.pop("reviewed_heads")[0] == HEAD
-    assert receipt == {"head": HEAD, "findings": 2, "pass": 4, "filed": ISSUE_LINK}
+    assert receipt == {"head": HEAD, "findings": 2, "pass": 4, "round": 4, "filed": ISSUE_LINK}
 
 
 def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
