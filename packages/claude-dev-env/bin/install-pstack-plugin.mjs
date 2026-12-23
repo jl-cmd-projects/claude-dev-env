@@ -8,6 +8,8 @@ export const PSTACK_MARKETPLACE_NAME = 'pstack-claude';
 export const PSTACK_PLUGIN_IDENTIFIER = `pstack@${PSTACK_MARKETPLACE_NAME}`;
 export const PSTACK_PLUGIN_HOSTS = Object.freeze(['claude', 'codex']);
 
+export const CLOUD_SESSION_VARIABLE = 'CLAUDE_CODE_REMOTE';
+
 export const PSTACK_PLUGIN_OPT_OUT_FLAG = '--no-pstack';
 export const PSTACK_PLUGIN_OPT_OUT_VARIABLE = 'CDE_INSTALL_PSTACK';
 
@@ -542,6 +544,17 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
 
 const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json');
 
+function installedPluginEntries(claudeRoot, pluginIdentifier) {
+    let installedPlugins;
+    try {
+        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
+    } catch {
+        return [];
+    }
+    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
+    return Array.isArray(allEntries) ? allEntries : [];
+}
+
 /**
  * Read whether the home folder's project install of one plugin pins an older version than the user install.
  *
@@ -559,14 +572,7 @@ const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json'
  */
 export function staleHomeFolderInstall(claudeRoot, pluginIdentifier) {
     if (!claudeRoot) return null;
-    let installedPlugins;
-    try {
-        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
-    } catch {
-        return null;
-    }
-    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
-    if (!Array.isArray(allEntries)) return null;
+    const allEntries = installedPluginEntries(claudeRoot, pluginIdentifier);
     const userVersion = allEntries.find(eachEntry => eachEntry?.scope === 'user')?.version;
     if (!userVersion) return null;
     const homeFolder = dirname(resolve(claudeRoot));
@@ -620,10 +626,33 @@ function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, e
     removeRetiredMarketplacePlugins(allSyncedSpecs, { claudeRoot: homeDirectory, environment }, { runCommand });
 }
 
+function identifiersLeftToAccountSync(allRequestedSpecs, host, homeDirectory, environment) {
+    const definition = HOST_DEFINITIONS[host];
+    const allSyncedIdentifiers = definition.accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
+    const isCloudSession = environment[CLOUD_SESSION_VARIABLE]?.trim().toLowerCase() === 'true';
+    if (!isCloudSession) return allSyncedIdentifiers;
+    for (const eachSpec of allRequestedSpecs) {
+        if (!allSyncedIdentifiers.has(eachSpec.pluginIdentifier)) continue;
+        if (holdsInstalledCopy(homeDirectory, eachSpec.pluginIdentifier)) {
+            allSyncedIdentifiers.delete(eachSpec.pluginIdentifier);
+        }
+    }
+    return allSyncedIdentifiers;
+}
+
+function holdsInstalledCopy(claudeRoot, pluginIdentifier) {
+    return installedPluginEntries(claudeRoot, pluginIdentifier).some(
+        eachEntry => eachEntry?.scope === 'user'
+            && typeof eachEntry.installPath === 'string'
+            && existsSync(eachEntry.installPath)
+            && !existsSync(join(eachEntry.installPath, ORPHANED_VERSION_MARKER)),
+    );
+}
+
 function installForHost(allRequestedSpecs, host, homeDirectory, environment, runCommand, findLockers) {
     const requestedPlan = marketplacePluginsPlan(allRequestedSpecs, host);
     const executable = environment[requestedPlan.executableVariable] || requestedPlan.executable;
-    const allSyncedIdentifiers = HOST_DEFINITIONS[host].accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
+    const allSyncedIdentifiers = identifiersLeftToAccountSync(allRequestedSpecs, host, homeDirectory, environment);
     const allSpecs = allRequestedSpecs.filter(eachSpec => !allSyncedIdentifiers.has(eachSpec.pluginIdentifier));
     removeMarketplaceCopiesOfSyncedPlugins(
         allRequestedSpecs.filter(eachSpec => allSyncedIdentifiers.has(eachSpec.pluginIdentifier)),
@@ -735,6 +764,9 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
+ * A cloud session is the exception for a plugin whose marketplace copy the
+ * home already holds: the session loaded that copy, so a later run keeps it
+ * and updates it from the marketplace.
  * After a Claude install, the home folder's project-scope install of a
  * plugin, when it pins an older version than the user install, is updated
  * from inside that folder, and a failed update is reported in the warning.

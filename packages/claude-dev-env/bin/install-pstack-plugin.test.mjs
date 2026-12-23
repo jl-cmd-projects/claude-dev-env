@@ -1019,6 +1019,24 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
 });
 
+test('should leave pstack to the account sync in a cloud session that holds only an orphaned copy', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    const orphanedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.55');
+    mkdirSync(orphanedVersion, { recursive: true });
+    writeFileSync(join(orphanedVersion, '.orphaned_at'), '1');
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        plugins: { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath: orphanedVersion, version: '0.9.55' }] },
+    }));
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: { CLAUDE_CODE_REMOTE: 'true' } },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'skipped');
+    assert.deepEqual(runner.calls.filter(call => call.commandArguments[1] === 'install'), []);
+});
+
 const MODS_FRAMEWORK_CHECKOUT = resolve(
     process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'mod-deck'),
 );
