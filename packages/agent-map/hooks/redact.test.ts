@@ -33,11 +33,6 @@ const SECRETS: Record<string, string> = {
   'a bold field': `**password**: ${CANARY}`,
   'a bold field with the colon inside': `**password:** ${CANARY}`,
   'a cut private key': `-----BEGIN PRIVATE KEY-----\n${CANARY}`,
-  'a value on the line after a colon': `Password:\n${CANARY}`,
-  'a value on the line after an equals sign': `DB_PASSWORD=\r\n${CANARY}`,
-  'a JSON value on the next line': `"password":\n  "${CANARY}"`,
-  'a value on the line after two empty names': `TOKEN=\nPASSWORD:\n  ${CANARY}`,
-  'a YAML block value': `password: |\n  ${CANARY}`,
 }
 
 const TOKENS: Record<string, string> = {
@@ -75,7 +70,6 @@ test('a token cut by a length limit is masked or left out', () => {
 test('a long run of secret words is scanned quickly', () => {
   const started = Date.now()
   redact('token'.repeat(1600))
-  redact(`token:${' '.repeat(190)}\n${' '.repeat(190)}`.repeat(20))
   expect(Date.now() - started).toBeLessThan(1000)
 })
 
@@ -208,3 +202,79 @@ for (const seed of [5, 41, 909, 123456])
       expect({ seed, run, said: JSON.stringify(said), isLeaked: drawn(said).includes(VALUE) }).toEqual({ seed, run, said: JSON.stringify(said), isLeaked: false })
     }
   })
+
+const FIRST_LINES = ['credentials:', 'credentials=', 'secrets:', 'secrets=', '"password":', 'TOKEN = ', 'api_key:   ']
+const NEXT_LINES = [
+  `${CANARY}`,
+  `"${CANARY}"`,
+  `  - password: "${CANARY}"`,
+  `  password="${CANARY}"`,
+  `  deploy --auth-token "${CANARY}"`,
+  `  deploy --auth-token=${CANARY}`,
+  `  ${CANARY} --token other`,
+  `  "${CANARY} with no closing quote`,
+  `  db: ${CANARY}`,
+  `  password:\n    ${CANARY}`,
+  `PASSWORD:\n  ${CANARY}`,
+  `\n  ${CANARY}`,
+  `  - other\n  - ${CANARY}`,
+  `- other\n- ${CANARY}`,
+  `  password:\n    other\n  db: ${CANARY}`,
+]
+
+for (const first of FIRST_LINES)
+  test(`masks what stands on the lines after ${first.trim()}`, () => {
+    for (const next of NEXT_LINES) {
+      const said = `${first}\n${next}`
+      expect({ said, isLeaked: redact(said).includes(CANARY) }).toEqual({ said, isLeaked: false })
+    }
+  })
+
+test('masks every line of a YAML block value and nothing after it', () => {
+  for (const mark of ['|', '>', '|-', '>+', '|2'])
+    expect(redact(`password: ${mark}\n  other\n\n  ${CANARY}\nport: 80`)).toBe(`password: ${mark}\n  [hidden]\n\n  [hidden]\nport: 80`)
+})
+
+test('a private key on the lines after its name is masked whole', () => {
+  expect(redact(`private_key:\n-----BEGIN PRIVATE KEY-----\nother\n${CANARY}\n-----END PRIVATE KEY-----\nport: 80`)).toBe('private_key:\n[hidden]\nport: 80')
+})
+
+test('a name with its value beside it leaves the next line alone', () => {
+  expect(redact(`password: ${CANARY}\nport: 80`)).toBe('password: [hidden]\nport: 80')
+  expect(redact('steps:\n  - run the tests')).toBe('steps:\n  - run the tests')
+})
+
+test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
+  const pad = ' '.repeat(190)
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', ' \n', '\u200d', '\u200b']
+  for (const unit of units)
+    for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
+      const started = Date.now()
+      redact(said)
+      expect({ unit: JSON.stringify(unit), isQuick: Date.now() - started < 250 }).toEqual({ unit: JSON.stringify(unit), isQuick: true })
+    }
+})
+
+const ZERO_WIDTH = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u200b\u200d', '\u0085\u200d\u0085']
+
+test('a zero-width character anywhere in a secret or its name does not uncover it', () => {
+  for (const [before, after] of AROUND)
+    for (const hidden of ZERO_WIDTH) {
+      const plain = `${before}${VALUE}${after}`
+      for (let at = 0; at <= plain.length; at += 1) {
+        const said = `${plain.slice(0, at)}${hidden}${plain.slice(at)}`
+        const shown = redact(said).replace(/[\u0085\u200b-\u200d\u2060\ufeff]/g, '')
+        expect({ said: JSON.stringify(said), isLeaked: /Zq7X|w9Kp|4Lm2/.test(shown) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
+      }
+    }
+})
+
+test('a zero-width character inside a bare token does not uncover it', () => {
+  for (const token of Object.values(TOKENS))
+    for (const hidden of ZERO_WIDTH)
+      expect(redact(`got ${token.slice(0, 9)}${hidden}${token.slice(9)} back`)).toBe('got [hidden] back')
+})
+
+test('a joined emoji keeps its joiner', () => {
+  expect(redact('done \u{1f469}\u200d\u{1f4bb} now')).toBe('done \u{1f469}\u200d\u{1f4bb} now')
+})
