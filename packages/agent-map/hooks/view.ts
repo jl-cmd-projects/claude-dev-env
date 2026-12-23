@@ -2,6 +2,7 @@ import type { AgentMapAction, AgentMapJournal, AgentMapKind, AgentMapStatus, Age
 import { stuckOn } from './journal'
 import { bigPicture, doing, fewWords, openingWords } from './plain'
 import { isUnfinishedPlan } from './steps'
+import { UNNAMED_HELPER } from './helpers'
 
 type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
 export type Standing = { word: string; tone: Tone; now: string; sentence: string; stuckActionId: string }
@@ -91,6 +92,7 @@ const DOING_BY_KIND: Record<AgentMapKind, string> = {
   helper: 'Helpers on',
 }
 const SUBJECT_WORDS = 4
+const NAMES_SHOWN = 2
 
 export function subjectOf(journal: AgentMapJournal): string {
   const asked = journal.request || journal.goal
@@ -115,13 +117,19 @@ function doingOf(journal: AgentMapJournal): string {
 
 type Resting = Omit<Standing, 'stuckActionId'>
 
+function helperNames(journal: AgentMapJournal, atWork: readonly AgentMapAction[]): string {
+  const unnamed = `a helper for ${subjectOf(journal) || 'your request'}`
+  const given = atWork.map(action => (action.label === UNNAMED_HELPER ? '' : action.label.replace(/^Helpers?:\s*/, '')))
+  const names = [...new Set(given.map(name => name || unnamed))]
+  const more = names.length > NAMES_SHOWN ? ` +${names.length - NAMES_SHOWN} more` : ''
+  return `${names.slice(0, NAMES_SHOWN).join(' · ')}${more}`
+}
+
 function restingStanding(journal: AgentMapJournal): Resting {
   const resting = (word: string, tone: Tone, now: string): Resting => ({ word, tone, now, sentence: now })
   if (journal.ending === 'interrupted') return resting('Stopped', 'warning', 'Ended early')
   const atWork = journal.actions.filter(action => action.kind === 'helper' && action.outcome === 'running')
-  const helpers = atWork.reduce((sum, action) => sum + Math.max(1, action.helpers.filter(helper => helper.isRunning).length), 0)
-  const named = atWork.map(action => action.label.replace(/^Helpers?:\s*/, '')).join(', ')
-  if (helpers) return resting('Waiting', 'suggestion', `On: ${named}`)
+  if (atWork.length > 0) return resting('Waiting', 'suggestion', `On: ${helperNames(journal, atWork)}`)
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.title)
   const left = plan.filter(isUnfinishedPlan).length
   if (left) return resting('Paused', 'warning', `${left} of ${plan.length} steps left`)
@@ -132,8 +140,9 @@ function restingStanding(journal: AgentMapJournal): Resting {
 export function standingOf(journal: AgentMapJournal, isWorking: boolean): Standing {
   if (journal.question) return { word: NEEDS_PERSON, tone: 'warning', now: openingWords(journal.question, NOW_WORDS), sentence: journal.question, stuckActionId: '' }
   if (journal.waitingFor) {
-    const label = latestAction(journal)?.label
-    return { word: NEEDS_PERSON, tone: 'warning', now: journal.waitingFor, sentence: label ? `${journal.waitingFor}: ${label}` : journal.waitingFor, stuckActionId: '' }
+    const on = latestAction(journal)?.label ?? (subjectOf(journal) || 'your request')
+    const waiting = `${journal.waitingFor}: ${on}`
+    return { word: NEEDS_PERSON, tone: 'warning', now: waiting, sentence: waiting, stuckActionId: '' }
   }
   if (!isWorking) return { ...restingStanding(journal), stuckActionId: '' }
   const stuck = stuckOn(journal)

@@ -788,3 +788,28 @@ test('chat that is not an instruction is never pasted into the headline or a mov
   expect((await nowOn(ui))?.text).toBe('Reading your request')
   await ui.unmount()
 })
+
+test('a waiting line always names what is waited on', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  let made = 0
+  on('agent.spawn', () => ({ model: 'm', agentId: `helper-${(made += 1)}` }))
+  await prompt($, 'rebuild the checkout page for phone shoppers')
+  await $.agent.spawn({ tool_use_id: 'none', prompt: 'x', description: '', subagentType: 'Explore' } as never)
+  await endTurn($)
+  const ui = await mounted($, 'desktop', false)
+  expect(await words(ui)).toContain('On: a helper for rebuild checkout page')
+  for (const name of ['Survey', 'Measure', 'Publish']) await $.agent.spawn({ tool_use_id: name, prompt: 'x', description: name, subagentType: 'Explore' } as never)
+  expect(await words(ui)).toContain('On: a helper for rebuild checkout page · Survey +2 more')
+  await ui.unmount()
+})
+
+test('a wait for the person with nothing running names the request', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await prompt($, 'rebuild the checkout page for phone shoppers')
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  const ui = await mounted($)
+  expect(await words(ui)).toContain('Permission needed: rebuild checkout page')
+  await ui.unmount()
+})

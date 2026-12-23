@@ -8,13 +8,15 @@ type HelperEnded = { kind: 'helperEnded'; helperId: string; outcome: AgentMapOut
 export type HelperEvent = HelperStarted | HelperCalled | HelperEnded
 
 const isHelpedBy = (helperId: string) => (action: AgentMapAction): boolean => action.helpers.some(helper => helper.id === helperId)
+export const UNNAMED_HELPER = 'Helper at work'
+
 const withRunning = (helpers: readonly AgentMapHelper[], helperId: string, isRunning: boolean): AgentMapHelper[] =>
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
 
 const loneHelper = (helperId: string, name: string): FreshAction => ({
   id: `helper:${helperId}`,
   kind: 'helper',
-  label: name ? `Helper: ${name}` : 'Helper at work',
+  label: name ? `Helper: ${name}` : UNNAMED_HELPER,
   place: 'Helpers',
   attempt: '',
   helpers: [{ id: helperId, isRunning: true }],
