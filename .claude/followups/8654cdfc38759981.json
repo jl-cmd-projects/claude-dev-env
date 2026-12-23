@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/agent-map/hooks/drill.ts",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "96effefa6a2d2c03525d6ca3c8a76d41ace6fead"
+}
