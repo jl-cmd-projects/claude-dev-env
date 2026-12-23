@@ -26,6 +26,11 @@ then the fewest deleted lines, with snapshot A first on a tie::
     A                          always
     the clean merge of A, T    when HEAD took in T: T is in HEAD's history
                                and not in H's
+    the clean merge of A, P    when HEAD took in P: the newest commit of the
+                               remote default branch that arrived after the
+                               prompt, none of them made in this checkout
+    P                          when P exists, H left HEAD's history but a
+                               branch still holds H
     HEAD                       when H left HEAD's history but a branch still
                                holds H, and HEAD is in the history of H or of T
     merge-base(HEAD, T)        when H left HEAD's history but a branch still holds H
@@ -39,6 +44,9 @@ candidate leaves it out::
     agent     ->  switches to main and changes nothing
     stop      ->  A..B adds main's version of the line feature changed;
                   HEAD..B adds nothing, so HEAD is the base and no review runs
+
+P covers a checkout that something else brings up to date while the turn runs.
+Those commits come from the remote, so the turn wrote none of them.
 
 The merge of A and T covers a turn that rebases its branch onto main or
 merges main into it. A turn that stays on its branch without taking in T
@@ -122,6 +130,7 @@ from turn_review_snapshot import (
     is_on_a_branch,
     merge_base,
     merged_snapshot,
+    pulled_default_tip,
     snapshot_onto,
     working_tree_snapshot,
 )
@@ -185,16 +194,20 @@ def _candidate_bases(
         and not is_ancestor(repository_root, default_tip, baseline_head)
     ):
         all_candidates.append(merged_snapshot(repository_root, base_commit, default_tip))
+    all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
+    pulled_tip = pulled_default_tip(repository_root, all_known_tips)
+    if pulled_tip is not None:
+        all_candidates.append(merged_snapshot(repository_root, base_commit, pulled_tip))
     if is_ancestor(repository_root, baseline_head, HEAD_REVISION) or not is_on_a_branch(
         repository_root, baseline_head
     ):
         return [each for each in all_candidates if each is not None]
     head = head_commit(repository_root)
-    all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
     if head is not None and any(
         is_ancestor(repository_root, head, each_tip) for each_tip in all_known_tips
     ):
         all_candidates.append(head)
+    all_candidates.append(pulled_tip)
     if default_tip is not None:
         all_candidates.append(merge_base(repository_root, HEAD_REVISION, default_tip))
     return [each for each in all_candidates if each is not None]
