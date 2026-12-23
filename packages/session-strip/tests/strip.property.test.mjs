@@ -284,6 +284,18 @@ test('a flag or assignment value of any shape that the description repeats is no
   }
 })
 
+test('a plain argument the description repeats is not shown', () => {
+  for (const command of ['tool letmein', 'tool /p letmein', 'echo letmein | unzip a.zip', 'deploy --env prod "letmein";done', 'tool letmein&&true']) {
+    assert.equal(waitingOn({ background_tasks: [{ description: 'Connect with Letmein', command, type: 'shell' }] }), 'a command', command)
+  }
+})
+
+test('a test run is still named when its command points at the test by path', () => {
+  for (const [description, command] of [['Run the cart tests', 'pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Run the slow build', 'sleep 60']]) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
+  }
+})
+
 test('a description with no letter or digit is not a name', () => {
   for (const description of ['...', '…', '( - )']) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
 })
