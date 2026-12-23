@@ -290,6 +290,25 @@ test('a plain argument the description repeats is not shown', () => {
   }
 })
 
+test('a short word for a password or credential hides the description', () => {
+  for (const description of ['set pw zqword', 'pswd is zqword', 'use the creds zqword']) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+  }
+})
+
+test('an argument mixing letters with other marks is not shown', () => {
+  const pairs = [['Connect q7x', 'unlock q7x'], ['Unlock with let-me', 'unlock let-me'], ['Connect with ab12', 'tool ab12'], ['Unzip with q7x', 'unzip "-P" q7x a.zip']]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
+})
+
+const mixedSecret = fc.stringMatching(/^[a-z]{1,3}[0-9][a-z0-9]{0,2}$/)
+const passing = fc.constantFrom('tool VALUE', 'tool -p VALUE', 'tool -pVALUE', 'tool -a "VALUE"', 'tool --pin=VALUE', 'PIN=VALUE tool', 'echo VALUE | tool', "sh -c 'tool VALUE'")
+
+holds('a value a command passes never reaches the waiting line', fc.tuple(mixedSecret, passing), ([value, shape]) => {
+  const named = waitingOn({ background_tasks: [{ description: `Open ${value}`, command: shape.replace('VALUE', value), type: 'shell' }] })
+  assert.equal(named, 'a command')
+})
+
 test('a test run is still named when its command points at the test by path', () => {
   for (const [description, command] of [['Run the cart tests', 'pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Run the slow build', 'sleep 60']]) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
