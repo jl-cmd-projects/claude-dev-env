@@ -152,19 +152,26 @@ def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> 
     lock_above_unreviewed_work = _git(repo, "commit-tree", empty_tree, "-p", head, "-m", "lock")
     parentless_with_files = _git(repo, "commit-tree", f"{head}^{{tree}}", "-m", "files")
 
-    def push(commit: str) -> int:
+    def refusal(commit: str) -> str:
         return subprocess.run(
             ["git", "push", "origin", f"{commit}:refs/heads/claims/one"],
             cwd=repo,
             capture_output=True,
+            text=True,
+            encoding="utf-8",
             check=False,
-        ).returncode
+        ).stderr
 
-    assert push(lock_above_unreviewed_work) != 0
-    assert push(parentless_with_files) != 0
+    assert "Review gate" in refusal(lock_above_unreviewed_work)
+    assert "Review gate" in refusal(parentless_with_files)
     _git(repo, "replace", head, lock)
-    assert push(head) != 0
-    assert push(lock) == 0
+    assert "Review gate" in refusal(head)
+    grafts = repo / ".git" / "info" / "grafts"
+    grafts.parent.mkdir(exist_ok=True)
+    grafts.write_text(f"{lock_above_unreviewed_work}\n", encoding="utf-8")
+    assert "Review gate" in refusal(lock_above_unreviewed_work)
+    assert "Review gate" not in refusal(lock)
+    assert lock in _git(repo, "ls-remote", "origin", "refs/heads/claims/one")
 
 
 def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> None:
