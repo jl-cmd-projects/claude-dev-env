@@ -801,3 +801,14 @@ test('a label that names nothing never shows: the step, the move and the headlin
   expect(await words(ui)).not.toMatch(/Finding out|Checking|Setup and reading/)
   await ui.unmount()
 })
+
+test('chat that is not an instruction is never pasted into the headline or a move', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await prompt($, 'i am seeing a weird mod ui now')
+  await readFile($, '/work/src/session.ts')
+  const ui = await mounted($)
+  expect(await words(ui)).not.toMatch(/seeing|weird/i)
+  expect((await nowOn(ui))?.text).toBe('Reading your request')
+  await ui.unmount()
+})

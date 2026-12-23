@@ -96,7 +96,8 @@ const DOING_BY_KIND: Record<AgentMapKind, string> = {
 const SUBJECT_WORDS = 4
 
 export function subjectOf(journal: AgentMapJournal): string {
-  const subject = bigPicture(gainOf(journal) || journal.request || journal.goal, SUBJECT_WORDS)
+  const asked = journal.request || journal.goal
+  const subject = bigPicture(gainOf(journal) || (doing(asked) ? asked : ''), SUBJECT_WORDS)
   return subject.charAt(0).toLowerCase() + subject.slice(1)
 }
 
@@ -111,7 +112,8 @@ function doingOf(journal: AgentMapJournal): string {
   const named = title && bigPicture(doing(title) || title, NOW_WORDS)
   if (named) return named
   const action = latestAction(journal)
-  return action ? `${DOING_BY_KIND[action.kind]}: ${subjectOf(journal) || 'your request'}` : 'Reading your request'
+  const subject = subjectOf(journal)
+  return action && subject ? `${DOING_BY_KIND[action.kind]}: ${subject}` : 'Reading your request'
 }
 
 function sentenceOf(journal: AgentMapJournal): string {
