@@ -14,11 +14,13 @@ from git_hooks_constants import LOCAL_BRANCH_REFERENCE_PREFIX
 from git_hooks_constants.push_review_constants import (
     AGENT_SESSION_ENVIRONMENT_VARIABLE,
     AGENT_SESSION_VALUE,
+    ALL_DISABLED_PUSH_ADDRESSES,
     ALL_STATE_DIRECTORY_SUBPATH,
     BLOCKED_COMMIT_MESSAGE,
     BLOCKED_KEY,
     BLOCKING_ROUND_LIMIT,
     BRANCH_KEY_LENGTH,
+    COMMAND_WORD_SEPARATOR,
     FINDINGS_LINE_SEPARATOR,
     LEFTOVERS_MESSAGE,
     MARKER_PATTERN,
@@ -27,6 +29,7 @@ from git_hooks_constants.push_review_constants import (
     PARTIAL_STATE_SUFFIX,
     PASSED_KEY,
     REFUSAL_MESSAGE,
+    REMOTE_TRACKING_NAMESPACE_TEMPLATE,
 )
 
 
@@ -67,17 +70,67 @@ def _git(repo_dir: Path, *arguments: str) -> str:
     return completed.stdout.strip()
 
 
-def _is_network_remote(repo_dir: Path, remote: str) -> bool:
+def _remote_addresses(repo_dir: Path, remote: str, *address_options: str) -> list[str]:
     completed = subprocess.run(
-        ["git", "remote", "get-url", "--push", "--all", remote],
+        ["git", "remote", "get-url", *address_options, "--", remote],
         cwd=repo_dir,
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
-    all_destinations = completed.stdout.splitlines() if completed.returncode == 0 else [remote]
-    return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_destinations)
+    return completed.stdout.splitlines() if completed.returncode == 0 else [remote]
+
+
+def _is_disabled_push_address(address: str) -> bool:
+    return address.lower() in ALL_DISABLED_PUSH_ADDRESSES
+
+
+def _is_network_remote(repo_dir: Path, remote: str) -> bool:
+    all_addresses = _remote_addresses(repo_dir, remote)
+    return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_addresses)
+
+
+def _requires_push_review(repo_dir: Path, remote: str) -> bool:
+    all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+    return any(
+        NETWORK_REMOTE_PATTERN.match(each_address) or _is_disabled_push_address(each_address)
+        for each_address in all_addresses
+    )
+
+
+def _holds_server_history(repo_dir: Path, remote: str) -> bool:
+    if not _is_network_remote(repo_dir, remote):
+        return False
+    all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+    if any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_push_addresses):
+        return True
+    return all(
+        _is_disabled_push_address(each_address) and not (repo_dir / each_address).exists()
+        for each_address in all_push_addresses
+    )
+
+
+def _network_remote_names(repo_dir: Path) -> list[str]:
+    all_names = _git(repo_dir, "remote").splitlines()
+    return [each_name for each_name in all_names if _holds_server_history(repo_dir, each_name)]
+
+
+def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str]) -> str:
+    if not base_commit or not all_remote_names:
+        return ""
+    all_namespaces = [REMOTE_TRACKING_NAMESPACE_TEMPLATE.format(remote=each_name) for each_name in all_remote_names]
+    holding_ref = _git(repo_dir, "for-each-ref", "--count=1", "--contains", base_commit, *all_namespaces)
+    return base_commit if holding_ref else ""
+
+
+def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
+    if published_base:
+        return f"git diff {published_base} {commit}"
+    if not all_remote_names:
+        return f"git log -p {commit}"
+    all_exclusions = [f"--remotes={each_name}" for each_name in all_remote_names]
+    return COMMAND_WORD_SEPARATOR.join(["git log -p", commit, "--not", *all_exclusions])
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
@@ -140,7 +193,7 @@ def review_allows_push(
     """
     environment = os.environ if all_environment is None else all_environment
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
-    if not is_agent or not _is_network_remote(repo_dir, remote):
+    if not is_agent or not _requires_push_review(repo_dir, remote):
         return True
     common_directory, commit = _git(
         repo_dir,
@@ -149,8 +202,8 @@ def review_allows_push(
         "--git-common-dir",
         f"{local_object}^{{commit}}",
     ).splitlines()
-    is_published = base_commit and _git(repo_dir, "for-each-ref", "--count=1", "--contains", base_commit, "refs/remotes")
-    published_base = base_commit if is_published else ""
+    all_remote_names = _network_remote_names(repo_dir)
+    published_base = _published_base(repo_dir, base_commit, all_remote_names)
     if commit == published_base:
         return True
     branch_key = _branch_key(common_directory, remote_ref)
@@ -168,11 +221,10 @@ def review_allows_push(
         return True
     if commit in findings_by_blocked_commit:
         sys.stderr.write(BLOCKED_COMMIT_MESSAGE.format(findings=findings_by_blocked_commit[commit]))
-    diff_command = f"git diff {published_base} {commit}" if published_base else f"git log -p {commit} --not --remotes"
     sys.stderr.write(
         REFUSAL_MESSAGE.format(
             commit=commit,
-            diff_command=diff_command,
+            diff_command=_review_command(commit, published_base, all_remote_names),
             branch_key=branch_key,
             rounds=rounds,
             limit=BLOCKING_ROUND_LIMIT,
