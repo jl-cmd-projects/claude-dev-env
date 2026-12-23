@@ -462,6 +462,7 @@ RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
 RECEIPT_SECURITY_KEY = "security"
 RECEIPT_REVIEWED_HEADS_KEY = "reviewed_heads"
+RECEIPT_ROUND_KEY = "round"
 RECEIPT_SECURITY_HEADS_KEY = "security_heads"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"

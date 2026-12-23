@@ -3407,3 +3407,40 @@ def test_should_not_stamp_the_branch_below_a_stacked_one(held_by: str, amending_
     head = _git(amending_checkout, "rev-parse", "HEAD")
     _git(amending_checkout, "checkout", "--quiet", "feature" if held_by == "child" else "fresh")
     assert "recorded with no branch" in _record("open", head, 1)
+
+
+def test_should_not_file_the_commit_an_amended_fourth_round_replaced(
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[2])
+    for each_head in rounds[:2]:
+        _record("open", each_head, 1)
+    _record("12", rounds[2], 1)
+    _record("12", _amended(amending_checkout), 1)
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[2])
+    with pytest.raises(SystemExit):
+        _record("12", rounds[2], 1, *_filing(rounds[:2]))
+    assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("open_count", [0, 3])
+def test_should_not_clear_an_unfiled_fourth_round_with_a_clean_open_round(
+    open_count: int, rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_index, each_head in enumerate(rounds[:4]):
+        _record("open" if each_index < open_count else "12", each_head, 0 if each_index == 2 else 1)
+    _record("open", _amended(amending_checkout), 0)
+    _record("open", rounds[2], 0)
+    _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "more")
+    with pytest.raises(SystemExit):
+        _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 1)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_not_stamp_the_branch_below_one_that_only_origin_holds(
+    rounds: list[str], amending_checkout: Path
+) -> None:
+    _git(amending_checkout, "reset", "--quiet", "--hard", rounds[1])
+    _git(amending_checkout, "update-ref", "refs/remotes/origin/child", rounds[2])
+    _git(amending_checkout, "update-ref", "-d", "refs/remotes/origin/feature")
+    assert "recorded with no branch" in _record("open", rounds[2], 1)
