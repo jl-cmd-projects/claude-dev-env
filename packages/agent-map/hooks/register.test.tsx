@@ -847,3 +847,14 @@ test('while helpers run the map stands alone and names each one, those it met la
   expect((await list.findAll({ type: 'Text' })).map(row => row.text)).toEqual(['agent-map'])
   await list.unmount()
 })
+
+test('a control character in a label does not take the map off the screen', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'in_progress')
+  await bash($, 'ls', 'List\u0000 the\u001b[31m files')
+  const ui = await mounted($, 'terminal')
+  await press(ui, 'move:')
+  expect(await labels(ui, 'bead:')).toHaveLength(1)
+  await ui.unmount()
+})

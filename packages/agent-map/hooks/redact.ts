@@ -1,4 +1,5 @@
 const HIDDEN = '[hidden]'
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]+/g
 
 const SCAN_LIMIT = 8000
 const LONGEST_PLAIN_RUN = 20
@@ -42,6 +43,7 @@ export const boundedTail = (text: string): string => {
 
 export function redact(text: string): string {
   return boundedHead(text)
+    .replace(CONTROL, ' ')
     .replace(PRIVATE_KEY, HIDDEN)
     .replace(ORPHAN_KEY_END, HIDDEN)
     .replace(BARE_BASE64_LINE, HIDDEN)
