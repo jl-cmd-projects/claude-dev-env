@@ -28,16 +28,16 @@ the count survives a new session::
 
 The loop runs
 three full passes with fixes. When pass 4 or a later one still reports
-findings, they go into one issue in the same repository, and the pass is
-recorded with the issue link. Findings it rules out are left out of that
-issue::
+findings, a new follow-up pull request fixes them, and the pass is recorded with
+its link. Its body says ``Follow-up to #12``. A repository on the preset list
+files one issue and gives that link. Findings the pass rules out are left out::
 
-    python3 merge_review_receipt.py owner/name 12 aaa9999 3 --ruled-out 1 --rulings <url> --filed <issue url>
-        -> FILED owner/name#12 aaa9999 (2 findings filed: <issue url>)
+    python3 merge_review_receipt.py owner/name 12 aaa9999 3 --ruled-out 1 --rulings <url> --filed <pull request url>
+        -> FILED owner/name#12 aaa9999 (2 findings filed: <pull request url>)
 
-Before pass 4, ``--filed`` is refused. The script reads the issue through
-the GitHub command-line client and refuses a link that names no issue in
-that repository, such as a missing number or a pull request.
+Before pass 4, ``--filed`` is refused. The script reads the link through
+the GitHub command-line client and refuses one that GitHub does not serve in
+that repository, and a pull request that is closed or names no such parent.
 
 One review pass runs before the pull request exists. It names ``open`` in
 place of the number and records the head it reviewed. Its findings are fixed
@@ -62,8 +62,9 @@ head of an ``open`` pass recorded on the same branch, under the checks
 ``merge_review_gate.py`` lists. A pass recorded outside that branch's checkout
 names no branch, counts only at its own head, and its verdict line says to
 record it again from the checkout. Each ``open`` pass counts toward the three
-full passes when ``--rounds`` names its commit beside ``--filed``, outside a repository on
-the preset list. A fifth pass on a branch is refused while the last one left findings unfiled, unless
+full passes when ``--rounds`` names its commit, outside a repository on the preset
+list. From pass 4, ``--rounds`` lets the pull request open with findings left, and the
+merge asks for the follow-up pull request. A fifth pass on a branch is refused while the last one left findings unfiled, unless
 ``--security`` counts one of them as a security finding, which is never filed. It allows a merge pinned to that same
 head only when the ``open`` pass found zero findings. Ruled-out findings need
 a numbered pass that links the rulings comment on the pull request.
@@ -90,13 +91,14 @@ hooks_directory = str(Path(__file__).resolve().parent.parent / "hooks")
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
+from blocking.followup_pr_dedupe import followup_parent_number
 from blocking.merge_review_gate_parts.receipts import (
     has_open_security_finding,
     has_open_security_review,
     is_clean_open_pass,
     is_clean_receipt,
     is_filed_receipt,
-    is_issue_link_in,
+    is_filed_link_in,
     is_past_full_passes,
     is_round_capped,
     listed_heads,
@@ -123,9 +125,16 @@ from hooks_constants.merge_review_gate_constants import (
     FAILED_REVIEW_STATUS_STATE,
     FALLBACK_DEFAULT_BRANCH_NAME,
     FILED_ISSUE_API_PATH_TEMPLATE,
-    FILED_ISSUE_LINK_PATTERN,
+    FILED_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
     FILED_ISSUE_PULL_REQUEST_KEY,
+    FOLLOW_UP_STEP_TEMPLATE,
+    ISSUE_STEP,
+    OPEN_PULL_REQUEST_STATE,
+    PULL_REQUEST_BODY_KEY,
+    PULL_REQUEST_LINK_KIND,
+    PULL_REQUEST_MERGED_AT_KEY,
+    PULL_REQUEST_STATE_KEY,
     FULL_REVIEW_PASS_COUNT,
     GITHUB_API_CLIENT_NAME,
     GITHUB_API_HOST,
@@ -221,7 +230,7 @@ def record_review(
         finding_count: How many findings the pass reported.
         ruled_out_count: How many of those findings were ruled out.
         rulings: Link to the posted rulings, empty when none were ruled out.
-        filed: Link to the issue that lists the findings left open, empty when none were filed.
+        filed: Link to the follow-up that takes the findings left open, empty when there is none.
 
     Returns:
         The receipt path written.
@@ -316,8 +325,10 @@ def _named_rounds(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -
     if not all_named_heads:
         return []
     owner, repo = parsed.slug.split("/", 1)
-    if not parsed.filed.strip() or not is_round_capped(owner, repo):
-        parser.error("--rounds goes with --filed, outside a repository on the preset list")
+    if not is_round_capped(owner, repo):
+        parser.error("--rounds is for a repository outside the preset list")
+    if parsed.number != OPEN_TARGET_WORD and not parsed.filed.strip():
+        parser.error("on a pull request, --rounds goes with --filed")
     if not _own_commits_up_to(parsed.head):
         parser.error(
             f"--rounds found no commit that {parsed.head} has and the default branch does not. "
@@ -400,8 +411,7 @@ def _refuse_a_round_past_the_cap(
     parser.error(
         f"the review rounds are used up: {FULL_REVIEW_PASS_COUNT} rounds with fixes and one more are "
         f"done, and the last one, at {all_last_round_fields.get(RECEIPT_HEAD_KEY)}, left findings that are not "
-        f"security findings. File them in one issue, record that head again{_number_step(number)} with --filed <issue url> "
-        "--rounds <the earlier rounds with an open receipt>, and fix them in a follow-up pull request. "
+        f"security findings. For that head: {_follow_up_step(parsed.slug, number)}. "
         "If one is a security finding, record that head again with --security <count> instead. If "
         "those rounds reviewed other work, record this one from a new branch name"
     )
@@ -1270,27 +1280,41 @@ def _checked_open_round(
     parser: argparse.ArgumentParser, parsed: argparse.Namespace, is_clean: bool
 ) -> tuple[int, int, dict[str, object]]:
     owner, repo = parsed.slug.split("/", 1)
-    pass_number = len(_named_rounds(parser, parsed)) + 1
-    if parsed.filed.strip() and not is_past_full_passes(pass_number):
-        rounds_step = (
-            " on this work, which --rounds names as full commits, comma separated"
+    if parsed.filed.strip():
+        capped_step = (
+            f". From pass {FULL_REVIEW_PASS_COUNT + 1}, --rounds alone lets the pull request open, and its "
+            "follow-up pull request comes after that"
             if is_round_capped(owner, repo)
-            else " on the pull request"
+            else ""
         )
         parser.error(
-            f"an {OPEN_TARGET_WORD} pass cannot take --filed on pass {pass_number}, "
-            "so fix its findings in new commits and open the pull request. Findings are "
-            f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes{rounds_step}"
+            f"an {OPEN_TARGET_WORD} pass cannot take --filed, so fix its findings in new commits and "
+            f"open the pull request{capped_step}"
+        )
+    all_named_rounds = _named_rounds(parser, parsed)
+    pass_number = len(all_named_rounds) + 1
+    if all_named_rounds and (is_clean or parsed.security or not is_past_full_passes(pass_number)):
+        parser.error(
+            f"--rounds is for pass {FULL_REVIEW_PASS_COUNT + 1} or later with findings left and none of "
+            f"them a security finding, and this is pass {pass_number}. Fix the findings in new commits, "
+            "then review the new head"
         )
     all_rounds = _open_rounds(owner, repo, parsed.head)
     all_likely_passes = [(_check_cap(parser, parsed, 0, None, all_rounds), 0)] + [
         (_check_cap(parser, parsed, each_number, each_receipt, all_rounds), each_number)
         for each_number, each_receipt in _pull_request_rounds_below(owner, repo, parsed.head)
     ]
-    filed = _checked_filed_link(parser, parsed, pass_number)
-    all_filed_fields = {RECEIPT_PASS_KEY: pass_number, RECEIPT_FILED_KEY: filed} if filed else {}
+    all_deferred_fields = {RECEIPT_PASS_KEY: pass_number} if all_named_rounds else {}
     likely_pass_number, likely_number = max(all_likely_passes, key=lambda each_likely: each_likely[0])
-    return likely_pass_number, likely_number, _checked_security_fields(parser, parsed, is_clean) | all_filed_fields
+    return likely_pass_number, likely_number, _checked_security_fields(parser, parsed, is_clean) | all_deferred_fields
+
+
+def _write_deferred_verdict(parsed: argparse.Namespace, stdout: TextIO) -> None:
+    follow_up_step = FOLLOW_UP_STEP_TEMPLATE.format(number="<its number>", target="under that number")
+    stdout.write(
+        f"DEFERRED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} (open the pull request, then "
+        f"{follow_up_step} and the same --rounds before the merge, with no new review)\n"
+    )
 
 
 def _record_open_pass(
@@ -1324,12 +1348,8 @@ def _record_open_pass(
             f"CLEAN {parsed.slug} {OPEN_TARGET_WORD} {parsed.head}{ruled_out_note}{branch_note}\n"
         )
         return 0
-    if RECEIPT_FILED_KEY in all_round_fields:
-        stdout.write(
-            f"FILED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} (open the pull request, then "
-            "record this same pass with its number, --filed and --rounds before the merge, "
-            "with no new review)\n"
-        )
+    if RECEIPT_PASS_KEY in all_round_fields:
+        _write_deferred_verdict(parsed, stdout)
         return 0
     if not (read_receipt(receipt_written) or {}).get(RECEIPT_BRANCH_KEY):
         stdout.write(
@@ -1387,8 +1407,8 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         "--filed",
         default="",
         help=(
-            "Link to the one issue in this repository that lists the findings this pass "
-            f"left open. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
+            "Link to the follow-up pull request that fixes the findings this pass left open, or "
+            f"to one issue in a repository on the preset list. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
             f"{FULL_REVIEW_PASS_COUNT} full passes with fixes."
         ),
     )
@@ -1397,7 +1417,7 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         default="",
         help=(
             f"The earlier commits of this same work with an {OPEN_TARGET_WORD} receipt, in full and "
-            "comma separated, which count toward the pass --filed needs."
+            "comma separated, which count toward the pass a follow-up needs."
         ),
     )
     parser.add_argument(
@@ -1438,9 +1458,15 @@ def _checked_filed_link(
     if not filed:
         return filed
     owner, repo = parsed.slug.split("/", 1)
-    if not is_issue_link_in(filed, owner, repo, parsed.number):
+    link_name = "a follow-up pull request" if is_round_capped(owner, repo) else "an issue"
+    link_match = FILED_LINK_PATTERN.fullmatch(filed)
+    is_pull_request_link = link_match is not None and link_match["kind"] == PULL_REQUEST_LINK_KIND
+    if (
+        not is_filed_link_in(filed, owner, repo, parsed.number)
+        or is_pull_request_link != is_round_capped(owner, repo)
+    ):
         parser.error(
-            f"--filed needs the link of an issue in {parsed.slug}, and not this pull request's own number"
+            f"--filed needs the link of {link_name} in {parsed.slug}, and not this pull request's own number"
         )
     if parsed.findings - parsed.ruled_out < 1:
         parser.error("--filed needs findings left after --ruled-out to file")
@@ -1450,43 +1476,62 @@ def _checked_filed_link(
             f"{pass_number}. The first {FULL_REVIEW_PASS_COUNT} full passes with fixes come "
             "first: fix and push every finding, then review the new head."
         )
-    if not _is_served_issue(filed, owner, repo):
+    if not _is_served_filing(filed, owner, repo, parsed.number):
+        parent_step = (
+            f", open or merged, whose body says `Follow-up to #{parsed.number}`"
+            if is_pull_request_link
+            else ""
+        )
         parser.error(
-            f"--filed {filed} is not an issue GitHub serves in {parsed.slug}: file the issue "
+            f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: open it "
             "first and pass its link, and check that gh can read the repository"
         )
     return filed
 
 
-def _is_served_issue(link: str, owner: str, repo: str) -> bool:
-    """Return whether GitHub serves the link as an issue of this repository.
+def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> bool:
+    """Return whether GitHub serves the link as this pull request's follow-up, or as an issue.
 
-    The link must name an issue that exists, that is not a pull request, and
-    whose page GitHub gives in this same repository::
+    GitHub must give the page of the same kind in this same repository. A pull
+    request must be open or merged, and its body must name the parent::
 
-        issue 40 exists in acme/tools                 -> served
-        no issue 40, or gh cannot read the repository -> not served
-        40 is a pull request                          -> not served
-        GitHub answers with acme/elsewhere issue 7    -> not served
+        pull 40, open, body "Follow-up to #12", parent 12 -> served
+        pull 40, closed without a merge                   -> not served
+        pull 40, body names no parent, or another one     -> not served
+        issue 40 exists in acme/tools                     -> served
+        number 40 is of the other kind                    -> not served
+        GitHub answers with acme/elsewhere, or not at all -> not served
 
     Args:
-        link: The issue link the pass names, already matched to this repository.
+        link: The link the pass names, already matched to this repository.
         owner: Repository owner.
         repo: Repository name.
+        parent_number: The pull request the findings come from.
 
     Returns:
-        True when the GitHub API answers with that same issue.
+        True when the GitHub API answers with that same follow-up or issue.
     """
-    issue_match = FILED_ISSUE_LINK_PATTERN.fullmatch(link)
-    if issue_match is None:
+    link_match = FILED_LINK_PATTERN.fullmatch(link)
+    if link_match is None:
         return False
-    served_issue = _github_answer(
-        FILED_ISSUE_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=issue_match["number"])
+    served_page = _github_answer(
+        FILED_ISSUE_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=link_match["number"])
     )
+    if (
+        not isinstance(served_page, dict)
+        or str(served_page.get(FILED_ISSUE_PAGE_KEY, "")).casefold() != link.casefold()
+    ):
+        return False
+    served_fields = served_page.get(FILED_ISSUE_PULL_REQUEST_KEY)
+    if link_match["kind"] != PULL_REQUEST_LINK_KIND:
+        return served_fields is None
     return (
-        isinstance(served_issue, dict)
-        and FILED_ISSUE_PULL_REQUEST_KEY not in served_issue
-        and str(served_issue.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
+        isinstance(served_fields, dict)
+        and (
+            served_page.get(PULL_REQUEST_STATE_KEY) == OPEN_PULL_REQUEST_STATE
+            or bool(served_fields.get(PULL_REQUEST_MERGED_AT_KEY))
+        )
+        and followup_parent_number(str(served_page.get(PULL_REQUEST_BODY_KEY) or "")) == parent_number
     )
 
 
@@ -1686,13 +1731,23 @@ def _record_numbered_pass(
     if is_filed_receipt(receipt, owner, repo, parsed.number):
         stdout.write(f"FILED {target} ({parsed.findings - parsed.ruled_out} findings filed: {filed})\n")
         return 0
-    unfiled_note = "" if parsed.security else _unfiled_note(parsed.slug, likely_pass_number, filed, rulings)
+    unfiled_note = "" if parsed.security else _unfiled_note(
+        parsed.slug, likely_pass_number, filed, rulings, parsed.number
+    )
     stdout.write(f"REVIEWED {target} {parsed.findings} findings{unfiled_note}\n")
     return 1
 
 
-def _number_step(number: int) -> str:
-    return f" under number {number}" if number else ""
+def _follow_up_step(slug: str, number: int) -> str:
+    if not is_round_capped(*slug.split("/", 1)):
+        return ISSUE_STEP
+    if number:
+        numbered_step = FOLLOW_UP_STEP_TEMPLATE.format(number=number, target=f"under number {number}")
+        return f"{numbered_step}, and with `--rounds <commits>` when rounds of this same work ran before the open"
+    return (
+        "record it again with `--rounds <the 3 earlier reviewed commits>` and open the pull request, "
+        "whose findings a new follow-up pull request then fixes"
+    )
 
 
 def _unfiled_note(slug: str, pass_number: int, filed: str, rulings: str, number: int = 0) -> str:
@@ -1704,16 +1759,9 @@ def _unfiled_note(slug: str, pass_number: int, filed: str, rulings: str, number:
             "comment link (#issuecomment-) on this pull request; post the rulings as a comment "
             "on this pull request and record this pass again with that link)"
         )
-    rounds_step = (
-        ", and with --rounds <commits> when rounds of this same work ran before the open"
-        if is_round_capped(*slug.split("/", 1))
-        else ""
-    )
     return (
-        f" (pass {pass_number}: {FULL_REVIEW_PASS_COUNT} full passes are done, so file "
-        f"these findings in one issue and record this pass again{_number_step(number)} with --filed <issue url>"
-        f"{rounds_step}; "
-        "fix a security finding in this pull request instead)"
+        f" (pass {pass_number}: {FULL_REVIEW_PASS_COUNT} full passes are done, so "
+        f"{_follow_up_step(slug, number)}; fix a security finding in this pull request instead)"
     )
 
 

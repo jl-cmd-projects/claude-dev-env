@@ -27,7 +27,7 @@ Pick one playbook before editing:
 - Deletion commits keep behavior the same, so a fix never goes in one.
 - Collect each defect you meet on the target's own lines. When the target is a pull request, also collect each open review thread and each failed check on it, wherever the cause sits. Judge each one against the current code.
 - Fix every valid finding, at any severity, in its own commit with a test that fails before the fix and passes after it. Push it in the same run, before the final report. A note, an issue, or a follow-up does not close a valid finding.
-- One exception: a non-security finding that the [review round cap](../pr-lifecycle/reference/review-loop-before-merge.md) sends to its one issue goes there.
+- One exception: a non-security finding that the [review round cap](../pr-lifecycle/reference/review-loop-before-merge.md) sends to a follow-up pull request goes there.
 - For an invalid finding, cite the file and line that disprove it.
 
 ## Output

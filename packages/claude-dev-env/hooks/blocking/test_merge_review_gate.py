@@ -33,7 +33,7 @@ from hooks_constants.merge_review_gate_constants import (
 CLEAN_HEAD = "abc1234def5678abc1234def5678abc1234def56"
 NEW_HEAD = "9999999aaaaaaa9999999aaaaaaa9999999aaaaa"
 RULINGS_LINK = "https://github.com/acme/tools/pull/12#issuecomment-1"
-ISSUE_LINK = "https://github.com/acme/tools/issues/40"
+FOLLOW_UP_LINK = "https://github.com/acme/tools/pull/40"
 
 
 @pytest.fixture(autouse=True)
@@ -160,7 +160,7 @@ def _record_passes_with_findings(pass_count: int) -> None:
 
 def test_should_allow_a_merge_pinned_to_the_head_of_a_filed_pass_after_three_full_passes() -> None:
     _record_passes_with_findings(3)
-    merge_review_receipt.record_review("acme/tools", 12, CLEAN_HEAD, 2, filed=ISSUE_LINK)
+    merge_review_receipt.record_review("acme/tools", 12, CLEAN_HEAD, 2, filed=FOLLOW_UP_LINK)
     assert _reason(_merge_tool(CLEAN_HEAD)) is None
 
 
@@ -172,16 +172,16 @@ def test_should_deny_a_merge_whose_pass_after_the_third_left_findings_unfiled() 
 
 def test_should_deny_a_merge_pinned_past_the_head_of_a_filed_pass() -> None:
     _record_passes_with_findings(3)
-    merge_review_receipt.record_review("acme/tools", 12, CLEAN_HEAD, 2, filed=ISSUE_LINK)
+    merge_review_receipt.record_review("acme/tools", 12, CLEAN_HEAD, 2, filed=FOLLOW_UP_LINK)
     assert "Review the new head" in _deny_reason(_merge_tool(NEW_HEAD))
 
 
 @pytest.mark.parametrize(
     "receipt",
     [
-        {"head": CLEAN_HEAD, "findings": 2, "pass": 3, "filed": ISSUE_LINK},
-        {"head": CLEAN_HEAD, "findings": 2, "filed": ISSUE_LINK},
-        {"head": CLEAN_HEAD, "findings": 2, "pass": "4", "filed": ISSUE_LINK},
+        {"head": CLEAN_HEAD, "findings": 2, "pass": 3, "filed": FOLLOW_UP_LINK},
+        {"head": CLEAN_HEAD, "findings": 2, "filed": FOLLOW_UP_LINK},
+        {"head": CLEAN_HEAD, "findings": 2, "pass": "4", "filed": FOLLOW_UP_LINK},
         {"head": CLEAN_HEAD, "findings": 2, "pass": 4},
         {"head": CLEAN_HEAD, "findings": 2, "pass": 4, "filed": "x"},
         {
@@ -194,7 +194,7 @@ def test_should_deny_a_merge_pinned_past_the_head_of_a_filed_pass() -> None:
             "head": CLEAN_HEAD,
             "findings": 2,
             "pass": 4,
-            "filed": "https://github.com/acme/tools/pull/40",
+            "filed": "https://github.com/acme/tools/pull/12",
         },
         {
             "head": CLEAN_HEAD,
@@ -202,14 +202,14 @@ def test_should_deny_a_merge_pinned_past_the_head_of_a_filed_pass() -> None:
             "pass": 4,
             "filed": "https://github.com/acme/tools/issues/12",
         },
-        {"head": CLEAN_HEAD, "findings": "2", "pass": 4, "filed": ISSUE_LINK},
+        {"head": CLEAN_HEAD, "findings": "2", "pass": 4, "filed": FOLLOW_UP_LINK},
         {
             "head": CLEAN_HEAD,
             "findings": 3,
             "pass": 4,
             "ruled_out": 1,
             "rulings": "https://github.com/acme/tools/pull/99#issuecomment-1",
-            "filed": ISSUE_LINK,
+            "filed": FOLLOW_UP_LINK,
         },
     ],
 )
@@ -2902,7 +2902,13 @@ def rounds(
         _git(folder, "add", "feature.txt")
         all_heads.append(_commit_and_push(folder, github_repository, f"round {each_round}"))
     all_answers: dict[str, object] = {
-        "repos/acme/tools/issues/40": {"html_url": ISSUE_LINK},
+        "repos/acme/tools/issues/40": {
+            "html_url": FOLLOW_UP_LINK,
+            "state": "open",
+            "pull_request": {"merged_at": None},
+            "body": "Follow-up to #12",
+        },
+        "repos/acme/tools/issues/41": {"html_url": "https://github.com/acme/tools/issues/41"},
     }
     all_answers["repos/acme/tools/pulls/12/commits?per_page=100&page=1"] = [
         {"sha": each_head} for each_head in all_heads
@@ -2919,6 +2925,11 @@ def _record(target: str, head: str, findings: int, *all_options: str) -> str:
     return verdict_stream.getvalue()
 
 
+def _filing(all_heads: list[str], target: str = "12") -> tuple[str, ...]:
+    all_names = ("--rounds", ",".join(all_heads))
+    return all_names if target == "open" else ("--filed", FOLLOW_UP_LINK, *all_names)
+
+
 def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow_up(
     rounds: list[str], branch_checkout: tuple[Path, str]
 ) -> None:
@@ -2929,8 +2940,8 @@ def test_should_open_and_merge_a_fifth_round_head_whose_finding_goes_to_a_follow
     for each_head in rounds[:3]:
         _record("open", each_head, 1)
 
-    all_filing = ("--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3]))
-    assert _record("open", head, 1, *all_filing).startswith("FILED")
+    all_filing = ("--filed", FOLLOW_UP_LINK, "--rounds", ",".join(rounds[:3]))
+    assert _record("open", head, 1, *all_filing[2:]).startswith("DEFERRED")
     assert _reason(_create_tool(folder)) is None
     assert _record("12", head, 1, *all_filing).startswith("FILED")
     assert _reason(_merge_tool(head)) is None
@@ -2942,9 +2953,13 @@ def test_should_refuse_a_fifth_round_until_the_fourth_is_filed(target: str, roun
         _record(target, each_head, 2)
     with pytest.raises(SystemExit):
         _record(target, rounds[4], 0)
-    all_names = ("--rounds", ",".join(rounds[:3])) if target == "open" else ()
-    _record(target, rounds[3], 2, "--filed", ISSUE_LINK, *all_names)
-    assert _record(target, rounds[4], 0).startswith("CLEAN")
+    if target == "open":
+        _record("open", rounds[3], 2, "--rounds", ",".join(rounds[:3]))
+        with pytest.raises(SystemExit):
+            _record("open", rounds[4], 0)
+        return
+    _record("12", rounds[3], 2, "--filed", FOLLOW_UP_LINK)
+    assert _record("12", rounds[4], 0).startswith("CLEAN")
 
 
 @pytest.mark.parametrize("target", ["open", "12"])
@@ -2954,14 +2969,14 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
     for each_head in rounds[:3]:
         _record(target, each_head, 2)
     with pytest.raises(SystemExit):
-        _record(target, rounds[3], 2, "--security", "1", "--filed", ISSUE_LINK)
+        _record(target, rounds[3], 2, "--security", "1", "--filed", FOLLOW_UP_LINK)
     assert "--filed" not in _record(target, rounds[3], 2, "--security", "1")
-    for all_options in ([], ["--filed", ISSUE_LINK]):
+    for all_options in ([], ["--filed", FOLLOW_UP_LINK]):
         with pytest.raises(SystemExit):
             _record(target, rounds[3], 2, *all_options)
     for each_name in (rounds[3], rounds[3][:7]):
         with pytest.raises(SystemExit):
-            _record("12", each_name, 2, "--filed", ISSUE_LINK)
+            _record("12", each_name, 2, "--filed", FOLLOW_UP_LINK)
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
@@ -2989,17 +3004,18 @@ def test_should_not_file_a_first_round_of_new_work_on_the_strength_of_older_work
     for each_head in rounds[:3]:
         _record("open", each_head, 1)
     head = rounds[4]
-    all_names: tuple[str, ...] = ()
+    all_filing: tuple[str, ...] = ("--filed", FOLLOW_UP_LINK)
     if is_named:
         _git(folder, "checkout", "--quiet", "-B", "feature", "main")
         (folder / "own.txt").write_text("own\n", encoding="utf-8")
         _git(folder, "add", "own.txt")
         _git(folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "own")
         head = _git(folder, "rev-parse", "HEAD")
-        all_names = ("--rounds", ",".join(rounds[:3]))
+        all_filing = _filing(rounds[:3], target)
     with pytest.raises(SystemExit):
-        _record(target, head, 5, "--filed", ISSUE_LINK, *all_names)
-    assert ("--rounds takes full commits" if is_named else "pass 1") in capsys.readouterr().err
+        _record(target, head, 5, *all_filing)
+    unnamed_reason = "cannot take --filed" if target == "open" else "pass 1"
+    assert ("--rounds takes full commits" if is_named else unnamed_reason) in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("target", ["open", "12"])
@@ -3010,10 +3026,10 @@ def test_should_take_only_three_distinct_recorded_earlier_commits_as_rounds(
         _record("open", each_head, 1, "--security", "1")
     for each_third in (rounds[2], rounds[4], rounds[0][:7], "f" * 40):
         with pytest.raises(SystemExit):
-            _record(target, rounds[3], 1, "--filed", ISSUE_LINK, "--rounds", f"{rounds[0]},{rounds[1]},{each_third}")
+            _record(target, rounds[3], 1, *_filing([rounds[0], rounds[1], each_third], target))
         assert "--rounds takes full commits" in capsys.readouterr().err
     with pytest.raises(SystemExit):
-        _record(target, rounds[3], 1, "--filed", ISSUE_LINK, "--rounds", f"{rounds[0]},{rounds[1]},{rounds[1]}")
+        _record(target, rounds[3], 1, *_filing([rounds[0], rounds[1], rounds[1]], target))
     assert "pass 3" in capsys.readouterr().err
 
 
@@ -3033,7 +3049,7 @@ def test_should_not_take_rounds_of_another_branch_or_owner(
     if other_work == "branch":
         _git(folder, "checkout", "--quiet", "-b", "child")
     with pytest.raises(SystemExit):
-        _record(target, rounds[4], 1, "--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3]))
+        _record(target, rounds[4], 1, *_filing(rounds[:3], target))
     assert "--rounds takes full commits" in capsys.readouterr().err
 
 
@@ -3047,7 +3063,7 @@ def test_should_stop_numbered_rounds_that_follow_three_open_rounds(
         _record("12", rounds[4], 1)
     assert "used up" in capsys.readouterr().err
     assert _record(
-        "12", rounds[3], 1, "--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3])
+        "12", rounds[3], 1, "--filed", FOLLOW_UP_LINK, "--rounds", ",".join(rounds[:3])
     ).startswith("FILED")
 
 
@@ -3069,7 +3085,7 @@ def test_should_leave_a_preset_repository_uncapped(
             assert "follow-up pull request" not in _record(each_target, each_head, 1)
         with pytest.raises(SystemExit):
             _record(
-                each_target, rounds[4], 1, "--filed", ISSUE_LINK, "--rounds", ",".join(rounds[:3])
+                each_target, rounds[4], 1, "--filed", FOLLOW_UP_LINK, "--rounds", ",".join(rounds[:3])
             )
 
 
@@ -3133,9 +3149,9 @@ def test_should_not_file_over_a_security_finding_that_landed_during_the_record(
         _record("12", rounds[3], 1, "--security", "1")
         return True
 
-    monkeypatch.setattr(merge_review_receipt, "_is_served_issue", record_security_meanwhile)
+    monkeypatch.setattr(merge_review_receipt, "_is_served_filing", record_security_meanwhile)
     with pytest.raises(SystemExit):
-        _record("12", rounds[3], 1, "--filed", ISSUE_LINK)
+        _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK)
     assert "open security finding" in capsys.readouterr().err
 
 
@@ -3161,16 +3177,12 @@ def test_should_refuse_a_numbered_head_that_is_no_commit_name(
     assert not (receipt_folder / "acme__tools__12.json").exists()
 
 
-def test_should_ask_for_the_issue_when_an_open_fourth_round_leaves_findings(rounds: list[str]) -> None:
+def test_should_ask_for_the_earlier_rounds_when_an_open_fourth_round_leaves_findings(rounds: list[str]) -> None:
     assert "fix them in new commits" in _record("open", rounds[0], 1)
     for each_head in rounds[1:3]:
         _record("open", each_head, 1)
-    assert "--filed <issue url>" in _record("open", rounds[3], 1)
+    assert "--rounds <the 3 earlier" in _record("open", rounds[3], 1)
     assert "fix them in new commits" in _record("open", rounds[3], 1, "--security", "1")
-
-
-def _filing(all_heads: list[str]) -> tuple[str, ...]:
-    return ("--filed", ISSUE_LINK, "--rounds", ",".join(all_heads))
 
 
 @pytest.mark.parametrize("open_count", [1, 2, 3])
@@ -3181,7 +3193,7 @@ def test_should_add_rounds_before_and_after_the_open(
         _record("open", each_head, 1)
     for each_head in rounds[open_count:3]:
         assert "--filed" not in _record("12", each_head, 1)
-    assert "--filed <issue url>" in _record("12", rounds[3], 1)
+    assert "--filed <follow-up pull request url>" in _record("12", rounds[3], 1)
     with pytest.raises(SystemExit):
         _record("12", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
@@ -3210,7 +3222,7 @@ def test_should_refuse_an_open_round_the_pull_request_has_no_room_for(
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
     assert "used up" in capsys.readouterr().err
-    all_filing = _filing(rounds[:open_count]) if open_count else ("--filed", ISSUE_LINK)
+    all_filing = _filing(rounds[:open_count]) if open_count else ("--filed", FOLLOW_UP_LINK)
     _record("12", rounds[3], 1, *all_filing)
     assert _record("open", rounds[4], 0).startswith("CLEAN")
 
@@ -3223,7 +3235,7 @@ def test_should_name_the_fetch_when_the_default_branch_is_missing(
         _record("open", each_head, 1)
     _git(folder, "update-ref", "-d", "refs/remotes/origin/main")
     with pytest.raises(SystemExit):
-        _record("open", rounds[3], 1, *_filing(rounds[:3]))
+        _record("open", rounds[3], 1, *_filing(rounds[:3], "open"))
     assert "git remote set-head origin --auto" in capsys.readouterr().err
     assert "rounds were not counted" in _record("open", rounds[3], 1)
 
@@ -3237,7 +3249,7 @@ def test_should_not_name_rounds_to_a_preset_repository(
     verdict = _record("12", rounds[3], 1)
     assert "--filed <issue url>" in verdict
     with pytest.raises(SystemExit):
-        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
+        _record("open", rounds[4], 1, "--filed", FOLLOW_UP_LINK)
     assert "--rounds" not in verdict + capsys.readouterr().err.partition("error:")[2]
 
 
@@ -3264,8 +3276,12 @@ def test_should_say_that_a_clean_pass_on_a_detached_checkout_has_no_branch(
 
 @pytest.mark.parametrize("filing_target", ["12", "13"])
 def test_should_hold_a_security_finding_after_another_head_is_recorded(
-    filing_target: str, rounds: list[str], capsys: pytest.CaptureFixture[str]
+    filing_target: str,
+    rounds: list[str],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(merge_review_receipt, "_is_served_filing", lambda *_all_arguments: True)
     for each_head in rounds[:3]:
         _record("open", each_head, 1)
     _record("12", rounds[3], 1, "--security", "1")
@@ -3374,11 +3390,11 @@ def test_should_not_file_an_earlier_head_in_place_of_the_last_round(
         _record("open", each_head, 1)
     for each_head in rounds[open_count:4]:
         _record("12", each_head, 1)
-    all_names = _filing(rounds[: min(open_count, 2)]) if open_count else ("--filed", ISSUE_LINK)
+    all_names = _filing(rounds[: min(open_count, 2)]) if open_count else ("--filed", FOLLOW_UP_LINK)
     with pytest.raises(SystemExit):
         _record("12", rounds[2], 1, *all_names)
     assert "used up" in capsys.readouterr().err
-    all_names = _filing(rounds[:open_count]) if open_count else ("--filed", ISSUE_LINK)
+    all_names = _filing(rounds[:open_count]) if open_count else ("--filed", FOLLOW_UP_LINK)
     assert _record("12", rounds[3], 1, *all_names).startswith("FILED")
 
 
@@ -3401,7 +3417,7 @@ def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
         _record("12", each_head, 1)
     _record("open", rounds[2], 1)
     verdict = _record("open", rounds[3], 1)
-    assert "--filed <issue url>" in verdict
+    assert "--filed <follow-up pull request url>" in verdict
     assert "under number 12" in verdict
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
@@ -3609,3 +3625,71 @@ def test_should_not_let_rerecorded_diverged_open_pass_clear_three_unfiled_pr_rou
     with pytest.raises(SystemExit):
         _record("12", _git(amending_checkout, "rev-parse", "HEAD"), 0)
     assert "used up" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "all_changed_fields",
+    [
+        {"body": "Follow-up to #13"},
+        {"body": None},
+        {"state": "closed"},
+        {"pull_request": None, "html_url": "https://github.com/acme/tools/issues/40"},
+    ],
+)
+def test_should_take_only_an_open_or_merged_follow_up_that_names_its_parent(
+    all_changed_fields: dict[str, object],
+    rounds: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    all_page_fields: dict[str, object] = {
+        "html_url": FOLLOW_UP_LINK,
+        "state": "closed",
+        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
+        "body": "Follow-up to #12",
+    }
+    monkeypatch.setattr(
+        merge_review_receipt,
+        "_github_answer",
+        lambda api_path, *_all_limits: all_page_fields if api_path.endswith("issues/40") else None,
+    )
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    assert _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK).startswith("FILED")
+    all_page_fields.update({"pull_request": {"merged_at": None}, "state": "open"} | all_changed_fields)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK)
+    assert "Follow-up to #12" in capsys.readouterr().err
+
+
+def test_should_take_an_issue_only_in_a_preset_repository(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    issue_link = "https://github.com/acme/tools/issues/41"
+    for each_head in rounds[:3]:
+        _record("12", each_head, 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 1, "--filed", issue_link)
+    assert "needs the link of a follow-up pull request" in capsys.readouterr().err
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    assert "in one issue" in _record("12", rounds[3], 1)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK)
+    assert _record("12", rounds[3], 1, "--filed", issue_link).startswith("FILED")
+
+
+def test_should_open_past_the_cap_but_ask_for_the_follow_up_at_the_merge(
+    rounds: list[str], branch_checkout: tuple[Path, str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    all_names = ("--rounds", ",".join(rounds[:3]))
+    verdict = _record("open", rounds[4], 1, *all_names)
+    assert verdict.startswith("DEFERRED")
+    assert "Follow-up to #<its number>" in verdict
+    assert _reason(_create_tool(branch_checkout[0])) is None
+    assert "`Follow-up to #12`" in _deny_reason(_merge_tool(rounds[4]))
+    _record("12", rounds[4], 1, "--filed", FOLLOW_UP_LINK, *all_names)
+    assert _reason(_merge_tool(rounds[4])) is None
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--security", "1", *all_names)
