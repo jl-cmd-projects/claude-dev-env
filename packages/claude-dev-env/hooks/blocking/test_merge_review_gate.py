@@ -2964,6 +2964,31 @@ def test_should_take_a_fifth_round_after_a_security_finding_and_never_file_one(
     assert _record(target, rounds[4], 0).startswith("CLEAN")
 
 
+@pytest.mark.parametrize("unread_name", ["*", "", "abc", "[0-9a-f]", "g" * 40])
+def test_should_refuse_a_numbered_head_that_is_no_commit_name(unread_name: str, rounds: list[str]) -> None:
+    for each_options in ([], ["--filed", ISSUE_LINK]):
+        with pytest.raises(SystemExit):
+            _record("12", unread_name, 1, *each_options)
+
+
+def test_should_take_a_filed_open_pass_only_for_one_head_on_the_same_branch(
+    rounds: list[str], receipt_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    _record("open", rounds[3], 1, "--filed", ISSUE_LINK)
+    with pytest.raises(SystemExit):
+        _record("13", rounds[3], 1, "--filed", ISSUE_LINK)
+
+    twin_head = rounds[3][:12] + "0" * 28
+    twin_receipt = {"head": twin_head, "findings": 0, "branch": "feature"}
+    (receipt_folder / "heads" / f"acme__tools__{twin_head}.json").write_text(json.dumps(twin_receipt))
+    with pytest.raises(SystemExit):
+        _record("12", rounds[3][:12], 1, "--filed", ISSUE_LINK)
+    assert "more than one" in capsys.readouterr().err
+    assert _record("12", rounds[3], 1, "--filed", ISSUE_LINK).startswith("FILED")
+
+
 @pytest.mark.parametrize("target", ["open", "12", "13"])
 def test_should_not_count_rounds_of_merged_work_or_another_branch(
     target: str, rounds: list[str], branch_checkout: tuple[Path, str], github_repository: Path

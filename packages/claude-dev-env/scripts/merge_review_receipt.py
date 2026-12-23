@@ -74,7 +74,6 @@ a numbered pass that links the rulings comment on the pull request.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -139,6 +138,7 @@ from hooks_constants.merge_review_gate_constants import (
     ISO_DATE_LENGTH,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     MERGE_REVIEW_STATUS_CONTEXT,
+    OPEN_HEAD_PATTERN,
     OPEN_RECEIPT_HEAD_PATTERN,
     OPEN_TARGET_WORD,
     ORIGIN_TRACKING_REFERENCE_TEMPLATE,
@@ -385,12 +385,35 @@ def _pull_request_open_rounds(
 ) -> list[dict[str, object]]:
     if not open_rounds_at(owner, repo, all_earlier_shas):
         return []
+    branch = _pull_request_branch(owner, repo, number, deadline)
+    return _capped_open_rounds(owner, repo, all_earlier_shas, branch) if branch else []
+
+
+def _pull_request_branch(
+    owner: str, repo: str, number: int, deadline: float | None = None
+) -> str | None:
     pull_request = _github_answer(
         PULL_REQUEST_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=number), deadline
     )
     head_fields = pull_request.get(PULL_REQUEST_HEAD_KEY) if isinstance(pull_request, dict) else None
     branch = head_fields.get(PULL_REQUEST_REFERENCE_KEY) if isinstance(head_fields, dict) else None
-    return _capped_open_rounds(owner, repo, all_earlier_shas, branch) if isinstance(branch, str) else []
+    return branch if isinstance(branch, str) else None
+
+
+def _open_receipt_path_named(
+    parser: argparse.ArgumentParser, owner: str, repo: str, head: str
+) -> Path:
+    if not OPEN_HEAD_PATTERN.fullmatch(head):
+        parser.error("head must be a commit name of 7 to 40 hexadecimal characters")
+    exact_path = open_receipt_path(owner, repo, head)
+    all_paths = [
+        each_path
+        for each_path in exact_path.parent.glob(f"{exact_path.stem}*{exact_path.suffix}")
+        if same_commit(str((read_receipt(each_path) or {}).get(RECEIPT_HEAD_KEY)), head)
+    ]
+    if len(all_paths) > 1:
+        parser.error(f"{head} names more than one reviewed head: pass the full 40 character commit")
+    return all_paths[0] if all_paths else exact_path
 
 
 def _open_rounds_before(owner: str, repo: str, head: str) -> list[dict[str, object]]:
@@ -1373,16 +1396,17 @@ def _record_numbered_pass(
 ) -> int:
     rulings = _checked_rulings_link(parser, parsed)
     owner, repo = parsed.slug.split("/", 1)
-    open_pattern = open_receipt_path(owner, repo, f"{glob.escape(parsed.head)}*")
-    all_open_paths = list(open_pattern.parent.glob(open_pattern.name))
-    for each_path in (receipt_path(owner, repo, parsed.number), *all_open_paths):
+    open_path = _open_receipt_path_named(parser, owner, repo, parsed.head)
+    for each_path in (receipt_path(owner, repo, parsed.number), open_path):
         _check_security_count(parser, parsed, each_path)
     pass_number = _next_pass_number(
         parsed.slug, parsed.number, parsed.head, should_read_github=bool(parsed.filed.strip())
     )
-    for each_receipt in filter(None, map(read_receipt, all_open_paths)):
-        if is_filed_receipt(each_receipt, owner, repo, 0):
-            pass_number = max(pass_number, recorded_pass_number(each_receipt))
+    open_receipt = read_receipt(open_path) or {}
+    if is_filed_receipt(open_receipt, owner, repo, 0) and open_receipt.get(
+        RECEIPT_BRANCH_KEY
+    ) == _pull_request_branch(owner, repo, parsed.number):
+        pass_number = max(pass_number, recorded_pass_number(open_receipt))
     filed = _checked_filed_link(parser, parsed, pass_number)
     if is_past_full_passes(pass_number):
         previous_round = _round_before_number(owner, repo, parsed.number, parsed.head)
