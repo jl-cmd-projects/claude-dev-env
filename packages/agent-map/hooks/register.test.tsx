@@ -858,3 +858,15 @@ test('a control character in a label does not take the map off the screen', asyn
   expect(await labels(ui, 'bead:')).toHaveLength(1)
   await ui.unmount()
 })
+
+test('a call reported twice is one bead that still presses', async ($, on) => {
+  mock.clock(on)
+  engine(on)
+  await plan($, 'in_progress')
+  for (let time = 0; time < 2; time += 1) await call($, { tool: 'Read', file_path: '/work/a.ts', tool_use_id: 'same' })
+  const ui = await mounted($, 'terminal')
+  await press(ui, 'move:')
+  expect(await labels(ui, 'bead:')).toEqual(['⌕ Read a.ts'])
+  await press(ui, 'bead:')
+  await ui.unmount()
+})
