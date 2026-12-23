@@ -1,4 +1,4 @@
-"""Deny a pull request opening that repeats a follow-up, is oversize, or is off ``main``.
+"""Deny a pull request opening that repeats a follow-up, is oversize, is off ``main``, or fails the description check.
 
 The gate asks for no skill load. It reads a create, a workflow run that opens a pull request,
 and ``gh pr ready``. Every other call passes.
@@ -43,6 +43,7 @@ from blocking.followup_pr_dedupe import (
 )
 from blocking.gate_run_reads import gate_run, read_deadlines_started
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
+from blocking.description_check import description_reason
 from blocking.pull_request_openings import normalized_command, workflow_opening
 from blocking.pull_request_size import marks_ready, oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
@@ -93,6 +94,8 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         follow-up with no repository, origin unread       -> UNREAD_ORIGIN_FOLLOWUP_REASON_TEMPLATE
         over 400 changed lines, no reason in the body     -> OVERSIZE_REASON_TEMPLATE
         a base other than main, no reason in the body     -> OTHER_BASE_REASON_TEMPLATE
+        a body the repository's description check refuses -> DESCRIPTION_REASON_TEMPLATE
+        a body the hook cannot read, where one is checked -> UNREAD_BODY_REASON_TEMPLATE
         any deny above in a run whose deadline cut a read -> that reason + READS_RAN_OUT_SENTENCE
         a check raises once the call is known governed   -> gate_fault_reason naming the error
 
@@ -106,7 +109,11 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         return None
     with gate_run() as run:
         try:
-            reason = duplicate_followup_reason(all_payload_fields) or oversize_or_base_reason(all_payload_fields)
+            reason = (
+                duplicate_followup_reason(all_payload_fields)
+                or oversize_or_base_reason(all_payload_fields)
+                or description_reason(all_payload_fields)
+            )
         except Exception as error:
             return deny_decision(gate_fault_reason(GATE_NAME, error))
     note = READS_RAN_OUT_SENTENCE if run.was_read_cut_short else ""
