@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
 
+ALL_STORED_HISTORY_GIT_SETTINGS: dict[str, str] = {"GIT_GRAFT_FILE": os.devnull, "GIT_NO_REPLACE_OBJECTS": "1"}
+STORED_HISTORY_LOG_COMMAND: str = "GIT_GRAFT_FILE=/dev/null git --no-replace-objects log -p --cc"
 ALL_STATE_DIRECTORY_SUBPATH: tuple[str, ...] = (".claude", "push-review")
 AGENT_SESSION_ENVIRONMENT_VARIABLE: str = "CLAUDECODE"
 AGENT_SESSION_VALUE: str = "1"

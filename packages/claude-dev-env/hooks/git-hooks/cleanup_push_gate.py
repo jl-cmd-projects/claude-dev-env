@@ -33,6 +33,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     LANE_SPEED_FOCUSED, MAX_ANCESTOR_COMMITS, MINIMUM_BRANCH_REF_FIELDS, MODE_FULL, MODE_TARGETED, REPOSITORY_SLUG_PATTERN, SCHEMA_VERSION,
     SUBCOMMAND_CHECK, SUBCOMMAND_WRITE_RECORD, TARGETED_THRESHOLD_LINES, TREE_SHA_PATTERN,
 )
+from git_hooks_constants.push_review_constants import ALL_STORED_HISTORY_GIT_SETTINGS
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import review_allows_push
 
@@ -570,6 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(all_argv: list[str] | None = None) -> int:
     """Entry point for CLI invocations."""
+    os.environ.update(ALL_STORED_HISTORY_GIT_SETTINGS)
     args = build_parser().parse_args(all_argv)
     return _check_command(args) if args.command == SUBCOMMAND_CHECK else _write_record_command(args)
 

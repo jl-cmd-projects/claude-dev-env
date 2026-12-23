@@ -30,6 +30,7 @@ from git_hooks_constants.push_review_constants import (
     PASSED_KEY,
     REFUSAL_MESSAGE,
     REMOTE_TRACKING_NAMESPACE_TEMPLATE,
+    STORED_HISTORY_LOG_COMMAND,
 )
 
 
@@ -126,20 +127,20 @@ def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str
 
 
 def _carries_no_files(repo_dir: Path, commit: str) -> bool:
-    commit_object = _git(repo_dir, "--no-replace-objects", "cat-file", "commit", commit)
+    commit_object = _git(repo_dir, "cat-file", "commit", commit)
     all_headers = commit_object.partition("\n\n")[0].splitlines()
     if any(each_header.startswith("parent ") for each_header in all_headers):
         return False
-    return not _git(repo_dir, "--no-replace-objects", "ls-tree", commit)
+    return not _git(repo_dir, "ls-tree", commit)
 
 
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
     if published_base:
         return f"git --no-replace-objects diff {published_base} {commit}"
     if not all_remote_names:
-        return f"git --no-replace-objects log -p {commit}"
+        return f"{STORED_HISTORY_LOG_COMMAND} {commit}"
     all_exclusions = [f"--remotes={each_name}" for each_name in all_remote_names]
-    return COMMAND_WORD_SEPARATOR.join(["git --no-replace-objects log -p", commit, "--not", *all_exclusions])
+    return COMMAND_WORD_SEPARATOR.join([STORED_HISTORY_LOG_COMMAND, commit, "--not", *all_exclusions])
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
@@ -207,7 +208,6 @@ def review_allows_push(
         return True
     common_directory, commit = _git(
         repo_dir,
-        "--no-replace-objects",
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",
