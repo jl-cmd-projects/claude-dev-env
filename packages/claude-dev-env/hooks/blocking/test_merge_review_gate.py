@@ -3404,8 +3404,12 @@ def test_should_name_the_pull_request_when_an_open_fourth_round_must_be_filed(
     assert _record("open", rounds[4], 0).startswith("CLEAN")
 
 
-@pytest.mark.parametrize("round_three_args", [(0,), (1, "--security", "1")])
+@pytest.mark.parametrize(
+    ("round_three_head", "round_three_args"),
+    [(None, (0,)), (None, (1, "--security", "1")), ("a" * 40, (0,))],
+)
 def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
+    round_three_head: str | None,
     round_three_args: tuple[object, ...],
     rounds: list[str],
     amending_checkout: Path,
@@ -3414,7 +3418,7 @@ def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
     _git(amending_checkout, "reset", "--quiet", "--hard", rounds[2])
     for each_head in rounds[:2]:
         _record("12", each_head, 1)
-    _record("12", rounds[2], round_three_args[0], *round_three_args[1:])
+    _record("12", round_three_head or rounds[2], round_three_args[0], *round_three_args[1:])
     _record("open", _amended(amending_checkout), 1)
     _git(amending_checkout, "commit", "--quiet", "--allow-empty", "-m", "round 5")
     with pytest.raises(SystemExit):
@@ -3423,15 +3427,17 @@ def test_should_not_mask_an_unfiled_open_round_after_an_amended_numbered_round(
 
 
 def test_should_refuse_an_open_round_after_branchless_numbered_rounds(
-    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+    rounds: list[str], amending_checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    folder, _head = branch_checkout
-    _git(folder, "checkout", "--quiet", "--detach")
+    _git(amending_checkout, "checkout", "--quiet", "--detach")
     for each_head in rounds[:4]:
         _record("12", each_head, 1)
-    _git(folder, "checkout", "--quiet", "feature")
+    _git(amending_checkout, "checkout", "--quiet", "feature")
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _record("open", _amended(amending_checkout), 0)
     assert "used up" in capsys.readouterr().err
 
 

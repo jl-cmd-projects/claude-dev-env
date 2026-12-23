@@ -1480,7 +1480,10 @@ def _pull_request_rounds_below(
         if each_receipt.get(RECEIPT_BRANCH_KEY) == branch
         or (
             not each_receipt.get(RECEIPT_BRANCH_KEY)
-            and _position(str(each_receipt.get(RECEIPT_HEAD_KEY)), all_own_commits) >= 0
+            and any(
+                _position(each_head, all_own_commits) >= 0
+                for each_head in _reviewed_heads(each_receipt)
+            )
         )
     ]
 
@@ -1510,7 +1513,7 @@ def _last_rounds_of(
             if _position(last_open_head, all_own_commits) > previous_position
             else all_pull_request_fields
         ]
-    if _is_ancestor(last_open_head, previous_head) is False:
+    if _is_ancestor(last_open_head, previous_head) is not True:
         return [all_earlier_open_rounds[-1], all_pull_request_fields]
     return [all_pull_request_fields]
 
