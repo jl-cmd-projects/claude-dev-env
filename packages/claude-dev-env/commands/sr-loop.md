@@ -11,7 +11,7 @@ Keep the loop's cleanup, verification, commit, push, and finish-report fields.
 
 ### Completion rule
 
-For a live job fix under `alwaysfix`, answer every finding and verify the pushed head with a clean review pass. For other work, a phase can end after you apply, test, commit, and push its nit-only fixes.
+For a live job fix under `alwaysfix` in a preset repository, answer every finding and verify the pushed head with a clean review pass. For other work, a phase can end after you apply, test, commit, and push its nit-only fixes.
 
 If later work creates an uncommitted out-of-scope diff, stop and report it. Leave the diff untouched.
 
@@ -52,7 +52,7 @@ stack's design, intent, and changes.
    `code-review` skill, invoke the `e-code-review` skill with `low --fix`
    instead. It runs the same review and fix steps.
 2. After any pass that changed files: test, commit, push as in Phase A.
-3. Repeat until a pass reports zero findings. Apply the completion rule after a nit-only pass.
+3. Repeat until a pass reports zero findings or the [round cap](../.agents/skills/pr-lifecycle/reference/review-loop-before-merge.md) is reached. Apply the completion rule after a nit-only pass.
 
 ## Finish
 

@@ -17,6 +17,7 @@ hooks_directory = str(Path(__file__).resolve().parent.parent.parent)
 if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
+from advisory.owned_pr_review_loop import name_digest
 from hooks_constants.merge_review_gate_constants import (
     ALL_RECEIPT_DIRECTORY_SEGMENTS,
     FILED_ISSUE_LINK_PATTERN,
@@ -36,9 +37,11 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULED_OUT_KEY,
     RECEIPT_RULING_LINES_KEY,
     RECEIPT_RULINGS_KEY,
+    RECEIPT_SECURITY_KEY,
     RULING_REFERENCE_PATTERN,
     RULINGS_LINK_PATTERN,
 )
+from hooks_constants.owned_pr_review_loop_constants import ALL_PRESET_REPOSITORY_DIGESTS
 
 
 def receipt_directory() -> Path:
@@ -190,7 +193,7 @@ def is_filed_receipt(
         all_receipt_fields: The parsed receipt of one review pass.
         owner: Owner of the pull request the merge targets.
         repo: Repository of the pull request the merge targets.
-        number: Number of the pull request the merge targets.
+        number: Number of the pull request the merge targets, or 0 for a pass before the open.
 
     Returns:
         True when the pass counts as filed.
@@ -210,16 +213,82 @@ def _leaves_findings_to_file(
     ruled_out_count = all_receipt_fields.get(RECEIPT_RULED_OUT_KEY, 0)
     if not _is_count(ruled_out_count) or ruled_out_count >= finding_count:
         return False
-    return ruled_out_count == 0 or _links_rulings_on(
-        all_receipt_fields.get(RECEIPT_RULINGS_KEY), owner, repo, number
+    return (
+        ruled_out_count == 0
+        or _links_rulings_on(all_receipt_fields.get(RECEIPT_RULINGS_KEY), owner, repo, number)
+        or _rules_out_every_finding_at_file_and_line(all_receipt_fields, ruled_out_count)
     )
 
 
-def has_clean_open_review(repo: str, head: str) -> bool:
+def is_round_capped(owner: str, repo: str) -> bool:
+    """Return whether the review round cap applies to a repository.
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+
+    Returns:
+        False for a repository on the preset list, which keeps its own rounds.
+    """
+    return name_digest(f"{owner}/{repo}") not in ALL_PRESET_REPOSITORY_DIGESTS
+
+
+def has_open_security_finding(all_receipt_fields: dict[str, object]) -> bool:
+    """Return whether a recorded pass left a security finding open.
+
+    Args:
+        all_receipt_fields: The parsed receipt of one review pass.
+
+    Returns:
+        True when the receipt counts at least one open security finding.
+    """
+    security_count = all_receipt_fields.get(RECEIPT_SECURITY_KEY)
+    return _is_count(security_count) and security_count > 0
+
+
+def has_open_security_review(repo: str, head: str) -> bool:
+    """Return whether a pass recorded before the open left a security finding open at a head.
+
+    Args:
+        repo: Repository name.
+        head: The commit the pass reviewed.
+
+    Returns:
+        True when an open receipt at that head counts an open security finding.
+    """
+    return _has_open_review(repo, head, has_open_security_finding)
+
+
+def open_rounds_on(
+    owner: str, repo: str, branch: str, all_heads: Sequence[str]
+) -> list[dict[str, object]]:
+    """Return the receipts of the passes recorded before the open on one branch.
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+        branch: The branch the passes name.
+        all_heads: The commits of the branch, oldest first.
+
+    Returns:
+        One receipt per reviewed commit, in the order of the commits.
+    """
+    all_receipts = [
+        read_receipt(open_receipt_path(owner, repo, each_head)) or {} for each_head in all_heads
+    ]
+    return [
+        each_receipt
+        for each_receipt in all_receipts
+        if each_receipt.get(RECEIPT_BRANCH_KEY) == branch and _has_finding_count(each_receipt)
+    ]
+
+
+def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
     """Return whether a pass recorded before the pull request opened lets it open at a head.
 
     The pass is clean when it found zero findings, or when each finding has a
-    ``path:line`` ruling. The head may be a full or an abbreviated commit,
+    ``path:line`` ruling. A pass that filed its findings after three full passes
+    counts too. The head may be a full or an abbreviated commit,
     matched against each recorded head by prefix. The owner is left out of the
     match, since a checkout whose origin still names a transferred
     repository's old owner opens against the new one::
@@ -231,13 +300,19 @@ def has_clean_open_review(repo: str, head: str) -> bool:
         no open receipt for the repository                          -> False
 
     Args:
+        owner: Owner whose issue a filed pass must link.
         repo: Repository name.
         head: The commit the open names.
 
     Returns:
         True when a clean open receipt covers that head.
     """
-    return _has_open_review(repo, head, is_clean_open_pass)
+    return _has_open_review(
+        repo,
+        head,
+        lambda all_receipt_fields: is_clean_open_pass(all_receipt_fields)
+        or is_filed_receipt(all_receipt_fields, owner, repo, 0),
+    )
 
 
 def open_reviewed_heads_among(

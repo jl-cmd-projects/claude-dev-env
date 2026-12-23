@@ -46,27 +46,27 @@ def _write_open_receipt(finding_count: int, all_extra_fields: dict[str, object] 
 
 def test_should_find_a_clean_open_review_by_short_head_under_any_owner() -> None:
     _write_open_receipt(0)
-    assert has_clean_open_review("Tools", HEAD[:7]) is True
+    assert has_clean_open_review("other", "Tools", HEAD[:7]) is True
 
 
 def test_should_reject_an_open_review_that_counts_findings() -> None:
     _write_open_receipt(1)
-    assert has_clean_open_review("tools", HEAD[:7]) is False
+    assert has_clean_open_review("other", "tools", HEAD[:7]) is False
 
 
 def test_should_reject_a_head_that_is_not_a_commit() -> None:
     _write_open_receipt(0)
-    assert has_clean_open_review("tools", "main") is False
+    assert has_clean_open_review("other", "tools", "main") is False
 
 
 def test_should_find_an_open_review_whose_findings_are_ruled_out_at_file_and_line() -> None:
     _write_open_receipt(2, {"ruled_out": 2, "ruling_lines": ["a.py:1", "b.py:20"]})
-    assert has_clean_open_review("tools", HEAD[:7]) is True
+    assert has_clean_open_review("other", "tools", HEAD[:7]) is True
 
 
 def test_should_reject_an_open_review_whose_rulings_cover_fewer_findings() -> None:
     _write_open_receipt(2, {"ruled_out": 2, "ruling_lines": ["a.py:1"]})
-    assert has_clean_open_review("tools", HEAD[:7]) is False
+    assert has_clean_open_review("other", "tools", HEAD[:7]) is False
 
 
 @pytest.mark.parametrize("finding_count", [0, 2])
@@ -289,3 +289,20 @@ def test_should_read_the_finding_count_of_a_pass_recorded_at_a_head() -> None:
     assert recorded_open_finding_count("Tools", HEAD[:7]) == 3
     assert recorded_open_finding_count("tools", "9" * 40) is None
     assert recorded_open_finding_count("other", HEAD) is None
+
+
+FILED_FIELDS = {"pass": 4, "filed": "https://github.com/acme/tools/issues/40"}
+
+
+@pytest.mark.parametrize(
+    ("findings", "all_extra_fields"),
+    [
+        (1, {}),
+        (2, {"ruled_out": 1, "ruling_lines": ["a.py:1"]}),
+    ],
+)
+def test_should_open_on_a_filed_pass(
+    findings: int, all_extra_fields: dict[str, object]
+) -> None:
+    _write_open_receipt(findings, {**FILED_FIELDS, **all_extra_fields})
+    assert has_clean_open_review("acme", "tools", HEAD) is True

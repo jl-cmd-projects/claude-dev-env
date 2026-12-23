@@ -6,7 +6,8 @@ on the pull request, fixing and pushing each finding, until one
 pass reports zero findings or every finding it reports is ruled out with a
 link to the posted rulings. After three full passes with fixes, a later pass
 whose findings the agent filed in one issue of the same repository also lets
-the merge go on. The merge names that exact head. The open names the head
+the merge go on. Passes before the open count, and one filed there lets the
+open go on. The merge names that exact head. The open names the head
 the pass saw or a fix commit on top of it::
 
     open, open receipt says 0 findings at abc123, branch head abc123 -> allow
@@ -80,6 +81,7 @@ from blocking.merge_review_gate_parts.receipts import (
     recorded_open_finding_count,
     is_clean_receipt,
     is_filed_receipt,
+    is_round_capped,
     read_receipt,
     receipt_path,
     same_commit,
@@ -151,6 +153,7 @@ from hooks_constants.merge_review_gate_constants import (
     SHELL_WHITESPACE_CHARACTERS,
     SHELL_WORD_SEPARATOR,
     SHORT_OPTION_PREFIX,
+    ROUND_CAP_NOTE,
     STALE_REVIEW_REASON_TEMPLATE,
     UNKNOWN_OPEN_TARGET_REASON,
     UNKNOWN_TARGET_REASON,
@@ -232,7 +235,7 @@ def open_deny_reason(request: OpenRequest) -> str | None:
         return EXPANDED_WORDS_REASON
     if not request.head:
         return UNKNOWN_OPEN_TARGET_REASON
-    if has_clean_open_review(request.repo, request.head):
+    if has_clean_open_review(request.owner, request.repo, request.head):
         if not request.is_push_target_known:
             return UNKNOWN_PUSH_TARGET_REASON_TEMPLATE.format(
                 slug=request.slug, head=request.head, branch=request.branch
@@ -247,17 +250,18 @@ def open_deny_reason(request: OpenRequest) -> str | None:
 
 
 def _no_earlier_pass_reason(request: OpenRequest, head: str) -> str:
+    round_cap_note = ROUND_CAP_NOTE if is_round_capped(request.owner, request.repo) else ""
     finding_count = recorded_open_finding_count(request.repo, head)
     if finding_count is None:
         return NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE.format(
             slug=request.slug, head=head, review_command=_review_command()
-        )
+        ) + round_cap_note
     return FINDINGS_AT_HEAD_REASON_TEMPLATE.format(
         slug=request.slug,
         head=head,
         finding_count=finding_count,
         branch=request.branch or CURRENT_BRANCH_PLACEHOLDER,
-    )
+    ) + round_cap_note
 
 
 @dataclass(frozen=True)

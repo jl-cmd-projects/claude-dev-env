@@ -287,6 +287,7 @@ LOCAL_BRANCH_REFERENCE_TEMPLATE = "refs/heads/{branch}"
 CURRENT_BRANCH_PLACEHOLDER = "<branch>"
 REMOTE_TRACKING_REFERENCE_PREFIX = "refs/remotes/"
 ORIGIN_TRACKING_REFERENCE_TEMPLATE = REMOTE_TRACKING_REFERENCE_PREFIX + ORIGIN_REMOTE_NAME + "/{branch}"
+ALL_OWN_COMMITS_ARGUMENTS = ("rev-list", "--topo-order", "--reverse")
 ALL_ORIGIN_HEAD_ARGUMENTS = ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 FALLBACK_DEFAULT_BRANCH_NAME = "main"
 HEAD_OWNER_SEPARATOR = ":"
@@ -459,8 +460,16 @@ RECEIPT_RULINGS_KEY = "rulings"
 RECEIPT_RULING_LINES_KEY = "ruling_lines"
 RECEIPT_PASS_KEY = "pass"
 RECEIPT_FILED_KEY = "filed"
+RECEIPT_SECURITY_KEY = "security"
 FULL_REVIEW_PASS_COUNT = 3
 RECORD_COMMAND = "python3 ~/.claude/scripts/merge_review_receipt.py"
+ROUND_CAP_NOTE = (
+    " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
+    "findings are fixed in a follow-up pull request. From round 4 on, file the open findings in one "
+    "issue and record the pass again with `--filed <issue url> --rounds <the 3 earlier reviewed "
+    "commits, comma separated>`. Only a security finding gets "
+    "another round. A round that ran with no receipt counts once you record it at the head it saw."
+)
 
 NO_CLEAN_REVIEW_REASON_TEMPLATE = (
     "{slug}#{number} has no clean review on the head you are merging. Run the review "
