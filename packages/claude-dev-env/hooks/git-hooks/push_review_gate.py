@@ -20,6 +20,7 @@ from git_hooks_constants.push_review_constants import (
     BLOCKING_ROUND_LIMIT,
     BRANCH_KEY_LENGTH,
     COMMAND_WORD_SEPARATOR,
+    FILE_ADDRESS_PREFIX,
     FINDINGS_LINE_SEPARATOR,
     LEFTOVERS_MESSAGE,
     MARKER_PATTERN,
@@ -69,7 +70,7 @@ def _git(repo_dir: Path, *arguments: str) -> str:
     return completed.stdout.strip()
 
 
-def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bool:
+def _remote_addresses(repo_dir: Path, remote: str, *address_options: str) -> list[str]:
     completed = subprocess.run(
         ["git", "remote", "get-url", *address_options, remote],
         cwd=repo_dir,
@@ -78,13 +79,30 @@ def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bo
         encoding="utf-8",
         check=False,
     )
-    all_destinations = completed.stdout.splitlines() if completed.returncode == 0 else [remote]
-    return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_destinations)
+    return completed.stdout.splitlines() if completed.returncode == 0 else [remote]
+
+
+def _is_network_remote(repo_dir: Path, remote: str, *address_options: str) -> bool:
+    all_addresses = _remote_addresses(repo_dir, remote, *address_options)
+    return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_addresses)
+
+
+def _is_folder_on_this_machine(repo_dir: Path, address: str) -> bool:
+    if NETWORK_REMOTE_PATTERN.match(address):
+        return False
+    return address.startswith(FILE_ADDRESS_PREFIX) or (repo_dir / address).is_dir()
+
+
+def _holds_server_history(repo_dir: Path, remote: str) -> bool:
+    all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+    return _is_network_remote(repo_dir, remote) and not any(
+        _is_folder_on_this_machine(repo_dir, each_address) for each_address in all_push_addresses
+    )
 
 
 def _network_remote_names(repo_dir: Path) -> list[str]:
     all_names = _git(repo_dir, "remote").splitlines()
-    return [each_name for each_name in all_names if _is_network_remote(repo_dir, each_name)]
+    return [each_name for each_name in all_names if _holds_server_history(repo_dir, each_name)]
 
 
 def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str]) -> str:

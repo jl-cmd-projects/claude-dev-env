@@ -231,6 +231,20 @@ def test_tracking_refs_of_a_remote_fetched_from_this_machine_are_not_reviewed(re
     assert _push(repo).returncode != 0
 
 
+def test_tracking_refs_moved_by_a_push_to_this_machine_are_not_reviewed(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    mirror = repo.parent / "mirror.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(mirror)], check=True)
+    _git(repo, "remote", "add", "split", _git(repo, "remote", "get-url", "origin"))
+    _git(repo, "remote", "set-url", "--push", "split", str(mirror))
+    _git(repo, "branch", "-f", "main", "HEAD")
+    _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    assert _push(repo, "split").returncode == 0
+    refused = _push(repo)
+    assert refused.returncode != 0, refused.stderr
+    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+
+
 def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Path) -> None:
     head = _commit(repo, "one.txt")
     _git(repo, "remote", "add", "upstream", "https://example.invalid/upstream.git")
@@ -254,6 +268,9 @@ def test_history_fetched_over_the_network_counts_without_a_push_address(repo: Pa
         ("file://C:/scratch/repo.git", False),
         ("file:///C:/scratch/repo.git", False),
         ("file:////localhost/C$/scratch/repo.git", False),
+        ("//localhost/C$/scratch/repo.git", False),
+        ("\\\\localhost\\C$\\scratch\\repo.git", False),
+        ("//127.0.0.1/C$/scratch/repo.git", False),
     ],
 )
 def test_only_a_file_address_on_another_machine_is_reviewed(
