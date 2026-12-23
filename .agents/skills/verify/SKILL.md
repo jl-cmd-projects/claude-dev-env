@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verifies the claude-dev-env command-line installer in a disposable home. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
+description: Verifies the claude-dev-env command-line installer in a disposable home. Drives the lean-compaction and lean-start session plugins. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
 ---
 
 # Verify claude-dev-env
@@ -31,7 +31,9 @@ Continue only when the command prints `Doctor command: ready`. The doctor prints
 
 ## Drive
 
-`run` covers the installer lifecycle only. It calls `.agents/skills/verify/scripts/driver.mjs`.
+`verify-installer.mjs run` covers the installer lifecycle only. It calls `.agents/skills/verify/scripts/driver.mjs`.
+
+For a change under `packages/lean-compaction` or `packages/lean-start`, run `verify-session-plugins.mjs run`. It drives headless Claude Code sessions with and without the plugins against a local stand-in for the API.
 
 For other changes, use the matching file in [features](features/README.md). Exercise each changed feature before you verify.
 
@@ -55,7 +57,7 @@ Do not run `node packages/claude-dev-env/bin/install.mjs` without an isolated ho
 
 ## Evidence
 
-`verify-installer.mjs run` is the one command that writes evidence. It refreshes both tracked files in `tests/audit/data/hook-linter-conversion/evidence/`, so `git status` shows them changed after a run.
+`verify-session-plugins.mjs run` writes its evidence to a new temporary folder and prints the path. `verify-installer.mjs run` refreshes both tracked files in `tests/audit/data/hook-linter-conversion/evidence/`, so `git status` shows them changed after a run.
 
 - `installer-doctor.json` records tool availability when the run started.
 - `installer-transcript.json` records the command, exit status, actions, and results.
@@ -76,6 +78,8 @@ Run these helpers:
 node .agents/skills/verify/scripts/verify-installer.mjs doctor
 node .agents/skills/verify/scripts/verify-installer.mjs run
 node --test .agents/skills/verify/scripts/verify-installer.test.mjs
+node .agents/skills/verify/scripts/verify-session-plugins.mjs doctor
+node .agents/skills/verify/scripts/verify-session-plugins.mjs run
 python -m pytest packages/claude-dev-env/scripts/tests/test_policy_lint_selection.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_engine.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_registry.py packages/claude-dev-env/scripts/tests/test_cde_lint.py -q
 node --test packages/claude-dev-env/bin/cde.test.mjs
 ```

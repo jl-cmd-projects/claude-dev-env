@@ -16,3 +16,4 @@ Use the feature file that matches the changed user path:
 - [Follow-up ledger](follow-up-ledger.md)
 - [Release and publish](release-publish.md)
 - [PR visual](pr-visual.md)
+- [Lean session plugins](lean-session-plugins.md)
