@@ -50,7 +50,6 @@ from hooks_constants.turn_review_gate_constants import (
     ALL_LOG_PATH_PARTS,
     BASELINE_COMMIT_PATTERN,
     DISMISS_FILE_TEMPLATE,
-    DISMISS_TEXT_ENCODING,
     FINDING_BASE_KEY,
     FINDING_ID_PATTERN,
     FINDING_ID_TEMPLATE,
@@ -141,11 +140,11 @@ def _dismiss_path(session_id: object) -> Path:
 def _take_dismiss_text(session_id: object) -> str:
     dismiss_path = _dismiss_path(session_id)
     try:
-        dismiss_text = dismiss_path.read_text(encoding=DISMISS_TEXT_ENCODING, errors="replace")
+        dismiss_bytes = dismiss_path.read_bytes()
         dismiss_path.unlink()
     except OSError:
         return ""
-    return dismiss_text
+    return dismiss_bytes.decode(json.detect_encoding(dismiss_bytes), errors="replace")
 
 
 @dataclass

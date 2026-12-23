@@ -1312,14 +1312,18 @@ def judge_answer(*all_verdicts: tuple[str, str, str]) -> str:
     )
 
 
-def write_dismissals(environment: dict[str, str], dismiss_text: str) -> Path:
+def write_dismissals(
+    environment: dict[str, str], dismiss_text: str, encoding: str = "utf-8"
+) -> Path:
     dismiss_path = Path(environment["TMPDIR"]) / f"turn-review-dismiss-{SESSION_ID}.txt"
-    dismiss_path.write_text(dismiss_text)
+    dismiss_path.write_text(dismiss_text, encoding=encoding)
     return dismiss_path
 
 
-def stop_with_dismissals(environment: dict[str, str], dismiss_text: str) -> dict[str, object]:
-    dismiss_path = write_dismissals(environment, dismiss_text)
+def stop_with_dismissals(
+    environment: dict[str, str], dismiss_text: str, encoding: str = "utf-8"
+) -> dict[str, object]:
+    dismiss_path = write_dismissals(environment, dismiss_text, encoding)
     stop_output = run_hook(environment, "Stop")
     assert not dismiss_path.exists()
     return stop_output
@@ -1407,8 +1411,9 @@ def test_should_leave_a_dismiss_line_in_the_reply_unread(
     assert judge_calls(gate_environment) == []
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
 def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_file(
-    project: Path, gate_environment: dict[str, str]
+    project: Path, gate_environment: dict[str, str], encoding: str
 ) -> None:
     gate_environment["STUB_REVIEW_TEXT"] = f"{FINDING_TEXT}\n{SECOND_FINDING_TEXT}"
     open_one_finding(project, gate_environment)
@@ -1420,6 +1425,7 @@ def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_file(
         gate_environment,
         "I looked again.\nDismiss TR-1: The caller retries the update.\n"
         "Dismiss TR-2: The caller logs each failure.",
+        encoding,
     )
     [judge_call] = judge_calls(gate_environment)
     judge_prompt = str(judge_call["stdin"])

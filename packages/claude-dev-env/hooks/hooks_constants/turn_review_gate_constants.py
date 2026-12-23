@@ -58,7 +58,6 @@ __all__ = [
     "NO_FINDINGS_MARKER",
     "STATE_FILE_TEMPLATE",
     "DISMISS_FILE_TEMPLATE",
-    "DISMISS_TEXT_ENCODING",
     "STATE_BASELINES_KEY",
     "STATE_BASELINE_HEADS_KEY",
     "STATE_DEFAULT_TIPS_KEY",
@@ -260,7 +259,6 @@ JSON_ARRAY_START = "["
 NO_FINDINGS_MARKER = "(none)"
 STATE_FILE_TEMPLATE = "turn-review-{session_id}.json"
 DISMISS_FILE_TEMPLATE = "turn-review-dismiss-{session_id}.txt"
-DISMISS_TEXT_ENCODING = "utf-8-sig"
 STATE_BASELINES_KEY = "baselines"
 STATE_BASELINE_HEADS_KEY = "baseline_heads"
 STATE_DEFAULT_TIPS_KEY = "default_tips"
