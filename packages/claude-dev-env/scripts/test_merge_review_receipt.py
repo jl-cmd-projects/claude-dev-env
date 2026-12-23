@@ -186,7 +186,9 @@ def test_should_report_reviewed_when_the_rulings_link_points_at_another_pull_req
 def test_should_record_a_clean_open_pass_under_heads(receipt_folder: Path) -> None:
     verdict_stream = StringIO()
     assert merge_review_receipt.main(["acme/tools", "open", HEAD, "0"], verdict_stream) == 0
-    assert verdict_stream.getvalue() == f"CLEAN acme/tools open {HEAD}\n"
+    assert verdict_stream.getvalue() == (
+        f"CLEAN acme/tools open {HEAD} (recorded with no branch, so it counts only at this head)\n"
+    )
     receipt = json.loads((receipt_folder / "heads" / f"acme__tools__{HEAD}.json").read_text())
     assert receipt == {"head": HEAD, "findings": 0}
 
@@ -1353,12 +1355,9 @@ def test_should_print_filed_and_exit_zero_for_filed_findings_on_pass_four(
     assert verdict_stream.getvalue() == (
         f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
     )
-    assert _stored_receipt(receipt_folder) == {
-        "head": HEAD,
-        "findings": 2,
-        "pass": 4,
-        "filed": ISSUE_LINK,
-    }
+    receipt = _stored_receipt(receipt_folder)
+    assert receipt.pop("reviewed_heads")[0] == HEAD
+    assert receipt == {"head": HEAD, "findings": 2, "pass": 4, "filed": ISSUE_LINK}
 
 
 def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
