@@ -162,6 +162,8 @@ def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> 
 
     assert push(lock_above_unreviewed_work) != 0
     assert push(parentless_with_files) != 0
+    _git(repo, "replace", head, lock)
+    assert push(head) != 0
     assert push(lock) == 0
 
 

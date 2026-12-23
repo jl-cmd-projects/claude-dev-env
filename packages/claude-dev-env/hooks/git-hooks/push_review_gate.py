@@ -125,8 +125,9 @@ def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str
 
 
 def _carries_no_files(repo_dir: Path, commit: str) -> bool:
-    all_parents = _git(repo_dir, "rev-parse", f"{commit}^@")
-    return not all_parents and not _git(repo_dir, "ls-tree", commit)
+    pushed_object = ["--no-replace-objects"]
+    all_parents = _git(repo_dir, *pushed_object, "rev-parse", f"{commit}^@")
+    return not all_parents and not _git(repo_dir, *pushed_object, "ls-tree", commit)
 
 
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
