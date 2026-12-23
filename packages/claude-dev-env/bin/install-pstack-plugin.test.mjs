@@ -1019,6 +1019,19 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
 });
 
+test('should keep the marketplace pstack in a cloud session, where the synced copy does not load', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155'), { recursive: true });
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: { CLAUDE_CODE_REMOTE: 'true' } },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'installed');
+    assert.deepEqual(runner.calls.filter(call => call.commandArguments[1] === 'uninstall'), []);
+});
+
 const MODS_FRAMEWORK_CHECKOUT = resolve(
     process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'mod-deck'),
 );

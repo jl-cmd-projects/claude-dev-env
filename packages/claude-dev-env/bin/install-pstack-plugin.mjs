@@ -8,6 +8,8 @@ export const PSTACK_MARKETPLACE_NAME = 'pstack-claude';
 export const PSTACK_PLUGIN_IDENTIFIER = `pstack@${PSTACK_MARKETPLACE_NAME}`;
 export const PSTACK_PLUGIN_HOSTS = Object.freeze(['claude', 'codex']);
 
+export const CLOUD_SESSION_VARIABLE = 'CLAUDE_CODE_REMOTE';
+
 export const PSTACK_PLUGIN_OPT_OUT_FLAG = '--no-pstack';
 export const PSTACK_PLUGIN_OPT_OUT_VARIABLE = 'CDE_INSTALL_PSTACK';
 
@@ -623,7 +625,10 @@ function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, e
 function installForHost(allRequestedSpecs, host, homeDirectory, environment, runCommand, findLockers) {
     const requestedPlan = marketplacePluginsPlan(allRequestedSpecs, host);
     const executable = environment[requestedPlan.executableVariable] || requestedPlan.executable;
-    const allSyncedIdentifiers = HOST_DEFINITIONS[host].accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
+    const isCloudSession = environment[CLOUD_SESSION_VARIABLE] === 'true';
+    const allSyncedIdentifiers = isCloudSession
+        ? new Set()
+        : HOST_DEFINITIONS[host].accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
     const allSpecs = allRequestedSpecs.filter(eachSpec => !allSyncedIdentifiers.has(eachSpec.pluginIdentifier));
     removeMarketplaceCopiesOfSyncedPlugins(
         allRequestedSpecs.filter(eachSpec => allSyncedIdentifiers.has(eachSpec.pluginIdentifier)),
@@ -735,6 +740,9 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
+ * A cloud session is the exception: the home installs from the marketplace
+ * before Claude Code starts and the session loads that copy, so a later run
+ * keeps it and installs the marketplace copy as if nothing were synced.
  * After a Claude install, the home folder's project-scope install of a
  * plugin, when it pins an older version than the user install, is updated
  * from inside that folder, and a failed update is reported in the warning.
