@@ -18,15 +18,16 @@ prompt sit in snapshot A, so the review sees only the agent's work.
 
 Each finding gets an id that is unique in the session, such as ``TR-1``, and
 is saved as open in the session's state. The note shows the id beside the
-finding. The agent fixes the finding or contests it with one reply line, and
-a separate judge run decides::
+finding. The agent fixes the finding, or contests it with one line in the
+session's dismissal file, and a separate judge run decides. The note asks the
+agent to keep all of it out of its reply::
 
-    reply ends with "Dismiss TR-1: the caller retries the update"
+    dismissal file holds "Dismiss TR-1: the caller retries the update"
     stop            ->  claude -p --model sonnet --effort medium, prompt on stdin
     judge approves  ->  TR-1 dismissed, reason saved, one log line, no note
     judge rejects   ->  TR-1 upheld; note: "Dismissal of TR-1 rejected: <reason>. Fix it."
 
-``turn_review_transcript`` reads the reply and the user's messages, and
+``turn_review_transcript`` reads the user's messages, and
 ``turn_review_claim`` builds the judge's data from them. The judge runs with
 the review's read-only options, once per checkout
 that holds a contested finding. A rejection counts toward the note count, and
@@ -126,8 +127,15 @@ from turn_review_claim import (
 from turn_review_findings import JudgeVerdict, dismiss_requests, finding_lines, judge_verdicts
 from turn_review_repositories import _opted_in_repository_roots, _opted_in_repository_slugs
 from turn_review_snapshot import turn_changed_paths
-from turn_review_state import _is_lock_taken, _load_state, _log, _release_and_close, _save_state
-from turn_review_transcript import _ReversedTranscript, _reply_text, _typed_user_messages
+from turn_review_state import (
+    _is_lock_taken,
+    _load_state,
+    _log,
+    _release_and_close,
+    _save_state,
+    _take_dismiss_text,
+)
+from turn_review_transcript import _ReversedTranscript, _typed_user_messages
 
 
 def _acquire_with_wait(file_descriptor: int, wait_seconds: float) -> bool:
@@ -227,14 +235,14 @@ def _repository_findings(
     return finding_lines(review_text or "", all_changed_paths) or None
 
 
-def _claim_stop(
-    session_id: object, all_roots: list[Path], all_dismiss_reasons: dict[str, str]
-) -> _StopClaim:
+def _claim_stop(session_id: object, all_roots: list[Path]) -> _StopClaim:
     with _state_lock(session_id, STATE_LOCK_WAIT_SECONDS) as is_locked:
         if not is_locked:
             _log(STATE_LOCK_BUSY_DIAGNOSTIC_TEMPLATE.format(event=STOP_EVENT_NAME))
             return _StopClaim()
-        return _claim_locked_stop(session_id, all_roots, all_dismiss_reasons)
+        return _claim_locked_stop(
+            session_id, all_roots, dismiss_requests(_take_dismiss_text(session_id))
+        )
 
 
 def _repository_verdicts(
@@ -300,11 +308,7 @@ def _saved_stop_wake(
 def _turn_block_reason(
     judge_path: str, session_id: object, all_roots: list[Path], hook_input: dict | None = None
 ) -> str | None:
-    stop_input = hook_input or {}
-    transcript = _ReversedTranscript(stop_input)
-    stop_claim = _claim_stop(
-        session_id, all_roots, dismiss_requests(_reply_text(stop_input, transcript))
-    )
+    stop_claim = _claim_stop(session_id, all_roots)
     if not stop_claim.all_turn_ranges and not stop_claim.all_judge_requests:
         return None
     all_repository_findings: list[tuple[Path, str, str, list[str]]] = []
@@ -316,7 +320,7 @@ def _turn_block_reason(
                 (each_root, each_base_commit, each_turn_commit, all_lines)
             )
     all_user_messages = (
-        _typed_user_messages(transcript) if stop_claim.all_judge_requests else []
+        _typed_user_messages(_ReversedTranscript(hook_input or {})) if stop_claim.all_judge_requests else []
     )
     all_verdicts = _all_judge_verdicts(
         judge_path,

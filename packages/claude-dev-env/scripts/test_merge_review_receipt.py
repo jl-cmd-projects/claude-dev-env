@@ -16,10 +16,17 @@ import pytest
 
 HEAD = "abc1234def5678abc1234def5678abc1234def56"
 RULINGS_LINK = "https://github.com/acme/tools/pull/12#issuecomment-1"
-ISSUE_LINK = "https://github.com/acme/tools/issues/40"
+FOLLOW_UP_LINK = "https://github.com/acme/tools/pull/40"
 
 
 ISSUE_API_PATH = "repos/acme/tools/issues/40"
+FOLLOW_UP_PAGE = {
+    "html_url": FOLLOW_UP_LINK,
+    "number": 40,
+    "state": "open",
+    "body": "Follow-up to #12",
+    "pull_request": {"merged_at": None},
+}
 GH_STUB_SCRIPT = """#!{python}
 import json, os, sys
 all_responses = json.loads(open(os.environ["GH_ISSUE_STUB"], encoding="utf-8").read())
@@ -57,7 +64,7 @@ def gh_issues(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, obje
     monkeypatch.setenv("GH_ISSUE_STUB", str(tmp_path / "gh_issues.json"))
     monkeypatch.delenv("CLAUDE_MERGE_REVIEW_RUNS_REPOSITORY", raising=False)
     monkeypatch.delenv("CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS", raising=False)
-    all_responses: dict[str, object] = {ISSUE_API_PATH: {"html_url": ISSUE_LINK, "number": 40}}
+    all_responses: dict[str, object] = {ISSUE_API_PATH: FOLLOW_UP_PAGE}
     _serve_issues(all_responses)
     if sys.platform == "win32":
         monkeypatch.setattr(merge_review_receipt, "_github_answer", _answer_from_stub_map)
@@ -588,7 +595,7 @@ def _serve_review_statuses(
 
 
 def _filed_pass(receipt_folder: Path, head: str = HEAD) -> object:
-    merge_review_receipt.record_review("acme/tools", 12, head, 2, filed=ISSUE_LINK)
+    merge_review_receipt.record_review("acme/tools", 12, head, 2, filed=FOLLOW_UP_LINK)
     return _stored_receipt(receipt_folder)["pass"]
 
 
@@ -599,7 +606,7 @@ def test_should_count_earlier_failing_review_runs_when_no_receipt_is_kept(
     verdict_stream = StringIO()
 
     exit_code = merge_review_receipt.main(
-        ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], verdict_stream
+        ["acme/tools", "12", HEAD, "2", "--filed", FOLLOW_UP_LINK], verdict_stream
     )
 
     assert exit_code == 0
@@ -1009,7 +1016,7 @@ def test_should_count_earlier_heads_a_configured_review_bot_reviewed(
     verdict_stream = StringIO()
 
     exit_code = merge_review_receipt.main(
-        ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], verdict_stream
+        ["acme/tools", "12", HEAD, "2", "--filed", FOLLOW_UP_LINK], verdict_stream
     )
 
     assert exit_code == 0
@@ -1245,7 +1252,7 @@ def test_should_recover_the_pass_count_on_the_first_record_without_filed(
 
     assert exit_code == 1
     assert "pass 4" in verdict_stream.getvalue()
-    assert "--filed <issue url>" in verdict_stream.getvalue()
+    assert "--filed <follow-up pull request url>" in verdict_stream.getvalue()
     assert _stored_receipt(receipt_folder)["pass"] == 4
 
 
@@ -1335,7 +1342,7 @@ def test_should_refuse_filed_findings_before_three_full_passes(
     }
     with pytest.raises(SystemExit):
         merge_review_receipt.main(
-            ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], StringIO()
+            ["acme/tools", "12", HEAD, "2", "--filed", FOLLOW_UP_LINK], StringIO()
         )
     assert "3 full passes with fixes come first" in capsys.readouterr().err
     assert {
@@ -1349,15 +1356,15 @@ def test_should_print_filed_and_exit_zero_for_filed_findings_on_pass_four(
     _record_passes_with_findings(3)
     verdict_stream = StringIO()
     exit_code = merge_review_receipt.main(
-        ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], verdict_stream
+        ["acme/tools", "12", HEAD, "2", "--filed", FOLLOW_UP_LINK], verdict_stream
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {FOLLOW_UP_LINK})\n"
     )
     receipt = _stored_receipt(receipt_folder)
     assert receipt.pop("reviewed_heads")[0] == HEAD
-    assert receipt == {"head": HEAD, "findings": 2, "pass": 4, "filed": ISSUE_LINK}
+    assert receipt == {"head": HEAD, "findings": 2, "pass": 4, "round": 4, "filed": FOLLOW_UP_LINK}
 
 
 def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
@@ -1374,20 +1381,20 @@ def test_should_file_only_the_findings_left_after_the_ruled_out_ones() -> None:
             "--rulings",
             RULINGS_LINK,
             "--filed",
-            ISSUE_LINK,
+            FOLLOW_UP_LINK,
         ],
         verdict_stream,
     )
     assert exit_code == 0
     assert verdict_stream.getvalue() == (
-        f"FILED acme/tools#12 {HEAD} (2 findings filed: {ISSUE_LINK})\n"
+        f"FILED acme/tools#12 {HEAD} (2 findings filed: {FOLLOW_UP_LINK})\n"
     )
 
 
 def test_should_file_under_an_issue_whose_title_the_local_code_page_cannot_decode(
     gh_issues: dict[str, object],
 ) -> None:
-    gh_issues[ISSUE_API_PATH] = {"html_url": ISSUE_LINK, "number": 40, "title": "Fix \u00c1 view"}
+    gh_issues[ISSUE_API_PATH] = {**FOLLOW_UP_PAGE, "title": "Fix \u00c1 view"}
     _serve_issues(gh_issues)
     _record_passes_with_findings(3)
     completed = subprocess.run(
@@ -1399,7 +1406,7 @@ def test_should_file_under_an_issue_whose_title_the_local_code_page_cannot_decod
             HEAD,
             "1",
             "--filed",
-            ISSUE_LINK,
+            FOLLOW_UP_LINK,
         ],
         env={**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"},
         capture_output=True,
@@ -1422,7 +1429,7 @@ def test_should_report_reviewed_when_a_filed_pass_links_rulings_on_another_pull_
             "--rulings",
             "https://github.com/acme/tools/pull/99#issuecomment-1",
             "--filed",
-            ISSUE_LINK,
+            FOLLOW_UP_LINK,
         ],
         verdict_stream,
     )
@@ -1430,20 +1437,20 @@ def test_should_report_reviewed_when_a_filed_pass_links_rulings_on_another_pull_
     verdict = verdict_stream.getvalue()
     assert verdict.startswith(f"REVIEWED acme/tools#12 {HEAD} 3 findings")
     assert "--rulings https://github.com/acme/tools/pull/99#issuecomment-1 is not an issue comment link" in verdict
-    assert "--filed <issue url>" not in verdict
+    assert "--filed <follow-up pull request url>" not in verdict
 
 
 @pytest.mark.parametrize(
     "filed_link",
     [
-        "https://github.com/acme/other/issues/40",
-        "https://github.com/acme/tools/pull/40",
-        "https://github.com/acme/tools/issues/40#issuecomment-1",
-        "https://github.com/acme/tools/issues/12",
+        "https://github.com/acme/other/pull/40",
+        "https://github.com/acme/tools/issues/40",
+        "https://github.com/acme/tools/pull/40#issuecomment-1",
+        "https://github.com/acme/tools/pull/12",
         "acme/tools#40",
     ],
 )
-def test_should_refuse_a_filed_link_that_is_not_an_issue_in_this_repository(
+def test_should_refuse_a_filed_link_that_is_no_follow_up_in_this_repository(
     filed_link: str, receipt_folder: Path
 ) -> None:
     _record_passes_with_findings(3)
@@ -1458,11 +1465,11 @@ def test_should_refuse_a_filed_link_that_is_not_an_issue_in_this_repository(
     "issue_answer",
     [
         None,
-        {"html_url": "https://github.com/acme/tools/pull/40", "number": 40, "pull_request": {}},
-        {"html_url": "https://github.com/acme/elsewhere/issues/7", "number": 7},
+        {"html_url": "https://github.com/acme/tools/issues/40", "number": 40},
+        {"html_url": "https://github.com/acme/elsewhere/pull/7", "number": 7},
     ],
 )
-def test_should_refuse_a_filed_link_github_does_not_serve_as_that_issue(
+def test_should_refuse_a_filed_link_github_does_not_serve_as_that_follow_up(
     issue_answer: object,
     gh_issues: dict[str, object],
     receipt_folder: Path,
@@ -1475,9 +1482,9 @@ def test_should_refuse_a_filed_link_github_does_not_serve_as_that_issue(
     _serve_issues(gh_issues)
     with pytest.raises(SystemExit):
         merge_review_receipt.main(
-            ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], StringIO()
+            ["acme/tools", "12", HEAD, "2", "--filed", FOLLOW_UP_LINK], StringIO()
         )
-    assert "is not an issue GitHub serves in acme/tools" in capsys.readouterr().err
+    assert "is not a follow-up pull request GitHub serves in acme/tools" in capsys.readouterr().err
     assert _stored_receipt(receipt_folder)["pass"] == 3
 
 
@@ -1491,7 +1498,7 @@ def test_should_refuse_filed_when_no_finding_is_left_to_file(
     _record_passes_with_findings(3)
     with pytest.raises(SystemExit):
         merge_review_receipt.main(
-            ["acme/tools", "12", HEAD, *counts, "--filed", ISSUE_LINK], StringIO()
+            ["acme/tools", "12", HEAD, *counts, "--filed", FOLLOW_UP_LINK], StringIO()
         )
     assert _stored_receipt(receipt_folder)["pass"] == 3
 
@@ -1501,7 +1508,7 @@ def test_should_refuse_filed_on_an_open_pass(
 ) -> None:
     with pytest.raises(SystemExit):
         merge_review_receipt.main(
-            ["acme/tools", "open", HEAD, "2", "--filed", ISSUE_LINK], StringIO()
+            ["acme/tools", "open", HEAD, "2", "--filed", FOLLOW_UP_LINK], StringIO()
         )
     assert "fix its findings in new commits and open the pull request" in capsys.readouterr().err
     assert list(receipt_folder.iterdir()) == []

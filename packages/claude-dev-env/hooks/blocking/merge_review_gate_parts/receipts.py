@@ -20,7 +20,7 @@ if hooks_directory not in sys.path:
 from advisory.owned_pr_review_loop import name_digest
 from hooks_constants.merge_review_gate_constants import (
     ALL_RECEIPT_DIRECTORY_SEGMENTS,
-    FILED_ISSUE_LINK_PATTERN,
+    FILED_LINK_PATTERN,
     FULL_REVIEW_PASS_COUNT,
     OPEN_HEAD_PATTERN,
     OPEN_RECEIPT_DIRECTORY_NAME,
@@ -137,19 +137,19 @@ def is_past_full_passes(pass_number: int) -> bool:
         pass_number: Which review pass on the pull request this is, from 1.
 
     Returns:
-        True from pass 4 on, where findings may be filed in one issue.
+        True from pass 4 on, where a follow-up may fix the findings.
     """
     return pass_number > FULL_REVIEW_PASS_COUNT
 
 
-def is_issue_link_in(link: object, owner: str, repo: str, number: int) -> bool:
-    """Return whether a link names an issue in one repository, apart from the pull request.
+def is_filed_link_in(link: object, owner: str, repo: str, number: int) -> bool:
+    """Return whether a link names a follow-up pull request or an issue in one repository.
 
-    GitHub serves a pull request under its own number as an issue link, so that
-    number names no filed issue::
+    The reviewed pull request itself is neither::
 
+        pull request 12, link .../acme/tools/pull/40   -> a follow-up pull request
         pull request 12, link .../acme/tools/issues/40 -> an issue
-        pull request 12, link .../acme/tools/issues/12 -> the pull request itself
+        pull request 12, link .../acme/tools/pull/12   -> the pull request itself
 
     Args:
         link: The link a receipt or a command gives.
@@ -158,32 +158,33 @@ def is_issue_link_in(link: object, owner: str, repo: str, number: int) -> bool:
         number: Number of the pull request the findings come from.
 
     Returns:
-        True for ``https://github.com/<owner>/<repo>/issues/<other number>`` and nothing else.
+        True for a pull request or issue link in the repository under another number.
     """
-    issue_match = FILED_ISSUE_LINK_PATTERN.fullmatch(link) if isinstance(link, str) else None
+    link_match = FILED_LINK_PATTERN.fullmatch(link) if isinstance(link, str) else None
     return (
-        issue_match is not None
-        and issue_match["owner"].casefold() == owner.casefold()
-        and issue_match["repo"].casefold() == repo.casefold()
-        and int(issue_match["number"]) != number
+        link_match is not None
+        and link_match["owner"].casefold() == owner.casefold()
+        and link_match["repo"].casefold() == repo.casefold()
+        and int(link_match["number"]) != number
     )
 
 
 def is_filed_receipt(
     all_receipt_fields: dict[str, object], owner: str, repo: str, number: int
 ) -> bool:
-    """Return whether a recorded pass filed its findings in one issue after three full passes.
+    """Return whether a recorded pass sent its findings to a follow-up after three full passes.
 
     The loop runs three full passes with fixes. Findings a later pass still
-    reports go into one issue in the same repository, and the merge goes on::
+    reports go to a follow-up pull request in the same repository, or to one
+    issue in a repository on the preset list, and the merge goes on::
 
+        findings 2, pass 4, filed .../acme/tools/pull/40   -> filed
         findings 2, pass 4, filed .../acme/tools/issues/40 -> filed
         findings 2, pass 3, filed .../acme/tools/issues/40 -> not filed, a full pass
         findings 2, pass 4, filed .../acme/other/issues/40 -> not filed
-        findings 2, pass 4, filed .../acme/tools/pull/40   -> not filed
-        findings 2, pass 4, filed .../acme/tools/issues/12 -> not filed for pull request 12
+        findings 2, pass 4, filed .../acme/tools/pull/12 -> not filed for pull request 12
 
-    Findings the pass rules out stay out of the issue, and need the same
+    Findings the pass rules out stay out of the follow-up, and need the same
     rulings link a clean pass needs::
 
         findings 3, ruled out 1, .../acme/tools/pull/12#issuecomment-9, pass 4, filed -> filed
@@ -202,7 +203,7 @@ def is_filed_receipt(
     return (
         _is_count(finding_count)
         and is_past_full_passes(recorded_pass_number(all_receipt_fields))
-        and is_issue_link_in(all_receipt_fields.get(RECEIPT_FILED_KEY), owner, repo, number)
+        and is_filed_link_in(all_receipt_fields.get(RECEIPT_FILED_KEY), owner, repo, number)
         and _leaves_findings_to_file(all_receipt_fields, finding_count, owner, repo, number)
     )
 
@@ -319,11 +320,11 @@ def listed_heads(all_receipt_fields: dict[str, object], key: str) -> list[str]:
     return [str(each_head) for each_head in all_heads] if isinstance(all_heads, list) else []
 
 
-def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
+def has_clean_open_review(repo: str, head: str) -> bool:
     """Return whether a pass recorded before the pull request opened lets it open at a head.
 
     The pass is clean when it found zero findings, or when each finding has a
-    ``path:line`` ruling. A pass that filed its findings after three full passes
+    ``path:line`` ruling. A pass that comes after three full passes
     counts too. The head may be a full or an abbreviated commit,
     matched against each recorded head by prefix. The owner is left out of the
     match, since a checkout whose origin still names a transferred
@@ -336,18 +337,20 @@ def has_clean_open_review(owner: str, repo: str, head: str) -> bool:
         no open receipt for the repository                          -> False
 
     Args:
-        owner: Owner whose issue a filed pass must link.
         repo: Repository name.
         head: The commit the open names.
 
     Returns:
         True when a clean open receipt covers that head.
     """
-    return _has_open_review(
-        repo,
-        head,
-        lambda all_receipt_fields: is_clean_open_pass(all_receipt_fields)
-        or is_filed_receipt(all_receipt_fields, owner, repo, 0),
+    return _has_open_review(repo, head, _lets_an_open_go_on)
+
+
+def _lets_an_open_go_on(all_receipt_fields: dict[str, object]) -> bool:
+    return is_clean_open_pass(all_receipt_fields) or (
+        _has_finding_count(all_receipt_fields)
+        and is_past_full_passes(recorded_pass_number(all_receipt_fields))
+        and not has_open_security_finding(all_receipt_fields)
     )
 
 
