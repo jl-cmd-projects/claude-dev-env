@@ -7,7 +7,6 @@ type Tone = 'success' | 'warning' | 'error' | 'suggestion' | 'inactive'
 export type Standing = { word: string; tone: Tone; now: string; sentence: string; stuckActionId: string }
 export type StepView = {
   id: string
-  number: number
   title: string
   short: string
   status: AgentMapStatus
@@ -52,13 +51,24 @@ function titleOf(step: AgentMapStep, actions: readonly AgentMapAction[]): string
   return PLACEHOLDER_TITLES[busiest]
 }
 
+function actionsByStep(actions: readonly AgentMapAction[]): Map<string, AgentMapAction[]> {
+  const grouped = new Map<string, AgentMapAction[]>()
+  for (const action of actions) {
+    const held = grouped.get(action.stepId)
+    if (held) held.push(action)
+    else grouped.set(action.stepId, [action])
+  }
+  return grouped
+}
+
 export function stepsOf(journal: AgentMapJournal): StepView[] {
+  const heldByStep = actionsByStep(journal.actions)
   return journal.steps
     .filter(step => step.title || step.origin === 'grouped')
-    .map((step, index) => {
-      const actions = journal.actions.filter(action => action.stepId === step.id)
+    .map(step => {
+      const actions = heldByStep.get(step.id) ?? []
       const title = titleOf(step, actions)
-      return { id: step.id, number: index + 1, title, short: step.short || fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions, failures: actions.filter(isFailed).length }
+      return { id: step.id, title, short: step.short || fewWords(title, STEP_WORDS), status: step.status, learned: step.learned, actions, failures: actions.filter(isFailed).length }
     })
 }
 

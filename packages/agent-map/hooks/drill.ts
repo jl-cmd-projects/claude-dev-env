@@ -3,7 +3,7 @@ import { partsOf } from './ribbon'
 import type { Part } from './ribbon'
 import { actionsOf, placesOf, stepsOf } from './view'
 
-export type GroupView = { title: string; learned: string; actions: readonly AgentMapAction[] }
+export type GroupView = { learned: string; actions: readonly AgentMapAction[] }
 type Overview = Exclude<AgentMapView, 'map'>
 
 export const TILES_PER_PAGE = 5
@@ -39,18 +39,18 @@ export function groupOf(journal: AgentMapJournal, group: AgentMapGroup): GroupVi
   switch (group.kind) {
     case 'step': {
       const step = stepsOf(journal).find(each => each.id === group.id)
-      return step ? { title: step.title, learned: step.learned, actions: step.actions } : null
+      return step ? { learned: step.learned, actions: step.actions } : null
     }
     case 'part': {
       const part = partsOf(actionsOf(journal)).find(each => each.id === group.id)
-      return part ? { title: part.label, learned: '', actions: part.actions } : null
+      return part ? { learned: '', actions: part.actions } : null
     }
     case 'place': {
       const place = placesOf(journal).find(each => each.id === group.id)
-      return place ? { title: place.id, learned: '', actions: place.actions } : null
+      return place ? { learned: '', actions: place.actions } : null
     }
     case 'asked':
-      return { title: '', learned: '', actions: [] }
+      return { learned: '', actions: [] }
   }
 }
 

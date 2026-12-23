@@ -15,7 +15,7 @@ import { DONE_COLOR, FAILED, KINDS, NEEDS_PERSON, gainOf, hasContent, standingOf
 import type { Mark, Standing } from './view'
 import { DRAWINGS } from './views'
 
-type Look = { glyph: string; words: string; bar: string; ink: string }
+type Look = { glyph: string; bar: string; ink: string }
 
 const BAR_ROWS = 0.3
 const GOAL_GLYPH = '⚑'
@@ -31,9 +31,9 @@ const CARD_PADDING = 1
 const SEGMENT_GAP = 0.25
 const MOST_GAPPED_SEGMENTS = 12
 const MARKS: Record<Mark, Look> = {
-  done: { glyph: '✓', words: 'done', bar: DONE_COLOR, ink: DONE_COLOR },
-  now: { glyph: '▶', words: 'under way', bar: 'text', ink: 'text' },
-  planned: { glyph: '○', words: 'planned', bar: '#80808055', ink: 'inactive' },
+  done: { glyph: '✓', bar: DONE_COLOR, ink: DONE_COLOR },
+  now: { glyph: '▶', bar: 'text', ink: 'text' },
+  planned: { glyph: '○', bar: '#80808055', ink: 'inactive' },
 }
 const OUTCOME_WORDS = { running: 'running', passed: '', failed: 'failed', stopped: 'stopped' } as const
 
@@ -154,7 +154,7 @@ const litActions = (scene: Scene): readonly AgentMapAction[] | null => {
   return drill.group && drill.group.kind !== 'asked' ? (groupOf(journal, drill.group)?.actions ?? null) : null
 }
 
-function bead({ Box, Button, Svg, Text }: Table, scene: Scene, action: AgentMapAction, isLead: boolean, focus: Focus): RenderElement {
+function bead({ Button, Svg, Text }: Table, scene: Scene, action: AgentMapAction, isLead: boolean, focus: Focus): RenderElement {
   const label = inWords(action)
   return (
     <Button key={`bead:${action.id}`} plain label={label} onPress={scene.press(pressMark(action))}>
@@ -290,7 +290,7 @@ function edged({ Box, Svg }: Table, color: string, content: RenderElement): Rend
   )
 }
 
-function actionDetail(table: Table, scene: Scene, action: AgentMapAction): RenderElement {
+function actionDetail(table: Table, action: AgentMapAction): RenderElement {
   const { Box, Svg, Text } = table
   return edged(
     table,
@@ -308,7 +308,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
   const { journal, drill } = scene
   const kind = drill.group?.kind
   const opened = journal.actions.find(action => action.id === drill.actionId)
-  if (kind === 'step' && opened) return actionDetail(table, scene, opened)
+  if (kind === 'step' && opened) return actionDetail(table, opened)
   if (kind === 'asked') return edged(table, 'warning', <Text wrap="wrap">{journal.question || journal.waitingFor || 'Nothing'}</Text>)
   const step = kind === 'step' ? stepsOf(journal).find(each => each.id === drill.group?.id) : undefined
   return (
@@ -316,7 +316,7 @@ function groupDetail(table: Table, scene: Scene, group: GroupView): RenderElemen
       {step && step.title !== step.short && <Text weight="bold" wrap="truncate-end">{step.title}</Text>}
       {group.learned !== '' && edged(table, 'text', <Text wrap="wrap">{`Learned: ${group.learned}`}</Text>)}
       {step ? partTiles(table, scene, group.actions) : actionTiles(table, scene, group.actions)}
-      {opened && actionDetail(table, scene, opened)}
+      {opened && actionDetail(table, opened)}
     </Box>
   )
 }
