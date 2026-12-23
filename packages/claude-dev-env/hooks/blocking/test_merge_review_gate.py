@@ -3220,3 +3220,37 @@ def test_should_start_a_closed_head_over_when_it_is_recorded_again(
         _record("open", each_head, 1)
     all_branch_pull_requests.append({"number": 9, "state": "closed", "closed_at": "2999-01-01T00:00:00Z"})
     assert "--filed" not in _record("open", rounds[3], 1)
+
+
+def test_should_count_open_rounds_for_a_numbered_head_github_does_not_list_yet(
+    rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    monkeypatch.setattr(merge_review_receipt, "_commits_before_head", lambda *_all_arguments: None)
+    with pytest.raises(SystemExit):
+        _record("12", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err
+
+
+def test_should_refuse_to_file_from_a_detached_checkout(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:3]:
+        _record("open", each_head, 1)
+    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 1, "--filed", ISSUE_LINK)
+    assert "from the checkout of the branch" in capsys.readouterr().err
+
+
+def test_should_check_the_cap_when_two_branches_point_at_a_detached_head(
+    rounds: list[str], branch_checkout: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for each_head in rounds[:4]:
+        _record("open", each_head, 1)
+    _git(branch_checkout[0], "branch", "backup")
+    _git(branch_checkout[0], "checkout", "--quiet", "--detach")
+    with pytest.raises(SystemExit):
+        _record("open", rounds[4], 0)
+    assert "used up" in capsys.readouterr().err

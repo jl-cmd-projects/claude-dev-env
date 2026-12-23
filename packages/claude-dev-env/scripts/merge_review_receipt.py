@@ -303,9 +303,10 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     """Return how many earlier commits of the pull request had a review round.
 
     Earlier commits are the ones the pull request lists before the head. The
-    count is 0 when any page of the list cannot be read or the head is not in
-    it, so it only ever raises a pass. A commit counts once, when any
-    source below shows a review round on it:
+    count holds only the passes stored on this machine when any page of the
+    list cannot be read or the head is not in it, so it only ever raises a
+    pass. A commit counts once, when any source below shows a review round
+    on it:
 
     - A pass recorded on the pull request's branch before it opened and after
       that branch's last closed pull request, outside a repository on the
@@ -341,21 +342,17 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         The count, from 0 to the full pass count.
     """
     deadline = time.monotonic() + GITHUB_COUNT_DEADLINE_SECONDS
+    all_round_heads = [
+        str(each_round[RECEIPT_HEAD_KEY])
+        for each_round in _rounds_apart_from(head, _pull_request_rounds(owner, repo, number, deadline))
+    ]
     all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline)
     if all_earlier_shas is None:
-        return 0
+        return min(len(all_round_heads), FULL_REVIEW_PASS_COUNT)
     all_bot_reviewed_shas = _bot_reviewed_earlier_heads(
         owner, repo, number, head, all_earlier_shas, deadline
     )
-    all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(
-        [
-            str(each_round[RECEIPT_HEAD_KEY])
-            for each_round in _rounds_apart_from(
-                head, _pull_request_rounds(owner, repo, number, deadline)
-            )
-        ],
-        all_bot_reviewed_shas,
-    )
+    all_reviewed_shas = all_bot_reviewed_shas + _unlisted_heads(all_round_heads, all_bot_reviewed_shas)
     if len(all_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
         return FULL_REVIEW_PASS_COUNT
     all_status_shas = [
@@ -1062,20 +1059,20 @@ def _default_branch() -> str:
     return reference.removeprefix(tracking_prefix) or FALLBACK_DEFAULT_BRANCH_NAME
 
 
-def _only_branch_at(head: str) -> str | None:
-    """Return the one branch whose tip is a commit, for a detached checkout.
+def _branches_at(head: str) -> list[str]:
+    """Return the branches whose tip is a commit, for a detached checkout.
 
     ::
 
-        feature and origin/feature point at head -> feature
-        feature and other point at head          -> None
-        only the default branch points at head   -> None
+        feature and origin/feature point at head -> [feature]
+        feature and backup point at head         -> [backup, feature]
+        only the default branch points at head   -> []
 
     Args:
         head: The commit the pass reviewed.
 
     Returns:
-        The branch name, or None when no single branch other than the default one fits.
+        The branch names in order, the default branch left out.
     """
     all_prefixes = [
         LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=""),
@@ -1095,13 +1092,13 @@ def _only_branch_at(head: str) -> str | None:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
+        return []
     local_prefix, tracking_prefix = all_prefixes
     all_branches = {
         each_reference.removeprefix(local_prefix).removeprefix(tracking_prefix)
         for each_reference in completed.stdout.split()
     } - {_default_branch(), "HEAD"}
-    return all_branches.pop() if len(all_branches) == 1 else None
+    return sorted(all_branches)
 
 
 def _is_own_work_of(branch: str, head: str) -> bool:
@@ -1276,13 +1273,15 @@ def _checked_open_round(
     owner, repo = parsed.slug.split("/", 1)
     stored_receipt = read_receipt(open_receipt_path(owner, repo, parsed.head)) or {}
     all_security_fields = _checked_security_fields(parser, parsed, stored_receipt)
-    all_rounds: list[dict[str, object]] = []
     branch = _own_branch_of(parsed.head) or stored_receipt.get(RECEIPT_BRANCH_KEY)
-    counting_branch = branch or _only_branch_at(parsed.head)
-    if counting_branch and is_round_capped(owner, repo):
-        all_pull_requests = _branch_pull_requests(owner, repo, str(counting_branch))
+    all_rounds: list[dict[str, object]] = []
+    all_branches = [str(branch)] if branch else _branches_at(parsed.head)
+    for each_branch in all_branches if is_round_capped(owner, repo) else []:
+        all_pull_requests = _branch_pull_requests(owner, repo, each_branch)
         _refuse_an_open_pass_on_a_numbered_review(parser, owner, repo, all_pull_requests)
-        all_rounds = _current_rounds(owner, repo, str(counting_branch), all_pull_requests)
+        all_rounds = max(
+            all_rounds, _current_rounds(owner, repo, each_branch, all_pull_requests), key=len
+        )
     all_other_rounds = _rounds_apart_from(parsed.head, all_rounds)
     is_counted = len(all_other_rounds) < len(all_rounds)
     pass_number = len(all_other_rounds) + 1
@@ -1295,6 +1294,8 @@ def _checked_open_round(
             f"filed only after {FULL_REVIEW_PASS_COUNT} full passes with fixes, counted from the "
             "checkout of the branch"
         )
+    if parsed.filed.strip() and not branch:
+        parser.error("--filed needs the round count: run this from the checkout of the branch you will open")
     filed = _checked_filed_link(parser, parsed, pass_number)
     if not is_counted and is_past_full_passes(len(all_other_rounds)):
         _refuse_a_round_past_the_cap(parser, parsed, all_other_rounds[-1])
