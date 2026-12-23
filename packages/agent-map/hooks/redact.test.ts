@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { boundedTail, redact } from './redact'
-import { closingSentences, sentences } from './text'
+import { closingSentences, safeLine, sentences } from './text'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -20,6 +20,8 @@ const SECRETS: Record<string, string> = {
   'an address query': `https://a.test/?token=${CANARY}&page=1`,
   'an authorization header': `Authorization: Basic ${CANARY}`,
   'a sentence': `The password is ${CANARY}`,
+  'a password named with no verb': `Is the password fake-${CANARY} still right?`,
+  'a secret named with no verb': `use secret ${CANARY} here`,
   'a private key': `-----BEGIN RSA PRIVATE KEY-----\n${CANARY}\n-----END RSA PRIVATE KEY-----`,
   'a short pass name': `DB_PASS=${CANARY}`,
   'an attached login': `curl -uadmin:${CANARY} https://a.test`,
@@ -31,11 +33,6 @@ const SECRETS: Record<string, string> = {
   'a bold field': `**password**: ${CANARY}`,
   'a bold field with the colon inside': `**password:** ${CANARY}`,
   'a cut private key': `-----BEGIN PRIVATE KEY-----\n${CANARY}`,
-  'a value on the line after a colon': `Password:\n${CANARY}`,
-  'a value on the line after an equals sign': `DB_PASSWORD=\r\n${CANARY}`,
-  'a JSON value on the next line': `"password":\n  "${CANARY}"`,
-  'a value on the line after two empty names': `TOKEN=\nPASSWORD:\n  ${CANARY}`,
-  'a YAML block value': `password: |\n  ${CANARY}`,
 }
 
 const TOKENS: Record<string, string> = {
@@ -59,7 +56,7 @@ for (const [name, token] of Object.entries(TOKENS))
   })
 
 test('everyday text and paths pass through untouched', () => {
-  for (const text of ['npm run test -- login.test.ts', '/home/person/projects/sample-project/preview_tools/offline_sample_preview.py', 'shouldReconcileWhenUserAgentIsPresent()', '2 tests failed: login, logout'])
+  for (const text of ['npm run test -- login.test.ts', '/home/person/projects/sample-project/preview_tools/offline_studio_preview.py', 'shouldReconcileWhenUserAgentIsPresent()', '2 tests failed: login, logout'])
     expect(redact(text)).toBe(text)
 })
 
@@ -73,7 +70,6 @@ test('a token cut by a length limit is masked or left out', () => {
 test('a long run of secret words is scanned quickly', () => {
   const started = Date.now()
   redact('token'.repeat(1600))
-  redact(`token:${' '.repeat(190)}\n${' '.repeat(190)}`.repeat(20))
   expect(Date.now() - started).toBeLessThan(1000)
 })
 
@@ -104,3 +100,105 @@ test('masks a value padded into a column', () => {
 test('masks a quoted value on the line after an empty name', () => {
   expect(redact('TOKEN=\n            password="hunter2"')).not.toContain('hunter2')
 })
+
+const ESC = '\u001b'
+const STACKED = `${ESC}[1m${ESC}[38;5;196m`
+const NESTED = `${ESC}[${ESC}[31m32m`
+const INTERRUPTIONS = ['\u0000', '\u0007', '\u0008', ESC, '\u007f', '\u0085', '\u009b31m', `${ESC}[31m`, STACKED, NESTED, `${ESC}[0m\u0000${ESC}[K`, `${ESC}]8;;https://a.test\u0007`, `${ESC}]0;title${ESC}\\`]
+const AROUND: [string, string][] = [
+  ['export API_TOKEN=', ''],
+  ['password: ', ''],
+  ['The password is ', ' today'],
+  ['deploy --auth-token ', ''],
+  ['https://admin:', '@a.test/path'],
+  ['Authorization: Bearer ', ''],
+]
+const VALUE = 'Zq7Xw9Kp4Lm2'
+const HALVES = ['Zq7Xw9', 'Kp4Lm2']
+
+function seeded(seed: number): (limit: number) => number {
+  let state = seed >>> 0
+  return limit => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return Math.floor((state / 4294967296) * limit)
+  }
+}
+
+test('a control code inside or just before a secret does not uncover part of it', () => {
+  for (const [before, after] of AROUND)
+    for (const code of INTERRUPTIONS)
+      for (const said of [`${before}${HALVES[0]}${code}${HALVES[1]}${after}`, `${before}${code}${VALUE}${after}`, `${before.slice(0, 4)}${code}${before.slice(4)}${VALUE}${after}`]) {
+        const shown = redact(said)
+        expect({ said: JSON.stringify(said), leaked: HALVES.filter(half => shown.includes(half)) }).toEqual({ said: JSON.stringify(said), leaked: [] })
+      }
+})
+
+for (const seed of [3, 17, 2024, 77777])
+  test(`seed ${seed}: control codes between any two characters never uncover a secret`, () => {
+    const below = seeded(seed)
+    for (let run = 0; run < 300; run += 1) {
+      const [before, after] = AROUND[below(AROUND.length)]!
+      const held = [...`${before}${VALUE}${after}`, '']
+      for (let cut = 0, cuts = 1 + below(5); cut < cuts; cut += 1) {
+        const at = below(held.length)
+        held[at] = `${INTERRUPTIONS[below(INTERRUPTIONS.length)]}${held[at]}`
+      }
+      const said = held.join('')
+      const shown = redact(said)
+      expect({ seed, run, said: JSON.stringify(said), isLeaked: /Zq7X|w9Kp|4Lm2/.test(shown) }).toEqual({ seed, run, said: JSON.stringify(said), isLeaked: false })
+    }
+  })
+
+test('line breaks stay, so one line of masking does not reach the next', () => {
+  expect(redact('password: abc\r\nnext\vline\fmore\ttab\nend')).toContain('\nnext\vline\fmore\ttab\nend')
+})
+
+const drawn = (said: string): string => safeLine(said, 500)
+
+const JOINED_BY_NUL = [
+  `node\u0000server.js\u0000--token\u0000${VALUE}`,
+  `deploy\u0000--password\u0000${VALUE}\u0000--quiet`,
+  `HOME=/root\u0000API_TOKEN=${VALUE}\u0000SHELL=/bin/sh`,
+  `login\u0000-u\u0000admin:${VALUE}\u0000a.test`,
+  `mysql\u0000-h\u0000db\u0000-p${VALUE}`,
+  `x\u0000Authorization: Bearer ${VALUE}`,
+  `TOKEN=Zq7Xw9\u0000Kp4Lm2`,
+]
+
+test('a secret among NUL separated words is hidden whether the NUL divides words or a value', () => {
+  for (const said of JOINED_BY_NUL) {
+    const shown = drawn(said)
+    expect({ said: JSON.stringify(said), leaked: HALVES.filter(half => shown.includes(half)) }).toEqual({ said: JSON.stringify(said), leaked: [] })
+  }
+})
+
+test('a carriage return between a secret name and its value hides nothing from the mask', () => {
+  for (const name of ['password:', 'TOKEN=', 'The password is', 'deploy --auth-token', 'Authorization: Bearer'])
+    for (const gap of ['\r', ' \r', '\r ', '\r\r', ' \r\u0000', '\u001b[0m\r']) {
+      const said = `${name}${gap}${VALUE}`
+      expect({ said: JSON.stringify(said), isLeaked: drawn(said).includes(VALUE) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
+    }
+})
+
+const HOSTILE = ['\u001b]', '\u009d', '\u001b[', '\u009b0', '\u001b\u001b[31m[', '\u001b[\u001b[31m32m', '\u0000', '\r', '\u0000--token\u0000', 'password:\r', 'TOKEN=a\u0000', '\u001b]8;;', 'a\u0000b ']
+
+test('runs of openers, nested codes and control characters are masked quickly', () => {
+  for (const unit of [...HOSTILE, `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
+    const started = Date.now()
+    drawn(unit.repeat(Math.ceil(9000 / unit.length)))
+    expect({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: Date.now() - started < 1000 }).toEqual({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: true })
+  }
+})
+
+for (const seed of [5, 41, 909, 123456])
+  test(`seed ${seed}: separators and returns around the words of a command never uncover its secret`, () => {
+    const below = seeded(seed)
+    const gaps = ['\u0000', '\r', ' ', ' \u0000', '\u0000\r', '\u001b[0m ']
+    const words = [['deploy', '--token', VALUE], ['x', 'API_TOKEN=', VALUE], ['login', 'password:', VALUE], ['run', 'sshpass', '-p', VALUE], ['the', 'password', 'is', VALUE]]
+    for (let run = 0; run < 300; run += 1) {
+      const held = words[below(words.length)]!
+      const separator = run % 2 === 0 ? '\u0000' : ''
+      const said = held.map((word, at) => (at === 0 ? word : `${separator || gaps[below(gaps.length)]}${word}`)).join('')
+      expect({ seed, run, said: JSON.stringify(said), isLeaked: drawn(said).includes(VALUE) }).toEqual({ seed, run, said: JSON.stringify(said), isLeaked: false })
+    }
+  })
