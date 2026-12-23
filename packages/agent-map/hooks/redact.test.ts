@@ -90,3 +90,7 @@ test('decoration does not hide a secret from the sentences that are kept', () =>
   expect(sentences(said).join(' ')).not.toContain(CANARY)
   expect(closingSentences(said).join(' ')).not.toContain(CANARY)
 })
+
+test('masks a value padded into a column', () => {
+  expect(redact(`password${' '.repeat(40)}=${' '.repeat(40)}hunter2`)).not.toContain('hunter2')
+})
