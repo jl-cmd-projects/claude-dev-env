@@ -33,6 +33,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     LANE_SPEED_FOCUSED, MAX_ANCESTOR_COMMITS, MINIMUM_BRANCH_REF_FIELDS, MODE_FULL, MODE_TARGETED, REPOSITORY_SLUG_PATTERN, SCHEMA_VERSION,
     SUBCOMMAND_CHECK, SUBCOMMAND_WRITE_RECORD, TARGETED_THRESHOLD_LINES, TREE_SHA_PATTERN,
 )
+from git_hooks_constants.push_review_constants import ALL_STORED_HISTORY_GIT_SETTINGS
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import review_allows_push
 
@@ -264,6 +265,7 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
         completed = subprocess.run(
             ["git", *all_git_prefix, *all_arguments], cwd=repo_dir, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS, check=False,
+            env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:
         return 1, str(run_error)

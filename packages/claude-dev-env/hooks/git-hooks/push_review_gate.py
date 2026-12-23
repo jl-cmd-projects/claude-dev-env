@@ -16,6 +16,7 @@ from git_hooks_constants.push_review_constants import (
     AGENT_SESSION_VALUE,
     ALL_DISABLED_PUSH_ADDRESSES,
     ALL_STATE_DIRECTORY_SUBPATH,
+    ALL_STORED_HISTORY_GIT_SETTINGS,
     BLOCKED_COMMIT_MESSAGE,
     BLOCKED_KEY,
     BLOCKING_ROUND_LIMIT,
@@ -30,6 +31,7 @@ from git_hooks_constants.push_review_constants import (
     PASSED_KEY,
     REFUSAL_MESSAGE,
     REMOTE_TRACKING_NAMESPACE_TEMPLATE,
+    STORED_HISTORY_LOG_COMMAND,
 )
 
 
@@ -65,7 +67,9 @@ def _git(repo_dir: Path, *arguments: str) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
+        env={**os.environ, **ALL_STORED_HISTORY_GIT_SETTINGS},
     )
     return completed.stdout.strip()
 
@@ -124,13 +128,21 @@ def _published_base(repo_dir: Path, base_commit: str, all_remote_names: list[str
     return base_commit if holding_ref else ""
 
 
+def _carries_no_files(repo_dir: Path, commit: str) -> bool:
+    commit_object = _git(repo_dir, "cat-file", "commit", commit)
+    all_headers = commit_object.partition("\n\n")[0].splitlines()
+    if any(each_header.startswith("parent ") for each_header in all_headers):
+        return False
+    return _git(repo_dir, "cat-file", "-s", f"{commit}^{{tree}}") == "0"
+
+
 def _review_command(commit: str, published_base: str, all_remote_names: list[str]) -> str:
     if published_base:
-        return f"git diff {published_base} {commit}"
+        return f"git --no-replace-objects diff {published_base} {commit}"
     if not all_remote_names:
-        return f"git log -p {commit}"
+        return f"{STORED_HISTORY_LOG_COMMAND} {commit}"
     all_exclusions = [f"--remotes={each_name}" for each_name in all_remote_names]
-    return COMMAND_WORD_SEPARATOR.join(["git log -p", commit, "--not", *all_exclusions])
+    return COMMAND_WORD_SEPARATOR.join([STORED_HISTORY_LOG_COMMAND, commit, "--not", *all_exclusions])
 
 
 def _branch_key(common_directory: str, remote_ref: str) -> str:
@@ -178,7 +190,8 @@ def review_allows_push(
 ) -> bool:
     """Return whether this push may go ahead, explaining on stderr when it matters.
 
-    A push to a repository on this machine is not checked.
+    A push to a repository on this machine is not checked. A commit with no
+    parent and no files, such as a lock commit, has nothing to review.
 
     Args:
         repo_dir: The repository being pushed from.
@@ -204,7 +217,7 @@ def review_allows_push(
     ).splitlines()
     all_remote_names = _network_remote_names(repo_dir)
     published_base = _published_base(repo_dir, base_commit, all_remote_names)
-    if commit == published_base:
+    if commit == published_base or _carries_no_files(repo_dir, commit):
         return True
     branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)

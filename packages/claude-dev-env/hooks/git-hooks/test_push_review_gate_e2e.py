@@ -59,8 +59,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(work, "checkout", "--quiet", "-b", "feat/work")
     hook = work / ".git" / "hooks" / "pre-push"
     hook.write_text(
-        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{_GATE_SCRIPT.as_posix()}" '
-        'check --stdin --remote="$1"\n',
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -c "import sys; '
+        f"sys.path.insert(0, '{_GATE_SCRIPT.parent.as_posix()}'); import cleanup_push_gate; "
+        'sys.exit(cleanup_push_gate.run_pre_push_gate(sys.stdin.buffer.read(), sys.argv[1:]))" "$@"\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -145,6 +146,36 @@ def test_push_to_a_scratch_remote_on_this_machine_is_not_blocked(repo: Path) -> 
     assert _push(repo, mirror.as_uri()).returncode == 0
 
 
+def test_only_a_parentless_commit_without_files_skips_the_review(repo: Path) -> None:
+    head = _commit(repo, "one.txt")
+    empty_tree = _git(repo, "hash-object", "-t", "tree", "-w", os.devnull)
+    lock = _git(repo, "commit-tree", empty_tree, "-m", "lock")
+    lock_above_unreviewed_work = _git(repo, "commit-tree", empty_tree, "-p", head, "-m", "lock")
+    parentless_with_files = _git(repo, "commit-tree", f"{head}^{{tree}}", "-m", "files")
+
+    def refusal(commit: str, *git_options: str) -> str:
+        return subprocess.run(
+            ["git", *git_options, "push", "origin", f"{commit}:refs/heads/claims/one"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        ).stderr
+
+    assert "Review gate" in refusal(lock_above_unreviewed_work)
+    assert "Review gate" in refusal(parentless_with_files)
+    assert "Review gate" in refusal(parentless_with_files, "--work-tree=..")
+    _git(repo, "replace", head, lock)
+    assert "Review gate" in refusal(head)
+    grafts = repo / ".git" / "info" / "grafts"
+    grafts.parent.mkdir(exist_ok=True)
+    grafts.write_text(f"{lock_above_unreviewed_work}\n", encoding="utf-8")
+    assert "Review gate" in refusal(lock_above_unreviewed_work)
+    assert "Review gate" not in refusal(lock)
+    assert lock in _git(repo, "ls-remote", "origin", "refs/heads/claims/one")
+
+
 def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> None:
     _commit(repo, "one.txt")
     bare = repo.parent / "bare.git"
@@ -155,6 +186,47 @@ def test_push_from_a_bare_repository_names_the_reviewer_prompt(repo: Path) -> No
     refused = _push(bare)
     assert "REVIEW-VERDICT" in refused.stderr, refused.stderr
     assert "Traceback" not in refused.stderr
+
+
+def test_a_commit_message_outside_utf8_is_reviewed_and_pushed(repo: Path) -> None:
+    message_path = repo.parent / "latin-message.txt"
+    message_path.write_bytes(b"caf\xe9 fix")
+    latin_message = ["commit", "--quiet", "--allow-empty", "-F", str(message_path)]
+    subprocess.run(["git", "-c", "i18n.commitEncoding=ISO-8859-1", *latin_message], cwd=repo, check=True)
+    refused = _push(repo)
+    _subagent_stops(_marker(refused.stderr, 0))
+    assert _push(repo).returncode == 0
+
+
+@pytest.mark.parametrize("stand_in", ["replace", "graft"])
+def test_a_stand_in_for_the_published_commit_hides_nothing_from_the_review(repo: Path, stand_in: str) -> None:
+    published = _git(repo, "rev-parse", "refs/remotes/origin/main")
+    hidden = _commit(repo, "one.txt")
+    head = _commit(repo, "two.txt")
+    if stand_in == "replace":
+        _git(repo, "replace", published, _git(repo, "commit-tree", f"{published}^{{tree}}", "-p", hidden, "-m", "x"))
+    else:
+        grafts = repo / ".git" / "info" / "grafts"
+        grafts.parent.mkdir(exist_ok=True)
+        grafts.write_text(f"{hidden}\n{published} {hidden}\n", encoding="utf-8")
+    refused = _push(repo)
+    assert f"git --no-replace-objects diff {published} {head}" in refused.stderr, refused.stderr
+
+
+def test_a_replaced_tag_does_not_carry_unreviewed_files(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    _git(repo, "tag", "-a", "unreviewed", "-m", "unreviewed")
+    _git(repo, "tag", "-a", "published", "-m", "published", "refs/remotes/origin/main")
+    _git(repo, "replace", "refs/tags/unreviewed", "refs/tags/published")
+    refused = subprocess.run(
+        ["git", "push", "origin", "refs/tags/unreviewed"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert "Review gate" in refused.stderr
 
 
 def test_a_fenced_verdict_counts_and_a_passed_commit_holds_under_another_name(repo: Path) -> None:
@@ -184,7 +256,7 @@ def test_a_push_with_no_base_branch_still_needs_a_review(repo: Path) -> None:
     _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+    assert f"GIT_GRAFT_FILE=/dev/null git --no-replace-objects log -p --cc {head} --not --remotes=origin" in refused.stderr
 
 
 def test_a_late_pass_for_an_older_commit_keeps_newer_findings(repo: Path) -> None:
@@ -203,7 +275,7 @@ def test_an_unpushed_local_main_does_not_count_as_reviewed(repo: Path) -> None:
     _git(repo, "checkout", "--quiet", "-B", "feat/work")
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+    assert f"GIT_GRAFT_FILE=/dev/null git --no-replace-objects log -p --cc {head} --not --remotes=origin" in refused.stderr
 
 
 def test_a_commit_held_only_by_a_scratch_remote_is_not_reviewed(repo: Path) -> None:
@@ -217,7 +289,7 @@ def test_a_commit_held_only_by_a_scratch_remote_is_not_reviewed(repo: Path) -> N
     _git(repo, "fetch", "--quiet", "backup")
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+    assert f"GIT_GRAFT_FILE=/dev/null git --no-replace-objects log -p --cc {head} --not --remotes=origin" in refused.stderr
 
 
 def test_tracking_refs_of_a_remote_fetched_from_this_machine_are_not_reviewed(repo: Path) -> None:
@@ -243,7 +315,7 @@ def test_tracking_refs_moved_by_a_push_to_this_machine_are_not_reviewed(repo: Pa
     assert _push(repo, "split").returncode == 0
     refused = _push(repo)
     assert refused.returncode != 0, refused.stderr
-    assert f"git log -p {head} --not --remotes=origin" in refused.stderr
+    assert f"GIT_GRAFT_FILE=/dev/null git --no-replace-objects log -p --cc {head} --not --remotes=origin" in refused.stderr
 
 
 def test_a_remote_that_also_pushes_to_a_server_keeps_its_history(repo: Path) -> None:
