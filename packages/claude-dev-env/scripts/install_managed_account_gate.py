@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -33,13 +32,6 @@ from dev_env_scripts_constants.managed_account_gate_constants import (
 )
 
 
-def psutil_file() -> str:
-    """Return where this Python finds psutil without the user's own packages, or an empty string."""
-    command = [sys.executable, *ALL_ISOLATED_FLAGS, "-c", "import psutil; print(psutil.__file__)"]
-    done = subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
-    return done.stdout.strip()
-
-
 def python_refusal() -> str | None:
     """Say why this Python must not run a PC-wide gate.
 
@@ -48,15 +40,9 @@ def python_refusal() -> str | None:
     """
     if sys.prefix != sys.base_prefix:
         return f"{sys.prefix} is a virtual environment. Use the Python installed for all users."
-    psutil_path = psutil_file()
-    for each_path in filter(None, (sys.executable, sys.base_prefix, psutil_path)):
+    for each_path in (sys.executable, sys.base_prefix):
         if Path(each_path).resolve().is_relative_to(Path.home().resolve().parent):
             return f"{each_path} is in a folder a user can change. Use the Python installed for all users."
-    if not psutil_path:
-        return (
-            "the gate needs psutil in this Python. In this administrator "
-            f'window run: & "{sys.executable}" -s -m pip install psutil'
-        )
     return None
 
 
@@ -101,7 +87,9 @@ def main() -> int:
             (hooks_folder / each_part).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(HOOKS_SOURCE / each_part, hooks_folder / each_part)
         settings_file.parent.mkdir(parents=True, exist_ok=True)
-        settings_file.write_text(json.dumps(settings, indent=SETTINGS_INDENT) + "\n", encoding="utf-8")
+        settings_file.write_text(
+            json.dumps(settings, indent=SETTINGS_INDENT) + "\n", encoding="utf-8"
+        )
     except OSError as error:
         print(f"Not installed: {error}", file=sys.stderr)
         return 1

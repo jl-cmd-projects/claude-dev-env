@@ -9,7 +9,6 @@ CLAUDE_PROGRAM_NAME: str = "claude.exe"
 CLAUDE_VERSIONS_FOLDER: str = "/.local/share/claude/versions/"
 CLAUDE_SCRIPT_PATTERN: str = r"[\\/]@anthropic-ai[\\/][^\\/]+[\\/]cli\.js$"
 CLAUDE_SCRIPT_ARGUMENT_LIMIT: int = 3
-PROCESS_MODULE_NAME: str = "psutil"
 PROMPT_EVENT_NAME: str = "UserPromptSubmit"
 SESSION_CHILD_VARIABLE: str = "CLAUDECODE"
 PERSON_ENTRYPOINT: str = "cli"

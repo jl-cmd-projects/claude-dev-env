@@ -20,7 +20,6 @@ names an SDK or print mode is blocked, so a fault here never stops a person's se
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import re
@@ -46,7 +45,6 @@ from hooks_constants.chosen_account_gate_constants import (
     ENTRYPOINT_VARIABLE,
     PERSON_ENTRYPOINT,
     PERSON_SHELL_NAME,
-    PROCESS_MODULE_NAME,
     PROMPT_EVENT_NAME,
     REMOTE_CONTROL_FLAG,
     SDK_ENTRYPOINT_PREFIX,
@@ -56,6 +54,7 @@ from hooks_constants.chosen_account_gate_constants import (
 )
 from hooks_constants.cloud_session import is_cloud_session
 from hooks_constants.hook_block_logger import log_hook_block
+from hooks_constants.windows_process_chain import read_programs_above
 
 
 @dataclass(frozen=True)
@@ -87,28 +86,19 @@ class Program:
 
 
 def read_chain() -> list[Program]:
-    """Return the programs above this hook, nearest first, up to the first one that cannot be read."""
+    """Return the programs above this hook, nearest first, or none when Windows will not list them."""
     try:
-        psutil = importlib.import_module(PROCESS_MODULE_NAME)
-    except ImportError:
+        all_running = read_programs_above()
+    except OSError:
         return []
-    all_programs = []
-    try:
-        for each_process in psutil.Process().parents():
-            try:
-                path, all_arguments = each_process.exe(), tuple(each_process.cmdline()[1:])
-            except psutil.AccessDenied:
-                path, all_arguments = each_process.name(), ()
-            try:
-                is_session_child = SESSION_CHILD_VARIABLE in each_process.environ()
-            except (OSError, psutil.AccessDenied):
-                is_session_child = False
-            all_programs.append(
-                Program(path.replace("\\", "/").casefold(), all_arguments, is_session_child)
-            )
-    except (OSError, psutil.Error):
-        pass
-    return all_programs
+    return [
+        Program(
+            each.path.replace("\\", "/").casefold(),
+            each.all_arguments,
+            SESSION_CHILD_VARIABLE in each.all_variable_names,
+        )
+        for each in all_running
+    ]
 
 
 def _is_desktop_app(program: Program) -> bool:

@@ -20,14 +20,15 @@ def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(installer, "PROGRAM_FOLDER", folder)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     monkeypatch.setattr(sys, "prefix", sys.base_prefix)
-    monkeypatch.setattr(installer, "psutil_file", lambda: sys.base_prefix + "/psutil.py")
     monkeypatch.setattr(sys, "argv", ["install"])
     return folder
 
 
 def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> None:
     assert installer.main() == 0
-    settings = json.loads((program_folder / installer.SETTINGS_PART).read_text(encoding="utf-8"))
+    settings = json.loads(
+        (program_folder / installer.SETTINGS_PART).read_text(encoding="utf-8")
+    )
     gate_hook = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]
     all_words = [gate_hook["command"], *gate_hook["args"]]
     assert all_words[1:4] == ["-I", "-X", "utf8"]
@@ -36,16 +37,7 @@ def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> No
     assert done.returncode == 0, done.stderr
 
 
-def test_it_refuses_when_the_gate_could_not_read_the_chain(
-    program_folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(installer, "psutil_file", lambda: "")
-    assert installer.main() == 1
-    assert "-s -m pip install psutil" in capsys.readouterr().err
-    assert not program_folder.exists()
-
-
-@pytest.mark.parametrize("part", ["virtual environment", "executable", "base_prefix", "psutil"])
+@pytest.mark.parametrize("part", ["virtual environment", "executable", "base_prefix"])
 def test_it_refuses_a_python_a_normal_user_can_replace(
     program_folder: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -55,8 +47,6 @@ def test_it_refuses_a_python_a_normal_user_can_replace(
     inside_home = str(Path.home().parent / "other-user" / "python")
     if part == "virtual environment":
         monkeypatch.setattr(sys, "prefix", inside_home)
-    elif part == "psutil":
-        monkeypatch.setattr(installer, "psutil_file", lambda: inside_home)
     else:
         monkeypatch.setattr(sys, part, inside_home)
         monkeypatch.setattr(sys, "prefix", sys.base_prefix)
@@ -67,7 +57,9 @@ def test_it_refuses_a_python_a_normal_user_can_replace(
 
 def test_it_refuses_when_the_copy_fails(program_folder: Path) -> None:
     program_folder.mkdir()
-    (program_folder / "hooks").write_text("a file where the folder belongs", encoding="utf-8")
+    (program_folder / "hooks").write_text(
+        "a file where the folder belongs", encoding="utf-8"
+    )
     assert installer.main() == 1
     assert not (program_folder / installer.SETTINGS_PART).exists()
 

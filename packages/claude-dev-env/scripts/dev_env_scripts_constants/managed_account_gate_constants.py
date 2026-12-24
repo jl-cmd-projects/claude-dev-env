@@ -18,5 +18,7 @@ ALL_COPIED_PARTS = (
     "hooks_constants/cloud_session.py",
     "hooks_constants/cloud_session_constants.py",
     "hooks_constants/hook_block_logger.py",
+    "hooks_constants/windows_process_chain.py",
+    "hooks_constants/windows_process_chain_constants.py",
 )
 SETTINGS_INDENT = 2

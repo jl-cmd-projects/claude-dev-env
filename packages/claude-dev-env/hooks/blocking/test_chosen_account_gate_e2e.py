@@ -17,7 +17,7 @@ COMPILER = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
 STAND_IN = """
 using System.Diagnostics;
 static class StandIn { static int Main() {
-  var start = new ProcessStartInfo(@"PYTHON", "\\"GATE\\"") { UseShellExecute = false };
+  var start = new ProcessStartInfo(@"PYTHON", "-I -S \\"GATE\\"") { UseShellExecute = false };
   using (var hook = Process.Start(start)) { hook.WaitForExit(); return hook.ExitCode; } } }
 """
 
