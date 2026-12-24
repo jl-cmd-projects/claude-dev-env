@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from hooks_constants.cloud_graphql_gate_constants import ALL_GH_HELP_FLAGS
 from hooks_constants.spawn_readiness_hook_constants import SCOPE_SETTLED_PREFIX
 
 
@@ -65,6 +66,7 @@ READ_PATH_INPUT_KEY = "file_path"
 SUBSCRIBE_TOOL_SUFFIX = "__subscribe_pr_activity"
 ALL_SHELL_COMMAND_INPUT_KEYS = ("command", "cmd")
 INSTALLED_BABYSIT_GUIDE_PATTERN = re.compile(
+    r"(?:~|\$home|\$\{home\}|[\\/]root|[\\/](?:home|users)[\\/][^\\/]+)"
     r"[\\/]\.(?:claude|codex|agents|gemini)[\\/].*(?:playbooks[\\/]babysit\.md|babysit[\\/]skill\.md)$",
     re.IGNORECASE,
 )
@@ -75,9 +77,15 @@ ALL_FILE_READER_PROGRAM_NAMES = frozenset(
 BABYSIT_COMMAND_HINT_PATTERN = re.compile(
     r"babysit|watch-pr|\bpr\b|/pulls/|/commits/", re.IGNORECASE
 )
-WATCH_PR_PROGRAM_NAME = "watch-pr"
-ALL_WATCH_PR_INTERPRETER_NAMES = frozenset({"bash", "node", "sh"})
+ALL_WATCH_PR_PROGRAM_NAMES = frozenset({"watch-pr", "watch-pr.cmd"})
+ALL_WATCH_PR_INTERPRETER_NAMES = frozenset({"bash", "bun", "node", "sh"})
 ALL_SINGLE_READ_WATCH_PR_OPTIONS = frozenset({"--status-only", "--help", "-h"})
+COMMAND_LOOKUP_LENGTH = 2
+ALL_COMMAND_LOOKUPS = frozenset({("command", "-v"), ("command", "-V")})
+HEREDOC_MARKER = "<<"
+QUOTED_TEXT_PATTERN = re.compile(r"""\"(?:\\.|[^\"\\])*\"|'[^']*'""", re.DOTALL)
+QUOTED_LINE_BREAK = "; "
+ALL_NON_READ_GH_OPTIONS = ALL_GH_HELP_FLAGS | {"-f", "-F", "--field", "--raw-field", "--input"}
 ALL_PR_READ_COMMAND_PATHS = frozenset({("pr", "checks"), ("pr", "status"), ("pr", "view")})
 PR_READ_ENDPOINT_PATTERN = re.compile(r"/pulls/[^/?]+|/commits/[^/]+/(?:check-runs|status)")
 MINIMUM_BABYSIT_WAIT_SECONDS = 10.0

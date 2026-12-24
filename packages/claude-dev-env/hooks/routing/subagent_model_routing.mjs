@@ -5,7 +5,7 @@ import { routeSubagentToolInput } from '../../scripts/subagent_model_policy.mjs'
 
 const targetToolName = 'multi_agent_v1__spawn_agent';
 const hookEventName = 'PreToolUse';
-const babysitBriefPrefix = 'Babysit pull request';
+const babysitBriefPattern = /^Babysit pull request/m;
 const babysitModel = 'gpt-6.2-sol';
 const babysitEffort = 'low';
 const defaultBlockingDiagnostic = 'subagent model routing blocked';
@@ -66,7 +66,7 @@ function isTargetSubagentTool(hookPayload) {
 function isPullRequestBabysitter(toolInput) {
     return toolInput?.model === babysitModel
         && toolInput.reasoning_effort === babysitEffort
-        && String(toolInput.message).startsWith(babysitBriefPrefix);
+        && babysitBriefPattern.test(String(toolInput.message));
 }
 
 function isLunaModel(model) {

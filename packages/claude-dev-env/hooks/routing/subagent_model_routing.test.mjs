@@ -77,7 +77,7 @@ test('preserves every non-routing tool field', () => {
 });
 
 test('leaves a Sol Low pull request babysitter as it is', () => {
-    const toolInput = { model: 'gpt-6.2-sol', reasoning_effort: 'low', message: 'Babysit pull request https://example.test/1' };
+    const toolInput = { model: 'gpt-6.2-sol', reasoning_effort: 'low', message: 'Read /x/worker.md before anything else.\nBabysit pull request https://example.test/1' };
 
     assert.deepEqual(buildSubagentModelRoutingResponse(buildHookPayload(toolInput)), {});
 

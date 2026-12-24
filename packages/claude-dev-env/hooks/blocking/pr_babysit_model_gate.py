@@ -41,7 +41,7 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
 )
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import DENY_DECISION, HOOK_EVENT_NAME
-from hooks_constants.cloud_graphql_gate_constants import ALL_GH_HELP_FLAGS, GH_API_SUBCOMMAND
+from hooks_constants.cloud_graphql_gate_constants import GH_API_SUBCOMMAND
 from hooks_constants.gh_api_budget_gate_constants import (
     GH_COMMAND_PATH_LENGTH,
     GH_WATCH_OPTION,
@@ -49,7 +49,7 @@ from hooks_constants.gh_api_budget_gate_constants import (
 )
 from hooks_constants.gh_argument_lists import all_gh_call_argument_lists, brace_split_segments
 from hooks_constants.gh_command_words import gh_command_words_and_options
-from hooks_constants.gh_shell_loop_scan import total_sleep_seconds
+from hooks_constants.gh_shell_loop_scan import is_tight_gh_loop_text, total_sleep_seconds
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
@@ -58,11 +58,14 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.pr_babysit_model_gate_constants import (
+    ALL_COMMAND_LOOKUPS,
     ALL_FILE_READER_PROGRAM_NAMES,
+    ALL_NON_READ_GH_OPTIONS,
     ALL_PR_READ_COMMAND_PATHS,
     ALL_SHELL_COMMAND_INPUT_KEYS,
     ALL_SINGLE_READ_WATCH_PR_OPTIONS,
     ALL_WATCH_PR_INTERPRETER_NAMES,
+    ALL_WATCH_PR_PROGRAM_NAMES,
     ANTIGRAVITY_BABYSITTER,
     BABYSIT_COMMAND_HINT_PATTERN,
     BABYSIT_SKILL_PREFIX,
@@ -70,15 +73,19 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     CLAUDE_MODEL_PREFIX,
     CODEX_BABYSITTER,
     CODEX_MODEL_PREFIX,
+    COMMAND_LOOKUP_LENGTH,
     DENY_REASON_TEMPLATE,
     EFFORT_KEY,
     EFFORT_LEVEL_KEY,
     GATE_HOOK_NAME,
+    HEREDOC_MARKER,
     INSTALLED_BABYSIT_GUIDE_PATTERN,
     MINIMUM_BABYSIT_WAIT_SECONDS,
     MODEL_KEY,
     MODEL_WORD_PATTERN,
     PR_READ_ENDPOINT_PATTERN,
+    QUOTED_LINE_BREAK,
+    QUOTED_TEXT_PATTERN,
     READ_PATH_INPUT_KEY,
     READ_TOOL_NAME,
     ROLLOUT_PAYLOAD_KEY,
@@ -90,11 +97,11 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     SUBSCRIBE_TOOL_SUFFIX,
     TRANSCRIPT_PATH_KEY,
     TURN_ID_KEY,
-    WATCH_PR_PROGRAM_NAME,
     Babysitter,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.shell_command_segments import token_basename
 from hooks_constants.shell_command_wrappers import (
     all_wrapped_command_segments,
     segment_program_and_arguments,
@@ -151,8 +158,9 @@ def _may_babysit(model: str, effort: str, babysitter: Babysitter) -> bool:
 def _runs_watch_pr(program_name: str, all_arguments: list[str]) -> bool:
     all_words = [unquoted_token(each) for each in all_arguments]
     if program_name in ALL_WATCH_PR_INTERPRETER_NAMES and all_words:
-        program_name = all_words[0].replace("\\", "/").rpartition("/")[2]
-    return program_name == WATCH_PR_PROGRAM_NAME and ALL_SINGLE_READ_WATCH_PR_OPTIONS.isdisjoint(
+        all_scripts = [each for each in all_words if not each.startswith("-")]
+        program_name = token_basename(all_scripts[0]) if all_scripts else program_name
+    return program_name in ALL_WATCH_PR_PROGRAM_NAMES and ALL_SINGLE_READ_WATCH_PR_OPTIONS.isdisjoint(
         all_words
     )
 
@@ -177,13 +185,15 @@ def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -
         for all_command_words, all_option_names in map(
             gh_command_words_and_options, all_gh_call_argument_lists(command)
         )
-        if _is_pr_read(all_command_words) and ALL_GH_HELP_FLAGS.isdisjoint(all_option_names)
+        if _is_pr_read(all_command_words) and ALL_NON_READ_GH_OPTIONS.isdisjoint(all_option_names)
     ]
     if not all_pr_read_options:
         return False
     if any(GH_WATCH_OPTION in each_options for each_options in all_pr_read_options):
         return True
     if any(segment_program_and_arguments(each)[0] == WATCH_PROGRAM_NAME for each in all_segments):
+        return True
+    if is_tight_gh_loop_text(command):
         return True
     wait_seconds = total_sleep_seconds(all_segments)
     return wait_seconds is None or wait_seconds >= MINIMUM_BABYSIT_WAIT_SECONDS
@@ -204,6 +214,10 @@ def is_babysit_command(command: str) -> bool:
     """
     if BABYSIT_COMMAND_HINT_PATTERN.search(command) is None:
         return False
+    if HEREDOC_MARKER not in command:
+        command = QUOTED_TEXT_PATTERN.sub(
+            lambda quoted: quoted.group().replace("\n", QUOTED_LINE_BREAK), command
+        )
     all_segments = [
         each_part
         for each_segment in all_wrapped_command_segments(command)
@@ -211,10 +225,11 @@ def is_babysit_command(command: str) -> bool:
     ]
     for each_segment in all_segments:
         program_name, all_arguments = segment_program_and_arguments(each_segment)
-        program_name = program_name.lower()
-        if _runs_watch_pr(program_name, all_arguments):
-            return True
-        if _reads_installed_guide(program_name, all_arguments):
+        if tuple(each_segment[:COMMAND_LOOKUP_LENGTH]) in ALL_COMMAND_LOOKUPS:
+            continue
+        if _runs_watch_pr(program_name, all_arguments) or _reads_installed_guide(
+            program_name, all_arguments
+        ):
             return True
     return _is_watched_or_waited_pr_read(command, all_segments)
 
@@ -280,7 +295,6 @@ def main() -> None:
         }
     }
     sys.stdout.write(json.dumps(hook_output))
-    sys.stdout.flush()
 
 
 if __name__ == "__main__":
