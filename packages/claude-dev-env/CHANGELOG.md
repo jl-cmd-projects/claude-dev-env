@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.218.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.217.0...claude-dev-env-v8.218.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** stop a local Claude run whose account nobody chose ([#3229](https://github.com/jl-cmd-projects/claude-dev-env/issues/3229)) ([fd811c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/fd811c338a6337fafca564b59861b35047753681))
+
 ## [8.217.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.216.0...claude-dev-env-v8.217.0) (2026-12-24)
 
 
