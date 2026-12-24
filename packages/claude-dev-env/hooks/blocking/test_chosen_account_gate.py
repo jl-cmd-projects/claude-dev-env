@@ -2,19 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
-from unittest.mock import Mock
-
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-import chosen_account_gate as gate
 from chosen_account_gate import Program, is_account_chosen
 from hooks_constants.chosen_account_gate_constants import TERMINAL_WINDOW_NAME
 
@@ -163,3 +154,21 @@ def test_a_person_the_app_and_the_picker_always_pass(
 )
 def test_an_unreadable_chain_blocks_only_sdk_runs(entrypoint: str, is_allowed: bool) -> None:
     assert is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": entrypoint}, []) is is_allowed
+
+
+@given(MARKS, ARGUMENTS, SOME_SHELLS, st.data())
+def test_a_window_a_session_opened_is_stopped_unless_explorer_carries_the_mark_too(
+    all_marks: dict[str, str],
+    all_arguments: list[str],
+    all_shells: list[Program],
+    data: st.DataObject,
+) -> None:
+    marked = data.draw(st.integers(0, len(all_shells)))
+    own, *all_above = [
+        Program(each.path, each.all_arguments, index == marked)
+        for index, each in enumerate(
+            [Program(ALL_CLAUDE_PATHS[0], tuple(all_arguments)), *all_shells]
+        )
+    ]
+    assert not is_account_chosen(all_marks, [own, *all_above, EXPLORER])
+    assert is_account_chosen(all_marks, [own, *all_above, Program(EXPLORER.path, (), True)])

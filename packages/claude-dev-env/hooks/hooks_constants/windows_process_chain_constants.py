@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import ctypes
 
-SNAPSHOT_ALL_PROCESSES: int = 0x2
+PROCESS_LIST_CLASS: int = 5
+LIST_BUFFER_BYTES: int = 1_048_576
+MAXIMUM_LIST_BYTES: int = 67_108_864
 LIMITED_ACCESS: int = 0x1000
 READ_ACCESS: int = 0x10
 BASIC_INFORMATION_CLASS: int = 0
@@ -18,14 +20,16 @@ PARAMETERS_OFFSET: int = 0x20
 ENVIRONMENT_OFFSET: int = 0x80
 ENVIRONMENT_SIZE_OFFSET: int = 0x3F0
 ALL_PROCESS_ENTRY_FIELDS: list[tuple[str, type]] = [
-    ("size", ctypes.c_uint32),
-    ("usage", ctypes.c_uint32),
-    ("process_id", ctypes.c_uint32),
-    ("heap", ctypes.c_void_p),
-    ("module_id", ctypes.c_uint32),
+    ("next_offset", ctypes.c_uint32),
     ("thread_count", ctypes.c_uint32),
-    ("parent_id", ctypes.c_uint32),
+    ("all_counters", ctypes.c_int64 * 3),
+    ("started", ctypes.c_int64),
+    ("user_time", ctypes.c_int64),
+    ("kernel_time", ctypes.c_int64),
+    ("name_bytes", ctypes.c_uint16),
+    ("name_capacity", ctypes.c_uint16),
+    ("name", ctypes.c_void_p),
     ("priority", ctypes.c_int32),
-    ("flags", ctypes.c_uint32),
-    ("name", ctypes.c_wchar * 260),
+    ("process_id", ctypes.c_void_p),
+    ("parent_id", ctypes.c_void_p),
 ]

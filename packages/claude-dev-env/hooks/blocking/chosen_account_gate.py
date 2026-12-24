@@ -114,6 +114,8 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
     passes when it is interactive, no service started it, and no program in the chain
     carries the mark a session puts on the commands it runs. Windows itself can open a
     Windows Terminal window through a service, so a service above such a window is fine.
+    A mark under a clean explorer.exe means a session opened that window. When a session
+    restarted explorer.exe itself, every window carries the mark, so it says nothing.
     """
     if all_variables.get(ACCOUNT_HOME_VARIABLE, "").strip():
         return True
@@ -129,8 +131,12 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
         return True
     if all_flags & ALL_UNATTENDED_FLAGS or any(each.is_claude for each in all_above):
         return False
-    all_names_above = {each.name for each in all_above}
-    return PERSON_SHELL_NAME in all_names_above or (
+    all_names_above = [each.name for each in all_above]
+    if PERSON_SHELL_NAME in all_names_above:
+        shell_index = all_names_above.index(PERSON_SHELL_NAME)
+        is_marked = any(each.is_session_child for each in (own, *all_above[:shell_index]))
+        return all_above[shell_index].is_session_child or not is_marked
+    return (
         entrypoint == PERSON_ENTRYPOINT
         and (TERMINAL_WINDOW_NAME in all_names_above or SERVICE_ROOT_NAME not in all_names_above)
         and not any(each.is_session_child for each in (own, *all_above))
