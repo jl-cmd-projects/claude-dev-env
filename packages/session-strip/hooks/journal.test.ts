@@ -303,6 +303,12 @@ test('a short field beside a huge one still tells two requests apart, in any ord
   expect(attemptOf({ tool: 'mcp__made_up__save', path: '/repo/a.ts', content })).toBe(mark('/repo/a.ts'))
 })
 
+test('secrets of other lengths in two fields leave the mark as it was', () => {
+  const mark = (one: string, two: string): string => attemptOf({ tool: 'mcp__made_up__save', one: `password=${one}`, two: `password=${two}` })
+  const [short, long] = ['FAKE-11111', 'FAKE-another-one-11111']
+  expect(mark(short, long)).toBe(mark(long, short))
+})
+
 test('two long fields of one size give one mark in either order', () => {
   const [one, two] = ['one\n', 'two\n'].map(line => line.repeat(2500)) as [string, string]
   expect(attemptOf({ tool: 'mcp__made_up__save', one, two })).toBe(attemptOf({ tool: 'mcp__made_up__save', two, one }))
