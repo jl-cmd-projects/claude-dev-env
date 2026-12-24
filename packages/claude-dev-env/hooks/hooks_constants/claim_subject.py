@@ -55,18 +55,19 @@ def _token_words(token: str) -> set[str]:
 
 def _subject_words(tool_name: str, all_input_fields: dict[str, object]) -> set[str]:
     """Return the words of what the call changes, or of the whole command when the writer names none."""
-    command = all_input_fields.get(COMMAND_KEY)
-    if tool_name in ALL_SHELL_TOOL_NAMES and isinstance(command, str):
+    command = str(all_input_fields.get(COMMAND_KEY, ""))
+    if tool_name in ALL_SHELL_TOOL_NAMES:
         command = DISCARDED_OUTPUT_PATTERN.sub(WORD_SEPARATOR, command)
         all_texts = [
             each.partition(OPTION_VALUE_SEPARATOR)[2] if each.startswith(OPTION_PREFIX) else each
             for each in itertools.chain.from_iterable(all_shell_write_subjects(command))
         ]
     else:
-        command = ""
-        all_texts = [str(each).replace("\\n", "\n") for each in all_input_fields.values()]
-    all_words = set().union(*map(_token_words, all_texts))
-    return all_words or _words(command)
+        all_texts = [
+            each if isinstance(each, str) else str(each).replace("\\n", "\n")
+            for each in all_input_fields.values()
+        ]
+    return set().union(*map(_token_words, all_texts)) or _words(command)
 
 
 def linked_reasoning(reasoning: str, tool_name: str, all_input_fields: dict[str, object]) -> str:

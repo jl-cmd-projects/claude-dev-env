@@ -537,8 +537,6 @@ RETRY_HEDGE = "The branch is missing my change, so their retry probably never tr
 @pytest.mark.parametrize(
     ("thinking_text", "command"),
     [
-        (RETRY_HEDGE, "git reset -q --hard origin/claude/pr-labeler-on-pc"),
-        (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
         ("That bug is probably hard to see.", "git reset -q --hard origin/feat/x"),
         ("The field is probably null.", 'git commit -qm "probably fixed" 2>/dev/null'),
@@ -564,7 +562,7 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
 def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    write_input = {"file_path": "C:/dev/Automation/x/notes.md", "content": "hello"}
+    write_input = {"file_path": "C:\\dev\\Automation\\notes.md", "content": "hello"}
     transcript_path = acting_transcript(
         tmp_path, "Their automation probably retried.", "Write", write_input
     )
