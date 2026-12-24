@@ -82,9 +82,9 @@ async function run(mod, versions, folder) {
     const engineCache = await engineFor(newest, mod);
     const results = [];
     for (const release of chosen) {
-        const result = await check(release, { engineCache, mod, calls, picture: join(folder, `${release.version}.png`) });
-        for (const problem of result.problems) console.log(`  FAIL ${problem}`);
-        results.push({ app: release.version, ...result });
+        const shown = await check(release, { engineCache, mod, calls, picture: join(folder, `${release.version}.png`) });
+        for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
+        results.push({ app: release.version, ...shown });
     }
     writeFileSync(proof, JSON.stringify(results, null, 2));
     const passed = results.filter(({ problems }) => problems.length === 0).length;
