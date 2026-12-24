@@ -2530,12 +2530,17 @@ function selectCodexNativeHooksConfig(hooksConfig) {
             command: hook.command.replace(shellDispatcherScript, gateScript),
         }))),
     }));
+    const allBabysitToolGroups = selectCodexNativeGroupsByScriptName(
+        preToolUseGroups,
+        new Set(['pr_babysit_model_gate.py']),
+    );
     return {
         ...hooksConfig,
         hooks: {
             PreToolUse: [
                 ...preToolUseGroups.filter(group => group?.matcher === CODEX_NATIVE_ROUTING_MATCHER),
                 ...allSecretWriteGroups,
+                ...allBabysitToolGroups,
             ],
             UserPromptSubmit: withoutCodexExcludedPromptHooks(hooksConfig.hooks?.UserPromptSubmit),
             PostToolUse: selectCodexNativeGroupsByScriptName(

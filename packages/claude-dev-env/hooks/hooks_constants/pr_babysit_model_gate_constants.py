@@ -74,6 +74,9 @@ ALL_FILE_READER_PROGRAM_NAMES = frozenset(
     {"bat", "cat", "gc", "get-content", "head", "less", "more", "nl", "sed", "tail", "type"}
 )
 
+SED_PROGRAM_NAME = "sed"
+SED_IN_PLACE_OPTION_PATTERN = re.compile(r"-[a-hj-z]*i|--in-place")
+
 BABYSIT_COMMAND_HINT_PATTERN = re.compile(
     r"babysit|watch-pr|\bpr\b|/pulls/|/commits/", re.IGNORECASE
 )

@@ -91,6 +91,8 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     ROLLOUT_PAYLOAD_KEY,
     ROLLOUT_TURN_CONTEXT_TYPE,
     ROLLOUT_TYPE_KEY,
+    SED_IN_PLACE_OPTION_PATTERN,
+    SED_PROGRAM_NAME,
     SKILL_INPUT_KEY,
     SKILL_NAMESPACE_SEPARATOR,
     SKILL_TOOL_NAME,
@@ -111,7 +113,7 @@ from hooks_constants.shell_command_wrappers import (
 def _host_babysitter(model: str) -> Babysitter | None:
     if os.environ.get(ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR) == ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE:
         return ANTIGRAVITY_BABYSITTER
-    if model.startswith(CLAUDE_MODEL_PREFIX):
+    if CLAUDE_MODEL_PREFIX in model:
         return CLAUDE_BABYSITTER
     return CODEX_BABYSITTER if model.startswith(CODEX_MODEL_PREFIX) else None
 
@@ -166,6 +168,10 @@ def _runs_watch_pr(program_name: str, all_arguments: list[str]) -> bool:
 
 
 def _reads_installed_guide(program_name: str, all_arguments: list[str]) -> bool:
+    if program_name == SED_PROGRAM_NAME and any(
+        SED_IN_PLACE_OPTION_PATTERN.match(unquoted_token(each)) for each in all_arguments
+    ):
+        return False
     return program_name in ALL_FILE_READER_PROGRAM_NAMES and any(
         INSTALLED_BABYSIT_GUIDE_PATTERN.search(unquoted_token(each)) for each in all_arguments
     )

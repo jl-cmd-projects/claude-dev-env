@@ -39,6 +39,7 @@ def _deny_reason(
         ("Read", {"file_path": GUIDE_PATH}),
         ("mcp__claude-code-remote__subscribe_pr_activity", {"pullNumber": 12}),
         ("Bash", {"command": f"cat {GUIDE_PATH}"}),
+        ("Bash", {"command": f"sed -n 1,20p {GUIDE_PATH}"}),
         ("Bash", {"command": WATCH_COMMAND}),
         ("Bash", {"command": "/x/scripts/watch-pr/watch-pr 12"}),
         ("Bash", {"command": "bash /x/watch-pr 12"}),
@@ -79,6 +80,9 @@ def test_should_send_babysitting_on_opus_to_a_sonnet_low_helper(
         ("Bash", {"command": f'echo "{WATCH_COMMAND}"'}),
         ("Read", {"file_path": "/home/dev/repo/.claude/skills/babysit/SKILL.md"}),
         ("Bash", {"command": "command -v watch-pr"}),
+        ("Bash", {"command": f"sed -i s/a/b/ {GUIDE_PATH}"}),
+        ("Bash", {"command": f"sed -n -i.bak s/a/b/ {GUIDE_PATH}"}),
+        ("Bash", {"command": f"sed --in-place=.bak s/a/b/ {GUIDE_PATH}"}),
         ("Bash", {"command": 'git commit -m "docs\n\nwatch-pr 12\nsleep 60\ngh pr view 12\n"'}),
         ("Bash", {"command": "gh api repos/o/r/pulls/12/comments -f body=done; sleep 60"}),
         ("Bash", {"command": "sleep 60; curl localhost"}),
@@ -89,6 +93,11 @@ def test_should_pass_work_that_is_not_babysitting(
     tool_name: str, tool_input: dict[str, object]
 ) -> None:
     assert _deny_reason(tool_name, tool_input, model="claude-opus-5-6") == ""
+
+
+def test_should_refuse_opus_under_a_bedrock_model_id() -> None:
+    reason = _deny_reason("Bash", {"command": WATCH_COMMAND}, model="us.anthropic.claude-opus-5-6")
+    assert 'model "sonnet", effort "low"' in reason
 
 
 def test_should_refuse_sonnet_above_low_and_pass_a_payload_without_a_model() -> None:

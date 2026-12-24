@@ -22,7 +22,7 @@ This family reminds the agent to gather context before a spawn, refuses a brief 
 - `routing/subagent_effort_route_hook.py` runs on `PreToolUse`, matcher `Agent|Task`, timeout `10` seconds in `hooks.json`, right after the Haiku slim gate.
 - `routing/subagent_model_routing.mjs` runs on `PreToolUse`, matcher `multi_agent_v1__spawn_agent`, timeout `10` seconds through the quoted Node command in `hooks.json`.
 - `blocking/haiku_spawn_slim_gate.py` runs on `PreToolUse` with matchers `Agent|Task` and `mcp__hearthbot__start_thread_session`, each at `10` seconds in `hooks.json`.
-- `blocking/pr_babysit_model_gate.py` runs on `PreToolUse`, matcher `Skill|Read|Monitor|mcp__.*__subscribe_pr_activity`, timeout `10` seconds in `hooks.json`, and inside `blocking/bash_pre_tool_use_dispatcher.py` for shell tools, ahead of the GitHub API budget gate. Codex runs it on its own on the shell matcher. Antigravity reaches it through `scripts/antigravity_hook_bridge.py`, which passes `modelName` on as `model`.
+- `blocking/pr_babysit_model_gate.py` runs on `PreToolUse`, matcher `Skill|Read|Monitor|mcp__.*__subscribe_pr_activity`, timeout `10` seconds in `hooks.json`, and inside `blocking/bash_pre_tool_use_dispatcher.py` for shell tools, ahead of the GitHub API budget gate. Codex runs it on its own on the shell matcher and on the registered tool matcher, which covers `subscribe_pr_activity`. Antigravity reaches it through `scripts/antigravity_hook_bridge.py`, which passes `modelName` on as `model`.
 
 ## Proving it
 
