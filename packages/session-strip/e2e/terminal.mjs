@@ -35,6 +35,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
   const variables = Object.entries(environment(box, model)).map(([name, held]) => `${name}=${quoted(held)}`)
   const command = ['exec', 'env', '-i', 'TERM=xterm-256color', 'COLORTERM=truecolor', ...variables, 'claude', '--permission-mode', 'default', ...copies.flatMap(each => ['--plugin-dir', quoted(each)]), '--allowedTools', quoted(allow)]
   const pid = Number(tmux('new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', 'main', '-x', String(columns), '-y', String(rows), '-c', box.work, command.join(' ')))
+  box.owns(pid)
   const signal = name => {
     try {
       return process.kill(pid, name)

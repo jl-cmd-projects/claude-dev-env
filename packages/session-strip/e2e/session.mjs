@@ -4,7 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+export const PLUGIN = path.resolve(HERE, '..')
 export const TEST_KEY = 'test-key-not-a-secret'
 const WAIT_MS = 45_000
 const BAND = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 24, bodyColumns: 100, scroll: { offset: 0, bodyRows: 24 }, view: {} }
@@ -39,12 +40,18 @@ export function cleanups(t) {
 
 export function sandbox(defer) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-strip-e2e-'))
-  defer(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))
+  const sweeper = spawn(process.execPath, [path.join(HERE, 'sweeper.mjs'), root], { detached: true, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  sweeper.unref()
+  sweeper.stdin.unref()
+  defer(() => {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    sweeper.kill()
+  })
   const work = path.join(root, 'work')
   const home = path.join(root, 'home')
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
   fs.mkdirSync(work)
-  return { root, work, home }
+  return { root, work, home, owns: pid => sweeper.stdin.write(`${pid}\n`) }
 }
 
 export const environment = (box, model, tasks = 'todo') => ({
@@ -94,6 +101,7 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
     ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...plugins.flatMap(each => ['--plugin-dir', each]), '--allowedTools', allow, '--permission-prompt-tool', 'stdio', '--debug-file', debugFile],
     { cwd: box.work, env: { ...environment(box, model, tasks), ...env } },
   )
+  box.owns(child.pid)
   let pending = ''
   let errors = ''
   let serial = 0
