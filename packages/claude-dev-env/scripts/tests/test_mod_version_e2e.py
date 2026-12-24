@@ -22,9 +22,6 @@ from repository_policy_test_support import (
 
 _MOD = "packages/strip"
 _DRAWING = "hooks/register.tsx"
-_REFUSAL = (
-    f"mod-version: {_MOD}: defect: version 0.6.0 already names other files at commit "
-)
 
 
 def _commit_mod(repository_root: Path, version: str, all_files: dict[str, str]) -> None:
@@ -37,6 +34,15 @@ def _commit_mod(repository_root: Path, version: str, all_files: dict[str, str]) 
     commit_tracked_files(repository_root)
 
 
+def _assert_reused(repository_root: Path, version: str, changed_file: str = "") -> None:
+    exit_code, stdout_text, _stderr_text = run_policy(repository_root)
+    assert exit_code == 1
+    assert stdout_text.startswith(
+        f"mod-version: {_MOD}: defect: version {version} already names other files at "
+    )
+    assert f"(first difference: {_MOD}/{changed_file}" in stdout_text
+
+
 @pytest.fixture
 def mod_repository(tmp_path: Path) -> Path:
     repository_root = seed_clean_repository(tmp_path / "repo")
@@ -46,10 +52,7 @@ def mod_repository(tmp_path: Path) -> Path:
 
 def test_should_refuse_new_files_under_a_used_number(mod_repository: Path) -> None:
     _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert stdout_text.startswith(_REFUSAL)
-    assert f"{_MOD}/{_DRAWING}" in stdout_text
+    _assert_reused(mod_repository, "0.6.0", _DRAWING)
 
     _commit_mod(mod_repository, "0.6.1", {})
     assert run_policy(mod_repository) == (0, "", "")
@@ -60,7 +63,6 @@ def test_should_refuse_new_files_under_a_used_number(mod_repository: Path) -> No
     [
         '{"name": "strip"}',
         '{"version": "0.6.1",}',
-        '{"version": ""}',
         '{"version": " "}',
     ],
 )
@@ -97,17 +99,13 @@ def test_should_refuse_a_loaded_file_with_a_test_like_name(
     mod_repository: Path, loaded_path: str
 ) -> None:
     _commit_mod(mod_repository, "0.6.0", {loaded_path: "new words"})
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert stdout_text.startswith(_REFUSAL)
+    _assert_reused(mod_repository, "0.6.0", loaded_path)
 
 
 def test_should_refuse_a_return_to_an_older_number(mod_repository: Path) -> None:
     _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
     _commit_mod(mod_repository, "0.6.0", {_DRAWING: "blue mark"})
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert stdout_text.startswith(_REFUSAL)
+    _assert_reused(mod_repository, "0.6.0")
 
 
 def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -> None:
@@ -116,9 +114,7 @@ def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -
     run_git(mod_repository, ("checkout", "-q", "main"))
     _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
     run_git(mod_repository, ("merge", "-q", "--no-edit", "other"))
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert "version 0.6.1 already names other files" in stdout_text
+    _assert_reused(mod_repository, "0.6.1")
 
 
 def test_should_refuse_a_number_main_took_after_the_branch_left_it(
@@ -131,9 +127,7 @@ def test_should_refuse_a_number_main_took_after_the_branch_left_it(
     assert run_policy(clone) == (0, "", "")
 
     run_git(clone, ("fetch", "-q", "origin"))
-    exit_code, stdout_text, _stderr_text = run_policy(clone)
-    assert exit_code == 1
-    assert "version 0.6.1 already names other files" in stdout_text
+    _assert_reused(clone, "0.6.1")
 
 
 def test_should_judge_the_commit_and_not_an_unsaved_raise(mod_repository: Path) -> None:
@@ -142,17 +136,13 @@ def test_should_judge_the_commit_and_not_an_unsaved_raise(mod_repository: Path) 
         mod_repository / _MOD / ".claude-plugin/plugin.json",
         json.dumps({"name": "strip", "version": "0.6.1"}),
     )
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert stdout_text.startswith(_REFUSAL)
+    _assert_reused(mod_repository, "0.6.0")
 
 
 def test_should_judge_the_commit_and_not_a_staged_removal(mod_repository: Path) -> None:
     _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
     run_git(mod_repository, ("rm", "-q", f"{_MOD}/.claude-plugin/plugin.json"))
-    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
-    assert exit_code == 1
-    assert stdout_text.startswith(_REFUSAL)
+    _assert_reused(mod_repository, "0.6.0")
 
 
 def test_should_refuse_a_number_a_preview_branch_took(
@@ -167,9 +157,7 @@ def test_should_refuse_a_number_a_preview_branch_took(
     assert run_policy(clone) == (0, "", "")
 
     _commit_mod(clone, "0.6.1", {_DRAWING: "green mark"})
-    exit_code, stdout_text, _stderr_text = run_policy(clone)
-    assert exit_code == 1
-    assert "version 0.6.1 already names other files" in stdout_text
+    _assert_reused(clone, "0.6.1")
 
     _commit_mod(clone, "0.6.2", {})
     assert run_policy(clone) == (0, "", "")

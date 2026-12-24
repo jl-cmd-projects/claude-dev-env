@@ -42,17 +42,11 @@ def collect_mod_version_findings(
         One finding for each mod that reuses a version number or names none, or a
         single finding for a checkout with only part of the history.
     """
-    all_mods = [
-        manifest_match[1]
-        for each_path in split_nul_tokens(
-            git_bytes_for(repository_root, version_constants.ALL_HEAD_FILES_ARGUMENTS)
-        )
-        if (
-            manifest_match := version_constants.MOD_MANIFEST_PATTERN.fullmatch(
-                each_path
-            )
-        )
-    ]
+    all_head_files = split_nul_tokens(
+        git_bytes_for(repository_root, version_constants.ALL_HEAD_FILES_ARGUMENTS)
+    )
+    all_matches = map(version_constants.MOD_MANIFEST_PATTERN.fullmatch, all_head_files)
+    all_mods = [each_match[1] for each_match in all_matches if each_match]
     if all_mods and _git_lines(
         repository_root, version_constants.ALL_SHALLOW_ARGUMENTS
     ) == [version_constants.SHALLOW_ANSWER]:
@@ -121,37 +115,23 @@ def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]
     )
 
 
-def _version_in(manifest_bytes: bytes) -> str | None:
+def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:
+    if not _git_lines(
+        repository_root,
+        (*version_constants.ALL_LISTED_FILE_ARGUMENTS, commit, manifest_path),
+    ):
+        return None
+    manifest_bytes = git_bytes_for(
+        repository_root, (version_constants.SHOW_ARGUMENT, f"{commit}:{manifest_path}")
+    )
     try:
         manifest = json.loads(manifest_bytes)
     except ValueError:
         return None
-    version = (
-        manifest.get(version_constants.VERSION_KEY)
-        if isinstance(manifest, dict)
-        else None
-    )
-    return version if isinstance(version, str) and version.strip() else None
-
-
-def _is_in_commit(repository_root: Path, commit: str, path: str) -> bool:
-    return bool(
-        _git_lines(
-            repository_root,
-            (*version_constants.ALL_LISTED_FILE_ARGUMENTS, commit, path),
-        )
-    )
-
-
-def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:
-    if not _is_in_commit(repository_root, commit, manifest_path):
+    if not isinstance(manifest, dict):
         return None
-    return _version_in(
-        git_bytes_for(
-            repository_root,
-            (version_constants.SHOW_ARGUMENT, f"{commit}:{manifest_path}"),
-        )
-    )
+    version = manifest.get(version_constants.VERSION_KEY)
+    return version if isinstance(version, str) and version.strip() else None
 
 
 def _changed_files(repository_root: Path, commit: str, mod: str) -> tuple[str, ...]:
