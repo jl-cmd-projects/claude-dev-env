@@ -43,7 +43,10 @@ def _words(text: str) -> set[str]:
 
 
 def _token_words(token: str) -> set[str]:
-    """Return the words of an argument or an attached option value. A path gives its last name, its numbers and a glob's folder."""
+    """Return the words of an argument, or of the value attached to an option.
+
+    A path gives its last name, its numbers and the folder of a glob.
+    """
     if token.startswith(OPTION_PREFIX):
         token = token.partition(OPTION_VALUE_SEPARATOR)[2]
     argument = token.strip(REDIRECTION_TARGET_QUOTES)
