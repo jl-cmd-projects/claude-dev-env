@@ -46,6 +46,6 @@ Drop the last line when the worker owns its own branch and pull request.
 
 ## When the report comes back
 
-Fetch the report yourself. A cloud session often has no route back to the PC, so read its last message with `mcp__claude-code-remote__list_events`, and answer there any line that starts with `Question for the starting session:`. A cloud thread started with `create_session` can message `@parent`.
+Fetch the report yourself. A cloud session often has no route back to the PC, so read its last message with `mcp__claude-code-remote__list_events`, and answer there any line that starts with `Question for the starting session:`. Give a cloud brief no session address, because its message tool can stop on a permission card.
 Answer a helper's question yourself, from the user's words, the rules, or a sensible default. Take it to the user only for a password, a cost, or a step that cannot be undone.
 Read the diff, run the named checks again, and match each `Done when` line to its proof before you accept the verdict.

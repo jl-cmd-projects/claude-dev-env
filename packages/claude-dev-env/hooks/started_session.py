@@ -6,6 +6,7 @@ started, and a subagent's hook payload carries its id::
     opening record: turnOrigin host_synthetic, "Background (from the session ..."  -> the starter's id
     payload: agent_id "a1"                                                         -> the main session
     opening record: turnOrigin human                                               -> None
+    opening record copied from another session, as in a fork a person opened       -> None
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from hooks_constants.started_session_constants import (
     AGENT_ID_KEY,
     LAST_MESSAGE_ROUTE,
     QUESTION_ROUTE_NOTE,
+    RECORD_SESSION_ID_KEY,
     RECORD_TYPE_KEY,
+    SESSION_ID_KEY,
     STARTED_BRIEF_OPENING,
     STARTED_TURN_ORIGIN,
     STARTER_ID_PATTERN,
@@ -53,6 +56,8 @@ def question_route_note(all_hook_fields: dict[str, object]) -> str | None:
         return QUESTION_ROUTE_NOTE.format(route=SUBAGENT_ROUTE)
     record = _opening_record(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
     opening_text = json.dumps(record.get("message"), ensure_ascii=False)
+    if record.get(RECORD_SESSION_ID_KEY) != all_hook_fields.get(SESSION_ID_KEY):
+        return None
     if record.get(TURN_ORIGIN_KEY) != STARTED_TURN_ORIGIN or STARTED_BRIEF_OPENING not in opening_text:
         return None
     starter = STARTER_ID_PATTERN.search(opening_text)

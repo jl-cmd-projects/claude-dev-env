@@ -38,6 +38,7 @@ the reply or in the ``wrap_up`` ask, carries on once with the note from
 
     started session, "Keep it, or revert it?", stop_hook_active false -> the note, and the turn carries on
     the same stop with stop_hook_active true                          -> the turn ends
+    a reply that holds "Question for the starting session:"           -> the turn ends
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ if hooks_root_directory not in sys.path:
 from open_tasks_transcript import TranscriptReplay, replayed_transcript
 from reply_findings import ReplyFinding, record_reply_findings
 from started_session import question_route_note
+from hooks_constants.started_session_constants import LAST_MESSAGE_MARKER
 from text_art_detector import text_art_line
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
@@ -408,7 +410,7 @@ def started_session_note(
     all_hook_fields: dict[str, object], reply_text: str, replay: TranscriptReplay
 ) -> str | None:
     """Return the note for a started session's turn that ends on a question, or None."""
-    if all_hook_fields.get(STOP_HOOK_ACTIVE_KEY):
+    if all_hook_fields.get(STOP_HOOK_ACTIVE_KEY) or LAST_MESSAGE_MARKER in reply_text:
         return None
     if not any(ends_on_question(each_text) for each_text in (reply_text, *replay.turn_recap_texts)):
         return None
