@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 
 PACKAGES_PREFIX = "packages/"
-HOOKS_FILE_SUFFIX = "/hooks/hooks.json"
-HOOKS_PREFIX = "hooks/"
+JSON_SUFFIX = ".json"
 MODULES_KEY = "modules"
 TEST_FILE_MARKER = ".test."
+ALL_TEST_FOLDERS: frozenset[str] = frozenset({"e2e", "tests"})
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
 SCREEN_CALLS_RELATIVE_PATH = "e2e/desktop-app.json"
 DRAWING_HOOK_PATTERN = re.compile(r"""['"`]ui\.render['"`]""")
@@ -30,10 +30,16 @@ ALL_SCANNED_SUFFIXES: frozenset[str] = frozenset(
     }
 )
 
-DRAWING_HELPER_PATTERN = re.compile(
-    r"playwright|puppeteer|selenium|createCanvas|ImageDraw|renderTo(?:Static|String)"
-    r"|--screenshot|<!doctype|<(?:html|body|div|span|svg|table)\b",
-    re.IGNORECASE,
+PICTURE_TOOL_PATTERN = re.compile(
+    r"""['"`](?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)['"`]"""
+    r"|^\s*(?:from|import)\s+(?:playwright|pyppeteer|selenium)\b"
+    r"|\bplaywright\s+screenshot\b|--screenshot\b"
+    r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
+    re.MULTILINE,
+)
+MARKUP_PAGE_PATTERN = re.compile(
+    r"(?i:<!doctype)\b|<(?:html|body)\b"
+    r"|<(?:div|pre|span|svg|table)\b[^>\n]*>?\s*\$?\{"
 )
 STAND_IN_PATTERN = re.compile(
     r"""createServer\s*\(|http\.Server\s*\(|serverInfo|['"`]tools/(?:call|list)['"`]"""

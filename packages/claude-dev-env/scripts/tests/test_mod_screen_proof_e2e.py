@@ -34,11 +34,17 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/quiet/e2e/words.mjs": "refuse('ui.render')",
     "packages/quiet/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
+    "packages/strip/.vscode/settings.json": '{ "modules": "all" } // a note',
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
+    "packages/strip/e2e/run.sh": "npx playwright test",
     "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'",
+    "packages/strip/hooks/redact.test.ts": "redact('<div>key</div>')",
+    "packages/strip/src/icon.tsx": "export const icon = <svg><circle/></svg>",
+    "packages/strip/src/rows.ts": "read<Table, { id: string }>(rows)",
+    "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
 _DRAWING_HELPERS = {
-    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer('<div>'))",
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div>${row}</div>`))",
     "packages/strip/e2e/frame.js": "const page = '<html lang=en>'",
     "packages/strip/e2e/look.mts": "import puppeteer from 'puppeteer'",
     "packages/strip/e2e/markup.jsx": "renderToStaticMarkup(strip)",
@@ -54,6 +60,8 @@ _DRAWING_HELPERS = {
     "packages/strip/e2e/shots.py": "from selenium import webdriver",
     "packages/strip/e2e/shots.sh": "npx playwright screenshot page",
     "packages/strip/e2e/rows.mjs": "`<table>${rows}</table>`",
+    "packages/strip/e2e/screen.mjs": '`<pre style="font:${font}">`',
+    "packages/strip/hooks/render.mjs": "await import('playwright')",
     "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div>${row}</div>`).toBe(picture)",
 }
 _STAND_INS = {
@@ -121,14 +129,18 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         **_MOD_FILES,
         "packages/tray/hooks/hooks.json": _NAMES_A_MODULE,
         "packages/tray/hooks/register.tsx": 'on("ui.render", draw)',
+        "packages/tail/settings/mod.json": '{ "modules": ["../lib/register.tsx"] }',
+        "packages/tail/lib/register.tsx": "on('ui.render', draw)",
         "packages/tick/hooks/hooks.json": _NAMES_A_MODULE,
-        "packages/tick/hooks/register.tsx": "on(`ui.render`, draw)",
+        "packages/tick/hooks/register.tsx": "import { draw } from '../src/draw'",
+        "packages/tick/src/draw.tsx": "on(`ui.render`, draw)",
     }
     del all_files["packages/strip/e2e/desktop-app.json"]
     _assert_refused(
         _commit_files(tmp_path, all_files),
         dict.fromkeys(
-            ("packages/strip", "packages/tick", "packages/tray"), _NO_APP_RUN
+            ("packages/strip", "packages/tail", "packages/tick", "packages/tray"),
+            _NO_APP_RUN,
         ),
     )
 

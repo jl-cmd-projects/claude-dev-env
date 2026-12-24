@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -18,7 +19,8 @@ def collect_mod_screen_proof_findings(
 ) -> list[RepositoryFinding]:
     """Report drawing helpers, new stand-ins, and drawing mods the app never runs.
 
-    A mod is a folder under ``packages/`` whose ``hooks/hooks.json`` names hook modules.
+    A mod is a folder under ``packages/`` with a JSON file that lists hook ``modules``.
+    The code beside those modules ships, and every other file of the mod is a helper.
 
     ::
 
@@ -35,24 +37,21 @@ def collect_mod_screen_proof_findings(
     Returns:
         One finding for each file or mod that breaks the rule.
     """
-    all_mod_prefixes = _mod_prefixes(repository_root, all_tracked_paths)
-    all_text_by_path = {
-        each_path: _read_text(repository_root / each_path)
-        for each_path in all_tracked_paths
-        if each_path.startswith(
-            (screen_constants.VERIFY_SCRIPTS_PREFIX, *all_mod_prefixes)
-        )
-        and PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
-        and (repository_root / each_path).is_file()
-    }
-    all_findings = _find_helpers(
-        all_text_by_path, screen_constants.VERIFY_SCRIPTS_PREFIX
+    code_folders_by_prefix = _code_folders_by_mod_prefix(
+        repository_root, all_tracked_paths
     )
-    for each_prefix in all_mod_prefixes:
-        all_findings.extend(_find_helpers(all_text_by_path, each_prefix))
+    all_findings: list[RepositoryFinding] = []
+    for each_prefix, each_code_folders in {
+        screen_constants.VERIFY_SCRIPTS_PREFIX: frozenset[str](),
+        **code_folders_by_prefix,
+    }.items():
+        text_by_path = _text_by_path(repository_root, all_tracked_paths, each_prefix)
+        all_findings.extend(_find_helpers(text_by_path, each_code_folders))
         calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
-        if calls_path not in all_tracked_paths and _is_drawing(
-            all_text_by_path, each_prefix
+        if (
+            each_code_folders
+            and calls_path not in all_tracked_paths
+            and _is_drawing(text_by_path)
         ):
             all_findings.append(
                 RepositoryFinding(
@@ -64,50 +63,110 @@ def collect_mod_screen_proof_findings(
     return all_findings
 
 
+def _text_by_path(
+    repository_root: Path, all_tracked_paths: Sequence[str], prefix: str
+) -> dict[str, str]:
+    return {
+        each_path: _read_text(repository_root / each_path)
+        for each_path in all_tracked_paths
+        if each_path.startswith(prefix)
+        and PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
+        and (repository_root / each_path).is_file()
+    }
+
+
 def _read_text(file_path: Path) -> str:
     return file_path.read_text(encoding=UTF8_ENCODING, errors="replace")
 
 
-def _mod_prefixes(repository_root: Path, all_tracked_paths: Sequence[str]) -> list[str]:
+def _code_folders_by_mod_prefix(
+    repository_root: Path, all_tracked_paths: Sequence[str]
+) -> dict[str, frozenset[str]]:
+    code_folders_by_prefix: dict[str, frozenset[str]] = {}
+    for each_path in all_tracked_paths:
+        if (
+            not each_path.startswith(screen_constants.PACKAGES_PREFIX)
+            or not each_path.endswith(screen_constants.JSON_SUFFIX)
+            or not (repository_root / each_path).is_file()
+        ):
+            continue
+        code_folders = frozenset(
+            posixpath.normpath(
+                posixpath.join(posixpath.dirname(each_path), posixpath.dirname(each))
+            )
+            for each in _listed_modules(_read_text(repository_root / each_path))
+        )
+        if code_folders:
+            prefix = f"{screen_constants.PACKAGES_PREFIX}{PurePosixPath(each_path).parts[1]}/"
+            code_folders_by_prefix[prefix] = (
+                code_folders_by_prefix.get(prefix, frozenset()) | code_folders
+            )
+    return code_folders_by_prefix
+
+
+def _listed_modules(json_text: str) -> list[str]:
+    try:
+        settings = json.loads(json_text)
+    except ValueError:
+        return []
+    listed = (
+        settings.get(screen_constants.MODULES_KEY)
+        if isinstance(settings, dict)
+        else None
+    )
+    if not isinstance(listed, list):
+        return []
     return [
-        f"{each_path.removesuffix(screen_constants.HOOKS_FILE_SUFFIX)}/"
-        for each_path in all_tracked_paths
-        if each_path.startswith(screen_constants.PACKAGES_PREFIX)
-        and each_path.endswith(screen_constants.HOOKS_FILE_SUFFIX)
-        and screen_constants.MODULES_KEY
-        in json.loads(_read_text(repository_root / each_path))
+        each
+        for each in listed
+        if isinstance(each, str)
+        and PurePosixPath(each).suffix in screen_constants.ALL_SCANNED_SUFFIXES
     ]
 
 
-def _is_drawing(all_text_by_path: dict[str, str], prefix: str) -> bool:
+def _is_drawing(text_by_path: dict[str, str]) -> bool:
     return any(
         screen_constants.DRAWING_HOOK_PATTERN.search(each_text)
-        for each_path, each_text in all_text_by_path.items()
-        if _is_shipped_hook(each_path, prefix)
+        for each_path, each_text in text_by_path.items()
+        if not _is_test_file(each_path)
     )
 
 
-def _is_shipped_hook(relative_path: str, prefix: str) -> bool:
+def _is_test_file(relative_path: str) -> bool:
     return (
-        relative_path.startswith(f"{prefix}{screen_constants.HOOKS_PREFIX}")
-        and screen_constants.TEST_FILE_MARKER not in relative_path
+        screen_constants.TEST_FILE_MARKER in relative_path
+        or not screen_constants.ALL_TEST_FOLDERS.isdisjoint(relative_path.split("/"))
     )
 
 
 def _find_helpers(
-    all_text_by_path: dict[str, str], prefix: str
+    text_by_path: dict[str, str], all_code_folders: frozenset[str]
 ) -> list[RepositoryFinding]:
     return [
         RepositoryFinding(CHECK_ID_MOD_SCREEN_PROOF, each_path, message)
-        for each_path, each_text in all_text_by_path.items()
-        if each_path.startswith(prefix)
-        and not _is_shipped_hook(each_path, prefix)
-        and (message := _helper_message(each_path, each_text))
+        for each_path, each_text in text_by_path.items()
+        if (
+            message := _helper_message(
+                each_path,
+                each_text,
+                is_shipped=not _is_test_file(each_path)
+                and any(
+                    each_path.startswith(f"{each_folder}/")
+                    for each_folder in all_code_folders
+                ),
+            )
+        )
     ]
 
 
-def _helper_message(relative_path: str, file_text: str) -> str | None:
-    if screen_constants.DRAWING_HELPER_PATTERN.search(file_text):
+def _helper_message(
+    relative_path: str, file_text: str, *, is_shipped: bool
+) -> str | None:
+    if screen_constants.PICTURE_TOOL_PATTERN.search(file_text):
+        return screen_constants.DRAWING_HELPER_MESSAGE
+    if is_shipped:
+        return None
+    if screen_constants.MARKUP_PAGE_PATTERN.search(file_text):
         return screen_constants.DRAWING_HELPER_MESSAGE
     if (
         relative_path not in screen_constants.ALL_EARLIER_STAND_IN_PATHS
