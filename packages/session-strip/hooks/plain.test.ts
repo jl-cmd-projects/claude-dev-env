@@ -20,6 +20,8 @@ const INTENTIONS: Record<string, string> = {
   'Let me know if you want more.': '',
   'The build fails because the lock file is stale.': '',
   'Should I run it again?': '',
+  'I will not delete the branch.': '',
+  "I'll never push to main.": '',
 }
 
 for (const [said, understood] of Object.entries(INTENTIONS)) {
