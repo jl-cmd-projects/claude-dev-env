@@ -147,13 +147,16 @@ export function reduce(state: State, event: Event): State {
   }
 }
 
+const HAS_A_MASK = /\[(?:hidden\]|h?i?d?d?e?n?…$)/
+
 function shownSteps(steps: readonly Step[]): Step[] {
-  const byContent = new Map<string, Step>()
+  const byName = new Map<string, Step>()
   for (const step of steps) {
-    const seen = byContent.get(step.content)
-    if (step.content && (!seen || URGENCY[step.status] > URGENCY[seen.status])) byContent.set(step.content, step)
+    const name = HAS_A_MASK.test(step.content) ? `${HIDDEN} ${step.id}` : step.content
+    const seen = byName.get(name)
+    if (step.content && (!seen || URGENCY[step.status] > URGENCY[seen.status])) byName.set(name, step)
   }
-  return [...byContent.values()]
+  return [...byName.values()]
 }
 
 const stepLine = (step: Step): Line => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })

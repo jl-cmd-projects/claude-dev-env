@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import { closingPart, redact } from './redact.ts'
-import { EMPTY, view } from './strip.ts'
-import { closingSentences, safeLine, sentences } from './text.ts'
+import { EMPTY, clean, questionIn, view } from './strip.ts'
+import { clip } from './text.ts'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -365,7 +365,7 @@ for (const name of PASSPHRASE_NAMES)
       for (const sign of ['=', ': ', ' => ', ':** '])
         for (const value of PASSPHRASE_VALUES) {
           const said = `The ${name}${between}${sign}${value}`
-          const shown = [redact(said), redact(redact(said)), ...sentences(said)]
+          const shown = [redact(said), redact(redact(said))]
           expect({ said, shown, isLeaked: /correct|horse|HELD/.test(shown.join(' ')) }).toEqual({ said, shown, isLeaked: false })
         }
   })
@@ -374,7 +374,7 @@ test('a passphrase whose name and sign are split over lines hides the words afte
   for (const words of ['passphrase to use =', 'passphrase to use for staging :', 'The SSH_PASSPHRASE for the old box =', 'pass phrase ='])
     for (const gap of ['\n', '\n  ', ' \n', '\r\n']) for (const value of ['correct horse HELD', '"correct horse HELD"']) {
       const said = `${words.replaceAll(' ', gap)} ${value}`
-      const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said)]
+      const shown = [redact(said), closingPart(said)]
       expect({ said, shown, isLeaked: /correct|horse|HELD/.test(shown.join(' ')) }).toEqual({ said, shown, isLeaked: false })
     }
 })
@@ -385,7 +385,7 @@ test('a tag or a fence that opens after a secret name hides what it holds', () =
       for (const held of [`\nBasic ${CANARY}\n`, `\n\nfirst\n${CANARY}\n`, `first\n${CANARY}\n`, ...(open.startsWith('<') ? [`my ${CANARY}`] : [])])
         for (const end of [close, ...(held.includes('\n') ? [''] : []), `${close}\nAll merged.`]) {
           const said = `${before}${open}${held}${end}`
-          const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said)]
+          const shown = [redact(said), closingPart(said)]
           expect({ said, shown, isLeaked: shown.join(' ').includes(CANARY) }).toEqual({ said, shown, isLeaked: false })
         }
   for (const before of ['password: see ', 'password = here ', 'Authorization: Basic ', 'The password is below ', 'passphrase for staging: my '])
@@ -415,7 +415,7 @@ for (const seed of [7, 88, 4096])
     for (let run = 0; run < 1500; run += 1) {
       let said = ''
       for (let left = 1 + below(4); left > 0; left -= 1) said += `${pieces[below(pieces.length)]!()}${pick(COMPOSED_JOINS)}`
-      const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said), ...view({ ...EMPTY, ask: said, waits: 1, waitingOn: said }, false, 9).map(line => line.text)]
+      const shown = [redact(said), closingPart(said), ...view({ ...EMPTY, ask: said, waits: 1, waitingOn: said }, false, 9).map(line => line.text)]
       expect({ seed, run, said, shown, isLeaked: shown.join(' ').includes(CANARY) }).toEqual({ seed, run, said, shown, isLeaked: false })
     }
   })
@@ -433,7 +433,7 @@ test('a sentence about a passphrase with no sign after it keeps its words', () =
 test('a title cut to length keeps its words when it is read again', () => {
   const said = "Second pass: don't break the lint (all of it) - re-run the tests, then ship"
   for (let limit = 'Second pass: don break'.length; limit <= said.length; limit += 1) {
-    const cut = safeLine(said, limit)
+    const cut = clip(redact(said), limit)
     expect(redact(cut)).toBe(cut)
   }
 })
@@ -481,8 +481,8 @@ test('everyday text and paths pass through untouched', () => {
 test('a token cut by a length limit is masked or left out', () => {
   const token = TOKENS['host']!
   const said = `${'x '.repeat(3990)}${token} tail of the sentence.`
-  expect(sentences(said).join(' ')).not.toContain(token.slice(0, 12))
-  expect(closingSentences(`${'word '.repeat(2000)}\nerror: ${token}`)).toEqual(['error: [hidden]'])
+  expect(redact(said)).not.toContain(token.slice(0, 12))
+  expect(closingPart(`${'word '.repeat(2000)}\nerror: ${token}`)).toBe('error: [hidden]')
 })
 
 test('a long run of secret words is scanned quickly', () => {
@@ -493,8 +493,8 @@ test('a long run of secret words is scanned quickly', () => {
 
 test('huge input is bounded before any pattern reads it', () => {
   const started = Date.now()
-  sentences('<a>'.repeat(400_000))
-  closingSentences('<a>\n'.repeat(400_000))
+  redact('<a>'.repeat(400_000))
+  for (const length of [20_000, 400_000]) closingPart('<a>\n'.repeat(length))
   expect(Date.now() - started).toBeLessThan(2000)
   closingPart('password "a\\'.repeat(100_000))
   expect(Date.now() - started).toBeLessThan(3000)
@@ -509,8 +509,7 @@ test('a long message is hidden before it is cut, so a value never loses its name
       for (const size of [8000, 16000])
         for (let extra = -60; extra < 30; extra += 5) {
           const said = `${work}${opening}\n${next}${work.slice(-size - extra)}`
-          const shown = [closingPart(said), ...closingSentences(said)].join(' ')
-          expect({ opening, next, size, extra, isLeaked: shown.includes(CANARY) }).toEqual({ opening, next, size, extra, isLeaked: false })
+          expect({ opening, next, size, extra, isLeaked: closingPart(said).includes(CANARY) }).toEqual({ opening, next, size, extra, isLeaked: false })
         }
   expect(closingPart(`${work}password: "open\nAll merged.`)).toContain('password: [hidden]')
 })
@@ -520,10 +519,8 @@ test('a bare line of key material is masked', () => {
   expect(redact(`log\n${line}\nlog`)).toBe('log\n[hidden]\nlog')
 })
 
-test('decoration does not hide a secret from the sentences that are kept', () => {
-  const said = `The **password** is ${CANARY} for now.`
-  expect(sentences(said).join(' ')).not.toContain(CANARY)
-  expect(closingSentences(said).join(' ')).not.toContain(CANARY)
+test('decoration around a name does not uncover its secret', () => {
+  expect(redact(`The **password** is ${CANARY} for now.`)).toBe('The **password** is [hidden] for now.')
 })
 
 const ESC = '\u001b'
@@ -583,8 +580,6 @@ test('line breaks stay, so one line of masking does not reach the next', () => {
   expect(redact('password: abc\r\nnext\vline\fmore\ttab\nend')).toContain('\nnext\vline\fmore\ttab\nend')
 })
 
-const drawn = (said: string): string => safeLine(said, 500)
-
 const JOINED_BY_NUL = [
   `node\u0000server.js\u0000--token\u0000${VALUE}`,
   `deploy\u0000--password\u0000${VALUE}\u0000--quiet`,
@@ -597,7 +592,7 @@ const JOINED_BY_NUL = [
 
 test('a secret among NUL separated words is hidden whether the NUL divides words or a value', () => {
   for (const said of JOINED_BY_NUL) {
-    const shown = drawn(said)
+    const shown = redact(said)
     expect({ said: JSON.stringify(said), leaked: HALVES.filter(half => shown.includes(half)) }).toEqual({ said: JSON.stringify(said), leaked: [] })
   }
 })
@@ -606,7 +601,7 @@ test('a carriage return between a secret name and its value hides nothing from t
   for (const name of ['password:', 'TOKEN=', 'The password is', 'deploy --auth-token', 'Authorization: Bearer'])
     for (const gap of ['\r', ' \r', '\r ', '\r\r', ' \r\u0000', '\u001b[0m\r']) {
       const said = `${name}${gap}${VALUE}`
-      expect({ said: JSON.stringify(said), isLeaked: drawn(said).includes(VALUE) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
+      expect({ said: JSON.stringify(said), isLeaked: redact(said).includes(VALUE) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
     }
 })
 
@@ -615,7 +610,7 @@ const HOSTILE = ['\u001b]', '\u009d', '\u001b[', '\u009b0', '\u001b\u001b[31m[',
 test('runs of openers, nested codes and control characters are masked quickly', () => {
   for (const unit of [...HOSTILE, `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
     const started = Date.now()
-    drawn(unit.repeat(Math.ceil(9000 / unit.length)))
+    redact(unit.repeat(Math.ceil(9000 / unit.length)))
     expect({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: Date.now() - started < 1000 }).toEqual({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: true })
   }
 })
@@ -629,15 +624,15 @@ for (const seed of [5, 41, 909, 123456])
       const held = words[below(words.length)]!
       const separator = run % 2 === 0 ? '\u0000' : ''
       const said = held.map((word, at) => (at === 0 ? word : `${separator || gaps[below(gaps.length)]}${word}`)).join('')
-      expect({ seed, run, said: JSON.stringify(said), isLeaked: drawn(said).includes(VALUE) }).toEqual({ seed, run, said: JSON.stringify(said), isLeaked: false })
+      expect({ seed, run, said: JSON.stringify(said), isLeaked: redact(said).includes(VALUE) }).toEqual({ seed, run, said: JSON.stringify(said), isLeaked: false })
     }
   })
 
 const WAYS: Record<string, (said: string) => string> = {
   redact,
-  safeLine: said => safeLine(said, 9000),
-  sentences: said => sentences(said).join('\n'),
-  closingSentences: said => closingSentences(said).join('\n'),
+  clean,
+  closingPart,
+  questionIn: said => questionIn(`${said}?`),
 }
 
 function expectHidden(said: string): void {

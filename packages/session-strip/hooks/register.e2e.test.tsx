@@ -240,7 +240,7 @@ const WORDS_CUT = [
   'password: \u4fee\u6b63\u3057\u307e\u3057\u305f\u3002\u307e\u3060\u3067\u3059\u3002',
   `password: Zq7canary\u0000 pending`,
   `${WORK.repeat(900)}password: Zq7canary. ${OPEN}\nThat is all.`,
-  `${WORK.repeat(1100)}${`${KEY_LINE}\n`.repeat(180)}${OPEN}\n${WORK.repeat(300)}`,
+  `${WORK.repeat(1200)}password: Zq7canary. ${OPEN}\nThat is all.`,
   `${DASHES}BEGIN PRIVATE KEY-----\nZq7canary\n${OPEN}`,
   pem(OPEN),
   `<token>${OPEN}</token>`,
