@@ -403,8 +403,12 @@ test('Codex reinstall removes omitted package hooks and preserves user configura
         const allSecretWriteGroups = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
             eachGroup.hooks.some(eachHook => eachHook.command.includes('secret_input_gate.py')));
         assert.equal(allSecretWriteGroups.length, 1);
+        const allBabysitToolGroups = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
+            eachGroup.matcher === 'Skill|Read|Monitor|mcp__.*__subscribe_pr_activity');
+        assert.equal(allBabysitToolGroups.length, 1);
         migratedHooks.hooks.PreToolUse = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
-            !allSpawnGroups.includes(eachGroup) && !allSecretWriteGroups.includes(eachGroup));
+            !allSpawnGroups.includes(eachGroup) && !allSecretWriteGroups.includes(eachGroup)
+                && !allBabysitToolGroups.includes(eachGroup));
         const allPackagePromptCommands = (migratedHooks.hooks.UserPromptSubmit ?? [])
             .flatMap(eachGroup => eachGroup.hooks)
             .map(eachHook => eachHook.command);
