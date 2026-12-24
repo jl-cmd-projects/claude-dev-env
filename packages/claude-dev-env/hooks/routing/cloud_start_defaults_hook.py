@@ -13,6 +13,7 @@ line that names the work repository, and its branch when origin holds it::
     target cloud, from the declaring checkout -> all three filled in
     target cloud, another environment named   -> no output
     target cloud, another repository named    -> no output
+    target cloud, both declared values named  -> no output
     target cloud, no prompt                   -> no output
     target cloud, no usable declaration       -> no output
     declared source under another owner       -> no output
@@ -38,13 +39,13 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NA
 from hooks_constants.cloud_start_defaults_constants import (
     ADDITIONAL_CONTEXT_KEY,
     ALL_CHECKOUT_ARGUMENTS,
-    ALL_DECLARATION_PATH_PARTS,
     ALL_ORIGIN_URL_ARGUMENTS,
     ALL_PUSHED_BRANCH_ARGUMENTS,
     AUTO_MODE_REFUSAL_TEMPLATE,
     AUTO_PERMISSION_MODE,
     CLOUD_TARGET,
     CWD_KEY,
+    DECLARATION_PATH,
     DECLARED_ENVIRONMENT_KEY,
     DECLARED_SOURCE_KEY,
     DEFAULTS_CONTEXT_TEMPLATE,
@@ -116,7 +117,7 @@ def declared_start(top_folder: str) -> tuple[str, str] | None:
         Both names, or None when the checkout has no declaration of two plain names.
     """
     try:
-        declaration = json.loads(Path(top_folder, *ALL_DECLARATION_PATH_PARTS).read_text(encoding="utf-8"))
+        declaration = json.loads(Path(top_folder, DECLARATION_PATH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(declaration, dict):
@@ -151,6 +152,8 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     if declared is None:
         return None
     environment, source = declared
+    if (start_input.get(ENVIRONMENT_INPUT_KEY), start_input.get(REPOSITORY_INPUT_KEY)) == declared:
+        return None
     work_repository = checkout_repository(directory)
     named_environment = start_input.get(ENVIRONMENT_INPUT_KEY) or environment
     named_repository = str(start_input.get(REPOSITORY_INPUT_KEY) or work_repository)
@@ -164,7 +167,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     all_names = {
         "environment": environment,
         "repository": source,
-        "declaration": "/".join(ALL_DECLARATION_PATH_PARTS),
+        "declaration": DECLARATION_PATH,
     }
     if all_hook_payload.get(PERMISSION_MODE_KEY) == AUTO_PERMISSION_MODE:
         decision = {

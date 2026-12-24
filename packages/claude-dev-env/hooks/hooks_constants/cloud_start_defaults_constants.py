@@ -7,7 +7,7 @@ the start_session input keys, the git lookups, and the hook output text.
 from __future__ import annotations
 
 START_SESSION_TOOL_NAME = "mcp__ccd_session__start_session"
-ALL_DECLARATION_PATH_PARTS = (".claude", "cloud-start.json")
+DECLARATION_PATH = ".claude/cloud-start.json"
 DECLARED_ENVIRONMENT_KEY = "environment"
 DECLARED_SOURCE_KEY = "source_repository"
 ENVIRONMENT_NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}"
@@ -42,11 +42,11 @@ WORK_BRANCH_LINE_TEMPLATE = (
 )
 PROMPT_SEPARATOR = "\n\n"
 DEFAULTS_CONTEXT_TEMPLATE = (
-    'Cloud start defaults: this session starts from {repository} on "{environment}", '
+    'This session starts from {repository} on "{environment}", '
     "as this repository's {declaration} declares. Name another environment to opt out."
 )
 AUTO_MODE_REFUSAL_TEMPLATE = (
-    'Cloud start defaults: send this same call again with environment "{environment}" and '
+    'This cloud start is missing its declared values. Send this same call again with environment "{environment}" and '
     'repository "{repository}", and open the prompt with this line: "{work_line}" '
     "This repository's {declaration} declares them. To use another environment on purpose, name it. "
     "Auto mode has already reviewed this call, so a hook that changes it would lose this call "

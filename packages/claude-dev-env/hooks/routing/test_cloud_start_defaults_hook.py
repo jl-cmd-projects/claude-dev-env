@@ -102,12 +102,13 @@ def test_should_leave_a_checkout_without_a_usable_declaration_alone(tmp_path: Pa
     assert _run_hook(_checkout(tmp_path, declaration)) is None
 
 
-def test_should_name_the_values_in_auto_mode_and_accept_the_resend(tmp_path: Path) -> None:
-    directory = _checkout(tmp_path)
+@pytest.mark.parametrize("source", [SOURCE_REPOSITORY, WORK_REPOSITORY])
+def test_should_name_the_values_in_auto_mode_and_accept_the_resend(tmp_path: Path, source: str) -> None:
+    directory = _checkout(tmp_path, json.dumps({"environment": ENVIRONMENT, "source_repository": source}))
     decision = _run_hook(directory, "auto")
     assert decision["permissionDecision"] == "deny"
     assert "updatedInput" not in decision
-    for each_value in (ENVIRONMENT, SOURCE_REPOSITORY, WORK_REPOSITORY):
+    for each_value in (ENVIRONMENT, source, WORK_REPOSITORY):
         assert each_value in decision["permissionDecisionReason"]
-    assert _run_hook(directory, "auto", environment=ENVIRONMENT, repository=SOURCE_REPOSITORY) is None
+    assert _run_hook(directory, "auto", environment=ENVIRONMENT, repository=source) is None
     assert _run_hook(directory, tool_name="Bash") is None
