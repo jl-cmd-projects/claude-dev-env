@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.214.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.214.1...claude-dev-env-v8.214.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **hooks:** pass calls that change none of the work ([#3200](https://github.com/jl-cmd-projects/claude-dev-env/issues/3200)) ([06b02cc](https://github.com/jl-cmd-projects/claude-dev-env/commit/06b02ccc317ec43498aac529c03929caa5dbc770))
+
 ## [8.214.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.214.0...claude-dev-env-v8.214.1) (2026-12-24)
 
 
