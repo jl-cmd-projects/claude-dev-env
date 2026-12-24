@@ -50,7 +50,6 @@ def test_should_report_no_judge_when_claude_is_not_on_path(
     assert judge_executable() is None
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="only a local Windows session picks an account")
 @pytest.mark.parametrize(
     ("decision_text", "expected_home"),
     [
@@ -62,6 +61,8 @@ def test_should_report_no_judge_when_claude_is_not_on_path(
 def test_should_judge_only_on_the_account_the_picker_chooses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision_text: str, expected_home: str | None
 ) -> None:
+    if sys.platform != "win32":
+        pytest.skip("only a local Windows session picks an account")
     _put_claude_on_path(tmp_path, monkeypatch, '{"loggedIn": true}')
     monkeypatch.delenv("CLAUDE_CONFIG_DIR")
     monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)

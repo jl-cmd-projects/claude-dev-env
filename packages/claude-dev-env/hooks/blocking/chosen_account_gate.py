@@ -20,6 +20,7 @@ names an SDK or print mode is blocked, so a fault here never stops a person's se
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -38,12 +39,15 @@ from hooks_constants.chosen_account_gate_constants import (
     ALL_UNATTENDED_FLAGS,
     BLOCK_REASON,
     CLAUDE_PROGRAM_NAME,
+    CLAUDE_SCRIPT_ARGUMENT_LIMIT,
     CLAUDE_SCRIPT_PATTERN,
     CLAUDE_VERSIONS_FOLDER,
     DESKTOP_RUNTIME_FOLDER,
     ENTRYPOINT_VARIABLE,
     PERSON_ENTRYPOINT,
     PERSON_SHELL_NAME,
+    PROCESS_MODULE_NAME,
+    PROMPT_EVENT_NAME,
     REMOTE_CONTROL_FLAG,
     SDK_ENTRYPOINT_PREFIX,
     SERVICE_ROOT_NAME,
@@ -51,6 +55,7 @@ from hooks_constants.chosen_account_gate_constants import (
     SESSION_CHILD_VARIABLE,
 )
 from hooks_constants.cloud_session import is_cloud_session
+from hooks_constants.hook_block_logger import log_hook_block
 
 
 @dataclass(frozen=True)
@@ -74,14 +79,17 @@ class Program:
         return (
             self.name.startswith(CLAUDE_PROGRAM_NAME)
             or CLAUDE_VERSIONS_FOLDER in self.path
-            or any(re.search(CLAUDE_SCRIPT_PATTERN, each) for each in self.all_arguments[:3])
+            or any(
+                re.search(CLAUDE_SCRIPT_PATTERN, each)
+                for each in self.all_arguments[:CLAUDE_SCRIPT_ARGUMENT_LIMIT]
+            )
         )
 
 
 def read_chain() -> list[Program]:
     """Return the programs above this hook, nearest first, up to the first one that cannot be read."""
     try:
-        import psutil
+        psutil = importlib.import_module(PROCESS_MODULE_NAME)
     except ImportError:
         return []
     all_programs = []
@@ -143,7 +151,8 @@ def main() -> None:
     if sys.platform != "win32" or is_cloud_session():
         return
     if not is_account_chosen(os.environ, read_chain()):
-        print(json.dumps({"decision": "block", "reason": BLOCK_REASON}))
+        log_hook_block(Path(__file__).name, PROMPT_EVENT_NAME, BLOCK_REASON)
+        sys.stdout.write(json.dumps({"decision": "block", "reason": BLOCK_REASON}))
 
 
 if __name__ == "__main__":

@@ -25,7 +25,6 @@ def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return folder
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="the gate runs only on Windows")
 def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> None:
     assert installer.main() == 0
     settings = json.loads((program_folder / installer.SETTINGS_PART).read_text(encoding="utf-8"))

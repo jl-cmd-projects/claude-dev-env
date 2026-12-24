@@ -16,24 +16,20 @@ every prompt blocked by a missing script.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-GATE_TIMEOUT_SECONDS = 60
-ALL_ISOLATED_FLAGS = ("-I", "-X", "utf8")
-HOOKS_SOURCE = Path(__file__).resolve().parent.parent / "hooks"
-PROGRAM_FOLDER = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode"
-SETTINGS_PART = "managed-settings.d/50-chosen-account-gate.json"
-GATE_PART = "blocking/chosen_account_gate.py"
-ALL_COPIED_PARTS = (
+from dev_env_scripts_constants.managed_account_gate_constants import (
+    ALL_COPIED_PARTS,
+    ALL_ISOLATED_FLAGS,
     GATE_PART,
-    "hooks_constants/__init__.py",
-    "hooks_constants/chosen_account_gate_constants.py",
-    "hooks_constants/cloud_session.py",
-    "hooks_constants/cloud_session_constants.py",
+    GATE_TIMEOUT_SECONDS,
+    HOOKS_SOURCE,
+    PROGRAM_FOLDER,
+    SETTINGS_INDENT,
+    SETTINGS_PART,
 )
 
 
@@ -45,7 +41,11 @@ def psutil_file() -> str:
 
 
 def python_refusal() -> str | None:
-    """Return why this Python must not run a PC-wide gate, or None when it may."""
+    """Say why this Python must not run a PC-wide gate.
+
+    Returns:
+        The reason in one line, or None when this Python may run it.
+    """
     if sys.prefix != sys.base_prefix:
         return f"{sys.prefix} is a virtual environment. Use the Python installed for all users."
     psutil_path = psutil_file()
@@ -61,7 +61,15 @@ def python_refusal() -> str | None:
 
 
 def managed_settings(python_path: Path, gate_path: Path) -> dict[str, object]:
-    """Return the settings that run the gate before every prompt."""
+    """Build the settings that run the gate before every prompt.
+
+    Args:
+        python_path: The Python that runs the gate.
+        gate_path: The protected copy of the gate.
+
+    Returns:
+        The managed settings, with the gate as a prompt hook.
+    """
     gate_hook = {
         "type": "command",
         "command": str(python_path),
@@ -72,6 +80,11 @@ def managed_settings(python_path: Path, gate_path: Path) -> dict[str, object]:
 
 
 def main() -> int:
+    """Install the gate, or remove its settings with ``--remove``.
+
+    Returns:
+        Zero on success, or one when nothing was installed.
+    """
     settings_file = PROGRAM_FOLDER / SETTINGS_PART
     hooks_folder = PROGRAM_FOLDER / "hooks"
     if "--remove" in sys.argv[1:]:
@@ -88,7 +101,7 @@ def main() -> int:
             (hooks_folder / each_part).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(HOOKS_SOURCE / each_part, hooks_folder / each_part)
         settings_file.parent.mkdir(parents=True, exist_ok=True)
-        settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        settings_file.write_text(json.dumps(settings, indent=SETTINGS_INDENT) + "\n", encoding="utf-8")
     except OSError as error:
         print(f"Not installed: {error}", file=sys.stderr)
         return 1
