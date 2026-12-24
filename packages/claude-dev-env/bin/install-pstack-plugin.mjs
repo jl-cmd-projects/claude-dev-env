@@ -57,10 +57,15 @@ export const SESSION_STRIP_PLUGIN_SPEC = Object.freeze({
 });
 
 /**
- * Plugins this installer used to install and now removes from each Claude home
- * that still holds them, so an update leaves none behind.
+ * Plugins this installer, or the cloud setup beside it, used to install. An
+ * update removes each one from a Claude home that still holds it.
  */
 export const ALL_RETIRED_PLUGIN_SPECS = Object.freeze([
+    Object.freeze({
+        name: 'html-plan',
+        marketplaceName: 'claude-community',
+        pluginIdentifier: 'html-plan@claude-community',
+    }),
     Object.freeze({
         name: 'deepen-first-prompt',
         marketplaceName: 'claude-dev-env',
