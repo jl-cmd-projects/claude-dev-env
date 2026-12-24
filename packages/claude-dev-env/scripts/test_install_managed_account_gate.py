@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +29,8 @@ def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> None:
     assert installer.main() == 0
     settings = json.loads((program_folder / installer.SETTINGS_PART).read_text(encoding="utf-8"))
-    all_words = shlex.split(settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+    gate_hook = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+    all_words = [gate_hook["command"], *gate_hook["args"]]
     assert all_words[1:4] == ["-I", "-X", "utf8"]
     assert Path(all_words[4]).is_relative_to(program_folder)
     done = subprocess.run(all_words, capture_output=True, text=True, check=False)

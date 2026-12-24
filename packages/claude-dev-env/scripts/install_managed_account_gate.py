@@ -62,9 +62,12 @@ def python_refusal() -> str | None:
 
 def managed_settings(python_path: Path, gate_path: Path) -> dict[str, object]:
     """Return the settings that run the gate before every prompt."""
-    flags = " ".join(ALL_ISOLATED_FLAGS)
-    command = f'"{python_path.as_posix()}" {flags} "{gate_path.as_posix()}"'
-    gate_hook = {"type": "command", "command": command, "timeout": GATE_TIMEOUT_SECONDS}
+    gate_hook = {
+        "type": "command",
+        "command": str(python_path),
+        "args": [*ALL_ISOLATED_FLAGS, str(gate_path)],
+        "timeout": GATE_TIMEOUT_SECONDS,
+    }
     return {"hooks": {"UserPromptSubmit": [{"hooks": [gate_hook]}]}}
 
 

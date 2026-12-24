@@ -47,6 +47,7 @@ from hooks_constants.chosen_account_gate_constants import (
     REMOTE_CONTROL_FLAG,
     SDK_ENTRYPOINT_PREFIX,
     SERVICE_ROOT_NAME,
+    TERMINAL_WINDOW_NAME,
     SESSION_CHILD_VARIABLE,
 )
 from hooks_constants.cloud_session import is_cloud_session
@@ -113,7 +114,8 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
 
     A restart of explorer.exe cuts it out of the chain of every open terminal. Such a run
     passes when it is interactive, no service started it, and no program in the chain
-    carries the mark a session puts on the commands it runs.
+    carries the mark a session puts on the commands it runs. Windows itself can open a
+    Windows Terminal window through a service, so a service above such a window is fine.
     """
     if all_variables.get(ACCOUNT_HOME_VARIABLE, "").strip():
         return True
@@ -132,7 +134,7 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
     all_names_above = {each.name for each in all_above}
     return PERSON_SHELL_NAME in all_names_above or (
         entrypoint == PERSON_ENTRYPOINT
-        and SERVICE_ROOT_NAME not in all_names_above
+        and (TERMINAL_WINDOW_NAME in all_names_above or SERVICE_ROOT_NAME not in all_names_above)
         and not any(each.is_session_child for each in (own, *all_above))
     )
 

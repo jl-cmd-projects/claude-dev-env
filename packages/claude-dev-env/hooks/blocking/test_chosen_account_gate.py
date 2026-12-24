@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 
 import chosen_account_gate as gate
 from chosen_account_gate import Program, is_account_chosen
+from hooks_constants.chosen_account_gate_constants import TERMINAL_WINDOW_NAME
 
 COMPILER = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
 STAND_IN = """
@@ -109,7 +110,8 @@ def test_no_detached_run_starts_without_an_account(
     marked = Program(path, tuple(all_arguments), is_session_child=True)
     service = Program("c:/windows/system32/services.exe")
     assert not is_account_chosen(all_marks, [marked, *all_shells])
-    assert not is_account_chosen(all_marks, [own, *all_shells, service])
+    all_plain = [each for each in all_shells if each.name != TERMINAL_WINDOW_NAME]
+    assert not is_account_chosen(all_marks, [own, *all_plain, service])
     assert not is_account_chosen(
         {**all_marks, "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, [own, *all_shells]
     )
@@ -121,6 +123,20 @@ def test_a_person_still_passes_after_explorer_restarts(
 ) -> None:
     own = Program(path, tuple(all_arguments))
     assert is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": "cli"}, [own, *all_shells])
+
+
+@pytest.mark.parametrize(("is_session_child", "is_allowed"), [(False, True), (True, False)])
+def test_a_terminal_window_a_service_opened_passes_only_for_a_person(
+    is_session_child: bool, is_allowed: bool
+) -> None:
+    chain = [
+        Program(ALL_CLAUDE_PATHS[0]),
+        Program("c:/tools/pwsh.exe", is_session_child=is_session_child),
+        Program(f"c:/tools/{TERMINAL_WINDOW_NAME}"),
+        Program("c:/windows/system32/svchost.exe"),
+        Program("c:/windows/system32/services.exe"),
+    ]
+    assert is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": "cli"}, chain) is is_allowed
 
 
 @given(MARKS, ARGUMENTS, SOME_SHELLS)

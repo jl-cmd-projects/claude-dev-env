@@ -11,6 +11,7 @@ CLAUDE_SCRIPT_PATTERN: str = r"[\\/]@anthropic-ai[\\/][^\\/]+[\\/]cli\.js$"
 SESSION_CHILD_VARIABLE: str = "CLAUDECODE"
 PERSON_ENTRYPOINT: str = "cli"
 SERVICE_ROOT_NAME: str = "services.exe"
+TERMINAL_WINDOW_NAME: str = "windowsterminal.exe"
 PERSON_SHELL_NAME: str = "explorer.exe"
 DESKTOP_RUNTIME_FOLDER: str = "/claude/claude-code/"
 ALL_TERMINAL_INSTALL_FOLDERS: tuple[str, ...] = ("/.local/bin/", "/.local/share/claude/")
