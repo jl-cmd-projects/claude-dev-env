@@ -25,6 +25,8 @@ const INTENTIONS: Record<string, string> = {
   "I'll carefully check the config.": 'Checking the config.',
   'I will instead read the log.': 'Reading the log.',
   "I'll apply the patch.": 'Applying the patch.',
+  "I'll of course check the config.": 'Checking the config.',
+  'I will no longer use the cache.': '',
 }
 
 for (const [said, understood] of Object.entries(INTENTIONS)) {
