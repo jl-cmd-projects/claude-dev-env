@@ -69,7 +69,7 @@ ALL_EARLIER_STAND_IN_PATHS: frozenset[str] = frozenset(
         "packages/session-strip/e2e/plan-server.mjs",
     }
 )
-ALL_KNOWN_HELPER_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
+ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
     {
         ".agents/skills/verify/scripts/desktop-app/observer/hooks/register.tsx",
         ".agents/skills/verify/scripts/verify-session-plugins.mjs",
@@ -95,10 +95,11 @@ ALL_KNOWN_HELPER_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
 SCREEN_COMMAND = (
     "node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>"
 )
-UNKNOWN_HELPER_MESSAGE = (
-    "defect: this is a new helper beside a mod, and the mod does not load it; "
-    f"delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; "
-    "a helper that shows no look goes in ALL_KNOWN_HELPER_PATHS, where a reviewer sees it"
+UNREVIEWED_FILE_MESSAGE = (
+    "defect: no module of the mod imports this file; if it shows how the mod looks, delete it "
+    f"and run `{SCREEN_COMMAND}`, which saves the app's own window; if it does not, or the mod "
+    "ships it, add its path to ALL_REVIEWED_PATHS in packages/claude-dev-env/scripts/"
+    "repository_checks/config/mod_screen_proof.py, where a reviewer sees it"
 )
 DRAWING_HELPER_MESSAGE = (
     "defect: this file draws its own picture of a mod, which says nothing about the desktop app; "

@@ -58,7 +58,7 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/page/tests/shots.mjs": "import { chromium } from 'playwright'",
     "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
-_NEW_HELPERS = {
+_UNREVIEWED_FILES = {
     ".agents/skills/verify/scripts/draw-strip.mjs": "execFileSync('convert', ['4 done', 'strip.png'])",
     ".agents/skills/verify/scripts/look.mjs": "show('AbovePrompt')",
     "packages/strip/draw": "#!/bin/sh",
@@ -69,6 +69,7 @@ _NEW_HELPERS = {
     "packages/strip/e2e/render.mjs": "writeFileSync(process.argv[2], rows)",
     "packages/strip/e2e/strip.test.py": "draw()",
     "packages/strip/hooks/render.mjs": "export const page = rows",
+    "packages/strip/sounds/done.wav": "RIFF",
 }
 _DRAWINGS = {
     ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div class=${look}>`, 'strip'))",
@@ -111,7 +112,7 @@ _STAND_INS = {
     "packages/strip/hooks/spy.test.mjs": "sinon.stub(api)",
     "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
-_NEW_HELPER = "defect: this is a new helper beside a mod"
+_UNREVIEWED = "defect: no module of the mod imports this file"
 _OWN_PICTURE = "defect: this file draws its own picture of a mod"
 _STAND_IN = "defect: this file answers in place of the thing under test"
 _NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
@@ -141,19 +142,19 @@ def test_should_pass_a_mod_whose_look_the_app_proves(tmp_path: Path) -> None:
     assert run_policy(repository_root)[:2] == (0, "")
 
 
-def test_should_refuse_a_new_helper_and_a_test_that_draws_or_stands_in(tmp_path: Path) -> None:
+def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(tmp_path: Path) -> None:
     _assert_refused(
         _commit_files(
             tmp_path,
             {
                 **_MOD_FILES,
                 "packages/session-strip/hooks/hooks.json": _NAMES_A_MODULE,
-                **_NEW_HELPERS,
+                **_UNREVIEWED_FILES,
                 **_DRAWINGS,
                 **_STAND_INS,
             },
         ),
-        dict.fromkeys(_NEW_HELPERS, _NEW_HELPER)
+        dict.fromkeys(_UNREVIEWED_FILES, _UNREVIEWED)
         | dict.fromkeys(_DRAWINGS, _OWN_PICTURE)
         | dict.fromkeys(_STAND_INS, _STAND_IN),
     )

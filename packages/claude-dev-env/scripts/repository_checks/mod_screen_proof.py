@@ -17,16 +17,16 @@ from repository_checks.models import RepositoryFinding
 def collect_mod_screen_proof_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
-    """Report new helpers, drawings, stand-ins, and drawing mods the app never runs.
+    """Report unreviewed files, drawings, stand-ins, and drawing mods the app never runs.
 
     A mod is the plugin folder around a JSON file under ``packages/`` that lists hook
-    ``modules``. The files those modules import ship. Any other file is a test, plain
-    text such as JSON, or a helper that ALL_KNOWN_HELPER_PATHS names.
+    ``modules``. The files those modules import are left alone. Any other file is a
+    test, plain text such as JSON, or a path that ALL_REVIEWED_PATHS names.
     A script of the verify skill counts as a helper when it names a mod.
 
     ::
 
-        packages/<mod>/e2e/render.sh, a helper no list names     -> flag
+        packages/<mod>/e2e/render.sh, a path no list names       -> flag
         packages/<mod>/hooks/look.test.ts saves strip.png        -> flag
         packages/<mod>/hooks/kit.test.ts answers for a tool      -> flag
         packages/<mod>/hooks/register.tsx hooks ui.render,
@@ -199,10 +199,10 @@ def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:
 
 def _helper_message(relative_path: str, file_text: str) -> str | None:
     if (
-        relative_path not in screen_constants.ALL_KNOWN_HELPER_PATHS
+        relative_path not in screen_constants.ALL_REVIEWED_PATHS
         and not screen_constants.TEST_FILE_PATTERN.search(relative_path)
     ):
-        return screen_constants.UNKNOWN_HELPER_MESSAGE
+        return screen_constants.UNREVIEWED_FILE_MESSAGE
     is_saving_a_picture = screen_constants.PICTURE_FILE_PATTERN.search(
         file_text
     ) and screen_constants.SAVING_CALL_PATTERN.search(file_text)
