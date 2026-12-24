@@ -146,6 +146,16 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
     return reply.response
   }
 
+  function checkLoaded() {
+    const init = messages.find(message => message.subtype === 'init')
+    if (!init) return
+    const missing = plugins.filter(folder => !init.plugins.some(plugin => plugin.path === folder))
+    const broken = [...session.debug().matchAll(/hooks module did not load: (.*)/g)].map(match => match[1])
+    if (missing.length === 0 && broken.length === 0) return
+    const reasons = [...(init.plugin_errors ?? []).map(error => error.message), ...broken]
+    throw new Error(`the plugin did not load from ${(missing.length > 0 ? missing : plugins).join(', ')}: ${reasons.join('; ') || 'no plugin found in that folder'}`)
+  }
+
   const results = () => messages.filter(message => message.type === 'result').length
 
   const session = {
@@ -190,16 +200,17 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
       return session.render(options)
     },
     row: async options => textIn(await session.render(options)),
-    reads: (row, options) => session.drawn(words => words === row, options),
-    async drawn(predicate, options = {}) {
+    reads: (row, options) => session.drawn(words => words === row, options, `the row "${row}"`),
+    async drawn(predicate, options = {}, what = 'the drawing') {
+      checkLoaded()
       let last = null
       try {
-        return await until('the drawing', async () => {
+        return await until(what, async () => {
           last = await session.render(options)
           return predicate(textIn(last), last) ? last : null
         })
       } catch (error) {
-        throw new Error(`${error.message}; last drawn: ${textIn(last)}`)
+        throw new Error(`${error.message}; ${textIn(last) ? `the last row was "${textIn(last)}"` : 'the row was empty'}`)
       }
     },
     respond(permission, response) {

@@ -10,7 +10,7 @@ async function waitingAfter(t, turns, extra = {}) {
   const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch', ...extra })
   set.model.script('#go', [...turns, says('Started.'), says('Noted.')])
   await set.session.ask('rebuild checkout #go')
-  return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'))) }
+  return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
 }
 
 describe('live desktop: the waiting line says what is waited on', { concurrency: 4 }, () => {
