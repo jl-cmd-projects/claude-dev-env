@@ -6,8 +6,7 @@ const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu
 const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u200c\u200d])[\u200c\u200d]+(?![^\u0000-\u009f])/g
 
 const SCAN_LIMIT = 8000
-const CLOSING_READ = 2 * SCAN_LIMIT
-const MOST_CHECKED = 8 * SCAN_LIMIT
+const LONGEST_READ = 10 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
@@ -238,48 +237,50 @@ function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Maske
   return applied(STAGES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }
 
-function hidden(text: string): Masked & { plain: string } {
+function hidden(text: string): Masked {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
   const spaced = uncoded.replace(CONTROL, ' ')
-  if (spaced === joined) return { ...masked(joined, new Set()), plain: joined }
+  if (spaced === joined) return masked(joined, new Set())
   const found = new Set<string>()
   const { wordCuts } = masked(spaced, found)
   const hunted = [...found].filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  if (hunted.length === 0) return { ...masked(joined, new Set()), plain: joined }
+  if (hunted.length === 0) return masked(joined, new Set())
   const anyHunted = new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
-  return { ...masked(joined, new Set(), shown => hide(shown, anyHunted, () => (wordCuts.length > 0 ? 'words' : 'value'))), plain: joined }
+  return masked(joined, new Set(), shown => hide(shown, anyHunted, () => (wordCuts.length > 0 ? 'words' : 'value')))
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text
 
+type Read = { said: string; isMissingWords: boolean }
+const UNREAD: Read = { said: '', isMissingWords: true }
 const MARK_CHARACTER = '\ue000'
-const MARKER = MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)
-const MARKED_AT = 1.5 * SCAN_LIMIT
+const MARKER = `x${MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)}`
 
-function hasAnOpenValue(part: string): boolean {
-  const unmarked = part.replaceAll(MARK_CHARACTER, ' ')
-  return !hidden(`${unmarked.slice(0, MARKED_AT)}${MARKER}${unmarked.slice(MARKED_AT)}\n\n${MARKER}`).text.includes(MARKER)
-}
+const markedAt = (text: string, at: number): string => `${text.slice(0, at)}${MARKER}${text.slice(at)}`
 
-function isUnsafeToRead(answer: string): boolean {
-  const unread = answer.length - CLOSING_READ
-  if (unread > MOST_CHECKED) return true
-  for (let from = 0; from < unread; from += SCAN_LIMIT) if (hasAnOpenValue(answer.slice(from, from + CLOSING_READ))) return true
+const isOpenAtItsEnd = (part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
+
+function isInsideAValue(answer: string, at: number): boolean {
+  for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end))) return true
   return false
 }
 
-export function closingRead(answer: string): { said: string; isMissingWords: boolean } {
-  if (isUnsafeToRead(answer)) return { said: '', isMissingWords: true }
-  const read = answer.slice(-CLOSING_READ)
-  const isWhole = read === answer
-  const lastPart = (text: string): string => lastLines(text, isWhole ? SCAN_LIMIT : Math.min(SCAN_LIMIT, Math.floor(text.length / 2)))
-  const { text, wordCuts, plain } = hidden(read)
-  const said = lastPart(text)
-  const isCutInside = wordCuts.some(at => at >= text.length - said.length)
-  if (isWhole || isCutInside || text === plain) return { said, isMissingWords: isCutInside }
-  const unhidden = hidden(lastPart(plain))
-  return { said, isMissingWords: unhidden.wordCuts.length > 0 || unhidden.text.length > said.length }
+const endingIn = (said: string, { text, wordCuts }: Masked): Read => ({ said, isMissingWords: wordCuts.some(at => at >= text.length - said.length) })
+
+export function closingRead(answer: string): Read {
+  if (answer.length > LONGEST_READ) return UNREAD
+  if (answer.length <= 2 * SCAN_LIMIT) {
+    const all = hidden(answer)
+    return endingIn(lastLines(all.text, SCAN_LIMIT), all)
+  }
+  const unmarked = answer.replaceAll(MARK_CHARACTER, ' ')
+  const shownFrom = unmarked.indexOf('\n', unmarked.length - SCAN_LIMIT - 1) + 1
+  if (shownFrom === 0 || isInsideAValue(unmarked, shownFrom)) return UNREAD
+  const read = unmarked.slice(shownFrom - SCAN_LIMIT)
+  const said = hidden(markedAt(read, SCAN_LIMIT)).text.split(MARKER)[1]
+  const all = hidden(read)
+  return said !== undefined && all.text.endsWith(said) ? endingIn(said, all) : UNREAD
 }
 
 export const closingPart = (answer: string): string => closingRead(answer).said

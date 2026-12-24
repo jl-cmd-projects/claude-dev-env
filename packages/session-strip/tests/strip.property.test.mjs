@@ -433,9 +433,12 @@ test('a question at the end of a long message is still found', () => {
 const LINES = 'a line of work\n'
 const KEY_HEADER = `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}`
 const LEFT_OPEN = ['password: |\n', 'password:\n', 'The password is\n', 'token: "open\n', 'passphrase for staging:\n', 'fetch -u "admin:open\n', 'x\u0000password:\u0000|\n', 'pass\u200bword: |\n', '\ue000 password: |\n', `${KEY_HEADER}\n`]
+const QUOTES = [['`', '`'], ['``', '``'], ['```', '```'], ['"', '"'], ["'", "'"], ['\u201c', '\u201d'], ['\u201e', '\u201c'], ['\u2018', '\u2019']]
+const BEFORE_A_QUOTE = ['token: ', 'token=', '--password ', 'The password is ', 'fetch -u ', 'mysql -p']
+const CLOSED_LATER = [...BEFORE_A_QUOTE.flatMap(name => QUOTES.map(([open, close]) => [`${name}${open}admin:first\n`, close])), [`${KEY_HEADER}\n`, `\n${KEY_HEADER.replace('BEGIN', 'END')}`]]
 
 test('a value left open before the part that is read hides the closing words', () => {
-  for (const opening of LEFT_OPEN)
+  for (const opening of [...LEFT_OPEN, ...CLOSED_LATER.map(([opening]) => opening)])
     for (const before of [0, 530, 1100])
       for (const between of [1040, 1070, 1600, 2700]) {
         const answer = `${LINES.repeat(before)}${opening}${LINES.repeat(between)}${canaryValue}?`
@@ -443,6 +446,23 @@ test('a value left open before the part that is read hides the closing words', (
         assert.deepEqual({ opening, before, between, isLeaked: said.includes('Zq7'), isMissingWords, asked: questionIn(answer) }, { opening, before, between, isLeaked: false, isMissingWords: true, asked: '[hidden]' })
       }
   assert.deepEqual(closingRead(LINES.repeat(6000)), { said: '', isMissingWords: true })
+})
+
+test('a value that opens before the part that is read and closes inside it is never shown', () => {
+  for (const [opening, close] of CLOSED_LATER)
+    for (const before of [0, 530])
+      for (const between of [1040, 1600])
+        for (const after of [50, 400]) {
+          const answer = `${LINES.repeat(before)}${opening}${LINES.repeat(between)}${canaryValue}?${close}\n${LINES.repeat(after)}ok`
+          assert.deepEqual({ opening, before, between, after, isLeaked: `${closingRead(answer).said}${questionIn(answer)}`.includes('Zq7') }, { opening, before, between, after, isLeaked: false })
+        }
+})
+
+test('an apostrophe where a check ends does not close a curly quote', () => {
+  for (let shift = 0; shift < 6; shift += 1) {
+    const answer = `${'x'.repeat(shift)} token: \u2018first\n${'don\u2019t '.repeat(5000)}\n${canaryValue}?\u2019`
+    assert.ok(!closingRead(answer).said.includes('Zq7'), String(shift))
+  }
 })
 
 test('a value that ends before the part that is read leaves the closing words', () => {
@@ -453,6 +473,11 @@ test('a value that ends before the part that is read leaves the closing words', 
       const { said, isMissingWords } = closingRead(answer)
       assert.deepEqual({ value, before, isRead: said.endsWith('Ship it?'), isMissingWords, asked: questionIn(answer) }, { value, before, isRead: true, isMissingWords: false, asked: 'Ship it?' })
     }
+})
+
+test('words after a long run of hidden lines still reach the small model', () => {
+  const { said, isMissingWords } = closingRead(`${LINES.repeat(1100)}${`${'aB3dE6gH9k'.repeat(6)}\n`.repeat(180)}The deploy is still open.\n${LINES.repeat(300)}`)
+  assert.deepEqual({ isRead: said.includes('The deploy is still open.'), isMissingWords }, { isRead: true, isMissingWords: false })
 })
 
 const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((content, at) => ({ content, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
