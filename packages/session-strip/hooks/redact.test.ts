@@ -130,7 +130,7 @@ test('the words after a value stay when the value ends', () => {
 })
 
 test('hiding what is already hidden keeps the words around it', () => {
-  for (const said of [`log in with password=${CANARY} then ship it`, `API key: ${CANARY}\nport: 80`, `run --token ${CANARY} then ship it`, `{"apiKey": "${CANARY}", "port": 80}`, `password:\n${CANARY}`, ...Object.values(SECRETS), ...Object.values(MORE_SECRETS)])
+  for (const said of [`log in with password=${CANARY} then ship it`, `API key: ${CANARY}\nport: 80`, `run --token ${CANARY} then ship it`, `{"apiKey": "${CANARY}", "port": 80}`, `password:\n${CANARY}`, `use token ${CANARY} : then ship it`, `use token ${CANARY} = then ship it`, `token=>${CANARY} then ship it`, ...Object.values(SECRETS), ...Object.values(MORE_SECRETS)])
     expect(redact(redact(said))).toBe(redact(said))
 })
 
@@ -143,7 +143,136 @@ for (const [name, text] of Object.entries(MORE_SECRETS))
     expect(redact(text)).not.toContain(CANARY)
   })
 
+const NAME_SIGN_VALUE = [
+  `config["password"] = ${CANARY}`,
+  `process.env['API_TOKEN'] = '${CANARY}'`,
+  `os.environ["DB_PASSWORD"]=${CANARY}`,
+  `settings['db']['password']['prod'] = ${CANARY}`,
+  `config["password"]: ${CANARY}`,
+  `config["password"] = "open\n${CANARY}`,
+  `{"password" => "${CANARY}"}`,
+  `https://a.test/?user[password]=${CANARY}&page=1`,
+  `password (prod) = ${CANARY}`,
+  `password(prod)=${CANARY}`,
+  `password (prod): ${CANARY}`,
+  `password[0]=${CANARY}`,
+  `password [prod] = ${CANARY}`,
+  `password [prod]: ${CANARY}`,
+  `PASSWORD ?= ${CANARY}`,
+  `ENV["API_KEY"] ||= "${CANARY}"`,
+  `ENV["API_KEY"] ||= "open\n${CANARY}"`,
+  `headers["Authorization"] = "Basic ${CANARY}"`,
+  `api_key\\=${CANARY}`,
+  `user%5Bpassword%5D=${CANARY}`,
+  `password=\u201emy own ${CANARY}\u201c then`,
+  ...['CRED', 'OPENAI_KEY', 'STRIPE_KEY', 'ENCRYPTION_KEY', 'openai_key', 'encryptionKey', 'JWT', 'jwt', 'bearer', 'pw', 'DB_PW', 'dbPw', 'passkey', 'CREDS', 'aws_creds', 'MFA_CODE', 'mfaCode', 'totp', 'AccountKey'].flatMap(name => [`${name}=${CANARY}`, `${name}: ${CANARY}`]),
+  ...['password=', 'password: ', 'TOKEN = ', '**password:** ', 'The password is ', 'deploy --password '].flatMap(before => [
+    `${before}\`my own ${CANARY}\` then`,
+    `${before}\u201cmy own ${CANARY}\u201d then`,
+    `${before}\u2018my own ${CANARY}\u2019 then`,
+    `${before}\`my own, key: ${CANARY}\` then`,
+    `${before}\u201cmy own ${CANARY}`,
+    `${before}\`\`\`my own ${CANARY}\`\`\` then`,
+  ]),
+]
+
+const LOGINS = [
+  `docker login -u bob \\\n  -p ${CANARY} host.test`,
+  `docker \\\n  login host.test \\\n  -p ${CANARY}`,
+  `docker login -u bob -p \\\n  ${CANARY}`,
+  ...['nerdctl', 'oc', 'buildah', 'skopeo'].flatMap(tool => [`${tool} login -u bob -p ${CANARY} host.test`, `${tool} login host.test -p${CANARY}`]),
+  ...['mongosh', 'mongodump', 'mysqlcheck', 'mysqlimport', 'mysqlsh', 'mysqlpump'].flatMap(tool => [`${tool} -u root -p${CANARY} main`, `${tool} -u root -p ${CANARY}`]),
+  `fetch -u ${'long-name.'.repeat(25)}:${CANARY} a.test`,
+  `fetch -u admin\\:${CANARY} a.test`,
+  `sshpass -vp ${CANARY} ssh a@host`,
+  `sshpass -vp${CANARY} ssh a@host`,
+  ...['--proxy-user ', '--proxy-user=', '-U ', '-U', '--user \\\n  ', '-sU '].flatMap(flag => [`fetch ${flag}admin:${CANARY} https://a.test`, `fetch ${flag}"admin:my ${CANARY}" https://a.test`]),
+  ...['-u ', '-su ', '-sNu ', '-u', '-su', '-sNu'].flatMap(flag => [
+    `fetch ${flag}admin:${CANARY} a.test`,
+    `fetch ${flag}:${CANARY} a.test`,
+    `fetch ${flag}${CANARY}: a.test`,
+    `fetch ${flag}"a b:${CANARY}" a.test`,
+    `fetch ${flag}'a b:my ${CANARY}' a.test`,
+    `fetch ${flag}"a b":${CANARY} a.test`,
+  ]),
+]
+
+for (const said of [...NAME_SIGN_VALUE, ...LOGINS])
+  test(`hides the secret in ${JSON.stringify(said)}`, () => {
+    const shown = redact(said)
+    expect({ shown, isLeaked: shown.includes(CANARY) }).toEqual({ shown, isLeaked: false })
+    expect(redact(shown)).toBe(shown)
+  })
+
+const KEPT = [
+  'Second pass: fix the lint errors',
+  "Second pass: don't break the lint",
+  '**Second pass:** fix the lint errors',
+  'First-pass: re-run the tests, then ship',
+  'Second pass (lint): fix the errors',
+  'Check that tests pass: unit, live',
+  'Design tokens: update the colours',
+  'Pin: keep the row fixed',
+  'Secrets: hide them everywhere',
+  'Secret: move it to the vault',
+  'Cookies: fix the consent banner',
+  'API keys: rotate them weekly',
+  'JWT: refresh it on login',
+  'License keys: add the form',
+  'Handle ARROW_KEY: move the row',
+  'Second pass: fix the lint (all of it) \u2014 then ship\u2026',
+  'Second pass: fix the lint errors\nThen ship it',
+  'Add --user flag',
+  'Fix --user flag: accept names',
+  'sort -u names',
+  'psql -U postgres main',
+  'git push -u origin main',
+  'wget -u https://a.test/page',
+  'Run mysqlcheck -p on the backup',
+  'Split key=value pairs',
+  'Set cache_key=users and PUBLIC_KEY=none',
+  'const [token, setToken] = useState()',
+  'Make validateToken(req) => boolean',
+  'Call hf_hub_download first',
+]
+
+for (const said of KEPT)
+  test(`keeps the words of ${JSON.stringify(said)}`, () => {
+    expect(redact(said)).toBe(said)
+  })
+
+test('a weak name still hides one word, or words with a digit or a symbol', () => {
+  for (const name of ['pass', 'Pin', 'token', 'tokens', 'secret', 'Secrets', 'API key'])
+    for (const covered of ['swordfish', 'swordfish\nport', `my ${CANARY}`, 'my sword_fish', '"my swordfish"', 'swordfish, host: db', 'aBcDeFgHiJ kLmNoPqR'])
+      expect({ name, covered, isLeaked: /swordfish|sword_fish|hunter2|aBcD/.test(redact(`${name}: ${covered}`)) }).toEqual({ name, covered, isLeaked: false })
+  for (const name of ['password', 'passwd', 'passphrase', 'passcode', 'client_secret']) expect(redact(`${name}: correct horse battery`)).toBe(`${name}: [hidden]`)
+})
+
+test('a title cut to length keeps its words when it is read again', () => {
+  const said = "Second pass: don't break the lint (all of it) - re-run the tests, then ship"
+  for (let limit = 'Second pass: don break'.length; limit <= said.length; limit += 1) {
+    const cut = safeLine(said, limit)
+    expect(redact(cut)).toBe(cut)
+  }
+})
+
+test('a value in backticks leaves the words around it', () => {
+  expect(redact('Set `token=abc` and `run`')).toBe('Set `token=[hidden] and `run`')
+  expect(redact('password=`my own` then `run`')).toBe('password=[hidden] then `run`')
+  expect(redact('`password=` is required, see `docs`')).toBe('`password=[hidden] is required, see `docs`')
+})
+
+test('masks a key block whose lines are short', () => {
+  const block = (end: string): string => `${DASHES}BEGIN PGP PRIVATE KEY BLOCK${DASHES}\n\n${CANARY}\n${end}`
+  expect(redact(`log\n${block(`${DASHES}END PGP PRIVATE KEY BLOCK${DASHES}`)}\nlog`)).toBe('log\n[hidden]\nlog')
+  expect(redact(block(''))).toBe('[hidden]')
+  expect(redact(`${CANARY}\n${DASHES}END PGP PRIVATE KEY BLOCK${DASHES}`)).toBe('[hidden]')
+})
+
 const TOKENS: Record<string, string> = {
+  runner: joined('gl', 'rt-', 'aBcDeFgHiJkLmNoPqRsT'),
+  deploy: joined('gl', 'dt-', 'aBcDeFgHiJkLmNoPqRsT'),
+  hub: joined('hf', '_', 'aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgH'),
   model: joined('sk-', 'ant-', MIXED.repeat(3)),
   host: joined('gh', 'o_', MIXED.repeat(4)),
   chat: joined('xo', 'xb-', MIXED.repeat(2)),
@@ -391,7 +520,7 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth']
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()
