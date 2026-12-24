@@ -801,7 +801,7 @@ def _first_open_deny_reason(all_open_calls: list[OpenCall]) -> str | None:
         reason = open_deny_reason(request)
         if reason is None:
             continue
-        if request.head and request.is_plain_words:
+        if request.is_plain_words and reason != UNKNOWN_OPEN_TARGET_REASON:
             has_bypass_flag = isinstance(each_call, ShellOpenCall) and each_call.has_bypass_flag
             route = unreviewed_route(request, has_bypass_flag)
             if route is not None:

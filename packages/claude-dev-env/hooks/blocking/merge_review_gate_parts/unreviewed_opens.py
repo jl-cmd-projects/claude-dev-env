@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from blocking.merge_review_gate_parts.open_request import OpenRequest, WithheldCredit
+from blocking.merge_review_gate_parts.open_request import OpenRequest, WithheldCredit, resolves_to_another_remote
 from blocking.merge_review_gate_parts.receipts import receipt_directory
 from hooks_constants import merge_review_gate_constants as constants
 
@@ -29,6 +29,7 @@ def _is_repeatable(request: OpenRequest) -> bool:
         and request.is_push_target_known
         and request.is_head_read_on_github
         and request.unknown_base_cause in (None, WithheldCredit.NOT_LONE)
+        and (request.is_repository_named or not resolves_to_another_remote(request.folder))
     )
 
 

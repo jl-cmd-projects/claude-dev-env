@@ -3833,3 +3833,5 @@ def test_should_refuse_a_second_try_whose_repository_or_head_read_is_in_doubt(
     _git(folder, "remote", "remove", "upstream")
     github_repository.rename(github_repository.with_name("away.git"))
     assert "a second try is refused too" in _deny_reason(payload)
+    _git(folder, "remote", "remove", "origin")
+    assert _deny_reason(_bash_in(folder, FLAGGED_CREATE)) == UNKNOWN_OPEN_TARGET_REASON

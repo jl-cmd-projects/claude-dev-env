@@ -236,6 +236,7 @@ class OpenRequest:
         is_push_target_known: False when the create names no head and the
             git settings may send gh to another branch name or repository
             than the branch the gate read.
+        is_repository_named: False when a shell create leaves gh to pick its repository.
     """
 
     owner: str
@@ -251,6 +252,7 @@ class OpenRequest:
     is_head_read_on_github: bool = field(default=True, compare=False)
     is_head_settled: bool = field(default=True, compare=False)
     is_push_target_known: bool = field(default=True, compare=False)
+    is_repository_named: bool = field(default=True, compare=False)
 
     @property
     def slug(self) -> str:
@@ -447,6 +449,7 @@ def _shell_open_request(call: ShellOpenCall) -> OpenRequest:
         is_head_read_on_github=settled_head.is_read_on_github,
         is_head_settled=call.is_head_settled,
         is_push_target_known=_is_push_target_known(call, owner, repo, branch),
+        is_repository_named=call.repository is not None,
     )
 
 
@@ -496,9 +499,9 @@ def _unknown_base_cause(
         gh pr create --fill -R ghe.example.com/acme/tools -> UNREAD_FLAG
         GH_HOST=ghe.example.com in the gate's environment -> OTHER_HOST
         GH_REPO=evil/tools in the gate's environment      -> SESSION_REPOSITORY
-        no --repo, and a second remote in the folder      -> OTHER_REMOTE
         cd . && gh pr create --fill                       -> NOT_LONE
         no --base and no checkout branch                  -> NO_BASE_OR_BRANCH
+        no --repo, and a second remote in the folder      -> OTHER_REMOTE
         gh pr create --fill --base main, origin alone     -> None
 
     The checks run in that order, and the remote read runs only when every
@@ -510,16 +513,16 @@ def _unknown_base_cause(
         return WithheldCredit.OTHER_HOST
     if _names_another_repository(os.environ.get(GH_REPOSITORY_ENVIRONMENT_NAME), owner, repo):
         return WithheldCredit.SESSION_REPOSITORY
-    if call.repository is None and _resolves_to_another_remote(call.folder):
-        return WithheldCredit.OTHER_REMOTE
     if not call.is_lone_create:
         return WithheldCredit.NOT_LONE
     if call.base is None and branch is None:
         return WithheldCredit.NO_BASE_OR_BRANCH
+    if call.repository is None and resolves_to_another_remote(call.folder):
+        return WithheldCredit.OTHER_REMOTE
     return None
 
 
-def _resolves_to_another_remote(folder: str | None) -> bool:
+def resolves_to_another_remote(folder: str | None) -> bool:
     """Return whether gh may open in a repository other than origin.
 
     A create with no ``--repo`` opens in the repository gh picks among the
