@@ -51,10 +51,8 @@ def collect_mod_screen_proof_findings(
     for each_prefix in all_mod_prefixes:
         all_findings.extend(_find_helpers(all_text_by_path, each_prefix))
         calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
-        if calls_path not in all_tracked_paths and any(
-            screen_constants.DRAWING_HOOK_PATTERN.search(each_text)
-            for each_path, each_text in all_text_by_path.items()
-            if _is_shipped_hook(each_path, each_prefix)
+        if calls_path not in all_tracked_paths and _is_drawing(
+            all_text_by_path, each_prefix
         ):
             all_findings.append(
                 RepositoryFinding(
@@ -79,6 +77,14 @@ def _mod_prefixes(repository_root: Path, all_tracked_paths: Sequence[str]) -> li
         and screen_constants.MODULES_KEY
         in json.loads(_read_text(repository_root / each_path))
     ]
+
+
+def _is_drawing(all_text_by_path: dict[str, str], prefix: str) -> bool:
+    return any(
+        screen_constants.DRAWING_HOOK_PATTERN.search(each_text)
+        for each_path, each_text in all_text_by_path.items()
+        if _is_shipped_hook(each_path, prefix)
+    )
 
 
 def _is_shipped_hook(relative_path: str, prefix: str) -> bool:

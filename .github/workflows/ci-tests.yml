@@ -440,7 +440,7 @@ jobs:
   committed-tree:
     name: Check the committed tree from the event merge base
     needs: desktop-app
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

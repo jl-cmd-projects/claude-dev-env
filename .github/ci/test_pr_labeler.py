@@ -1292,7 +1292,18 @@ class TestCommittedTreeContinuousIntegration:
         assert "packages/claude-dev-env/scripts/repository_policy.py" in (
             committed_tree_run_text
         )
-        assert committed_tree_job.get("if") in (None, "")
+        assert committed_tree_job.get("if") == "always()"
+
+    def should_fail_the_required_job_when_the_desktop_app_job_fails(self) -> None:
+        _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
+        committed_tree_job = _workflow_job(parsed_workflow, "committed-tree")
+        first_step = committed_tree_job["steps"][0]
+        assert committed_tree_job["needs"] == "desktop-app"
+        assert first_step["if"] == (
+            "needs.desktop-app.result != 'success'"
+            " && needs.desktop-app.result != 'skipped'"
+        )
+        assert "exit 1" in first_step["run"]
 
     def should_keep_repository_policy_out_of_the_quality_job(self) -> None:
         _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
