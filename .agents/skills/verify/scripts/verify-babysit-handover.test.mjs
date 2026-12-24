@@ -87,3 +87,9 @@ test('doctor is not ready with a temporary folder path that holds a backslash', 
     assert.equal(doctor.status, 1);
     assert.match(doctor.stdout, /FAIL checkout and temp paths are shell safe/);
 });
+
+test('doctor is ready with accented letters and plain marks in the temporary folder path', SKIP_ON_WINDOWS, () => {
+    const { doctor } = runDriver('doctor', { temporaryName: 'Jos\u00e9+a@b' });
+
+    assert.equal(doctor.status, 0, doctor.stdout);
+});

@@ -20,7 +20,7 @@ const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
 const KILL_GRACE_MS = 5_000;
-const SHELL_SAFE_PATH = process.platform === 'win32' ? /^[\w./\\:~-]+$/ : /^[\w./:~-]+$/;
+const SHELL_SAFE_PATH = process.platform === 'win32' ? /^[\p{L}\p{M}\p{N}_./\\:~@+=,-]+$/u : /^[\p{L}\p{M}\p{N}_./:~@+=,-]+$/u;
 const HARMLESS_COMMANDS = ['cat', 'echo', 'file', 'head', 'ls', 'tail'];
 const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
     'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
