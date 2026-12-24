@@ -72,6 +72,7 @@
   { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append", "hook:session.end"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",
     "the task tools and the desktop plan tool are recorded as steps",
+    "a refused step call leaves the recorded steps as they were",
     "a question is recorded while it waits, and clears even when its call fails",
     "an action whose call throws reads stopped",
     "only what a person sends is recorded as a request",

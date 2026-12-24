@@ -79,7 +79,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await apply($, { kind: 'started' })
-      await noteTurn($)
+      await noteTurn($, e.text)
       await update($, notice, () => '')
     }
     return next(e)

@@ -11,7 +11,8 @@ import { EMPTY_JOURNAL } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
-type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown }
+type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown; turnId?: string }
+type Held = { text: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
@@ -24,7 +25,8 @@ const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
-let waitingPrompts: readonly JournalEvent[] = []
+let entering: Held | null = null
+let queued: readonly Held[] = []
 
 async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
   await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
@@ -35,7 +37,8 @@ export async function note($: EngineInterface, event: JournalEvent): Promise<voi
 }
 
 export async function forget($: EngineInterface): Promise<void> {
-  waitingPrompts = []
+  entering = null
+  queued = []
   await save($, () => EMPTY_JOURNAL)
 }
 
@@ -48,17 +51,23 @@ function requestIn(prompt: Prompt): JournalEvent | null {
 }
 
 export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
-  const request = requestIn(prompt)
-  if (request) waitingPrompts = [...waitingPrompts, request]
+  const held = { text: prompt.text, request: requestIn(prompt) }
+  if (prompt.turnId === undefined) entering = held
+  else queued = [...queued, held]
   const entered = await enter()
-  if (entered.drop !== undefined) waitingPrompts = waitingPrompts.filter(waiting => waiting !== request)
+  if (entering === held) {
+    entering = null
+    queued = [...queued, held]
+  }
+  if (entered.drop !== undefined) queued = queued.filter(waiting => waiting !== held)
   return entered
 }
 
-export async function noteTurn($: EngineInterface): Promise<void> {
-  const requests = waitingPrompts
-  waitingPrompts = []
-  for (const request of requests) await note($, request)
+export async function noteTurn($: EngineInterface, text: string): Promise<void> {
+  const started = entering ?? queued.findLast(held => held.text === text)
+  entering = null
+  if (started) queued = queued.slice(queued.indexOf(started) + 1)
+  if (started?.request) await note($, started.request)
   await note($, { kind: 'turnStarted' })
 }
 

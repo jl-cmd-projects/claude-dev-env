@@ -1,7 +1,7 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
 import { HIDDEN, LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
-import { nameFrom } from './strip.ts'
+import { isRefused, nameFrom } from './strip.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -113,8 +113,10 @@ export function attemptOf(call: ToolCall): string {
   return hashOf(request.sort().join('\n'))
 }
 
+const lastLine = (said: string): string => said.trimEnd().split('\n').at(-1) ?? ''
+
 export function outcomeOf(answer: ToolAnswer): ActionOutcome {
-  if (answer.isError && text(answer.text).includes(INTERRUPTED)) return 'stopped'
+  if (answer.isError && lastLine(text(answer.text)).startsWith(INTERRUPTED)) return 'stopped'
   return answer.deny !== undefined || answer.isError ? 'failed' : 'passed'
 }
 
@@ -133,7 +135,7 @@ const planItems = (listed: readonly unknown[]): PlanItem[] =>
   listed.map(entry => ({ title: shown(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
 
 export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | null {
-  if (helperOf(call) || outcomeOf(answer) !== 'passed') return null
+  if (helperOf(call) || isRefused(answer)) return null
   const tool = text(call.tool)
   if (tool.endsWith(PLAN_TOOL)) {
     if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']) }

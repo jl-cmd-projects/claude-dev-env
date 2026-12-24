@@ -8,6 +8,8 @@ import { EMPTY_JOURNAL } from './steps.ts'
 
 type Reply = Record<string, unknown> | Error
 
+let startOwnTurn: (text: string) => Promise<unknown>
+
 function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []): () => Journal {
   on('state.set', (_, e, next) => {
     if (e.key === 'journal') all.push((e.value as { value: Journal }).value)
@@ -20,7 +22,12 @@ function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []):
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
-  on('prompt.submit', (_, e) => (e.text.includes('BLOCKED') ? { drop: 'a hook said no' } : { text: e.text }))
+  on('prompt.submit', async (_, e) => {
+    if (e.text.includes('BLOCKED')) return { drop: 'a hook said no' }
+    if (e.text.includes('STALLED')) await new Promise(() => undefined)
+    if (e.turnId === undefined) await startOwnTurn(e.text)
+    return { text: e.text }
+  })
   on('classic.Stop' as never, (() => ({})) as never)
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   return () => all.at(-1) ?? EMPTY_JOURNAL
@@ -29,8 +36,11 @@ function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []):
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
 const bash = ($: Engine, id: string, command: string) => call($, { tool: 'Bash', tool_use_id: id, command, description: 'Check the work' })
 const plan = ($: Engine, ...steps: [string, string][]) => call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
-const prompt = ($: Engine, text: string, kind = 'composer', extra = {}) => $.prompt.submit({ text, wait: false, origin: { kind }, ...extra } as never)
-const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
+const startTurn = ($: Engine, text = '') => $.turn.start({ text, turnId: 't' })
+const prompt = ($: Engine, text: string, kind = 'composer', extra = {}) => {
+  startOwnTurn = own => startTurn($, own)
+  return $.prompt.submit({ text, wait: false, origin: { kind }, ...extra } as never)
+}
 const endTurn = ($: Engine, answer: string, extra = {}) => $.turn.complete({ answer, reason: 'answer', turnId: 't', durationMs: 1, isAborted: false, ...extra } as never)
 const say = ($: Engine, text: string, extra = {}) =>
   $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: text, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] }, ...extra } as never)
@@ -41,7 +51,6 @@ const actions = ({ actions }: Journal) => actions.map(action => [action.label, a
 test('a turn is recorded: the request, each step, each action, what it said and how it ended', async ($, on) => {
   const now = kept(on, { 'npm test': { result: {}, text: 'failed', isError: true } })
   await prompt($, 'Make the login test pass today')
-  await startTurn($)
   await plan($, ['Find the cause', 'in_progress'], ['Fix it', 'pending'])
   await say($, 'The cookie expires far too early. Let me run the tests.')
   await call($, { tool: 'Read', tool_use_id: 'a', file_path: '/work/login.ts' })
@@ -66,6 +75,17 @@ test('the task tools and the desktop plan tool are recorded as steps', async ($,
   await call($, { tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
   await call($, { tool: 'mcp__ccd_turn__update_plan', advance: true })
   expect(steps(now())).toEqual([['Build it', 'completed'], ['Test it', 'in_progress']])
+})
+
+test('a refused step call leaves the recorded steps as they were', async ($, on) => {
+  const replies: Record<string, Reply> = { TaskCreate: { result: { task: { id: '7', subject: 'Ship it' } } } }
+  const now = kept(on, replies)
+  await call($, { tool: 'TaskCreate', subject: 'Ship it' })
+  for (const refusal of [{ result: {}, isError: true }, { deny: 'not allowed' }, { result: { success: false } }]) {
+    replies.TaskUpdate = refusal
+    await call($, { tool: 'TaskUpdate', taskId: '7', status: 'completed' })
+    expect(steps(now())).toEqual([['Ship it', 'pending']])
+  }
 })
 
 test('words the session files a second time stay with the step they were said in', async ($, on) => {
@@ -109,20 +129,17 @@ test('only what a person sends is recorded as a request', async ($, on) => {
   await prompt($, 'Make the login test pass today')
   for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation', 'observer', 'observer-activity']) await prompt($, 'Some news that nobody typed', kind)
   await prompt($, 'A note the app added itself', 'composer', { isMeta: true })
-  await startTurn($)
   expect(now().request).toBe('Make the login test pass today')
   await prompt($, '/review the signup page for bugs', 'composer', { command: { name: 'review', args: '' } })
-  await startTurn($)
   expect(now().request).toBe('the signup page for bugs')
 })
 
 test('a prompt that a hook blocks leaves the record alone', async ($, on) => {
   const now = kept(on)
   await prompt($, 'Make the login test pass today')
-  await startTurn($)
   await bash($, 'a', 'npm test')
   await prompt($, 'BLOCKED and never run any of this')
-  await startTurn($)
+  await startTurn($, 'BLOCKED and never run any of this')
   expect(now().request).toBe('Make the login test pass today')
   expect(actions(now())).toEqual([['Check the work', 'passed']])
 })
@@ -130,13 +147,54 @@ test('a prompt that a hook blocks leaves the record alone', async ($, on) => {
 test('a message sent during a turn becomes the request when its own turn starts', async ($, on) => {
   const now = kept(on)
   await prompt($, 'Make the login test pass today')
-  await startTurn($)
   await prompt($, 'Afterwards write the release notes please', 'composer', { turnId: 't' })
   await bash($, 'a', 'npm test')
   await endTurn($, 'The login test passes.')
   expect([now().request, ...actions(now())]).toEqual(['Make the login test pass today', ['Check the work', 'passed']])
-  await startTurn($)
+  await startTurn($, 'Afterwards write the release notes please')
   expect(now().request).toBe('Afterwards write the release notes please')
+})
+
+for (const [what, start] of [
+  ['the person answers', ($: Engine) => prompt($, 'yes')],
+  ['a background task reports', ($: Engine) => prompt($, 'The build is done', 'task-notification')],
+  ['a shell command runs', ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
+] as const) {
+  test(`a message that never got a turn of its own is no request when ${what}`, async ($, on) => {
+    const now = kept(on)
+    await prompt($, 'Make the login test pass today')
+    await prompt($, 'The Safari case does not matter here', 'composer', { turnId: 't' })
+    await bash($, 'a', 'npm test')
+    await endTurn($, 'Shall I merge it?')
+    await start($)
+    expect([now().request, now().ask, ...actions(now())]).toEqual(['Make the login test pass today', 1, ['Check the work', 'passed']])
+  })
+}
+
+test('a message cut off while its hook runs is no request of the next turn', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Make the login test pass today')
+  void prompt($, 'STALLED tidy the old release notes').catch(() => undefined)
+  await prompt($, 'yes')
+  expect(now().request).toBe('Make the login test pass today')
+})
+
+test('a message waiting when the session is cleared is forgotten', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Make the login test pass today')
+  await prompt($, 'Afterwards write the release notes please', 'composer', { turnId: 't' })
+  await $.session.end({ reason: 'clear', sessionId: 's' } as never)
+  await startTurn($, 'Afterwards write the release notes please')
+  expect(now().request).toBe('')
+})
+
+test('a command that only prints the interrupt words keeps its own result', async ($, on) => {
+  const now = kept(on, { 'cat notes': { result: {}, text: '[Request interrupted by user]' }, 'npm test': { result: {}, text: 'Exit code 1\nexpected "[Request interrupted by user for tool use]"\n[Request interrupted by user] was missing: 1 failed\nfailed', isError: true } })
+  await bash($, 'a', 'npm test')
+  await bash($, 'b', 'npm test')
+  expect(stuckOn(now())?.id).toBe('b')
+  await bash($, 'c', 'cat notes')
+  expect(now().actions.at(-1)?.outcome).toBe('passed')
 })
 
 test('commands the person interrupts read stopped, and never stuck', async ($, on) => {
@@ -240,7 +298,6 @@ test('a secret never reaches the kept record', async ($, on) => {
   const all: Journal[] = []
   const now = kept(on, {}, all)
   await prompt($, 'Use password=Zq7canary to log in please')
-  await startTurn($)
   await say($, 'The login works with password=Zq7canary now. Let me use password=Zq7canary again.')
   await bash($, 'a', 'deploy --password Zq7canary')
   await plan($, ['log in with password=Zq7canary', 'in_progress'])
