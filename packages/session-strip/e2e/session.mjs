@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { stopLeftovers, stopWindowsTree } from './processes.mjs'
+
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const PLUGIN = path.resolve(HERE, '..')
 export const TEST_KEY = 'test-key-not-a-secret'
@@ -43,7 +45,8 @@ export function sandbox(defer) {
   const sweeper = spawn(process.execPath, [path.join(HERE, 'sweeper.mjs'), root], { detached: true, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
   sweeper.unref()
   sweeper.stdin.unref()
-  defer(() => {
+  defer(async () => {
+    await stopLeftovers(root)
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     sweeper.kill()
   })
@@ -115,6 +118,7 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
     })
   })
   defer(async () => {
+    if (child.exitCode === null && child.signalCode === null) await stopWindowsTree(child.pid)
     child.stdin.end()
     const timers = [setTimeout(() => child.kill('SIGTERM'), 100), setTimeout(() => child.kill('SIGKILL'), 5_000)]
     await exited
