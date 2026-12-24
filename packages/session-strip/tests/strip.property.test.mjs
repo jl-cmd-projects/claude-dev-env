@@ -207,6 +207,13 @@ test('a command or a secret never reaches the waiting line or the saved state', 
     `unlock with pin ${canary}`,
     `log in, pass ${canary}`,
     `send X-Auth: ${canary}`,
+    `open with DB_PASS ${canary}`,
+    `set USER_PIN: ${canary}`,
+    `tok\u200ben ${canary}`,
+    `pass\u0000word ${canary}`,
+    `se\u001b[31mcret ${canary}`,
+    `coo\ufeffkie ${canary}`,
+    `${'\u200b'.repeat(500)}password ${canary}`,
   ]
   for (const description of held) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
@@ -215,6 +222,8 @@ test('a command or a secret never reaches the waiting line or the saved state', 
   assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `deploy ${canary}`, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `cd app && deploy ${canary} --now`, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy ${canary}\n`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy  ${canary} now`, command: `cd app\ndeploy\t${canary}\n  now`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy \n ${canary}`, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
 })
 
@@ -223,6 +232,12 @@ test('plain descriptions keep their words', () => {
   for (const description of plain) {
     assert.equal(waitingOn({ background_tasks: [{ description, command: 'node --test tests/zebra.test.mjs', type: 'shell' }] }), description)
   }
+})
+
+test('codes and unseen characters in a name are left out of the row', () => {
+  const said = '\u001b[1mRun\u001b[0m the\n\u202etests\u0007'
+  assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
+  assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
 })
 
 test('tasks sharing a name are each still counted', () => {

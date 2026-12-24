@@ -39,7 +39,9 @@ const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
-const SECRET_LIKE = /\b(?:pin|pass|auth)\b|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g
+const UNSEEN = /\p{Cf}|(?![\s\u0085])\p{Cc}/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -175,10 +177,12 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
+const plain = (said: string): string => said.replace(TERMINAL_CODE, '').replace(UNSEEN, '').replace(/[\s\u0085]+/g, ' ').trim()
+
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
-  const isNamed = now === 'waiting' && state.waitingOn && !SECRET_LIKE.test(state.waitingOn)
-  return isNamed ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
+  const named = plain(state.waitingOn ?? '')
+  return now === 'waiting' && named && !SECRET_LIKE.test(named) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
 }
 
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
@@ -202,9 +206,9 @@ const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = text(description).slice(0, SCANNED)
-  const ran = text(command).trim()
-  const isFromCommand = ran !== '' && (ran.includes(said.trim()) || said.includes(ran))
+  const said = plain(text(description)).slice(0, SCANNED)
+  const ran = plain(text(command))
+  const isFromCommand = ran !== '' && (ran.includes(said) || said.includes(ran))
   const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
   const kind = text(type)
   return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
