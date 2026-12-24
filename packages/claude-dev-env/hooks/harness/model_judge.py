@@ -7,12 +7,15 @@ only when it is installed and signed in, so ``judge_executable`` checks both::
     claude on PATH, loggedIn false (a Claude Duet cloud container)   -> None
     claude on PATH, a status that is not JSON (an older claude)      -> its path
     no claude on PATH                                                -> None
+    local Windows session, no account has usage left                 -> None
 
 The status runs once per hook process for each path, in the environment the
 judge child gets, so the answer matches what the judge itself would see.
 ``judge_child_environment`` builds that environment: this process's variables
 without the parent session's id, messaging and ingress variables, marked as a
-review child so no hook runs inside it.
+review child so no hook runs inside it. On a local Windows PC with no
+``CLAUDE_CONFIG_DIR``, the child gets the home of the account ``account_broker.py``
+chooses, so a judge never signs in with the main home's account by default.
 """
 
 from __future__ import annotations
@@ -22,9 +25,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Mapping
+from pathlib import Path
 
+from hooks_constants.chosen_account_gate_constants import ACCOUNT_HOME_VARIABLE
+from hooks_constants.cloud_session import is_cloud_session
 from hooks_constants.model_judge_constants import (
+    ACCOUNT_CHOICE_TIMEOUT_SECONDS,
+    ALL_ACCOUNT_CHOICE_WORDS,
+    ALL_ACCOUNT_PICKER_PARTS,
     ALL_SIGN_IN_STATUS_WORDS,
     JUDGE_EXECUTABLE_NAME,
     SIGN_IN_STATUS_TIMEOUT_SECONDS,
@@ -39,6 +49,33 @@ from hooks_constants.turn_review_gate_constants import (
 )
 
 
+def _needs_account_choice() -> bool:
+    has_named_home = bool(os.environ.get(ACCOUNT_HOME_VARIABLE, "").strip())
+    return sys.platform == "win32" and not has_named_home and not is_cloud_session()
+
+
+@functools.cache
+def chosen_account_home() -> str | None:
+    """Return the home of the account the picker chooses, or None when it chooses none."""
+    picker_path = Path.home().joinpath(*ALL_ACCOUNT_PICKER_PARTS)
+    try:
+        completed_process = subprocess.run(
+            [sys.executable, str(picker_path), *ALL_ACCOUNT_CHOICE_WORDS],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding=SIGN_IN_TEXT_ENCODING,
+            errors="replace",
+            timeout=ACCOUNT_CHOICE_TIMEOUT_SECONDS,
+            creationflags=hidden_window_creation_flags(),
+            stdin=subprocess.DEVNULL,
+        )
+        decision = json.loads(completed_process.stdout)["decision"]
+        return decision["home"] or None if decision["action"] == "run" else None
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def judge_child_environment(all_extra_settings: Mapping[str, str] | None = None) -> dict[str, str]:
     """Return this process's environment without the parent session's variables, marked as a review child.
 
@@ -51,6 +88,9 @@ def judge_child_environment(all_extra_settings: Mapping[str, str] | None = None)
         if each_name not in ALL_PARENT_SESSION_VARIABLES
     }
     all_child_variables[REVIEW_CHILD_ENVIRONMENT_VARIABLE] = REVIEW_CHILD_MARKER
+    account_home = chosen_account_home() if _needs_account_choice() else None
+    if account_home is not None:
+        all_child_variables[ACCOUNT_HOME_VARIABLE] = account_home
     all_child_variables.update(all_extra_settings or {})
     return all_child_variables
 
@@ -84,6 +124,6 @@ def _is_signed_in(executable_path: str) -> bool:
 def judge_executable() -> str | None:
     """Return the path of the ``claude`` judge when it is installed and signed in, else None."""
     executable_path = shutil.which(JUDGE_EXECUTABLE_NAME)
-    if executable_path is None:
+    if executable_path is None or (_needs_account_choice() and chosen_account_home() is None):
         return None
     return executable_path if _is_signed_in(executable_path) else None
