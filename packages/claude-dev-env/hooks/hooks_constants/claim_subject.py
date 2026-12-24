@@ -14,13 +14,14 @@ from pathlib import PureWindowsPath
 
 from hooks_constants.shell_command_mutation import all_shell_write_subjects
 from hooks_constants.verify_before_acting_constants import (
-    ALL_NON_FILE_REDIRECTION_TARGETS,
     ALL_SHELL_TOOL_NAMES,
     COMMAND_KEY,
     COMMON_WORD_PATTERN,
+    DISCARDED_OUTPUT_PATTERN,
     GLOB_CHARACTER,
     HEDGE_PATTERN,
     OPTION_PREFIX,
+    OPTION_VALUE_SEPARATOR,
     PLURAL_ENDING_PATTERN,
     REDIRECTION_TARGET_QUOTES,
     ROOTED_PATH_PATTERN,
@@ -42,10 +43,10 @@ def _words(text: str) -> set[str]:
 
 
 def _token_words(token: str) -> set[str]:
-    """Return the words of an argument. A path gives its last name, its numbers and a glob's folder."""
+    """Return the words of an argument or an attached option value. A path gives its last name, its numbers and a glob's folder."""
+    if token.startswith(OPTION_PREFIX):
+        token = token.partition(OPTION_VALUE_SEPARATOR)[2]
     argument = token.strip(REDIRECTION_TARGET_QUOTES)
-    if token.startswith(OPTION_PREFIX) or argument.lower() in ALL_NON_FILE_REDIRECTION_TARGETS:
-        return set()
     if ROOTED_PATH_PATTERN.match(argument) or not any(map(str.isspace, argument)):
         path = PureWindowsPath(argument)
         all_plain_names = [each_name for each_name in path.parts if GLOB_CHARACTER not in each_name]
@@ -58,6 +59,7 @@ def _subject_words(tool_name: str, all_input_fields: dict[str, object]) -> set[s
     command = all_input_fields.get(COMMAND_KEY)
     if tool_name not in ALL_SHELL_TOOL_NAMES or not isinstance(command, str):
         return _words("\n".join(map(str, all_input_fields.values())))
+    command = DISCARDED_OUTPUT_PATTERN.sub(WORD_SEPARATOR, command)
     all_written_words = {
         each_word
         for each_subject in all_shell_write_subjects(command)

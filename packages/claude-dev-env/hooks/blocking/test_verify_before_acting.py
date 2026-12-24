@@ -518,7 +518,7 @@ RETRY_HEDGE = "The branch is missing my change, so their retry probably never tr
         (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
         ("The field is probably null.", 'git commit -qm "probably fixed" 2>/dev/null'),
-        (f"- The index.lock is left.\n- {RETRY_HEDGE}", "rm .git/index.lock"),
+        (f"# index.lock\n(The index.lock is left.) {RETRY_HEDGE}", "rm .git/index.lock"),
     ],
 )
 def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
@@ -544,6 +544,8 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
         ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
         ("Bash", "cache directory", "rm -rf build/directories/*.json"),
         ("Bash", "build", "ls build | xargs rm 2>/dev/null"),
+        ("Bash", "stale lock", "git commit -m \"$(cat <<'EOF'\nDrop the lock, see docs/a.md now\nEOF\n)\""),
+        ("Bash", "infra label", "gh pr edit 12 --add-label=infra"),
         ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
     ],
 )

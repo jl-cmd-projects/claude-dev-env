@@ -143,12 +143,14 @@ HEDGE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 WORD_SEPARATOR = " "
-SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n(?=\s*(?:\n|(?:[-*+]|\d+[.)])\s))")
+SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])[^\w\s]*\s+|\n")
 SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
 PLURAL_ENDING_PATTERN = re.compile(r"(?:ie|e|y)?(?:(?<!s)s)?$")
 OPTION_PREFIX = "-"
+OPTION_VALUE_SEPARATOR = "="
+DISCARDED_OUTPUT_PATTERN = re.compile(r"[\d&]?>+\s*(?:/dev/null|\$null|nul)\b", re.IGNORECASE)
 GLOB_CHARACTER = "*"
-ROOTED_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\]|[~.$]")
+ROOTED_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\]|[~.]|\$(?!\()")
 COMMON_WORD_PATTERN = re.compile(
     r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|each|"
     r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|like|may|"
