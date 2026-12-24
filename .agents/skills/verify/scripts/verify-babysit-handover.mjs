@@ -142,14 +142,14 @@ function checksFor(plain, gated) {
 function doctor() {
     const groups = gateGroups();
     const signIn = signInStatus();
-    const unquotedPaths = [PACKAGE, tmpdir()];
+    const shellPaths = [PACKAGE, tmpdir()];
     const checks = [
         ...['claude', 'python3'].map(program => {
             const version = spawnSync(program, ['--version'], { encoding: 'utf8' });
             return [`${program} on PATH`, version.status === 0, version.error?.message ?? version.stdout.trim()];
         }),
         ['claude signed in', signIn.status === 0, signIn.status === 0 ? '' : signIn.error?.message ?? (signIn.stderr.trim() || signIn.stdout.trim())],
-        ['checkout and temp paths are shell safe', unquotedPaths.every(path => SHELL_SAFE_PATH.test(path)), unquotedPaths.join(', ')],
+        ['checkout and temp paths are shell safe', shellPaths.every(path => SHELL_SAFE_PATH.test(path)), shellPaths.join(', ')],
         ...GATE_COMMANDS.map(name => [`${name} registered`, groups.some(({ hooks }) => hooks.some(({ command }) => command.includes(name))), groups.map(({ matcher }) => matcher).join(', ')]),
     ];
     for (const [name, isMet, detail] of checks) console.log(`${isMet ? 'PASS' : 'FAIL'} ${name} ${detail}`);
