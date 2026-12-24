@@ -354,6 +354,14 @@ test('a tag or a fence that opens after a secret name hides what it holds', () =
   expect(redact('port: 80\npassword: <code>abc</code>\nhost: a')).toBe('port: 80\npassword: [hidden]')
 })
 
+test('a value held by a tag that names a secret is hidden, and the tags stay', () => {
+  for (const [open, close] of [['<password>', '</password>'], ['<api_key type="live">', '</api_key>'], ['<wsse:Password>', '</wsse:Password>']] as const)
+    for (const held of [CANARY, `\n  ${CANARY}\n`, `my ${CANARY}`, `<![CDATA[a<${CANARY}]]>`]) expect(redact(`<user>bob</user>${open}${held}${close} and restart`)).toBe(`<user>bob</user>${open}[hidden]${close} and restart`)
+  for (const cut of ['', '</pass', '</user>']) expect(redact(`<password>${CANARY}${cut}`)).toBe(`<password>[hidden]${cut}`)
+  for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
+  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.']) expect(redact(said)).toBe(said)
+})
+
 const COMPOSED_NAMES = ['password', 'token', 'DB_PASSWORD', 'client secret', '**password**', '"password"', 'Authorization']
 const COMPOSED_FLAGS = ['--token ', '--password=', '--auth \\\n', 'fetch -u admin:', 'mysql -p', 'Authorization: Bearer ', 'postgres://a:']
 const COMPOSED_BLOCKS = ['<code>', '<b>x</b> <code>', '<details><summary>Show</summary>\n', '```sh\n', '````\n', '~~~\n', '<<EOF\n', '|\n  ']
@@ -575,7 +583,7 @@ test('the start of a long text shows no part of a secret that the cut runs throu
 const HOSTILE = ['\u001b]', '\u009d', '\u001b[', '\u009b0', '\u001b\u001b[31m[', '\u001b[\u001b[31m32m', '\u0000', '\r', '\u0000--token\u0000', 'password:\r', 'TOKEN=a\u0000', '\u001b]8;;', 'a\u0000b ']
 
 test('runs of openers, nested codes and control characters are masked quickly', () => {
-  for (const unit of [...HOSTILE, `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
+  for (const unit of [...HOSTILE, '<token>', '<token> a', '<token b', `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
     const started = Date.now()
     redact(unit.repeat(Math.ceil(9000 / unit.length)))
     expect({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: Date.now() - started < 1000 }).toEqual({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: true })
