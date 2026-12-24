@@ -25,7 +25,7 @@ const STILL_LIMIT_MS = 20_000;
 const CARET_BYTES = 3_000;
 const BAND_SETTLES_MS = 12_000;
 const PAINT_MS = 1_500;
-const GRAY_EDGES = '<fontconfig><match target="pattern"><edit name="rgba" mode="assign"><const>none</const></edit></match></fontconfig>';
+const GRAY_EDGES = '<fontconfig><include>/etc/fonts/fonts.conf</include><match target="font"><edit name="rgba" mode="assign"><const>none</const></edit></match></fontconfig>';
 export const EDGE_COLOR = '#ff00aa';
 export const TOOLS = ['claude', 'convert', 'curl', 'dbus-run-session', 'dpkg-deb', 'import', 'openbox', 'Xvfb', 'xdotool'];
 
@@ -80,7 +80,7 @@ export function unpack({ version, file, sha256 }) {
 /** Passes on nothing of the caller's environment but the search path, and the proxy when the app has its engine to download. */
 function cleanEnvironment(home, isOnline) {
     const proxies = PROXIES.map(name => [name, isOnline ? process.env[name] : CLOSED_PORT]).filter(([, address]) => address);
-    return { HOME: home, LANG: 'C.UTF-8', PATH: process.env.PATH, TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_RUNTIME_DIR: join(home, 'runtime'), ...Object.fromEntries(proxies) };
+    return { FONTCONFIG_FILE: join(home, 'fonts.conf'), HOME: home, LANG: 'C.UTF-8', PATH: process.env.PATH, TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_RUNTIME_DIR: join(home, 'runtime'), ...Object.fromEntries(proxies) };
 }
 
 function writeJson(path, content) {
@@ -94,8 +94,7 @@ function makeHome(home, mod, calls, isOnline) {
     mkdirSync(environment.XDG_RUNTIME_DIR, { mode: 0o700 });
     mkdirSync(environment.TMPDIR);
     mkdirSync(join(home, 'work'));
-    mkdirSync(join(home, '.config', 'fontconfig'), { recursive: true });
-    writeFileSync(join(home, '.config', 'fontconfig', 'fonts.conf'), GRAY_EDGES);
+    writeFileSync(environment.FONTCONFIG_FILE, GRAY_EDGES);
     const certificates = join('.pki', 'nssdb');
     for (const file of isOnline ? CERTIFICATE_FILES.filter(each => existsSync(join(homedir(), certificates, each))) : []) cpSync(join(homedir(), certificates, file), join(home, certificates, file));
 
@@ -189,7 +188,7 @@ async function sendPrompt(environment, log) {
 
 /** Saves the window at a moment when the tree asks for the same counts before and after, so that the picture and the tree belong together. */
 async function savePicture(environment, picture, treeFile) {
-    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
+    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8') || 'null') : undefined);
     const deadline = Date.now() + STILL_LIMIT_MS;
     while (Date.now() < deadline) {
         const before = readTree();
