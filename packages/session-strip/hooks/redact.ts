@@ -129,9 +129,9 @@ const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\
 const SECRET_TAG = `<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>`
 const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
 const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
-const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>]|-(?:based|like|style|only|protected|free|related)\\b)'
+const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>*&\\u2019\\u201d\\u2026]|-(?:based|like|style|only|protected|free|related)\\b)'
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
-const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?=(<|\\s*\\n|(?!${NO_VALUE})\\S)?)(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
+const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
 const SECRET_TAG_END = new RegExp(`${CLOSES_A_TAG}(${NAMED})\\s*>`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
@@ -267,7 +267,7 @@ function hidden(text: string): Masked {
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG), end + LONGEST_READ)
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(SECRET_TAG_END), ([, name]) => name))
-  const open = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)].find(([, name, valueStart]) => valueStart !== undefined || closedLater.has(name))
+  const open = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)].find(([, name]) => closedLater.has(name))
   return hidden(open ? `${text}</${open[1]}>` : text)
 }
 

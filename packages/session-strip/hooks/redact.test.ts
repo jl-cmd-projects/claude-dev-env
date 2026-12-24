@@ -361,7 +361,7 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
   for (const held of [`<b>${CANARY}</b>`, `<value>\n  ${CANARY}\n</value>`]) expect(redact(`<password>${held}</password> and restart`)).toBe('<password>[hidden]</password> and restart')
   for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
   for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
-  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works']) expect(redact(said)).toBe(said)
+  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now']) expect(redact(said)).toBe(said)
 })
 
 test('a value in a secret tag that a cut runs through is hidden', () => {
@@ -371,8 +371,11 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     expect(redactUpTo(`Use ${open}${long}</password>`, 100, 30000)).not.toContain(CANARY)
     expect(closingPart(`Use ${open}${long}</password>\nAll merged.`)).not.toContain(CANARY)
   }
-  const placeholder = `Replace <token> in the file. ${'All merged. '.repeat(900)}`
-  expect(redact(placeholder)).toContain('Replace <token> in the file. All merged.')
+  for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
+    const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
+    expect(redact(said)).toContain(`${placeholder}All merged.`)
+    expect(closingPart(said)).toContain('All merged.')
+  }
 })
 
 const COMPOSED_NAMES = ['password', 'token', 'DB_PASSWORD', 'client secret', '**password**', '"password"', 'Authorization']
