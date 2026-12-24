@@ -1,6 +1,18 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import { CALLS, EDGE_COLOR, MOD, REFUSALS_FILE, TREE_FILE } from './run'
+
+let published = Promise.resolve()
+
+/** Swaps each file in whole and in order, so that the driver never reads half of one. */
+function publish($: EngineInterface, file: string, text: string) {
+  const write = async () => {
+    await $.fs.write(`${file}.partial`, text)
+    await $.fs.rename(`${file}.partial`, file)
+  }
+  published = published.then(write, write)
+  return published
+}
 
 export const register: Register = on => {
   let hasCalled = false
@@ -14,14 +26,14 @@ export const register: Register = on => {
       const ran = await $.tool.call(call as never)
       if (ran.deny || ran.isError) refusals.push(`${JSON.stringify(call)}: ${ran.deny ?? ran.text}`)
     }
-    await $.fs.write(REFUSALS_FILE, refusals.join('\n'))
+    await publish($, REFUSALS_FILE, refusals.join('\n'))
     return started
   })
 
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const { Box } = $.ui.resolve(e)
     const band = await next(e)
-    await $.fs.write(TREE_FILE, JSON.stringify(e.props.rows.find(row => row.plugin === MOD)?.tree ?? null))
+    await publish($, TREE_FILE, JSON.stringify(e.props.rows.find(row => row.plugin === MOD)?.tree ?? null))
     const edge = () => <Box width="100%" height={0.3} backgroundColor={EDGE_COLOR} />
     return (
       <Box flexDirection="column">

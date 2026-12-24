@@ -186,6 +186,7 @@ export const CODEX_NATIVE_ROUTING_MATCHER = 'multi_agent_v1__spawn_agent';
 export const CODEX_TASK_STOP_SCRIPT = 'open_tasks_stop_gate.py';
 export const ALL_CODEX_NATIVE_STOP_HOOK_SCRIPT_NAMES = new Set([CODEX_TASK_STOP_SCRIPT]);
 export const ALL_CODEX_EXCLUDED_USER_PROMPT_SUBMIT_HOOK_SCRIPT_NAMES = new Set([
+    'chosen_account_gate.py',
     'turn_review_gate.py',
 ]);
 export const CODEX_RECALL_SCRIPT = 'compaction_recall_prompt.py';
