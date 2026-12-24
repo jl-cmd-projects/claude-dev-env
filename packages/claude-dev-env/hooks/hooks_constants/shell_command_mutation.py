@@ -213,10 +213,10 @@ def _line_is_mutating(command_line: str) -> bool:
 def is_mutating_shell_command(command: str) -> bool:
     """Return True when any line of the command, or of a command string it wraps, writes.
 
-    A quoted GraphQL query goes onto one line first, because the scan reads line by line.
+    The scan reads line by line, so the quoted query of a ``gh api`` call goes onto one line first.
     """
     one_line_query_command = GRAPHQL_QUOTED_QUERY_PATTERN.sub(
-        lambda each_match: WORD_SEPARATOR.join(each_match.group().split()), command
+        lambda each_match: each_match[1] + WORD_SEPARATOR.join(each_match[2].split()), command
     )
     return any(
         _line_is_mutating(each_line)

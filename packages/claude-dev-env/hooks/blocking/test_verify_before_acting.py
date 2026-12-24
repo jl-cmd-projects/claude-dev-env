@@ -407,7 +407,7 @@ def test_should_allow_a_write_after_clean_reasoning(
         ("Bash", "gh pr view 8 --json reviews"),
         ("Bash", "gh api graphql -f query='query{viewer{login}}' --jq .data"),
         ("Bash", "gh api graphql -F number=12 -f query='{ viewer { login } }'"),
-        ("Bash", "gh api graphql -f query='query($n: Int!) {\n  node(n: $n) { id }\n}' -F n=12"),
+        ("Bash", "gh api graphql -F o='x' \\\n -f query='query($n: Int!) {\n  node(n: $n) { id }\n}' -F n=12"),
         ("Bash", "gh api --paginate graphql -f query='\n  query { viewer { login } }\n'"),
     ],
 )
@@ -502,8 +502,10 @@ def test_should_pass_a_read_only_command_untouched(
         ("Bash", "cd x # the PR's thread\ngh api graphql -f query='\nmutation { b }\n'"),
         ("Bash", "ls # it's\ngit push && gh api graphql -f query='\nquery { b }\n'"),
         ("Bash", 'git commit -m "fix: thing\n\n#123"'),
+        ("Bash", "grep -rn \"query='{\" src\ngit push origin 'main'"),
+        ("Bash", "# call gh api graphql -f query='{\nrm -rf 'build dir'"),
         ("Bash", "gh api graphql -f query='{ a }' -F query=@change.graphql"),
-        ("Bash", 'gh api graphql -f query="{ $CHANGE }"'),
+        ("Bash", 'gh api graphql -f query="query { a } $CHANGE"'),
         ("PowerShell", "Get-ChildItem *.tmp | % {Remove-Item $_}"),
     ],
 )
