@@ -8,7 +8,9 @@ cloud start in ``.claude/cloud-start.json``::
 
 A cloud start for that repository gets the declared environment and starts from
 the declared source, whose setup prepares the session. The prompt opens with a
-line that names the work repository, and its branch when origin holds it::
+line that names the work repository, and its branch when origin held it at the
+last fetch. The checkout is the session's project folder, or the payload's
+folder when no project is set::
 
     target cloud, from the declaring checkout -> all three filled in
     target cloud, another environment named   -> no output
@@ -27,6 +29,7 @@ there the hook refuses the call and names the values to send.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -57,6 +60,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     GIT_TIMEOUT_SECONDS,
     GITHUB_ORIGIN_PATTERN,
     PERMISSION_MODE_KEY,
+    PROJECT_DIRECTORY_VARIABLE,
     PROMPT_INPUT_KEY,
     PROMPT_REQUEST_TEMPLATE,
     PROMPT_SEPARATOR,
@@ -102,7 +106,7 @@ def checkout_repository(directory: str) -> str:
 
 
 def pushed_branch(directory: str, branch: str) -> str:
-    """Return the branch when origin holds it, or an empty string, as for a detached checkout."""
+    """Return the branch when origin held it at the last fetch, or an empty string, as for a detached checkout."""
     if branch == DETACHED_BRANCH_NAME:
         return ""
     reference = PUSHED_BRANCH_REFERENCE_TEMPLATE.format(branch=branch)
@@ -142,7 +146,7 @@ def work_line_for(directory: str, work_repository: str, checked_out_branch: str)
         checked_out_branch: The branch git reports for the checkout.
 
     Returns:
-        The line, naming the branch only when origin holds it.
+        The line, naming the branch only when origin held it at the last fetch.
     """
     branch = pushed_branch(directory, checked_out_branch)
     line_template = WORK_BRANCH_LINE_TEMPLATE if branch else WORK_LINE_TEMPLATE
@@ -197,7 +201,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     start_input = all_hook_payload.get(TOOL_INPUT_KEY)
     if not isinstance(start_input, dict) or start_input.get(TARGET_INPUT_KEY) != CLOUD_TARGET:
         return None
-    directory = str(all_hook_payload.get(CWD_KEY) or "")
+    directory = os.environ.get(PROJECT_DIRECTORY_VARIABLE) or str(all_hook_payload.get(CWD_KEY) or "")
     top_folder, _, checked_out_branch = git_output(directory, *ALL_CHECKOUT_ARGUMENTS).partition("\n")
     declared = declared_start(top_folder) if start_input.get(PROMPT_INPUT_KEY) and top_folder else None
     named = (start_input.get(ENVIRONMENT_INPUT_KEY), start_input.get(REPOSITORY_INPUT_KEY))

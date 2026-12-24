@@ -22,6 +22,7 @@ PROMPT_INPUT_KEY = "prompt"
 TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
 CWD_KEY = "cwd"
+PROJECT_DIRECTORY_VARIABLE = "CLAUDE_PROJECT_DIR"
 PERMISSION_MODE_KEY = "permission_mode"
 AUTO_PERMISSION_MODE = "auto"
 DENY_DECISION = "deny"
@@ -43,14 +44,14 @@ WORK_BRANCH_LINE_TEMPLATE = (
 PROMPT_SEPARATOR = "\n\n"
 DEFAULTS_CONTEXT_TEMPLATE = (
     'This session starts from {repository} on "{environment}", '
-    "as this repository's {declaration} declares. Name another environment to opt out."
+    "as this repository's {declaration} declares. Name another environment or repository to opt out."
 )
 PROMPT_REQUEST_TEMPLATE = ' Open the prompt with this line: "{work_line}"'
 AUTO_MODE_REFUSAL_TEMPLATE = (
     'This cloud start is missing its declared values. '
     'Send this same call again with environment "{environment}" and '
     'repository "{repository}".{prompt_request} '
-    "This repository's {declaration} declares them. To use another environment on purpose, name it. "
+    "This repository's {declaration} declares them. To use another environment or repository on purpose, name it. "
     "Auto mode has already reviewed this call, so a hook that changes it would lose this call "
     "and the others sent with it."
 )

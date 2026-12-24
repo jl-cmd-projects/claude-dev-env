@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,11 @@ def _checkout(tmp_path: Path, declaration: str = DECLARATION, pushed: bool = Fal
 
 
 def _run_hook(
-    directory: Path, permission_mode: str = "default", tool_name: str = "mcp__ccd_session__start_session", **start_input: str
+    directory: Path,
+    permission_mode: str = "default",
+    tool_name: str = "mcp__ccd_session__start_session",
+    project_directory: str = "",
+    **start_input: str,
 ) -> dict[str, object] | None:
     hook_payload = {
         "hook_event_name": "PreToolUse",
@@ -42,7 +47,12 @@ def _run_hook(
         "permission_mode": permission_mode,
     }
     completed = subprocess.run(
-        [sys.executable, str(HOOK_SCRIPT)], input=json.dumps(hook_payload), capture_output=True, text=True, check=True
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(hook_payload),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": project_directory},
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return json.loads(completed.stdout)["hookSpecificOutput"] if completed.stdout else None
 
@@ -67,6 +77,13 @@ def test_should_only_add_the_environment_when_the_source_is_named(tmp_path: Path
     refusal = _run_hook(directory, "auto", repository=SOURCE_REPOSITORY)["permissionDecisionReason"]
     assert ENVIRONMENT in refusal
     assert WORK_REPOSITORY not in refusal
+
+
+def test_should_read_the_project_folder_when_the_shell_is_elsewhere(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    decision = _run_hook(tmp_path, project_directory=str(_checkout(project)))
+    assert decision["updatedInput"]["environment"] == ENVIRONMENT
 
 
 def test_should_leave_out_a_branch_origin_does_not_hold(tmp_path: Path) -> None:
