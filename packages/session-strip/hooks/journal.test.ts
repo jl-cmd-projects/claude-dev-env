@@ -1,0 +1,160 @@
+import { expect, test } from 'claude-code/testing'
+
+import type { Journal } from '../types'
+import { attemptOf } from './calls.ts'
+import { record, stuckOn } from './journal.ts'
+import type { JournalEvent, Labels } from './journal.ts'
+import { HIDDEN } from './redact.ts'
+import { EMPTY_JOURNAL } from './steps.ts'
+
+const FAKE = 'FAKE-not-a-secret-0000'
+
+const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
+
+const asked = (goal: string, isCommand = false): JournalEvent => ({ kind: 'prompted', goal, request: goal, isCommand })
+const planned = (...statuses: string[]): JournalEvent => ({ kind: 'planned', items: statuses.map((status, index) => ({ title: `Step ${'ABCDEFGH'[index]}`, status })) })
+const started = (id: string, shape: 'look' | 'run' | 'change' | 'helper' = 'look', label = id): JournalEvent => ({ kind: 'actionStarted', id, shape, label, place: 'Code', attempt: label })
+const ended = (id: string, outcome: 'passed' | 'failed' = 'passed', shape: 'look' | 'run' | 'change' | 'helper' = 'look', helperId = ''): JournalEvent => ({ kind: 'actionEnded', id, shape, outcome, helperId })
+const task = (id: string, status: string): JournalEvent => ({ kind: 'taskChanged', id, title: '', status })
+const spawned = (helperId: string, callId: string): JournalEvent => ({ kind: 'helperStarted', helperId, callId, parentId: '', name: helperId })
+const labels = (ask: number, change: Partial<Labels> = {}): Labels => ({ kind: 'labelled', ask, batch: [], learnedStepId: '', adds: '', moves: [], shortSteps: [], askedInStepId: '', doing: '', title: '', isNewStep: false, learned: '', ...change })
+
+const steps = (journal: Journal): string[] => journal.steps.map(step => `${step.status} ${step.title}`)
+const actions = (journal: Journal): string[] => journal.actions.map(action => `${journal.steps.find(step => step.id === action.stepId)?.title}: ${action.label} ${action.outcome}`)
+
+test('a scripted run leaves its steps, actions and helpers in the record', () => {
+  const journal = run([
+    asked('Make the login test pass today'),
+    { kind: 'turnStarted' },
+    planned('in_progress', 'pending'),
+    started('read', 'look', 'Read login.ts'),
+    ended('read'),
+    started('survey', 'helper', 'Helper: survey'),
+    spawned('h1', 'survey'),
+    { kind: 'helperCalled', helperId: 'h1' },
+    { kind: 'helperCalled', helperId: 'h1' },
+    ended('survey', 'passed', 'helper', 'h1'),
+    planned('completed', 'in_progress'),
+    started('test', 'run', 'Run the tests'),
+    ended('test', 'failed', 'run'),
+  ])
+  expect(steps(journal)).toEqual(['completed Step A', 'in_progress Step B'])
+  expect(actions(journal)).toEqual(['Step A: Read login.ts passed', 'Step A: Helper: survey running', 'Step B: Run the tests failed'])
+  expect(journal.actions[1]?.helpers).toEqual([{ id: 'h1', isRunning: true }])
+  expect(journal.actions[1]?.helperCalls).toBe(2)
+  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, { kind: 'turnEnded', isAnswered: true, question: 'Ship it today?' }], journal)
+  expect(closed.actions[1]?.outcome).toBe('passed')
+  expect([closed.ending, closed.question]).toEqual(['finished', 'Ship it today?'])
+})
+
+test('bug 2: work done before any step starts comes ahead of the planned steps', () => {
+  const early = run([planned('completed', 'pending', 'pending'), started('read')])
+  expect(steps(early)).toEqual(['completed Step A', 'in_progress ', 'pending Step B', 'pending Step C'])
+  expect(steps(run([planned('completed', 'in_progress', 'pending')], early))).toEqual(['completed Step A', 'completed ', 'in_progress Step B', 'pending Step C'])
+})
+
+test('bug 6: one task at a time is under way', () => {
+  const two = run([
+    { kind: 'taskAdded', id: '1', title: 'Build it' },
+    { kind: 'taskAdded', id: '2', title: 'Test it' },
+    task('1', 'in_progress'),
+    task('2', 'in_progress'),
+  ])
+  expect(steps(two)).toEqual(['paused Build it', 'in_progress Test it'])
+  expect(steps(run([task('2', 'completed')], two))).toEqual(['in_progress Build it', 'completed Test it'])
+  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['paused Build it'])
+})
+
+test('a new request starts over, a short follow-up keeps the goal, and unfinished steps stay', () => {
+  const first = run([asked('Make the login test pass today'), planned('completed', 'in_progress'), started('read'), ended('read')])
+  const followed = run([asked('yes')], first)
+  expect([followed.ask, followed.goal]).toEqual([1, 'Make the login test pass today'])
+  const next = run([asked('review the signup page', true)], first)
+  expect([next.ask, next.goal]).toEqual([2, 'review the signup page'])
+  expect(steps(next)).toEqual(['completed Step A', 'in_progress Step B'])
+  expect(actions(next)).toEqual(['Step B: read passed'])
+  const fresh = run([planned('completed'), asked('Write the release notes for Friday')], first)
+  expect([fresh.steps, fresh.actions, fresh.learned]).toEqual([[], [], ''])
+})
+
+test('two helpers started together each keep their own calls, whichever reports first', () => {
+  const running = run([
+    planned('in_progress'),
+    started('one', 'helper'),
+    started('two', 'helper'),
+    { kind: 'helperCalled', helperId: 'late' },
+    spawned('late', 'two'),
+    spawned('early', 'one'),
+    { kind: 'helperCalled', helperId: 'late' },
+  ])
+  expect(running.actions.map(action => [action.id, action.helperCalls])).toEqual([['one', 0], ['two', 2]])
+  const reported = run([{ kind: 'helperEnded', helperId: 'late', outcome: 'passed' }], running)
+  expect(reported.actions.map(action => action.outcome)).toEqual(['running', 'passed'])
+})
+
+test('a helper met without its starting call is named once the name arrives', () => {
+  const met = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }])
+  expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
+})
+
+test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
+  const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
+  expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])
+  const replaced = run([{ kind: 'planned', items: [{ title: 'Write the notes', status: 'in_progress' }] }], advanced)
+  expect(steps(replaced)).toEqual(['completed Step A', 'in_progress Write the notes'])
+  expect(replaced.steps[0]?.origin).toBe('past')
+})
+
+test('the same run failing again is stuck until another run passes', () => {
+  const failing = (id: string): JournalEvent[] => [started(id, 'run', 'check'), ended(id, 'failed', 'run')]
+  const twice = run([planned('in_progress'), ...failing('a'), started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
+  expect(stuckOn(twice)?.id).toBe('b')
+  expect(stuckOn(run([started('other', 'run'), ended('other', 'passed', 'run')], twice))).toBeNull()
+})
+
+test('labels for an earlier request are dropped, and a new group takes its batch of actions', () => {
+  const grouped = run([asked('Rebuild the checkout page today'), started('a'), ended('a')])
+  expect(run([labels(0, { adds: 'late' })], grouped)).toBe(grouped)
+  const titled = run([labels(1, { batch: ['a'], title: 'Learn the page' })], grouped)
+  const split = run([started('b'), ended('b'), labels(1, { batch: ['b'], title: 'Make the change', isNewStep: true, learned: 'The page loads slowly' })], titled)
+  expect(actions(split)).toEqual(['Learn the page: a passed', 'Make the change: b passed'])
+  expect(split.steps.map(step => step.learned)).toEqual(['', 'The page loads slowly'])
+})
+
+test('a call reported twice is one action', () => {
+  expect(run([started('same'), ended('same'), started('same'), ended('same')]).actions).toHaveLength(1)
+})
+
+test('the record hides every text it is handed, task ids used as words included', () => {
+  const said = `password=${FAKE}`
+  const journal = run([
+    { kind: 'prompted', goal: said, request: said, isCommand: false },
+    { kind: 'planned', items: [{ title: said, status: said }] },
+    { kind: 'taskAdded', id: said, title: said },
+    { kind: 'taskChanged', id: said, title: said, status: 'in_progress' },
+    { kind: 'actionStarted', id: 'a', shape: 'run', label: said, place: said, attempt: said },
+    { kind: 'helperStarted', helperId: 'h1', callId: 'gone', parentId: '', name: said },
+    { kind: 'helperCalled', helperId: 'h2' },
+    { kind: 'helperNamed', helperId: 'h2', name: said },
+    { kind: 'asked', question: said },
+    { kind: 'waited', on: said },
+    { kind: 'said', intention: said, learned: said },
+    labels(1, { adds: said, moves: [{ label: said, stepIds: [said] }], shortSteps: [{ stepId: 'plan:1', short: said }], doing: said, learned: said }),
+  ])
+  const ended = run([{ kind: 'turnEnded', isAnswered: true, question: said }], journal)
+  expect(JSON.stringify([journal, ended])).not.toContain(FAKE)
+  expect(journal.steps.map(step => step.id)).toContain(`task:password=${HIDDEN}`)
+  expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
+})
+
+test('a call id that looks generated is kept, so the call still ends', () => {
+  const callId = `toolu_${'a1'.repeat(12)}`
+  expect(run([started(callId), ended(callId)]).actions.map(action => [action.id, action.outcome])).toEqual([[callId, 'passed']])
+})
+
+test('the mark of an attempt is made from the request with its secrets hidden', () => {
+  const marks = (value: string): string[] =>
+    [{ tool: 'Bash', command: `export API_TOKEN=${value}` }, { tool: 'mcp__made_up__login', password: value }, { tool: 'mcp__made_up__send', headers: { Authorization: `Bearer ${value}` } }].map(attemptOf)
+  expect(marks(FAKE)).toEqual(marks('FAKE-another-value-1111'))
+  expect(attemptOf({ tool: 'Bash', command: 'npm test' })).not.toBe(attemptOf({ tool: 'Bash', command: 'npm run build' }))
+})

@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { labelOf, placeOf, planChange, questionOf } from './calls.ts'
+import { kindAtEnd, kindAtStart, labelOf, placeOf, planChange, questionOf } from './calls.ts'
+import type { ToolCall } from './calls.ts'
 import { HIDDEN } from './redact.ts'
 
 const FAKE = 'FAKE-not-a-secret-0000'
@@ -16,6 +17,20 @@ for (const [what, call, name, place] of NAMES) {
   test(`${what} gets a name and a place`, () => {
     expect(labelOf(call)).toBe(name)
     expect(placeOf(call)).toBe(place)
+  })
+}
+
+const KINDS: readonly [string, ToolCall, string, string, string][] = [
+  ['a command', { tool: 'Bash', command: 'ls' }, 'run', 'look', 'run'],
+  ['a connected tool', { tool: 'mcp__notes__add_note' }, 'run', 'look', 'run'],
+  ['a read', { tool: 'Read', file_path: '/repo/a.ts' }, 'look', 'look', 'look'],
+  ['an edit', { tool: 'Edit', file_path: '/repo/a.ts' }, 'change', 'change', 'change'],
+  ['a helper', { tool: 'Agent', description: 'Survey' }, 'helper', 'helper', 'helper'],
+]
+
+for (const [what, call, atStart, afterReadOnly, afterOrdinary] of KINDS) {
+  test(`${what} has its kind at the start and at the end`, () => {
+    expect([kindAtStart(call), kindAtEnd(call, { isReadOnly: true }), kindAtEnd(call, {})]).toEqual([atStart, afterReadOnly, afterOrdinary])
   })
 }
 
