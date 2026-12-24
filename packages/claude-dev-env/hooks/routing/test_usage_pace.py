@@ -319,3 +319,33 @@ def test_should_keep_the_named_config_dir_over_the_session_account(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(two_account_user_home / ".claude"))
 
     assert usage_pace._read_session_ingress_bearer() == "token-main"
+
+
+def _sign_in(config_home: Path, access_token: str, expires_at: datetime) -> None:
+    login = {"accessToken": access_token, "expiresAt": int(expires_at.timestamp() * 1000)}
+    (config_home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": login}), encoding="utf-8")
+
+
+def test_should_read_the_first_usable_token_among_the_homes_of_the_session_account(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(timezone.utc)
+    for each_name in (".claude-blank", ".claude-expired", ".claude-live"):
+        _write_account_home(two_account_user_home, each_name, "uuid-shared", "")
+    _sign_in(two_account_user_home / ".claude-expired", "token-expired", now - timedelta(hours=1))
+    _sign_in(two_account_user_home / ".claude-live", "token-live", now + timedelta(hours=1))
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-shared")
+
+    assert usage_pace._read_session_ingress_bearer() == "token-live"
+
+
+def test_should_match_the_published_reading_on_any_home_of_the_session_account(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_account_home(two_account_user_home, ".claude-clean", "uuid-editor", "")
+    _publish_editor_reading(two_account_user_home, monkeypatch, datetime.now(timezone.utc) - timedelta(minutes=5))
+
+    assert usage_pace.fetch_usage_payload()["seven_day"] == {
+        "utilization": 35.0,
+        "resets_at": "2026-12-19T20:00:00Z",
+    }

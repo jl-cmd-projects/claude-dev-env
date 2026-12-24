@@ -44,6 +44,7 @@ from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_s
 from hooks_constants.thread_spawn_pace_hook_constants import (
     ADDITIONAL_CONTEXT_KEY,
     EFFORT_INPUT_KEY,
+    HUMAN_ORIGIN_KIND,
     IGNORE_USAGE_FLAG,
     IGNORE_USAGE_PROMPT,
     LAUNCH_FAILURE_ERROR_TEMPLATE,
@@ -52,6 +53,7 @@ from hooks_constants.thread_spawn_pace_hook_constants import (
     PACE_VERDICT_CONTEXT_MAXIMUM_CHARACTERS,
     PERMISSION_DECISION_REASON_KEY,
     PERMISSION_DENY,
+    QUEUED_PROMPT_COMMAND_MODE,
     RESHAPE_CONTEXT_PREFIX,
     THREAD_EFFORT_WHEN_OVER_PACE,
     THREAD_MODEL_WHEN_OVER_PACE,
@@ -61,6 +63,15 @@ from hooks_constants.thread_spawn_pace_hook_constants import (
     USAGE_PACE_TIMEOUT_SECONDS,
 )
 from hooks_constants.subagent_effort_route_constants import EFFORT_LEVELS_PATH, ROUTED_CONTEXT_TEMPLATE
+from hooks_constants.transcript_skill_scan_constants import (
+    ATTACHMENT_ENTRY_TYPE,
+    ATTACHMENT_FIELD,
+    ORIGIN_FIELD,
+    ORIGIN_KIND_FIELD,
+    QUEUED_COMMAND_ATTACHMENT_TYPE,
+    QUEUED_COMMAND_PROMPT_FIELD,
+    USER_ENTRY_TYPE,
+)
 from hooks_constants.usage_pace_constants import (
     EXIT_CODE_UNDER_PACE,
     EXIT_CODE_UNREADABLE,
@@ -186,22 +197,57 @@ def run_usage_pace() -> tuple[int, str]:
     return completed.returncode, completed.stdout
 
 
+def _origin_kind(all_fields: dict[str, object]) -> object:
+    origin = all_fields.get(ORIGIN_FIELD)
+    return origin.get(ORIGIN_KIND_FIELD) if isinstance(origin, dict) else None
+
+
+def _queued_typed_prompt(all_entry_fields: dict[str, object]) -> str | None:
+    queued = all_entry_fields.get(ATTACHMENT_FIELD)
+    if (
+        not isinstance(queued, dict)
+        or queued.get("type") != QUEUED_COMMAND_ATTACHMENT_TYPE
+        or queued.get("commandMode") != QUEUED_PROMPT_COMMAND_MODE
+        or queued.get("humanTurn") is not True
+        or _origin_kind(queued) != HUMAN_ORIGIN_KIND
+    ):
+        return None
+    return claude_prompt_text(
+        {**all_entry_fields, "type": USER_ENTRY_TYPE, "message": {"content": queued.get(QUEUED_COMMAND_PROMPT_FIELD)}}
+    )
+
+
+def _typed_prompt(all_entry_fields: dict[str, object]) -> str | None:
+    """Return the text a person typed in this record, or None when no person typed it.
+
+    ::
+
+        user record, turnOrigin human                                  -> its text
+        queued_command attachment, origin kind human, humanTurn true   -> its text
+        another session's message, a task notice, or a tool result     -> None
+
+    The chat file holds a prompt sent while the chat works as a
+    ``queued_command`` attachment.
+    """
+    if all_entry_fields.get("type") == ATTACHMENT_ENTRY_TYPE:
+        return _queued_typed_prompt(all_entry_fields)
+    origin_kind = _origin_kind(all_entry_fields)
+    if (
+        all_entry_fields.get("type") != USER_ENTRY_TYPE
+        or origin_kind not in (None, HUMAN_ORIGIN_KIND)
+        or all_entry_fields.get("turnOrigin", origin_kind) != HUMAN_ORIGIN_KIND
+    ):
+        return None
+    return claude_prompt_text(all_entry_fields)
+
+
 def _is_opt_out_prompt(transcript_line: str, session_id: str) -> bool:
     if IGNORE_USAGE_FLAG not in transcript_line:
         return False
     entry = parsed_object(transcript_line)
-    if (
-        entry is None
-        or entry.get("sessionId") != session_id
-        or entry.get("type") != "user"
-        or entry.get("forkedFrom") is not None
-    ):
+    if entry is None or entry.get("sessionId") != session_id or entry.get("forkedFrom") is not None:
         return False
-    origin = entry.get("origin")
-    origin_kind = origin.get("kind") if isinstance(origin, dict) else None
-    if origin_kind not in (None, "human") or entry.get("turnOrigin", origin_kind) != "human":
-        return False
-    prompt = claude_prompt_text(entry)
+    prompt = _typed_prompt(entry)
     return prompt is not None and bool(IGNORE_USAGE_PROMPT.match(prompt_without_reminders(prompt)))
 
 
