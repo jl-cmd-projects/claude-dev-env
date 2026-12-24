@@ -23,6 +23,7 @@ const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
+const SHELL_OUTPUT = '<bash-'
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let entering: Held | null = null
@@ -64,7 +65,8 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
 }
 
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
-  const started = entering ?? queued.findLast(held => held.text === text)
+  const sent = text.startsWith(SHELL_OUTPUT) ? null : entering
+  const started = sent ?? queued.findLast(held => held.text === text)
   entering = null
   if (started) queued = queued.slice(queued.indexOf(started) + 1)
   if (started?.request) await note($, started.request)

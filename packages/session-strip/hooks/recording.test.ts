@@ -172,13 +172,20 @@ for (const [what, start] of [
   })
 }
 
-test('a message cut off while its hook runs is no request of the next turn', async ($, on) => {
-  const now = kept(on)
-  await prompt($, 'Make the login test pass today')
-  void prompt($, 'STALLED tidy the old release notes').catch(() => undefined)
-  await prompt($, 'yes')
-  expect(now().request).toBe('Make the login test pass today')
-})
+for (const [what, start] of [
+  ['message', ($: Engine) => prompt($, 'yes')],
+  ['shell command', ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
+] as const) {
+  test(`a message cut off while its hook runs is no request of the next ${what}`, async ($, on) => {
+    const now = kept(on)
+    await prompt($, 'Make the login test pass today')
+    void prompt($, 'STALLED tidy the old release notes').catch(() => undefined)
+    await start($)
+    await endTurn($, 'Done.')
+    await startTurn($, 'STALLED')
+    expect([now().request, now().ask]).toEqual(['Make the login test pass today', 1])
+  })
+}
 
 test('a message waiting when the session is cleared is forgotten', async ($, on) => {
   const now = kept(on)
