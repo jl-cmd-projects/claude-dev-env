@@ -59,4 +59,13 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.reads('✅ Fully done. Nothing is left')
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
   })
+
+  test('a finished verdict reads could not tell when words after a secret were hidden', async t => {
+    const set = await stage(t, { side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
+    set.model.script('#go', [says('Fixed the token "refresh" bug.\nThe deploy is still open.')])
+    await set.session.ask('fix it #go')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done')
+    const asked = (await askedOfTheSmallModel(set)).filter(words => words.includes(LEFT))
+    assert.ok(asked.every(words => words.includes('Fixed the token [hidden]') && !words.includes('still open')))
+  })
 })

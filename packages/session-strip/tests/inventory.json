@@ -57,7 +57,8 @@
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
     "a description only the hider knows as secret gives way to the task type",
-    "a finished message that names a password is still judged done"
+    "a finished message that names a password is still judged done",
+    "a finished verdict reads could not tell when words after a secret were hidden"
   ] },
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
 ]

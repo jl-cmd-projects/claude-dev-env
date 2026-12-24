@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
-import { closingPart, redact } from './redact.ts'
+import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
@@ -15,10 +15,10 @@ const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
-  const said = closingPart(answer)
+  const { said, isMissingWords } = closingRead(answer)
   const label = said.trim() ? await $.model.classify(said, [FINISHED, LEFT]).catch(() => undefined) : undefined
   if (!isCurrent()) return
-  const outcome = verdictFrom(label)
+  const outcome = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
   if (outcome === 'done') {
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))

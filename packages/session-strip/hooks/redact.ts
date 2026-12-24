@@ -175,44 +175,93 @@ function withoutCodes(text: string): string {
   return held
 }
 
-function masked(text: string, found: Set<string>, hunt: (shown: string) => string = shown => shown): string {
-  const hide = (match: string, first?: unknown): string => {
-    const kept = typeof first === 'string' ? first : ''
-    const covered = match.slice(kept.length).trim().replace(/^\\?["']|\\?["']$/g, '')
-    for (const each of [covered, ...covered.split(/\s+/)]) found.add(each)
+const WHOLE_KEY = /^-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----\S*(?:\n[ \t]*(?:[\w-]+: [^\n]*|\S*))*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----$/
+const FULL_COUNT = /^(\d+) of \1\W*$/
+const LOGIN_SCHEME = /^(?:basic|bearer|token)\s+/i
+const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{1,3}|[\u201c-\u201e][^\u201c\u201d\n]*[\u201c\u201d]|\u2018[^\u2019\n]*\u2019)/
+const BETWEEN_WORDS = /[\s\u2013\u2014\u2026]+/
+const IN_A_WORD = /[^\p{P}|~<>+=$^`]/u
+const NEVER_IN_A_VALUE = /[^\u0000-\u024f\u2000-\u206f]|^(?:not|no|never)$/i
+
+function holdsMoreThanAValue(covered: string): boolean {
+  const said = covered.trim()
+  if (WHOLE_KEY.test(said) || FULL_COUNT.test(said)) return false
+  const rest = said.replace(LOGIN_SCHEME, '').replace(QUOTED_VALUE, 'x')
+  return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
+}
+
+type Masked = { text: string; wordCuts: readonly number[] }
+type Covered = 'plain' | 'value' | 'words'
+
+function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): Masked {
+  const wordCuts: number[] = []
+  let next = 0
+  let grown = 0
+  const keepCutsBefore = (end: number): void => {
+    for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
+  }
+  const text = held.text.replace(rule, (match: string, ...groups: unknown[]) => {
+    const kept = typeof groups[0] === 'string' ? groups[0] : ''
+    const covered = read(match.slice(kept.length))
+    if (covered === 'plain') return match
+    const end = (groups.at(-2) as number) + match.length
+    const start = end - match.length + kept.length
+    keepCutsBefore(start)
+    const isOverACut = held.wordCuts[next]! < end
+    while (held.wordCuts[next]! < end) next += 1
+    if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
+    grown += HIDDEN.length - (end - start)
     return `${kept}${HIDDEN}`
+  })
+  keepCutsBefore(Infinity)
+  return { text, wordCuts }
+}
+
+function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
+  const noted = (covered: string): Covered => {
+    const unquoted = covered.trim().replace(/^\\?["']|\\?["']$/g, '')
+    for (const each of [unquoted, ...unquoted.split(/\s+/)]) found.add(each)
+    return holdsMoreThanAValue(covered) ? 'words' : 'value'
   }
   let unnamed: string | undefined
-  const applied = (stages: readonly Stage[], said: string): string => {
+  const applied = (stages: readonly Stage[], said: Masked): Masked => {
     let held = said
     for (const [gate, rules] of stages) {
-      if (gate === ANY_NAME && held === unnamed) continue
-      if (gate.test(held)) held = rules.reduce((shown, rule) => shown.replace(rule, hide), held)
-      else unnamed = held
+      if (gate === ANY_NAME && held.text === unnamed) continue
+      if (gate.test(held.text)) held = rules.reduce((shown, rule) => hide(shown, rule, noted), held)
+      else unnamed = held.text
     }
     return held
   }
-  const shown = applied(STAGES, text).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run) : run))
+  const shown = hide(applied(STAGES, { text, wordCuts: [] }), LONG_RUN, run => (looksGenerated(run) ? noted(run) : 'plain'))
   return applied(STAGES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }
 
-function hidden(text: string): string {
+function hidden(text: string): Masked & { plain: string } {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
   const spaced = uncoded.replace(CONTROL, ' ')
-  if (spaced === joined) return masked(joined, new Set())
+  if (spaced === joined) return { ...masked(joined, new Set()), plain: joined }
   const found = new Set<string>()
-  masked(spaced, found)
+  const { wordCuts } = masked(spaced, found)
   const hunted = [...found].filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  if (hunted.length === 0) return masked(joined, new Set())
+  if (hunted.length === 0) return { ...masked(joined, new Set()), plain: joined }
   const anyHunted = new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
-  return masked(joined, new Set(), shown => shown.replace(anyHunted, HIDDEN))
+  return { ...masked(joined, new Set(), shown => hide(shown, anyHunted, () => (wordCuts.length > 0 ? 'words' : 'value'))), plain: joined }
 }
 
-export const redact = (text: string): string => hidden(boundedHead(text))
+export const redact = (text: string): string => hidden(boundedHead(text)).text
 
-export function closingPart(answer: string): string {
+export function closingRead(answer: string): { said: string; isMissingWords: boolean } {
   const read = answer.slice(-CLOSING_READ)
-  const shown = hidden(read)
-  return lastLines(shown, read === answer ? SCAN_LIMIT : Math.min(SCAN_LIMIT, Math.floor(shown.length / 2)))
+  const isWhole = read === answer
+  const lastPart = (text: string): string => lastLines(text, isWhole ? SCAN_LIMIT : Math.min(SCAN_LIMIT, Math.floor(text.length / 2)))
+  const { text, wordCuts, plain } = hidden(read)
+  const said = lastPart(text)
+  const isCutInside = wordCuts.some(at => at >= text.length - said.length)
+  if (isWhole || isCutInside || text === plain) return { said, isMissingWords: isCutInside }
+  const unhidden = hidden(lastPart(plain))
+  return { said, isMissingWords: unhidden.wordCuts.length > 0 || unhidden.text.length > said.length }
 }
+
+export const closingPart = (answer: string): string => closingRead(answer).said
