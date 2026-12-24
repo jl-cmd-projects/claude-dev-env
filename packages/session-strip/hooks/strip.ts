@@ -1,5 +1,4 @@
 import type { State, Status, Step } from '../types'
-import { HIDDEN, redact } from './redact.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
 export type Listed = { content: string; status: string }
@@ -39,7 +38,8 @@ const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
-const BETWEEN_NAMES = /( · | \+\d+ more$)/
+const SCANNED = 400
+const SECRET_LIKE = /\b(?:pin|pass|auth)\b|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -177,8 +177,8 @@ export const verdictFrom = (label: string | undefined): Verdict => (label === FI
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
-  if (now !== 'waiting' || !state.waitingOn) return HEADLINES[now]
-  return `⏳ Waiting on: ${state.waitingOn.split(BETWEEN_NAMES).map(redact).join('')}`
+  const isNamed = now === 'waiting' && state.waitingOn && !SECRET_LIKE.test(state.waitingOn)
+  return isNamed ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
@@ -200,14 +200,14 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
-const onOneLine = (said: string): string => said.replace(/\s+/g, ' ').trim()
-
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = redact(text(description))
-  const isName = /[\p{L}\p{N}]/u.test(said.replaceAll(HIDDEN, '')) && onOneLine(text(description)) !== onOneLine(text(command))
+  const said = text(description).slice(0, SCANNED)
+  const ran = text(command).trim()
+  const isFromCommand = ran !== '' && (ran.includes(said.trim()) || said.includes(ran))
+  const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
   const kind = text(type)
-  return isName ? clean(said, NAME_LIMIT) : Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK
+  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
