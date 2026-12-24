@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/blocking/pr_babysit_model_gate.py",
+  "message": "packages/claude-dev-env/hooks/blocking/pr_babysit_model_gate.py:1: File is 402 lines (max 400) - consider splitting",
+  "check_id": "validators/file-length",
+  "severity": "smell",
+  "origin_commit": "c9a370b6df601acd9f932552769645290c0f4c11"
+}
