@@ -91,7 +91,8 @@ export function requestWords(said: string, isCommand: boolean): string {
 }
 
 const PLEASANTRY = /^(?:(?:please|also|just|let'?s(?! (?:see|go|wait|talk|try|not)\b)|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me),?\s+)+/i
-const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those', 'just', 'please'])
+const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those'])
+const DROPPED = new Set([...ARTICLES, 'just', 'please'])
 const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
 const FEWEST_KEPT = 2
@@ -108,7 +109,7 @@ function cutToFit(words: readonly string[], most: number): string {
 }
 
 export function fewWords(said: string, most: number): string {
-  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/).filter((word, index, all) => word && (index === all.length - 1 || !ARTICLES.has(word.toLowerCase())))
+  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/).filter((word, index, all) => word && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
   return capitalized(cutToFit(words, most))
 }
 
@@ -134,9 +135,10 @@ export function openingWords(said: string, most: number): string {
   return words.length > most ? `${words.slice(0, most).join(' ').replace(TRAILING_MARK, '')}…` : safe
 }
 
-const RESUMES = /^(?:please )?(?:continue (?:(?:from )?(?:where|there|here)|with (?:that|this|it)\b|until|what)|keep (?:going|at it)|carry on|try again|finish what\b|copy that(?=,|$))/i
+const LEFT_WORK = String.raw`(?:(?:from |with )?(?:where (?:you|we) (?:left off|stopped)|there|here|that|this|it|(?:the )?(?:next step|plan)|what you (?:started|were doing)|more detail)|until .+)`
+const NUDGE = new RegExp(`^(?:please )?(?:(?:continue|carry on|keep (?:going|at it)|try again|pick up|start|resume|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)[.!]*$`, 'i')
 
-export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || RESUMES.test(said.trim())
+export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || NUDGE.test(said.trim())
 
 const EMPTY_WORDS = new Set(
   'a an the it its this that these those and or to of in on for with how up is are be if into out about find finding found check checking checked make making made build building change changing setup set read reading look looking understand understanding get getting do doing start starting started work working works task tasks thing things stuff job code file files project feature features step steps test testing tests done sure new more some helper helpers'.split(' '),
@@ -148,9 +150,11 @@ export const specific = (label: string): string => (isVague(label) ? '' : label)
 
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
-const NEWS = /^(?:plan|deploy|merge|build|test|release|push|patch|commit|run) (?:sounds?|finish(?:ed|es)|completed?|stopped|crash(?:ed|es)|timed|says|shows|keeps|needs|conflicts?|errors?|failures?|succeeded|landed|hangs|hung)\b/i
-const NEWS_SUBJECTS = new Set('build deploy merge push search fix draft close release test patch run plan commit copy review update sync upload download install import export design report filter sort'.split(' '))
-const FOUND_STATE = new Set('broken failing green red stuck blocked rejected ready merged pending slow missing done finished approved offline down live late'.split(' '))
+const NEWS = /^(?:plan|deploy|merge|build|test|release|push|patch|commit|run) (?:sounds?|finishes|stopped|crash(?:ed|es)|timed|says|shows|keeps|needs|(?:conflicts?|errors?|failures?)(?= (?:again|at|in|on)\b|$)|succeeded|landed|hangs|hung)\b/i
+const NEWS_SUBJECTS = new Set('build deploy merge push search draft close release test patch run plan commit copy review update sync upload download install import export design report filter sort link print start'.split(' '))
+const STILL = /^(?:still|already)$/
+const HEDGES = new Set(['already', 'is', 'not', 'now', 'still'])
+const FOUND_STATE = new Set('broken failing green red stuck blocked rejected ready merged pending slow missing done finished completed approved working passing offline down live late'.split(' '))
 const PROVES = new Set(['check', 'ensure', 'confirm', 'verify', 'sure', 'see'])
 const SPEAKERS = new Set(['i', 'you', 'we', 'he', 'she', 'they'])
 const STATE_WORDS = new Set(
@@ -167,9 +171,13 @@ export function isStatement(said: string): boolean {
 
 function isReport(said: string): boolean {
   const [subject = '', ...words] = (said.toLowerCase().split(/[,;:.!?]\s/)[0] ?? '').replace(/\W+$/, '').split(/\s+/).filter(Boolean)
-  const stateAt = words.findIndex((word, index) => FOUND_STATE.has(word) && (index === words.length - 1 || isJoining(words[index + 1]) || CHAT_OBJECTS.has(words[index + 1] ?? '')))
-  return NEWS_SUBJECTS.has(subject) && stateAt !== -1 && !words.slice(0, stateAt).some(isJoining)
+  const stateAt = words.findIndex((word, index) => FOUND_STATE.has(word) && (index === words.length - 1 || isJoining(words[index + 1]) || /ly$/.test(words[index + 1] ?? '') || CHAT_OBJECTS.has(words[index + 1] ?? '')))
+  const before = words.slice(0, Math.max(0, stateAt))
+  const isSubject = (!said.includes(',') && before.every(word => HEDGES.has(word))) || (NEWS_SUBJECTS.has(subject) && !before.some(isJoining))
+  return STILL.test(words[0] ?? '') || (stateAt !== -1 && isSubject)
 }
+
+export const isNews = (said: string): boolean => NEWS.test(said) || NUDGE.test(said) || isReport(said)
 
 export function instruction(said: string): string {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().split(SENTENCE_END)[0] ?? ''
@@ -177,7 +185,7 @@ export function instruction(said: string): string {
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
   const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
-  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !NEWS.test(asked) && !RESUMES.test(asked) && !isReport(asked) && !isStatement(asked)
+  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !isNews(asked) && !isStatement(asked)
   const isNamed = !isVague(object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
   return isAsked && isNamed ? asked : ''
 }

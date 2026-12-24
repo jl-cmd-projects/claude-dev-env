@@ -50,8 +50,13 @@ function evenSpans(steps: readonly StepView[], planIds: ReadonlySet<string>): Sp
   const planned = steps.filter(step => planIds.has(step.id))
   const count = Math.min(MOVES, planned.length)
   const ends = Array.from({ length: count }, (_, index) => Math.round(((index + 1) * planned.length) / count))
-  const comingAt = (step: StepView): number => planned.findIndex(each => steps.indexOf(each) >= steps.indexOf(step))
-  return spansOf(ends.map(() => ''), steps, step => ends.findIndex(end => comingAt(step) !== -1 && comingAt(step) < end))
+  const places = new Map<StepView, number>()
+  let passed = 0
+  for (const step of steps) {
+    places.set(step, ends.findIndex(end => passed < end))
+    if (planIds.has(step.id)) passed += 1
+  }
+  return spansOf(ends.map(() => ''), steps, step => places.get(step) ?? -1)
 }
 
 function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
@@ -65,7 +70,7 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
   const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
-  const spans = steps.some(step => planIds.has(step.id) && moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
+  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const inOrder = spans.flatMap(span => span.steps)
   const current = inOrder.at(currentIn(inOrder))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])

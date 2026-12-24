@@ -66,10 +66,12 @@ function besideHistory(journal: Journal, plan: readonly RecordStep[]): RecordSte
   return [...(followers.get('') ?? []), ...plan.flatMap(step => [step, ...(followers.get(step.id) ?? [])])]
 }
 
-function withoutNamesOf(journal: Journal, renamedIds: ReadonlySet<string>): Journal {
-  const isNamed = (move: Journal['moves'][number]): boolean => move.stepIds.some(id => renamedIds.has(id))
-  const moves = journal.moves.map(move => (isNamed(move) ? { ...move, stepIds: move.stepIds.filter(id => !renamedIds.has(id)) } : move))
-  return { ...journal, moves: moves.filter((move, index) => move === journal.moves[index] || move.stepIds.length > 0) }
+function withLiveNames(before: Journal, after: Journal): Journal {
+  const titles = new Map(before.steps.map(step => [step.id, step.title]))
+  const sameIds = new Set(after.steps.filter(step => step.origin !== 'past' && titles.get(step.id) === step.title).map(step => step.id))
+  const moves = after.moves.map(move => ({ ...move, stepIds: move.stepIds.filter(id => sameIds.has(id)) }))
+  const isLost = moves.some((move, index) => move.stepIds.length === 0 && after.moves[index]?.stepIds.length)
+  return { ...after, moves: isLost ? [] : moves }
 }
 
 function planned(journal: Journal, items: readonly PlanItem[]): Journal {
@@ -86,8 +88,7 @@ function planned(journal: Journal, items: readonly PlanItem[]): Journal {
       learned: before?.learned ?? '',
     }
   })
-  const renamedIds = new Set(plan.filter((step, index) => paired[index] && paired[index].title !== step.title).map(step => step.id))
-  const listed = { ...withoutNamesOf(journal, renamedIds), serial: journal.serial + items.length, steps: besideHistory(journal, plan) }
+  const listed = withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, plan) })
   const underWay = plan.filter(step => step.status === 'in_progress')
   const active = underWay.find(step => step.id === journal.currentStepId) ?? underWay[0]
   return active ? enter(listed, active.id) : listed
@@ -111,7 +112,7 @@ function resumePaused(journal: Journal): Journal {
 
 function taskDeleted(journal: Journal, id: string): Journal {
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.id !== id)
-  const left = { ...journal, steps: besideHistory(journal, plan) }
+  const left = withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) })
   return id === journal.currentStepId ? resumePaused(enter(left, '')) : left
 }
 
@@ -123,11 +124,11 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const before = journal.steps.find(step => step.id === id && step.origin === 'plan')
   if (!before && !change.title) return journal
   const task: RecordStep = before ?? { id, title: change.title, short: '', status: 'pending', origin: 'plan', learned: '' }
+  const listed = before ? journal : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const isRenamed = change.title !== '' && change.title !== task.title
-  const listed = before ? (isRenamed ? withoutNamesOf(journal, new Set([id])) : journal) : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const wording = isRenamed ? { title: change.title, short: '' } : {}
-  if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)
-  const updated = withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) })
+  if (change.status === 'in_progress') return enter(withLiveNames(journal, withStep(listed, id, wording)), id)
+  const updated = withLiveNames(journal, withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) }))
   return id === journal.currentStepId ? resumePaused(updated) : updated
 }
 

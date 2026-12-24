@@ -255,7 +255,7 @@ test('what it is doing comes from the small model, else the current step, else t
   expect(after('completed', 'completed')).toBe('Finishing up')
 })
 
-const names = (list: readonly string[], ids: readonly string[]) => list.map((label, index) => ({ label, stepIds: [ids[index] ?? ''] }))
+const names = (list: readonly string[], ids: readonly string[]) => ids.map((id, index) => ({ label: list[index] ?? '', stepIds: [id] }))
 
 function renamed(first: readonly string[], then: JournalEvent[]): Journal {
   const journal = run([planned(...first.map((title): [string, string] => [title, 'pending']))])
@@ -281,12 +281,12 @@ test('a place in the plan is left out of a move name', () => {
   expect(labels(run([planned(['Step 1 of 3: read signup code', 'pending'], ['Phase 2: fix signup form', 'pending'], ['3. Test signup form', 'pending'])]))).toEqual(['Read signup code', 'Fix signup form', 'Test signup form'])
 })
 
-for (const said of ['Continue where you left off', 'Continue from where you left off.', 'Keep going until you are done', 'Finish what you started', 'Try again with more detail', 'Plan approved, go ahead', 'Copy that, thanks', 'Build broken on main', 'Build still failing on main', 'Deploy green on main', 'Push rejected on main', 'Merge blocked by review', 'Fix already merged', 'Draft ready for your review', 'Search still slow on phones', 'Close button broken on phones'])
+for (const said of ['Continue where you left off', 'Continue from where you left off.', 'Keep going until you are done', 'Finish what you started', 'Try again with more detail', 'Plan approved, go ahead', 'Copy that, thanks', 'Build broken on main', 'Build still failing on main', 'Deploy green on main', 'Push rejected on main', 'Merge blocked by review', 'Fix already merged', 'Draft ready for your review', 'Search still slow on phones', 'Close button broken on phones', 'Build just failed on main', 'Merge just went through on main', 'Fix still not working on phones', 'Close button not working on phones', 'Build passing on main', 'Build completed successfully', 'Link broken on the home page', 'Pick up where you left off', 'View broken on phones', 'Deploy still running on staging', 'Finish up what you were doing'])
   test(`a report or a nudge is never the goal: ${said}`, () => {
     expect(goalOf(run([asked(said)]))).toBe('')
   })
 
-for (const said of ['Fix broken links on main', 'Merge pending pull requests', 'Continue the move to the new host', 'Fix the button broken on phones', 'Close stuck support tickets'])
+for (const said of ['Fix broken links on main', 'Merge pending pull requests', 'Continue the move to the new host', 'Fix the button broken on phones', 'Close stuck support tickets', 'Fix images missing on phones', 'Merge completed branches', 'Build error page', 'Push errors to the log', 'Close the tickets stuck in review'])
   test(`an instruction with a state word in it is still the goal: ${said}`, () => {
     expect(goalOf(run([asked(said)]))).toBe(said)
   })
@@ -294,4 +294,44 @@ for (const said of ['Fix broken links on main', 'Merge pending pull requests', '
 test('a nudge to carry on keeps the goal', () => {
   const journal = run([asked('Fix the signup form now'), asked('Continue where you left off')])
   expect(goalOf(journal)).toBe('Fix the signup form now')
+})
+
+for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page'])
+  test(`a new request after a nudge starts over: ${said}`, () => {
+    expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
+  })
+
+test('a gain that is only a report or a nudge gives way to the request', () => {
+  for (const adds of ['Build broken on main', 'Plan approved, go ahead', 'Ready for review']) expect(goalOf({ ...run([asked('Fix the signup form')]), adds })).toBe('Fix the signup form')
+})
+
+test('a plan that keeps one old step drops the names of the steps that left', () => {
+  const lastKept = renamed(SIGNUP, [planned(['Draw price page', 'in_progress'], ['Build price page', 'pending'], ['Test signup form', 'pending'], ['Tell people', 'pending'])])
+  const firstKept = renamed(SIGNUP, [planned(['Read signup code', 'completed'], ['Draw price page', 'in_progress'], ['Share price page', 'pending'])])
+  for (const journal of [lastKept, firstKept]) {
+    expect(labels(journal)).toHaveLength(3)
+    expect(labels(journal).filter(label => ['Learn signup', 'Repair signup', 'Try signup'].includes(label))).toEqual([])
+  }
+})
+
+test('a deleted task takes its name with it, and a step added later keeps the names there', () => {
+  const journal = renamed(SIGNUP, [])
+  const longer = record(journal, planned(...SIGNUP.map((title): [string, string] => [title, 'pending']), ['Tell people', 'pending']))
+  expect(labels(longer)).toEqual(['Learn signup', 'Repair signup', 'Try signup'])
+  const tasks = run([{ kind: 'taskAdded', id: '1', title: 'Read code' }, { kind: 'taskAdded', id: '2', title: 'Fix form' }])
+  const named = { ...tasks, moves: names(['Learn it', 'Repair it'], ['task:1', 'task:2']) }
+  const reused = run([{ kind: 'taskChanged', id: '1', title: '', status: 'deleted' }, { kind: 'taskAdded', id: '1', title: 'Draw price page' }], named)
+  expect(labels(reused)).not.toContain('Learn it')
+  expect(needsMoves(reused)).toBe(true)
+})
+
+test('two moves given one name do not both show it', () => {
+  const journal = renamed(SIGNUP, [])
+  const twice = { ...journal, moves: journal.moves.map(move => ({ ...move, label: 'Repair signup' })) }
+  expect(labels(twice)).toEqual(['Repair signup', 'Fix signup form', 'Test signup form'])
+})
+
+test('a one-step plan worked on and then replaced leaves no name behind', () => {
+  const journal = renamed(['Read signup code'], [planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Draw price page', 'in_progress'], ['Build price page', 'pending'])])
+  expect(labels(journal)).toEqual(['Draw price page', 'Build price page'])
 })
