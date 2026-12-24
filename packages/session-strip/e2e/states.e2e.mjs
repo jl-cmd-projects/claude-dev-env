@@ -180,10 +180,11 @@ describe('live strip', { concurrency: 8 }, () => {
     assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Read it ▶ Build it ○ Ship it`)
   })
 
+  const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
+  const updateTask = (taskId, status, extra = {}) => ({ name: 'TaskUpdate', input: { taskId, status, ...extra } })
+
   test('the task tools fill and move the list', async t => {
-    const create = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
-    const update = (taskId, status) => ({ name: 'TaskUpdate', input: { taskId, status } })
-    const set = await turn(t, [calls(create('Build it')), calls(create('Ship it')), calls(update('1', 'completed')), calls(update('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
+    const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
     assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Ship it`)
   })
 
@@ -192,6 +193,37 @@ describe('live strip', { concurrency: 8 }, () => {
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ advance: true })], { side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Test it`)
+  })
+
+  const refusals = set => set.session.messages.flatMap(message => (message.type === 'user' && Array.isArray(message.message.content) ? message.message.content : [])).filter(block => block.is_error).length
+
+  test('a step list Claude Code refuses keeps the steps and does not read done', async t => {
+    const set = await turn(t, [calls(todos(['Build it', 'in_progress'], ['Ship it', 'pending'])), calls({ name: 'TodoWrite', input: { todos: 'all' } }), says('Merged.')])
+    assert.equal(refusals(set), 1)
+    await set.session.reads(`${ROW.left} ▶ Build it ○ Ship it`)
+  })
+
+  test('task calls Claude Code refuses add, finish and delete nothing', async t => {
+    const broken = [updateTask('1', 'completed', { addBlocks: 'all' }), updateTask('2', 'deleted', { addBlocks: 'all' }), { name: 'TaskCreate', input: { subject: 7, description: 'Test it' } }]
+    const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), ...broken.map(each => calls(each)), says('Merged.')], { tasks: 'task' })
+    assert.equal(refusals(set), broken.length)
+    await set.session.reads(`${ROW.left} ○ Build it ○ Ship it`)
+  })
+
+  test('a task a hook refuses to complete stays open', async t => {
+    const hooks = { TaskCompleted: [{ hooks: [{ type: 'command', command: 'node refuse.cjs' }] }] }
+    const files = { 'refuse.cjs': "process.stderr.write('the tests are red')\nprocess.exit(2)\n", '.claude/settings.json': JSON.stringify({ hooks }) }
+    const set = await turn(t, [calls(createTask('Build it')), calls(updateTask('1', 'completed')), says('Merged.')], { tasks: 'task', files })
+    assert.ok(set.model.asked.some(request => JSON.stringify(request.messages).includes('the tests are red')), 'the hook refused')
+    await set.session.reads(`${ROW.left} ○ Build it`)
+  })
+
+  test('a plan call the desktop refuses moves no step', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), plan({ items: 'all', advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    assert.equal(refusals(set), 1)
+    await set.session.reads(`${ROW.left} ▶ Build it ○ Test it`)
   })
 
   test('a long list keeps the current step and counts the rest', async t => {

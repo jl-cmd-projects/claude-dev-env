@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { closingRead, redact } from './redact.ts'
 
@@ -59,7 +59,7 @@ export const register: Register = on => {
       return answered
     }
     const ran = await next(e)
-    const event = 'deny' in ran ? null : taskEvent(call, ran.result)
+    const event = isRefused(ran) ? null : taskEvent(call, ran.result)
     if (event) await apply($, event)
     return ran
   })
