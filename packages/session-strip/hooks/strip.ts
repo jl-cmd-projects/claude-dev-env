@@ -263,21 +263,20 @@ function repeats(whole: string, command: string): boolean {
   return ran !== '' && (isInCommand || isAroundCommand)
 }
 
-export function isSafeName(said: string, command: string): boolean {
+export function nameFrom(said: string, command: string): string {
   const ranPlain = plain(command.replace(STRING_START, ' '))
   const isFromCommand =
     repeats(unwrapped(said), ranPlain) ||
     repeats(plain(said), ranPlain) ||
     repeats(uncoloured(said), uncoloured(command.replace(TITLE_START, ' '))) ||
     repeats(visible(said), visible(command))
-  return !isFromCommand && !readings(said).some(looksSecret)
+  return isFromCommand || readings(said).some(looksSecret) ? '' : unwrapped(said)
 }
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = text(description)
   const kind = text(type)
-  return (isSafeName(said, text(command)) ? shortName(unwrapped(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {

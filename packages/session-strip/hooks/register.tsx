@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
-import { forget, note, noteCall, noteEnding, noteHelperNames, notePrompt, noteWords } from './recording.ts'
+import { forget, holdPrompt, note, noteCall, noteEnding, noteHelperNames, noteTurn, noteWords } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -73,14 +73,13 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind)) await apply($, { kind: 'replied' })
-    await notePrompt($, e)
-    return next(e)
+    return holdPrompt(e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await apply($, { kind: 'started' })
-      await note($, { kind: 'turnStarted' })
+      await noteTurn($)
       await update($, notice, () => '')
     }
     return next(e)

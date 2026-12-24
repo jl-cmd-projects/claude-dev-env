@@ -64,6 +64,11 @@ for (const [what, description, command] of UNSAFE) {
   })
 }
 
+test('a name leaves out what an unclosed terminal code hides', () => {
+  const description = 'Check it \u001b]0;-H Zq7canary'
+  expect(labelOf({ tool: 'Bash', command: 'curl -H Zq7canary example.com', description })).toBe('Check it')
+})
+
 test('a helper whose description looks like a secret is not named by it', () => {
   expect(labelOf({ tool: 'Agent', description: 'Log in as bob with pin Zq7canary' })).toBe(`Helper: ${HIDDEN}`)
 })

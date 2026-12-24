@@ -8,7 +8,7 @@ import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
-import { isFromPerson, isSafeName } from './strip.ts'
+import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
 type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown }
@@ -22,6 +22,7 @@ const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const wordsRead = new Set<string>()
+let waitingPrompts: readonly JournalEvent[] = []
 
 async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
   await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
@@ -32,15 +33,31 @@ export async function note($: EngineInterface, event: JournalEvent): Promise<voi
 }
 
 export async function forget($: EngineInterface): Promise<void> {
+  waitingPrompts = []
   await save($, () => EMPTY_JOURNAL)
 }
 
-export async function notePrompt($: EngineInterface, prompt: Prompt): Promise<void> {
+function requestIn(prompt: Prompt): JournalEvent | null {
   const origin = prompt.origin?.kind
-  if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return
+  if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return null
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
-  await note($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
+  return { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
+}
+
+export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
+  const request = requestIn(prompt)
+  if (request) waitingPrompts = [...waitingPrompts, request]
+  const entered = await enter()
+  if (entered.drop !== undefined) waitingPrompts = waitingPrompts.filter(waiting => waiting !== request)
+  return entered
+}
+
+export async function noteTurn($: EngineInterface): Promise<void> {
+  const requests = waitingPrompts
+  waitingPrompts = []
+  for (const request of requests) await note($, request)
+  await note($, { kind: 'turnStarted' })
 }
 
 export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
@@ -51,7 +68,7 @@ export async function noteEnding($: EngineInterface, { answer, reason, agentId }
 
 export async function noteHelperNames($: EngineInterface, tasks: readonly { id: string; description?: string; command?: string }[]): Promise<void> {
   for (const task of tasks) {
-    const name = isSafeName(task.description ?? '', task.command ?? '') ? safeLine(task.description, HELPER_NAME_LIMIT) : ''
+    const name = safeLine(nameFrom(task.description ?? '', task.command ?? ''), HELPER_NAME_LIMIT)
     if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
   }
 }

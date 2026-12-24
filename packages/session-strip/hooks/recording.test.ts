@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { Journal } from '../types'
+import { stuckOn } from './journal.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 
 type Reply = Record<string, unknown> | Error
@@ -19,7 +20,7 @@ function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []):
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
-  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('prompt.submit', (_, e) => (e.text.includes('BLOCKED') ? { drop: 'a hook said no' } : { text: e.text }))
   on('classic.Stop' as never, (() => ({})) as never)
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   return () => all.at(-1) ?? EMPTY_JOURNAL
@@ -108,9 +109,43 @@ test('only what a person sends is recorded as a request', async ($, on) => {
   await prompt($, 'Make the login test pass today')
   for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation', 'observer', 'observer-activity']) await prompt($, 'Some news that nobody typed', kind)
   await prompt($, 'A note the app added itself', 'composer', { isMeta: true })
+  await startTurn($)
   expect(now().request).toBe('Make the login test pass today')
   await prompt($, '/review the signup page for bugs', 'composer', { command: { name: 'review', args: '' } })
+  await startTurn($)
   expect(now().request).toBe('the signup page for bugs')
+})
+
+test('a prompt that a hook blocks leaves the record alone', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Make the login test pass today')
+  await startTurn($)
+  await bash($, 'a', 'npm test')
+  await prompt($, 'BLOCKED and never run any of this')
+  await startTurn($)
+  expect(now().request).toBe('Make the login test pass today')
+  expect(actions(now())).toEqual([['Check the work', 'passed']])
+})
+
+test('a message sent during a turn becomes the request when its own turn starts', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Make the login test pass today')
+  await startTurn($)
+  await prompt($, 'Afterwards write the release notes please', 'composer', { turnId: 't' })
+  await bash($, 'a', 'npm test')
+  await endTurn($, 'The login test passes.')
+  expect([now().request, ...actions(now())]).toEqual(['Make the login test pass today', ['Check the work', 'passed']])
+  await startTurn($)
+  expect(now().request).toBe('Afterwards write the release notes please')
+})
+
+test('commands the person interrupts read stopped, and never stuck', async ($, on) => {
+  const cut = { result: {}, text: 'Exit code 137\n[Request interrupted by user for tool use]', isError: true }
+  const now = kept(on, { 'sleep 20': cut, 'sleep 21': cut })
+  await bash($, 'a', 'sleep 20')
+  await bash($, 'b', 'sleep 21')
+  expect(now().actions.map(action => action.outcome)).toEqual(['stopped', 'stopped'])
+  expect(stuckOn(now())).toBe(null)
 })
 
 test('a helper is one action that counts its calls, takes its name from the stop and ends with its own turn', async ($, on) => {
@@ -190,6 +225,7 @@ test('a secret never reaches the kept record', async ($, on) => {
   const all: Journal[] = []
   const now = kept(on, {}, all)
   await prompt($, 'Use password=Zq7canary to log in please')
+  await startTurn($)
   await say($, 'The login works with password=Zq7canary now. Let me use password=Zq7canary again.')
   await bash($, 'a', 'deploy --password Zq7canary')
   await plan($, ['log in with password=Zq7canary', 'in_progress'])
