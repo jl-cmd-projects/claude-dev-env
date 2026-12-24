@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Journal, Step } from '../types'
 import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
 import type { PlanItem, ToolAnswer, ToolCall } from './calls.ts'
-import { record } from './journal.ts'
+import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
 import { EMPTY_JOURNAL, planIn } from './steps.ts'
@@ -39,6 +39,27 @@ export async function note($: EngineInterface, event: JournalEvent): Promise<voi
 
 export async function plannedSteps($: EngineInterface): Promise<PlanItem[]> {
   return planIn(await read($, journal))
+}
+
+const WAITING_WORDS: Record<string, string> = {
+  'permission prompt': 'Permission needed',
+  'input needed': 'Your answer is needed',
+  'sandbox request': 'Permission needed outside the sandbox',
+  'worker request': 'A helper needs your permission',
+  'goal proposal': 'A goal needs your approval',
+}
+
+export async function heldUpBy($: EngineInterface, waitingFor: string | undefined): Promise<string> {
+  const words = WAITING_WORDS[waitingFor ?? ''] ?? ''
+  if (waitingFor !== 'permission prompt') return words
+  const running = (await read($, journal)).actions.filter(action => action.outcome === 'running')
+  const own = running.filter(action => action.kind !== 'helper')
+  const [only, ...others] = own.length > 0 ? own : running
+  return only && others.length === 0 ? `${words}: ${only.label}` : words
+}
+
+export async function failingNow($: EngineInterface): Promise<string> {
+  return stuckOn(await read($, journal))?.label ?? ''
 }
 
 export async function restorePlan($: EngineInterface, steps: readonly Step[]): Promise<void> {

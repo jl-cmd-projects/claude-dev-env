@@ -26,6 +26,8 @@ const RULES = [
   'DoneOnlyWhenJudged',
   'OneCurrentStep',
   'CurrentStepShown',
+  'PersonBeforeStuck',
+  'StuckOnlyWhileWorking',
 ]
 
 const items = [...TEXTS, ''].flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
@@ -44,6 +46,8 @@ function moves(node) {
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
   for (const outcome of ['left', 'unknown', 'done']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const waitingFor of ['', 'Permission needed']) out.push({ event: { kind: 'heldUp', waitingFor }, open, owed })
+  for (const stuckOn of ['', 'Run the tests']) out.push({ event: { kind: 'failing', stuckOn }, open, owed })
   for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })
   if (open.length === 0) {
     out.push({ event: { kind: 'replied' }, open, owed: false })
@@ -56,7 +60,7 @@ function moves(node) {
 }
 
 const key = ({ strip, open, owed }) =>
-  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.waits, strip.outcome, open, owed])
+  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.waits, strip.outcome, Boolean(strip.waitingFor), Boolean(strip.stuckOn), open, owed])
 
 function broken({ strip, owed }) {
   const out = new Set()
@@ -67,7 +71,11 @@ function broken({ strip, owed }) {
     for (const isWorking of [false, true]) {
       const lines = view(strip, isWorking, rows)
       const texts = lines.map(line => line.text)
-      if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+      const isNeeded = owed || Boolean(strip.waitingFor)
+      const isStuck = texts[0].startsWith('⚠️ Stuck on: ')
+      if (isNeeded && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+      if (isNeeded && texts[0] !== HEADLINES.needs) out.add('PersonBeforeStuck')
+      if (isStuck ? !isWorking || !strip.stuckOn : isWorking && strip.stuckOn && !isNeeded) out.add('StuckOnlyWhileWorking')
       if (new Set(texts).size !== texts.length) out.add('NothingShownTwice')
       if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
         out.add('DoneNeverWithUnfinished')
@@ -118,7 +126,7 @@ function fromTla(label) {
     vars[name] = JSON.parse(value.replace(/<<|>>|[[\]{}]|(\w+) \|-> |TRUE|FALSE/g, (token, field) => (field ? `"${field}":` : TOKENS[token])))
   }
   return key({
-    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, waits: vars.waits, outcome: vars.outcome },
+    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, waits: vars.waits, outcome: vars.outcome, waitingFor: vars.held, stuckOn: vars.stuck },
     open: vars.open.sort(),
     owed: vars.owed,
   })

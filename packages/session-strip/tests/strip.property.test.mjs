@@ -29,6 +29,8 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('finished'), answer: text, reason: fc.constantFrom(...REASONS) }),
   fc.record({ kind: fc.constant('started') }),
   fc.record({ kind: fc.constant('waiting'), count: fc.integer({ min: 0, max: 3 }) }),
+  fc.record({ kind: fc.constant('heldUp'), waitingFor: text }),
+  fc.record({ kind: fc.constant('failing'), stuckOn: text }),
   fc.record({ kind: fc.constant('judged'), outcome: fc.constantFrom('left', 'unknown', 'done') }),
 )
 const history = fc.array(event, { maxLength: 25 })
@@ -46,6 +48,7 @@ function next({ strip, journal }, event) {
   return { strip: moved, journal: event.kind === 'judged' && isAllDone(moved) ? record(journal, TICKED) : journal }
 }
 
+const needsPerson = state => state.ask !== '' || Boolean(state.waitingFor)
 const both = events => events.reduce(next, FRESH)
 const after = events => both(events).strip
 const screen = fc.tuple(history, fc.boolean(), fc.integer({ min: 2, max: 30 }))
@@ -61,8 +64,11 @@ holds('exactly one headline, first, and it matches the state', screen, ([events,
   const state = after(events)
   const lines = view(state, isWorking, maxRows)
   assert.equal(lines.filter(line => line.tone === 'headline').length, 1)
-  const isDone = !state.ask && !isWorking && state.waits === 0 && state.outcome === 'done' && state.steps.every(step => !step.content || step.status === 'completed')
-  assert.ok(Object.values(HEADLINES).includes(lines[0].text))
+  const isStuck = isWorking && !needsPerson(state) && Boolean(state.stuckOn)
+  const isDone = !needsPerson(state) && !isWorking && state.waits === 0 && state.outcome === 'done' && state.steps.every(step => !step.content || step.status === 'completed')
+  assert.equal(lines[0].text.startsWith('⚠️ Stuck on: '), isStuck)
+  assert.ok(isStuck || Object.values(HEADLINES).includes(lines[0].text))
+  assert.equal(lines[0].text === HEADLINES.needs, needsPerson(state))
   assert.equal(lines[0].text === HEADLINES.done, isDone)
 })
 
@@ -78,7 +84,7 @@ holds('every line is one short line and the strip fits its rows', screen, ([even
 
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
-  assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')
+  assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), needsPerson(state))
 })
 
 holds('the step in hand is shown whenever there is room for it', screen, ([events, isWorking, maxRows]) => {

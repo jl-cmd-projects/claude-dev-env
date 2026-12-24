@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
-import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { failingNow, forget, heldUpBy, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -16,11 +16,16 @@ const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
-let relisted: Promise<unknown> = Promise.resolve()
+async function readRecord($: EngineInterface, isPlanChanged: boolean): Promise<void> {
+  if (isPlanChanged) await apply($, { kind: 'listed', items: await plannedSteps($) })
+  await apply($, { kind: 'failing', stuckOn: await failingNow($) })
+}
 
-function relist($: EngineInterface): Promise<unknown> {
-  relisted = relisted.catch(() => undefined).then(async () => apply($, { kind: 'listed', items: await plannedSteps($) }))
-  return relisted
+let followed: Promise<void> = Promise.resolve()
+
+function follow($: EngineInterface, isPlanChanged: boolean): Promise<void> {
+  followed = followed.catch(() => undefined).then(() => readRecord($, isPlanChanged))
+  return followed
 }
 
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
@@ -74,7 +79,7 @@ export const register: Register = on => {
       return answered
     }
     const ran = await noteCall($, call, () => next(e))
-    if (planChange(call, ran)) await relist($)
+    await follow($, planChange(call, ran) !== null)
     return ran
   })
 
@@ -97,7 +102,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
+      if (standing({ ...(await read($, state)), waitingFor: '' }, false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
     }
     return next(e)
   })
@@ -110,6 +115,11 @@ export const register: Register = on => {
 
   on('session.append', { door: 'response' }, async ($, e, next) => {
     if (e.agentId === undefined) await noteWords($, e)
+    return next(e)
+  })
+
+  on('session.state', async ($, e, next) => {
+    await apply($, { kind: 'heldUp', waitingFor: await heldUpBy($, e.waitingFor) })
     return next(e)
   })
 

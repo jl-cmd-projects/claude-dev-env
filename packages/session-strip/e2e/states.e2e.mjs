@@ -19,6 +19,7 @@ const ROW = {
   unknown: '❔ I stopped. I could not tell whether I am done',
   done: '✅ Fully done. Nothing is left',
 }
+const STUCK = '⚠️ Stuck on:'
 const WORKING = { isWorking: true }
 const REQUEST = 'rebuild checkout #go'
 const judged = label => () => ({ text: label })
@@ -120,6 +121,51 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
+    await set.session.reads(ROW.working, WORKING)
+  })
+
+  test('a permission box reads I need you and names the action until it is answered', async t => {
+    const set = await stage(t, { allow: 'Read' })
+    set.model.script('#go', [calls(bash('touch made', 'Make the marker')), says('Made it.')])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the marker`, WORKING)
+    const [permission] = set.session.permissions
+    set.session.respond(permission, { behavior: 'allow', updatedInput: permission.request.input })
+    await set.session.turnEnds(1)
+    await set.session.reads(ROW.unknown)
+  })
+
+  const failing = bash('ls /no/such/place', 'Run the tests')
+  const stuckAfter = async (t, ...before) => {
+    const set = await stage(t)
+    const stop = set.held()
+    set.model.script('#go', [...before.map(step => calls(step)), stop.reply])
+    set.session.say(REQUEST)
+    await set.reaches(before.length)
+    return { set, stop }
+  }
+
+  test('one failure still reads working', async t => {
+    const { set } = await stuckAfter(t, failing)
+    await set.session.reads(ROW.working, WORKING)
+  })
+
+  test('the same command failing twice reads stuck on it until the turn ends', async t => {
+    const { set, stop } = await stuckAfter(t, failing, failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    stop.open()
+    await set.session.turnEnds(1)
+    await set.session.reads(ROW.unknown)
+  })
+
+  test('the same command failing again after another run passed reads stuck', async t => {
+    const { set } = await stuckAfter(t, failing, bash('touch made', 'Make the marker'), failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+  })
+
+  test('a run that passes after two failures reads working again', async t => {
+    const { set } = await stuckAfter(t, failing, failing, bash('touch made', 'Make the marker'))
     await set.session.reads(ROW.working, WORKING)
   })
 

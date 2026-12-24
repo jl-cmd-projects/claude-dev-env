@@ -9,6 +9,13 @@
     "an interrupted turn reads stopped",
     "a turn that ends on an error reads stopped"
   ] },
+  { "behaviour": "a permission box reads needs you and names its action", "sources": ["hook:session.state"], "file": "e2e/states.e2e.mjs", "tests": ["a permission box reads I need you and names the action until it is answered"] },
+  { "behaviour": "the same thing failing twice while working reads stuck on it", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "one failure still reads working",
+    "the same command failing twice reads stuck on it until the turn ends",
+    "the same command failing again after another run passed reads stuck",
+    "a run that passes after two failures reads working again"
+  ] },
   { "behaviour": "steps left or unfinished work reads not done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "steps left read not done even under a finished verdict",
     "a closing message judged unfinished reads not done"

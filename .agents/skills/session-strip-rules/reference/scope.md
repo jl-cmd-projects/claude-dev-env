@@ -6,7 +6,7 @@ One event is one step. That matches the code, where each event is one `update()`
 
 ## Bounds
 
-At most two steps, ids `1` and `2`, names `A`, `B` and none, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
+At most two steps, ids `1` and `2`, names `A`, `B` and none, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, a permission box open or not, one failing action or none, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
 
 ## Assumptions
 
@@ -21,6 +21,7 @@ These mirror `register.tsx` by hand.
 
 - `register.tsx` itself, including the survey case that hides the strip and the origins that count as a person.
 - The record that the steps come from (`journal.ts`). The model hands the strip any list of steps, so it covers each list the record can send, up to two steps. `packages/session-strip/tests/strip.property.test.mjs` drives the record with generated plan events and checks the same rules.
+- `heldUpBy()` and `stuckOn()`, which decide what the box is for and when an action counts as failing. The live tests and `journal.test.ts` cover these.
 - `planChange()`, `questionAsked()`, `questionIn()` and `clean()`, so which replies count as a question is not checked. `packages/session-strip/tests` covers these with generated input.
 - The `+N more` line, which needs three steps.
 - Questions that a helper agent asks, which the strip ignores by design.

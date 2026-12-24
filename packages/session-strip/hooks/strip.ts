@@ -13,6 +13,8 @@ export type Event =
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
   | { kind: 'waiting'; count: number; on?: string }
+  | { kind: 'heldUp'; waitingFor: string }
+  | { kind: 'failing'; stuckOn: string }
   | { kind: 'judged'; outcome: Verdict }
 
 export type Verdict = 'left' | 'unknown' | 'done'
@@ -23,6 +25,7 @@ export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean
 export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
+  stuck: '⚠️ Stuck on: something that keeps failing',
   working: '⚙️ I am working',
   waiting: '⏳ Waiting on: a background task',
   left: '⏸️ Not done. Work is left',
@@ -36,6 +39,7 @@ export const HEADLINES = {
 const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
+const FAILING_LIMIT = 80
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
 const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
@@ -106,11 +110,15 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, waits: 0, waitingOn: '', outcome: 'none' }
+      return { ...state, waits: 0, waitingOn: '', stuckOn: '', outcome: 'none' }
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
       return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
+    case 'heldUp':
+      return { ...state, waitingFor: clean(event.waitingFor) }
+    case 'failing':
+      return { ...state, stuckOn: clean(event.stuckOn) }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
@@ -144,9 +152,11 @@ function fitted(steps: readonly Step[], room: number): Line[] {
 export const carried = (old: State | OldState): State | null =>
   'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
+const askedOf = (state: State): string => state.ask || (state.waitingFor ?? '')
+
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
-  if (state.ask) return 'needs'
-  if (isWorking) return 'working'
+  if (askedOf(state)) return 'needs'
+  if (isWorking) return state.stuckOn ? 'stuck' : 'working'
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
   const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
@@ -190,10 +200,13 @@ export const hiddenAgain = (state: State): State => ({
   steps: state.steps.map(step => ({ ...step, content: cleanSaved(step.content) })),
   ask: cleanSaved(state.ask),
   waitingOn: nameSaved(state.waitingOn ?? ''),
+  waitingFor: cleanSaved(state.waitingFor ?? ''),
+  stuckOn: cleanSaved(state.stuckOn ?? ''),
 })
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
+  if (now === 'stuck') return `⚠️ Stuck on: ${clip(state.stuckOn ?? '', FAILING_LIMIT)}`
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
@@ -201,7 +214,8 @@ export function view(saved: State, isWorking: boolean, maxRows: number): Line[] 
   const state = hiddenAgain(saved)
   const steps = shownSteps(state.steps)
   const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  const asked = askedOf(state)
+  if (asked) top.push({ text: `→ ${asked}`, tone: 'ask' })
   return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
 }
 
