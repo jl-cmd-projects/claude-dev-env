@@ -41,6 +41,7 @@ import {
     retiredManagedPermissions,
 } from './merge_managed_permissions.mjs';
 import {
+    loadClaudeSettingsObject,
     mergeMissingSettingsDefaults,
     settingsDefaultsFromPackageSettings,
 } from './merge_settings_defaults.mjs';
@@ -83,6 +84,8 @@ import {
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     SESSION_STRIP_PLUGIN_SPEC,
+    isMarketplaceAutoUpdateOff,
+    writeMarketplaceAutoUpdate,
     installMarketplacePlugins,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
@@ -2452,27 +2455,6 @@ function reportRetiredHookStandIns(allHookRootPaths, standInPaths) {
     );
 }
 
-
-function loadClaudeSettingsObject(settingsPath) {
-    if (!existsSync(settingsPath)) {
-        return {};
-    }
-    const raw = readFileSync(settingsPath, 'utf8').trim();
-    if (!raw) {
-        return {};
-    }
-    let settings;
-    try {
-        settings = JSON.parse(raw);
-    } catch {
-        throw new Error('settings.json is malformed JSON. Fix it and rerun.');
-    }
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-        throw new Error('settings.json holds a value other than a JSON object. Fix it and rerun.');
-    }
-    return settings;
-}
-
 function mergeHooksAtPath(
     hooksSourceRoot,
     settingsPath,
@@ -3572,11 +3554,24 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         ));
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
+        const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
+        const isAutoUpdateOff = isMarketplaceAutoUpdateOff(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
         const sessionStripPlugin = installMarketplacePlugins([SESSION_STRIP_PLUGIN_SPEC], {
             claudeRoot: CLAUDE_HOME,
         });
         summary.sessionStripPlugin = sessionStripPlugin;
         printPluginHostOutcomes([SESSION_STRIP_PLUGIN_SPEC], sessionStripPlugin);
+        if (isAutoUpdateOff || sessionStripPlugin.status === 'installed') {
+            const { addedKeys } = writeMarketplaceAutoUpdate(
+                SESSION_STRIP_PLUGIN_SPEC,
+                settingsPath,
+                !isAutoUpdateOff,
+            );
+            if (addedKeys.length > 0) {
+                const outcomeLabel = isAutoUpdateOff ? 'plugin auto-update kept off' : 'plugin auto-update';
+                console.log(`  \u2713 ${settingsPath} (${outcomeLabel}: ${addedKeys.join(', ')})`);
+            }
+        }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {

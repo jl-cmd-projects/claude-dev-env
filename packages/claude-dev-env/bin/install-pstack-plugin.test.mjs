@@ -21,6 +21,7 @@ import {
     SUBAGENT_MODELS_PLUGIN_SPEC,
     USAGE_WRAPUP_PLUGIN_SPEC,
     accountSyncedPluginIdentifiers,
+    writeMarketplaceAutoUpdate,
     hostCommandInvocation,
     installMarketplacePlugins,
     marketplacePluginsPlan,
@@ -1088,4 +1089,102 @@ test('the session strip installs for Claude from this repository marketplace and
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], {}), true);
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, ['--no-session-strip'], {}), false);
     assert.equal(shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC, [], { CDE_INSTALL_SESSION_STRIP: '0' }), false);
+});
+
+function withSettingsFile(initialSettings, check) {
+    const claudeRoot = mkdtempSync(join(tmpdir(), 'auto-update-'));
+    const settingsPath = join(claudeRoot, 'settings.json');
+    try {
+        if (initialSettings) writeFileSync(settingsPath, JSON.stringify(initialSettings));
+        check(settingsPath, () => JSON.parse(readFileSync(settingsPath, 'utf8')));
+    } finally {
+        rmSync(claudeRoot, { recursive: true, force: true });
+    }
+}
+
+const SESSION_STRIP_MARKETPLACE_ENTRY = {
+    source: { source: 'github', repo: 'jl-cmd-projects/claude-dev-env' },
+};
+
+test('auto-update adds the marketplace entry to a home without settings', () => {
+    withSettingsFile(null, (settingsPath, readSettings) => {
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+        assert.deepEqual(readSettings(), {
+            extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true } },
+        });
+    });
+});
+
+test('auto-update keeps every other key', () => {
+    const initialSettings = {
+        model: 'opus',
+        env: { OTHER: 'x' },
+        extraKnownMarketplaces: {
+            'claude-dev-env': SESSION_STRIP_MARKETPLACE_ENTRY,
+            other: { source: { source: 'github', repo: 'owner/other' } },
+        },
+    };
+    withSettingsFile(initialSettings, (settingsPath, readSettings) => {
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+        assert.deepEqual(readSettings(), {
+            ...initialSettings,
+            extraKnownMarketplaces: {
+                ...initialSettings.extraKnownMarketplaces,
+                'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true },
+            },
+        });
+    });
+});
+
+test('auto-update leaves settings alone when the session strip is opted out', () => {
+    for (const [argumentList, environment] of [
+        [['--no-session-strip'], {}],
+        [[], { CDE_INSTALL_SESSION_STRIP: '0' }],
+    ]) {
+        withSettingsFile({ model: 'opus' }, (settingsPath, readSettings) => {
+            writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, argumentList, environment);
+            assert.deepEqual(readSettings(), { model: 'opus' });
+        });
+    }
+});
+
+test('a second auto-update run changes nothing', () => {
+    withSettingsFile({ model: 'opus' }, (settingsPath) => {
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+        const afterFirstRun = readFileSync(settingsPath, 'utf8');
+        const secondRun = writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+        assert.deepEqual(secondRun.addedKeys, []);
+        assert.equal(readFileSync(settingsPath, 'utf8'), afterFirstRun);
+    });
+});
+
+test('auto-update keeps the indentation the settings file already uses', () => {
+    withSettingsFile(null, (settingsPath) => {
+        writeFileSync(settingsPath, '{\n  "model": "opus"\n}\n');
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+        assert.match(readFileSync(settingsPath, 'utf8'), /\n {2}"model": "opus",\n/);
+    });
+});
+
+test('auto-update names the file to fix when settings cannot be read', () => {
+    for (const brokenText of ['{"model": "opus",}', 'null', '[]']) {
+        withSettingsFile(null, (settingsPath) => {
+            writeFileSync(settingsPath, brokenText);
+            assert.throws(
+                () => writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {}),
+                /settings\.json .*Fix it and rerun\./,
+            );
+            assert.equal(readFileSync(settingsPath, 'utf8'), brokenText);
+        });
+    }
+});
+
+test('auto-update leaves a marketplace list or entry that is not an object', () => {
+    for (const extraKnownMarketplaces of [{ 'claude-dev-env': true }, 5, 'x', []]) {
+        withSettingsFile({ extraKnownMarketplaces }, (settingsPath, readSettings) => {
+            const outcome = writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
+            assert.deepEqual(outcome.addedKeys, []);
+            assert.deepEqual(readSettings(), { extraKnownMarketplaces });
+        });
+    }
 });
