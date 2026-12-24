@@ -238,6 +238,7 @@ const TAGS_CALLS_AND_KEYS = [
   `tool -password2 ${CANARY}`,
   `tool -pkcs12-password ${CANARY}`,
   `key=abc123,token: ${CANARY}`,
+  `key=abc1,${CANARY}`,
 ]
 
 const SPAN_THEN_MORE = [
@@ -297,6 +298,11 @@ const KEPT = [
   'Make getToken(currentUser()) work in "main"',
   'Call hf_hub_download first',
   'Set key = value',
+  'Set key = value1',
+  'Set key="row_12" and key=item-3, then go',
+  'Run it with -python3.12 -preset4 now',
+  'Rename getUserByEmailAndTenantV2Id first',
+  'Test on iPhone15ProMaxAndIPadM4 first',
   'Set sort key = created2024',
   'Fix <PasswordInput> focus in the <b>form</b>',
   'Tests pass(12 unit)',

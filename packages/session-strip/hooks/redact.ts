@@ -9,6 +9,7 @@ const SCAN_LIMIT = 8000
 export const LONGEST_READ = 10 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
 const LEAST_SWITCHING = 0.4
+const MOST_BESIDE_WORDS = 0.6
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
 const ORPHAN_KEY_END = /^[\s\S]*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/
@@ -116,8 +117,9 @@ const CLOSES_WITH_NO_QUOTE = `${withNestedCalls(NO_QUOTE)}\\)`
 const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?=[^\\n"'\`]*["'\`])(?:${withNestedCalls(CALL_PIECE)}(?=[)\\n]|$)|[^\\n]*)`, 'g')
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
-const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
-const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
+const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[_-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
+const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
+const PORTS_OR_LONG_FLAG = '(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|ort|reset|rofile|thread|ython)[\\d.]*)(?!\\S)|[a-z]+=)'
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const OPENS_A_STRING = '(?:(?<![^\\s([{=:,|/`])|(?<=(?<![\\w-])-[A-Za-z]{1,8}))'
 const STRINGS_AND_STRAYS = [
@@ -193,7 +195,14 @@ function looksGenerated(run: string): boolean {
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
 
-const switchesOften = (run: string): boolean => (run.match(SWITCH)?.length ?? 0) >= run.length * LEAST_SWITCHING
+const SPELLED_WORD = /(?:^|[A-Z])[a-z]{2,}/g
+const LONG_UNSPELLED_PART = /[^ ]{6}/
+function isSpelled(run: string): boolean {
+  const besideWords = run.replace(SPELLED_WORD, word => (/[aeiouy]/i.test(word) ? ' ' : word))
+  return besideWords.length <= run.length * MOST_BESIDE_WORDS && !LONG_UNSPELLED_PART.test(besideWords)
+}
+
+const switchesOften = (run: string): boolean => (run.match(SWITCH)?.length ?? 0) >= run.length * LEAST_SWITCHING && !isSpelled(run)
 
 export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
 
@@ -207,23 +216,22 @@ function lastLines(text: string, limit: number): string {
 const MOST_CODE_PASSES = 3
 const SHORTEST_VALUE_HUNTED = 4
 
-type Stage = readonly [gate: RegExp, rules: readonly RegExp[]]
-const ANY_TEXT = /(?:)/
+type Stage = readonly [reads: 'all' | 'names', rules: readonly RegExp[]]
 const STAGES: readonly Stage[] = [
-  [ANY_TEXT, [PRIVATE_KEY, ORPHAN_KEY_END]],
-  [ANY_NAME, [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
-  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
-  [ANY_NAME, [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
-  [ANY_TEXT, [KNOWN_TOKEN, CLOUD_KEY]],
+  ['all', [PRIVATE_KEY, ORPHAN_KEY_END]],
+  ['names', [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
+  ['all', [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
+  ['names', [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
+  ['all', [KNOWN_TOKEN, CLOUD_KEY]],
 ]
 const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
-  [ANY_TEXT, [VAULT_TOKEN]],
-  [ANY_NAME, [NAMED_ABOUT_BY_COLON, NAMED_THEN_WORDS, NAMED_ABOUT_BY_EQUALS]],
+  ['all', [VAULT_TOKEN]],
+  ['names', [NAMED_ABOUT_BY_COLON, NAMED_THEN_WORDS, NAMED_ABOUT_BY_EQUALS]],
 ]
 
 type Layer = { stages: readonly Stage[]; run: RegExp; isGenerated: (run: string) => boolean; last: readonly Stage[] }
 const BY_NAME: Layer = { stages: STAGES, run: LONG_RUN, isGenerated: looksGenerated, last: STAGES_ONCE_THE_REST_IS_HIDDEN }
-const BY_SHAPE: Layer = { stages: [[ANY_NAME, [NAMED_TAG]], [ANY_TEXT, [ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], [ANY_NAME, [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
+const BY_SHAPE: Layer = { stages: [['names', [NAMED_TAG]], ['all', [ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], ['names', [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
 
 function withoutCodes(text: string): string {
   let held = text
@@ -253,18 +261,18 @@ function holdsMoreThanAValue(covered: string): boolean {
 type Masked = { text: string; wordCuts: readonly number[] }
 type Covered = 'plain' | 'value' | 'words'
 
-function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): Masked {
+function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered, from = 0): Masked {
   const wordCuts: number[] = []
   let next = 0
   let grown = 0
   const keepCutsBefore = (end: number): void => {
     for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
   }
-  const text = held.text.replace(rule, (match: string, ...groups: unknown[]) => {
+  const text = held.text.slice(from).replace(rule, (match: string, ...groups: unknown[]) => {
     const kept = typeof groups[0] === 'string' ? groups[0] : ''
     const covered = read(match.slice(kept.length))
     if (covered === 'plain') return match
-    const end = (groups.at(-2) as number) + match.length
+    const end = from + (groups.at(-2) as number) + match.length
     const start = end - match.length + kept.length
     keepCutsBefore(start)
     const isOverACut = held.wordCuts[next]! < end
@@ -274,7 +282,18 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     return `${kept}${HIDDEN}`
   })
   keepCutsBefore(Infinity)
-  return { text, wordCuts }
+  return { text: held.text.slice(0, from) + text, wordCuts }
+}
+
+const FURTHEST_BEFORE_A_NAME = 1000
+const MAY_NAME = /p(?:ass|swd|wd?|in)|secret|token|cred|cookie|key|otp|auth|jwt|bearer|[m2t]fa/i
+
+function firstNameIn(text: string): number {
+  const near = text.search(MAY_NAME)
+  if (near === -1) return -1
+  const from = Math.max(0, near - FURTHEST_BEFORE_A_NAME)
+  const at = text.slice(from).search(ANY_NAME)
+  return at === -1 ? -1 : from + at
 }
 
 function masked(read: Masked, layer: Layer, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
@@ -282,13 +301,18 @@ function masked(read: Masked, layer: Layer, found: Set<string>, hunt: (shown: Ma
     found.add(covered.trim().replace(/^\\?["']|\\?["']$/g, ''))
     return holdsMoreThanAValue(covered) ? 'words' : 'value'
   }
-  let unnamed: string | undefined
+  let searched: string | undefined
+  let firstName = -1
   const applied = (stages: readonly Stage[], said: Masked): Masked => {
     let held = said
-    for (const [gate, rules] of stages) {
-      if (gate === ANY_NAME && held.text === unnamed) continue
-      if (gate.test(held.text)) held = rules.reduce((shown, rule) => hide(shown, rule, noted), held)
-      else unnamed = held.text
+    for (const [reads, rules] of stages) {
+      if (reads === 'names' && held.text !== searched) {
+        searched = held.text
+        firstName = firstNameIn(searched)
+      }
+      if (reads === 'names' && firstName === -1) continue
+      const from = reads === 'names' ? Math.max(0, firstName - FURTHEST_BEFORE_A_NAME) : 0
+      held = rules.reduce((shown, rule) => hide(shown, rule, noted, from), held)
     }
     return held
   }
