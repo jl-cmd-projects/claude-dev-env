@@ -14,6 +14,7 @@ import { safeLine } from './text.ts'
 type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
+type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
 
@@ -21,6 +22,7 @@ const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
+const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let waitingPrompts: readonly JournalEvent[] = []
 
@@ -66,7 +68,14 @@ export async function noteEnding($: EngineInterface, { answer, reason, agentId }
   else await note($, { kind: 'turnEnded', isAnswered, question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
 }
 
-export async function noteHelperNames($: EngineInterface, tasks: readonly { id: string; description?: string; command?: string }[]): Promise<void> {
+function withLostHelpersEnded(current: Journal): Journal {
+  const running = current.actions.flatMap(action => action.helpers.filter(helper => helper.isRunning))
+  return running.reduce((held, { id }) => record(held, { kind: 'helperEnded', helperId: id, outcome: 'stopped' }), current)
+}
+
+export async function noteHelpers($: EngineInterface, tasks: readonly Task[] | undefined): Promise<void> {
+  if (!tasks) return
+  if (tasks.every(task => TASKS_WITHOUT_HELPERS.has(task.type ?? ''))) await save($, withLostHelpersEnded)
   for (const task of tasks) {
     const name = safeLine(nameFrom(task.description ?? '', task.command ?? ''), HELPER_NAME_LIMIT)
     if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })

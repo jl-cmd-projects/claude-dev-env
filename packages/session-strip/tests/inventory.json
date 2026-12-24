@@ -76,6 +76,7 @@
     "an action whose call throws reads stopped",
     "only what a person sends is recorded as a request",
     "a helper is one action that counts its calls, takes its name from the stop and ends with its own turn",
+    "a helper that never reports its end stops once nothing left running could own it",
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"

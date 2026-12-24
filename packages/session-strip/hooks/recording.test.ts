@@ -167,6 +167,21 @@ test('a helper is one action that counts its calls, takes its name from the stop
   expect(now().now.sentence).toBe('')
 })
 
+test('a helper that never reports its end stops once nothing left running could own it', async ($, on) => {
+  const now = kept(on, { Agent: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
+  const stop = (background_tasks?: unknown[]) => $.classic.Stop({ background_tasks, session_crons: [] } as never)
+  await call($, { tool: 'Agent', tool_use_id: 'a', description: 'Map the parser', prompt: 'x' })
+  await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h2' })
+  await stop()
+  await stop([{ id: 'h1', type: 'subagent', status: 'running', description: 'Map the parser' }])
+  await stop([{ id: 'w1', type: 'workflow', status: 'running', description: 'Check each page' }])
+  expect(now().actions.map(action => action.outcome)).toEqual(['running', 'running'])
+  await stop([{ id: 's1', type: 'shell', status: 'running', description: 'Serve the page', command: 'npm start' }])
+  expect(now().actions.map(action => action.outcome)).toEqual(['stopped', 'stopped'])
+  await call($, { tool: 'Read', tool_use_id: 'c', file_path: '/work/c.ts', agentId: 'h2' })
+  expect(now().actions.map(action => action.outcome)).toEqual(['stopped', 'running'])
+})
+
 test('a background task that repeats its command or looks like a secret names no helper', async ($, on) => {
   const now = kept(on)
   const background_tasks = [

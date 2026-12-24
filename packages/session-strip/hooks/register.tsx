@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
-import { forget, holdPrompt, note, noteCall, noteEnding, noteHelperNames, noteTurn, noteWords } from './recording.ts'
+import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -97,7 +97,7 @@ export const register: Register = on => {
 
   on('classic.Stop', async ($, e, next) => {
     await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
-    await noteHelperNames($, e.background_tasks ?? [])
+    await noteHelpers($, e.background_tasks)
     return next(e)
   })
 
