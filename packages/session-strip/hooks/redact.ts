@@ -125,7 +125,7 @@ const ALL_AFTER_OPEN_WORDS = new RegExp(
 )
 const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
-const INSIDE_A_TAG = new RegExp(`(<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>)(?:(?:(?!</|<[\\w:.-]{1,80}[\\s>])[\\s\\S])+?(?=</(?:[\\w-]{1,40}:)?\\2\\s*>)|[^\\s<][^<]*)`, 'g')
+const INSIDE_A_TAG = new RegExp(`(<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>)(?:(?!</|<[\\w:.-]{1,80}[\\s>])[\\s\\S])+?(?=</(?:[\\w-]{1,40}:)?\\2\\s*>)`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')

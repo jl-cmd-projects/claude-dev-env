@@ -133,6 +133,8 @@ test('only what a person sends is recorded as a request', async ($, on) => {
   expect(now().request).toBe('Make the login test pass today')
   await prompt($, '/review the signup page for bugs', 'composer', { command: { name: 'review', args: '' } })
   expect(now().request).toBe('the signup page for bugs')
+  await prompt($, '<bash-stdout>1 failed</bash-stdout> please fix this login test')
+  expect(now().request).toContain('please fix this login test')
 })
 
 test('a prompt that a hook blocks leaves the record alone', async ($, on) => {

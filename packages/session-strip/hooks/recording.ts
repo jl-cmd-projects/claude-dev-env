@@ -65,7 +65,7 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
 }
 
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
-  const sent = text.startsWith(SHELL_OUTPUT) ? null : entering
+  const sent = text.startsWith(SHELL_OUTPUT) && entering?.text !== text ? null : entering
   const started = sent ?? queued.findLast(held => held.text === text)
   entering = null
   if (started) queued = queued.slice(queued.indexOf(started) + 1)

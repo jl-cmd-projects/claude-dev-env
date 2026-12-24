@@ -357,8 +357,8 @@ test('a tag or a fence that opens after a secret name hides what it holds', () =
 test('a value held by a tag that names a secret is hidden, and the tags stay', () => {
   for (const [open, close] of [['<password>', '</password>'], ['<api_key type="live">', '</api_key>'], ['<wsse:Password>', '</wsse:Password>']] as const)
     for (const held of [CANARY, `\n  ${CANARY}\n`, `my ${CANARY}`, `<![CDATA[a<${CANARY}]]>`]) expect(redact(`<user>bob</user>${open}${held}${close} and restart`)).toBe(`<user>bob</user>${open}[hidden]${close} and restart`)
-  expect(redact(`<password>${CANARY}`)).toBe('<password>[hidden]')
-  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty']) expect(redact(said)).toBe(said)
+  for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
+  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.']) expect(redact(said)).toBe(said)
 })
 
 const COMPOSED_NAMES = ['password', 'token', 'DB_PASSWORD', 'client secret', '**password**', '"password"', 'Authorization']
