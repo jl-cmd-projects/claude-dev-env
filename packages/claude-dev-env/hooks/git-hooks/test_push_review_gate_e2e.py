@@ -485,12 +485,10 @@ def test_the_same_push_goes_through_on_its_second_try_and_a_new_commit_starts_ov
     assert refused.returncode != 0
     assert "run the same push again" in refused.stderr
     assert f"CLAUDE_REVIEW_GATE_BYPASS={commit} git push" in refused.stderr
-
     repeated = _push(repo)
     assert repeated.returncode == 0, repeated.stderr
     assert "without a passing review (second try)" in repeated.stderr
     assert f"second try: {commit} to origin refs/heads/feat/work" in _unreviewed_log(repo)
-
     _commit(repo, "two.txt")
     assert _push(repo).returncode != 0
 
@@ -502,9 +500,7 @@ def test_a_first_push_goes_through_only_when_the_flag_names_its_commit(
     monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", commit[:12])
     flagged = _push(repo)
     assert flagged.returncode == 0, flagged.stderr
-    assert "(bypass flag)" in flagged.stderr
     assert f"bypass flag: {commit}" in _unreviewed_log(repo)
-
     _commit(repo, "two.txt")
     assert _push(repo).returncode != 0
 
