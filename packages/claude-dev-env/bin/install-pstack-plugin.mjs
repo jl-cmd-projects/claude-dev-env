@@ -2,6 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
+import { hostConfigurationIndent } from './merge_profile_settings.mjs';
+import { isPlainObject, loadClaudeSettingsObject, readClaudeSettingsText } from './merge_settings_defaults.mjs';
+import { writeFileAtomically } from './write-file-atomically.mjs';
 
 export const PSTACK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/pstack-claude';
 export const PSTACK_MARKETPLACE_NAME = 'pstack-claude';
@@ -315,6 +318,70 @@ export function shouldInstallMarketplacePlugin(
 ) {
     if (argumentList.includes(spec.optOutFlag)) return false;
     return environment[spec.optOutVariable] !== '0';
+}
+
+function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
+    const knownMarketplacesPath = join(dirname(settingsPath), 'plugins', 'known_marketplaces.json');
+    try {
+        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName]?.autoUpdate;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Tell whether the user switched auto-update off for one plugin's marketplace.
+ *
+ * The settings entry decides when it holds a value, as it does in Claude Code.
+ * Otherwise the `/plugin` menu's record in `known_marketplaces.json` decides.
+ * Read this before the plugin install, which can drop and re-add the
+ * marketplace and lose both records.
+ *
+ * @param {typeof SESSION_STRIP_PLUGIN_SPEC} spec The plugin whose marketplace is read.
+ * @param {string} settingsPath The absolute user settings.json path.
+ * @returns {boolean} True when auto-update is switched off.
+ */
+export function isMarketplaceAutoUpdateOff(spec, settingsPath) {
+    const { extraKnownMarketplaces } = loadClaudeSettingsObject(settingsPath);
+    const settingsValue = extraKnownMarketplaces?.[spec.marketplaceName]?.autoUpdate;
+    return (settingsValue ?? pluginMenuAutoUpdate(settingsPath, spec.marketplaceName)) === false;
+}
+
+/**
+ * Write the auto-update choice for one plugin's marketplace to a user settings file.
+ *
+ * Claude Code leaves auto-update off for a third-party marketplace, so the step
+ * writes `autoUpdate` on the marketplace entry, which covers every plugin of
+ * that marketplace. A value already present stays. The spec's opt-out skips the
+ * step.
+ *
+ * @param {typeof SESSION_STRIP_PLUGIN_SPEC} spec The plugin whose marketplace updates itself.
+ * @param {string} settingsPath The absolute user settings.json path.
+ * @param {boolean} shouldAutoUpdate The value to write when the entry holds none.
+ * @param {string[]} [argumentList] The installer's command-line arguments.
+ * @param {Record<string, string|undefined>} [environment] The process environment.
+ * @returns {{addedKeys: string[]}} Each setting this run wrote.
+ */
+export function writeMarketplaceAutoUpdate(
+    spec,
+    settingsPath,
+    shouldAutoUpdate,
+    argumentList = process.argv.slice(2),
+    environment = process.env,
+) {
+    if (!shouldInstallMarketplacePlugin(spec, argumentList, environment)) return { addedKeys: [] };
+    const settingsText = readClaudeSettingsText(settingsPath);
+    const settings = loadClaudeSettingsObject(settingsPath, settingsText);
+    settings.extraKnownMarketplaces ??= {};
+    if (!isPlainObject(settings.extraKnownMarketplaces)) return { addedKeys: [] };
+    const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName] ??= {
+        source: { source: 'github', repo: spec.marketplaceRepository },
+    };
+    if (!isPlainObject(marketplaceEntry) || marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
+    marketplaceEntry.autoUpdate = shouldAutoUpdate;
+    const indentation = hostConfigurationIndent(settingsText, '    ');
+    writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
+    return { addedKeys: [`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`] };
 }
 
 const ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH = join('plugins', 'synced');
