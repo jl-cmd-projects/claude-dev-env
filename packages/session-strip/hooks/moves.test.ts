@@ -45,6 +45,7 @@ test('with a plan each move is named from its step titles, and the one holding t
 test('a plan names no file, and work done outside its steps names no move', () => {
   const files = run([planned(['src/login.ts', 'in_progress'], ['src/page.ts and more', 'pending'], ['Fix a.ts', 'pending'])])
   expect(labels(files)).toEqual(['First part', 'Next part', 'Last part'])
+  expect(labels(run([planned(['Edit src/form.ts', 'in_progress'])]))).toEqual(['The whole job'])
   const early = run([planned(['Plan the page', 'completed'], ['Build the page', 'pending'], ['Test the page', 'pending']), acted('look', 'a')])
   expect(labels(early)).toEqual(['Plan page', 'Build page', 'Test page'])
   expect(marks(early)).toEqual(['done', 'now', 'planned'])

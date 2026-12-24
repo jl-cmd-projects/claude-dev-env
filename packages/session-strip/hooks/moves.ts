@@ -10,6 +10,7 @@ const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as 
 const UNDERSTAND = 0
 const MAKE = 1
 const CHECK = 2
+const WHOLE = 'The whole job'
 const PARTS = ['First part', 'Next part', 'Last part'] as const
 export const MOVES = ACTS.length
 
@@ -58,6 +59,8 @@ function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
   return spansOf(labels, steps, step => journal.moves.findIndex(move => move.stepIds.includes(step.id)))
 }
 
+const partName = (index: number, count: number): string => (count === 1 ? WHOLE : (PARTS[index === count - 1 ? PARTS.length - 1 : Math.min(index, 1)] ?? ''))
+
 function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
@@ -65,7 +68,7 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const inOrder = spans.flatMap(span => span.steps)
   const current = inOrder.at(currentIn(inOrder))
-  const labels = spans.reduce<string[]>((taken, span, index) => [...taken, span.label || namedFrom(span.steps, planIds, taken) || (PARTS[index === spans.length - 1 ? PARTS.length - 1 : Math.min(index, 1)] ?? '')], [])
+  const labels = spans.reduce<string[]>((taken, span, index) => [...taken, span.label || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])
   return spans.map((span, index) => ({
     id: String(index),
     label: labels[index] ?? '',
