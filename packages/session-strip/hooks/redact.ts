@@ -6,7 +6,7 @@ const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu
 const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u200c\u200d])[\u200c\u200d]+(?![^\u0000-\u009f])/g
 
 const SCAN_LIMIT = 8000
-const LONGEST_READ = 10 * SCAN_LIMIT
+export const LONGEST_READ = 10 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
@@ -139,7 +139,7 @@ function looksGenerated(run: string): boolean {
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
 
-const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
+export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
 
 function lastLines(text: string, limit: number): string {
   if (text.length <= limit) return text

@@ -100,6 +100,11 @@ test('a secret never reaches a sentence, and a speaker label is dropped', () => 
   expect(finding('Worker: the cookie expires too early.', LIMIT)).toBe('The cookie expires too early.')
 })
 
+test('a secret whose name holds marks and opens long before the closing question stays hidden', () => {
+  for (const opening of ['The pass**word** is\n', 'pass**word**: |\n', '`pass`word: "open\n'])
+    expect(closingQuestion(`${opening}${'One more line of work.\n'.repeat(1000)}FAKE-not-a-secret-0000?`, LIMIT)).not.toContain('FAKE')
+})
+
 test('the words after a slash command are the request', () => {
   expect(requestWords('/review the login page for bugs', true)).toBe('the login page for bugs')
   expect(requestWords('/deploy now', true)).toBe('Run /deploy now')

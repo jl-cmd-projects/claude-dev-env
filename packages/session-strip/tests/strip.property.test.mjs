@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
+import { closingQuestion } from '../hooks/plain.ts'
 import { closingRead } from '../hooks/redact.ts'
 import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
@@ -443,7 +444,7 @@ test('a value left open before the part that is read hides the closing words', (
       for (const between of [1040, 1070, 1600, 2700]) {
         const answer = `${LINES.repeat(before)}${opening}${LINES.repeat(between)}${canaryValue}?`
         const { said, isMissingWords } = closingRead(answer)
-        assert.deepEqual({ opening, before, between, isLeaked: said.includes('Zq7'), isMissingWords, asked: questionIn(answer) }, { opening, before, between, isLeaked: false, isMissingWords: true, asked: '[hidden]' })
+        assert.deepEqual({ opening, before, between, isLeaked: `${said}${closingQuestion(answer, 100)}`.includes('Zq7'), isMissingWords, asked: questionIn(answer) }, { opening, before, between, isLeaked: false, isMissingWords: true, asked: '[hidden]' })
       }
   assert.deepEqual(closingRead(LINES.repeat(6000)), { said: '', isMissingWords: true })
 })
@@ -454,7 +455,7 @@ test('a value that opens before the part that is read and closes inside it is ne
       for (const between of [1040, 1600])
         for (const after of [50, 400]) {
           const answer = `${LINES.repeat(before)}${opening}${LINES.repeat(between)}${canaryValue}?${close}\n${LINES.repeat(after)}ok`
-          assert.deepEqual({ opening, before, between, after, isLeaked: `${closingRead(answer).said}${questionIn(answer)}`.includes('Zq7') }, { opening, before, between, after, isLeaked: false })
+          assert.deepEqual({ opening, before, between, after, isLeaked: `${closingRead(answer).said}${questionIn(answer)}${closingQuestion(answer, 100)}`.includes('Zq7') }, { opening, before, between, after, isLeaked: false })
         }
 })
 
