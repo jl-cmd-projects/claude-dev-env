@@ -9,6 +9,7 @@ not that account has usage left. Only these runs may do that::
     desktop app -> its own claude.exe              -> allowed, the app supplies the sign-in
     claude.exe with --sdk-url                      -> allowed, a person drives it remotely
     explorer.exe -> terminal -> claude.exe         -> allowed, a person typed it
+    desktop app -> its terminal -> claude.exe      -> allowed, a person typed it
     the same after explorer.exe restarted          -> allowed, see ``is_account_chosen``
     any other start, from any shell, script or SDK -> blocked
 
@@ -110,6 +111,8 @@ def _is_desktop_app(program: Program) -> bool:
 def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[Program]) -> bool:
     """Return True when a person, the desktop app or the account picker decided this run's account.
 
+    The desktop app's terminal panel puts the app itself above a person's run, so that run
+    passes when it is interactive and no session started it.
     A restart of explorer.exe cuts it out of the chain of every open terminal. Such a run
     passes when it is interactive, no service started it, and no program in the chain
     carries the mark a session puts on the commands it runs.
@@ -126,13 +129,17 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
         return True
     if DESKTOP_RUNTIME_FOLDER in own.path and all_above and _is_desktop_app(all_above[0]):
         return True
-    if all_flags & ALL_UNATTENDED_FLAGS or any(each.is_claude for each in all_above):
+    all_claude_above = [each for each in all_above if each.is_claude]
+    if all_flags & ALL_UNATTENDED_FLAGS or not all(map(_is_desktop_app, all_claude_above)):
         return False
+    is_session_child = any(each.is_session_child for each in (own, *all_above))
+    if all_claude_above:
+        return not is_session_child
     all_names_above = {each.name for each in all_above}
     return PERSON_SHELL_NAME in all_names_above or (
         entrypoint == PERSON_ENTRYPOINT
         and SERVICE_ROOT_NAME not in all_names_above
-        and not any(each.is_session_child for each in (own, *all_above))
+        and not is_session_child
     )
 
 

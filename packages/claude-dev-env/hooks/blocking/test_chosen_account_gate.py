@@ -64,24 +64,33 @@ MARKS = st.dictionaries(
 ).filter(lambda all_marks: not all_marks.get("CLAUDE_CONFIG_DIR", "").strip())
 
 
-@given(MARKS, OWN_PATHS, ARGUMENTS, SHELLS, SOME_SHELLS, st.sampled_from([SESSION, DESKTOP]))
+@given(MARKS, OWN_PATHS, ARGUMENTS, SHELLS, SHELLS)
 def test_no_run_under_a_session_starts_without_an_account(
     all_marks: dict[str, str],
     path: str,
     all_arguments: list[str],
     all_hook_shells: list[Program],
     all_shells: list[Program],
-    starter: Program,
 ) -> None:
     chain = [
         *all_hook_shells,
         Program(path, tuple(all_arguments)),
         *all_shells,
-        starter,
+        SESSION,
         DESKTOP,
         EXPLORER,
     ]
     assert not is_account_chosen(all_marks, chain)
+
+
+@given(MARKS, OWN_PATHS, ARGUMENTS, SOME_SHELLS)
+def test_only_a_person_starts_a_run_from_the_desktop_app_terminal(
+    all_marks: dict[str, str], path: str, all_arguments: list[str], all_shells: list[Program]
+) -> None:
+    own = Program(path, tuple(all_arguments))
+    marked = Program(path, tuple(all_arguments), is_session_child=True)
+    assert is_account_chosen(all_marks, [own, *all_shells, DESKTOP, DESKTOP, EXPLORER])
+    assert not is_account_chosen(all_marks, [marked, *all_shells, DESKTOP, EXPLORER])
 
 
 @given(MARKS, OWN_PATHS, ARGUMENTS, UNATTENDED, SOME_SHELLS, st.booleans())
