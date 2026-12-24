@@ -284,7 +284,7 @@ test('an ordinary closing message that mentions a secret can be judged done', as
     return <Box />
   })
   const ui = await $.ui.mount(idle)
-  for (const answer of ['Tests pass: 131 of 131.', 'The token is refreshed on every login.', 'I ran log in with password=Zq7canary\nAll merged.']) {
+  for (const answer of ['Tests pass: 131 of 131.', 'Tests pass: 52 unit, 41 live.\nAll merged.', 'The token is refreshed on every login.','I ran log in with password=Zq7canary\nAll merged.']) {
     await $.turn.complete({ answer: 'Stopped.', reason: 'aborted' } as never)
     expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBe(undefined)
     await $.turn.complete({ answer, reason: 'answer' } as never)
