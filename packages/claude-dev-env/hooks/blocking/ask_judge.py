@@ -4,18 +4,16 @@
 A ``prompt`` hook that blocks prints its whole prompt into the chat. This
 command hook asks the same two questions of the ``claude`` judge and answers::
 
-    needless ask                  -> deny, with the judge's one-line reason
-    claim with no source          -> allow, the reason as additionalContext for the agent
-    both pass, or no judge answer -> no output
+    needless ask         -> deny, with the judge's one-line reason
+    claim with no source -> allow, the reason as additionalContext for the agent
+    no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
+    ask passes, claim passes or has no verdict -> no output
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,23 +22,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
 
 from harness.model_judge import judge_executable
-from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
     ASK_CHECK_NAME,
-    ASK_WORDING_PATTERN,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
-    HELD_ASK_REASON,
-    HELD_ASKS_FOLDER_NAME,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
-    QUESTION_FIELD_NAMES,
-    QUOTED_OR_LINKED_PATTERN,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
@@ -72,24 +64,6 @@ def failure_reason(answer_text: str, check_name: str) -> str | None:
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
 
 
-def _held_ask_reason(hook_input: str) -> str | None:
-    try:
-        payload = json.loads(hook_input)
-        message = json.dumps(payload["tool_input"], sort_keys=True)
-        typed_text = user_facing_text(payload["tool_input"])
-        prose = re.sub(QUOTED_OR_LINKED_PATTERN, " ", typed_text, flags=re.DOTALL)
-        is_question_call = not QUESTION_FIELD_NAMES.isdisjoint(payload["tool_input"])
-        if not is_question_call and not re.search(ASK_WORDING_PATTERN, prose):
-            return None
-        fingerprint = hashlib.sha256(f"{payload.get('session_id')}{message}".encode()).hexdigest()
-        held_asks_folder = Path(tempfile.gettempdir()) / HELD_ASKS_FOLDER_NAME
-        held_asks_folder.mkdir(exist_ok=True)
-        (held_asks_folder / fingerprint).touch(exist_ok=False)
-    except (ValueError, KeyError, TypeError, RecursionError, OSError):
-        return None
-    return HELD_ASK_REASON
-
-
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
     return None if answer_text is None else failure_reason(answer_text, check_name)
 
@@ -112,7 +86,7 @@ def main() -> None:
     claude_path = judge_executable()
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     if claude_path is None:
-        sys.stdout.write(json.dumps(hook_answer(_held_ask_reason(hook_input), SELF_CHECK_REMINDER)))
+        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
         return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
@@ -129,7 +103,6 @@ def main() -> None:
     ask_reason = _judged_reason(ASK_CHECK_NAME, ask_answer)
     claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
     if ask_answer is None or _verdict(ask_answer) is None:
-        ask_reason = _held_ask_reason(hook_input)
         claim_reason = REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, SELF_CHECK_REMINDER)))
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:

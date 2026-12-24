@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.214.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.214.0...claude-dev-env-v8.214.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **hooks:** let a question reach the user when no judge can answer ([#3198](https://github.com/jl-cmd-projects/claude-dev-env/issues/3198)) ([8140eff](https://github.com/jl-cmd-projects/claude-dev-env/commit/8140eff66009d8e6db77a3ea034c500baed5da96))
+
+## [8.214.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.6...claude-dev-env-v8.214.0) (2026-12-24)
+
+
+### Features
+
+* **claude-dev-env:** let new mod versions arrive by themselves ([#3183](https://github.com/jl-cmd-projects/claude-dev-env/issues/3183)) ([3e087ec](https://github.com/jl-cmd-projects/claude-dev-env/commit/3e087ec5120859d27f5db64caf2273f481826589))
+
 ## [8.213.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.5...claude-dev-env-v8.213.6) (2026-12-24)
 
 
