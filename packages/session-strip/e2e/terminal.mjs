@@ -43,11 +43,22 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       return false
     }
   }
+  let alive = true
+  const noticeExit = () => {
+    if (!alive || signal(0)) return
+    alive = false
+    box.exited(pid)
+  }
+  const watch = setInterval(noticeExit, 50)
+  watch.unref()
   defer(async () => {
+    clearInterval(watch)
+    noticeExit()
+    if (!alive) return
     signal('SIGTERM')
     await until('claude to exit', () => !signal(0), 5_000).catch(() => signal('SIGKILL'))
     await until('the terminal to exit', () => !signal(0))
-    box.exited(pid)
+    noticeExit()
   })
 
   const screen = () => tmux('capture-pane', '-p', '-t', 'main')
