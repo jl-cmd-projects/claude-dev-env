@@ -22,6 +22,9 @@ const INTENTIONS: Record<string, string> = {
   'Should I run it again?': '',
   'I will not delete the branch.': '',
   "I'll never push to main.": '',
+  "I'll carefully check the config.": 'Checking the config.',
+  'I will instead read the log.': 'Reading the log.',
+  "I'll apply the patch.": 'Applying the patch.',
 }
 
 for (const [said, understood] of Object.entries(INTENTIONS)) {
