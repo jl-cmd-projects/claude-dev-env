@@ -1,6 +1,5 @@
 import type { Action, Journal } from '../types'
-import { bigPicture } from './plain.ts'
-import { STEP_WORDS, actionsOf, isPlanStep, stepsOf } from './view.ts'
+import { STEP_WORDS, actionsOf, givenName, isPlanStep, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
@@ -30,9 +29,10 @@ function currentIn(steps: readonly StepView[]): number {
 }
 
 function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>, taken: readonly string[]): string {
-  const planned = steps.filter(step => planIds.has(step.id))
+  const inPlan = steps.filter(step => planIds.has(step.id))
+  const planned = inPlan.length > 0 ? inPlan : steps
   const spoken = planned[currentIn(planned)] ?? planned.at(-1)
-  return [spoken, ...planned, ...steps].map(step => bigPicture(step?.title ?? '', STEP_WORDS)).find(label => label && !taken.includes(label)) ?? ''
+  return [spoken, ...planned].map(step => givenName(step?.title ?? '', STEP_WORDS)).find(label => label && !taken.includes(label)) ?? ''
 }
 
 function spansOf(labels: readonly string[], steps: readonly StepView[], placeOf: (step: StepView) => number): Span[] {
@@ -60,7 +60,7 @@ function evenSpans(steps: readonly StepView[], planIds: ReadonlySet<string>): Sp
 }
 
 function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
-  const labels = journal.moves.slice(0, MOVES).map(({ label }) => bigPicture(label, STEP_WORDS))
+  const labels = journal.moves.slice(0, MOVES).map(({ label }) => givenName(label, STEP_WORDS))
   return spansOf(labels, steps, step => journal.moves.findIndex(move => move.stepIds.includes(step.id)))
 }
 
@@ -88,7 +88,7 @@ function actAfter(act: number, action: Action): number {
 }
 
 function actNames(journal: Journal): readonly string[] {
-  const named = journal.moves.filter(move => move.stepIds.length === 0).map(move => bigPicture(move.label, STEP_WORDS)).filter(Boolean)
+  const named = journal.moves.filter(move => move.stepIds.length === 0).map(move => givenName(move.label, STEP_WORDS)).filter(Boolean)
   return named.length === MOVES && new Set(named).size === MOVES ? named : ACTS
 }
 

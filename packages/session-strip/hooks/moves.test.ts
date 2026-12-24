@@ -51,14 +51,44 @@ test('a plan names no file, and work done outside its steps names no move', () =
   expect(marks(early)).toEqual(['done', 'now', 'planned'])
 })
 
-test('a move whose current step names a file takes its name from another plan step, else from other work', () => {
+test('a move whose current step names a file takes its name from another plan step, never from work outside the plan', () => {
   const nameOf = (other: string): string[] => {
     const journal = run([planned(['Fix a.ts', 'pending'], [other, 'pending']), acted('look', 'a')])
     const steps = journal.steps.map(step => (step.origin === 'plan' ? step : { ...step, title: 'Look around' }))
     return labels({ ...journal, steps, moves: [{ label: 'a.ts', stepIds: steps.map(step => step.id) }] })
   }
   expect(nameOf('Write the tests')).toEqual(['Write tests'])
-  expect(nameOf('Fix b.ts')).toEqual(['Look around'])
+  expect(nameOf('Fix b.ts')).toEqual(['The whole job'])
+})
+
+test('a finished step of an old plan never names the move under way in the new plan', () => {
+  const journal = run([planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Fix a.ts', 'in_progress'], ['Fix b.ts', 'pending'], ['Draw new page', 'pending'])])
+  expect(labels(journal)).toEqual(['First part', 'Next part', 'Draw new page'])
+})
+
+test('a command, a file, a count or a chat message never names a move or the goal', () => {
+  const unsaid = [
+    'Run make test', 'Run terraform apply', 'Run "npm test"', 'Run “npm test” twice', 'Run go test ./...', 'Run gh pr create', 'Run docker-compose up', 'Run Git push', 'Run rm -rf build',
+    'Edit Makefile', 'Update Dockerfile', 'README', '42', '3 of 5 done', '12 tests pass', 'Two tests fail', 'No errors found', 'Yes, go ahead', 'Waiting for you', 'Let me check the logs', 'Thanks for waiting', 'Continue where you left off',
+  ]
+  for (const said of unsaid) {
+    const named = [{ label: said, stepIds: [] }, { label: 'Fix form', stepIds: [] }, { label: 'Test form', stepIds: [] }]
+    expect([said, ...labels(run([planned([said, 'in_progress'])]))]).toEqual([said, 'The whole job'])
+    expect(labels({ ...EMPTY_JOURNAL, moves: named })).toEqual(ACTS)
+    expect(goalOf({ ...run([asked('Fix the signup form now')]), adds: said })).toBe('Fix the signup form now')
+  }
+  expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
+  expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
+})
+
+test('a message that only says to carry on keeps the goal, and small talk never becomes one', () => {
+  const nudges = [
+    'Continue with your plan', 'Try one more time', 'Continue the previous task', 'Keep going with your work', 'Continue from where we were', 'Continue with step 2 of the plan',
+    'Continue as planned', 'Continue with that then', 'Pick it back up', 'Proceed with the next step please',
+  ]
+  for (const nudge of nudges) expect([nudge, goalOf(run([asked('Fix the signup form now'), asked(nudge)]))]).toEqual([nudge, 'Fix the signup form now'])
+  for (const chat of ['Keep me posted please', 'See my last message', 'Take a short break', 'Check back in ten minutes', 'Update me when done']) expect([chat, goalOf(run([asked(chat)]))]).toEqual([chat, ''])
+  expect(goalOf(run([asked('Fix the signup form now'), asked('Try again on the pricing page')]))).not.toBe('Fix the signup form now')
 })
 
 test('the step under way is marked before an earlier one left open, and a half-done move is not done', () => {
