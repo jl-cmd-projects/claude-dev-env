@@ -106,7 +106,7 @@ const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PL
 const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
-const NAMED_TAG = new RegExp(`(<((?:[\\w.-]{1,40}:)?${NAMED})(?:\\s[^<>]{0,200})?>)[\\s\\S]+?(?=</\\2\\s*>)`, 'g')
+const NAMED_TAG = new RegExp(`(<((?:[\\w.-]{1,40}:)?${NAMED})(?:\\s[^<>]{0,200}?)?(?:>|(?<=\\[hidden\\])\\s{0,200}))[\\s\\S]+?(?=</\\2\\s*>)`, 'g')
 const CALL_DEPTH = 4
 const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\))*`, `(?:${piece})*`)
 const NO_QUOTE = '[^()\\n"\'`]'
@@ -118,10 +118,14 @@ const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
-const CLOSING_QUOTE = ['"', "'"].map(quote => `(?<=(?<![^\\s([{=:,|/\`\\\\])${quote}[^${quote}\\n]{0,200})${quote}(?=[\\s\\])},;:.|/"'\`\\\\]|$)`).join('|')
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|\\\\?(?:${CLOSING_QUOTE}))(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const IN_A_SHORT_FORM = "(?<=[A-Za-z])'(?=(?:s|t|d|m|re|ve|ll)\\b)"
+const CLOSING_QUOTE = [['\\\\"', '(?!\\\\")[^\\n]'], ['"', '(?:[^"\\\\\\n]|\\\\[^\\n])'], [`(?!${IN_A_SHORT_FORM})'`, `(?:[^'\\n]|${IN_A_SHORT_FORM})`]]
+  .map(([quote, other]) => `(?=${quote}(?:[\\s\\])},;:.|/"'\`\\\\]|$))(?<=(?<![^\\n])(?:${other}|${quote}(?:${other})*${quote})*${quote}(?:${other})*)${quote}`)
+  .join('|')
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSING_QUOTE})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
+const LAST_WIDE_SIGN = /[\uff1a\uff1d]$/
 const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
 const MAY_HOLD_A_SECRET = new RegExp(
   [
@@ -245,14 +249,15 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     const kept = typeof groups[0] === 'string' ? groups[0] : ''
     const covered = read(match.slice(kept.length))
     if (covered === 'plain') return match
+    const signAfter = LAST_WIDE_SIGN.exec(match)?.[0] ?? ''
     const end = (groups.at(-2) as number) + match.length
     const start = end - match.length + kept.length
     keepCutsBefore(start)
     const isOverACut = held.wordCuts[next]! < end
     while (held.wordCuts[next]! < end) next += 1
     if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
-    grown += HIDDEN.length - (end - start)
-    return `${kept}${HIDDEN}`
+    grown += HIDDEN.length + signAfter.length - (end - start)
+    return `${kept}${HIDDEN}${signAfter}`
   })
   keepCutsBefore(Infinity)
   return { text, wordCuts }
