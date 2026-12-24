@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: send a bare cloud start to the route that finishes setup first.
+"""PreToolUse hook: name the route that finishes setup first when a cloud start is bare.
 
 Registered on ``mcp__ccd_session__start_session``. A repository declares its
 cloud start in ``.claude/cloud-start.json``::
@@ -7,11 +7,11 @@ cloud start in ``.claude/cloud-start.json``::
     {"environment": "Work cloud", "command": "python -m tools.start_cloud"}
 
 A cloud start that names no environment opens in the app's default one. The hook
-refuses it and hands back the declared command, which starts the same work with
+lets it go ahead and adds a note with the declared command, which starts the same work with
 setup finished. The checkout is the folder the session works in when that belongs
 to its project, as a worktree does, else the project folder::
 
-    target cloud, no environment named     -> refused, with the command to run
+    target cloud, no environment named     -> goes ahead, with the note
     target cloud, any environment named    -> no output
     target cloud, any repository named     -> no output
     target cloud, no prompt                -> no output
@@ -36,6 +36,7 @@ if hooks_root_directory not in sys.path:
 
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NAME
 from hooks_constants.cloud_start_route_constants import (
+    ADDITIONAL_CONTEXT_KEY,
     ALL_SHARED_FOLDER_ARGUMENTS,
     ALL_TOP_FOLDER_ARGUMENTS,
     CLOUD_TARGET,
@@ -44,7 +45,6 @@ from hooks_constants.cloud_start_route_constants import (
     DECLARATION_PATH,
     DECLARED_COMMAND_KEY,
     DECLARED_ENVIRONMENT_KEY,
-    DENY_DECISION,
     ENVIRONMENT_INPUT_KEY,
     ENVIRONMENT_NAME_PATTERN,
     GIT_OUTPUT_ENCODING,
@@ -54,7 +54,7 @@ from hooks_constants.cloud_start_route_constants import (
     PROMPT_INPUT_KEY,
     PROPOSAL_INITIATION,
     REPOSITORY_INPUT_KEY,
-    ROUTE_REFUSAL_TEMPLATE,
+    ROUTE_NOTE_TEMPLATE,
     START_SESSION_TOOL_NAME,
     TARGET_INPUT_KEY,
     TOOL_INPUT_KEY,
@@ -63,8 +63,6 @@ from hooks_constants.cloud_start_route_constants import (
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
-    PERMISSION_DECISION_KEY,
-    PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 
@@ -152,7 +150,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
         all_hook_payload: The PreToolUse payload, or None when stdin held no object.
 
     Returns:
-        None to pass the call through unchanged, else the refusal.
+        None to add nothing, else the note. The call goes ahead either way.
     """
     if all_hook_payload is None or all_hook_payload.get(TOOL_NAME_KEY) != START_SESSION_TOOL_NAME:
         return None
@@ -163,20 +161,14 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     start = declared_start(top_folder) if top_folder else None
     if start is None:
         return None
-    reason = ROUTE_REFUSAL_TEMPLATE.format(
+    note = ROUTE_NOTE_TEMPLATE.format(
         declaration=DECLARATION_PATH, command=start.command, environment=start.environment
     )
-    return {
-        HOOK_SPECIFIC_OUTPUT_KEY: {
-            HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME,
-            PERMISSION_DECISION_KEY: DENY_DECISION,
-            PERMISSION_DECISION_REASON_KEY: reason,
-        }
-    }
+    return {HOOK_SPECIFIC_OUTPUT_KEY: {HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME, ADDITIONAL_CONTEXT_KEY: note}}
 
 
 def main() -> int:
-    """Read the PreToolUse payload and print the start decision.
+    """Read the PreToolUse payload and print the note, if there is one.
 
     Returns:
         0 in every case.

@@ -29,7 +29,7 @@ def _checkout(directory: Path, declaration: str = json.dumps(DECLARED)) -> Path:
     return directory
 
 
-def _refusal(
+def _note(
     directory: Path,
     tool_name: str = "mcp__ccd_session__start_session",
     project_directory: str = "",
@@ -51,16 +51,15 @@ def _refusal(
     )
     if not completed.stdout:
         return None
-    decision = json.loads(completed.stdout)["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "deny"
-    assert "updatedInput" not in decision
-    return decision["permissionDecisionReason"]
+    output = json.loads(completed.stdout)["hookSpecificOutput"]
+    assert output.keys() == {"hookEventName", "additionalContext"}
+    return output["additionalContext"]
 
 
 def test_should_hand_back_the_declared_command(tmp_path: Path) -> None:
-    reason = _refusal(_checkout(tmp_path))
-    assert COMMAND in reason
-    assert f'environment "{ENVIRONMENT}"' in reason
+    note = _note(_checkout(tmp_path))
+    assert COMMAND in note
+    assert f'environment "{ENVIRONMENT}"' in note
 
 
 @pytest.mark.parametrize(
@@ -76,7 +75,7 @@ def test_should_hand_back_the_declared_command(tmp_path: Path) -> None:
     ],
 )
 def test_should_leave_other_calls_alone(tmp_path: Path, start_input: dict[str, str]) -> None:
-    assert _refusal(_checkout(tmp_path), **start_input) is None
+    assert _note(_checkout(tmp_path), **start_input) is None
 
 
 @pytest.mark.parametrize(
@@ -92,14 +91,14 @@ def test_should_leave_other_calls_alone(tmp_path: Path, start_input: dict[str, s
     ],
 )
 def test_should_leave_a_checkout_without_a_usable_declaration_alone(tmp_path: Path, declaration: str) -> None:
-    assert _refusal(_checkout(tmp_path, declaration)) is None
+    assert _note(_checkout(tmp_path, declaration)) is None
 
 
 def test_should_read_the_declaration_of_the_session_project(tmp_path: Path) -> None:
     declared = _checkout(tmp_path / "declared")
     bare = _checkout(tmp_path / "bare", "")
-    assert _refusal(declared, project_directory=str(bare)) is None
-    assert _refusal(bare, project_directory=str(declared)) is not None
+    assert _note(declared, project_directory=str(bare)) is None
+    assert _note(bare, project_directory=str(declared)) is not None
 
 
 def test_should_read_the_declaration_of_a_worktree_of_the_project(tmp_path: Path) -> None:
@@ -111,4 +110,4 @@ def test_should_read_the_declaration_of_a_worktree_of_the_project(tmp_path: Path
     worktree = tmp_path / "caf\u00e9"
     _git(main_checkout, "worktree", "add", "-q", "-b", "side-task", str(worktree))
     _declare(worktree, json.dumps(DECLARED))
-    assert _refusal(worktree, project_directory=str(main_checkout)) is not None
+    assert _note(worktree, project_directory=str(main_checkout)) is not None
