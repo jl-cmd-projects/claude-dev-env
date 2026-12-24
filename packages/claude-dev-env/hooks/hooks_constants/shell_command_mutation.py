@@ -228,7 +228,7 @@ def _line_write_subjects(command_line: str) -> list[list[str]]:
 
 
 def _one_line_query(shell_text: re.Match[str]) -> str:
-    """Return a quoted ``query=`` value on one line, and any other quote, escape or comment as written."""
+    """Return a quoted ``query`` field on one line, and any other quote, escape or comment as written."""
     if shell_text[1] is None:
         return shell_text[0]
     return WORD_SEPARATOR.join(shell_text[0].split())
