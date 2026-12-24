@@ -229,7 +229,8 @@ const TAGS_CALLS_AND_KEYS = [
   `<password token: a>\n  ${CANARY}\n</password>`,
   ...['', '/', '.', ';', ':my ', '\\"my '].map(first => `7z x backup.7z -o"/tmp/out/" -p"${first}${CANARY}"`),
   `7z x -o"/tmp/a\\"b/" -p"/${CANARY}"`,
-  `don't run 7z x -o'/tmp/out/' -p'/${CANARY}'`,
+  ...["don't", "users'", "O'Brien", "'tis", "'90s"].flatMap(word => [`${word} 7z x -o'/tmp/out/' -p'/${CANARY}'`, `${word} 7z x -p'/${CANARY}'`]),
+  ...['24"', '24 "', '"a";'].flatMap(word => [`${word} 7z x -o"/tmp/out/" -p"/${CANARY}"`, `${word} 7z x -p"/${CANARY}"`]),
   `ssh_key=abc,${CANARY}`,
   ...['password for staging\uff1a', 'The password is now\uff1a ', 'The password is staging\uff1a ', 'deploy --token \uff1a ', 'The token is \uff1d '].map(before => `${before}${CANARY}`),
   `key\uff1d${CANARY}`,
@@ -305,6 +306,8 @@ const KEPT = [
   "Pass ['claude','-p','--model','opus5'] to the runner",
   'Map {"-p": "print"} in the parser',
   'Accept "-p"|"--print" and \'claude -p\'/"-m"',
+  "Bob's team can't use '-p': it's gone",
+  'Send [\\"claude\\",\\"-p\\",\\"opus5\\"] on',
   'Add shouldRetryWhenHttp2Fails first',
   '\u624b\u9806\uff1a\u30d3\u30eb\u30c9',
 ]

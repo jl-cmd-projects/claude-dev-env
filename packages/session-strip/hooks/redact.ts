@@ -118,11 +118,25 @@ const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
-const IN_A_SHORT_FORM = "(?<=[A-Za-z])'(?=(?:s|t|d|m|re|ve|ll)\\b)"
-const CLOSING_QUOTE = [['\\\\"', '(?!\\\\")[^\\n]'], ['"', '(?:[^"\\\\\\n]|\\\\[^\\n])'], [`(?!${IN_A_SHORT_FORM})'`, `(?:[^'\\n]|${IN_A_SHORT_FORM})`]]
-  .map(([quote, other]) => `(?=${quote}(?:[\\s\\])},;:.|/"'\`\\\\]|$))(?<=(?<![^\\n])(?:${other}|${quote}(?:${other})*${quote})*${quote}(?:${other})*)${quote}`)
-  .join('|')
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSING_QUOTE})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const OPENS_A_STRING = '(?:(?<![^\\s([{=:,|/`])|(?<=(?<![\\w-])-[A-Za-z]{1,8}))'
+const STRINGS_AND_STRAYS = [
+  { quote: '\\\\"', inside: '(?!\\\\")[^\\n]', stray: '\\\\"' },
+  { quote: '"', inside: '(?:[^"\\\\\\n]|\\\\[^\\n])', stray: '(?<!\\\\)"' },
+  { quote: "'", inside: "[^'\\n]", stray: "(?<!\\w)'|'(?!\\w)" },
+].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
+const FLAG_AT_THE_END = new RegExp(`(?<![\\w-])-(?=p\\\\?["']$)`)
+const AFTER_A_STRING = new RegExp(`[\\s\\])},;:.|/"'\`\\\\]`)
+const SET_ASIDE = '\ue000'
+const asideInALine = (line: string): string =>
+  STRINGS_AND_STRAYS.reduce((text, parts) => {
+    const lastStray = [...text.matchAll(parts)].filter(({ groups }) => groups?.stray).at(-1)?.index ?? -1
+    return text.replace(parts, (part: string, stray: string | undefined, at: number) => {
+      const next = text.charAt(at + part.length)
+      return !stray && at > lastStray && (next === '' || AFTER_A_STRING.test(next)) ? part.replace(FLAG_AT_THE_END, SET_ASIDE) : part
+    })
+  }, line)
+const withQuotedFlagsAside = (said: string): string => (said.includes('-p') ? said.replace(/[^\n]+/g, asideInALine) : said)
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
 const LAST_WIDE_SIGN = /[\uff1a\uff1d]$/
@@ -299,15 +313,17 @@ function layered({ joined, spaced }: Read, layer: Layer): Read {
 }
 
 const unmasked = (text: string): Masked => ({ text, wordCuts: [] })
-const signed = (held: Masked): Masked => ({ ...held, text: withPlainSigns(held.text) })
+const reworded = ({ joined, spaced }: Read, change: (said: string) => string): Read => ({ joined: { ...joined, text: change(joined.text) }, spaced: { ...spaced, text: change(spaced.text) } })
 
 function hidden(text: string): Masked & { plain: string } {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const plain = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
-  const { joined, spaced } = layered({ joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }, BY_NAME)
-  const next = { joined: signed(joined), spaced: signed(spaced) }
-  const shown = (WIDE_SIGN.test(joined.text) ? [BY_NAME, BY_SHAPE] : [BY_SHAPE]).reduce(layered, next).joined
-  return { ...(shown.text === next.joined.text ? joined : shown), plain }
+  const first = layered({ joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }, BY_NAME)
+  const signed = reworded(first, withPlainSigns)
+  const named = WIDE_SIGN.test(first.joined.text) ? layered(signed, BY_NAME) : signed
+  const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)
+  const { joined } = reworded(shaped, said => said.replaceAll(SET_ASIDE, '-'))
+  return { ...(joined.text === signed.joined.text ? first.joined : joined), plain }
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text
