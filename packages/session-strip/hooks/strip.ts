@@ -41,10 +41,11 @@ const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
 const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey|pw|cred)s?\b/i
 const LOGS_IN = /\blogin\b|:\/\/[^\s/]*@/i
-const FLAG_VALUE = /(?<=(?:^|\s)(?:--?[A-Za-z][\w-]*[=\s]|-[A-Za-z])|\w=)(?:"[^"]*"|'[^']*'|[^\s"']+)/gu
-const SHELL_BREAK = /[\s;|&<>()"']+/
-const WHOLE_ARGUMENT = /[./]|^\p{L}{1,3}$/u
-const AROUND_WORD = /^[("#]+|[)",.;!?…]+$/g
+const SHELL_BREAK = /[\s;|&<>()[\]{},"']+/
+const FILE_PATH = /^(?![^]*[:@])(?:[\w-]*\.{0,2}\/)*[\w-]+(?:\.[\w-]+)*\.(?:py|mjs|cjs|js|jsx|ts|tsx|sh|rb|go|rs|java|json|md|toml|yaml|yml|html|css|sql)$/
+const SHORT_FLAG = /^-[^-]/
+const LONG_FLAG = /^--[^=]*=?/
+const SIGNS_IN = /\b(?:log|sign)(?:s|ed|ing|ged|ned)?[ -]?in\b|\bcode\b(?=\D*\d)/i
 const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
 const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
 const TOKEN_LIMIT = 24
@@ -209,15 +210,22 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
 const isPlain = (said: string): boolean =>
-  said.length <= DESCRIPTION_LIMIT && /[\p{L}\p{N}]/u.test(said) && !CREDENTIAL_WORD.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
+  said.length <= DESCRIPTION_LIMIT && /[\p{L}\p{N}]/u.test(said) && !CREDENTIAL_WORD.test(said) && !SIGNS_IN.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
 
-const wordsOf = (said: string): string => ` ${(said.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `
+const partsOf = (said: string): string[] => said.match(/[\p{L}\p{N}]+/gu) ?? []
 
-function repeatsWholeArgument(said: string, args: readonly string[]): boolean {
-  const whole = new Set(args.filter(token => WHOLE_ARGUMENT.test(token)).flatMap(token => [token, token.toLowerCase()]))
-  return said.split(/\s+/).some((token, at) => {
-    const bare = token.replace(AROUND_WORD, '')
-    return whole.has(at === 0 ? bare : bare.toLowerCase())
+const wordsOf = (said: string): string => ` ${partsOf(said.toLowerCase()).join(' ')} `
+
+function repeatsArgument(said: string, command: string): boolean {
+  const [program = '', ...rest] = command.split(SHELL_BREAK).filter(Boolean)
+  const args = program.includes('=') ? [program, ...rest] : rest
+  const passed = new Set(args.flatMap(token => (FILE_PATH.test(token) ? [token] : partsOf(token.replace(LONG_FLAG, '')))).flatMap(part => [part, part.length > 3 ? part.toLowerCase() : part]))
+  const attached = args.filter(token => SHORT_FLAG.test(token)).map(token => token.slice(2).toLowerCase())
+  const named = said.split(/\s+/).filter(token => FILE_PATH.test(token))
+  return [...named, ...partsOf(said)].some((word, at) => {
+    const lower = word.toLowerCase()
+    const isAttached = attached.some(value => value === lower || ((lower.length > 2 || /\d/.test(lower)) && value.endsWith(lower)))
+    return passed.has(word) || ((at !== named.length || lower.length > 3) && passed.has(lower)) || isAttached
   })
 }
 
@@ -225,11 +233,8 @@ function isFromCommand(said: string, command: string): boolean {
   const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
   if (ofCommand.trim() === '') return false
   if (CREDENTIAL_WORD.test(ofCommand) || LOGS_IN.test(command)) return true
-  const isQuotingIt = ofCommand.trim().includes(' ') && ofSaid.includes(ofCommand)
-  const args = command.split(SHELL_BREAK).slice(1).filter(token => !token.startsWith('-'))
-  const passed = wordsOf([...(command.replace(/\s+/g, ' ').match(FLAG_VALUE) ?? []), ...args.filter(token => !WHOLE_ARGUMENT.test(token))].join(' ')).split(' ')
-  const hasSharedWord = ofSaid.split(' ').some(word => word !== '' && (passed.includes(word) || (word.length >= SHARED_WORD && ofCommand.includes(word))))
-  return ofCommand.includes(ofSaid) || isQuotingIt || hasSharedWord || repeatsWholeArgument(said, args)
+  const hasLongWord = partsOf(ofSaid).some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
+  return ofCommand.includes(ofSaid) || hasLongWord || repeatsArgument(said, command)
 }
 
 function taskName(task: unknown): string {

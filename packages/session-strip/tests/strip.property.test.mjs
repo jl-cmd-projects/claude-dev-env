@@ -275,7 +275,7 @@ test('each word for a password or credential hides the description', () => {
 })
 
 test('a long word the description shares with a path in its command is not shown', () => {
-  const task = { description: 'Read zqcanaryword', command: 'cat zqcanaryword.txt', type: 'shell' }
+  const task = { description: 'Read zqcanaryword', command: 'cat zqcanaryword.json', type: 'shell' }
   assert.equal(waitingOn({ background_tasks: [task] }), 'a command')
 })
 
@@ -286,6 +286,37 @@ test('a description and its command that hold each other whole are not shown', (
 
 test('a description with one very long token is not a name', () => {
   assert.equal(waitingOn({ background_tasks: [{ description: 'Open abcdefghij/abcdefghij/abcdefghij', type: 'shell' }] }), 'a command')
+})
+
+test('a secret attached to, quoted in or clustered with a short flag is not shown', () => {
+  const commands = ['mysql -v -pletme main', 'mysql -vpletme main', 'mysql "-pletme" main', `python -c "run(['mysql','-pletme'])"`]
+  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Dump the database with letme', command, type: 'shell' }] }), 'a command', command)
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with 4821', command: 'mysql "-p4821" main', type: 'shell' }] }), 'a command')
+})
+
+test('a secret inside a login, a link, a host or a slash switch is not shown', () => {
+  const commands = ['curl bob:letme@host.com/report', 'curl https://host.com/hook/letme', 'curl https://host.com/bot12:letme/send', 'tool /p:letme a.zip', 'curl host.com/hook/letme']
+  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Fetch the report with letme', command, type: 'shell' }] }), 'a command', command)
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with 4821', command: 'tool host.com:4821', type: 'shell' }] }), 'a command')
+})
+
+test('an argument ending in a period is not shown', () => {
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with letme.', command: 'tool letme.', type: 'shell' }] }), 'a command')
+})
+
+test('a description about signing in or a numbered code is not shown', () => {
+  for (const description of ['Login as admin with letme', 'Log in as admin with letmein', 'Sign in with code 4821', 'Signing in as letme', 'Use code 4821']) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command: './run.sh', type: 'shell' }] }), 'a command', description)
+  }
+})
+
+test('a file the command and the description both name whole is not shown', () => {
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Open qz/xv.sh', command: 'tool qz/xv.sh', type: 'shell' }] }), 'a command')
+})
+
+test('a program name, an assignment in front of it and an exact short word are not shown', () => {
+  const pairs = [['qzx', 'qzx'], ['Open q7x', 'X=q7x tool'], ['Abc check', 'tool Abc']]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
 })
 
 test('a plain argument the description repeats is not shown', () => {
@@ -318,7 +349,7 @@ test('a number, a short word or a path the command passes is not shown', () => {
 })
 
 test('a path argument does not hide the words inside it', () => {
-  for (const [description, command] of [['Run the cart tests', 'python -m pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Lint the cart', 'lint ./src/cart.py'], ['Run the slow build', 'sleep 60'], ['Run the cart tests', 'pytest tests/cart']]) {
+  for (const [description, command] of [['Run the cart tests', 'python -m pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Lint the cart', 'lint ./src/cart.py'], ['Run the slow build', 'sleep 60'], ['Run the strip tests', 'runner --tests --all']]) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
   }
 })
