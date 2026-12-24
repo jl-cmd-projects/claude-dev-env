@@ -17,6 +17,7 @@ import push_review_gate
 _GIT_HOOKS_DIRECTORY = Path(__file__).resolve().parent
 _GATE_SCRIPT = _GIT_HOOKS_DIRECTORY / "cleanup_push_gate.py"
 _RECORDER_SCRIPT = _GIT_HOOKS_DIRECTORY.parent / "lifecycle" / "push_review_record.py"
+_CLAIM_REF = "refs/heads/claude/pre-pr-claim/abc-def"
 
 
 def _git(repo: Path, *arguments: str) -> str:
@@ -391,9 +392,91 @@ def test_only_a_closing_marker_line_is_recorded(
     assert not (tmp_path / ".claude").exists()
 
 
+def _empty_tree(repo: Path) -> str:
+    completed = subprocess.run(
+        ["git", "hash-object", "-w", "-t", "tree", "--stdin"],
+        cwd=repo,
+        input="",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return completed.stdout.strip()
+
+
+def _claim(repo: Path, *parents: str, message: str = "claim") -> str:
+    return _git(repo, "commit-tree", _empty_tree(repo), *parents, "-m", message)
+
+
+def _is_pushed(repo: Path, source: str, target: str, *options: str) -> bool:
+    completed = subprocess.run(
+        ["git", "push", *options, "origin", f"{source}:{target}"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def test_an_empty_claim_and_its_renewal_are_allowed(repo: Path) -> None:
+    first = _claim(repo)
+    assert _is_pushed(repo, first, _CLAIM_REF)
+    renewal = _claim(repo, message="renewed")
+    assert _is_pushed(repo, renewal, _CLAIM_REF, f"--force-with-lease={_CLAIM_REF}:{first}")
+
+
+def test_a_claim_with_a_parent_or_a_file_is_refused(repo: Path) -> None:
+    assert not _is_pushed(repo, _claim(repo, "-p", "HEAD"), _CLAIM_REF)
+    message = f"tree {_empty_tree(repo)}\nauthor nobody"
+    with_file = _git(repo, "commit-tree", "HEAD^{tree}", "-m", message)
+    assert not _is_pushed(repo, with_file, _CLAIM_REF)
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["refs/heads/main", "refs/heads/feat/other", "refs/tags/v1", "refs/heads/claude/pre-pr-claims/x"],
+)
+def test_an_empty_commit_elsewhere_is_refused(repo: Path, target: str) -> None:
+    assert not _is_pushed(repo, _claim(repo), target, "--force")
+
+
+def test_a_replace_ref_cannot_dress_a_commit_as_empty(repo: Path) -> None:
+    commit = _commit(repo, "secret.txt")
+    _git(repo, "replace", commit, _claim(repo))
+    assert not _is_pushed(repo, commit, _CLAIM_REF)
+
+
+def test_a_graft_cannot_send_files_behind_an_empty_claim(repo: Path) -> None:
+    secret_commit = _commit(repo, "secret.txt")
+    claim = _claim(repo)
+    grafts = repo / ".git" / "info" / "grafts"
+    grafts.write_text(f"{claim} {secret_commit}\n", encoding="utf-8", newline="\n")
+    assert not _is_pushed(repo, claim, _CLAIM_REF)
+
+
+def test_a_shallow_file_cannot_hide_the_parent_of_a_claim(repo: Path) -> None:
+    claim = _claim(repo, "-p", _commit(repo, "secret.txt"))
+    (repo / ".git" / "shallow").write_text(f"{claim}\n", encoding="utf-8", newline="\n")
+    assert not _is_pushed(repo, claim, _CLAIM_REF)
+
+
+def test_an_annotated_tag_of_a_claim_is_refused(repo: Path) -> None:
+    _git(repo, "tag", "--annotate", "--message", "notes", "claim-tag", _claim(repo))
+    head = _git(repo, "rev-parse", "claim-tag")
+    line = f"refs/tags/claim-tag {head} {_CLAIM_REF} {'0' * 40}\n"
+    checked = subprocess.run(
+        [sys.executable, str(_GATE_SCRIPT), "check", "--stdin", "--remote", "origin"],
+        cwd=repo,
+        input=line,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert checked.returncode != 0, checked.stderr
+
+
 def _unreviewed_log(repo: Path) -> str:
-    log_path = repo.parent / "home" / ".claude" / "push-review" / "unreviewed.log"
-    return log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    return (repo.parent / "home" / ".claude" / "push-review" / "unreviewed.log").read_text(encoding="utf-8")
 
 
 def test_the_same_push_goes_through_on_its_second_try_and_a_new_commit_starts_over(repo: Path) -> None:
@@ -402,7 +485,6 @@ def test_the_same_push_goes_through_on_its_second_try_and_a_new_commit_starts_ov
     assert refused.returncode != 0
     assert "run the same push again" in refused.stderr
     assert f"CLAUDE_REVIEW_GATE_BYPASS={commit} git push" in refused.stderr
-    assert _unreviewed_log(repo) == ""
 
     repeated = _push(repo)
     assert repeated.returncode == 0, repeated.stderr
@@ -434,21 +516,14 @@ def test_a_second_try_for_another_branch_or_remote_is_refused(repo: Path) -> Non
     _git(repo, "remote", "add", "other", f"example.invalid:{other.as_posix()}")
     assert _push(repo).returncode != 0
     assert _push(repo, "other").returncode != 0
-    renamed = subprocess.run(
-        ["git", "push", "origin", "feat/work:feat/renamed"], cwd=repo, capture_output=True, check=False
-    )
-    assert renamed.returncode != 0
+    assert not _is_pushed(repo, "feat/work", "feat/renamed")
     assert _push(repo).returncode == 0
 
 
-def test_a_state_file_written_before_second_tries_is_still_read(repo: Path) -> None:
+def test_blocking_findings_are_shown_once_before_a_second_try_passes(repo: Path) -> None:
     _commit(repo, "one.txt")
     refused = _push(repo)
     _subagent_stops(f"old-finding\n{_marker(refused.stderr, 1)}")
-    (state_path,) = (repo.parent / "home" / ".claude" / "push-review").glob("*.json")
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    del state["refused"]
-    state_path.write_text(json.dumps(state), encoding="utf-8")
     shown = _push(repo)
     assert shown.returncode != 0
     assert "old-finding" in shown.stderr

@@ -24,6 +24,7 @@ from git_hooks_constants.push_review_constants import (
     BRANCH_KEY_LENGTH,
     BYPASS_ENVIRONMENT_VARIABLE,
     BYPASS_FLAG_LABEL,
+    CLAIM_REFERENCE_PREFIX,
     COMMAND_WORD_SEPARATOR,
     FINDINGS_LINE_SEPARATOR,
     LEFTOVERS_MESSAGE,
@@ -34,7 +35,7 @@ from git_hooks_constants.push_review_constants import (
     PARTIAL_STATE_SUFFIX,
     PASSED_KEY,
     REFUSAL_MESSAGE,
-    REFUSED_KEY,
+    REFUSED_PUSH_NAME_TEMPLATE,
     REMOTE_TRACKING_NAMESPACE_TEMPLATE,
     SECOND_TRY_LABEL,
     UNREVIEWED_LOG_NAME,
@@ -46,36 +47,32 @@ def _state_path(branch_key: str) -> Path:
     return Path.home().joinpath(*ALL_STATE_DIRECTORY_SUBPATH, f"{branch_key}.json")
 
 
-def _read_state(branch_key: str) -> tuple[list[str], dict[str, str], dict[str, list[str]]]:
+def _read_state(branch_key: str) -> tuple[list[str], dict[str, str]]:
     state_path = _state_path(branch_key)
     if not state_path.is_file():
-        return [], {}, {}
+        return [], {}
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    return state[PASSED_KEY], state[BLOCKED_KEY], state.get(REFUSED_KEY, {})
+    return state[PASSED_KEY], state[BLOCKED_KEY]
 
 
 def _write_state(
-    branch_key: str,
-    all_passed: list[str],
-    findings_by_blocked_commit: dict[str, str],
-    remotes_by_refused_commit: dict[str, list[str]],
+    branch_key: str, all_passed: list[str], findings_by_blocked_commit: dict[str, str]
 ) -> None:
     state_path = _state_path(branch_key)
     state_path.parent.mkdir(parents=True, exist_ok=True)
     partial_path = state_path.with_suffix(PARTIAL_STATE_SUFFIX)
     partial_path.write_text(
-        json.dumps(
-            {PASSED_KEY: all_passed, BLOCKED_KEY: findings_by_blocked_commit, REFUSED_KEY: remotes_by_refused_commit}
-        ),
+        json.dumps({PASSED_KEY: all_passed, BLOCKED_KEY: findings_by_blocked_commit}),
         encoding="utf-8",
     )
     os.replace(partial_path, state_path)
 
 
-def _git(repo_dir: Path, *arguments: str) -> str:
+def _git(repo_dir: Path, *arguments: str, stdin_text: str = "") -> str:
     completed = subprocess.run(
         ["git", *arguments],
         cwd=repo_dir,
+        input=stdin_text,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -153,9 +150,28 @@ def _branch_key(common_directory: str, remote_ref: str) -> str:
     return hashlib.sha256(branch_identity).hexdigest()[:BRANCH_KEY_LENGTH]
 
 
-def _remote_key(repo_dir: Path, remote: str) -> str:
+def _is_empty_claim(repo_dir: Path, local_object: str, remote_ref: str) -> bool:
+    """Return whether this push is an in-flight claim that carries no files and no history.
+
+    The parent check by ``rev-list`` sees a graft, which makes a push send the grafted
+    parents. The header check sees a parent that a shallow file hides from ``rev-list``.
+    """
+    if not remote_ref.startswith(CLAIM_REFERENCE_PREFIX):
+        return False
+    raw_objects = "--no-replace-objects"
+    lineage = _git(repo_dir, raw_objects, "rev-list", "--parents", "--max-count=1", local_object)
+    if lineage != local_object:
+        return False
+    all_commit_lines = _git(repo_dir, raw_objects, "cat-file", "commit", local_object).splitlines()
+    empty_tree = _git(repo_dir, "hash-object", "-t", "tree", "--stdin")
+    return all_commit_lines[0] == f"tree {empty_tree}" and not all_commit_lines[1].startswith("parent ")
+
+
+def _refusal_path(repo_dir: Path, remote: str, branch_key: str, commit: str) -> Path:
     all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
-    return hashlib.sha256(json.dumps(all_addresses).encode()).hexdigest()
+    remote_key = hashlib.sha256(json.dumps(all_addresses).encode()).hexdigest()
+    refusal_name = REFUSED_PUSH_NAME_TEMPLATE.format(branch_key=branch_key, commit=commit, remote_key=remote_key)
+    return _state_path(branch_key).with_name(refusal_name)
 
 
 def _record_unreviewed_push(log_path: Path, route: str, push_summary: str) -> None:
@@ -187,16 +203,18 @@ def record_review_report(report: object) -> None:
     if marker is None:
         return
     commit = marker["commit"]
-    all_passed, findings_by_blocked_commit, remotes_by_refused_commit = _read_state(marker["branch_key"])
+    all_passed, findings_by_blocked_commit = _read_state(marker["branch_key"])
     all_passed = [each_commit for each_commit in all_passed if each_commit != commit]
     findings_by_blocked_commit.pop(commit, None)
-    remotes_by_refused_commit.pop(commit, None)
+    refusal_pattern = REFUSED_PUSH_NAME_TEMPLATE.format(**marker.groupdict(), remote_key="*")
+    for each_refusal in _state_path(marker["branch_key"]).parent.glob(refusal_pattern):
+        each_refusal.unlink()
     if int(marker["blocking"]):
         findings = FINDINGS_LINE_SEPARATOR.join(all_finding_lines)
         findings_by_blocked_commit[commit] = findings[:MAXIMUM_FINDINGS_CHARACTERS]
     else:
         all_passed.append(commit)
-    _write_state(marker["branch_key"], all_passed, findings_by_blocked_commit, remotes_by_refused_commit)
+    _write_state(marker["branch_key"], all_passed, findings_by_blocked_commit)
 
 
 def review_allows_push(
@@ -209,8 +227,9 @@ def review_allows_push(
 ) -> bool:
     """Return whether this push may go ahead, explaining on stderr when it matters.
 
-    A push to a repository on this machine is not checked. An unreviewed commit goes through when
-    this gate already refused it for the same remote ref and remote, or when
+    A push to a repository on this machine is not checked. A parentless empty-tree commit
+    sent to a branch under the claim prefix needs no review. An unreviewed commit goes through
+    when this gate already refused it for the same remote ref and remote, or when
     ``CLAUDE_REVIEW_GATE_BYPASS`` names it by at least seven characters. The value names one
     commit, so a variable left set does not cover a later commit. Both write a line to
     ``~/.claude/push-review/unreviewed.log``.
@@ -230,6 +249,8 @@ def review_allows_push(
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
     if not is_agent or not _requires_push_review(repo_dir, remote):
         return True
+    if _is_empty_claim(repo_dir, local_object, remote_ref):
+        return True
     common_directory, commit = _git(
         repo_dir,
         "rev-parse",
@@ -242,24 +263,23 @@ def review_allows_push(
     if commit == published_base:
         return True
     branch_key = _branch_key(common_directory, remote_ref)
-    all_passed, findings_by_blocked_commit, remotes_by_refused_commit = _read_state(branch_key)
+    all_passed, findings_by_blocked_commit = _read_state(branch_key)
     all_state_files = _state_path(branch_key).parent.glob("*.json")
     if any(commit in _read_state(each_file.stem)[0] for each_file in all_state_files):
         if findings_by_blocked_commit:
-            _write_state(branch_key, all_passed, {}, remotes_by_refused_commit)
+            _write_state(branch_key, all_passed, {})
         return True
     rounds = len(findings_by_blocked_commit)
     if rounds >= BLOCKING_ROUND_LIMIT:
         leftovers = list(findings_by_blocked_commit.values())[-1]
         sys.stderr.write(LEFTOVERS_MESSAGE.format(limit=BLOCKING_ROUND_LIMIT, findings=leftovers))
-        _write_state(branch_key, [*all_passed, commit], {}, remotes_by_refused_commit)
+        _write_state(branch_key, [*all_passed, commit], {})
         return True
-    remote_key = _remote_key(repo_dir, remote)
-    all_refused_remotes = remotes_by_refused_commit.setdefault(commit, [])
-    log_path = _state_path(branch_key).with_name(UNREVIEWED_LOG_NAME)
+    refusal_path = _refusal_path(repo_dir, remote, branch_key, commit)
+    log_path = refusal_path.with_name(UNREVIEWED_LOG_NAME)
     flag = environment.get(BYPASS_ENVIRONMENT_VARIABLE, "").lower()
     has_bypass_flag = len(flag) >= MINIMUM_BYPASS_COMMIT_LENGTH and commit.startswith(flag)
-    if has_bypass_flag or remote_key in all_refused_remotes:
+    if has_bypass_flag or refusal_path.is_file():
         route = BYPASS_FLAG_LABEL if has_bypass_flag else SECOND_TRY_LABEL
         shown_remote = ADDRESS_LOGIN_PATTERN.sub("", remote)
         push_summary = f"{commit} to {shown_remote} {remote_ref} from {repo_dir.resolve()}"
@@ -279,6 +299,6 @@ def review_allows_push(
             log_path=log_path,
         )
     )
-    all_refused_remotes.append(remote_key)
-    _write_state(branch_key, all_passed, findings_by_blocked_commit, remotes_by_refused_commit)
+    refusal_path.parent.mkdir(parents=True, exist_ok=True)
+    refusal_path.touch()
     return False

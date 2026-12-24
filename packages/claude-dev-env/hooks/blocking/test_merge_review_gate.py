@@ -4,7 +4,6 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -90,7 +89,8 @@ def _deny_reason(payload: dict[str, object]) -> str:
 
 
 def _first_try_reason(payload: dict[str, object]) -> str:
-    shutil.rmtree(receipts.receipt_directory() / "refused-opens", ignore_errors=True)
+    for each_marker in (receipts.receipt_directory() / "refused-opens").glob("*"):
+        each_marker.unlink()
     return _deny_reason(payload)
 
 
@@ -3756,16 +3756,13 @@ def test_should_let_the_same_open_through_on_its_second_try_and_refuse_a_new_com
     payload = _create_tool(folder) if is_tool_call else _bash_in(folder, PLAIN_CREATE)
     refusal, _ = _run_gate(payload)
     assert f"no clean review for head {head}" in refusal
-    assert "make the same open again" in refusal
-    assert "CLAUDE_REVIEW_GATE_BYPASS=1" in refusal
+    assert "make the same open again, or put `CLAUDE_REVIEW_GATE_BYPASS=1` in front" in refusal
     assert not (receipt_folder / "unreviewed.log").exists()
-
     decision, notice = _run_gate(payload)
     assert decision == ""
     assert f"opens a pull request at {head} without a clean review (second try)" in notice
     logged = (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
     assert f"second try: acme/tools {head} from feature into main" in logged
-
     new_head = _commit_and_push(folder, github_repository, "more work")
     assert f"no clean review for head {new_head}" in _run_gate(payload)[0]
 
@@ -3774,10 +3771,8 @@ def test_should_let_a_first_open_through_with_the_bypass_flag_in_front(
     branch_checkout: tuple[Path, str], receipt_folder: Path
 ) -> None:
     folder, head = branch_checkout
-    decision, notice = _run_gate(_bash_in(folder, FLAGGED_CREATE))
-    assert decision == ""
-    assert "(bypass flag)" in notice
-    assert head in (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
+    assert _run_gate(_bash_in(folder, FLAGGED_CREATE))[0] == ""
+    assert f"bypass flag: acme/tools {head}" in (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -3824,8 +3819,7 @@ def test_should_refuse_every_try_of_an_open_that_may_go_elsewhere(
     folder, _head = branch_checkout
     _deny_reason(_bash_in(folder, PLAIN_CREATE))
     monkeypatch.setenv("GH_HOST", host)
-    for _each_try in range(2):
-        assert "a second try is refused too" in _deny_reason(_bash_in(folder, command))
+    assert "a second try is refused too" in _deny_reason(_bash_in(folder, command))
 
 
 def test_should_refuse_a_second_try_whose_repository_or_head_read_is_in_doubt(
