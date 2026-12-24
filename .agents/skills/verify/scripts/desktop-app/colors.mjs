@@ -8,10 +8,13 @@ const COUNTED_PROPS = { Box: ['backgroundColor'], Text: ['color', 'dimColor'], B
 const LOOK_PROPS = /color$|^(borderStyle|inverse|italic|strikethrough|underline|variant)$/i;
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
 const UNCOUNTED_WORD = /^[:;]$|^(?=.*[\p{L}\p{N}]).*(?:\p{Emoji_Presentation}|\uFE0F)/u;
-const OTHER = 'emoji or a color of no name';
+const EMOJI_MARK = 'emoji';
+const UNNAMED = 'a color of no name';
 const BAND = 243;
 const SAME_COLOR = 12;
 const SAME_EDGE = 20;
+const SAME_BLEND = 4;
+const LEAST_EMOJI_SHARE = 0.05;
 const HUED = 12;
 const LEAST_HUED_INK = 40;
 const LEAST_GRAY_INK = 70;
@@ -59,7 +62,7 @@ export function countAsked(tree) {
         const joined = runs.reduce((kept, run) => (kept.at(-1)?.color === run.color ? [...kept.slice(0, -1), { ...run, text: kept.at(-1).text + run.text }] : [...kept, run]), []);
         for (const { color, text } of joined) for (const word of wordsIn(text)) {
             if (UNCOUNTED_WORD.test(word)) problems.add(`the word "${word}" is not counted yet`);
-            if (EMOJI.test(word)) asked.set(OTHER, (asked.get(OTHER) ?? 0) + 1);
+            if (EMOJI.test(word)) asked.set(EMOJI_MARK, (asked.get(EMOJI_MARK) ?? 0) + 1);
             else add(color);
         }
     };
@@ -133,6 +136,14 @@ function isBar(group, width) {
 
 const strongest = (colors, strengthOf) => colors.reduce((best, each) => (strengthOf(each) > strengthOf(best) ? each : best));
 
+/** Tells an emoji from a word or mark. The app draws those in one color and blends of it with the band, and an emoji in other shades too. */
+function isEmoji(colors, most) {
+    const full = most.map(channel => channel - BAND);
+    const along = rgb => full.reduce((sum, channel, offset) => sum + channel * (rgb[offset] - BAND), 0);
+    const isBlend = rgb => isNear(full.map(channel => BAND + (channel * along(rgb)) / along(most)), rgb, SAME_BLEND);
+    return colors.filter(rgb => !isBlend(rgb)).length > colors.length * LEAST_EMOJI_SHARE;
+}
+
 /** Counts the words, marks and bars the picture shows in each color between two rows. */
 export function countShown({ pixels, width }, { first, last }) {
     const colorAt = at => [0, 1, 2].map(offset => pixels[(first * width + at) * 3 + offset]);
@@ -147,16 +158,17 @@ export function countShown({ pixels, width }, { first, last }) {
         for (const at of bar) inked[at] = false;
     }
     for (const mark of groups(inked.map((isInked, at) => isInked && inkOf(colorAt(at)) >= LEAST_HUED_INK), width, LETTER_GAP)) {
-        const most = strongest(mark.map(colorAt), chromaOf);
+        const colors = mark.map(colorAt);
+        const most = strongest(colors, chromaOf);
         if (mark.length < SMALLEST_MARK || chromaOf(most) < HUED || nameOf(most)) continue;
-        add(OTHER);
+        add(isEmoji(colors, most) ? EMOJI_MARK : UNNAMED);
         for (const at of mark) inked[at] = false;
     }
     const isHued = places.map(at => inked[at] && chromaOf(colorAt(at)) >= HUED && inkOf(colorAt(at)) >= LEAST_HUED_INK);
     const isGray = places.map(at => inked[at] && chromaOf(colorAt(at)) < HUED && inkOf(colorAt(at)) >= LEAST_GRAY_INK);
     for (const [marked, strengthOf] of [[isHued, chromaOf], [isGray, inkOf]]) for (const mark of groups(marked, width, LETTER_GAP)) {
         if (mark.length < SMALLEST_MARK) continue;
-        add(nameOf(strongest(mark.map(colorAt), strengthOf)) ?? OTHER);
+        add(nameOf(strongest(mark.map(colorAt), strengthOf)) ?? UNNAMED);
     }
     return shown;
 }

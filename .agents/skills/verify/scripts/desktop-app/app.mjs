@@ -189,7 +189,7 @@ async function sendPrompt(environment, log) {
 
 /** Saves the window at a moment when the tree asks for the same counts before and after, so that the picture and the tree belong together. */
 async function savePicture(environment, picture, treeFile) {
-    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8') || 'null') : undefined);
+    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
     const deadline = Date.now() + STILL_LIMIT_MS;
     while (Date.now() < deadline) {
         const before = readTree();
@@ -223,10 +223,11 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
         const spawnedOn = await sendPrompt(environment, box.log);
         const deadline = Date.now() + CALLS_LIMIT_MS;
         while (spawnedOn && !existsSync(box.refusalsFile) && Date.now() < deadline) await sleep(500);
+        const hasEnded = existsSync(box.refusalsFile);
         await sleep(BAND_SETTLES_MS);
         const tree = await savePicture(environment, picture, box.treeFile);
         if (!spawnedOn) throw new Error(`no session started; the window is in ${picture}`);
-        if (!existsSync(box.refusalsFile)) throw new Error(`the tool calls did not end; the window is in ${picture}`);
+        if (!hasEnded) throw new Error(`the tool calls did not end; the window is in ${picture}`);
         const refusals = readFileSync(box.refusalsFile, 'utf8');
         if (refusals) throw new Error(`a tool call failed: ${refusals}`);
         if (tree === undefined) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
