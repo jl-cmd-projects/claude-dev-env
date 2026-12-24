@@ -214,6 +214,23 @@ test('a command or a secret never reaches the waiting line or the saved state', 
     `se\u001b[31mcret ${canary}`,
     `coo\ufeffkie ${canary}`,
     `${'\u200b'.repeat(500)}password ${canary}`,
+    `passwd ${canary}`,
+    `passphrase ${canary}`,
+    `passcode ${canary}`,
+    `pwd ${canary}`,
+    `credential ${canary}`,
+    `bearer ${canary}`,
+    `authorization ${canary}`,
+    `private key ${canary}`,
+    `API key ${canary}`,
+    `access_key ${canary}`,
+    `open ftp://${canary}@host`,
+    `open ftp://bob:${canary}`,
+    `tool -p${canary}`,
+    `tool --user ${canary}`,
+    `sshpass -p ${canary}`,
+    `use sk-${canary}-x`,
+    `set level=${canary}`,
   ]
   for (const description of held) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
@@ -240,6 +257,14 @@ test('codes and unseen characters in a name are left out of the row', () => {
   const said = '\u001b[1mRun\u001b[0m the\n\u202etests\u0007'
   assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
   assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
+})
+
+test('a type that is no task type is a background task', () => {
+  for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
+})
+
+test('a new turn drops the saved name', () => {
+  assert.equal(after([...stopped({ background_tasks: [{ description: 'Run the tests' }] }), { kind: 'started' }]).waitingOn, '')
 })
 
 test('tasks sharing a name are each still counted', () => {
