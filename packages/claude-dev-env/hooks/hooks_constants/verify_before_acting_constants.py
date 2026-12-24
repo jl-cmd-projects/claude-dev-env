@@ -170,7 +170,7 @@ GLOB_CHARACTER = "*"
 ROOTED_PATH_PATTERN = re.compile(r"(?=[^\n]*\Z)(?:(?:[A-Za-z]:)?[/\\]|[~.]|\$(?!\())")
 COMMON_WORD_PATTERN = re.compile(
     r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|each|"
-    r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|like|may|"
+    r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|ignore|into|its|just|like|may|"
     r"more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|same|see|"
     r"set|she|should|silentlycontinue|since|some|still|stop|such|than|that|the|them|then|there|these|they|this|those|"
     r"through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|where|whether|"
