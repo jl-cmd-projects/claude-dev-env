@@ -163,8 +163,8 @@ WORD_SEPARATOR = " "
 SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])[^\w\s]*\s+|\n")
 SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
 PLURAL_ENDING_PATTERN = re.compile(r"(?:ie|e|y)?(?:(?<!s)s)?$")
-OPTION_PREFIX = "-"
-OPTION_VALUE_SEPARATOR = "="
+OPTION_NAME_PATTERN = re.compile(r"^(?:--[\w-]+=?|-\w(?=\S*\s)|-\w+=?)")
+PATH_LIST_SEPARATOR = ","
 DISCARDED_OUTPUT_PATTERN = re.compile(r"[\d&]?>+\s*(?:/dev/null|\$null|nul)\b", re.IGNORECASE)
 GLOB_CHARACTER = "*"
 ROOTED_PATH_PATTERN = re.compile(r"(?=[^\n]*\Z)(?:(?:[A-Za-z]:)?[/\\]|[~.]|\$(?!\())")

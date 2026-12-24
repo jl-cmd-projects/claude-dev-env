@@ -534,6 +534,16 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     assert json.loads(stdout_text) == expected_block(tool_name)
 
 
+def test_should_block_when_the_hedge_names_a_file_inside_nested_input(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_edits = [{"old_string": "x", "new_string": "Open C:\\dev\\notes.md first"}]
+    tool_input = {"file_path": "docs/a.md", "edits": all_edits}
+    transcript_path = acting_transcript(tmp_path, "The notes are probably stale.", "MultiEdit", tool_input)
+    run_hook(monkeypatch, capsys, "MultiEdit", tool_input, transcript_path)
+    assert logged_outcomes(tmp_path) == ["blocked"]
+
+
 RETRY_HEDGE = "The branch is missing my change, so their retry probably never triggers either."
 
 
@@ -583,6 +593,8 @@ def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
         ("Bash", "stale lock", "git commit -m \"$(cat <<'EOF'\nDrop the lock, see docs/a.md now\nEOF\n)\""),
         ("Bash", "infra label", "gh pr edit 12 --add-label=infra"),
         ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
+        ("PowerShell", "notes file", "Remove-Item C:\\dev\\notes.md,C:\\dev\\old.md"),
+        ("Bash", "stale lock", 'git commit -m"lock fix"'),
     ],
 )
 def test_should_block_when_a_later_hedge_names_what_the_call_changes(

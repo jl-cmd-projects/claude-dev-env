@@ -11,6 +11,7 @@ call: the arguments of a writing shell command, or the whole input of another to
 from __future__ import annotations
 
 import itertools
+from collections.abc import Iterator
 from pathlib import PureWindowsPath
 
 from hooks_constants.shell_command_mutation import all_shell_write_subjects
@@ -21,8 +22,8 @@ from hooks_constants.verify_before_acting_constants import (
     DISCARDED_OUTPUT_PATTERN,
     GLOB_CHARACTER,
     HEDGE_PATTERN,
-    OPTION_PREFIX,
-    OPTION_VALUE_SEPARATOR,
+    OPTION_NAME_PATTERN,
+    PATH_LIST_SEPARATOR,
     PLURAL_ENDING_PATTERN,
     REDIRECTION_TARGET_QUOTES,
     ROOTED_PATH_PATTERN,
@@ -43,14 +44,30 @@ def _words(text: str) -> set[str]:
     }
 
 
+def _path_words(text: str) -> set[str]:
+    """Return the words of a path's last name, its numbers and the folder of a glob."""
+    path = PureWindowsPath(text)
+    all_plain_names = [each_name for each_name in path.parts if GLOB_CHARACTER not in each_name]
+    return _words("\n".join([path.name, *all_plain_names[-1:], *filter(str.isdecimal, path.parts)]))
+
+
 def _token_words(token: str) -> set[str]:
-    """Return the words of a text. A path gives its last name, its numbers and the folder of a glob."""
+    """Return the words of a text, or of each path when the text is a path or a list of paths."""
     argument = token.strip(REDIRECTION_TARGET_QUOTES)
     if ROOTED_PATH_PATTERN.match(argument) or not any(map(str.isspace, argument)):
-        path = PureWindowsPath(argument)
-        all_plain_names = [each_name for each_name in path.parts if GLOB_CHARACTER not in each_name]
-        return _words("\n".join([path.name, *all_plain_names[-1:], *filter(str.isdecimal, path.parts)]))
+        return set().union(*map(_path_words, argument.split(PATH_LIST_SEPARATOR)))
     return _words(argument)
+
+
+def _input_texts(field_value: object) -> Iterator[str]:
+    """Yield each value in a tool's input as text, at any depth, without the field names."""
+    if isinstance(field_value, dict):
+        field_value = list(field_value.values())
+    if isinstance(field_value, list):
+        for each_value in field_value:
+            yield from _input_texts(each_value)
+    else:
+        yield str(field_value)
 
 
 def _subject_words(tool_name: str, all_input_fields: dict[str, object]) -> set[str]:
@@ -59,14 +76,11 @@ def _subject_words(tool_name: str, all_input_fields: dict[str, object]) -> set[s
     if tool_name in ALL_SHELL_TOOL_NAMES:
         command = DISCARDED_OUTPUT_PATTERN.sub(WORD_SEPARATOR, command)
         all_texts = [
-            each.partition(OPTION_VALUE_SEPARATOR)[2] if each.startswith(OPTION_PREFIX) else each
+            OPTION_NAME_PATTERN.sub("", each)
             for each in itertools.chain.from_iterable(all_shell_write_subjects(command))
         ]
     else:
-        all_texts = [
-            each if isinstance(each, str) else str(each).replace("\\n", "\n")
-            for each in all_input_fields.values()
-        ]
+        all_texts = list(_input_texts(all_input_fields))
     return set().union(*map(_token_words, all_texts)) or _words(command)
 
 
