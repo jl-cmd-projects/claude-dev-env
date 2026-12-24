@@ -103,7 +103,7 @@ export function attemptOf(call: ToolCall): string {
   const request = Object.entries(call)
     .filter(([field]) => !FIELDS_LEFT_OUT.has(field))
     .map(([field, value]) => ({ field, value, size: String(JSON.stringify(value)).length }))
-    .sort((one, other) => one.size - other.size)
+    .sort((one, other) => one.size - other.size || (one.field < other.field ? -1 : 1))
     .map(({ field, value }) => readField(JSON.stringify({ [field]: value }, safe)))
   return hashOf(request.sort().join('\n'))
 }
