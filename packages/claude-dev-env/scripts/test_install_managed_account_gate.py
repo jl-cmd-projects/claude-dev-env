@@ -19,7 +19,9 @@ import install_managed_account_gate as installer
 def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "ClaudeCode"
     monkeypatch.setattr(installer, "PROGRAM_FOLDER", folder)
-    monkeypatch.setattr(installer, "can_read_process_chain", lambda: True)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setattr(installer, "psutil_file", lambda: sys.base_prefix + "/psutil.py")
     monkeypatch.setattr(sys, "argv", ["install"])
     return folder
 
@@ -38,9 +40,29 @@ def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> No
 def test_it_refuses_when_the_gate_could_not_read_the_chain(
     program_folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(installer, "can_read_process_chain", lambda: False)
+    monkeypatch.setattr(installer, "psutil_file", lambda: "")
     assert installer.main() == 1
     assert "-s -m pip install psutil" in capsys.readouterr().err
+    assert not program_folder.exists()
+
+
+@pytest.mark.parametrize("part", ["virtual environment", "executable", "base_prefix", "psutil"])
+def test_it_refuses_a_python_a_normal_user_can_replace(
+    program_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    part: str,
+) -> None:
+    inside_home = str(Path.home() / "python")
+    if part == "virtual environment":
+        monkeypatch.setattr(sys, "prefix", inside_home)
+    elif part == "psutil":
+        monkeypatch.setattr(installer, "psutil_file", lambda: inside_home)
+    else:
+        monkeypatch.setattr(sys, part, inside_home)
+        monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    assert installer.main() == 1
+    assert len(capsys.readouterr().err.splitlines()) == 1
     assert not program_folder.exists()
 
 

@@ -34,10 +34,27 @@ ALL_COPIED_PARTS = (
 )
 
 
-def can_read_process_chain() -> bool:
-    """Return True when this Python finds psutil without the user's own packages."""
-    command = [sys.executable, *ALL_ISOLATED_FLAGS, "-c", "import psutil"]
-    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+def psutil_file() -> str:
+    """Return where this Python finds psutil without the user's own packages, or an empty string."""
+    command = [sys.executable, *ALL_ISOLATED_FLAGS, "-c", "import psutil; print(psutil.__file__)"]
+    done = subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
+    return done.stdout.strip()
+
+
+def python_refusal() -> str | None:
+    """Return why this Python must not run a PC-wide gate, or None when it may."""
+    if sys.prefix != sys.base_prefix:
+        return f"{sys.prefix} is a virtual environment. Use the Python installed for all users."
+    psutil_path = psutil_file()
+    for each_path in filter(None, (sys.executable, sys.base_prefix, psutil_path)):
+        if Path(each_path).resolve().is_relative_to(Path.home().resolve()):
+            return f"{each_path} is in a user's home folder. Use the Python installed for all users."
+    if not psutil_path:
+        return (
+            "the gate needs psutil in this Python. In this administrator "
+            f'window run: & "{sys.executable}" -s -m pip install psutil'
+        )
+    return None
 
 
 def managed_settings(python_path: Path, gate_path: Path) -> dict[str, object]:
@@ -56,12 +73,9 @@ def main() -> int:
             each_file.unlink(missing_ok=True)
         print(f"removed: {settings_file}")
         return 0
-    if not can_read_process_chain():
-        print(
-            "Not installed: the gate needs psutil in this Python. In this administrator "
-            f'window run: & "{sys.executable}" -s -m pip install psutil',
-            file=sys.stderr,
-        )
+    refusal = python_refusal()
+    if refusal is not None:
+        print(f"Not installed: {refusal}", file=sys.stderr)
         return 1
     settings = managed_settings(Path(sys.executable), hooks_folder / GATE_PART)
     try:
