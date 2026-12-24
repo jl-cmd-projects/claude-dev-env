@@ -315,6 +315,24 @@ test('a secret anywhere in a long request never changes its mark', () => {
     }
 })
 
+test('the length of a secret never changes the mark of a request past the read limit', () => {
+  const line = 'echo ok and carry on\n'
+  const secrets = [10, 60, 900, 3200, 12_000].map(size => 'a1B2'.repeat(size / 2).slice(0, size))
+  const request = (at: number, secret: string): string => `${line.repeat(800).slice(0, at)}\nexport API_TOKEN=${secret}\n${line.repeat(2000)}`
+  const shapes: ((words: string) => Record<string, unknown>)[] = [
+    words => ({ command: words }),
+    words => ({ rows: words.split(/(?<=\n)/) }),
+    words => ({ file_path: '/repo/a.ts', content: words }),
+    words => ({ one: words, two: line.repeat(2000) + line.repeat(200) }),
+    words => ({ rows: [line.repeat(1000), words] }),
+  ]
+  for (const shape of shapes)
+    for (const at of [0, 7_990, 14_990, 15_990, 16_800]) {
+      const marks = secrets.map(secret => attemptOf({ tool: 'mcp__made_up__save', ...shape(request(at, secret)) }))
+      expect([shape(''), at, new Set(marks).size]).toEqual([shape(''), at, 1])
+    }
+})
+
 test('a secret far below its opening sign never changes the mark', () => {
   const line = 'echo ok and carry on\n'
   const forms = [
@@ -351,8 +369,8 @@ test('two long fields of one size give one mark in either order', () => {
   expect(attemptOf({ tool: 'mcp__made_up__save', one, two })).toBe(attemptOf({ tool: 'mcp__made_up__save', two, one }))
 })
 
-test('two long requests of different lengths keep different marks', () => {
-  for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000), 'x'.repeat(20_000)]) {
+test('two long requests of different lengths keep different marks when they differ inside the part that is read', () => {
+  for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))
     expect(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'one'] })).not.toBe(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'three'] }))
   }

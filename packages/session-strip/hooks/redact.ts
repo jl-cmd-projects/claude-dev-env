@@ -261,6 +261,13 @@ export function redactHead(text: string, limit: number): string {
   return hidden(text.slice(0, limit)).text.slice(0, -LONGEST_CUT_SECRET)
 }
 
+export function redactUpTo(text: string, kept: number, limit: number, read = kept + 2 * LONGEST_CUT_SECRET): string {
+  const reach = Math.min(read, limit)
+  const shown = redactHead(text, reach)
+  const isEnough = reach >= Math.min(text.length, limit) || shown.length >= kept + LONGEST_CUT_SECRET
+  return isEnough ? shown.slice(0, kept) : redactUpTo(text, kept, limit, 2 * read)
+}
+
 type Read = { said: string; isMissingWords: boolean }
 const UNREAD: Read = { said: '', isMissingWords: true }
 const MARK_CHARACTER = '\ue000'
