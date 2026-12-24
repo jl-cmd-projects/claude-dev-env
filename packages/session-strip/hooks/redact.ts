@@ -126,9 +126,10 @@ const ALL_AFTER_OPEN_WORDS = new RegExp(
 const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
 const SECRET_TAG = `<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>`
-const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]{1,4000}?(?=</(?:[\\w-]{1,40}:)?\\2\\s*>)`, 'g')
-const PUNCTUATION = '[-.,;:!?()[\\]{}"\'`|@/=>]'
-const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${PUNCTUATION})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
+const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=</(?:[\\w-]{1,40}:)?\\2\\s*>)`, 'g')
+const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>]|-(?:based|like|style|only|protected|free|related)\\b)'
+const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
+const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?=<|\\s*\\n|(?!${NO_VALUE})\\S)(?![\\s\\S]*</(?:[\\w-]{1,40}:)?\\1\\s*>)`)
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -257,12 +258,18 @@ function hidden(text: string): Masked {
   return masked(joined, new Set(), shown => hide(shown, anyHunted, () => (wordCuts.length > 0 ? 'words' : 'value')))
 }
 
-export const redact = (text: string): string => hidden(boundedHead(text)).text
+function hiddenWhenCut(text: string): Masked {
+  const name = OPEN_AT_THE_CUT.exec(text)?.[1]
+  return hidden(name === undefined ? text : `${text}</${name}>`)
+}
+
+export const redact = (text: string): string => (text.length > SCAN_LIMIT ? hiddenWhenCut(boundedHead(text)) : hidden(text)).text
 
 export function redactHead(text: string, limit: number): string {
   const head = boundedHead(text, limit)
-  if (text.length <= limit || head.length >= limit - LONGEST_CUT_SECRET) return hidden(head).text
-  return hidden(text.slice(0, limit)).text.slice(0, -LONGEST_CUT_SECRET)
+  if (text.length <= limit) return hidden(head).text
+  if (head.length >= limit - LONGEST_CUT_SECRET) return hiddenWhenCut(head).text
+  return hiddenWhenCut(text.slice(0, limit)).text.slice(0, -LONGEST_CUT_SECRET)
 }
 
 export function redactUpTo(text: string, kept: number, limit: number, read = kept + 2 * LONGEST_CUT_SECRET): string {
@@ -279,7 +286,7 @@ const MARKER = `x${MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)}`
 
 const markedAt = (text: string, at: number): string => `${text.slice(0, at)}${MARKER}${text.slice(at)}`
 
-const isOpenAtItsEnd = (part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
+const isOpenAtItsEnd = (part: string): boolean => !hiddenWhenCut(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
 
 function isInsideAValue(answer: string, at: number): boolean {
   for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end))) return true
