@@ -11,7 +11,7 @@ const filesIn = (folder, pattern) => fs.readdirSync(path.join(plugin, folder)).f
 const rows = JSON.parse(source('tests/inventory.json'))
 const listed = new Set(rows.flatMap(row => row.sources))
 const named = rows.flatMap(row => row.tests.map(name => `${row.file}: ${name}`))
-const titlesIn = file => [...source(file).matchAll(/\btest\(\s*(['"])((?:(?!\1).)+)\1/g)].map(([, , title]) => `${file}: ${title}`)
+const titlesIn = file => [...source(file).matchAll(/\btest\(\s*(['"`])((?:(?!\1).)+)\1/g)].map(([, , title]) => `${file}: ${title}`)
 const code = filesIn('hooks', /(?<!\.test)\.tsx?$/).map(source).join('\n')
 
 test('every named test exists', () => {
@@ -27,6 +27,7 @@ test('every behaviour has a live test, or says why it cannot', () => {
 test('every live test belongs to exactly one behaviour', () => {
   const live = filesIn('e2e', /\.e2e\.mjs$/).flatMap(titlesIn)
   assert.deepEqual(live.filter(each => named.filter(other => other === each).length !== 1), [])
+  assert.equal(live.length, filesIn('e2e', /\.e2e\.mjs$/).flatMap(file => source(file).match(/(?<![.\w])test\(/g) ?? []).length)
 })
 
 test('every hook has a row', () => {
