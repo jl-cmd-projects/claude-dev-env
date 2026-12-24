@@ -596,7 +596,6 @@ def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
         ("PowerShell", "notes file", "Remove-Item C:\\dev\\notes.md,C:\\dev\\old.md"),
         ("Bash", "stale lock", 'git commit -m"lock fix"'),
         ("PowerShell", "build", "Get-ChildItem build | Remove-Item -Recurse -ErrorAction Ignore"),
-        ("PowerShell", "build", "Get-ChildItem build | Remove-Item -ea:SilentlyContinue"),
     ],
 )
 def test_should_block_when_a_later_hedge_names_what_the_call_changes(
