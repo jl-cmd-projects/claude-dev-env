@@ -302,6 +302,8 @@ test('a secret word split by a code, or partly taken by one, still hides the nam
     '\u001b(password Zq7canary',
     '\u001b[password Zq7canary',
     '\u001bPpassword\u001b\\ Zq7canary',
+    '\u001b(to\u001b[1mken Zq7canary',
+    '\u001bPto\u001b[1mken Zq7canary',
   ]
   for (const said of held) {
     assert.equal(waitingOn({ background_tasks: [{ description: said, type: 'shell' }] }), 'a command', JSON.stringify(said))
@@ -315,6 +317,7 @@ test('a device string does not hide that a description repeats its command', () 
     ['Deploy Zq7canary', '\u0090q\ndeploy Zq7canary'],
     ['Deploy \u001b[1mZq7canary', '\u001bPq\ndeploy Zq7canary'],
     ['Deploy \u001bPq\u001b\\Zq7canary', 'deploy \u001bPq\u001b\\Zq7canary'],
+    ['Deploy (Zq7canary', 'deploy \u001b(Zq7\u001b[1mcanary'],
   ]
   for (const [description, command] of pairs) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', JSON.stringify(command))

@@ -40,9 +40,11 @@ const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
 const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
-const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?|(?:\u001bP|\u0090)[^\u001b\u009c]*|\u001b(?:[$-/]+[0-~]?|\\)/g
+const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
+const STRING_CODE = /(?:\u001bP|\u0090)[^\u001b\u009c]*|\u001b(?:[$-/]+[0-~]?|\\)/g
 const UNSEEN = /[\p{Cf}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu
 const UNEVEN_SPACE = /[^\S ][\s\u0085]*|\u0085[\s\u0085]*| [\s\u0085]+/g
+const TITLE_START = /\u001b\]|\u009d/g
 const STRING_START = /\u001b[\]P]|[\u0090\u009d]/g
 const NAME_BREAK = / · | \+\d+ more$/
 const ONE_WORD = /^[\w.-]+$/
@@ -183,8 +185,9 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
 const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
-const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
-const readings = (said: string): string[] => [plain(said), visible(said)]
+const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
+const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
+const readings = (said: string): string[] => [plain(said), uncoloured(said), visible(said)]
 const looksSecret = (name: string): boolean => SECRET_LIKE.test(name)
 
 function headline(state: State, isWorking: boolean): string {
@@ -230,10 +233,13 @@ function taskName(task: unknown): string {
   const { description, command, type } = record(task)
   const said = text(description)
   const ran = text(command)
-  const isFromCommand = repeats(plain(said), plain(ran.replace(STRING_START, ' '))) || repeats(visible(said), visible(ran))
+  const isFromCommand =
+    repeats(plain(said), plain(ran.replace(STRING_START, ' '))) ||
+    repeats(uncoloured(said), uncoloured(ran.replace(TITLE_START, ' '))) ||
+    repeats(visible(said), visible(ran))
   const isSafe = !isFromCommand && !readings(said).some(looksSecret)
   const kind = text(type)
-  return (isSafe ? shortName(plain(said)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return (isSafe ? shortName(plain(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
