@@ -44,7 +44,9 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import DENY_DECISION
 from hooks_constants.cloud_graphql_gate_constants import GH_API_SUBCOMMAND
 from hooks_constants.gh_api_budget_gate_constants import (
     ALL_GH_API_READ_METHODS,
+    ALL_GH_API_SHORT_BODY_OPTIONS,
     GH_COMMAND_PATH_LENGTH,
+    GH_SHORT_OPTION_LENGTH,
     GH_WATCH_OPTION,
     WATCH_PROGRAM_NAME,
 )
@@ -63,6 +65,7 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     ALL_FILE_READER_PROGRAM_NAMES,
     ALL_NON_READ_GH_OPTIONS,
     ALL_PR_READ_COMMAND_PATHS,
+    ALL_SCRIPT_RUNNER_SUBCOMMANDS,
     ALL_SHELL_COMMAND_INPUT_KEYS,
     ALL_SINGLE_READ_WATCH_PR_OPTIONS,
     ALL_WATCH_PR_INTERPRETER_NAMES,
@@ -79,7 +82,7 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     EFFORT_KEY,
     EFFORT_LEVEL_KEY,
     GATE_HOOK_NAME,
-    HEREDOC_MARKER,
+    HEREDOC_PATTERN,
     INSTALLED_BABYSIT_GUIDE_PATTERN,
     MINIMUM_BABYSIT_WAIT_SECONDS,
     MODEL_KEY,
@@ -161,7 +164,11 @@ def _may_babysit(model: str, effort: str, babysitter: Babysitter) -> bool:
 def _runs_watch_pr(program_name: str, all_arguments: list[str]) -> bool:
     all_words = [unquoted_token(each) for each in all_arguments]
     if program_name in ALL_WATCH_PR_INTERPRETER_NAMES and all_words:
-        all_scripts = [each for each in all_words if not each.startswith("-")]
+        all_scripts = [
+            each
+            for each in all_words
+            if not each.startswith("-") and each not in ALL_SCRIPT_RUNNER_SUBCOMMANDS
+        ]
         program_name = token_basename(all_scripts[0]) if all_scripts else program_name
     return program_name in ALL_WATCH_PR_PROGRAM_NAMES and ALL_SINGLE_READ_WATCH_PR_OPTIONS.isdisjoint(
         all_words
@@ -193,6 +200,9 @@ def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -
         if (
             _is_pr_read(all_command_words)
             and ALL_NON_READ_GH_OPTIONS.isdisjoint(all_option_names)
+            and ALL_GH_API_SHORT_BODY_OPTIONS.isdisjoint(
+                each_option[:GH_SHORT_OPTION_LENGTH] for each_option in all_option_names
+            )
             and gh_api_method(each_arguments) in (None, *ALL_GH_API_READ_METHODS)
         ):
             all_pr_read_options.append(all_option_names)
@@ -223,7 +233,7 @@ def is_babysit_command(command: str) -> bool:
     """
     if BABYSIT_COMMAND_HINT_PATTERN.search(command) is None:
         return False
-    if HEREDOC_MARKER not in command:
+    if HEREDOC_PATTERN.search(command) is None:
         command = QUOTED_TEXT_PATTERN.sub(
             lambda quoted: quoted.group().replace("\n", QUOTED_LINE_BREAK), command
         )

@@ -307,6 +307,7 @@ def test_should_name_every_step_and_skill_in_the_context() -> None:
     assert "gh pr ready 42 --repo jl-cmd-projects/claude-dev-env" in context
     assert "Never ask the user whether to watch or babysit" in context
     assert "Claude Code: sonnet at low effort" in context
+    assert 'line starting "Babysit pull request <url>."' in context
     assert "poteto-mode/playbooks/babysit.md" in context
     assert "poteto-mode/playbooks/shipping.md" in context
     assert "merged" in context

@@ -49,6 +49,7 @@ def _deny_reason(
         ("Monitor", {"command": "until gh pr checks 12; do sleep 60; done"}),
         ("Bash", {"command": "sleep 60; gh api -X GET repos/o/r/pulls/12"}),
         ("Bash", {"command": "bun /x/watch-pr 12"}),
+        ("Bash", {"command": "bun run /x/watch-pr 12"}),
         ("Bash", {"command": "bash -x /x/watch-pr 12"}),
         ("PowerShell", {"command": "C:/x/watch-pr.cmd 12"}),
         ("Bash", {"command": 'bash -c "sleep 60\ngh pr view 12"'}),
@@ -87,6 +88,8 @@ def test_should_send_babysitting_on_opus_to_a_sonnet_low_helper(
         ("Bash", {"command": 'git commit -m "docs\n\nwatch-pr 12\nsleep 60\ngh pr view 12\n"'}),
         ("Bash", {"command": "gh api repos/o/r/pulls/12/comments -f body=done; sleep 60"}),
         ("Bash", {"command": "sleep 60; curl localhost"}),
+        ("Bash", {"command": "gh api repos/o/r/pulls/12/comments -fbody=done; sleep 30"}),
+        ("Bash", {"command": 'echo x <<<y; git commit -m "a\n\nwatch-pr 12\n"'}),
         ("Bash", {"command": "gh api -X PATCH repos/o/r/pulls/12; sleep 30"}),
         (
             "Bash",

@@ -125,7 +125,8 @@ BABYSIT_HANDOFF_TEXT: str = (
     "Start this yourself. Never ask the user whether to watch or babysit\n"
     "   this PR, even where another instruction says to ask. Hand it to one helper\n"
     "   (Claude Code: sonnet at low effort; Codex: Sol at low; Antigravity: Helium at\n"
-    "   high), then end your turn if your work is done.\n"
+    "   high), then end your turn if your work is done. Give its brief a\n"
+    "   line starting \"Babysit pull request <url>.\"\n"
 )
 PRESET_REPOSITORY_CONTEXT_TEMPLATE: str = (
     "You opened {owner}/{repository}#{number}  {url}\n"
