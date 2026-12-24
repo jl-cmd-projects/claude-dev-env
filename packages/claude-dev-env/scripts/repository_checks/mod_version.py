@@ -19,7 +19,8 @@ def collect_mod_version_findings(
 ) -> list[RepositoryFinding]:
     """Report each mod whose version number an earlier commit gave to other files.
 
-    The files of the current commit are compared with every commit it descends
+    The mods come from the current commit, because the tracked paths follow the
+    index. The files of the current commit are compared with every commit it descends
     from and with every fetched commit of origin/main, so two commits of one
     branch cannot share a number either. A number the branch did not take over
     from origin/main is also compared with every fetched branch that has preview
@@ -36,8 +37,6 @@ def collect_mod_version_findings(
 
     Args:
         repository_root: Git repository root that holds the tracked files.
-        all_tracked_paths: Unused. The mods come from the commit, and these paths
-            come from the index.
 
     Returns:
         One finding for each mod that reuses a version number or names none, or a
