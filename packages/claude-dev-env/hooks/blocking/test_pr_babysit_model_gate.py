@@ -91,6 +91,7 @@ def test_should_send_babysitting_on_opus_to_a_sonnet_low_helper(
         ("Bash", {"command": 'git commit -m "docs\n\nwatch-pr 12\nsleep 60\ngh pr view 12\n"'}),
         ("Bash", {"command": "gh api repos/o/r/pulls/12/comments -f body=done; sleep 60"}),
         ("Bash", {"command": "sleep 60; curl localhost"}),
+        ("Bash", {"command": "gh pr view 12; while :; do gh run view 1; sleep 60; done"}),
         ("Bash", {"command": "gh pr checks 12 --watch=false"}),
         ("Bash", {"command": "gh pr view 12; watch -n 60 date"}),
         ("Bash", {"command": "gh pr view 12; while :; do gh run view 1; done"}),

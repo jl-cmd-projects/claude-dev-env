@@ -28,7 +28,10 @@ def _registered_hook_output(tool_name: str, tool_input: dict[str, object], model
         subprocess.run(
             [
                 sys.executable,
-                *each_hook["command"].replace(PLUGIN_ROOT_VARIABLE, str(PACKAGE_ROOT)).split()[1:],
+                *(
+                    each_word.replace(PLUGIN_ROOT_VARIABLE, str(PACKAGE_ROOT))
+                    for each_word in each_hook["command"].split()[1:]
+                ),
             ],
             input=json.dumps(payload),
             capture_output=True,

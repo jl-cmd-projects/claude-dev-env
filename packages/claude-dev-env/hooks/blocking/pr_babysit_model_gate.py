@@ -58,7 +58,11 @@ from hooks_constants.gh_argument_lists import (
     watch_interval_and_command,
 )
 from hooks_constants.gh_command_words import gh_api_method, gh_command_words_and_options
-from hooks_constants.gh_shell_loop_scan import tight_gh_loop_segments, total_sleep_seconds
+from hooks_constants.gh_shell_loop_scan import (
+    segments_outside_loops,
+    tight_gh_loop_segments,
+    total_sleep_seconds,
+)
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
@@ -264,10 +268,10 @@ def _is_watch_of_a_pr_read(all_segment_tokens: list[str]) -> bool:
     return bool(_pr_reads(all_gh_call_argument_lists(watched_command, True)))
 
 
-def _is_tight_loop_of_a_pr_read(command_text: str) -> bool:
+def _reads_a_pr(all_segments: list[list[str]]) -> bool:
     return any(
         _pr_reads(all_gh_call_argument_lists(WRAPPED_COMMAND_TOKEN_JOIN.join(each_segment)))
-        for each_segment in tight_gh_loop_segments(command_text)
+        for each_segment in all_segments
     )
 
 
@@ -282,9 +286,16 @@ def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -
         return True
     if any(_is_watch_of_a_pr_read(each) for each in all_segments):
         return True
-    if any(_is_tight_loop_of_a_pr_read(each) for each in all_wrapped_command_texts(command)):
+    all_command_texts = all_wrapped_command_texts(command)
+    if any(_reads_a_pr(tight_gh_loop_segments(each)) for each in all_command_texts):
         return True
-    wait_seconds = total_sleep_seconds(all_segments)
+    wait_seconds = total_sleep_seconds(
+        [
+            each_segment
+            for each_text in all_command_texts
+            for each_segment in segments_outside_loops(each_text, _reads_a_pr)
+        ]
+    )
     return wait_seconds is None or wait_seconds >= MINIMUM_BABYSIT_WAIT_SECONDS
 
 

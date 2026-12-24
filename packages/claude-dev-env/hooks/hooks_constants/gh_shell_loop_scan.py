@@ -13,6 +13,7 @@ reads as tight.
 from __future__ import annotations
 
 import shlex
+from collections.abc import Callable
 from itertools import pairwise
 
 from hooks_constants.gh_api_budget_gate_constants import (
@@ -369,6 +370,29 @@ def tight_gh_loop_segments(command_text: str) -> list[list[str]]:
         if _is_tight_gh_loop_span(each_span)
         for each_segment in each_span
     ]
+
+
+def segments_outside_loops(
+    command_text: str, is_kept_loop: Callable[[list[list[str]]], bool]
+) -> list[list[str]]:
+    """Return the command's segments in run order, without the loops the caller rejects.
+
+    ::
+
+        sleep 5; while :; do sleep 60; done    rejecting every loop leaves ``sleep 5``
+
+    Args:
+        command_text: The shell command text, past any wrapper.
+        is_kept_loop: Takes one loop's segments and returns True to keep them.
+    """
+    all_segments = _ordered_segments(command_text)
+    all_dropped_segment_ids = {
+        id(each_segment)
+        for each_span in _loop_spans(all_segments)
+        if not is_kept_loop(each_span)
+        for each_segment in each_span
+    }
+    return [each for each in all_segments if id(each) not in all_dropped_segment_ids]
 
 
 def _is_tight_gh_loop_span(all_segments: list[list[str]]) -> bool:
