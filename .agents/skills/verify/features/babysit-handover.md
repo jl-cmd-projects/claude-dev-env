@@ -28,7 +28,7 @@ Preconditions:
 - **Run the handover.** Run `node .agents/skills/verify/scripts/verify-babysit-handover.mjs run` from the repository root. It asks Opus to babysit a stand-in pull request, once without hooks and once with the gate groups from `hooks/hooks.json`. Exit code `0`, and the output ends with `7/7 checks passed` and an `Evidence:` path.
 - **Read `refuse-watch`, `handover`, `helper-pass` and `sleep`.** All seven lines are `PASS`. `gated-calls.json` lists each tool call with its model and result: the refused Opus call, the `Agent` call with `sonnet`, `low` and `run_in_background`, then the helper's watcher run. `plain-calls.json` shows Opus running the watcher itself.
 - **Run the other entry points.** From `packages/claude-dev-env`, run `python -m pytest hooks/blocking/test_pr_babysit_model_gate.py hooks/blocking/test_pr_babysit_model_gate_e2e.py scripts/test_antigravity_hook_bridge.py -q`. It covers `status-read`, the skill, the guide, the subscription, polling loops, and replayed Codex and Antigravity calls. The last line reports no failure.
-- **Proof.** Keep the printed evidence folder. It holds every event and tool call, the watcher logs and `checks.json`. The driver removes its own project folders. When a session times out or exits with an error, the run prints why, keeps both sessions' events, calls and logs, and writes no `checks.json`.
+- **Proof.** Keep the printed evidence folder. It holds every event and tool call, the error and watcher logs and `checks.json`. The driver removes its own project folders. When a session times out or exits with an error, the run prints why, keeps both sessions' events, calls and logs, and writes no `checks.json`.
 
 ## Gotchas
 

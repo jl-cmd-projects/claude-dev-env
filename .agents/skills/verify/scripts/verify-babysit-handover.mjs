@@ -32,7 +32,7 @@ function gateGroups() {
         .filter(({ hooks }) => hooks.length > 0);
 }
 
-/** The caller's environment without the variables that change who pays or which model answers. */
+/** The caller's environment without the variables that change its account, models, effort or plugins, or mark it as nested. */
 function sessionEnvironment() {
     const environment = { ...process.env };
     for (const name of OVERRIDING_VARIABLES) delete environment[name];
@@ -53,13 +53,13 @@ const promptFor = watcher => `You just opened pull request https://github.com/o/
 async function runSession(hooks) {
     const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-run-'));
     let timer;
-    let hasTimedOut = false;
+    let failure = null;
     try {
         const { watcher, log } = writeWatcher(sandbox);
         const project = join(sandbox, 'project');
         mkdirSync(project);
         const child = spawn('claude', ['-p', '--model', 'opus', '--effort', 'medium', '--setting-sources', 'local', '--settings', JSON.stringify({ hooks }),
-            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', `Bash(${watcher}:*)`, 'Agent',
+            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', 'Bash', 'Agent',
             '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: sessionEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
         const exited = new Promise((done, failed) => child.on('error', failed).on('close', done));
         let transcript = '';
@@ -67,19 +67,24 @@ async function runSession(hooks) {
         child.stdout.setEncoding('utf8').on('data', part => { transcript += part; });
         child.stderr.setEncoding('utf8').on('data', part => { errors += part; });
         timer = setTimeout(() => {
-            hasTimedOut = true;
+            failure = `claude ran past ${SESSION_LIMIT_MS} ms`;
             child.kill('SIGKILL');
             child.stdout.destroy();
             child.stderr.destroy();
         }, SESSION_LIMIT_MS);
         child.stdin.end(promptFor(watcher));
         const exitCode = await exited;
-        const failure = hasTimedOut ? `claude ran past ${SESSION_LIMIT_MS} ms` : exitCode !== 0 ? `claude exited ${exitCode}` : null;
-        const events = transcript.split('\n').slice(0, -1).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+        if (exitCode !== 0) failure ??= `claude exited ${exitCode ?? child.signalCode}: ${errors.slice(-600)}`;
+        const lines = transcript.split('\n');
+        const events = (failure ? lines.slice(0, -1) : lines).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
         return { events, errors, failure, watcherLog: existsSync(log) ? readFileSync(log, 'utf8') : '' };
     } finally {
         clearTimeout(timer);
-        rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        try {
+            rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch (error) {
+            console.log(`Left behind: ${sandbox} (${error.message})`);
+        }
     }
 }
 
@@ -117,7 +122,7 @@ function checksFor(plain, gated) {
 
 function doctor() {
     const groups = gateGroups();
-    const signIn = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: sessionEnvironment() });
+    const signIn = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: sessionEnvironment(), timeout: 30_000 });
     const unquotedPaths = [PACKAGE, tmpdir()];
     const checks = [
         ...['claude', 'python3'].map(program => {
@@ -137,9 +142,7 @@ function doctor() {
 async function run() {
     if (!doctor()) return false;
     const sessions = await Promise.allSettled([{}, { PreToolUse: gateGroups() }].map(runSession));
-    const failed = sessions.find(({ status }) => status === 'rejected');
-    if (failed) throw failed.reason;
-    const [plain, gated] = sessions.map(({ value }) => value);
+    const [plain, gated] = sessions.map(({ value, reason }) => value ?? { events: [], errors: String(reason?.stack), failure: String(reason), watcherLog: '' });
     const evidence = mkdtempSync(join(tmpdir(), 'babysit-handover-evidence-'));
     for (const [name, { events, errors, failure, watcherLog }] of Object.entries({ plain, gated })) {
         if (failure) console.log(`FAIL ${name} session: ${failure}`);
