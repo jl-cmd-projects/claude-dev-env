@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 
-import { CALLS, DENIED_FILE, EDGE_COLOR, MOD, TREE_FILE } from './run'
+import { CALLS, EDGE_COLOR, MOD, REFUSALS_FILE, TREE_FILE } from './run'
 
 export const register: Register = on => {
   let hasCalled = false
@@ -9,10 +9,12 @@ export const register: Register = on => {
     const started = await next(e)
     if (hasCalled || e.agentId !== undefined) return started
     hasCalled = true
+    const refusals: string[] = []
     for (const call of CALLS) {
       const ran = await $.tool.call(call as never)
-      if (ran.deny || ran.isError) await $.fs.write(DENIED_FILE, `${JSON.stringify(call)}: ${ran.deny ?? ran.text}`)
+      if (ran.deny || ran.isError) refusals.push(`${JSON.stringify(call)}: ${ran.deny ?? ran.text}`)
     }
+    await $.fs.write(REFUSALS_FILE, refusals.join('\n'))
     return started
   })
 
