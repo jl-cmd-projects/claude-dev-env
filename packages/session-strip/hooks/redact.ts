@@ -61,6 +61,7 @@ const PASSWORD_FLAG = new RegExp(
   'g',
 )
 const NAMED = `(?<![\\w.-])[\\w.-]{0,80}?(?:${SECRET_NAME}|${NAME_BEFORE_A_SIGN})[\\w.-]{0,80}`
+const ANY_NAME = new RegExp(`${SECRET_NAME}|${NAME_BEFORE_A_SIGN}|${anyCase('authorization')}`)
 const WORD_ABOUT_IT = '(?:\\[hidden\\]|(?:https?://)?[^\\s:=,;()[\\]{}<>|?!]{1,60})'
 const FIRST_ABOUT_IT = `(?<!s${GAP}{1,3}${anyCase('pass')})[*\`"']{0,3}(?:${GAP}{1,3}${anyCase('(?:for|of|to|on|in|at|from)')}${GAP}{1,3}|(?:${GAP}{0,3}#|${GAP}{1,3})(?=\\d{1,3}(?:[*\`"']{0,3}(?:[\\s:=([]|$))))`
 const ABOUT_IT = `${FIRST_ABOUT_IT}${WORD_ABOUT_IT}(?:${GAP}{1,3}${WORD_ABOUT_IT}){0,4}`
@@ -180,6 +181,23 @@ const RULES_ONCE_THE_REST_IS_HIDDEN: readonly (readonly [RegExp, string])[] = [
   [NAMED_ABOUT_BY_EQUALS, ''],
 ]
 
+const NEEDING_A_NAME: ReadonlySet<RegExp> = new Set([
+  ALL_AFTER_AN_OPEN_VALUE,
+  ALL_AFTER_OPEN_WORDS,
+  NAMED_IN_A_QUERY,
+  NAMED_BY_EQUALS,
+  QUOTED_NAME_BY_COLON,
+  NAMED_BY_COLON,
+  NAMED_BY_FLAG,
+  PASSPHRASE_TO_USE,
+  PASSPHRASE_IN_WORDS,
+  NAMED_IN_WORDS,
+  NAMED_BEFORE_A_VALUE,
+  NAMED_ABOUT_BY_COLON,
+  NAMED_THEN_WORDS,
+  NAMED_ABOUT_BY_EQUALS,
+])
+
 function withoutCodes(text: string): string {
   let held = text
   for (let pass = 0; pass < MOST_CODE_PASSES; pass += 1) {
@@ -197,7 +215,17 @@ function masked(text: string, found: Set<string>, hunt: (shown: string) => strin
     for (const each of [covered, ...covered.split(/\s+/)]) found.add(each)
     return `${kept}${HIDDEN}${suffix}`
   }
-  const applied = (rules: typeof RULES, said: string): string => rules.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), said)
+  let read: string | undefined
+  let hasName = false
+  const namesSomething = (said: string): boolean => {
+    if (said !== read) {
+      read = said
+      hasName = ANY_NAME.test(said)
+    }
+    return hasName
+  }
+  const applied = (rules: typeof RULES, said: string): string =>
+    rules.reduce((held, [rule, suffix]) => (NEEDING_A_NAME.has(rule) && !namesSomething(held) ? held : held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix))), said)
   const shown = applied(RULES, text).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run, '', '') : run))
   return applied(RULES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }

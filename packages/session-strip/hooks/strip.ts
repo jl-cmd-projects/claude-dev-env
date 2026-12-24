@@ -193,11 +193,28 @@ const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(
 
 const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : unwrapped(saved))
 
+const MOST_REMEMBERED = 500
+
+function remembered(make: (saved: string) => string): (saved: string) => string {
+  const held = new Map<string, string>()
+  return saved => {
+    const before = held.get(saved)
+    if (before !== undefined) return before
+    if (held.size >= MOST_REMEMBERED) held.clear()
+    const made = make(saved)
+    held.set(saved, made)
+    return made
+  }
+}
+
+const cleanSaved = remembered(clean)
+const nameSaved = remembered(safeName)
+
 export const hiddenAgain = (state: State): State => ({
   ...state,
-  steps: state.steps.map(step => ({ ...step, content: clean(step.content) })),
-  ask: clean(state.ask),
-  waitingOn: safeName(state.waitingOn ?? ''),
+  steps: state.steps.map(step => ({ ...step, content: cleanSaved(step.content) })),
+  ask: cleanSaved(state.ask),
+  waitingOn: nameSaved(state.waitingOn ?? ''),
 })
 
 export const carried = (old: State | OldState): State | null =>
