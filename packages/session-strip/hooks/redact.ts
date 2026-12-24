@@ -6,6 +6,7 @@ const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu
 const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u200c\u200d])[\u200c\u200d]+(?![^\u0000-\u009f])/g
 
 const SCAN_LIMIT = 8000
+export const CLOSING_READ = 2 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
@@ -107,17 +108,20 @@ const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 
 const CLOSED_VALUE = `${GAP}*(?:\\\\"[^"\\\\\\n]*\\\\"|"[^"\\\\\\n]*"|'[^'\\\\\\n]*'|\\[hidden\\])(?:[\\s,;&|<>(){}\\]\`.]|$)`
-const EMPTY_OR_MARKED = `${GAP}*(?:(?:[\\d+-]{1,2}${GAP}*)?\\n|[|>!&#[{(])`
+const BLOCK_ON_THE_LINE = '(?:[^\\n`~<]*[`~<])+?(?<=`{3}|~{3}|<(?=[A-Za-z]))'
+const OPEN_TICKS = `(?!${TICK_THAT_ENDS_A_NAME}|(?:\`[^\`\\n]+\`|\`\`[^\`\\n]+\`\`)(?!\`))\``
+const EMPTY_OR_MARKED = `${GAP}*(?:(?:[\\d+-]{1,2}${GAP}*)?\\n|[|<>!&#[{(])`
 const QUOTED_OR_ESCAPED = `(?!${PLAIN_PHRASE})[^\\n]*["'\\\\]`
 const GOES_ON_BELOW = `${GAP}{2}[^\\n]*\\n|[^\\n]*\\n(?:${GAP}*\\n)*${GAP}+\\S`
-const OPEN_VALUE = `(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|${QUOTED_OR_ESCAPED}|${GOES_ON_BELOW})`
+const OPEN_VALUE = `(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|${QUOTED_OR_ESCAPED}|${GOES_ON_BELOW}|${BLOCK_ON_THE_LINE})`
 const MARK = `${BRACKETS}[*\`]{0,3}\\\\?["']?${GAP}{0,200}${ASSIGNED_BY}[:=]{1,3}(?:>|(?!>))[*\`]{0,3}`
-const OPEN_AUTHORIZATION = `${anyCase('authorization')}${MARK}(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED})`
+const OPEN_AUTHORIZATION = `${anyCase('authorization')}${MARK}(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|${BLOCK_ON_THE_LINE}|${GAP}*${OPEN_TICKS})`
+const WRAP = `(?<![.!?]${GAP}{0,3})\\n(?!${GAP}*\\n)`
 const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED_ABOUT}${MARK}|${SECRET_FLAG}(?=\\s))${OPEN_VALUE}|${OPEN_AUTHORIZATION})\\s*)\\S[\\s\\S]*`)
 const ALL_AFTER_OPEN_WORDS = new RegExp(
-  `(${SAID_NAME}[*\`]{0,3}(?:\\s+${SAYS}[^\\S\\n]*\\n\\s*|\\s+(?:${SAYS}\\s+)?(?=\\\\?["'\\u2018\\u201c])))\\S[\\s\\S]*`,
+  `(${SAID_NAME}[*\`]{0,3}(?:\\s+${SAYS}[^\\S\\n]*\\n\\s*|\\s+(?:${SAYS}\\s+(?=${BLOCK_ON_THE_LINE})|(?:${SAYS}\\s+)?(?=\\\\?["'\\u2018\\u201c]|[<~]|${OPEN_TICKS}))))\\S[\\s\\S]*`,
 )
-const PASSPHRASE_TO_USE = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${TO_USE}\\s*)(?:${WORD_FROM_A_SPAN}[^\\n]*|[^\\n]+)`, 'g')
+const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
@@ -153,6 +157,7 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [ORPHAN_KEY_END, ''],
   [ALL_AFTER_AN_OPEN_VALUE, ''],
   [ALL_AFTER_OPEN_WORDS, ''],
+  [ALL_AFTER_A_PASSPHRASE, ''],
   [BARE_BASE64_LINE, ''],
   [PASSWORD_IN_ADDRESS, '@'],
   [LOGIN_IN_ADDRESS, '@'],
@@ -167,7 +172,6 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [QUOTED_NAME_BY_COLON, ''],
   [NAMED_BY_COLON, ''],
   [NAMED_BY_FLAG, ''],
-  [PASSPHRASE_TO_USE, ''],
   [PASSPHRASE_IN_WORDS, ''],
   [NAMED_IN_WORDS, ''],
   [NAMED_BEFORE_A_VALUE, ''],
@@ -189,7 +193,7 @@ const NEEDING_A_NAME: ReadonlySet<RegExp> = new Set([
   QUOTED_NAME_BY_COLON,
   NAMED_BY_COLON,
   NAMED_BY_FLAG,
-  PASSPHRASE_TO_USE,
+  ALL_AFTER_A_PASSPHRASE,
   PASSPHRASE_IN_WORDS,
   NAMED_IN_WORDS,
   NAMED_BEFORE_A_VALUE,
@@ -246,7 +250,7 @@ function hidden(text: string): string {
 export const redact = (text: string): string => hidden(boundedHead(text))
 
 export function closingPart(answer: string): string {
-  const read = answer.slice(-2 * SCAN_LIMIT)
+  const read = answer.slice(-CLOSING_READ)
   const shown = hidden(read)
   return lastLines(shown, read === answer ? SCAN_LIMIT : Math.min(SCAN_LIMIT, Math.floor(shown.length / 2)))
 }

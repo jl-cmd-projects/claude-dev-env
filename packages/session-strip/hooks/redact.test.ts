@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { closingPart, redact } from './redact.ts'
+import { EMPTY, view } from './strip.ts'
 import { closingSentences, safeLine, sentences } from './text.ts'
 
 const joined = (...parts: string[]): string => parts.join('')
@@ -324,6 +325,92 @@ for (const [form, value] of Object.entries(PASSPHRASES_TO_USE))
     for (const sign of ['=', ':']) expect(redact(`passphrase to use ${sign} ${value}`)).toBe(`passphrase to use ${sign} [hidden]`)
   })
 
+const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
+const WORDS_BEFORE_THE_SIGN = ['', ' to use for staging', ' for the old box, the one in the hall', ' that all of us have used since last year', ' (staging)', ' "staging"', " on bob's laptop", ' is now', '?', ' below. Value']
+const PASSPHRASE_VALUES = [
+  'correct horse HELD',
+  'correct and the horse, for HELD; HELD',
+  'correct, horse: HELD HELD',
+  'correct = HELD horse HELD',
+  "correct don't HELD HELD",
+  '[hidden] horse HELD',
+  ...['""', "''", '``', '\u201c\u201d', '\u2018\u2019'].flatMap(([open, close]) => [`${open}correct horse HELD${close}`, `${open}correct${close} horse HELD`, `${open}correct\nhorse HELD${close}`]),
+  'my `correct\nhorse HELD`',
+  '\n  correct horse HELD',
+  '|\n  correct horse HELD',
+]
+
+for (const name of PASSPHRASE_NAMES)
+  test(`no word after the sign of ${name} shows, whatever stands before the sign`, () => {
+    for (const between of WORDS_BEFORE_THE_SIGN)
+      for (const sign of ['=', ': ', ' => ', ':** '])
+        for (const value of PASSPHRASE_VALUES) {
+          const said = `The ${name}${between}${sign}${value}`
+          const shown = [redact(said), redact(redact(said)), ...sentences(said)]
+          expect({ said, shown, isLeaked: /correct|horse|HELD/.test(shown.join(' ')) }).toEqual({ said, shown, isLeaked: false })
+        }
+  })
+
+test('a passphrase whose name and sign are split over lines hides the words after the sign', () => {
+  for (const words of ['passphrase to use =', 'passphrase to use for staging :', 'The SSH_PASSPHRASE for the old box =', 'pass phrase ='])
+    for (const gap of ['\n', '\n  ', ' \n', '\r\n']) for (const value of ['correct horse HELD', '"correct horse HELD"']) {
+      const said = `${words.replaceAll(' ', gap)} ${value}`
+      const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said)]
+      expect({ said, shown, isLeaked: /correct|horse|HELD/.test(shown.join(' ')) }).toEqual({ said, shown, isLeaked: false })
+    }
+})
+
+test('a tag or a fence that opens after a secret name hides what it holds', () => {
+  for (const before of ['password: ', 'password for staging: ', 'password=', '**password:** ', '"password": ', 'Authorization: ', 'Authorization=', 'The password is ', 'The password is: ', 'use token ', 'deploy --password ', 'passphrase for staging: '])
+    for (const [open, close] of [['<code>', '</code>'], ['<pre lang="x">', '</pre>'], ['<details><summary>Show</summary>', '</details>'], ['<b>a</b> <code>', '</code>'], ['<<EOF', 'EOF'], ['```', '```'], ['```text', '```'], ['````\n```', '````'], ['~~~', '~~~'], ['~~~~sh', '~~~~'], ['`', '`']])
+      for (const held of [`\nBasic ${CANARY}\n`, `\n\nfirst\n${CANARY}\n`, `first\n${CANARY}\n`, ...(open.startsWith('<') ? [`my ${CANARY}`] : [])])
+        for (const end of [close, ...(held.includes('\n') ? [''] : []), `${close}\nAll merged.`]) {
+          const said = `${before}${open}${held}${end}`
+          const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said)]
+          expect({ said, shown, isLeaked: shown.join(' ').includes(CANARY) }).toEqual({ said, shown, isLeaked: false })
+        }
+  for (const before of ['password: see ', 'password = here ', 'Authorization: Basic ', 'The password is below ', 'passphrase for staging: my '])
+    for (const open of ['<code>', '<details><summary>Show</summary>', '```', '````text', '~~~'])
+      expect({ before, open, isLeaked: redact(`${before}${open}\n${CANARY}\n`).includes(CANARY) }).toEqual({ before, open, isLeaked: false })
+  expect(redact('port: 80\npassword: <code>abc</code>\nhost: a')).toBe('port: 80\npassword: [hidden]')
+})
+
+const COMPOSED_NAMES = ['password', 'token', 'DB_PASSWORD', 'client secret', '**password**', '"password"', 'Authorization']
+const COMPOSED_FLAGS = ['--token ', '--password=', '--auth \\\n', 'fetch -u admin:', 'mysql -p', 'Authorization: Bearer ', 'postgres://a:']
+const COMPOSED_BLOCKS = ['<code>', '<b>x</b> <code>', '<details><summary>Show</summary>\n', '```sh\n', '````\n', '~~~\n', '<<EOF\n', '|\n  ']
+const COMPOSED_OPENERS = [...COMPOSED_BLOCKS, '', '', '"', "'", '`', '\u201c', '[hidden] ', '`x` ', '"x" ']
+const COMPOSED_JOINS = [' ', '\n', '\n\n', ' \\\n', '. ', ' && ', '\n- ']
+const COMPOSED_PLAIN = ['run the tests', '--x=y', 'port: 80', 'Ship it?', '<Login>', '`code`', "don't", '```\ncode\n```']
+
+for (const seed of [7, 88, 4096])
+  test(`seed ${seed}: secrets composed with flags, wraps, fences and tags never show`, () => {
+    const below = seeded(seed)
+    const pick = (list: readonly string[]): string => list[below(list.length)]!
+    const words = (): string => Array.from({ length: 1 + below(3) }, () => CANARY).join(pick([' ', ', ', '\n', ' \\\n', ' and ', ': ']))
+    const pieces = [
+      () => pick(COMPOSED_PLAIN),
+      () => `${pick(COMPOSED_FLAGS)}${CANARY}@a.test`,
+      () => `${pick(COMPOSED_NAMES)}${pick([': ', '=', ' = '])}${pick(COMPOSED_BLOCKS)}${words()}`,
+      () => `${pick(PASSPHRASE_NAMES)}${pick(WORDS_BEFORE_THE_SIGN).replace(/(?<!\.) /g, pick([' ', '\n', ' \\\n']))}${pick([': ', '=', ' => ', ':** '])}${pick(COMPOSED_OPENERS)}${words()}`,
+    ]
+    for (let run = 0; run < 1500; run += 1) {
+      let said = ''
+      for (let left = 1 + below(4); left > 0; left -= 1) said += `${pieces[below(pieces.length)]!()}${pick(COMPOSED_JOINS)}`
+      const shown = [redact(said), closingPart(said), ...sentences(said), ...closingSentences(said), ...view({ ...EMPTY, ask: said, waits: 1, waitingOn: said }, false, 9).map(line => line.text)]
+      expect({ seed, run, said, shown, isLeaked: shown.join(' ').includes(CANARY) }).toEqual({ seed, run, said, shown, isLeaked: false })
+    }
+  })
+
+test('a tag or code beside a secret name with no sign keeps the words', () => {
+  for (const said of ['Rename the token `foo` to bar', 'Read the token in `<Login>`.\nAll merged.', 'Use ```a``` for the token\nAll merged.']) expect(redact(said)).toBe(said)
+})
+
+test('a sentence about a passphrase with no sign after it keeps its words', () => {
+  for (const said of ['Step 2: rotate the passphrase', 'fix(auth): ask for the passphrase again', 'Is the passphrase still right?', 'Enter the passphrase:', 'Rotate the passphrase before the deploy.\nThen: ship it']) expect(redact(said)).toBe(said)
+  expect(redact('passphrase for staging = correct horse\nport: 80')).toBe('passphrase for staging = [hidden]')
+  expect(redact('Fix the passphrase prompt: move the button\nShip it')).toBe('Fix the passphrase prompt: [hidden]')
+})
+
 test('a title cut to length keeps its words when it is read again', () => {
   const said = "Second pass: don't break the lint (all of it) - re-run the tests, then ship"
   for (let limit = 'Second pass: don break'.length; limit <= said.length; limit += 1) {
@@ -599,7 +686,7 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()

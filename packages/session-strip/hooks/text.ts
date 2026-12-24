@@ -1,4 +1,4 @@
-import { boundedHead, closingPart, redact } from './redact.ts'
+import { CLOSING_READ, boundedHead, closingPart, redact } from './redact.ts'
 
 const FENCED = /```[\s\S]*?(?:```|$)/g
 const MARKUP = /<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>/gi
@@ -30,5 +30,12 @@ const sentencesOf = (masked: string): string[] =>
     .map(sentence => unspoken(sentence.replace(LIST_MARK, '').trim()))
     .filter(Boolean)
 
-export const sentences = (said: string): string[] => sentencesOf(redact(undecorated(boundedHead(said))))
-export const closingSentences = (said: string): string[] => sentencesOf(redact(undecorated(closingPart(said))))
+const spoken = (said: string): string[] => sentencesOf(redact(undecorated(said)))
+
+function inBoth(one: string[], other: string[]): string[] {
+  const safe = new Set(other)
+  return one.filter(sentence => safe.has(sentence))
+}
+
+export const sentences = (said: string): string[] => inBoth(spoken(boundedHead(said)), spoken(redact(said)))
+export const closingSentences = (said: string): string[] => inBoth(spoken(closingPart(said)), sentencesOf(closingPart(undecorated(said.slice(-CLOSING_READ)))))
