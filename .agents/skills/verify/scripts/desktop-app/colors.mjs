@@ -7,7 +7,7 @@ const THEME = {
 const COUNTED_PROPS = { Box: ['backgroundColor'], Text: ['color', 'dimColor'], Button: ['dimColor'], engine: [] };
 const LOOK_PROPS = /color$|^(borderStyle|inverse|italic|strikethrough|underline|variant)$/i;
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
-const UNCOUNTED_WORD = /^[:;]$|(?=.*\p{L})(?:\p{Emoji_Presentation}|\uFE0F)/u;
+const UNCOUNTED_WORD = /^[:;]$|^(?=.*[\p{L}\p{N}]).*(?:\p{Emoji_Presentation}|\uFE0F)/u;
 const OTHER = 'emoji or a color of no name';
 const BAND = 243;
 const SAME_COLOR = 12;
