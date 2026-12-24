@@ -271,6 +271,14 @@ test('codes and unseen characters in a name are left out of the row', () => {
   assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
 })
 
+test('a terminal title with no end is left out of the row', () => {
+  for (const said of ['Run the tests\u001b]0;build', 'Run the tests\u009d0;build', '\u001b]0;build\u001b[0mRun the tests']) {
+    assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
+  }
+  assert.equal(waitingOn({ background_tasks: [{ description: '\u001b]0;build', type: 'shell' }] }), 'a command')
+})
+
 test('a type that is no task type is a background task', () => {
   for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
 })
