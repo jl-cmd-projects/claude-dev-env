@@ -540,6 +540,7 @@ RETRY_HEDGE = "The branch is missing my change, so their retry probably never tr
         (RETRY_HEDGE, "git reset -q --hard origin/claude/pr-labeler-on-pc"),
         (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
+        ("That bug is probably hard to see.", "git reset -q --hard origin/feat/x"),
         ("The field is probably null.", 'git commit -qm "probably fixed" 2>/dev/null'),
         (f"# index.lock\n(The index.lock is left.) {RETRY_HEDGE}", "rm .git/index.lock"),
     ],
