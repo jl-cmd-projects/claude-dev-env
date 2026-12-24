@@ -10,7 +10,8 @@ export type StepView = {
   actions: readonly Action[]
   failures: number
 }
-export type Mark = 'done' | 'now' | 'planned'
+export type Mark = 'done' | 'now' | 'planned' | 'waiting' | 'needs' | 'failed' | 'stopped'
+export type Seen = { isWorking: boolean; asks: boolean; waits: boolean }
 
 export const KINDS: Record<ActionKind, { glyph: string; color: string; lane: string }> = {
   look: { glyph: '⌕', color: '#7d8896', lane: 'Looked' },
@@ -19,7 +20,6 @@ export const KINDS: Record<ActionKind, { glyph: string; color: string; lane: str
   helper: { glyph: '⑂', color: '#cf74c9', lane: 'Helpers' },
 }
 const KIND_ORDER = Object.keys(KINDS) as ActionKind[]
-export const DONE_COLOR = '#2fa57a'
 export const FAILED = { glyph: '✕', color: '#d63f3f', past: 'failed' } as const
 
 const DOING_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Changing', run: 'Testing', helper: 'Helpers on' }
@@ -72,6 +72,36 @@ export function stepsOf(journal: Journal): StepView[] {
 export const actionsOf = (journal: Journal): readonly Action[] => {
   const stepIds = new Set(journal.steps.map(step => step.id))
   return journal.actions.filter(action => stepIds.has(action.stepId))
+}
+
+function isAway(journal: Journal, action: Action): boolean {
+  const background = journal.background ?? []
+  return background.includes(action.task ?? '') || action.helpers.some(helper => background.includes(helper.id))
+}
+
+export function actionMark(journal: Journal, seen: Seen, action: Action): Mark {
+  if (action.outcome === 'running') return seen.isWorking ? 'now' : 'waiting'
+  if (isAway(journal, action)) return 'waiting'
+  if (action.outcome === 'passed') return 'done'
+  return action.outcome
+}
+
+export function groupMark(journal: Journal, seen: Seen, actions: readonly Action[]): Mark {
+  const marks = actions.map(action => actionMark(journal, seen, action))
+  return (['waiting', 'now'] as const).find(mark => marks.includes(mark)) ?? marks.at(-1) ?? 'planned'
+}
+
+export function stepMark(journal: Journal, seen: Seen, step: StepView): Mark {
+  const isCurrent = step.id === journal.currentStepId
+  const isOpen = step.status !== 'completed'
+  const under = step.actions.length ? groupMark(journal, seen, step.actions) : 'planned'
+  if (isCurrent && isOpen && seen.asks) return 'needs'
+  if (under === 'waiting' || (isCurrent && isOpen && seen.waits)) return 'waiting'
+  if (!isOpen) return 'done'
+  if (under === 'failed') return 'failed'
+  if (seen.isWorking && step.status === 'in_progress') return 'now'
+  if (under === 'stopped' || (isCurrent && journal.ending === 'interrupted')) return 'stopped'
+  return 'planned'
 }
 
 export const hasRoute = (journal: Journal, isWorking: boolean): boolean => journal.steps.length > 0 || (isWorking && journal.goal !== '')

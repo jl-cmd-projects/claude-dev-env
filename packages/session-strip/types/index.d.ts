@@ -19,6 +19,7 @@ export type Action = {
   outcome: ActionOutcome
   helpers: readonly RecordHelper[]
   helperCalls: number
+  task?: string
 }
 export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string }
 export type Now = { sentence: string; age: number }
@@ -37,6 +38,7 @@ export type Journal = {
   learned: string
   question: string
   waitingFor: string
+  background?: readonly string[]
   ending: Ending
   serial: number
 }

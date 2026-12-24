@@ -2,7 +2,7 @@ import type { State, Status, Step } from '../types'
 import { HIDDEN, closingPart, redact } from './redact.ts'
 import { clip } from './text.ts'
 
-export type Line = { text: string; tone: 'headline' | 'ask' }
+export type Line = { text: string; tone: 'headline' | 'ask' | 'current' }
 export type Listed = { content: string; status: string }
 
 export type Event =
@@ -202,10 +202,19 @@ function headline(state: State, isWorking: boolean): string {
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
-export function view(saved: State, isWorking: boolean): Line[] {
+function currentGlyph(state: State, isWorking: boolean): string {
+  const stands = standing(state, isWorking)
+  if (stands === 'needs') return '?'
+  if (stands === 'working') return '▶'
+  return stands === 'waiting' ? '◔' : '○'
+}
+
+export function view(saved: State, isWorking: boolean, maxRows = Infinity): Line[] {
   const state = hiddenAgain(saved)
   const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
   if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  const current = state.steps.find(step => step.status === 'in_progress' && step.content)
+  if (current && top.length < maxRows) top.push({ text: `${currentGlyph(state, isWorking)} ${current.content}`, tone: 'current' })
   return top
 }
 

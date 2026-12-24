@@ -6,6 +6,8 @@ A strip above the message box in Claude Code. It draws the route of the session 
 
 Under that line are up to three moves. Each move has a bar with one segment per step, green for a finished step, and a flag marks the goal when the work names one. Press a move to see its steps and a bead for each kind of action. Press a step to see what was learned and its parts, and press a bead to see the actions in plain words. A red bead failed. Six or more actions of one kind stack into one tile. The terminal and other surfaces without pictures draw the same route in characters.
 
+Every move, step, part and action carries a mark: ○ planned, ▶ under way, ◔ waiting on work still running, ? needs you, ✕ failed, ■ stopped, ✓ done. Green means done, blue under way, amber waiting or needs you, red failed and grey planned or stopped. A move takes the needs you, failed or waiting mark of any of its steps. The current step's name also shows under the headline.
+
 The strip keeps each action's plain label and whether it failed. It never keeps command lines, output or failure text. A small model names the moves from your prompt, the step titles and the action labels, after secrets are hidden, up to 60 times a session.
 
 Passwords, keys and tokens in steps, action labels, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".

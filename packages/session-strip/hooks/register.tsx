@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange } from './calls.ts'
+import { SENTENCE_LIMIT, attemptOf, backgroundOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange } from './calls.ts'
 import type { PlanChange, ToolAnswer } from './calls.ts'
 import { closeButton, drawRoute } from './draw.tsx'
 import { CLOSED } from './drill.ts'
@@ -27,6 +27,7 @@ const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
 const drill = atom({ plugin: 'session-strip', key: 'drill' } as const, CLOSED, { shape: 'drill-1' })
 
+const CURRENT_INK: Record<string, string> = { '▶': 'suggestion', '◔': 'warning', '?': 'warning' }
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
@@ -113,7 +114,7 @@ async function follow($: EngineInterface, call: ToolCall & { tool_use_id?: strin
     await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
     throw error
   })
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer), task: backgroundOf(answer) })
   pace = queued(pace, id)
   labelInBackground($)
   return answer
@@ -235,6 +236,7 @@ export const register: Register = on => {
 
   on('classic.Stop', async ($, e, next) => {
     await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
+    await note($, { kind: 'background', background: (e.background_tasks ?? []).map(task => task.id) })
     for (const task of e.background_tasks ?? []) {
       const name = safeLine(safeDescription(task.description, (task as { command?: unknown }).command), HELPER_NAME_LIMIT)
       if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
@@ -248,11 +250,12 @@ export const register: Register = on => {
     const current = await read($, state)
     const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
-    const [head, ...asks] = view(current, e.props.isWorking)
+    const [head, ...asks] = view(current, e.props.isWorking, e.props.maxRows - (isArchivable ? 1 : 0) - (told ? 1 : 0))
     const record = await read($, journal)
     const Svg = e.surface === 'desktop' ? $.ui.resolve(e).Svg : null
     const table = { Box, Button, Text, Svg }
-    const scene = { journal: record, drill: await read($, drill), isWorking: e.props.isWorking, columns: e.props.bodyColumns, press: pressing($) }
+    const stands = standing(current, e.props.isWorking)
+    const scene = { journal: record, drill: await read($, drill), isWorking: e.props.isWorking, asks: current.ask !== '', waits: stands === 'waiting', columns: e.props.bodyColumns, press: pressing($) }
     const below = await next(e)
 
     return (
@@ -261,9 +264,16 @@ export const register: Register = on => {
           <Text bold>{head!.text}</Text>
           {closeButton(table, scene)}
         </Box>
-        {asks.map(line => (
-          <Text>{line.text}</Text>
-        ))}
+        {asks.map(line =>
+          line.tone === 'current' ? (
+            <Text>
+              <Text color={CURRENT_INK[line.text.slice(0, 1)] ?? 'inactive'}>{line.text.slice(0, 1)}</Text>
+              {line.text.slice(1)}
+            </Text>
+          ) : (
+            <Text>{line.text}</Text>
+          ),
+        )}
         {hasRoute(record, e.props.isWorking) && drawRoute(table, scene)}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
         {told && <Text color="warning">{told}</Text>}

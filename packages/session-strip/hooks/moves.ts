@@ -1,9 +1,10 @@
 import type { Action, Journal } from '../types'
 import { bigPicture } from './plain.ts'
-import { STEP_WORDS, actionsOf, stepsOf, subjectOf } from './view.ts'
-import type { Mark, StepView } from './view.ts'
+import { STEP_WORDS, actionsOf, stepMark, stepsOf, subjectOf } from './view.ts'
+import type { Mark, Seen, StepView } from './view.ts'
 
-export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
+type BaseMove = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
+export type MoveView = BaseMove & { segments: readonly Mark[] }
 type Span = { label: string; steps: readonly StepView[] }
 
 const PHASES = ['Reading', 'Building', 'Testing'] as const
@@ -47,7 +48,7 @@ function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
   return held.filter(span => span.steps.length > 0)
 }
 
-function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
+function plannedMoves(journal: Journal, isWorking: boolean): BaseMove[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps)
@@ -62,7 +63,7 @@ function phaseAfter(phase: number, action: Action): number {
   return action.kind === 'run' && phase !== UNDERSTAND ? CHECK : phase
 }
 
-function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
+function unplannedMoves(journal: Journal, isWorking: boolean): BaseMove[] {
   const phaseById = new Map<string, number>()
   let now = UNDERSTAND
   for (const action of actionsOf(journal)) {
@@ -80,12 +81,26 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   })
 }
 
-export const movesOf = (journal: Journal, isWorking: boolean): MoveView[] =>
-  isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking)
+const ATTENTION = ['needs', 'failed', 'waiting'] as const
 
-export function stepMarksOf(move: MoveView): Mark[] {
-  if (move.mark === 'done' || move.steps.length === 0) return move.steps.length ? move.steps.map(() => move.mark) : [move.mark]
+function segmentsOf(journal: Journal, seen: Seen, move: BaseMove): Mark[] {
+  if (move.steps.length === 0) return [move.mark]
   const underWay = move.steps.findIndex(step => step.status === 'in_progress')
-  const current = underWay === -1 ? move.steps.findIndex(step => step.status !== 'completed') : underWay
-  return move.steps.map((step, index) => (move.mark === 'now' && index === Math.max(0, current) ? 'now' : step.status === 'completed' ? 'done' : 'planned'))
+  const current = Math.max(0, underWay === -1 ? move.steps.findIndex(step => step.status !== 'completed') : underWay)
+  const isHere = move.steps.some(step => step.id === journal.currentStepId)
+  const heard = isHere && move.mark !== 'done' ? seen : { ...seen, asks: false, waits: false }
+  return move.steps.map((step, index) => {
+    const mark = stepMark(journal, heard, step)
+    if (move.mark === 'done' && (mark === 'planned' || mark === 'now')) return 'done'
+    if (move.mark === 'now' && index === current && mark === 'planned') return 'now'
+    return mark === 'now' && move.mark !== 'now' ? 'planned' : mark
+  })
+}
+
+export function movesOf(journal: Journal, seen: Seen): MoveView[] {
+  const moves = isPlanned(journal) ? plannedMoves(journal, seen.isWorking) : unplannedMoves(journal, seen.isWorking)
+  return moves.map(move => {
+    const segments = segmentsOf(journal, seen, move)
+    return { ...move, segments, mark: ATTENTION.find(mark => segments.includes(mark)) ?? move.mark }
+  })
 }

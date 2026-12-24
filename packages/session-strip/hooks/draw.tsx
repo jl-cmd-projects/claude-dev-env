@@ -3,7 +3,7 @@ import type { RenderElement } from 'claude-code'
 import type { Action } from '../types'
 import { BEADS_PER_PAGE, LONG_RUN, ROWS_PER_PAGE, TILES_PER_PAGE, groupOf, isClosed, isOpened, newest, pressAction, pressClose, pressFold, pressGroup, pressMark, pressMove, pressPart, pressRun, showEarlier } from './drill.ts'
 import type { GroupView } from './drill.ts'
-import { movesOf, stepMarksOf } from './moves.ts'
+import { movesOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { ICON_SIZE, STACK_WIDTH, TILE_HEIGHT, colorOf, icon, stackTile, tile, tileWidth } from './pictures.ts'
 import type { Focus } from './pictures.ts'
@@ -11,17 +11,17 @@ import { partsOf, rowsOf, runsOf, shortLabel } from './ribbon.ts'
 import type { Part, Run, StepRow } from './ribbon.ts'
 import { CARD_FILL, GAP_CELLS } from './scene.ts'
 import type { Scene, Table } from './scene.ts'
-import { DONE_COLOR, FAILED, KINDS, gainOf, glyphOf, stepsOf } from './view.ts'
+import { FAILED, KINDS, gainOf, glyphOf, groupMark, stepMark, stepsOf } from './view.ts'
 import type { Mark } from './view.ts'
 
-type Look = { glyph: string; bar: string; ink: string }
+type Look = { glyph: string; bar: string; ink: string; word: string }
 
 const BAR_ROWS = 0.3
 const GOAL_GLYPH = '⚑'
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
 const FEWEST_CELLS_FOR_GOAL = 72
-const STEP_CELLS = 19
+const STEP_CELLS = 28
 const TILES_ACROSS = 3
 const NARROWEST_TILE = 20
 const EDGE_CELLS = 0.4
@@ -30,13 +30,23 @@ const CARD_PADDING = 1
 const SEGMENT_GAP = 0.25
 const MOST_GAPPED_SEGMENTS = 12
 const MARKS: Record<Mark, Look> = {
-  done: { glyph: '✓', bar: DONE_COLOR, ink: DONE_COLOR },
-  now: { glyph: '▶', bar: 'text', ink: 'text' },
-  planned: { glyph: '○', bar: '#80808055', ink: 'inactive' },
+  done: { glyph: '✓', bar: 'success', ink: 'success', word: '' },
+  now: { glyph: '▶', bar: 'suggestion', ink: 'suggestion', word: '' },
+  planned: { glyph: '○', bar: 'promptBorder', ink: 'inactive', word: '' },
+  waiting: { glyph: '◔', bar: 'warning', ink: 'warning', word: 'waiting' },
+  needs: { glyph: '?', bar: 'warning', ink: 'warning', word: 'needs you' },
+  failed: { glyph: '✕', bar: 'error', ink: 'error', word: 'failed' },
+  stopped: { glyph: '■', bar: 'inactive', ink: 'inactive', word: 'stopped' },
 }
-const OUTCOME_WORDS = { running: 'running', passed: '', failed: 'failed', stopped: 'stopped' } as const
 
-const inWords = (action: Action): string => [glyphOf(action), action.label, OUTCOME_WORDS[action.outcome]].filter(Boolean).join(' ')
+const worded = (name: string, mark: Mark): string => [name, MARKS[mark].word].filter(Boolean).join(' · ')
+const inWords = (action: Action): string => [glyphOf(action), action.label, action.outcome === 'failed' ? FAILED.past : ''].filter(Boolean).join(' ')
+const stateOf = (mark: Mark): string => (mark === 'failed' ? '' : [MARKS[mark].glyph, MARKS[mark].word].filter(Boolean).join(' '))
+
+const chip = ({ Text }: Table, mark: Mark, name: string, isBold: boolean): RenderElement[] => [
+  <Text color={MARKS[mark].ink}>{MARKS[mark].glyph}</Text>,
+  <Text weight={isBold ? 'bold' : 'regular'}>{` ${name}`}</Text>,
+]
 
 export function closeButton({ Button, Text }: Table, scene: Scene): RenderElement | null {
   if (isClosed(scene.drill)) return null
@@ -47,24 +57,30 @@ export function closeButton({ Button, Text }: Table, scene: Scene): RenderElemen
   )
 }
 
-function moveBox({ Box, Button, Svg, Text }: Table, scene: Scene, move: MoveView, width: number): RenderElement {
+function moveBox(table: Table, scene: Scene, move: MoveView, width: number): RenderElement {
+  const { Box, Button, Svg, Text } = table
   const { glyph, ink } = MARKS[move.mark]
-  const segments = stepMarksOf(move)
   const press = scene.press(pressMove(move.id))
   const isOpen = scene.drill.moveId === move.id
-  if (!Svg) return <Button key={`move:${move.id}`} plain label={`${glyph} ${move.label}`} dimColor={move.mark === 'planned'} onPress={press} />
+  const name = worded(move.label, move.mark)
+  if (!Svg)
+    return (
+      <Button key={`move:${move.id}`} plain label={`${glyph} ${name}`} dimColor={move.mark === 'planned'} onPress={press}>
+        {chip(table, move.mark, name, false)}
+      </Button>
+    )
   return (
-    <Button key={`move:${move.id}`} plain label={move.label} onPress={press}>
+    <Button key={`move:${move.id}`} plain label={`${glyph} ${name}`} onPress={press}>
       <Box flexDirection="column" width={width} overflow="hidden" {...(isOpen ? { backgroundColor: CARD_FILL } : {})}>
-        <Box width={width} gap={segments.length > MOST_GAPPED_SEGMENTS ? 0 : SEGMENT_GAP}>
-          {segments.map(mark => (
+        <Box width={width} gap={move.segments.length > MOST_GAPPED_SEGMENTS ? 0 : SEGMENT_GAP}>
+          {move.segments.map(mark => (
             <Box flexGrow={1} flexShrink={1} minWidth={0} height={BAR_ROWS} backgroundColor={MARKS[mark].bar} />
           ))}
         </Box>
-        <Box gap={GAP_CELLS / 2} paddingX={GAP_CELLS / 2}>
-          <Text color={ink}>{glyph}</Text>
-          <Text weight={move.mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={move.mark !== 'now' && !isOpen} wrap="truncate-end">
-            {move.label}
+        <Box paddingX={GAP_CELLS / 2}>
+          <Text weight={move.mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={move.mark === 'planned' && !isOpen} wrap="truncate-end">
+            <Text color={ink}>{glyph}</Text>
+            {` ${name}`}
           </Text>
         </Box>
       </Box>
@@ -73,11 +89,11 @@ function moveBox({ Box, Button, Svg, Text }: Table, scene: Scene, move: MoveView
 }
 
 function goalEnd({ Box, Svg, Text }: Table, words: string, isReached: boolean, width: number): RenderElement {
-  const color = isReached ? DONE_COLOR : 'inactive'
+  const color = isReached ? 'success' : 'inactive'
   if (!Svg) return <Text dimColor>{`${GOAL_GLYPH} ${words}`}</Text>
   return (
     <Box flexDirection="column" width={width} flexShrink={0} overflow="hidden">
-      <Box width={width} height={BAR_ROWS} backgroundColor={isReached ? DONE_COLOR : MARKS.planned.bar} />
+      <Box width={width} height={BAR_ROWS} backgroundColor={isReached ? MARKS.done.bar : MARKS.planned.bar} />
       <Box gap={GAP_CELLS / 2} paddingX={GAP_CELLS / 2}>
         <Text color={color}>{GOAL_GLYPH}</Text>
         <Text wrap="truncate-end">{words}</Text>
@@ -88,18 +104,18 @@ function goalEnd({ Box, Svg, Text }: Table, words: string, isReached: boolean, w
 
 function route(table: Table, scene: Scene): RenderElement {
   const { Box } = table
-  const moves = movesOf(scene.journal, scene.isWorking)
+  const moves = movesOf(scene.journal, scene)
   const gain = gainOf(scene.journal)
   const isSaid = gain === ''
   const isReached = moves.every(move => move.mark === 'done')
   const isWide = scene.columns >= FEWEST_CELLS_FOR_GOAL
   const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
-  const inRow = [...moves.map(move => move.label), ...(isSaid || !isWide ? [] : [gain])]
+  const inRow = [...moves.map(move => worded(move.label, move.mark)), ...(isSaid || !isWide ? [] : [gain])]
   const needed = inRow.reduce((sum, words) => sum + roomFor(words), 0)
   const cellsFor = (words: string): number => Math.max(0, Math.floor(((scene.columns - GAP_CELLS * inRow.length) * roomFor(words)) / needed))
   return (
     <Box gap={GAP_CELLS} alignItems="flex-start" flexWrap={isWide && table.Svg ? 'nowrap' : 'wrap'}>
-      {moves.map(move => moveBox(table, scene, move, cellsFor(move.label)))}
+      {moves.map(move => moveBox(table, scene, move, cellsFor(worded(move.label, move.mark))))}
       {!isSaid && goalEnd(table, gain, isReached, isWide ? cellsFor(gain) : scene.columns)}
     </Box>
   )
@@ -176,28 +192,44 @@ function ribbon(table: Table, scene: Scene, actions: readonly Action[]): RenderE
   )
 }
 
-function stepName({ Button }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
+function stepName(table: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
+  const { Button } = table
   const press = scene.press(pressGroup({ kind: 'step', id: step.id }))
-  return <Button key={`step:${step.id}`} plain label={`${MARKS[mark].glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
+  const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
+  const name = worded(step.short, mark)
+  return (
+    <Button key={`step:${step.id}`} plain label={`${MARKS[mark].glyph} ${name}`} dimColor={mark === 'planned'} onPress={press}>
+      {chip(table, mark, name, isOpen)}
+    </Button>
+  )
 }
 
 function wordTile({ Box, Svg, Text }: Table, scene: Scene, label: string, actions: readonly Action[]): { said: string; face: RenderElement } | null {
   const [first] = actions
   if (!first) return null
-  const notes = actions.length === 1 ? OUTCOME_WORDS[first.outcome] : ''
+  const mark = groupMark(scene.journal, scene, actions)
+  const state = stateOf(mark)
   const isOpen = scene.drill.actionId === first.id && actions.length === 1
-  const said = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label}`
+  const base = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label}`
+  const said = [base, state].filter(Boolean).join(' ')
   const width = Math.max(NARROWEST_TILE, Math.floor((scene.columns - STEP_CELLS - CARD_PADDING * 2) / TILES_ACROSS) - GAP_CELLS * 2)
+  const tail = (
+    <Text color={MARKS[mark].ink}>{state === '' ? '' : ` ${state}`}</Text>
+  )
   const face = Svg ? (
     <Box width={width} gap={GAP_CELLS / 2} alignItems="center" overflow="hidden">
       <Svg source={icon(first)} alt={KINDS[first.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />
-      <Text weight={isOpen ? 'bold' : 'regular'} wrap="truncate-end">{label}</Text>
+      <Text weight={isOpen ? 'bold' : 'regular'} wrap="truncate-end">
+        {label}
+        {tail}
+      </Text>
     </Box>
   ) : (
     <Text>
       <Text color={colorOf(first)}>{glyphOf(first)}</Text>
       {` ${label}`}
-      {notes !== '' && <Text dimColor>{` ${notes}`}</Text>}
+      {mark === 'failed' && <Text color={MARKS.failed.ink}>{` ${FAILED.past}`}</Text>}
+      {tail}
     </Text>
   )
   return { said, face }
@@ -259,7 +291,7 @@ function actionDetail(table: Table, action: Action): RenderElement {
     <Box key={`detail:${action.id}`} gap={GAP_CELLS / 2} alignItems="center">
       {Svg && <Svg source={icon(action)} alt={KINDS[action.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />}
       <Text weight="bold">{action.label}</Text>
-      {action.outcome === 'failed' && <Text color={FAILED.color}>{FAILED.past}</Text>}
+      {action.outcome === 'failed' && <Text color={MARKS.failed.ink}>{FAILED.past}</Text>}
     </Box>,
   )
 }
@@ -287,12 +319,12 @@ function openedStepId({ journal, drill }: Scene): string {
 }
 
 function foldedMark({ Button, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
-  const isFailed = step.failures > 0
-  const { glyph, ink } = MARKS[mark]
+  const shown = step.failures > 0 && mark === 'done' ? 'failed' : mark
+  const { glyph, ink } = MARKS[shown]
   return (
     <Button key={`fold:${step.id}`} plain label={step.title} onPress={scene.press(pressGroup({ kind: 'step', id: step.id }))}>
-      <Text color={isFailed ? FAILED.color : ink} weight={isOpened(scene.drill, { kind: 'step', id: step.id }) ? 'bold' : 'regular'}>
-        {isFailed ? FAILED.glyph : glyph}
+      <Text color={ink} weight={isOpened(scene.drill, { kind: 'step', id: step.id }) ? 'bold' : 'regular'}>
+        {glyph}
       </Text>
     </Button>
   )
@@ -300,9 +332,9 @@ function foldedMark({ Button, Text }: Table, scene: Scene, { step, mark }: StepR
 
 function moveSteps(table: Table, scene: Scene): RenderElement | null {
   const { Box, Button, Text } = table
-  const move = movesOf(scene.journal, scene.isWorking).find(each => each.id === scene.drill.moveId)
+  const move = movesOf(scene.journal, scene).find(each => each.id === scene.drill.moveId)
   if (!move) return null
-  const { begun, ahead } = rowsOf(move.steps, scene.isWorking)
+  const { begun, ahead } = rowsOf(move.steps, step => stepMark(scene.journal, scene, step))
   const openedId = openedStepId(scene)
   const older = begun.length > ROWS_PER_PAGE ? begun.slice(0, 1 - ROWS_PER_PAGE) : []
   const shown = begun.slice(older.length)

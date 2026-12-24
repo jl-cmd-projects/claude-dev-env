@@ -120,6 +120,8 @@ export function helperStarted(answer: ToolAnswer): string {
   return launched['status'] === 'async_launched' ? text(launched['agentId']) : ''
 }
 
+export const backgroundOf = (answer: ToolAnswer): string => text(record(answer.result)['backgroundTaskId'])
+
 export function questionOf(call: ToolCall): string {
   if (helperOf(call) || call.tool !== 'AskUserQuestion') return ''
   const asked = Array.isArray(call['questions']) ? call['questions'][0] : undefined

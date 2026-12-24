@@ -30,13 +30,14 @@ export type JournalEvent =
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; task?: string }
+  | { kind: 'background'; background: readonly string[] }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'waited'; on: string }
   | { kind: 'said'; intention: string; learned: string }
 
-const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batch'])
+const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batch', 'task', 'background'])
 const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
 export const LEARNED_LIMIT = 140
@@ -150,7 +151,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...each, kind: event.shape, outcome: outcomeWith(each.helpers, event.outcome) }),
+    each => ({ ...each, kind: event.shape, outcome: outcomeWith(each.helpers, event.outcome), ...(event.task ? { task: event.task } : {}) }),
   )
 }
 
@@ -173,7 +174,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
 function turnStarted(journal: Journal): Journal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
   const isMidPlan = current?.origin === 'plan' && current.status === 'in_progress'
-  return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
+  return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '', background: [] }
 }
 
 function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): Journal {
@@ -271,6 +272,8 @@ export function record(journal: Journal, handed: JournalEvent): Journal {
       return { ...journal, question: event.question }
     case 'answered':
       return { ...journal, question: '' }
+    case 'background':
+      return { ...journal, background: event.background }
     case 'waited':
       return { ...journal, waitingFor: event.on }
     case 'said':
