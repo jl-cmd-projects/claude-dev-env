@@ -50,6 +50,8 @@ def _deny_reason(
         ("Bash", {"command": "sleep 60; gh api -X GET repos/o/r/pulls/12"}),
         ("Bash", {"command": "bun /x/watch-pr 12"}),
         ("Bash", {"command": "bun run /x/watch-pr 12"}),
+        ("Bash", {"command": "gh run watch 123"}),
+        ("Bash", {"command": "while :; do gh api -X GET -F per_page=10 repos/o/r/pulls/12; sleep 60; done"}),
         ("Bash", {"command": "bash -c 'while :; do gh pr checks 12; done'"}),
         ("Bash", {"command": "bash -x /x/watch-pr 12"}),
         ("PowerShell", {"command": "C:/x/watch-pr.cmd 12"}),
@@ -106,6 +108,15 @@ def test_should_pass_work_that_is_not_babysitting(
     tool_name: str, tool_input: dict[str, object]
 ) -> None:
     assert _deny_reason(tool_name, tool_input, model="claude-opus-5-6") == ""
+
+
+def test_should_refuse_a_guide_read_under_a_configured_install_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guide = tmp_path / "plugins" / "pstack" / "playbooks" / "babysit.md"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    assert _deny_reason("Read", {"file_path": str(guide)}, model="claude-opus-5-6")
+    assert _deny_reason("Bash", {"command": f"cat {guide}"}, model="claude-opus-5-6")
 
 
 def test_should_refuse_opus_under_a_bedrock_model_id() -> None:

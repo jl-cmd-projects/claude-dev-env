@@ -70,6 +70,11 @@ INSTALLED_BABYSIT_GUIDE_PATTERN = re.compile(
     r"[\\/]\.(?:claude|codex|agents|gemini)[\\/].*(?:playbooks[\\/]babysit\.md|babysit[\\/]skill\.md)$",
     re.IGNORECASE,
 )
+INSTALLED_GUIDE_NAME_PATTERN = re.compile(
+    r"(?:playbooks/babysit\.md|babysit/skill\.md)$", re.IGNORECASE
+)
+ALL_INSTALL_ROOT_VARIABLES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME")
+ALL_HOME_INSTALL_DIRECTORY_NAMES = (".claude", ".codex", ".agents", ".gemini")
 ALL_FILE_READER_PROGRAM_NAMES = frozenset(
     {"bat", "cat", "gc", "get-content", "head", "less", "more", "nl", "sed", "tail", "type"}
 )
@@ -78,7 +83,7 @@ SED_PROGRAM_NAME = "sed"
 SED_IN_PLACE_OPTION_PATTERN = re.compile(r"-[a-hj-z]*i|--in-place")
 
 BABYSIT_COMMAND_HINT_PATTERN = re.compile(
-    r"babysit|watch-pr|\bpr\b|/pulls/|/commits/", re.IGNORECASE
+    r"babysit|watch-pr|\bpr\b|\brun\s+watch\b|/pulls/|/commits/", re.IGNORECASE
 )
 ALL_WATCH_PR_PROGRAM_NAMES = frozenset({"watch-pr", "watch-pr.cmd"})
 ALL_WATCH_PR_INTERPRETER_NAMES = frozenset({"bash", "bun", "node", "sh"})
