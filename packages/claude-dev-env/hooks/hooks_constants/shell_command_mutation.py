@@ -39,6 +39,7 @@ from hooks_constants.verify_before_acting_constants import (
     ALL_POWERSHELL_WRITE_CMDLET_NAMES,
     ALL_PULL_REQUEST_SCRIPT_WRITE_ACTIONS,
     ALL_WRITE_REDIRECTION_OPERATORS,
+    COMMENT_LINE_PATTERN,
     DESCRIPTOR_CLOSE_TARGET,
     DESCRIPTOR_DUPLICATION_OPERATOR,
     GH_API_ATTACHED_METHOD_PATTERN,
@@ -215,9 +216,13 @@ def _line_is_mutating(command_line: str) -> bool:
 
 
 def is_mutating_shell_command(command: str) -> bool:
-    """Return True when any line of the command, or of a command string it wraps, writes."""
+    """Return True when any line of the command, or of a command string it wraps, writes.
+
+    Comment lines go first, because an apostrophe in one would open a quote in the joined copy.
+    """
+    live_command = COMMENT_LINE_PATTERN.sub("", command)
     return any(
         _line_is_mutating(each_line)
-        for each_command_text in all_wrapped_command_texts(command)
+        for each_command_text in all_wrapped_command_texts(live_command)
         for each_line in scannable_command_lines(join_line_continuations(each_command_text))
     )

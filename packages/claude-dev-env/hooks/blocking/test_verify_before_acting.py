@@ -499,6 +499,7 @@ def test_should_pass_a_read_only_command_untouched(
         ("Bash", "gh api graphql -F query=@change.graphql"),
         ("Bash", "gh api graphql -f query='\n  mutation { addStar { id } }\n'"),
         ("Bash", "gh api graphql -f query='query A { a }\nmutation B { b }'"),
+        ("Bash", "# The PR's thread\ngh api graphql -f query='\nmutation { b }\n'"),
         ("Bash", "gh api graphql -f query='{ a }' -F query=@change.graphql"),
         ("Bash", 'gh api graphql -f query="{ $CHANGE }"'),
         ("PowerShell", "Get-ChildItem *.tmp | % {Remove-Item $_}"),

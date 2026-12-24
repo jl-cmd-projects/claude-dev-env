@@ -108,6 +108,7 @@ GH_API_ATTACHED_METHOD_PATTERN = re.compile(r"(?:-X|--method=)(?P<method>.+)")
 GH_API_FIELD_OPTION_PATTERN = re.compile(r"-[fF].*|--(?:field|raw-field|input)(?:=.*)?")
 GH_API_GRAPHQL_ENDPOINT = "graphql"
 GRAPHQL_QUERY_FIELD_PATTERN = re.compile(r"\bquery=\s*(?:query\b|\{)")
+COMMENT_LINE_PATTERN = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
 GRAPHQL_OPEN_QUERY_LINE_PATTERN = re.compile(
     r".*\bapi\s+graphql\b.*\bquery=(?:'[^']*|\"[^\"]*)"
 )
