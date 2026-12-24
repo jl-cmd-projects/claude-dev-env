@@ -20,7 +20,7 @@ ROUTE_ONLY_BRIEF = "Run X on the PC via RC and send me the output."
 GOOD_BRIEF = (
     "Outcome: the user has X's output in this thread. Suggested route: RC on the PC. "
     "On a blocker: try the bridge, a cloud run, or another route that reaches the "
-    "outcome; ask the user nothing, and report what is left to me."
+    "outcome; ask the user nothing, and report to me what is left."
 )
 OUTCOME_ONLY_BRIEF = (
     "Outcome: the user has X's output in this thread. Suggested route: RC on the PC."
@@ -338,6 +338,7 @@ def test_the_emitted_directive_asks_before_new_scope_and_keeps_in_scope_work_mov
     directive = _emitted_directive()
     assert "Ask the user once before you build new scope" in directive
     assert "keep in-scope work moving while the question waits" in directive
+    assert "A helper asks the session that started it and never the user." in directive
 
 
 def test_the_emitted_directive_commits_each_finished_piece_as_its_own_pull_request() -> None:
