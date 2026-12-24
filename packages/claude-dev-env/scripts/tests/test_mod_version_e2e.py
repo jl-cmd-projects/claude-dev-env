@@ -53,6 +53,44 @@ def test_should_refuse_new_files_under_a_used_number(mod_repository: Path) -> No
     assert run_policy(mod_repository) == (0, "", "")
 
 
+@pytest.mark.parametrize("bad_manifest", ['{"name": "strip"}', '{"version": "0.6.1",}'])
+def test_should_name_an_unreadable_manifest_until_it_is_fixed(
+    mod_repository: Path, bad_manifest: str
+) -> None:
+    write_text(mod_repository / _MOD / ".claude-plugin/plugin.json", bad_manifest)
+    commit_tracked_files(mod_repository)
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert f"mod-version: {_MOD}/.claude-plugin/plugin.json: " in stdout_text
+
+    _commit_mod(mod_repository, "0.6.1", {})
+    assert run_policy(mod_repository) == (0, "", "")
+
+
+def test_should_refuse_a_checkout_without_the_full_history(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
+    shallow_checkout = tmp_path / "shallow"
+    run_git(
+        tmp_path,
+        ("clone", "-q", "--depth=1", mod_repository.as_uri(), str(shallow_checkout)),
+    )
+    exit_code, stdout_text, _stderr_text = run_policy(shallow_checkout)
+    assert exit_code == 1
+    assert "run git fetch --unshallow" in stdout_text
+
+
+@pytest.mark.parametrize("loaded_path", ["commands/run.test.md", "skills/x/README.md"])
+def test_should_refuse_a_loaded_file_with_a_test_like_name(
+    mod_repository: Path, loaded_path: str
+) -> None:
+    _commit_mod(mod_repository, "0.6.0", {loaded_path: "new words"})
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert stdout_text.startswith(_REFUSAL)
+
+
 def test_should_refuse_a_return_to_an_older_number(mod_repository: Path) -> None:
     _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
     _commit_mod(mod_repository, "0.6.0", {_DRAWING: "blue mark"})

@@ -20,7 +20,9 @@ def collect_mod_version_findings(
     """Report each mod whose version number an earlier commit gave to other files.
 
     Every commit the current one descends from counts, so two commits of one
-    branch cannot share a number either. Test files and the README are left out.
+    branch cannot share a number either. Test files, the LICENSE and the README at
+    the root of the mod are left out. A checkout with only part of the history is
+    refused, because the earlier commit can be the part it lacks.
 
     ::
 
@@ -33,7 +35,8 @@ def collect_mod_version_findings(
         all_tracked_paths: Tracked paths relative to the root.
 
     Returns:
-        One finding for each mod that reuses a version number.
+        One finding for each mod that reuses a version number or names none, or a
+        single finding for a checkout with only part of the history.
     """
     all_mods = [
         manifest_match[1]
@@ -44,6 +47,16 @@ def collect_mod_version_findings(
             )
         )
     ]
+    if all_mods and _git_lines(
+        repository_root, version_constants.ALL_SHALLOW_ARGUMENTS
+    ) == [version_constants.SHALLOW_ANSWER]:
+        return [
+            RepositoryFinding(
+                CHECK_ID_MOD_VERSION,
+                version_constants.MODS_FOLDER,
+                version_constants.SHALLOW_MESSAGE,
+            )
+        ]
     return [
         finding
         for each_mod in all_mods
@@ -54,6 +67,12 @@ def collect_mod_version_findings(
 def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding | None:
     manifest_path = f"{mod}/{version_constants.MANIFEST_RELATIVE_PATH}"
     version = _version_in((repository_root / manifest_path).read_bytes())
+    if version is None:
+        return RepositoryFinding(
+            CHECK_ID_MOD_VERSION,
+            manifest_path,
+            version_constants.MISSING_VERSION_MESSAGE,
+        )
     for each_commit in _git_lines(
         repository_root, (*version_constants.ALL_MOD_HISTORY_ARGUMENTS, mod)
     ):
@@ -74,8 +93,17 @@ def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding |
     return None
 
 
-def _version_in(manifest_bytes: bytes) -> str:
-    return json.loads(manifest_bytes)[version_constants.VERSION_KEY]
+def _version_in(manifest_bytes: bytes) -> str | None:
+    try:
+        manifest = json.loads(manifest_bytes)
+    except ValueError:
+        return None
+    version = (
+        manifest.get(version_constants.VERSION_KEY)
+        if isinstance(manifest, dict)
+        else None
+    )
+    return version if isinstance(version, str) else None
 
 
 def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:
