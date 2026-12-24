@@ -228,7 +228,8 @@ function withWordsHidden(event: JournalEvent): JournalEvent {
   return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: redact(safe.id) } : safe
 }
 
-function applied(journal: Journal, event: JournalEvent): Journal {
+export function record(journal: Journal, handed: JournalEvent): Journal {
+  const event = withWordsHidden(handed)
   switch (event.kind) {
     case 'planned':
       return planned(journal, event.items)
@@ -268,5 +269,3 @@ function applied(journal: Journal, event: JournalEvent): Journal {
       return labelled(journal, event)
   }
 }
-
-export const record = (journal: Journal, event: JournalEvent): Journal => applied(journal, withWordsHidden(event))

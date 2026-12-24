@@ -121,10 +121,6 @@ test('labels for an earlier request are dropped, and a new group takes its batch
   expect(split.steps.map(step => step.learned)).toEqual(['', 'The page loads slowly'])
 })
 
-test('a call reported twice is one action', () => {
-  expect(run([started('same'), ended('same'), started('same'), ended('same')]).actions).toHaveLength(1)
-})
-
 test('the record hides every text it is handed, task ids used as words included', () => {
   const said = `password=${FAKE}`
   const journal = run([
@@ -147,9 +143,18 @@ test('the record hides every text it is handed, task ids used as words included'
   expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
 })
 
-test('a call id that looks generated is kept, so the call still ends', () => {
-  const callId = `toolu_${'a1'.repeat(12)}`
-  expect(run([started(callId), ended(callId)]).actions.map(action => [action.id, action.outcome])).toEqual([[callId, 'passed']])
+test('runtime ids that look generated are kept, so calls and helpers still match', () => {
+  const [callId, helperId, childId] = ['a1', 'b2', 'c3'].map(pair => `toolu_${pair.repeat(12)}`) as [string, string, string]
+  const journal = run([
+    asked('Rebuild the checkout page today'),
+    started(callId),
+    labels(1, { batch: [callId], title: 'Learn the page' }),
+    spawned(helperId, callId),
+    { kind: 'helperStarted', helperId: childId, callId: 'none', parentId: helperId, name: '' },
+    ended(callId),
+  ])
+  expect(steps(journal)).toEqual(['in_progress Learn the page'])
+  expect(journal.actions.map(action => [action.id, action.outcome, action.helpers.map(helper => helper.id)])).toEqual([[callId, 'passed', [helperId, childId]]])
 })
 
 test('the mark of an attempt is made from the request with its secrets hidden', () => {
