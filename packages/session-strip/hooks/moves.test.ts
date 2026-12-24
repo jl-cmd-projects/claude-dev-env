@@ -175,6 +175,16 @@ const GOALS: Record<string, string> = {
   'Fix GitHub-form.ts': '',
   'Edit .env values': '',
   'Fix the page I made': 'Fix the page I made',
+  'Fix broken links on main': 'Fix broken links on main',
+  'Merge pending pull requests': 'Merge pending pull requests',
+  'Continue the move to the new host': 'Continue the move to the new host',
+  'Fix the button broken on phones': 'Fix the button broken on phones',
+  'Close stuck support tickets': 'Close stuck support tickets',
+  'Fix images missing on phones': 'Fix images missing on phones',
+  'Merge completed branches': 'Merge completed branches',
+  'Build error page': 'Build error page',
+  'Push errors to the log': 'Push errors to the log',
+  'Close the tickets stuck in review': 'Close the tickets stuck in review',
 }
 
 for (const [said, goal] of Object.entries(GOALS)) {
@@ -184,6 +194,33 @@ for (const [said, goal] of Object.entries(GOALS)) {
 }
 
 const CHAT = [
+  'Continue where you left off',
+  'Continue from where you left off.',
+  'Keep going until you are done',
+  'Finish what you started',
+  'Try again with more detail',
+  'Plan approved, go ahead',
+  'Copy that, thanks',
+  'Build broken on main',
+  'Build still failing on main',
+  'Deploy green on main',
+  'Push rejected on main',
+  'Merge blocked by review',
+  'Fix already merged',
+  'Draft ready for your review',
+  'Search still slow on phones',
+  'Close button broken on phones',
+  'Build just failed on main',
+  'Merge just went through on main',
+  'Fix still not working on phones',
+  'Close button not working on phones',
+  'Build passing on main',
+  'Build completed successfully',
+  'Link broken on the home page',
+  'Pick up where you left off',
+  'View broken on phones',
+  'Deploy still running on staging',
+  'Finish up what you were doing',
   'i am seeing a weird mod ui now',
   'I am waiting on the map to be saved today',
   'Build is broken again now',
@@ -280,16 +317,6 @@ test('work left from an earlier plan does not name the new one', () => {
 test('a place in the plan is left out of a move name', () => {
   expect(labels(run([planned(['Step 1 of 3: read signup code', 'pending'], ['Phase 2: fix signup form', 'pending'], ['3. Test signup form', 'pending'])]))).toEqual(['Read signup code', 'Fix signup form', 'Test signup form'])
 })
-
-for (const said of ['Continue where you left off', 'Continue from where you left off.', 'Keep going until you are done', 'Finish what you started', 'Try again with more detail', 'Plan approved, go ahead', 'Copy that, thanks', 'Build broken on main', 'Build still failing on main', 'Deploy green on main', 'Push rejected on main', 'Merge blocked by review', 'Fix already merged', 'Draft ready for your review', 'Search still slow on phones', 'Close button broken on phones', 'Build just failed on main', 'Merge just went through on main', 'Fix still not working on phones', 'Close button not working on phones', 'Build passing on main', 'Build completed successfully', 'Link broken on the home page', 'Pick up where you left off', 'View broken on phones', 'Deploy still running on staging', 'Finish up what you were doing'])
-  test(`a report or a nudge is never the goal: ${said}`, () => {
-    expect(goalOf(run([asked(said)]))).toBe('')
-  })
-
-for (const said of ['Fix broken links on main', 'Merge pending pull requests', 'Continue the move to the new host', 'Fix the button broken on phones', 'Close stuck support tickets', 'Fix images missing on phones', 'Merge completed branches', 'Build error page', 'Push errors to the log', 'Close the tickets stuck in review'])
-  test(`an instruction with a state word in it is still the goal: ${said}`, () => {
-    expect(goalOf(run([asked(said)]))).toBe(said)
-  })
 
 test('a nudge to carry on keeps the goal', () => {
   const journal = run([asked('Fix the signup form now'), asked('Continue where you left off')])

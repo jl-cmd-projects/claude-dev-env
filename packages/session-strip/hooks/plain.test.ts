@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bigPicture, closingQuestion, doing, fewWords, finding, intention, openingWords, requestWords } from './plain.ts'
+import { bigPicture, closingQuestion, doing, fewWords, finding, intention, requestWords } from './plain.ts'
 
 const LIMIT = 130
 
@@ -118,5 +118,5 @@ test('the words after a slash command are the request', () => {
 test('a secret is hidden before the words around it are cut away', () => {
   const said = 'log in with password FAKE-not-a-secret-0000 now'
   expect(requestWords('/set-password FAKE-not-a-secret-0000 for the site now', true)).toBe('[hidden] for the site now')
-  for (const read of [requestWords(said, false), doing(said), fewWords(said, 5), bigPicture(said, 5), openingWords(said, 5), openingWords(said, 9)]) expect(read).not.toContain('FAKE')
+  for (const read of [requestWords(said, false), doing(said), fewWords(said, 5), bigPicture(said, 5)]) expect(read).not.toContain('FAKE')
 })
