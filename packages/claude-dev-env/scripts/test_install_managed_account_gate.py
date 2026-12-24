@@ -73,12 +73,11 @@ def test_it_refuses_when_the_copy_fails(program_folder: Path) -> None:
     assert not (program_folder / installer.SETTINGS_PART).exists()
 
 
-def test_remove_deletes_only_what_it_installed(
+def test_remove_deletes_the_settings_and_keeps_the_gate_for_open_sessions(
     program_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert installer.main() == 0
-    other_file = program_folder / "hooks" / "blocking" / "other.py"
-    other_file.write_text("", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["install", "--remove"])
     assert installer.main() == 0
-    assert [each for each in program_folder.rglob("*") if each.is_file()] == [other_file]
+    assert not (program_folder / installer.SETTINGS_PART).exists()
+    assert (program_folder / "hooks" / installer.GATE_PART).is_file()

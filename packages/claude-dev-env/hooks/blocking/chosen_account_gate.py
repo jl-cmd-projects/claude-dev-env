@@ -10,6 +10,7 @@ not that account has usage left. Only these runs may do that::
     claude.exe with --sdk-url                      -> allowed, a person drives it remotely
     explorer.exe -> terminal -> claude.exe         -> allowed, a person typed it
     the same after explorer.exe restarted          -> allowed, see ``is_account_chosen``
+    claude --bg, whoever typed it                  -> blocked, its chain does not say who did
     any other start, from any shell, script or SDK -> blocked
 
 The process chain decides, because a child inherits every environment mark of the

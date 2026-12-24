@@ -7,7 +7,10 @@ only an administrator can change it. Run this once as administrator, and again a
 gate changes::
 
     python install_managed_account_gate.py            -> gate copied, settings written
-    python install_managed_account_gate.py --remove   -> both removed
+    python install_managed_account_gate.py --remove   -> settings removed
+
+``--remove`` keeps the copied gate: a session that still holds the old settings would have
+every prompt blocked by a missing script.
 """
 
 from __future__ import annotations
@@ -69,8 +72,7 @@ def main() -> int:
     settings_file = PROGRAM_FOLDER / SETTINGS_PART
     hooks_folder = PROGRAM_FOLDER / "hooks"
     if "--remove" in sys.argv[1:]:
-        for each_file in (settings_file, *(hooks_folder / each for each in ALL_COPIED_PARTS)):
-            each_file.unlink(missing_ok=True)
+        settings_file.unlink(missing_ok=True)
         print(f"removed: {settings_file}")
         return 0
     refusal = python_refusal()
