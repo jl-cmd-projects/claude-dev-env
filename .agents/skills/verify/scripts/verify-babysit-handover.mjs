@@ -19,7 +19,7 @@ const GATE_COMMANDS = ['pr_babysit_model_gate.py', 'bash_pre_tool_use_dispatcher
 const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
-const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
+const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
 /** The PreToolUse groups in hooks.json that run the gate, with paths into this checkout. */
 function gateGroups() {
@@ -29,6 +29,13 @@ function gateGroups() {
         .map(group => ({ ...group, hooks: group.hooks.filter(({ command }) => GATE_COMMANDS.some(name => command?.includes(name)))
             .map(hook => ({ ...hook, command: hook.command.replaceAll('${CLAUDE_PLUGIN_ROOT}', root) })) }))
         .filter(({ hooks }) => hooks.length > 0);
+}
+
+/** The caller's environment without the variables that change who pays or which model answers. */
+function sessionEnvironment() {
+    const environment = { ...process.env };
+    for (const name of OVERRIDING_VARIABLES) delete environment[name];
+    return environment;
 }
 
 /** Writes the stand-in watcher, which logs each run and reports a ready pull request. */
@@ -50,11 +57,9 @@ async function runSession(hooks) {
         const { watcher, log } = writeWatcher(sandbox);
         const project = join(sandbox, 'project');
         mkdirSync(project);
-        const environment = { ...process.env };
-        for (const name of OVERRIDING_VARIABLES) delete environment[name];
         const child = spawn('claude', ['-p', '--model', 'opus', '--effort', 'medium', '--setting-sources', 'local', '--settings', JSON.stringify({ hooks }),
             '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', `Bash(${watcher}:*)`, 'Agent',
-            '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+            '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: sessionEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
         const exited = new Promise((done, failed) => child.on('error', failed).on('close', done));
         let transcript = '';
         let errors = '';
@@ -106,7 +111,7 @@ function checksFor(plain, gated) {
 
 function doctor() {
     const groups = gateGroups();
-    const signIn = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8' });
+    const signIn = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: sessionEnvironment() });
     const unquotedPaths = [PACKAGE, tmpdir()];
     const checks = [
         ...['claude', 'python3'].map(program => {
