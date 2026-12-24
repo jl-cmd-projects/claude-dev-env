@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, redact } from './redact.ts'
+import { closingPart, redact, redactHead } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
 import { clip } from './text.ts'
 
@@ -558,6 +558,18 @@ test('a carriage return between a secret name and its value hides nothing from t
       const said = `${name}${gap}${VALUE}`
       expect({ said: JSON.stringify(said), isLeaked: redact(said).includes(VALUE) }).toEqual({ said: JSON.stringify(said), isLeaked: false })
     }
+})
+
+test('the start of a long text shows no part of a secret that the cut runs through', () => {
+  const secrets = [`password=${VALUE}`, `git clone https://me:${VALUE.repeat(10)}@a.test/b`, 'gh' + `p_${VALUE.repeat(3)}`, VALUE.repeat(10)]
+  for (const unit of ['echo ok\n', 'ok;', '{"a":1},'])
+    for (const secret of secrets)
+      for (let back = 0; back <= 160; back += 7) {
+        const text = `${unit.repeat(1000).slice(0, 4000 - back)}${unit.at(-1)}${secret}\n${unit.repeat(1000)}`
+        const shown = redactHead(text, 4000)
+        expect({ unit, secret, back, isLeaked: HALVES.some(half => shown.includes(half)) }).toEqual({ unit, secret, back, isLeaked: false })
+        expect(shown.length).toBeGreaterThan(2500)
+      }
 })
 
 const HOSTILE = ['\u001b]', '\u009d', '\u001b[', '\u009b0', '\u001b\u001b[31m[', '\u001b[\u001b[31m32m', '\u0000', '\r', '\u0000--token\u0000', 'password:\r', 'TOKEN=a\u0000', '\u001b]8;;', 'a\u0000b ']

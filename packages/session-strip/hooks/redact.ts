@@ -8,6 +8,7 @@ const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u20
 const SCAN_LIMIT = 8000
 export const LONGEST_READ = 10 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
+const LONGEST_CUT_SECRET = 1000
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
 const ORPHAN_KEY_END = /^[\s\S]*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/
@@ -134,14 +135,14 @@ const KNOWN_TOKEN =
 const VAULT_TOKEN = /\bhv[sbr]\.(?:\[hidden\]|[\w-]{24,})/g
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
 const LONG_RUN = /[A-Za-z0-9_+=-]{32,}/g
-const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+export const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 function looksGenerated(run: string): boolean {
   if (IDENTIFIER.test(run)) return true
   const isMixed = /[A-Za-z]/.test(run) && /\d/.test(run)
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
 
-export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
+export const boundedHead = (text: string, limit = SCAN_LIMIT): string => (text.length > limit ? text.slice(0, limit).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
 
 function lastLines(text: string, limit: number): string {
   if (text.length <= limit) return text
@@ -253,6 +254,19 @@ function hidden(text: string): Masked {
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text
+
+export function redactHead(text: string, limit: number): string {
+  const head = boundedHead(text, limit)
+  if (text.length <= limit || head.length >= limit - LONGEST_CUT_SECRET) return hidden(head).text
+  return hidden(text.slice(0, limit)).text.slice(0, -LONGEST_CUT_SECRET)
+}
+
+export function redactUpTo(text: string, kept: number, limit: number, read = kept + 2 * LONGEST_CUT_SECRET): string {
+  const reach = Math.min(read, limit)
+  const shown = redactHead(text, reach)
+  const isEnough = reach >= Math.min(text.length, limit) || shown.length >= kept + LONGEST_CUT_SECRET
+  return isEnough ? shown.slice(0, kept) : redactUpTo(text, kept, limit, 2 * read)
+}
 
 type Read = { said: string; isMissingWords: boolean }
 const UNREAD: Read = { said: '', isMissingWords: true }
