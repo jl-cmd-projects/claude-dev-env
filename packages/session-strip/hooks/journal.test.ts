@@ -158,3 +158,10 @@ test('the mark of an attempt is made from the request with its secrets hidden', 
   expect(marks(FAKE)).toEqual(marks('FAKE-another-value-1111'))
   expect(attemptOf({ tool: 'Bash', command: 'npm test' })).not.toBe(attemptOf({ tool: 'Bash', command: 'npm run build' }))
 })
+
+test('two long requests that differ past the part the hider reads keep different marks', () => {
+  for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
+    expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))
+    expect(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'one'] })).not.toBe(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'three'] }))
+  }
+})

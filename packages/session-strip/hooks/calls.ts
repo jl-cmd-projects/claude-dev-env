@@ -77,7 +77,11 @@ export const placeOf = (call: ToolCall): string =>
 export function attemptOf(call: ToolCall): string {
   const request = Object.entries(call)
     .filter(([field]) => !FIELDS_LEFT_OUT.has(field))
-    .map(([field, value]) => redact(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? redact(held) : held))))
+    .map(([field, value]) => {
+      const whole = JSON.stringify({ [field]: value })
+      const safe = redact(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? redact(held) : held)))
+      return boundedHead(whole) === whole ? safe : `${safe}${whole.length}`
+    })
     .join('\n')
   let hash = HASH_SEED
   for (let index = 0; index < request.length; index += 1) hash = Math.imul(hash ^ request.charCodeAt(index), HASH_PRIME)
