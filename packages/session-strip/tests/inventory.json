@@ -1,0 +1,56 @@
+[
+  { "behaviour": "reads ready before any work, and draws nothing under a survey", "sources": ["hook:ui.render:AbovePrompt"], "file": "e2e/states.e2e.mjs", "tests": ["before any work it reads ready, and a survey hides it"] },
+  { "behaviour": "a running turn reads working", "sources": ["hook:turn.start"], "file": "e2e/states.e2e.mjs", "tests": ["a running turn reads working"] },
+  { "behaviour": "a question stays on screen until answered", "sources": ["hook:tool.call", "hook:prompt.submit"], "file": "e2e/states.e2e.mjs", "tests": [
+    "a question from the agent reads I need you until it is answered",
+    "a closing question stays through background news and clears on a reply"
+  ] },
+  { "behaviour": "an interrupted or failed turn reads stopped", "sources": ["hook:turn.complete"], "file": "e2e/states.e2e.mjs", "tests": [
+    "an interrupted turn reads stopped",
+    "a turn that ends on an error reads stopped"
+  ] },
+  { "behaviour": "steps left or unfinished work reads not done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "steps left read not done even under a finished verdict",
+    "a closing message judged unfinished reads not done"
+  ] },
+  { "behaviour": "a closing message judged finished reads done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a closing message judged finished reads fully done and checks off the last step"] },
+  { "behaviour": "the check shows while pending, and no answer reads could not tell", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "the strip says it is checking until the verdict lands",
+    "a verdict the classifier cannot give reads could not tell"
+  ] },
+  { "behaviour": "a verdict that arrives after a new turn began is dropped", "sources": [], "file": "tests/strip.property.test.mjs", "tests": ["a verdict that lands after a new turn began is dropped"], "kitOnlyBecause": "a headless session holds the next prompt until the check answers, so no late verdict can be produced live" },
+  { "behaviour": "a reload or new code keeps steps and questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
+    "code saved during the check reloads and reads could not tell",
+    "steps and a question kept by an earlier copy are carried over"
+  ] },
+  { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "the todo list shows each step with its mark",
+    "the task tools fill and move the list",
+    "the desktop plan tool fills and advances the list"
+  ] },
+  { "behaviour": "a long list fits its rows and counts the rest", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a long list keeps the current step and counts the rest"] },
+  { "behaviour": "a helper's calls never change the step list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a helper's steps stay off the list"] },
+  { "behaviour": "Archive shows when done, archives, and says what the app answered", "sources": ["key:archive"], "file": "e2e/states.e2e.mjs", "tests": [
+    "Archive shows when done, calls the tool and keeps the words",
+    "a refused Archive says why",
+    "there is no Archive button without the archive tool"
+  ] },
+  { "behaviour": "the next turn clears what Archive answered", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["the next turn clears what Archive answered"] },
+  { "behaviour": "another strip in the same place is still drawn", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["another strip in the same place is still drawn under this one"] },
+  { "behaviour": "draws on desktop, vscode, mobile and the terminal", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "the vscode and mobile surfaces draw the headline",
+    "the terminal draws the headline above the prompt"
+  ] },
+  { "behaviour": "the waiting line names what is waited on", "sources": ["hook:classic.Stop"], "file": "e2e/waiting.e2e.mjs", "tests": [
+    "a description names the work",
+    "a long description is cut short",
+    "a task with no description of its own is a command",
+    "past two names the rest are counted",
+    "a helper is named by its task",
+    "a scheduled check is named",
+    "the next turn clears the line"
+  ] },
+  { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
+  { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
+  { "behaviour": "a live test run leaves no background command running", "sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
+]

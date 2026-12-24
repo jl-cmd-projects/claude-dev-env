@@ -51,6 +51,19 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     await set.session.reads('❔ I stopped. I could not tell whether I am done')
   })
 
+  test("a helper's own turns leave the line alone", async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    const first = set.held(calls(agent('Pick a color', 'SUB2 pick', { run_in_background: false })))
+    set.model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace', { run_in_background: true })), says('The helper is away.')])
+    set.model.script('SUB1', [first.reply, set.held().reply])
+    set.model.script('SUB2', [says('Which color should it be?')])
+    await set.session.ask('rebuild checkout #go')
+    await set.session.reads('⏳ Waiting on: Trace the triggers')
+    first.open()
+    await set.reaches(1, 'Which color should it be?')
+    assert.equal(await set.session.row(), '⏳ Waiting on: Trace the triggers')
+  })
+
   test('a scheduled check is named', async t => {
     const { row } = await waitingAfter(t, [calls({ name: 'ToolSearch', input: { query: 'select:CronCreate', max_results: 1 } }), calls({ name: 'CronCreate', input: { cron: '0 9 1 1 *', prompt: 'look again' } })])
     assert.equal(row, '⏳ Waiting on: a scheduled check')
