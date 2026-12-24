@@ -14,13 +14,14 @@ from pathlib import PureWindowsPath
 
 from hooks_constants.shell_command_mutation import all_shell_write_subjects
 from hooks_constants.verify_before_acting_constants import (
+    ALL_NON_FILE_REDIRECTION_TARGETS,
     ALL_SHELL_TOOL_NAMES,
     COMMAND_KEY,
     COMMON_WORD_PATTERN,
     GLOB_CHARACTER,
     HEDGE_PATTERN,
     OPTION_PREFIX,
-    PLURAL_LETTERS,
+    PLURAL_ENDING_PATTERN,
     REDIRECTION_TARGET_QUOTES,
     ROOTED_PATH_PATTERN,
     SENTENCE_BREAK_PATTERN,
@@ -32,9 +33,9 @@ __all__ = ["linked_reasoning"]
 
 
 def _words(text: str) -> set[str]:
-    """Return the words that tell one subject from another, a plural spelled as its singular."""
+    """Return the words that tell one subject from another, with the ending a plural changes cut off."""
     return {
-        each_word.rstrip(PLURAL_LETTERS)
+        PLURAL_ENDING_PATTERN.sub("", each_word)
         for each_word in SUBJECT_WORD_PATTERN.findall(HEDGE_PATTERN.sub(WORD_SEPARATOR, text).lower())
         if not COMMON_WORD_PATTERN.fullmatch(each_word)
     }
@@ -42,9 +43,9 @@ def _words(text: str) -> set[str]:
 
 def _token_words(token: str) -> set[str]:
     """Return the words of an argument. A path gives its last name, its numbers and a glob's folder."""
-    if token.startswith(OPTION_PREFIX):
-        return set()
     argument = token.strip(REDIRECTION_TARGET_QUOTES)
+    if token.startswith(OPTION_PREFIX) or argument.lower() in ALL_NON_FILE_REDIRECTION_TARGETS:
+        return set()
     if ROOTED_PATH_PATTERN.match(argument) or not any(map(str.isspace, argument)):
         path = PureWindowsPath(argument)
         all_plain_names = [each_name for each_name in path.parts if GLOB_CHARACTER not in each_name]

@@ -517,8 +517,7 @@ RETRY_HEDGE = "The branch is missing my change, so their retry probably never tr
         (RETRY_HEDGE, "git reset -q --hard origin/claude/pr-labeler-on-pc"),
         (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
-        (RETRY_HEDGE, "python -m pytest -q > out 2>&1"),
-        (RETRY_HEDGE, 'gh pr comment 45 --body "This is probably fixed now"'),
+        ("The field is probably null.", 'git commit -qm "probably fixed" 2>/dev/null'),
         (f"- The index.lock is left.\n- {RETRY_HEDGE}", "rm .git/index.lock"),
     ],
 )
@@ -533,10 +532,9 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
     transcript_path = acting_transcript(tmp_path, thinking_text, "Bash", tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
     output = json.loads(stdout_text)
-    assert exit_code == 0
     assert "decision" not in output
     assert "names nothing the call changed" in output["hookSpecificOutput"]["additionalContext"]
-    assert logged_outcomes(tmp_path) == ["advised"]
+    assert (exit_code, logged_outcomes(tmp_path)) == (0, ["advised"])
 
 
 @pytest.mark.parametrize(
@@ -544,7 +542,8 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
     [
         ("Bash", "lock", 'rm "C:/dev/Information Technology/repo/.git/index.lock"'),
         ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
-        ("Bash", "cache", "rm -rf build/caches/*.json"),
+        ("Bash", "cache directory", "rm -rf build/directories/*.json"),
+        ("Bash", "build", "ls build | xargs rm 2>/dev/null"),
         ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
     ],
 )

@@ -143,9 +143,9 @@ HEDGE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 WORD_SEPARATOR = " "
-SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n(?=\s*(?:\n|[-*]\s))")
+SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n(?=\s*(?:\n|(?:[-*+]|\d+[.)])\s))")
 SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
-PLURAL_LETTERS = "es"
+PLURAL_ENDING_PATTERN = re.compile(r"(?:ie|e|y)?(?:(?<!s)s)?$")
 OPTION_PREFIX = "-"
 GLOB_CHARACTER = "*"
 ROOTED_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\]|[~.$]")
@@ -153,7 +153,7 @@ COMMON_WORD_PATTERN = re.compile(
     r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|each|"
     r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|like|may|"
     r"more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|same|see|"
-    r"set|she|should|since|some|still|such|than|that|the|them|then|there|these|they|this|those|"
+    r"set|she|should|silentlycontinue|since|some|still|such|than|that|the|them|then|there|these|they|this|those|"
     r"through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|where|whether|"
     r"which|while|who|why|will|with|work|would|yet|you|your"
 )
