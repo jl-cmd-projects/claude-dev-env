@@ -21,7 +21,7 @@ May change: <exact files, or none for read-only work>
 Leave alone: <files and actions out of scope>
 Checked so far: <facts you confirmed, with file:line or commit>
 Suggested route: <a starting point the worker may change>
-On a blocker: Try another permitted route, then report the obstacle and its evidence to the lead session. Ask the user nothing, show no card, and finish the rest.
+On a blocker: Try another permitted route, then finish the rest. Ask the user nothing and message no session. Write the obstacle and its evidence in your last message, which the lead session reads.
 
 Done when:
 1. <what anyone can observe, and the command that shows it>
@@ -46,4 +46,5 @@ Drop the last line when the worker owns its own branch and pull request.
 
 ## When the report comes back
 
+Fetch the report yourself. A cloud session often has no route back to the PC, so read its last message with `mcp__claude-code-remote__list_events` and never tell it to message you.
 Read the diff, run the named checks again, and match each `Done when` line to its proof before you accept the verdict.
