@@ -139,3 +139,160 @@ test('the waiting line names the running work the stop reports', async ($, on) =
   expect(await ui.find({ type: 'Text', text: /Waiting on: Run the tests/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('a secret in a step and in the closing message reaches neither the strip nor the small model', async ($, on) => {
+  const asked: string[] = []
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => {
+    asked.push(JSON.stringify(e))
+    return { value: e.labels[1] }
+  }) as never)
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const step = 'log in with password=Zq7canary'
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: step, status: 'in_progress' }] } as never)
+  await $.turn.complete({ answer: `${'a line of work\n'.repeat(900)}I ran ${step}\nThe deploy is still open.`, reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  expect(asked.length).toBe(1)
+  expect(asked[0]).toContain('The deploy is still open.')
+  expect(asked[0]).toContain('[hidden]')
+  expect(asked[0]).not.toContain('Zq7')
+  await ui.unmount()
+})
+
+test('a secret in what the app answers to Archive is hidden', async ($, on) => {
+  on('tool.call', () => ({ result: {}, text: 'Refused for token=Zq7canary' }))
+  on('tool.list' as never, (() => ({ value: [{ name: 'mcp__ccd_session_mgmt__archive_session' }] })) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
+  expect(await ui.find({ type: 'Button', key: 'archive' })).toBeDefined()
+  await ui.press({ key: 'archive' })
+  expect(await ui.find({ type: 'Text', text: /Refused for token=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('secrets an earlier version saved are hidden on the row and rewritten at session start', async ($, on) => {
+  const stored = new Map<string, { value: unknown; version: number }>()
+  on('state.get' as never, ((_: unknown, e: { key: string }) => ({ value: stored.get(e.key) ?? { value: undefined, version: 0 } })) as never)
+  on('state.set' as never, ((_: unknown, e: { key: string; value: unknown }) => {
+    const version = (stored.get(e.key)?.version ?? 0) + 1
+    stored.set(e.key, { value: e.value, version })
+    return { value: { isSet: true, version } }
+  }) as never)
+  on('tool.call', () => ({ result: {} }))
+  on('session.start', () => ({ cwd: '/work' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'PLANTED', status: 'in_progress' }] } as never)
+  const state = stored.get('state')!
+  stored.set('state', { ...state, value: JSON.parse(JSON.stringify(state.value).replace('PLANTED', 'log in with password=Zq7canary')) })
+  stored.set('notice', { value: 'Not archived: token=Zq7canary', version: 1 })
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Not archived: token=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  expect(JSON.stringify([...stored])).toContain('Zq7canary')
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true } as never)
+  expect(JSON.stringify([...stored])).toContain('password=[hidden]')
+  expect(JSON.stringify([...stored])).not.toContain('Zq7canary')
+  await ui.unmount()
+})
+
+const OPEN = 'The deploy is still open.'
+const WORK = 'a line of work\n'
+const KEY_LINE = 'aB3dE6gH9k'.repeat(6)
+const DASHES = '-----'
+const pem = (body: string): string => `${DASHES}BEGIN PRIVATE KEY-----\n${body}\n${DASHES}END PRIVATE KEY-----`
+
+const WORDS_CUT = [
+  `Fixed the token "refresh" bug. ${OPEN}`,
+  `Fixed the token "refresh" bug.\n${OPEN}`,
+  `The password is:\n\nZq7canary\n\n${OPEN}`,
+  `Cookies:\n- fixed the banner\n\n${OPEN}`,
+  `password: Zq7canary. ${OPEN}`,
+  `password: Zq7canary\u2014pending`,
+  `token: "refresh" bug, "deploy" pending`,
+  'The token is not refreshed yet.',
+  'Tests pass: 3 of 131.',
+  'Tests pass: 131 of 131. \u5c1a\u672a\u5408\u5e76\u3002',
+  'Tests pass: 52 unit, 41 live. \u041d\u0435 \u0441\u043b\u0438\u0442\u043e.',
+  'Tests pass: 52 unit, 41 live \u274c',
+  `The passphrase is rotated deploy pending`,
+  `Authorization: Basic Zq7canary, deploy pending`,
+  'password: \u4fee\u6b63\u3057\u307e\u3057\u305f\u3002\u307e\u3060\u3067\u3059\u3002',
+  `password: Zq7canary\u0000 pending`,
+  `${WORK.repeat(900)}password: Zq7canary. ${OPEN}\nThat is all.`,
+  `${WORK.repeat(1100)}${`${KEY_LINE}\n`.repeat(180)}${OPEN}\n${WORK.repeat(300)}`,
+  `${DASHES}BEGIN PRIVATE KEY-----\nZq7canary\n${OPEN}`,
+  pem(OPEN),
+]
+const ONLY_THE_VALUE_CUT = [
+  'The new password is "Zq7canary".',
+  'The new password is `Zq7canary`.',
+  'The new password is:\n\nZq7canary\n',
+  'All merged. password: "Zq7 canary"',
+  'All merged.\npassword:\n```\nZq7canary\n```',
+  'I ran fetch -u "admin:Zq7 canary" https://a.test\nAll merged.',
+  'I sent Authorization: Bearer Zq7canary\nAll merged.',
+  `I made this key:\n${pem(`Proc-Type: 4,ENCRYPTED\n\n${KEY_LINE}\n${KEY_LINE}`)}\nAll merged.`,
+  `password: see the notes, then go\n${WORK.repeat(900)}All merged.`,
+  `${WORK.repeat(1200)}I ran log in with password=Zq7canary\nAll merged.`,
+]
+
+for (const [label, answers, shown] of [['finished', WORDS_CUT, /could not tell/], ['left', WORDS_CUT, /Not done/], ['finished', ONLY_THE_VALUE_CUT, /Fully done/]] as const)
+  for (const answer of answers)
+    test(`judged ${label} reads ${shown.source}: ${JSON.stringify(answer.slice(0, 40))} to ${JSON.stringify(answer.slice(-40))}`, async ($, on) => {
+      const asked: string[] = []
+      on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => {
+        asked.push(JSON.stringify(e))
+        return { value: e.labels[label === 'finished' ? 0 : 1] }
+      }) as never)
+      on('turn.complete', () => ({ text: '' }))
+      on('ui.render', ($, e) => {
+        const { Box } = $.ui.resolve(e)
+
+        return <Box />
+      })
+      const ui = await $.ui.mount(idle)
+      await $.turn.complete({ answer, reason: 'answer' } as never)
+      expect(await ui.find({ type: 'Text', text: shown })).toBeDefined()
+      expect(asked.length).toBe(1)
+      expect(asked[0]).not.toContain('Zq7')
+      await ui.unmount()
+    })
+
+test('an ordinary closing message that mentions a secret can be judged done', async ($, on) => {
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const ui = await $.ui.mount(idle)
+  for (const answer of ['Tests pass: 131 of 131.', 'Tests pass: 52 unit, 41 live.\nAll merged.', 'The token is refreshed on every login.','I ran log in with password=Zq7canary\nAll merged.']) {
+    await $.turn.complete({ answer: 'Stopped.', reason: 'aborted' } as never)
+    expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBe(undefined)
+    await $.turn.complete({ answer, reason: 'answer' } as never)
+    expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  }
+  await ui.unmount()
+})

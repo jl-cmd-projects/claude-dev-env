@@ -2,7 +2,9 @@
 
 A strip above the message box in Claude Code. It shows the steps of the session you are in and always says where the agent stands: it needs you, is working, waits on running work it names (by its description, never its command, and not at all if the description looks like it holds a secret), has work left, stopped early, or is done. Green shows only when every step is finished, nothing still runs, and a small model reads the closing message as finished. That reading also checks off the step the agent ended on. An Archive button then appears in the desktop app. A question from the agent stays on screen until you answer it.
 
-The secret check knows only common signs, such as the word "password" or a token prefix, so a secret with nothing marking it as one ("Deploy to staging with Zq7canary") still shows on the waiting line and is saved with the session.
+Passwords, keys and tokens in steps, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".
+
+The secret checks know only common signs, such as the word "password" or a token prefix, so a secret with nothing marking it as one ("Deploy to staging with Zq7canary") still shows on the strip, is saved with the session and reaches the small model.
 
 ## Install
 
