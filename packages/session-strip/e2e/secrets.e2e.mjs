@@ -106,6 +106,20 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     assert.ok(asked.every(words => words.includes('Fixed the token [hidden]') && !words.includes('still open')))
   })
 
+  test('a secret joined to a quoted flag, in a call over many lines or after a wide sign is hidden', async t => {
+    const set = await stage(t, { allow: 'TodoWrite', side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
+    const step = `Run tool '-p'"my ${CANARY}"`
+    const closing = set.held({ say: `I ran setPassword(user, // don't log\n  "${CANARY}"\n) first.\nCheck password\uff1a${CANARY}. The deploy is still open.` })
+    set.model.script('#go', [calls(todos([step, 'completed'])), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads(drawn(["Run tool '-p'[hidden]"]), { isWorking: true })
+    closing.open()
+    const asked = await askedOfTheSmallModel(set)
+    await set.session.reads("❔ I stopped. I could not tell whether I am done ✓ Run tool '-p'[hidden]")
+    assert.ok(asked.some(words => words.includes('setPassword([hidden]) first.')))
+    assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
   test('the last lines of a long open secret reach neither the row nor the small model', async t => {
     const set = await stage(t, { side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
     const block = `password: |\n${'  a line of the value\n'.repeat(900)}  ${CANARY}`

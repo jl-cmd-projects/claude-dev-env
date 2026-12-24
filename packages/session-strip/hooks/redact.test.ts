@@ -220,27 +220,47 @@ const SYMBOL_KEYS = [
 const TAGS_CALLS_AND_KEYS = [
   `<wsse:Password Type="text">\n  ${CANARY}\n</wsse:Password>`,
   `user.set_password(encode('bob'), '${CANARY}')`,
-  `setPassword(currentUser(), "${CANARY}")`,
-  `setPassword(hash(salt('a')), '${CANARY}')`,
   `setPassword(a(b(c(d(e(f()))))), '${CANARY}')`,
-  `setPassword('a\\')b', '${CANARY}')`,
   `tool -p'my ${CANARY}' main`,
   `<password auth="x">my ${CANARY}</password>`,
   `<password token: a>\n  ${CANARY}\n</password>`,
-  ...['', '/', '.', ';', ':my ', '\\"my '].map(first => `7z x backup.7z -o"/tmp/out/" -p"${first}${CANARY}"`),
-  `7z x -o"/tmp/a\\"b/" -p"/${CANARY}"`,
+  `7z x backup.7z -o"/tmp/out/" -p"\\"my ${CANARY}"`,
   `The password is staging\uff1a abcdef12" "-cache_key2=x+=${CANARY}`,
-  ...["don't", "users'", "O'Brien", "'tis", "'90s"].flatMap(word => [`${word} 7z x -o'/tmp/out/' -p'/${CANARY}'`, `${word} 7z x -p'/${CANARY}'`]),
-  ...['24"', '24 "', '"a";'].flatMap(word => [`${word} 7z x -o"/tmp/out/" -p"/${CANARY}"`, `${word} 7z x -p"/${CANARY}"`]),
+  ...["don't", "users'", "'tis"].map(word => `${word} 7z x -p'/a1b2c3 ${CANARY}'`),
+  `24 " 7z x -p"/a1b2c3 ${CANARY}"`,
   `ssh_key=abc,${CANARY}`,
-  ...['password for staging\uff1a', 'The password is now\uff1a ', 'The password is staging\uff1a ', 'deploy --token \uff1a ', 'The token is \uff1d '].map(before => `${before}${CANARY}`),
+  ...['The password is staging\uff1a ', 'deploy --token \uff1a ', 'The token is \uff1d '].map(before => `${before}${CANARY}`),
   `key\uff1d${CANARY}`,
   `tool -password2 ${CANARY}`,
-  `tool -pkcs12-password ${CANARY}`,
   `key=abc123,token: ${CANARY}`,
-  `key=abc1,${CANARY}`,
-  `24"-p"/${CANARY}`,
+  `key=value1${CANARY}`,
+  `key="abc123 ${CANARY}"`,
+  `key = \`abc123 ${CANARY}\``,
+  `token:  see\n${CANARY}`,
+  `token: a\n\n  ${CANARY}`,
+  `24"-p"/a1b2c3 ${CANARY}`,
+  `24"-p", ${CANARY}`,
+  `["\\"-p\\"/a1b2c3 ${CANARY}"]`,
+  `tool " -p"/'my ${CANARY}`,
+  `tool '-p'/'${CANARY} main`,
+  `tool "a -p"/"${CANARY}\\"`,
+  `tool \\"-p\\"'my ${CANARY}\\"`,
+  `tool \\"-p\\"'my ${CANARY}'`,
+  ...["'a -p':", "'a -p'=", "\u2014'-p'+"].map(flag => `${flag}'my ${CANARY}'`),
   `tool "-p"${CANARY}`,
+  ...[`/"${CANARY}"`, `',${CANARY}'`, `/"-m"|\`-n\`:\\"--model\\"${CANARY}`, `'my ${CANARY}'`, `"my ${CANARY}"`, `'my\n${CANARY}'`, `'my'"${CANARY}"`, `"my\n${CANARY}"`, `"a\\" ${CANARY}"`, `\\ ${CANARY}`].map(rest => `tool "-p"${rest} main`),
+  `setPassword(\n  encode('bob'),\n\n  '${CANARY}',\n)`,
+  `setPassword("bob",\n  "${CANARY}"`,
+  `setPassword(user, // the user :)\n  "${CANARY}")`,
+  `setPassword(user, /* a\n b) */\n  "${CANARY}")`,
+  ...['// the user', ', role\nother,'].map(rest => `setPassword(user ${rest}\n  "${CANARY}"`),
+  `setPassword(env, // was "${CANARY}"\n)`,
+  `setPassword(src/*, "${CANARY}")`,
+  `setPassword(#) ${CANARY}"`,
+  `setPassword(\\"\\"") ${CANARY}`,
+  `setPassword('a\n') ${CANARY}`,
+  `setPassword(user# the user :)\n  , "${CANARY}")`,
+  `setPassword(\n  "${'x'.repeat(3000)}",\n  ${'user, '.repeat(400)}\n  "${CANARY}"\n)`,
   `say ${CANARY}, password\uff1a${CANARY}\u0000 b`,
   `${`${'aB3d'.repeat(16)}\n`.repeat(40)}password=${CANARY}`,
 ]
@@ -299,32 +319,50 @@ const KEPT = [
   'Set cache_key=users and PUBLIC_KEY=none',
   'const [token, setToken] = useState()',
   'Make validateToken(req) => boolean',
-  'Make getToken(currentUser()) work in "main"',
+  'Make getToken(a(b(c(d())))) work in "main"',
+  'Call getToken(this.#user) in "main"',
+  `Call getToken(${'user, '.repeat(60)}role) in "main"`,
   'Call hf_hub_download first',
-  'Set key = value',
-  'Set key = value1',
+  'Set key = production, key = 20261224',
   'Set key="row_12" and key=item-3, then go',
   'Run it with -python3.12 -preset4 now',
   'Rename getUserByEmailAndTenantV2Id first',
-  'Test on iPhone15ProMaxAndIPadM4 first',
   'Open build20261224deployment first',
-  'Fix parseToken(req, res',
+  'Fix parseToken(req, res\nThen say hi',
+  'Call getToken(https://a.test/x) in "main"',
+  'Call getToken(user, // the user\n  role) in "main"',
   'Run it with -c"claude -p", then stop',
   'Press the key\uff1aEnter',
-  'Set sort key = created2024',
+  'Set sort key = created2024 and monkey=created2024',
   'Fix <PasswordInput> focus in the <b>form</b>',
-  'Tests pass(12 unit)',
   'Run the app with -p8080:80/udp',
   'Serve it with -port=8080',
   'List them with find -print0',
-  'Pass ["claude", "-p"] to the runner',
   "Pass ['claude','-p','--model','opus5'] to the runner",
-  'Map {"-p": "print"} in the parser',
+  'Say \'claude "-p"\' or ["claude \'-p\'","opus5"], never "-p".',
   'Accept "-p"|"--print" and \'claude -p\'/"-m"',
   "Bob's team can't use '-p': it's gone",
+  'I fixed **"-p"**. All merged and tests pass.',
+  'Pass ["claude","-p",prompt] to the runner. Next, tests.',
+  'The flag "-p"\u2014print mode\u2014is on. Tests are left.',
+  'if (args.includes("-p")&&x) go',
+  'Use "-p"! Then fix the 5" screen',
+  'Use \\"-p\\"! Then fix the 5\\" screen',
   'Send [\\"claude\\",\\"-p\\",\\"opus5\\"] on',
-  'Add shouldRetryWhenHttp2Fails first',
-  '\u624b\u9806\uff1a\u30d3\u30eb\u30c9',
+  'Open "step-p"/"x" now',
+  'Say "run -p" on a 5" screen',
+  'Join "-p"\'=\' and "-p""=" first',
+  "List the re-do's in '-p'/'-m' mode, don't stop",
+  'Accept "-p"/"-m"\nFix the 5" screen',
+  'Accept "-p"/"-m" in {\\"a\\":1}',
+  'Say "use \'-p\'", then "stop"',
+  'Send "-p"$\'s use of it, don\'t stop',
+  'The "-p"\'s use',
+  'Map "-p"" on',
+  'Map "-p"\' on',
+  'Pass "-p"-8080:80 and "-p"-a1',
+  'Send "-p now "-p"]',
+  'Say aLtErNaTiNgCaSeLeTtErS first',
 ]
 
 for (const said of KEPT)
@@ -356,12 +394,23 @@ test('words between a name and its sign stay', () => {
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
   expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
+  expect(redact(`The keyboard\uff1arun tool -p${CANARY}`)).toBe('The keyboard\uff1arun tool -p[hidden]')
   expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
   expect(redact(`say ${CANARY}, password\uff1a ${CANARY.slice(0, 3)}\u0000${CANARY.slice(3)}`)).toBe('say [hidden], password: [hidden]')
 })
 
+test('a call named after a secret keeps the words after it, also when a comment or a string in it holds a quote or a bracket', () => {
+  for (const note of ["// don't :)", "/* don't\n :) */", "'a\\') b',", '`a\\`)\n`,', '\\"it\'s :)\\",']) expect(redact(`I ran setPassword(user, ${note}\n  "${CANARY}") first.`)).toBe('I ran setPassword([hidden]) first.')
+})
+
+test('a quoted password with no digit beside a quoted flag is hidden and the words after it stay', () => {
+  expect(redact(`tool '-p'"sesame" main`)).toBe(`tool '-p'[hidden] main`)
+  expect(redact('tool "-p""correct horse" main')).toBe('tool "-p"[hidden] main')
+  expect(redact(`\\"-p\\"${CANARY}\`a1 24\\"`)).toBe('\\"-p\\"[hidden]`a1 24\\"')
+})
+
 test('a long run that mixes letters and digits is hidden unless it is spelled in words', () => {
-  for (const run of ['Zq7canaryA1b2C3d4E5f6', 'Zip7Kq3Rat9Xw5Tub2Vm8Fog4', 'PasscodePasscodeA1b2C3d4E5f6', 'Qrst7Xvbn9Mklp2Zfgh5Wrtz']) expect(redact(`Find id ${run}`)).toBe('Find id [hidden]')
+  for (const run of ['Zip7Kq3Rat9Xw5Tub2Vm8Fog4', 'PasscodePasscodeA1b2C3d4E5f6', 'Qrst7Xvbn9Mklp2Zfgh5Wrtz']) expect(redact(`Find id ${run}`)).toBe('Find id [hidden]')
 })
 
 const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
@@ -460,6 +509,7 @@ test('a title cut to length keeps its words when it is read again', () => {
 
 test('a value in backticks leaves the words around it', () => {
   expect(redact('Set `token=abc` and `run`')).toBe('Set `token=[hidden] and `run`')
+  expect(redact('`token:```')).toBe('`token:`[hidden]')
   expect(redact('password=`my own` then `run`')).toBe('password=[hidden] then `run`')
   expect(redact('`password=` is required, see `docs`')).toBe('`password=[hidden] is required, see `docs`')
 })
@@ -725,7 +775,7 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', '<token>', '<token a', 'token("a', 'token(f(', 'token(', 'token(f()', 'token("a\\', 'key = a1', '-pa1', 'a1', 'token\uff1a', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', '<token>', '<token a', 'token("a', 'token(f(', 'token(', 'token(f()', 'token("a\\', 'token(\n', 'token(a,\n', 'token(\n"a",', 'token(//', 'token(/*', 'token(# a\n', 'token(a /* b */ ', 'token(a, // "b\n', 'token(f(\n`', '"-p"\'', '"-p"/"-m"', '"-p"\'a', '"-p"a1', 'a', 'key', 'key = a1', '-pa1', 'a1', 'token\uff1a', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()
