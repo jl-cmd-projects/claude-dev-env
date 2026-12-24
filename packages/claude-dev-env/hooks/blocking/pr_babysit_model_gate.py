@@ -249,7 +249,7 @@ def deny_reason(all_payload_fields: dict[str, object]) -> str | None:
     """
     model = all_payload_fields.get(MODEL_KEY)
     tool_input = all_payload_fields.get("tool_input")
-    if not isinstance(model, str) or not model or not isinstance(tool_input, dict):
+    if not isinstance(model, str) or not isinstance(tool_input, dict):
         return None
     babysitter = _host_babysitter(model.lower())
     if babysitter is None or not is_babysit_call(str(all_payload_fields.get("tool_name")), tool_input):
@@ -267,9 +267,9 @@ def deny_reason(all_payload_fields: dict[str, object]) -> str | None:
 
 def main() -> None:
     """Deny a babysitting call from an agent on the wrong model or effort."""
-    all_payload_fields = read_hook_input_dictionary_from_stdin()
-    reason = deny_reason(all_payload_fields) if all_payload_fields is not None else None
-    if all_payload_fields is None or reason is None:
+    all_payload_fields = read_hook_input_dictionary_from_stdin() or {}
+    reason = deny_reason(all_payload_fields)
+    if reason is None:
         return
     log_hook_block(GATE_HOOK_NAME, HOOK_EVENT_NAME, reason, str(all_payload_fields.get("tool_name")))
     hook_output = {
