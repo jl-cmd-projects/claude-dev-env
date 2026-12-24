@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/session-strip/types/index.d.ts",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "efe53397c98ffc0722e5d14e0a9aa1146ac10fce"
+}

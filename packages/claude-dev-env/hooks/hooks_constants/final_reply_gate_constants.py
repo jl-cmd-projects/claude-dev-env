@@ -71,9 +71,11 @@ STANDING_QUESTION_PATTERN = re.compile(
 UNBRIEFED_QUESTION_MESSAGE = (
     "The reply ends on a question to the user, and this turn sent no question"
     " through the native question tool. The user may see only the closing line,"
-    " so a question at the end of a reply reaches the user with no brief. Send it"
-    " through AskUserQuestion (Codex: request_user_input): put the context the"
-    " user needs inside the question text, give two or three options, and put"
+    " so a question at the end of a reply reaches the user with no brief. First drop"
+    " any ask for a go-ahead on reversible work, such as watching or babysitting a"
+    " pull request you opened, and do that step yourself. Send a question only the"
+    " user can answer through AskUserQuestion (Codex: request_user_input): put the"
+    " context the user needs inside the question text, give two or three options, and put"
     " each option's effect in its description. A repeated open question goes"
     " through the tool again with its brief. From your next reply on, end each reply without such a question."
 )

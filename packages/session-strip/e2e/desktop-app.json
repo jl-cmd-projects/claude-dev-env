@@ -1,0 +1,27 @@
+[
+  {
+    "tool": "TaskCreate",
+    "subject": "Read the notes",
+    "description": "Read the notes"
+  },
+  {
+    "tool": "TaskCreate",
+    "subject": "Build the page",
+    "description": "Build the page"
+  },
+  {
+    "tool": "TaskCreate",
+    "subject": "Check the page",
+    "description": "Check the page"
+  },
+  {
+    "tool": "TaskUpdate",
+    "taskId": "1",
+    "status": "completed"
+  },
+  {
+    "tool": "TaskUpdate",
+    "taskId": "2",
+    "status": "in_progress"
+  }
+]

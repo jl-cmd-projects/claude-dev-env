@@ -8,6 +8,7 @@ Use the feature file that matches the changed user path:
 - [Cross-tool projection](cross-tool-projection.md)
 - [Claude configuration surfaces](claude-configuration-surfaces.md)
 - [Hook lifecycle](hook-lifecycle.md)
+- [Babysit handover](babysit-handover.md)
 - [Repository `.claude/hooks`](repository-claude-hooks.md)
 - [Merge readiness](merge-readiness.md)
 - [Second Claude account](second-claude-account.md)
@@ -17,3 +18,4 @@ Use the feature file that matches the changed user path:
 - [Release and publish](release-publish.md)
 - [PR visual](pr-visual.md)
 - [Lean session plugins](lean-session-plugins.md)
+- [Desktop app band](desktop-app-band.md)

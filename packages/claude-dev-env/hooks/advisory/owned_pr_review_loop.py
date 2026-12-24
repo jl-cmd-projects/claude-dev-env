@@ -22,8 +22,8 @@ and Codex.
 
 Quiet branches: another tool, a shell command that opens no pull request,
 a harness-reported non-zero exit, a response that says the pull request
-already exists, a response with no pull request URL, an owner outside the
-owned set, and a preset repository each emit nothing.
+already exists, a response with no pull request URL, and an owner outside the
+owned set each emit nothing. A preset repository gets the babysit step alone.
 """
 
 from __future__ import annotations
@@ -73,6 +73,7 @@ try:
         PYTHON_OPTION_AND_VALUE_WORD_COUNT,
         PYTHON_OPTION_PREFIX,
         PYTHON_SHORT_OPTION_LENGTH,
+        PRESET_REPOSITORY_CONTEXT_TEMPLATE,
         REVIEW_LOOP_CONTEXT_TEMPLATE,
         SHELL_ARGUMENT_SEPARATOR,
     )
@@ -394,7 +395,7 @@ def main() -> None:
     """Add the review-loop instructions after a pull request opens on an owned repository.
 
     Reads the PostToolUse payload from stdin. The pull request also goes into
-    the session record. Every quiet branch returns with
+    the session record. A preset repository gets the babysit step alone. Every quiet branch returns with
     no output, so this hook can never alter or block a tool call.
     """
     hook_payload = read_hook_input_dictionary_from_stdin()
@@ -415,6 +416,10 @@ def main() -> None:
         ALL_OWNED_OWNER_DIGESTS,
         ALL_PRESET_REPOSITORY_DIGESTS,
     ):
+        if name_digest(pull_request["owner"]) in ALL_OWNED_OWNER_DIGESTS:
+            write_post_tool_use_context_to_stdout(
+                PRESET_REPOSITORY_CONTEXT_TEMPLATE.format(**pull_request)
+            )
         return
     record_pull_request(hook_payload.get("session_id"), pull_request)
     write_post_tool_use_context_to_stdout(build_review_loop_context(pull_request))
