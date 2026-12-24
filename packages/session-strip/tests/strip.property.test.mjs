@@ -22,6 +22,7 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('moved'), isAdvance: fc.boolean(), done: fc.array(position, { maxLength: 3 }), start: position }),
   fc.record({ kind: fc.constant('taskAdded'), id, title: text }),
   fc.record({ kind: fc.constant('taskChanged'), id, title: text, status }),
+  fc.record({ kind: fc.constant('actionStarted'), id, shape: fc.constant('run'), label: text, place: text, attempt: id }),
   fc.record({ kind: fc.constant('asked'), question: text }),
   fc.record({ kind: fc.constant('answered') }),
   fc.record({ kind: fc.constant('replied') }),
@@ -36,6 +37,7 @@ const FRESH = { strip: EMPTY, journal: EMPTY_JOURNAL }
 const TICKED = { kind: 'moved', isAdvance: true, done: [], start: 0 }
 
 function next({ strip, journal }, event) {
+  if (event.kind === 'actionStarted') return { strip, journal: record(journal, event) }
   if (ON_PLAN.has(event.kind)) {
     const planned = record(journal, event)
     return { strip: reduce(strip, { kind: 'listed', items: planIn(planned) }), journal: planned }
@@ -96,6 +98,10 @@ function wellFormed(steps) {
   assert.ok(steps.every(step => step.content === clean(step.content) && ['pending', 'in_progress', 'completed'].includes(step.status)))
   assert.ok(steps.filter(step => step.status === 'in_progress').length <= 1)
 }
+
+holds('a list sent whole shows only its own steps', fc.tuple(history, items), ([events, listed]) => {
+  assert.equal(after([...events, { kind: 'planned', items: listed }]).steps.length, listed.length)
+})
 
 holds('a question stays until the person replies or a new one replaces it', fc.tuple(history, event), ([events, last]) => {
   const before = after(events)

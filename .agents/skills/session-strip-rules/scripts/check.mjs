@@ -28,7 +28,7 @@ const RULES = [
   'CurrentStepShown',
 ]
 
-const items = TEXTS.flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
+const items = [...TEXTS, ''].flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
 const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))]
 
 const stepEvents = itemLists.map(list => ({ kind: 'listed', items: list }))

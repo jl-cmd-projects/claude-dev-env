@@ -6,7 +6,7 @@ One event is one step. That matches the code, where each event is one `update()`
 
 ## Bounds
 
-At most two steps, ids `1` and `2`, names `A` and `B`, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
+At most two steps, ids `1` and `2`, names `A`, `B` and none, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
 
 ## Assumptions
 

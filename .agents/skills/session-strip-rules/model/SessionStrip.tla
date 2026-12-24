@@ -26,16 +26,13 @@ OnlyCurrent(q) ==
   IN [n \in DOMAIN q |->
         IF InProgress(q[n]) /\ q[n].id # kept THEN [q[n] EXCEPT !.status = "pending"] ELSE q[n]]
 
-Items == [text : Texts, status : ItemStatuses]
+Items == [text : Texts \cup {""}, status : ItemStatuses]
 ItemLists == {<<>>} \cup {<<a>> : a \in Items} \cup {<<a, b>> : a \in Items, b \in Items}
 
 FromItems(items) ==
-  LET raw == [n \in DOMAIN items |->
-                Step(Position[n], items[n].text,
-                     IF items[n].status \in Statuses THEN items[n].status ELSE "pending")]
-      one == OnlyCurrent(raw)
-  IN [n \in DOMAIN one |->
-        IF items[n].status = "deleted" THEN [one[n] EXCEPT !.text = ""] ELSE one[n]]
+  LET Words(item) == IF item.status = "deleted" THEN "" ELSE item.text
+      Standing(item) == IF Words(item) # "" /\ item.status \in Statuses THEN item.status ELSE "pending"
+  IN OnlyCurrent([n \in DOMAIN items |-> Step(Position[n], Words(items[n]), Standing(items[n]))])
 
 Init == steps = <<>> /\ ask = "" /\ waits = 0 /\ outcome = "none" /\ open = {} /\ owed = FALSE
 

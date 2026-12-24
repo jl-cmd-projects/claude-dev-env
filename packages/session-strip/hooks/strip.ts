@@ -64,8 +64,11 @@ function onlyCurrent(steps: readonly Step[]): Step[] {
 }
 
 function listed(items: readonly PlanItem[]): Step[] {
-  const steps = items.map((item, index): Step => ({ id: String(index + 1), content: clean(item.title), status: isStatus(item.status) ? item.status : 'pending' }))
-  return onlyCurrent(steps.map((step, index) => (items[index]?.status === 'deleted' ? { ...step, content: '' } : step)))
+  const steps = items.map((item, index): Step => {
+    const content = item.status === 'deleted' ? '' : clean(item.title)
+    return { id: String(index + 1), content, status: content && isStatus(item.status) ? item.status : 'pending' }
+  })
+  return onlyCurrent(steps)
 }
 
 const unfinished = (steps: readonly Step[]): Step[] => steps.filter(step => step.content && step.status !== 'completed')

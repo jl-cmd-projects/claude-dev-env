@@ -96,16 +96,16 @@ function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>)
   return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }
 }
 
-function resumePaused(journal: Journal): Journal {
+function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
   const paused = journal.steps.findLast(step => step.status === 'paused')
-  return paused ? enter(journal, paused.id) : journal
+  return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
 }
 
 function taskDeleted(journal: Journal, id: string): Journal {
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.id !== id)
   const left = { ...journal, steps: besideHistory(journal, plan) }
-  return id === journal.currentStepId ? resumePaused(enter(left, '')) : left
+  return id === journal.currentStepId ? backToPaused(enter(left, '')) : left
 }
 
 type TaskChange = { id: string; title: string; status: string }
@@ -121,7 +121,7 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const wording = isRenamed ? { title: change.title, short: '' } : {}
   if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)
   const updated = withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) })
-  return id === journal.currentStepId ? resumePaused(updated) : updated
+  return id === journal.currentStepId ? backToPaused(updated) : updated
 }
 
 const learn = (journal: Journal, stepId: string, learned: string): Journal =>
@@ -172,7 +172,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
 
 function turnStarted(journal: Journal): Journal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
-  const isMidPlan = current?.origin === 'plan' && current.status === 'in_progress'
+  const isMidPlan = current?.origin === 'plan' && (current.status === 'in_progress' || current.status === 'paused')
   return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
 }
 
