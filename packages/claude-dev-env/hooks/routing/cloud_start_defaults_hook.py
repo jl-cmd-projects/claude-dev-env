@@ -15,6 +15,7 @@ line that names the work repository, and its branch when origin holds it::
     target cloud, another repository named    -> no output
     target cloud, no prompt                   -> no output
     target cloud, no usable declaration       -> no output
+    declared source under another owner       -> no output
     target local                              -> no output
 
 In auto mode a call whose input changes after its review does not run, so
@@ -50,6 +51,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     DENY_DECISION,
     DETACHED_BRANCH_NAME,
     ENVIRONMENT_INPUT_KEY,
+    ENVIRONMENT_NAME_PATTERN,
     GIT_TIMEOUT_SECONDS,
     GITHUB_ORIGIN_PATTERN,
     PERMISSION_MODE_KEY,
@@ -57,6 +59,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     PROMPT_SEPARATOR,
     PUSHED_BRANCH_REFERENCE_TEMPLATE,
     REPOSITORY_INPUT_KEY,
+    REPOSITORY_NAME_PATTERN,
     START_SESSION_TOOL_NAME,
     TARGET_INPUT_KEY,
     TOOL_INPUT_KEY,
@@ -110,7 +113,7 @@ def declared_start(top_folder: str) -> tuple[str, str] | None:
         top_folder: The checkout's top folder.
 
     Returns:
-        Both names, or None when the checkout has no declaration naming both.
+        Both names, or None when the checkout has no declaration of two plain names.
     """
     try:
         declaration = json.loads(Path(top_folder, *ALL_DECLARATION_PATH_PARTS).read_text(encoding="utf-8"))
@@ -120,7 +123,9 @@ def declared_start(top_folder: str) -> tuple[str, str] | None:
         return None
     environment = declaration.get(DECLARED_ENVIRONMENT_KEY)
     source = declaration.get(DECLARED_SOURCE_KEY)
-    if not (isinstance(environment, str) and environment and isinstance(source, str) and source):
+    if not (isinstance(environment, str) and re.fullmatch(ENVIRONMENT_NAME_PATTERN, environment)):
+        return None
+    if not (isinstance(source, str) and re.fullmatch(REPOSITORY_NAME_PATTERN, source)):
         return None
     return environment, source
 
@@ -149,7 +154,9 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     work_repository = checkout_repository(directory)
     named_environment = start_input.get(ENVIRONMENT_INPUT_KEY) or environment
     named_repository = str(start_input.get(REPOSITORY_INPUT_KEY) or work_repository)
-    if not work_repository or named_environment != environment or named_repository.casefold() != work_repository.casefold():
+    if work_repository.split("/")[0].casefold() != source.split("/")[0].casefold():
+        return None
+    if named_environment != environment or named_repository.casefold() != work_repository.casefold():
         return None
     branch = pushed_branch(directory, checked_out_branch)
     line_template = WORK_BRANCH_LINE_TEMPLATE if branch else WORK_LINE_TEMPLATE

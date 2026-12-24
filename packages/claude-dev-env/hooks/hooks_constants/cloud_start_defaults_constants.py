@@ -10,6 +10,8 @@ START_SESSION_TOOL_NAME = "mcp__ccd_session__start_session"
 ALL_DECLARATION_PATH_PARTS = (".claude", "cloud-start.json")
 DECLARED_ENVIRONMENT_KEY = "environment"
 DECLARED_SOURCE_KEY = "source_repository"
+ENVIRONMENT_NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}"
+REPOSITORY_NAME_PATTERN = r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+"
 
 TARGET_INPUT_KEY = "target"
 CLOUD_TARGET = "cloud"
