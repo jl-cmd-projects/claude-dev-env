@@ -53,7 +53,7 @@ def test_it_refuses_a_python_a_normal_user_can_replace(
     capsys: pytest.CaptureFixture[str],
     part: str,
 ) -> None:
-    inside_home = str(Path.home() / "python")
+    inside_home = str(Path.home().parent / "other-user" / "python")
     if part == "virtual environment":
         monkeypatch.setattr(sys, "prefix", inside_home)
     elif part == "psutil":

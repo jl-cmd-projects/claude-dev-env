@@ -47,8 +47,8 @@ def python_refusal() -> str | None:
         return f"{sys.prefix} is a virtual environment. Use the Python installed for all users."
     psutil_path = psutil_file()
     for each_path in filter(None, (sys.executable, sys.base_prefix, psutil_path)):
-        if Path(each_path).resolve().is_relative_to(Path.home().resolve()):
-            return f"{each_path} is in a user's home folder. Use the Python installed for all users."
+        if Path(each_path).resolve().is_relative_to(Path.home().resolve().parent):
+            return f"{each_path} is in a folder a user can change. Use the Python installed for all users."
     if not psutil_path:
         return (
             "the gate needs psutil in this Python. In this administrator "
