@@ -52,6 +52,12 @@ ALL_MCP_MUTATING_VERBS = frozenset(
 )
 ALL_MCP_READ_VERBS = frozenset({"get", "list", "search", "read", "view", "fetch", "find", "query"})
 ALL_MCP_MUTATING_ACTION_NAMES = frozenset({"request_copilot_review"})
+ALL_TASK_LIST_TOOL_NAMES = frozenset({"mcp__ccd_turn__update_plan"})
+
+ALL_FILE_PATH_KEYS = ("file_path", "notebook_path")
+GIT_ENTRY_NAME = ".git"
+SCRATCH_ROOT_PATTERN = re.compile(r"/te?mp/claude(?:-\d+)?/", re.IGNORECASE)
+SCRATCH_FILE_PATTERN = re.compile(SCRATCH_ROOT_PATTERN.pattern + r"(?:[^/]+/)+scratchpad/", re.IGNORECASE)
 
 GIT_PROGRAM_NAME = "git"
 ALL_MUTATING_GIT_SUBCOMMAND_PREFIXES = frozenset(
@@ -100,6 +106,12 @@ GH_API_SUBCOMMAND = "api"
 ALL_GH_API_METHOD_OPTIONS = frozenset({"-X", "--method"})
 GH_API_ATTACHED_METHOD_PATTERN = re.compile(r"(?:-X|--method=)(?P<method>.+)")
 GH_API_FIELD_OPTION_PATTERN = re.compile(r"-[fF].*|--(?:field|raw-field|input)(?:=.*)?")
+GH_API_GRAPHQL_ENDPOINT = "graphql"
+GRAPHQL_QUERY_FIELD_PATTERN = re.compile(r"\bquery=\s*(?:query\b|\{)")
+GRAPHQL_OPEN_QUERY_LINE_PATTERN = re.compile(
+    r".*\bapi\s+graphql\b.*\bquery=(?:'[^']*|\"[^\"]*)"
+)
+GRAPHQL_UNREAD_PATTERN = re.compile(r"\bmutation\b|--input|`|\$[({]|\{\s*\$|\bquery=.*\bquery=", re.DOTALL)
 ALL_HTTP_WRITE_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
 PULL_REQUEST_SCRIPT_NAME = "pull_request.py"
 ALL_PULL_REQUEST_SCRIPT_WRITE_ACTIONS = frozenset({"create", "edit", "comment", "review"})

@@ -43,16 +43,21 @@ from hooks_constants.verify_before_acting_constants import (
     DESCRIPTOR_DUPLICATION_OPERATOR,
     GH_API_ATTACHED_METHOD_PATTERN,
     GH_API_FIELD_OPTION_PATTERN,
+    GH_API_GRAPHQL_ENDPOINT,
     GH_API_SUBCOMMAND,
     GH_PROGRAM_NAME,
     GH_SUBCOMMAND_DEPTH,
     GIT_PROGRAM_NAME,
+    GRAPHQL_OPEN_QUERY_LINE_PATTERN,
+    GRAPHQL_QUERY_FIELD_PATTERN,
+    GRAPHQL_UNREAD_PATTERN,
     POWERSHELL_SCRIPT_BLOCK_OPENER,
     POWERSHELL_WORD_BRACKETS,
     PULL_REQUEST_SCRIPT_NAME,
     REDIRECTION_TARGET_QUOTES,
     SED_IN_PLACE_OPTION_PATTERN,
     SED_PROGRAM_NAME,
+    WORD_SEPARATOR,
 )
 
 __all__ = ["is_mutating_shell_command"]
@@ -77,8 +82,20 @@ def _gh_api_method(all_api_arguments: list[str]) -> str | None:
     return None
 
 
+def _is_graphql_read(all_api_arguments: list[str]) -> bool:
+    """Return True for one spelled-out GraphQL query with no mutation, shell expansion, or ``--input``."""
+    argument_text = WORD_SEPARATOR.join(all_api_arguments)
+    return (
+        all_api_arguments[:1] == [GH_API_GRAPHQL_ENDPOINT]
+        and GRAPHQL_QUERY_FIELD_PATTERN.search(argument_text) is not None
+        and GRAPHQL_UNREAD_PATTERN.search(argument_text) is None
+    )
+
+
 def _is_mutating_gh_api(all_api_arguments: list[str]) -> bool:
     """Return True when ``gh api`` sends a write method, or fields or ``--input`` with no method named."""
+    if _is_graphql_read(all_api_arguments):
+        return False
     method = _gh_api_method(all_api_arguments)
     if method is not None:
         return method in ALL_HTTP_WRITE_METHODS
@@ -179,8 +196,12 @@ def _line_is_mutating(command_line: str) -> bool:
 
     The POSIX tokenization strips the quotes from ``rg 'Remove-Item' docs`` and
     the raw one splits ``--format='%h > %s'`` mid-quote, so a write counts only
-    when both spellings agree on it.
+    when both spellings agree on it. A line whose quoted GraphQL query closes on a
+    later line counts as no write, because the copy with quoted line breaks joined
+    holds the whole query.
     """
+    if GRAPHQL_OPEN_QUERY_LINE_PATTERN.fullmatch(command_line):
+        return False
     all_tokenizations = all_operator_aware_tokenizations(command_line)
     return bool(all_tokenizations) and all(
         any(

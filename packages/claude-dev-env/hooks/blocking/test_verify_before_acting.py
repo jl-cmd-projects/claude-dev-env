@@ -405,6 +405,10 @@ def test_should_allow_a_write_after_clean_reasoning(
         ("Bash", "echo hi 1>&2"),
         ("Bash", "git.exe status"),
         ("Bash", "gh pr view 8 --json reviews"),
+        ("Bash", "gh api graphql -f query='query{viewer{login}}' --jq .data"),
+        ("Bash", "gh api graphql -F number=12 -f query='{ viewer { login } }'"),
+        ("Bash", "gh api graphql -f query='query($n: Int!) {\n  node(n: $n) { id }\n}' -F n=12"),
+        ("Bash", "gh api graphql -f query='\n  query { viewer { login } }\n'"),
     ],
 )
 def test_should_pass_a_read_only_command_untouched(
@@ -491,6 +495,12 @@ def test_should_pass_a_read_only_command_untouched(
         ("Bash", "echo hi >| notes.txt"),
         ("Bash", "echo hi>|notes.txt"),
         ("Bash", "gh pr review 8 --approve"),
+        ("Bash", "gh api graphql -f query='mutation { addStar { id } }'"),
+        ("Bash", "gh api graphql -F query=@change.graphql"),
+        ("Bash", "gh api graphql -f query='\n  mutation { addStar { id } }\n'"),
+        ("Bash", "gh api graphql -f query='query A { a }\nmutation B { b }'"),
+        ("Bash", "gh api graphql -f query='{ a }' -F query=@change.graphql"),
+        ("Bash", 'gh api graphql -f query="{ $CHANGE }"'),
         ("PowerShell", "Get-ChildItem *.tmp | % {Remove-Item $_}"),
     ],
 )
@@ -506,6 +516,33 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block(tool_name)
+
+
+@pytest.mark.parametrize(
+    ("folder", "is_checkout", "all_outcomes"),
+    [
+        ("Temp/claude/s/1/scratchpad", False, []),
+        ("tmp/claude-501/repo/1/scratchpad/probe", False, []),
+        ("tmp/claude/s/1/scratchpad/clone", True, ["blocked"]),
+        ("tmp/claude-dev-env/hooks/scratchpad", False, ["blocked"]),
+    ],
+)
+def test_should_pass_a_scratch_file_and_block_a_file_of_the_work(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    folder: str,
+    is_checkout: bool,
+    all_outcomes: list[str],
+) -> None:
+    target_folder = tmp_path / folder
+    target_folder.mkdir(parents=True)
+    if is_checkout:
+        (target_folder / ".git").mkdir()
+    write_input = {"file_path": str(target_folder / "settings.json"), "content": "{}"}
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", write_input)
+    run_hook(monkeypatch, capsys, "Write", write_input, transcript_path)
+    assert logged_outcomes(tmp_path) == all_outcomes
 
 
 @pytest.mark.parametrize(
@@ -669,6 +706,7 @@ def test_should_register_a_matcher_covering_every_mutating_tool_name() -> None:
     [
         "TodoWrite",
         "TaskUpdate",
+        "mcp__ccd_turn__update_plan",
         "Read",
         "mcp__gmail__get_thread",
         "mcp__github__issue_read",
