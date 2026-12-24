@@ -1,6 +1,6 @@
 # Hook lifecycle
 
-The installed package registers SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, SubagentStart, Stop, PermissionDenied, SessionEnd, and InstructionsLoaded hooks. A hook adds context or rewrites a tool input. One PostToolUse hook, `verify_before_acting.py`, returns `block` after a mutating call whose reasoning hedges, and the call it reads has already run. For an `Agent` or `Task` spawn it returns `additionalContext` and no `block`. Policy checks run as linters and continuous-integration jobs.
+The installed package registers SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, SubagentStart, Stop, PermissionDenied, SessionEnd, and InstructionsLoaded hooks. A hook adds context or rewrites a tool input. One PostToolUse hook, `verify_before_acting.py`, returns `block` after a mutating call whose reasoning hedges about what the call changes, and the call it reads has already run. For an `Agent` or `Task` spawn it returns `additionalContext` and no `block`. Policy checks run as linters and continuous-integration jobs.
 
 ## Sub-features
 
@@ -9,7 +9,7 @@ The installed package registers SessionStart, UserPromptSubmit, PreToolUse, Post
 - `bash-rewrite` returns a `PreToolUse` envelope that prefixes `MSYS2_ARG_CONV_EXCL` on a `git show <rev>:<path>` call and omits `permissionDecision`.
 - `spawn-pass-through` adds no poteto-mode line to an `Agent` or `Task` prompt.
 - `poteto-reminder` tells a workflow helper to load poteto-mode at its start, and tells a session that invoked the skill to load it again after a compaction drops it.
-- `verify-before-acting` returns a `PostToolUse` `block` after a mutating call whose reasoning hedges, with no text from the reasoning in the message. A hedged `Agent` or `Task` spawn gets an advisory as `additionalContext` instead. The first hook process to claim a `tool_use_id` sends the message, so two registrations send it once.
+- `verify-before-acting` returns a `PostToolUse` `block` after a mutating call whose reasoning hedges about what the call changes, with no text from the reasoning in the message. A hedge about something else gets a note as `additionalContext`. A hedged `Agent` or `Task` spawn gets an advisory as `additionalContext` instead. The first hook process to claim a `tool_use_id` sends the message, so two registrations send it once.
 - `policy-lint-timing` runs policy checks from `cde lint` and CI only.
 
 ## How to get to it (user POV)
