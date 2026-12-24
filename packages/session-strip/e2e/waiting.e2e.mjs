@@ -1,45 +1,42 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { textIn, until } from './session.mjs'
+import { textIn } from './session.mjs'
 import { agent, bash, calls, says, stage } from './stage.mjs'
 
 const background = (command, description) => calls(bash(command, description, { run_in_background: true }))
-const WAITING = /⏳ Waiting on: (.*)$/
 
 async function waitingAfter(t, turns, extra = {}) {
   const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch', ...extra })
   set.model.script('#go', [...turns, says('Started.'), says('Noted.')])
   await set.session.ask('rebuild checkout #go')
-  const shown = textIn(await set.session.drawn(words => words.includes('⏳')))
-  return { set, named: shown.match(WAITING)?.[1] ?? shown }
+  return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'))) }
 }
 
 describe('live desktop: the waiting line says what is waited on', { concurrency: 4 }, () => {
   test('a description names the work', async t => {
-    const { named } = await waitingAfter(t, [background('sleep 60', 'Run the slow build')])
-    assert.equal(named, 'Run the slow build')
+    const { row } = await waitingAfter(t, [background('sleep 60', 'Run the slow build')])
+    assert.equal(row, '⏳ Waiting on: Run the slow build')
   })
 
   test('a long description is cut short', async t => {
-    const { named } = await waitingAfter(t, [background('sleep 60', 'Build every page of the whole shop for phones and desktops')])
-    assert.ok([...named].length <= 36, named)
-    assert.match(named, /^Build every page.*…$/)
+    const { row } = await waitingAfter(t, [background('sleep 60', 'Build every page of the whole shop for phones and desktops')])
+    assert.equal(row, '⏳ Waiting on: Build every page of the whole shop…')
   })
 
   test('a task with no description of its own is a command', async t => {
-    const { named } = await waitingAfter(t, [background('sleep 60', 'sleep 60')])
-    assert.equal(named, 'a command')
+    const { row } = await waitingAfter(t, [background('sleep 60', 'sleep 60')])
+    assert.equal(row, '⏳ Waiting on: a command')
   })
 
   test('a description that looks secret is not shown', async t => {
-    const { named } = await waitingAfter(t, [background('sleep 60', 'Sign in with password=fake-hunter2')])
-    assert.equal(named, 'a command')
+    const { row } = await waitingAfter(t, [background('sleep 60', 'Sign in with password=fake-hunter2')])
+    assert.equal(row, '⏳ Waiting on: a command')
   })
 
   test('past two names the rest are counted', async t => {
-    const { named } = await waitingAfter(t, [background('sleep 61', 'Build one'), background('sleep 62', 'Build two'), background('sleep 63', 'Build three')])
-    assert.equal(named, 'Build one · Build two +1 more')
+    const { row } = await waitingAfter(t, [background('sleep 61', 'Build one'), background('sleep 62', 'Build two'), background('sleep 63', 'Build three')])
+    assert.equal(row, '⏳ Waiting on: Build one · Build two +1 more')
   })
 
   test('a helper is named by its task', async t => {
@@ -48,15 +45,15 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace', { run_in_background: true })), says('The helper is away.'), says('All done.')])
     set.model.script('SUB1', [{ ...away.reply, say: 'Traced.' }])
     await set.session.ask('rebuild checkout #go')
-    await set.session.drawn(words => words.includes('⏳ Waiting on: Trace the triggers'))
+    await set.session.reads('⏳ Waiting on: Trace the triggers')
     away.open()
     await set.session.turnEnds(2)
-    await set.session.drawn(words => !words.includes('⏳'))
+    await set.session.reads('❔ I stopped. I could not tell whether I am done')
   })
 
   test('a scheduled check is named', async t => {
-    const { named } = await waitingAfter(t, [calls({ name: 'ToolSearch', input: { query: 'select:CronCreate', max_results: 1 } }), calls({ name: 'CronCreate', input: { cron: '0 9 1 1 *', prompt: 'look again' } })])
-    assert.equal(named, 'a scheduled check')
+    const { row } = await waitingAfter(t, [calls({ name: 'ToolSearch', input: { query: 'select:CronCreate', max_results: 1 } }), calls({ name: 'CronCreate', input: { cron: '0 9 1 1 *', prompt: 'look again' } })])
+    assert.equal(row, '⏳ Waiting on: a scheduled check')
   })
 
   test('the next turn clears the line', async t => {
@@ -64,6 +61,8 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     const stop = set.held()
     set.model.script('#again', [stop.reply])
     set.session.say('check the sign in page #again')
-    await until('the next turn', async () => !textIn(await set.session.render({ isWorking: true })).includes('⏳'))
+    await set.reaches(0, '#again')
+    assert.equal(await set.session.row({ isWorking: true }), '⚙️ I am working')
+    assert.equal(await set.session.row(), '💬 Ready for your message')
   })
 })

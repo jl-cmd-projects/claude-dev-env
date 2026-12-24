@@ -22,7 +22,7 @@ function placeIn(messages, markers) {
   return null
 }
 
-export async function startModel() {
+export async function startModel(defer) {
   const scripts = new Map()
   const asked = []
   let serial = 0
@@ -82,15 +82,15 @@ export async function startModel() {
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  defer(() => {
+    server.closeAllConnections()
+    server.close()
+  })
 
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     asked,
     script: (marker, replies) => scripts.set(marker, replies),
     onSide: handler => (side = handler),
-    close: () => {
-      server.closeAllConnections()
-      server.close()
-    },
   }
 }

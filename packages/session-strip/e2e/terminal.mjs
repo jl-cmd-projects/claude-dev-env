@@ -14,9 +14,8 @@ export const hasTmux = () => {
 }
 
 const quoted = text => `'${text.replace(/'/g, `'\\''`)}'`
-let serial = 0
 
-export async function startTerminal({ model, plugins = [PLUGIN], box = sandbox(), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite' }) {
+export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sandbox(defer), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite' }) {
   const config = path.join(box.home, '.claude', '.claude.json')
   fs.writeFileSync(
     config,
@@ -27,11 +26,27 @@ export async function startTerminal({ model, plugins = [PLUGIN], box = sandbox()
       projects: { [fs.realpathSync(box.work)]: { hasTrustDialogAccepted: true } },
     }),
   )
-  const socket = `session-strip-${process.pid}-${(serial += 1)}`
-  const tmux = (...command) => execFileSync('tmux', ['-L', socket, ...command]).toString()
+  const tmux = (...command) => execFileSync('tmux', ['-S', path.join(box.root, 'tmux'), ...command], { stdio: 'pipe' }).toString()
+  const copies = plugins.map((folder, index) => {
+    const copy = path.join(box.root, `plugin-${index}`)
+    fs.cpSync(folder, copy, { recursive: true, filter: source => path.basename(source) !== 'node_modules' })
+    return copy
+  })
   const variables = Object.entries(environment(box, model)).map(([name, held]) => `${name}=${quoted(held)}`)
-  const command = ['env', '-i', 'TERM=xterm-256color', 'COLORTERM=truecolor', ...variables, 'claude', '--permission-mode', 'default', ...plugins.flatMap(each => ['--plugin-dir', quoted(each)]), '--allowedTools', quoted(allow)]
-  tmux('new-session', '-d', '-s', 'main', '-x', String(columns), '-y', String(rows), '-c', box.work, command.join(' '))
+  const command = ['exec', 'env', '-i', 'TERM=xterm-256color', 'COLORTERM=truecolor', ...variables, 'claude', '--permission-mode', 'default', ...copies.flatMap(each => ['--plugin-dir', quoted(each)]), '--allowedTools', quoted(allow)]
+  const pid = Number(tmux('new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', 'main', '-x', String(columns), '-y', String(rows), '-c', box.work, command.join(' ')))
+  const signal = name => {
+    try {
+      return process.kill(pid, name)
+    } catch {
+      return false
+    }
+  }
+  defer(async () => {
+    signal('SIGTERM')
+    await until('claude to exit', () => !signal(0), 5_000).catch(() => signal('SIGKILL'))
+    await until('the terminal to exit', () => !signal(0))
+  })
 
   const screen = () => tmux('capture-pane', '-p', '-t', 'main')
 
@@ -66,20 +81,6 @@ export async function startTerminal({ model, plugins = [PLUGIN], box = sandbox()
       await sleep(600)
     },
     resize: width => tmux('resize-window', '-t', 'main', '-x', String(width)),
-    async close() {
-      try {
-        tmux('kill-server')
-      } finally {
-        await until('the folder to be removed', async () => {
-          try {
-            box.remove()
-            return true
-          } catch {
-            return null
-          }
-        })
-      }
-    },
   }
   await terminal.shows(/❯/)
   await sleep(800)

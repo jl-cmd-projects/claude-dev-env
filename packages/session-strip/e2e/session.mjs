@@ -21,13 +21,30 @@ export async function until(what, read, timeout = WAIT_MS) {
   }
 }
 
-export function sandbox() {
+export function cleanups(t) {
+  const closers = []
+  t.after(async () => {
+    const failures = []
+    for (const close of closers.toReversed()) {
+      try {
+        await close()
+      } catch (error) {
+        failures.push(error)
+      }
+    }
+    if (failures.length > 0) throw new AggregateError(failures, `cleanup failed: ${failures.map(error => error.message).join('; ')}`)
+  })
+  return close => closers.push(close)
+}
+
+export function sandbox(defer) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-strip-e2e-'))
+  defer(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))
   const work = path.join(root, 'work')
   const home = path.join(root, 'home')
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
   fs.mkdirSync(work)
-  return { root, work, home, remove: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) }
+  return { root, work, home }
 }
 
 export const environment = (box, model, tasks = 'todo') => ({
@@ -36,6 +53,7 @@ export const environment = (box, model, tasks = 'todo') => ({
   PATH: process.env.PATH,
   HOME: box.home,
   CLAUDE_CONFIG_DIR: path.join(box.home, '.claude'),
+  CLAUDE_CODE_TMPDIR: box.root,
   ANTHROPIC_BASE_URL: model.url,
   ANTHROPIC_API_KEY: TEST_KEY,
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -66,7 +84,7 @@ export function nodesOf(node, found = []) {
 }
 
 export const buttonsIn = (tree, prefix = '') => nodesOf(tree).filter(node => node.type === 'Button' && String(node.props?.key ?? '').startsWith(prefix))
-export async function startSession({ model, plugins = [PLUGIN], box = sandbox(), surface = 'desktop', tasks = 'todo', env = {}, allow = 'Bash,Read,Edit,Write,Grep,Glob,TodoWrite,TaskCreate,TaskUpdate,Agent,Task,Skill' }) {
+export async function startSession({ defer, model, plugins = [PLUGIN], box = sandbox(defer), surface = 'desktop', tasks = 'todo', env = {}, allow = 'Bash,Read,Edit,Write,Grep,Glob,TodoWrite,TaskCreate,TaskUpdate,Agent,Task,Skill' }) {
   const messages = []
   const waiting = new Map()
   const permissions = []
@@ -79,6 +97,19 @@ export async function startSession({ model, plugins = [PLUGIN], box = sandbox(),
   let pending = ''
   let errors = ''
   let serial = 0
+  const exited = new Promise(resolve => {
+    child.once('exit', resolve)
+    child.once('error', error => {
+      errors += error.message
+      resolve()
+    })
+  })
+  defer(async () => {
+    child.stdin.end()
+    const timers = [setTimeout(() => child.kill('SIGTERM'), 500), setTimeout(() => child.kill('SIGKILL'), 5_000)]
+    await exited
+    timers.forEach(timer => clearTimeout(timer))
+  })
   child.stderr.on('data', chunk => (errors += chunk))
   child.stdout.on('data', chunk => {
     const lines = (pending + chunk).split('\n')
@@ -150,6 +181,8 @@ export async function startSession({ model, plugins = [PLUGIN], box = sandbox(),
       await session.press(button)
       return session.render(options)
     },
+    row: async options => textIn(await session.render(options)),
+    reads: (row, options) => session.drawn(words => words === row, options),
     async drawn(predicate, options = {}) {
       let last = null
       try {
@@ -166,14 +199,6 @@ export async function startSession({ model, plugins = [PLUGIN], box = sandbox(),
     },
     async interrupt() {
       await control({ subtype: 'interrupt' })
-    },
-    async close({ keep = false } = {}) {
-      child.stdin.end()
-      const exited = new Promise(resolve => child.once('exit', resolve))
-      const timer = setTimeout(() => child.kill('SIGKILL'), 5_000)
-      if (child.exitCode === null) await exited
-      clearTimeout(timer)
-      if (!keep) box.remove()
     },
   }
   await control({ subtype: 'initialize' })

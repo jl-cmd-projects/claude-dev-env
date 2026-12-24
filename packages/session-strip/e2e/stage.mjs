@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { gate, startModel } from './model.mjs'
-import { PLUGIN, sandbox, startSession, until } from './session.mjs'
+import { PLUGIN, cleanups, sandbox, startSession, until } from './session.mjs'
 
 export const PLAN_SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plan-server.mjs')
 
@@ -23,8 +23,9 @@ export const calls = (...tools) => ({ tools })
 export const says = say => ({ say })
 
 export async function stage(t, options = {}) {
-  const model = await startModel()
-  const box = sandbox()
+  const defer = cleanups(t)
+  const model = await startModel(defer)
+  const box = sandbox(defer)
   for (const [name, content] of Object.entries(options.files ?? {})) {
     const file = path.join(box.work, name)
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -39,13 +40,9 @@ export async function stage(t, options = {}) {
     fs.writeFileSync(path.join(box.work, '.mcp.json'), JSON.stringify({ mcpServers: servers }))
     fs.writeFileSync(path.join(box.home, '.claude', 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }))
   }
-  const session = await startSession({ model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)] : (options.plugins ?? [PLUGIN]), ...(options.allow ? { allow: options.allow } : {}), ...(options.surface ? { surface: options.surface } : {}), ...(options.tasks ? { tasks: options.tasks } : {}), ...(options.env ? { env: options.env } : {}) })
+  const session = await startSession({ defer, model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)] : (options.plugins ?? [PLUGIN]), ...(options.allow ? { allow: options.allow } : {}), ...(options.surface ? { surface: options.surface } : {}), ...(options.tasks ? { tasks: options.tasks } : {}), ...(options.env ? { env: options.env } : {}) })
   const gates = []
-  t.after(async () => {
-    gates.forEach(each => each.open())
-    await session.close()
-    model.close()
-  })
+  defer(() => gates.forEach(each => each.open()))
   const file = name => path.join(box.work, name)
   return {
     model,
