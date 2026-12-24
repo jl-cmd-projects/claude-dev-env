@@ -19,7 +19,8 @@ const GATE_COMMANDS = ['pr_babysit_model_gate.py', 'bash_pre_tool_use_dispatcher
 const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
-const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
+const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+    'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
 /** The PreToolUse groups in hooks.json that run the gate, with paths into this checkout. */
 function gateGroups() {
@@ -65,7 +66,12 @@ async function runSession(hooks) {
         let errors = '';
         child.stdout.setEncoding('utf8').on('data', part => { transcript += part; });
         child.stderr.setEncoding('utf8').on('data', part => { errors += part; });
-        timer = setTimeout(() => { hasTimedOut = true; child.kill(); }, SESSION_LIMIT_MS);
+        timer = setTimeout(() => {
+            hasTimedOut = true;
+            child.kill('SIGKILL');
+            child.stdout.destroy();
+            child.stderr.destroy();
+        }, SESSION_LIMIT_MS);
         child.stdin.end(promptFor(watcher));
         const exitCode = await exited;
         const failure = hasTimedOut ? `claude ran past ${SESSION_LIMIT_MS} ms` : exitCode !== 0 ? `claude exited ${exitCode}` : null;
