@@ -1,4 +1,5 @@
 import type { State, Status, Step } from '../types'
+import { HIDDEN, redact } from './redact.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
 export type Listed = { content: string; status: string }
@@ -38,45 +39,7 @@ const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
-const DESCRIPTION_LIMIT = 200
-const KNOWN_WORDS = new Set(`
-a about after again against agent all also an and another any api app are artifact as asset at audit back backend background badge band bar base batch
-be been before begin behavior benchmark board body both box branch browser budget bug build building builds built bundle button by cache call can card
-cart case catalog change changes chaos chart check checked checkout checks chunk ci claude clean cleanup clear client clone close command commit
-compare compile complete component config confirm connect container content context convert copy coverage crash create css current cycle daemon
-dashboard data database db debug deploy design desktop desktops dev diff directory dist doc docs does done download draft drive e2e edge edit eight
-email end ends engine ensure entry env error errors eval event every example export extension fail failed failing failure fast feature fetch field
-file files filter find finish finished finishes first five fix fixture flag flaky flow folder font for form format four frame from front frontend full
-function fuzz gate generate get git github green group guard harness has have head health helper helpers hook hooks host html icon id if image images
-import in index info inspect install instance integration into is it its job jobs json keep kill last latest launch layout level library limit line
-link lint list listener live load local lock logs long look loop machine main make manifest map mark markdown match matrix media memory menu merge
-merged merges message method metrics migration migrations minute minutes mirror missing mobile mock mod mode model module monitor more mutation name
-native network new next night nine no node not note nothing number of off old on once one only onto open option order other out output over own
-package packages page pages pair panel parallel parity parse parser pass passes passing patch path pattern pause pending per perf phone phones photo
-picture pipeline plan platform playtest plugin point policy poll port post pr pre prepare press preview probe process product production profile
-progress project proof property prove publish pull push python quality query queue quick random range rate rc re read ready rebase rebuild receipt
-record recorded recover reference refresh regression release reload remote remove render repeat replay report repository request required rerun reset
-resize resolve response rest restart result results resume retry return reuse review reviewer reviews ring route row rows rule rules run runner
-running runs s sample save scan scenario scene schedule schema scope screen screenshot script scripts search second seconds section seed seen select
-send sequence serve server service session set setup seven shape shard share shell shim ship shop show side site six size slice slow small smoke
-snapshot sort source spec split stack stage staging start started starts state static status step steps stop storage store stream stress strip style
-subagent submit suite summary support sure sweep switch sync system table tag tail target task tasks team template ten terminal test testing tests
-text than that the their them theme then these this thread three time timeout to tool tools top total trace tracked transcript tree trial trigger
-triggers trim try turn two type types ui under unit until up update upload url use used user using valid validate validation value verdict verify
-version via video view wait waiting waits warm watch watcher watching web when where which while whole widget will window with without work worker
-workflow workspace write zero
-`.split(/\s+/).filter(Boolean))
-const TEST_COMMAND = /^(?:(?:python3? -m )?pytest|node(?: --[a-z-]+(?:=\d+)?)*? --test|npm(?: run)? test|(?:npx )?(?:vitest|jest)(?: run)?|go test|cargo test)(?= |$)/
-const TEST_ARGUMENT = /^(?:-[qvx]+|--[a-z-]+(?:=\d+)?|(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*)$/
-const TEST_FILE = /^(?:[\w-]+\/)*([\w.-]*(?:test|spec)[\w.-]*\.(?:py|mjs|js|jsx|ts|tsx|rb|go|rs))$/
-const AROUND_WORD = /^[("]+|[)",.;:!?…]+$/g
-const JOINERS = /^[&+–—-]?$/
-const SHORT_NUMBER = /^\d{1,2}$/
-const DIGIT_LIMIT = 2
-const QUOTING = /["'\\]/g
-const CREDENTIAL_COMMAND = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|secret|token|credential|cookie|bearer|auth|apikey|login|@|(?<![a-z])(?:pass|pin|otp|key|pw|cred)s?(?![a-z])/i
-const PASSWORD_FLAG = /(?:^|\s)(?:-[a-z]*?[paukw]|--(?:user|pw|pass))/i
-const PASSED_VALUE = /(?:(?<=(?:^|\s)-[^\s=]*(?:=|\s))(?!-)|(?<=\w=))[^\s]+|(?<=(?:^|\s)-[A-Za-z])[^\s=-][^\s=]*/g
+const BETWEEN_NAMES = /( · | \+\d+ more$)/
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -214,7 +177,8 @@ export const verdictFrom = (label: string | undefined): Verdict => (label === FI
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
-  return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
+  if (now !== 'waiting' || !state.waitingOn) return HEADLINES[now]
+  return `⏳ Waiting on: ${state.waitingOn.split(BETWEEN_NAMES).map(redact).join('')}`
 }
 
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
@@ -236,37 +200,14 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
-function testFileWords(command: string): string[] {
-  const start = TEST_COMMAND.exec(command)?.[0]
-  if (start === undefined) return []
-  const args = command.slice(start.length).split(' ').filter(Boolean)
-  if (!args.every(token => TEST_ARGUMENT.test(token))) return []
-  return args.flatMap(token => TEST_FILE.exec(token)?.[1]?.toLowerCase().split(/[._-]/) ?? [])
-}
-
-function isDoubtful(said: string, command: string): boolean {
-  const bare = command.replace(QUOTING, '').replace(/\s+/g, ' ')
-  if (CREDENTIAL_COMMAND.test(bare) || PASSWORD_FLAG.test(bare)) return true
-  const passed = new Set((bare.match(PASSED_VALUE) ?? []).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))
-  return said.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(word => passed.has(word))
-}
-
-function isKnown(said: string, command: string): boolean {
-  if (said.length > DESCRIPTION_LIMIT || !/[\p{L}\p{N}]/u.test(said)) return false
-  if ((said.match(/\p{N}/gu)?.length ?? 0) > DIGIT_LIMIT || isDoubtful(said, command)) return false
-  const fromFiles = new Set(testFileWords(command))
-  return said.trim().split(/\s+/).every(token => {
-    const core = token.replace(AROUND_WORD, '')
-    if (JOINERS.test(core)) return true
-    return core.replace(/\/$/, '').split(/[-/]/).every(piece => KNOWN_WORDS.has(piece.toLowerCase()) || fromFiles.has(piece.toLowerCase()) || SHORT_NUMBER.test(piece))
-  })
-}
+const onOneLine = (said: string): string => said.replace(/\s+/g, ' ').trim()
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = text(description)
+  const said = redact(text(description))
+  const isName = /[\p{L}\p{N}]/u.test(said.replaceAll(HIDDEN, '')) && onOneLine(text(description)) !== onOneLine(text(command))
   const kind = text(type)
-  return (isKnown(said, text(command)) ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return isName ? clean(said, NAME_LIMIT) : Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {

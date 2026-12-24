@@ -193,80 +193,66 @@ test('the waiting line names each task by its description, else its type in plai
   assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }, { type: 'something new' }] })), '⏳ Waiting on: a helper · a background task')
 })
 
-test('a description holding any word outside the known list is not shown', () => {
-  const held = [
-    'export API_TOKEN=zqcanary', 'docker login -p zqcanary', 'redis-cli -a zqcanary', 'send X-Auth: zqcanary', 'sshpass zqcanary', 'log in with pass: zqcanary',
-    `push with ${'gl'}pat-Ab3zqcanaryCd9`, `call with ${'AI'}zaSyB3zqcanaryQd9`, `use ghp_zqcanaryabcdefghijklmnop`, 'sign in as admin:zqcanary',
-    'use session 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c', 'Log on as admin with letme', 'Enter the access code letme', 'Enter code ABCDEF', 'Authenticate as admin with letme',
-    'Unlock the vault with passkey letme', 'Connect with AccessKey letme', 'Connect with UserPin 4821', 'Enter MFA 48213', 'Use PSK letme',
-    'Restore from recovery phrase apple river stone', 'Charge card 4111 1111 1111 1111', 'Sign in with code 4821', `${'the '.repeat(100)}end`,
+const named = (description, command = 'sleep 60', type = 'shell') => waitingOn({ background_tasks: [{ description, command, type }] })
+
+test('a description with no secret in it shows as written, whatever its command is', () => {
+  const ordinary = [
+    ['Run the tests', 'node --test tests/zebra.test.mjs'], ['Run the zebra tests', 'pytest tests/test_zebra.py -q'], ['Rebuild Zanzibar invoices', 'make invoices'],
+    ['Run the login page tests', 'npm test -- login'], ['Open the slow build', 'tool --with open'], ['Run step 14 of 200 on 2026-12-24', './step.sh 14'],
+    ['Check the password reset page', 'curl localhost/reset'], ['Compile kubelet for arm64', 'go build ./cmd/kubelet'], ['Test the parser', 'test'],
   ]
-  for (const description of held) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+  for (const [description, command] of ordinary) assert.equal(named(description, command), description)
 })
 
-test('a secret a command passes is not shown in any shape', () => {
-  const pairs = [
-    ['letme', 'unzip -P letme a.zip'], ['letme', 'mysql -v -pletme main'], ['letme', 'mysql -vpletme!x main'], ['letme', "mysql -u bob -p'let'me main"],
-    ['letme', 'mysql -ple"tme" main'], ['letme', 'mysql -plet\\\nme main'], ['letme', 'curl -d x=%6cetme h'], ['letme', 'curl localhost/hook/letme/data.json'],
-    ['letme', 'curl -d @body.json hooks/letme/send.json'], ['letme', 'unzip -Pletme/x.sh a.zip'], ['letme', 'mysql -pletme.go main'], ['letme', 'curl bob:letme@host.com/report'],
-    ['letme', '<<<letme sudo -S true'], ['ab', 'tool -vpab'], ['fox', 'unzip -P fox a.zip'], ['letme', 'pytest -k letme'], ['letme', 'pytest letme/test_a.py'],
-    ['letme', 'npm test -- --password=letme'], ['4821', 'unlock 4821'], ['q7x', 'tool q7x'],
-  ]
-  for (const [value, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description: `Open ${value}`, command, type: 'shell' }] }), 'a command', command)
+const CANARY = 'fakeZq7canary'
+const SHAPES = {
+  'an assignment': `password=${CANARY}`,
+  'an environment line': `export API_TOKEN=${CANARY}`,
+  'a flag': `--auth-token ${CANARY}`,
+  'a login flag': `curl -u admin:${CANARY}`,
+  'a database password flag': `mysql -p${CANARY}`,
+  'an address login': `postgres://admin:${CANARY}@db.test/main`,
+  'a header': `Authorization: Basic ${CANARY}`,
+  'a bearer value': `Bearer ${CANARY}`,
+  'a sentence': `the password is ${CANARY}`,
+  'a known token': `${'gh'}p_${CANARY}${'a1B2'.repeat(6)}`,
+}
+
+test('a secret in a description is hidden and the words before it stay', () => {
+  assert.equal(named('Sign in with password=fake-hunter2'), 'Sign in with password=[hidden]')
+  for (const [shape, secret] of Object.entries(SHAPES)) assert.match(named(`Try ${secret}`), /^Try (?!.*Zq7).*\[hid/, shape)
 })
 
-test('a command that handles a login or a password hides even a description of known words', () => {
-  const commands = [
-    'mysql -p open', 'mysql -popen', "mysql -p'op'en", 'unzip -P open a.zip', 'redis-cli -a open ping', 'curl -u bob:open host', 'tool -vpopen', 'tool -k open',
-    'tool --password open', 'tool --pass=open', 'tool --user bob', 'API_KEY=open tool', 'tool --token open', 'gh auth login', 'curl https://bob:open@host.com/x',
-    'curl bob:open@host.com', 'sshpass open', 'echo pin | tool',
-  ]
-  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Open the slow build', command, type: 'shell' }] }), 'a command', command)
+test('a secret that crosses the cut leaves no part of itself', () => {
+  const token = `${'gh'}p_${'a1B2'.repeat(9)}`
+  assert.equal(named(`Push the nightly build with ${token}`), 'Push the nightly build with [hidden]')
+  assert.equal(named(`Push the whole nightly build with ${token}`), 'Push the whole nightly build with […')
 })
 
-test('a known word passed to a flag or an assignment is not shown', () => {
-  const commands = ['tool -x open', 'tool -xopen', 'tool --with open', 'tool --with=open', 'WITH=open tool', 'tool -x "open"', "tool -x op''en"]
-  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Open the slow build', command, type: 'shell' }] }), 'a command', command)
+test('a description that is only a secret, or only the command, is named by its type', () => {
+  assert.equal(named(`${'gh'}p_${'a1B2'.repeat(9)}`), 'a command')
+  assert.equal(named('sleep  60\n', 'sleep 60'), 'a command')
 })
 
-test('digits spread across a description are not shown', () => {
-  for (const description of ['Open 48-21-30', 'Open 48 21 30', 'Open 4 8 2', 'Open 48/21', 'Run step 1 of 20']) {
-    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
-  }
-  assert.equal(waitingOn({ background_tasks: [{ description: 'Run the e2e suite (step 2)', type: 'shell' }] }), 'Run the e2e suite (step 2)')
+test('a hidden secret in one task leaves the next name and the count in place', () => {
+  const background_tasks = [{ description: 'Rotate password: fake-hunter2' }, { description: 'Run the tests' }, { description: 'Build the page' }]
+  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Rotate password: [hidden] · Run the tests +1 more')
+  const unfilled = [{ description: 'Run the tests' }, { description: 'Paste the new token:' }, { description: 'Build the page' }]
+  assert.equal(headline(stopped({ background_tasks: unfilled })), '⏳ Waiting on: Run the tests · Paste the new token: +1 more')
 })
 
-test('a secret in one task never shows through another', () => {
-  const background_tasks = [{ command: 'mysql -p letme', type: 'shell' }, { description: 'Retry with letme', command: './retry.sh', type: 'shell' }]
-  assert.equal(waitingOn({ background_tasks }), 'a command +1 more')
-})
+const plainWords = fc.array(fc.constantFrom('build', 'the', 'zebra', 'page', 'again', '14'), { maxLength: 3 }).map(words => words.join(' '))
 
-const unknown = fc.stringMatching(/^[qzx][a-z0-9]{0,3}[qzx]$/)
-
-holds('a word outside the known list never reaches the waiting line', fc.tuple(unknown, fc.string(), fc.string(), fc.constantFrom('shell', 'subagent', 'x')), ([secret, before, after, type]) => {
-  const task = { description: `${before} ${secret} ${after}`, command: `tool -p${secret}`, type }
-  assert.ok(['a command', 'a helper', 'a background task'].includes(waitingOn({ background_tasks: [task] })))
-})
-
-test('a test run is named with the words of the test file it runs', () => {
-  const named = [
-    ['Run the zebra tests', 'pytest tests/test_zebra.py -q'], ['Run the zebra tests', 'python -m pytest tests/test_zebra.py'],
-    ['Run the zebra test', 'node --test --test-timeout=300000 e2e/zebra.test.mjs'], ['Run the cart tests', 'npm run test'], ['Run the slow build', 'sleep 60'],
-  ]
-  for (const [description, command] of named) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description, command)
-  for (const command of ['cat tests/test_zebra.py', 'pytest "tests/test_zebra.py"', 'pytest tests/test_zebra.py > out', 'pytest tests/zebra.py']) {
-    assert.equal(waitingOn({ background_tasks: [{ description: 'Run the zebra tests', command, type: 'shell' }] }), 'a command', command)
-  }
+holds('a secret never reaches the row or the saved state', fc.tuple(plainWords, fc.constantFrom(...Object.values(SHAPES)), plainWords), ([before, secret, after]) => {
+  const said = `${before} ${secret} ${after}`
+  const saved = [{ kind: 'waiting', count: 1, on: named(said) }, ended].reduce(reduce, EMPTY)
+  assert.ok(!JSON.stringify(saved).includes('Zq7'), said)
+  assert.ok(!headline([{ kind: 'waiting', count: 1, on: named(said) }, ended]).includes('Zq7'), said)
+  assert.ok(!view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text.includes('Zq7'), said)
 })
 
 test('a description with no letter or digit is not a name', () => {
   for (const description of ['...', '…', '( - )']) assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
-})
-
-test('a one word command does not hide a description that uses the word', () => {
-  for (const [description, command] of [['Make sure the migrations run', 'make'], ['Test the parser', 'test']]) {
-    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
-  }
 })
 
 test('tasks sharing a name are each still counted', () => {
@@ -274,12 +260,6 @@ test('tasks sharing a name are each still counted', () => {
   assert.equal(waitingOn({ background_tasks: [shell, shell, shell] }), 'a command +2 more')
   assert.equal(waitingOn({ background_tasks: [shell, shell, { type: 'subagent' }] }), 'a command · a helper +1 more')
   assert.equal(waitingOn({ session_crons: [{}, {}] }), 'a scheduled check +1 more')
-})
-
-test('plain descriptions keep their words', () => {
-  for (const description of ['Watch the review checks', 'Run tests in tests/', 'Build the passing-state page', 'Watch GitHub checks on the PR', 'Run the e2e suite (step 2)', 'Build the page - fast']) {
-    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), description)
-  }
 })
 
 test('past two names the rest are counted, and a cron is a scheduled check', () => {
