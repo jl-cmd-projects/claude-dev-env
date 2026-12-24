@@ -234,8 +234,7 @@ function repeats(whole: string, command: string): boolean {
   return ran !== '' && (isInCommand || isAroundCommand)
 }
 
-function taskName(task: unknown): string {
-  const { description, command, type } = record(task)
+export function safeDescription(description: unknown, command: unknown): string {
   const said = text(description)
   const ran = text(command)
   const ranPlain = plain(ran.replace(STRING_START, ' '))
@@ -244,9 +243,14 @@ function taskName(task: unknown): string {
     repeats(plain(said), ranPlain) ||
     repeats(uncoloured(said), uncoloured(ran.replace(TITLE_START, ' '))) ||
     repeats(visible(said), visible(ran))
-  const isSafe = !isFromCommand && !readings(said).some(looksSecret)
+  return !isFromCommand && !readings(said).some(looksSecret) ? unwrapped(said) : ''
+}
+
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
+  const said = safeDescription(description, command).slice(0, SCANNED)
   const kind = text(type)
-  return (isSafe ? shortName(unwrapped(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return (said ? shortName(said) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {

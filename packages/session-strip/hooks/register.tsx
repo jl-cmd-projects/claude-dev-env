@@ -14,7 +14,7 @@ import type { Press } from './scene.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { safeLine } from './text.ts'
 import { hasRoute } from './view.ts'
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, safeDescription, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { boundedHead, closingRead, redact } from './redact.ts'
 import type { Drill } from '../types'
@@ -130,10 +130,10 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
+  const unfinished = outcome === 'done' ? (await read($, state)).steps.filter(step => step.content && step.status !== 'completed').length : 0
   if (!isCurrent()) return
-  const unfinished = (await read($, state)).steps.filter(step => step.content && step.status !== 'completed').length
   await apply($, { kind: 'judged', outcome })
-  if (outcome === 'done' && unfinished > 0) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
+  if (unfinished > 0) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -179,7 +179,7 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
     if (spawned.agentId) {
-      const name = safeLine(e.description, HELPER_NAME_LIMIT)
+      const name = safeLine(safeDescription(e.description, ''), HELPER_NAME_LIMIT)
       await note($, { kind: 'helperStarted', helperId: spawned.agentId, callId: e.tool_use_id, parentId: e.parentAgentId ?? '', name })
     }
     return spawned
@@ -236,7 +236,7 @@ export const register: Register = on => {
   on('classic.Stop', async ($, e, next) => {
     await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
     for (const task of e.background_tasks ?? []) {
-      const name = safeLine(task.description, HELPER_NAME_LIMIT)
+      const name = safeLine(safeDescription(task.description, (task as { command?: unknown }).command), HELPER_NAME_LIMIT)
       if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
     }
     return next(e)

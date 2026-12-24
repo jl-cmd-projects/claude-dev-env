@@ -38,9 +38,8 @@ test('every name that carries text from the agent passes through the hider', () 
   const planned = planChange({ tool: 'TodoWrite', todos: [{ content: ASSIGNED, status: 'pending' }] }, {})
   const changed = planChange({ tool: 'TaskUpdate', taskId: '1', subject: ASSIGNED }, {})
   const added = planChange({ tool: 'TaskCreate' }, { result: { task: { id: '1', subject: ASSIGNED } } })
+  for (const tool of ['Bash', 'Agent']) expect(labelOf({ tool, description: ASSIGNED })).not.toContain(FAKE)
   const shown = [
-    labelOf({ tool: 'Bash', description: ASSIGNED }),
-    labelOf({ tool: 'Agent', description: ASSIGNED }),
     labelOf({ tool: 'Skill', skill: ASSIGNED }),
     labelOf({ tool: 'Read', file_path: `/repo/${ASSIGNED}` }),
     placeOf({ tool: 'Read', file_path: `/repo/${ASSIGNED} old/notes` }),
@@ -69,7 +68,21 @@ test('a folder named after a secret word keeps its name', () => {
 
 test('a secret is hidden before a name is cut to its first line or loses its marks', () => {
   const generated = 'a1'.repeat(12)
-  expect(labelOf({ tool: 'Agent', description: `${FAKE}\n-----END PRIVATE KEY-----` })).toBe(`Helper: ${HIDDEN}`)
+  expect(labelOf({ tool: 'Agent', description: `${FAKE}\n-----END PRIVATE KEY-----` })).not.toContain(FAKE)
   expect(labelOf({ tool: `mcp__notes__key_${generated}` })).not.toContain(generated)
   expect(placeOf({ tool: `mcp__key_${generated}__add_note` })).not.toContain(generated.slice(0, 8))
 })
+
+const GIVEN_AWAY: readonly [string, Record<string, unknown>, string][] = [
+  ['a description inside its command', { tool: 'Bash', command: 'deploy Zq7canary --now', description: 'deploy Zq7canary' }, 'Run a command'],
+  ['a description around its command', { tool: 'Bash', command: 'deploy Zq7canary', description: 'Run deploy Zq7canary again' }, 'Run a command'],
+  ['a description that looks secret', { tool: 'Bash', command: 'ls', description: 'unlock with otp Zq7canary' }, 'Run a command'],
+  ['a connected tool with a secret description', { tool: 'mcp__notes__add_note', description: 'log in, pass Zq7canary' }, 'add note'],
+  ['a helper with a secret description', { tool: 'Agent', description: 'log in, pass Zq7canary' }, 'Helper at work'],
+]
+
+for (const [what, call, name] of GIVEN_AWAY) {
+  test(`${what} gives way to the generic name`, () => {
+    expect(labelOf(call)).toBe(name)
+  })
+}

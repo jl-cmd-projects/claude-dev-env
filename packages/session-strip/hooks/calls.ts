@@ -1,6 +1,7 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
 import { boundedHead, redact, redactHead } from './redact.ts'
+import { safeDescription } from './strip.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -17,6 +18,7 @@ type Shape = { kind: ActionKind | 'by answer'; verb: string; target: string }
 
 export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 60
+const UNNAMED_HELPER = 'Helper at work'
 export const SENTENCE_LIMIT = 130
 const QUESTION_LIMIT = 200
 
@@ -66,8 +68,11 @@ export const kindAtEnd = (call: ToolCall, answer: ToolAnswer): ActionKind =>
 
 export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
-  const target = redact(text(call[shape.target]))
-  if (shape.kind === 'by answer' && text(call['description']) && text(call['description']) !== text(call['command'])) return shown(call['description'], LABEL_LIMIT)
+  const isDescribed = shape.target === 'description'
+  const description = isDescribed || shape.kind === 'by answer' ? safeDescription(call['description'], call['command']) : ''
+  if (shape.kind === 'by answer' && description) return shown(description, LABEL_LIMIT)
+  if (isDescribed && !description) return UNNAMED_HELPER
+  const target = redact(isDescribed ? description : text(call[shape.target]))
   if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)

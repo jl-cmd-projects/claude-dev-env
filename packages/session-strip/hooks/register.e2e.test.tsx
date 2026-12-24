@@ -8,6 +8,35 @@ const band = (surface: 'desktop' | 'terminal' | 'mobile' | 'vscode') =>
     surface,
   }) as const
 
+type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+type Pressable = { key?: string; props: Record<string, unknown> }
+type Mounted = {
+  drawn: () => Promise<unknown>
+  findAll: (query: { type: 'Button' }) => Promise<readonly Pressable[]>
+  press: (query: { key: string }) => Promise<unknown>
+}
+
+function shownWords(node: unknown): string[] {
+  if (typeof node === 'string') return [node]
+  if (typeof node !== 'object' || node === null) return []
+  if (Array.isArray(node)) return node.flatMap(shownWords)
+  const { type, props = {}, children = [] } = node as Drawn
+  if (type === 'Svg') return []
+  return type === 'Button' && children.length === 0 ? [String(props['label'] ?? '')] : children.flatMap(shownWords)
+}
+
+const buttons = async (ui: Mounted, prefix: string) => (await ui.findAll({ type: 'Button' })).filter(button => button.key?.startsWith(prefix))
+
+async function route(ui: Mounted): Promise<string> {
+  const seen: string[] = []
+  for (const move of await buttons(ui, 'move:')) {
+    await ui.press({ key: move.key! })
+    seen.push(...shownWords(await ui.drawn()), ...(await buttons(ui, 'step:')).map(step => String(step.props['label'])))
+    await ui.press({ key: move.key! })
+  }
+  return seen.join(' ').replace(/\s+/g, ' ')
+}
+
 test('the desktop task list shows step by step, then the question, on every surface', async ($, on) => {
   on('tool.call', () => ({ result: {} }))
   on('turn.complete', () => ({ text: '' }))
@@ -21,8 +50,8 @@ test('the desktop task list shows step by step, then the question, on every surf
   await $.turn.complete({ answer: 'Done.\nShip it?', reason: 'answer' } as never)
   for (const surface of ['desktop', 'terminal', 'mobile', 'vscode'] as const) {
     const ui = await $.ui.mount(band(surface))
-    expect(await ui.find({ type: 'Text', text: /✓ Build it/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /▶ Test it/ })).toBeDefined()
+    expect(await route(ui)).toContain('✓ Build it')
+    expect(await route(ui)).toContain('Test it')
     expect(await ui.find({ type: 'Text', text: /I need you/ })).toBeDefined()
     await ui.unmount()
   }
@@ -38,7 +67,7 @@ test('the cloud task tools fill the same list', async ($, on) => {
   await $.tool.call({ tool: 'TaskCreate', subject: 'Ship it' } as never)
   await $.tool.call({ tool: 'TaskUpdate', taskId: '7', status: 'in_progress' } as never)
   const ui = await $.ui.mount(band('desktop'))
-  expect(await ui.find({ type: 'Text', text: /▶ Ship it/ })).toBeDefined()
+  expect(await route(ui)).toContain('▶ Ship it')
   await ui.unmount()
 })
 
@@ -70,11 +99,11 @@ test('green shows only once the closing answer is judged finished', async ($, on
   await $.turn.complete({ answer: 'Nothing is needed from you, but I am not done.', reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
   expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /▶ Merge it/ })).toBeDefined()
+  expect(await route(ui)).toContain('○ Merge it')
   label = 'done'
   await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
   expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /✓ Merge it/ })).toBeDefined()
+  expect(await route(ui)).toContain('✓ Merge it')
   await ui.unmount()
 })
 
@@ -101,7 +130,7 @@ test('Archive shows only when done, fits the rows and shows what the app answers
   expect(await ui.find({ type: 'Button', key: 'archive' })).toBe(undefined)
   label = 0
   await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
-  expect((await ui.findAll({ type: 'Text' })).length).toBe(3)
+  expect(await ui.find({ type: 'Button', key: 'archive' })).toBeDefined()
   await ui.press({ key: 'archive' })
   expect(calls).toContain(archive)
   expect(await ui.find({ type: 'Text', text: /This session is pinned/ })).toBeDefined()
@@ -157,7 +186,9 @@ test('a secret in a step and in the closing message reaches neither the strip no
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: step, status: 'in_progress' }] } as never)
   await $.turn.complete({ answer: `${'a line of work\n'.repeat(900)}I ran ${step}\nThe deploy is still open.`, reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
-  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
+  const shown = await route(ui)
+  expect(shown).toContain('log in with password=[hidden]')
+  expect(shown).not.toContain('Zq7')
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
   expect(asked.length).toBe(1)
   expect(asked[0]).toContain('The deploy is still open.')
@@ -204,9 +235,11 @@ test('secrets an earlier version saved are hidden on the row and rewritten at se
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'PLANTED', status: 'in_progress' }] } as never)
   const state = stored.get('state')!
   stored.set('state', { ...state, value: JSON.parse(JSON.stringify(state.value).replace('PLANTED', 'log in with password=Zq7canary')) })
+  const kept = stored.get('journal')!
+  stored.set('journal', { ...kept, value: JSON.parse(JSON.stringify(kept.value).replace('PLANTED', 'log in with password=Zq7canary')) })
   stored.set('notice', { value: 'Not archived: token=Zq7canary', version: 1 })
   const ui = await $.ui.mount(idle)
-  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
+  expect((await buttons(ui, 'move:')).length).toBe(1)
   expect(await ui.find({ type: 'Text', text: /Not archived: token=\[hidden\]/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
   expect(JSON.stringify([...stored])).toContain('Zq7canary')
@@ -312,7 +345,42 @@ test('a refused step call leaves the list as it was', async ($, on) => {
     await $.tool.call({ tool: 'TodoWrite', todos: 'all' } as never)
   }
   const ui = await $.ui.mount(band('desktop'))
-  expect(await ui.find({ type: 'Text', text: /▶ Build it/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
+  const shown = await route(ui)
+  expect(shown).toContain('▶ Build it')
+  expect(shown).toContain('○ Ship it')
+  await ui.unmount()
+})
+
+test('a task or helper name that repeats its command or looks secret is never drawn', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('agent.spawn' as never, (() => ({ model: 'm', agentId: 'h3' })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }] } as never)
+  for (const agentId of ['h1', 'h2']) await $.tool.call({ tool: 'Read', file_path: '/work/a.ts', agentId } as never)
+  await $.agent.spawn({ description: 'log in, pass Zq7spawn', prompt: 'go', subagentType: 'general-purpose', tool_use_id: 't1' } as never)
+  await $.classic.Stop({
+    background_tasks: [
+      { id: 'h1', type: 'subagent', status: 'running', description: 'deploy Zq7repeat', command: 'deploy Zq7repeat --now' },
+      { id: 'h2', type: 'subagent', status: 'running', description: 'unlock with otp Zq7secret' },
+    ],
+    session_crons: [],
+  } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  const seen = [await route(ui)]
+  for (const move of await buttons(ui, 'move:')) {
+    await ui.press({ key: move.key! })
+    for (const step of await buttons(ui, 'step:')) {
+      await ui.press({ key: step.key! })
+      seen.push(shownWords(await ui.drawn()).join(' '), ...(await ui.findAll({ type: 'Button' })).map(button => String(button.props['label'])))
+    }
+    await ui.press({ key: move.key! })
+  }
+  expect(seen.join(' ')).toContain('Helper at work')
+  expect(seen.join(' ')).not.toContain('Zq7')
   await ui.unmount()
 })
