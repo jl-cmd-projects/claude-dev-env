@@ -8,6 +8,7 @@ subprocess with a Claude Code or Codex payload on stdin.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
@@ -316,6 +317,21 @@ def test_main_should_emit_the_loop_after_gh_pr_create_on_an_owned_repository() -
     payload = json.loads(stdout)
     assert payload["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
     assert "/code-review high --max-findings default 42" in _context_of(stdout)
+
+
+def test_main_should_send_a_preset_repository_the_babysit_step_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    preset_digest = owned_pr_review_loop.name_digest("jl-cmd-projects/claude-dev-env")
+    monkeypatch.setattr(
+        owned_pr_review_loop, "ALL_PRESET_REPOSITORY_DIGESTS", frozenset({preset_digest})
+    )
+    payload = _shell_payload("gh pr create --fill", f"{OWNED_PR_URL}\n")
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    owned_pr_review_loop.main()
+    context = _context_of(capsys.readouterr().out)
+    assert "Never ask the user whether to watch or babysit" in context
+    assert "/code-review" not in context
 
 
 def test_main_should_hold_a_live_job_fix_for_acceptance() -> None:
