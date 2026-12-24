@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""PreToolUse gate: PR babysitting runs on one model and effort per host.
+
+An agent on any other model is refused and told to start a helper on the right
+one, then to end its turn once its own work is done.
+
+::
+
+    Claude Code    Sonnet at low
+    Codex          Sol at low
+    Antigravity    Helium at high
+
+These calls count as babysitting::
+
+    Skill pstack:babysit                             a babysit skill
+    Read ~/.claude/.../playbooks/babysit.md          an installed babysit guide, also through cat
+    mcp__x__subscribe_pr_activity                    a pull request subscription
+    watch-pr 12                                      the watcher, without --status-only
+    gh pr checks 12 --watch                          a watch command
+    while :; do gh pr checks 12; sleep 60; done      a PR read beside a wait of 10 seconds or more
+    watch -n 60 gh pr view 12                        a PR read under watch
+
+One read, such as ``gh pr view 12``, passes. A payload with no model, or with a
+model of another vendor, passes. When the effort cannot be read, the model alone
+decides. Codex sends no effort, so the gate reads it from the session rollout.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+hooks_root_directory = str(Path(__file__).resolve().parent.parent)
+if hooks_root_directory not in sys.path:
+    sys.path.insert(0, hooks_root_directory)
+
+from hooks_constants.agent_quota_throttle_hook_constants import (
+    ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE,
+    ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
+)
+from hooks_constants.bash_pre_tool_use_dispatcher_constants import DENY_DECISION, HOOK_EVENT_NAME
+from hooks_constants.cloud_graphql_gate_constants import ALL_GH_HELP_FLAGS, GH_API_SUBCOMMAND
+from hooks_constants.gh_api_budget_gate_constants import (
+    GH_COMMAND_PATH_LENGTH,
+    GH_WATCH_OPTION,
+    WATCH_PROGRAM_NAME,
+)
+from hooks_constants.gh_argument_lists import all_gh_call_argument_lists, brace_split_segments
+from hooks_constants.gh_command_words import gh_command_words_and_options
+from hooks_constants.gh_shell_loop_scan import total_sleep_seconds
+from hooks_constants.hook_block_logger import log_hook_block
+from hooks_constants.hook_specific_output_keys import (
+    HOOK_EVENT_NAME_KEY,
+    HOOK_SPECIFIC_OUTPUT_KEY,
+    PERMISSION_DECISION_KEY,
+    PERMISSION_DECISION_REASON_KEY,
+)
+from hooks_constants.pr_babysit_model_gate_constants import (
+    ALL_FILE_READER_PROGRAM_NAMES,
+    ALL_PR_READ_COMMAND_PATHS,
+    ALL_SHELL_COMMAND_INPUT_KEYS,
+    ALL_SINGLE_READ_WATCH_PR_OPTIONS,
+    ALL_WATCH_PR_INTERPRETER_NAMES,
+    ANTIGRAVITY_BABYSITTER,
+    BABYSIT_COMMAND_HINT_PATTERN,
+    BABYSIT_SKILL_PREFIX,
+    CLAUDE_BABYSITTER,
+    CLAUDE_MODEL_PREFIX,
+    CODEX_BABYSITTER,
+    CODEX_MODEL_PREFIX,
+    DENY_REASON_TEMPLATE,
+    EFFORT_KEY,
+    EFFORT_LEVEL_KEY,
+    GATE_HOOK_NAME,
+    INSTALLED_BABYSIT_GUIDE_PATTERN,
+    MINIMUM_BABYSIT_WAIT_SECONDS,
+    MODEL_KEY,
+    MODEL_WORD_PATTERN,
+    PR_READ_ENDPOINT_PATTERN,
+    READ_PATH_INPUT_KEY,
+    READ_TOOL_NAME,
+    ROLLOUT_PAYLOAD_KEY,
+    ROLLOUT_TURN_CONTEXT_TYPE,
+    ROLLOUT_TYPE_KEY,
+    SKILL_INPUT_KEY,
+    SKILL_NAMESPACE_SEPARATOR,
+    SKILL_TOOL_NAME,
+    SUBSCRIBE_TOOL_SUFFIX,
+    TRANSCRIPT_PATH_KEY,
+    TURN_ID_KEY,
+    WATCH_PR_PROGRAM_NAME,
+    Babysitter,
+)
+from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.shell_command_wrappers import (
+    all_wrapped_command_segments,
+    segment_program_and_arguments,
+)
+
+
+def _host_babysitter(model: str) -> Babysitter | None:
+    if os.environ.get(ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR) == ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE:
+        return ANTIGRAVITY_BABYSITTER
+    if model.startswith(CLAUDE_MODEL_PREFIX):
+        return CLAUDE_BABYSITTER
+    return CODEX_BABYSITTER if model.startswith(CODEX_MODEL_PREFIX) else None
+
+
+def _codex_turn_effort(all_payload_fields: dict[str, object]) -> object:
+    """Return the effort the Codex rollout records for this turn, or None when unreadable."""
+    try:
+        rollout_path = Path(str(all_payload_fields.get(TRANSCRIPT_PATH_KEY)))
+        all_records = [
+            json.loads(each_line)
+            for each_line in rollout_path.read_text(encoding="utf-8").splitlines()
+            if ROLLOUT_TURN_CONTEXT_TYPE in each_line
+        ]
+        all_efforts = [
+            each_record[ROLLOUT_PAYLOAD_KEY].get(EFFORT_KEY)
+            for each_record in all_records
+            if each_record[ROLLOUT_TYPE_KEY] == ROLLOUT_TURN_CONTEXT_TYPE
+            and each_record[ROLLOUT_PAYLOAD_KEY].get(TURN_ID_KEY)
+            == all_payload_fields.get(TURN_ID_KEY)
+        ]
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return None
+    return all_efforts[-1] if all_efforts else None
+
+
+def _current_effort(all_payload_fields: dict[str, object], babysitter: Babysitter) -> str:
+    if babysitter is CODEX_BABYSITTER:
+        effort = _codex_turn_effort(all_payload_fields)
+    else:
+        effort = all_payload_fields.get(EFFORT_KEY)
+        effort = effort.get(EFFORT_LEVEL_KEY) if isinstance(effort, dict) else None
+    return effort.lower() if isinstance(effort, str) else ""
+
+
+def _may_babysit(model: str, effort: str, babysitter: Babysitter) -> bool:
+    all_model_words = MODEL_WORD_PATTERN.findall(model)
+    if babysitter.model_word not in all_model_words:
+        return False
+    if babysitter is ANTIGRAVITY_BABYSITTER:
+        return babysitter.effort in all_model_words
+    return effort in ("", babysitter.effort)
+
+
+def _runs_watch_pr(program_name: str, all_arguments: list[str]) -> bool:
+    all_words = [unquoted_token(each) for each in all_arguments]
+    if program_name in ALL_WATCH_PR_INTERPRETER_NAMES and all_words:
+        program_name = all_words[0].replace("\\", "/").rpartition("/")[2]
+    return program_name == WATCH_PR_PROGRAM_NAME and ALL_SINGLE_READ_WATCH_PR_OPTIONS.isdisjoint(
+        all_words
+    )
+
+
+def _reads_installed_guide(program_name: str, all_arguments: list[str]) -> bool:
+    return program_name in ALL_FILE_READER_PROGRAM_NAMES and any(
+        INSTALLED_BABYSIT_GUIDE_PATTERN.search(unquoted_token(each)) for each in all_arguments
+    )
+
+
+def _is_pr_read(all_command_words: list[str]) -> bool:
+    if tuple(all_command_words[:GH_COMMAND_PATH_LENGTH]) in ALL_PR_READ_COMMAND_PATHS:
+        return True
+    return all_command_words[:1] == [GH_API_SUBCOMMAND] and any(
+        PR_READ_ENDPOINT_PATTERN.search(unquoted_token(each)) for each in all_command_words[1:]
+    )
+
+
+def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -> bool:
+    all_pr_read_options = [
+        all_option_names
+        for all_command_words, all_option_names in map(
+            gh_command_words_and_options, all_gh_call_argument_lists(command)
+        )
+        if _is_pr_read(all_command_words) and ALL_GH_HELP_FLAGS.isdisjoint(all_option_names)
+    ]
+    if not all_pr_read_options:
+        return False
+    if any(GH_WATCH_OPTION in each_options for each_options in all_pr_read_options):
+        return True
+    if any(segment_program_and_arguments(each)[0] == WATCH_PROGRAM_NAME for each in all_segments):
+        return True
+    wait_seconds = total_sleep_seconds(all_segments)
+    return wait_seconds is None or wait_seconds >= MINIMUM_BABYSIT_WAIT_SECONDS
+
+
+def is_babysit_command(command: str) -> bool:
+    """Return True when a shell command watches a pull request or reads a babysit guide.
+
+    ::
+
+        gh pr checks 12 --watch           -> True
+        sleep 60; gh pr checks 12         -> True
+        gh pr checks 12                   -> False
+        echo "gh pr checks 12 --watch"    -> False
+
+    Args:
+        command: The shell command text the agent is about to run.
+    """
+    if BABYSIT_COMMAND_HINT_PATTERN.search(command) is None:
+        return False
+    all_segments = [
+        each_part
+        for each_segment in all_wrapped_command_segments(command)
+        for each_part in brace_split_segments(each_segment)
+    ]
+    for each_segment in all_segments:
+        program_name, all_arguments = segment_program_and_arguments(each_segment)
+        program_name = program_name.lower()
+        if _runs_watch_pr(program_name, all_arguments):
+            return True
+        if _reads_installed_guide(program_name, all_arguments):
+            return True
+    return _is_watched_or_waited_pr_read(command, all_segments)
+
+
+def is_babysit_call(tool_name: str, all_tool_fields: dict[str, object]) -> bool:
+    """Return True when one tool call starts or carries on babysitting a pull request.
+
+    Args:
+        tool_name: The ``tool_name`` of the PreToolUse payload.
+        all_tool_fields: The ``tool_input`` of the PreToolUse payload.
+    """
+    if tool_name.endswith(SUBSCRIBE_TOOL_SUFFIX):
+        return True
+    if tool_name == SKILL_TOOL_NAME:
+        skill_name = str(all_tool_fields.get(SKILL_INPUT_KEY, ""))
+        return skill_name.rpartition(SKILL_NAMESPACE_SEPARATOR)[2].startswith(BABYSIT_SKILL_PREFIX)
+    if tool_name == READ_TOOL_NAME:
+        file_path = str(all_tool_fields.get(READ_PATH_INPUT_KEY, ""))
+        return INSTALLED_BABYSIT_GUIDE_PATTERN.search(file_path) is not None
+    return any(
+        is_babysit_command(command)
+        for command in map(all_tool_fields.get, ALL_SHELL_COMMAND_INPUT_KEYS)
+        if isinstance(command, str)
+    )
+
+
+def deny_reason(all_payload_fields: dict[str, object]) -> str | None:
+    """Return the refusal for a babysitting call on the wrong model, or None when it passes.
+
+    Args:
+        all_payload_fields: The PreToolUse payload.
+    """
+    model = all_payload_fields.get(MODEL_KEY)
+    tool_input = all_payload_fields.get("tool_input")
+    if not isinstance(model, str) or not model or not isinstance(tool_input, dict):
+        return None
+    babysitter = _host_babysitter(model.lower())
+    if babysitter is None or not is_babysit_call(str(all_payload_fields.get("tool_name")), tool_input):
+        return None
+    effort = _current_effort(all_payload_fields, babysitter)
+    if _may_babysit(model.lower(), effort, babysitter):
+        return None
+    return DENY_REASON_TEMPLATE.format(
+        model_word=babysitter.model_word.capitalize(),
+        effort=babysitter.effort,
+        current_model=f"{model} at {effort}" if effort else model,
+        spawn_step=babysitter.spawn_step,
+    )
+
+
+def main() -> None:
+    """Deny a babysitting call from an agent on the wrong model or effort."""
+    all_payload_fields = read_hook_input_dictionary_from_stdin()
+    reason = deny_reason(all_payload_fields) if all_payload_fields is not None else None
+    if all_payload_fields is None or reason is None:
+        return
+    log_hook_block(GATE_HOOK_NAME, HOOK_EVENT_NAME, reason, str(all_payload_fields.get("tool_name")))
+    hook_output = {
+        HOOK_SPECIFIC_OUTPUT_KEY: {
+            HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME,
+            PERMISSION_DECISION_KEY: DENY_DECISION,
+            PERMISSION_DECISION_REASON_KEY: reason,
+        }
+    }
+    sys.stdout.write(json.dumps(hook_output))
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

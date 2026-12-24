@@ -322,7 +322,7 @@ def _duration_seconds(duration_text: str) -> float | None:
     return float(duration.group(SLEEP_DURATION_AMOUNT_GROUP)) * unit_seconds
 
 
-def _total_sleep_seconds(all_segments: list[list[str]]) -> float | None:
+def total_sleep_seconds(all_segments: list[list[str]]) -> float | None:
     """Return the seconds every sleep in the segments waits in total, or None when one is unreadable."""
     total_seconds = 0.0
     for each_segment in all_segments:
@@ -357,7 +357,7 @@ def _is_tight_gh_loop_span(all_segments: list[list[str]]) -> bool:
     """Return True when one loop's segments call gh with too little sleep."""
     if not any(_segment_calls_gh(each_segment) for each_segment in all_segments):
         return False
-    total_seconds = _total_sleep_seconds(all_segments)
+    total_seconds = total_sleep_seconds(all_segments)
     if total_seconds is None:
         return False
     if total_seconds == 0:

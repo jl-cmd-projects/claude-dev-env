@@ -83,6 +83,10 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
         replaced_by_plugin_name=SHELL_GUARDS_PLUGIN_NAME,
     ),
     BashHostedHookEntry(
+        script_relative_path="blocking/pr_babysit_model_gate.py",
+        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
+    ),
+    BashHostedHookEntry(
         script_relative_path="blocking/gh_api_budget_gate.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
     ),
