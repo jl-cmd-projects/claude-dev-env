@@ -116,6 +116,7 @@ const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED_ABOUT}${MARK}|${SECRE
 const ALL_AFTER_OPEN_WORDS = new RegExp(
   `(${SAID_NAME}[*\`]{0,3}(?:\\s+${SAYS}[^\\S\\n]*\\n\\s*|\\s+(?:${SAYS}\\s+)?(?=\\\\?["'\\u2018\\u201c])))\\S[\\s\\S]*`,
 )
+const PASSPHRASE_TO_USE = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${TO_USE}\\s*)(?:${WORD_FROM_A_SPAN}[^\\n]*|[^\\n]+)`, 'g')
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
@@ -165,6 +166,7 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [QUOTED_NAME_BY_COLON, ''],
   [NAMED_BY_COLON, ''],
   [NAMED_BY_FLAG, ''],
+  [PASSPHRASE_TO_USE, ''],
   [PASSPHRASE_IN_WORDS, ''],
   [NAMED_IN_WORDS, ''],
   [NAMED_BEFORE_A_VALUE, ''],

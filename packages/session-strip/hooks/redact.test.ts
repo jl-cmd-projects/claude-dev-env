@@ -304,6 +304,26 @@ test('words between a name and its sign stay', () => {
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
 })
 
+test('a spoken passphrase to use hides all of its words', () => {
+  for (const sign of ['=', ':']) expect(redact(`passphrase to use ${sign} correct horse battery ${CANARY}`)).toBe(`passphrase to use ${sign} [hidden]`)
+})
+
+const PASSPHRASES_TO_USE: Record<string, string> = {
+  'double quotes with a comma': `"correct horse, battery ${CANARY}"`,
+  'double quotes with a joining word': `"correct horse and battery ${CANARY}"`,
+  'single quotes': `'correct horse, battery ${CANARY}'`,
+  'curly double quotes': `\u201ccorrect horse, battery ${CANARY}\u201d`,
+  'curly single quotes': `\u2018correct horse and battery ${CANARY}\u2019`,
+  'curly quotes over two lines': `\u201ccorrect horse\nbattery ${CANARY}\u201d`,
+  'prose words': `correct horse and the battery ${CANARY}`,
+  'punctuation': `correct horse, battery; ${CANARY}`,
+}
+
+for (const [form, value] of Object.entries(PASSPHRASES_TO_USE))
+  test(`a passphrase to use hides all of ${form}`, () => {
+    for (const sign of ['=', ':']) expect(redact(`passphrase to use ${sign} ${value}`)).toBe(`passphrase to use ${sign} [hidden]`)
+  })
+
 test('a title cut to length keeps its words when it is read again', () => {
   const said = "Second pass: don't break the lint (all of it) - re-run the tests, then ship"
   for (let limit = 'Second pass: don break'.length; limit <= said.length; limit += 1) {
