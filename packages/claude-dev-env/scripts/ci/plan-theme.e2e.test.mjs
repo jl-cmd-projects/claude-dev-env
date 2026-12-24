@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { chromium } from 'playwright';
 
@@ -11,10 +12,14 @@ const FLOW_DIAGRAM = '<doc-flow><script type="text/plain">\nsaved -> sent : at t
 const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
 const PINNED_COMMIT = /checkout ([0-9a-f]{40})/.exec(template('html-plan/README.md'))[1];
 const PLUGIN_SOURCE = `https://raw.githubusercontent.com/anthropics/claude-plugins-community/${PINNED_COMMIT}/html-plan/skills/html-plan/`;
-const download = async name => {
+const ALL_RETRY_WAITS_MS = [2000, 8000, 20000, 30000];
+const download = async (name, retry = 0) => {
   const reply = await fetch(PLUGIN_SOURCE + name, { signal: AbortSignal.timeout(30000) });
-  if (!reply.ok) throw new Error(`${name}: HTTP ${reply.status}`);
-  return reply.text();
+  if (reply.ok) return reply.text();
+  const is_temporary = reply.status === 429 || reply.status >= 500;
+  if (!is_temporary || retry === ALL_RETRY_WAITS_MS.length) throw new Error(`${name}: HTTP ${reply.status}`);
+  await sleep(ALL_RETRY_WAITS_MS[retry]);
+  return download(name, retry + 1);
 };
 
 const readColors = names => {
@@ -78,7 +83,7 @@ test('should keep the plugin\'s example plan readable in the kit\'s fallback fon
   const all_errors = [];
   page.on('console', message => message.type() === 'error' && all_errors.push(message.text()));
   page.on('pageerror', error => all_errors.push(error.message));
-  const all_plugin_texts = await Promise.all(ALL_PLUGIN_FILES.map(download)).catch(error => {
+  const all_plugin_texts = await Promise.all(ALL_PLUGIN_FILES.map(name => download(name))).catch(error => {
     if (process.env.CI) throw error;
     return null;
   });
