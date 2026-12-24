@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.219.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.0...claude-dev-env-v8.219.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **repository-policy:** judge a branch that shares no commit with main ([#3239](https://github.com/jl-cmd-projects/claude-dev-env/issues/3239)) ([49a18c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/49a18c3ef2f87bc122144beb7bca6a6768333838))
+
 ## [8.219.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.218.0...claude-dev-env-v8.219.0) (2026-12-24)
 
 
