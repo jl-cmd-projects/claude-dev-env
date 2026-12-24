@@ -39,7 +39,7 @@ const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
-const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?(?:user|pass)\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g
 const UNSEEN = /\p{Cf}|(?![\s\u0085])\p{Cc}/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
@@ -47,9 +47,9 @@ const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
-export function clean(said: unknown, limit: number = TEXT_LIMIT): string {
-  if (typeof said !== 'string') return ''
-  const points = [...said.replace(/[\s\u0085]+/g, ' ').trim()]
+export function clean(value: unknown, limit = TEXT_LIMIT): string {
+  if (typeof value !== 'string') return ''
+  const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
@@ -192,17 +192,17 @@ export function view(state: State, isWorking: boolean, maxRows: number): Line[] 
   return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
 }
 
+const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
+
 export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unknown }): number =>
-  [stop.background_tasks, stop.session_crons].reduce<number>((count, list) => count + (Array.isArray(list) ? list.length : 0), 0)
+  listOf(stop.background_tasks).length + listOf(stop.session_crons).length
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
 
 const listedFrom = (value: unknown): Listed[] =>
-  (Array.isArray(value) ? value : []).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
+  listOf(value).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
-
-const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
