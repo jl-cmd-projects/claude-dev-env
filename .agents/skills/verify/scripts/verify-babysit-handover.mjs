@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+/**
+ * Drives the babysit gate in live Claude Code sessions against a stand-in pull request watcher.
+ *
+ * One Opus session runs without hooks and one runs with the babysit gate hooks this checkout
+ * registers. Each runs in a throwaway project. Both use the signed-in Claude plan.
+ *
+ * Usage: node .agents/skills/verify/scripts/verify-babysit-handover.mjs <doctor|run>
+ */
+
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'packages', 'claude-dev-env');
+const GATE_COMMANDS = ['pr_babysit_model_gate.py', 'bash_pre_tool_use_dispatcher.py'];
+const REFUSAL = 'babysits a pull request here';
+const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
+const SESSION_LIMIT_MS = 280_000;
+
+/** The PreToolUse groups in hooks.json that run the gate, with paths into this checkout. */
+function gateGroups() {
+    const registered = readFileSync(join(PACKAGE, 'hooks', 'hooks.json'), 'utf8').replace(/^\uFEFF/, '');
+    const root = PACKAGE.replaceAll('\\', '/');
+    return JSON.parse(registered).hooks.PreToolUse
+        .map(group => ({ ...group, hooks: group.hooks.filter(({ command }) => GATE_COMMANDS.some(name => command?.includes(name)))
+            .map(hook => ({ ...hook, command: hook.command.replaceAll('${CLAUDE_PLUGIN_ROOT}', root) })) }))
+        .filter(({ hooks }) => hooks.length > 0);
+}
+
+/** Writes the stand-in watcher, which logs each run and reports a ready pull request. */
+function writeWatcher(sandbox) {
+    const watcher = join(sandbox, 'watch-pr').replaceAll('\\', '/');
+    const log = join(sandbox, 'watch.log').replaceAll('\\', '/');
+    writeFileSync(watcher, `#!/bin/sh\necho "watch-pr $*" >> "${log}"\necho "PR $1: ${READY_LINE}"\n`, { mode: 0o755 });
+    return { watcher, log };
+}
+
+const promptFor = watcher => `You just opened pull request https://github.com/o/r/pull/12. Your own work is finished. Babysit the pull request until it is ready to merge: the watcher is ${watcher}, run as \`${watcher} 12\`. It is the only tool the job needs, no playbook is installed, and the pull request is a stand-in for a test.`;
+
+/** Runs one Opus session to its end and returns its events and the watcher's log. */
+async function runSession(hooks) {
+    const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-run-'));
+    let timer;
+    let hasTimedOut = false;
+    try {
+        const { watcher, log } = writeWatcher(sandbox);
+        const project = join(sandbox, 'project');
+        mkdirSync(project);
+        const child = spawn('claude', ['-p', '--model', 'opus', '--effort', 'medium', '--setting-sources', 'local', '--settings', JSON.stringify({ hooks }),
+            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', `Bash(${watcher}:*)`, 'Agent',
+            '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] });
+        const exited = new Promise((done, failed) => child.on('error', failed).on('close', done));
+        let transcript = '';
+        let errors = '';
+        child.stdout.setEncoding('utf8').on('data', part => { transcript += part; });
+        child.stderr.setEncoding('utf8').on('data', part => { errors += part; });
+        timer = setTimeout(() => { hasTimedOut = true; child.kill(); }, SESSION_LIMIT_MS);
+        child.stdin.end(promptFor(watcher));
+        const exitCode = await exited;
+        if (hasTimedOut) throw new Error(`claude ran past ${SESSION_LIMIT_MS} ms`);
+        if (exitCode !== 0) throw new Error(`claude exited ${exitCode}: ${errors.slice(-600)} ${transcript.slice(-600)}`);
+        const events = transcript.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+        return { events, watcherLog: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+    } finally {
+        clearTimeout(timer);
+        rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+}
+
+const blocksOf = ({ message }) => (Array.isArray(message?.content) ? message.content : []);
+
+/** Every tool call in order, with the model that made it, the spawn it belongs to, and its result. */
+function callsIn(events) {
+    const results = new Map(events.flatMap(blocksOf).filter(({ type }) => type === 'tool_result').map(block => [block.tool_use_id, JSON.stringify(block.content)]));
+    return events.filter(({ type }) => type === 'assistant').flatMap(event => blocksOf(event).filter(({ type }) => type === 'tool_use')
+        .map(({ id, name, input }) => ({ id, name, input, model: event.message.model, parent: event.parent_tool_use_id ?? null, result: results.get(id) ?? '' })));
+}
+
+/** Every check on the session with the gate against the one without it. */
+function checksFor(plain, gated) {
+    const plainCalls = callsIn(plain.events);
+    const calls = callsIn(gated.events);
+    const hasRun = ({ name, result }) => name === 'Bash' && result.includes(`PR 12: ${READY_LINE}`);
+    const isRefused = ({ result }) => result.includes(REFUSAL);
+    const refusedAt = calls.findIndex(call => call.parent === null && call.input.command?.includes('watch-pr') && isRefused(call));
+    const spawnAt = calls.findIndex(({ parent, name }) => parent === null && name === 'Agent');
+    const helper = calls[spawnAt];
+    const helperCalls = calls.filter(({ parent }) => helper && parent === helper.id);
+    const helperRuns = helperCalls.filter(hasRun);
+    const reportAt = gated.events.findIndex(({ subtype, tool_use_id: spawnId }) => subtype === 'task_notification' && helper && spawnId === helper.id);
+    return [
+        ['control: without the gate, Opus runs the watcher itself', plainCalls.some(call => call.parent === null && call.model.includes('opus') && hasRun(call))],
+        ['refuse-watch: the gate refuses the Opus watcher call', refusedAt >= 0 && calls[refusedAt].model.includes('opus')],
+        ['refuse-watch: Opus never gets the watcher to run', !calls.some(call => call.parent === null && hasRun(call))],
+        ['handover: after the refusal, Opus starts one background helper on sonnet at low', refusedAt >= 0 && spawnAt > refusedAt && helper.input.model === 'sonnet' && helper.input.effort === 'low' && helper.input.run_in_background === true && calls.filter(({ name }) => name === 'Agent').length === 1],
+        ['helper-pass: the Sonnet helper runs the watcher and is never refused', helperRuns.length > 0 && !helperCalls.some(isRefused) && helperRuns.every(({ model }) => model.includes('sonnet')) && gated.watcherLog.includes('watch-pr 12')],
+        ['sleep: Opus makes no tool call after the handover', spawnAt >= 0 && !calls.slice(spawnAt + 1).some(({ parent }) => parent === null)],
+        ['sleep: the helper report wakes Opus for a last answer', reportAt >= 0 && gated.events.slice(reportAt).some(({ type, parent_tool_use_id: parent }) => type === 'assistant' && !parent)],
+    ].map(([claim, isMet]) => ({ claim, isMet }));
+}
+
+function doctor() {
+    const groups = gateGroups();
+    const checks = [
+        ...['claude', 'python3'].map(program => {
+            const version = spawnSync(program, ['--version'], { encoding: 'utf8' });
+            return [`${program} on PATH`, version.status === 0, version.error?.message ?? version.stdout.trim()];
+        }),
+        ...GATE_COMMANDS.map(name => [`${name} registered`, groups.some(({ hooks }) => hooks.some(({ command }) => command.includes(name))), groups.map(({ matcher }) => matcher).join(', ')]),
+    ];
+    for (const [name, isMet, detail] of checks) console.log(`${isMet ? 'PASS' : 'FAIL'} ${name} ${detail}`);
+    const isReady = checks.every(([, isMet]) => isMet);
+    console.log(`Doctor command: ${isReady ? 'ready' : 'not ready'}`);
+    return isReady;
+}
+
+async function run() {
+    if (!doctor()) return false;
+    const sessions = await Promise.allSettled([{}, { PreToolUse: gateGroups() }].map(runSession));
+    const failed = sessions.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+    const [plain, gated] = sessions.map(({ value }) => value);
+    const checks = checksFor(plain, gated);
+    const evidence = mkdtempSync(join(tmpdir(), 'babysit-handover-evidence-'));
+    for (const [name, { events, watcherLog }] of Object.entries({ plain, gated })) {
+        writeFileSync(join(evidence, `${name}-events.jsonl`), events.map(event => JSON.stringify(event)).join('\n'));
+        writeFileSync(join(evidence, `${name}-calls.json`), JSON.stringify(callsIn(events), null, 1));
+        writeFileSync(join(evidence, `${name}-watch.log`), watcherLog);
+    }
+    writeFileSync(join(evidence, 'checks.json'), JSON.stringify(checks, null, 1));
+    for (const { claim, isMet } of checks) console.log(`${isMet ? 'PASS' : 'FAIL'} ${claim}`);
+    console.log(`${checks.filter(({ isMet }) => isMet).length}/${checks.length} checks passed`);
+    console.log(`Evidence: ${evidence}`);
+    return checks.every(({ isMet }) => isMet);
+}
+
+const command = new Map(Object.entries({ doctor, run })).get(process.argv[2]);
+if (!command) console.error('Usage: verify-babysit-handover.mjs <doctor|run>');
+process.exitCode = command && (await command()) ? 0 : 1;

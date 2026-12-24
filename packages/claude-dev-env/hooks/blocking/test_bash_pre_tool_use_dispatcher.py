@@ -277,6 +277,7 @@ def test_should_drop_the_gates_the_shell_guards_mod_holds_while_it_is_on(
         "blocking/msys_rev_path_rewriter.py",
         "session/npx_pele_guidance.py",
         "advisory/pieces_per_level_note.py",
+        "blocking/pr_babysit_model_gate.py",
         "blocking/gh_api_budget_gate.py",
         "blocking/cloud_graphql_gate.py",
         "blocking/python_windows_invocation_gate.py",

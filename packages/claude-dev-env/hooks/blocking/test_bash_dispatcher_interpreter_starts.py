@@ -50,6 +50,10 @@ def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks
             replaced_by_plugin_name="shell-guards",
         ),
         BashHostedHookEntry(
+            script_relative_path="blocking/pr_babysit_model_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
+        ),
+        BashHostedHookEntry(
             script_relative_path="blocking/gh_api_budget_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
