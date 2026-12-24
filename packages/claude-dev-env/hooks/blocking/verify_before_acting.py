@@ -34,8 +34,10 @@ in-place sed, or a PowerShell write cmdlet, or redirects output into a file,
 or when an MCP tool's last name segment is in ALL_MCP_MUTATING_ACTION_NAMES or
 holds a write verb as one of its words and no read verb. Shell segments come
 from the quote-aware parser after every wrapper is stepped over, so
-``rg 'gh pr merge' docs`` reads and ``sudo git push`` writes. Every other call
-is a check and passes with no log line.
+``rg 'gh pr merge' docs`` reads and ``sudo git push`` writes. A file tool writing into
+the session scratchpad, outside any git checkout there, and an update of the
+session's task list change none of the work. Those and every other call pass with no
+log line.
 
 Each registration of the hook writes at most one JSON line per mutating call to
 DECISION_LOG_RELATIVE_PATH under the home directory: blocked, advised,
@@ -79,10 +81,12 @@ from hooks_constants.verify_before_acting_constants import (
     ADVISORY_CONTEXT_TEMPLATE,
     ALL_ADVISORY_TOOL_NAMES,
     ALL_ALWAYS_MUTATING_TOOL_NAMES,
+    ALL_FILE_PATH_KEYS,
     ALL_MCP_MUTATING_ACTION_NAMES,
     ALL_MCP_MUTATING_VERBS,
     ALL_MCP_READ_VERBS,
     ALL_SHELL_TOOL_NAMES,
+    ALL_TASK_LIST_TOOL_NAMES,
     ALLOW_EXIT_CODE,
     BLOCK_DECISION,
     BLOCK_ID_KEY,
@@ -97,6 +101,7 @@ from hooks_constants.verify_before_acting_constants import (
     CONTENT_KEY,
     DECISION_KEY,
     DECISION_LOG_RELATIVE_PATH,
+    GIT_ENTRY_NAME,
     LOG_APPEND_MODE,
     LOG_LINE_END,
     HEDGE_PATTERN,
@@ -115,6 +120,8 @@ from hooks_constants.verify_before_acting_constants import (
     OUTCOME_BLOCKED,
     OUTCOME_REASONING_UNSEEN,
     REASON_KEY,
+    SCRATCH_FILE_PATTERN,
+    SCRATCH_ROOT_PATTERN,
     THINKING_BLOCK_TYPE,
     THINKING_JOINER,
     THINKING_TEXT_KEY,
@@ -131,13 +138,30 @@ from hooks_constants.verify_before_acting_constants import (
     WORD_SEPARATOR,
 )
 
-def is_mutating_call(tool_name: str, tool_input: object) -> bool:
-    """Return True when the call writes, sends, or spawns rather than reads."""
+
+def _is_scratch_file(file_path: object) -> bool:
+    """Return True for a file in the harness scratchpad that no git checkout under the temp root holds."""
+    if not isinstance(file_path, str) or not Path(file_path).is_absolute():
+        return False
+    resolved_path = Path(file_path).resolve()
+    if SCRATCH_FILE_PATTERN.search(resolved_path.as_posix()) is None:
+        return False
+    return not any(
+        (each_folder / GIT_ENTRY_NAME).exists()
+        for each_folder in resolved_path.parents
+        if SCRATCH_ROOT_PATTERN.search(f"{each_folder.as_posix()}/")
+    )
+
+
+def is_mutating_call(tool_name: str, all_input_fields: dict[str, object]) -> bool:
+    """Return True when the call changes the work, sends, or spawns rather than reads."""
     if tool_name in ALL_ALWAYS_MUTATING_TOOL_NAMES:
-        return True
+        return not any(_is_scratch_file(all_input_fields.get(each_key)) for each_key in ALL_FILE_PATH_KEYS)
     if tool_name in ALL_SHELL_TOOL_NAMES:
-        command = tool_input.get(COMMAND_KEY) if isinstance(tool_input, dict) else None
+        command = all_input_fields.get(COMMAND_KEY)
         return isinstance(command, str) and is_mutating_shell_command(command)
+    if tool_name in ALL_TASK_LIST_TOOL_NAMES:
+        return False
     if tool_name.startswith(MCP_TOOL_PREFIX):
         last_segment = tool_name.rsplit(MCP_SEGMENT_SEPARATOR, maxsplit=1)[-1]
         if last_segment in ALL_MCP_MUTATING_ACTION_NAMES:
@@ -399,9 +423,9 @@ def main() -> int:
     if hook_input is None:
         return ALLOW_EXIT_CODE
     tool_name = hook_input.get(TOOL_NAME_KEY)
-    if not isinstance(tool_name, str) or not is_mutating_call(
-        tool_name, hook_input.get(TOOL_INPUT_KEY)
-    ):
+    tool_input = hook_input.get(TOOL_INPUT_KEY)
+    all_input_fields = tool_input if isinstance(tool_input, dict) else {}
+    if not isinstance(tool_name, str) or not is_mutating_call(tool_name, all_input_fields):
         return ALLOW_EXIT_CODE
     tool_use_id = hook_input.get(TOOL_USE_ID_KEY)
     reasoning = _call_reasoning(hook_input)

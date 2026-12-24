@@ -21,8 +21,10 @@ line agree on it, so a quoted literal never reads as a command.
 from __future__ import annotations
 
 import itertools
+import re
 
 from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.piped_pytest_blocker_constants import HEREDOC_OPENER_OPERATOR
 from hooks_constants.shell_command_pipeline import (
     all_operator_aware_tokenizations,
     join_line_continuations,
@@ -48,16 +50,23 @@ from hooks_constants.verify_before_acting_constants import (
     DESCRIPTOR_DUPLICATION_OPERATOR,
     GH_API_ATTACHED_METHOD_PATTERN,
     GH_API_FIELD_OPTION_PATTERN,
+    GH_API_GRAPHQL_ENDPOINT,
+    GH_API_INPUT_OPTION,
     GH_API_SUBCOMMAND,
     GH_PROGRAM_NAME,
     GH_SUBCOMMAND_DEPTH,
     GIT_PROGRAM_NAME,
+    GRAPHQL_QUERY_FIELD_PATTERN,
+    GRAPHQL_QUERY_KEY,
+    GRAPHQL_UNREAD_PATTERN,
     POWERSHELL_SCRIPT_BLOCK_OPENER,
     POWERSHELL_WORD_BRACKETS,
     PULL_REQUEST_SCRIPT_NAME,
     REDIRECTION_TARGET_QUOTES,
     SED_IN_PLACE_OPTION_PATTERN,
     SED_PROGRAM_NAME,
+    SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN,
+    WORD_SEPARATOR,
 )
 
 __all__ = ["all_shell_write_subjects", "is_mutating_shell_command"]
@@ -82,8 +91,22 @@ def _gh_api_method(all_api_arguments: list[str]) -> str | None:
     return None
 
 
+def _is_graphql_read(all_api_arguments: list[str]) -> bool:
+    """Return True for one spelled-out GraphQL query with no mutation, shell expansion, or ``--input``."""
+    all_query_fields = [each for each in all_api_arguments if GRAPHQL_QUERY_KEY in each]
+    return (
+        GH_API_GRAPHQL_ENDPOINT in all_api_arguments
+        and not any(each.startswith(GH_API_INPUT_OPTION) for each in all_api_arguments)
+        and len(all_query_fields) == 1
+        and GRAPHQL_QUERY_FIELD_PATTERN.search(all_query_fields[0]) is not None
+        and GRAPHQL_UNREAD_PATTERN.search(all_query_fields[0]) is None
+    )
+
+
 def _is_mutating_gh_api(all_api_arguments: list[str]) -> bool:
     """Return True when ``gh api`` sends a write method, or fields or ``--input`` with no method named."""
+    if _is_graphql_read(all_api_arguments):
+        return False
     method = _gh_api_method(all_api_arguments)
     if method is not None:
         return method in ALL_HTTP_WRITE_METHODS
@@ -202,8 +225,21 @@ def _line_write_subjects(command_line: str) -> list[list[str]]:
     return list(itertools.chain.from_iterable(all_subjects)) if all(all_subjects) else []
 
 
+def _one_line_query(shell_text: re.Match[str]) -> str:
+    """Return a quoted ``query=`` value on one line, and any other quote, escape or comment as written."""
+    if shell_text[1] is None:
+        return shell_text[0]
+    return WORD_SEPARATOR.join(shell_text[0].split())
+
+
 def all_shell_write_subjects(command: str) -> list[list[str]]:
-    """Return what each write in the command, or in a command string it wraps, acts on; empty for a read."""
+    """Return what each write in the command, or in a command string it wraps, acts on; empty for a read.
+
+    The scan reads line by line, so the quoted query of a ``gh api`` call goes onto one line first.
+    A command with a heredoc stays as written, because a quote in the body is plain text.
+    """
+    if HEREDOC_OPENER_OPERATOR not in command:
+        command = SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN.sub(_one_line_query, command)
     return [
         each_subject
         for each_command_text in all_wrapped_command_texts(command)

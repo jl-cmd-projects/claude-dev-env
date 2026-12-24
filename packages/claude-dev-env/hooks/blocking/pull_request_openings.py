@@ -1187,7 +1187,7 @@ def opening_in_head_worktree(opening: Opening) -> Opening:
     return opening if worktree is None else replace(opening, folder=worktree)
 
 
-def _base_remote(opening: Opening) -> str:
+def base_remote(opening: Opening) -> str:
     remote_text = read(openings.ALL_REMOTE_WORDS, opening.folder, None) or ""
     named = dedupe.named_repository(opening.repository)
     remote_end = openings.NAME_SEPARATOR.join(named) if named else opening.repository
@@ -1235,7 +1235,7 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
         opening: The pull request.
         all_diff_words: The diff command without its range.
     """
-    remote = _base_remote(opening)
+    remote = base_remote(opening)
     if not remote:
         return None
     branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
@@ -1272,7 +1272,7 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
         all_diff_words: The diff command without its range.
     """
     branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
-    remote = _base_remote(opening)
+    remote = base_remote(opening)
     request = _open_request(opening, remote, branch)
     all_names = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     tip = base_tip(request)
