@@ -30,6 +30,13 @@ ALL_CHANGED_FILES_ARGUMENTS = ("diff", "--name-only", "-z")
 ALL_SHALLOW_ARGUMENTS = ("rev-parse", "--is-shallow-repository")
 SHALLOW_ANSWER = "true"
 ALL_LISTED_FILE_ARGUMENTS = ("ls-tree", "--name-only")
+ALL_HEAD_FILES_ARGUMENTS = (
+    *ALL_LISTED_FILE_ARGUMENTS,
+    "-r",
+    "-z",
+    HEAD_REVISION,
+    f"{MODS_FOLDER}/",
+)
 SHOW_ARGUMENT = "show"
 PATHS_SEPARATOR = "--"
 SHORT_COMMIT_LENGTH = 9

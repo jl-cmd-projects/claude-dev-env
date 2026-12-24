@@ -15,7 +15,7 @@ from repository_checks.models import RepositoryFinding
 
 
 def collect_mod_version_findings(
-    repository_root: Path, all_tracked_paths: Sequence[str]
+    repository_root: Path, _all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
     """Report each mod whose version number an earlier commit gave to other files.
 
@@ -35,7 +35,8 @@ def collect_mod_version_findings(
 
     Args:
         repository_root: Git repository root that holds the tracked files.
-        all_tracked_paths: Tracked paths relative to the root.
+        _all_tracked_paths: Unused. The mods come from the commit, and these paths
+            come from the index.
 
     Returns:
         One finding for each mod that reuses a version number or names none, or a
@@ -43,7 +44,9 @@ def collect_mod_version_findings(
     """
     all_mods = [
         manifest_match[1]
-        for each_path in all_tracked_paths
+        for each_path in split_nul_tokens(
+            git_bytes_for(repository_root, version_constants.ALL_HEAD_FILES_ARGUMENTS)
+        )
         if (
             manifest_match := version_constants.MOD_MANIFEST_PATTERN.fullmatch(
                 each_path
@@ -72,10 +75,6 @@ def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding |
     version = _version_at(
         repository_root, version_constants.HEAD_REVISION, manifest_path
     )
-    if not _is_in_commit(
-        repository_root, version_constants.HEAD_REVISION, manifest_path
-    ):
-        return None
     if version is None:
         return RepositoryFinding(
             CHECK_ID_MOD_VERSION,

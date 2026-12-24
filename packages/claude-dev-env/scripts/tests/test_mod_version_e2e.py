@@ -147,6 +147,14 @@ def test_should_judge_the_commit_and_not_an_unsaved_raise(mod_repository: Path) 
     assert stdout_text.startswith(_REFUSAL)
 
 
+def test_should_judge_the_commit_and_not_a_staged_removal(mod_repository: Path) -> None:
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
+    run_git(mod_repository, ("rm", "-q", f"{_MOD}/.claude-plugin/plugin.json"))
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert stdout_text.startswith(_REFUSAL)
+
+
 def test_should_refuse_a_number_a_preview_branch_took(
     mod_repository: Path, tmp_path: Path
 ) -> None:
