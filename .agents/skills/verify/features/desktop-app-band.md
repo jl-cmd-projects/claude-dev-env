@@ -44,5 +44,7 @@ Preconditions:
 - A band taller than its limit scrolls, and the run fails. A word the app splits over two lines fails the count as well. Keep the steps in `e2e/desktop-app.json` short enough to fit.
 - The app loads its screens from its own package here. The app that a signed-in person runs loads them from claude.ai, so it can be newer or older than the release number says. The three releases cover the older ways it drew a Button. A newer way shows up here once Anthropic publishes a release with it.
 - A color name, element or color-changing prop the driver cannot count, such as `underline` or a border, fails with `is not counted yet` or `is not measured yet`. For a color, draw a `Box` with that `backgroundColor`, read its color from the picture, and add it to `THEME` in `desktop-app/colors.mjs`.
+- Words in `promptBorder` fail with `too pale to count`. A bar in that color counts.
+- A mod that changes how many words, marks or bars it asks for more often than every two seconds can fail, because the picture must fall between two equal trees.
 - Some correct drawings fail the count: a bar at 0% or 100% of its track, two bars of one color that touch, a bar under 0.3 high, `█` or `■` as text, a pale emoji such as `❔`, `⬜` or `⚪`, and two `Text` neighbors with no gap between them. Give the test mod steps that avoid them.
 - When a Button has children, give them every word of its `label`. An older app draws the label in their place, and the counts could then match by chance.

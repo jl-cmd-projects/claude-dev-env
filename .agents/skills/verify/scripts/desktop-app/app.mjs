@@ -4,6 +4,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+
+import { countAsked } from './colors.mjs';
 
 const PRODUCT = 'claude-desktop';
 const REPOSITORY = `https://downloads.claude.ai/${PRODUCT}/apt/stable`;
@@ -21,6 +24,8 @@ const START_LIMIT_MS = 120_000;
 const STILL_LIMIT_MS = 20_000;
 const CARET_BYTES = 3_000;
 const BAND_SETTLES_MS = 12_000;
+const PAINT_MS = 1_500;
+const GRAY_EDGES = '<fontconfig><match target="pattern"><edit name="rgba" mode="assign"><const>none</const></edit></match></fontconfig>';
 export const EDGE_COLOR = '#ff00aa';
 export const TOOLS = ['claude', 'convert', 'curl', 'dbus-run-session', 'dpkg-deb', 'import', 'openbox', 'Xvfb', 'xdotool'];
 
@@ -48,8 +53,9 @@ function keep(cached, fill) {
     const remove = () => rmSync(partial, { recursive: true, force: true });
     process.once('exit', remove);
     try {
-        const filled = fill(partial);
-        if (!existsSync(cached)) renameSync(filled, cached);
+        renameSync(fill(partial), cached);
+    } catch (error) {
+        if (!existsSync(cached)) throw error;
     } finally {
         process.off('exit', remove);
         remove();
@@ -83,12 +89,14 @@ function writeJson(path, content) {
     writeFileSync(path, JSON.stringify(content));
 }
 
-/** Makes a throwaway home whose app has no account, a model address where nothing answers, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
+/** Makes a throwaway home whose app has no account, a model address where nothing answers, letters with gray edges in place of colored ones, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
 function makeHome(home, mod, calls, isOnline) {
     const environment = cleanEnvironment(home, isOnline);
     mkdirSync(environment.XDG_RUNTIME_DIR, { mode: 0o700 });
     mkdirSync(environment.TMPDIR);
     mkdirSync(join(home, 'work'));
+    mkdirSync(join(home, '.config', 'fontconfig'), { recursive: true });
+    writeFileSync(join(home, '.config', 'fontconfig', 'fonts.conf'), GRAY_EDGES);
     const certificates = join('.pki', 'nssdb');
     for (const file of isOnline ? CERTIFICATE_FILES.filter(each => existsSync(join(homedir(), certificates, each))) : []) cpSync(join(homedir(), certificates, file), join(home, certificates, file));
 
@@ -179,6 +187,20 @@ async function sendPrompt(environment, log) {
     return engine();
 }
 
+/** Saves the window at a moment when the tree asks for the same counts before and after, so that the picture and the tree belong together. */
+async function savePicture(environment, picture, treeFile) {
+    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
+    const deadline = Date.now() + STILL_LIMIT_MS;
+    while (Date.now() < deadline) {
+        const before = readTree();
+        await sleep(PAINT_MS);
+        run('import', ['-window', 'root', picture], { env: environment });
+        const tree = readTree();
+        if (isDeepStrictEqual(countAsked(before).asked, countAsked(tree).asked)) return tree;
+    }
+    throw new Error(`the mod kept changing what it asks for; the last window is in ${picture}`);
+}
+
 /**
  * Runs one app release with one mod, sends a prompt, and saves the app's own window.
  *
@@ -200,15 +222,15 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
         spawn('dbus-run-session', ['--', binary, '--no-sandbox', '--disable-gpu', `--force-device-scale-factor=${SCALE}`, link], { env: environment, stdio: 'ignore' });
         const spawnedOn = await sendPrompt(environment, box.log);
         await sleep(BAND_SETTLES_MS);
-        run('import', ['-window', 'root', picture], { env: environment });
+        const tree = await savePicture(environment, picture, box.treeFile);
         if (!spawnedOn) throw new Error(`no session started; the window is in ${picture}`);
         if (existsSync(box.deniedFile)) throw new Error(`a tool call failed: ${readFileSync(box.deniedFile, 'utf8')}`);
-        if (!existsSync(box.treeFile)) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
+        if (tree === undefined) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
         if (!hasEngine) keep(engineCache, partial => {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);
             return join(partial, 'engine');
         });
-        return { engine: spawnedOn, tree: JSON.parse(readFileSync(box.treeFile, 'utf8')) };
+        return { engine: spawnedOn, tree };
     } finally {
         process.off('exit', remove);
         remove();
