@@ -64,6 +64,8 @@ test('a move whose current step names a file takes its name from another plan st
 test('a finished step of an old plan never names the move under way in the new plan', () => {
   const journal = run([planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Fix a.ts', 'in_progress'], ['Fix b.ts', 'pending'], ['Draw new page', 'pending'])])
   expect(labels(journal)).toEqual(['First part', 'Next part', 'Draw new page'])
+  const [old, ...current] = journal.steps.map(step => step.id)
+  expect(labels({ ...journal, moves: [{ label: 'a.ts', stepIds: [old ?? ''] }, { label: 'Draw page', stepIds: current }] })).toEqual(['Read signup code', 'Draw page'])
 })
 
 test('a command, a file, a count or a chat message never names a move or the goal', () => {

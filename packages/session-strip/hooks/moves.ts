@@ -29,7 +29,8 @@ function currentIn(steps: readonly StepView[]): number {
 }
 
 function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>, taken: readonly string[]): string {
-  const planned = steps.filter(step => planIds.has(step.id))
+  const inPlan = steps.filter(step => planIds.has(step.id))
+  const planned = inPlan.length > 0 ? inPlan : steps
   const spoken = planned[currentIn(planned)] ?? planned.at(-1)
   return [spoken, ...planned].map(step => givenName(step?.title ?? '', STEP_WORDS)).find(label => label && !taken.includes(label)) ?? ''
 }
