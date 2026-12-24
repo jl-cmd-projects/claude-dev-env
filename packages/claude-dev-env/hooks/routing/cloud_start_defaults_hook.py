@@ -150,20 +150,20 @@ def work_line_for(directory: str, work_repository: str, checked_out_branch: str)
 
 
 def start_output(
-    all_start_inputs: dict[str, object], declared: tuple[str, str], work_line: str, is_auto_mode: bool
+    all_start_inputs: dict[str, object], all_declared: tuple[str, str], work_line: str, is_auto_mode: bool
 ) -> dict[str, object]:
     """Build the output that gives one start its declared values.
 
     Args:
         all_start_inputs: The start_session input.
-        declared: The declared environment and source repository.
+        all_declared: The declared environment and source repository.
         work_line: The line that opens the prompt, or an empty string to keep the prompt.
         is_auto_mode: Whether the session runs in auto mode.
 
     Returns:
         A refusal that names the values in auto mode, else the filled in call.
     """
-    environment, source = declared
+    environment, source = all_declared
     all_names = {"environment": environment, "repository": source, "declaration": DECLARATION_PATH}
     if is_auto_mode:
         prompt_request = PROMPT_REQUEST_TEMPLATE.format(work_line=work_line) if work_line else ""
