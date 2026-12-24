@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 import pytest
 
-from harness.model_judge import judge_executable
+from harness.model_judge import chosen_account_home, judge_child_environment, judge_executable
 
 STATUS_STUB_TEMPLATE = """#!{python}
 import sys
@@ -23,6 +24,7 @@ def _put_claude_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status_
     stub_path.chmod(0o755)
     (executable_folder / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0claude" %*\r\n')
     monkeypatch.setenv("PATH", str(executable_folder))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "named-home"))
     return stub_path
 
 
@@ -46,3 +48,31 @@ def test_should_report_no_judge_when_claude_is_not_on_path(
 ) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "absent"))
     assert judge_executable() is None
+
+
+@pytest.mark.parametrize(
+    ("decision_text", "expected_home"),
+    [
+        (json.dumps({"decision": {"action": "run", "home": "C:/picked"}}), "C:/picked"),
+        (json.dumps({"decision": {"action": "wait", "home": "C:/spent"}}), None),
+        ("picker broke", None),
+    ],
+)
+def test_should_judge_only_on_the_account_the_picker_chooses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision_text: str, expected_home: str | None
+) -> None:
+    if sys.platform != "win32":
+        pytest.skip("only a local Windows session picks an account")
+    _put_claude_on_path(tmp_path, monkeypatch, '{"loggedIn": true}')
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    picker_path = tmp_path / ".claude" / "scripts" / "account_broker.py"
+    picker_path.parent.mkdir(parents=True)
+    picker_path.write_text(f"print({decision_text!r})", encoding="utf-8")
+    chosen_account_home.cache_clear()
+    try:
+        assert judge_child_environment().get("CLAUDE_CONFIG_DIR") == expected_home
+        assert (judge_executable() is not None) is (expected_home is not None)
+    finally:
+        chosen_account_home.cache_clear()
