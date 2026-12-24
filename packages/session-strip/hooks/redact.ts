@@ -288,76 +288,68 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered, fr
 const FURTHEST_BEFORE_A_NAME = 1000
 const MAY_NAME = /p(?:ass|swd|wd?|in)|secret|token|cred|cookie|key|otp|auth|jwt|bearer|[m2t]fa/i
 
-function firstNameIn(text: string): number {
-  const near = text.search(MAY_NAME)
-  if (near === -1) return -1
-  const from = Math.max(0, near - FURTHEST_BEFORE_A_NAME)
-  const at = text.slice(from).search(ANY_NAME)
-  return at === -1 ? -1 : from + at
+function whereNamesStart(text: string): number {
+  return [MAY_NAME, ANY_NAME].reduce((from, name) => {
+    const at = text.slice(from).search(name)
+    return at === -1 ? text.length : Math.max(0, from + at - FURTHEST_BEFORE_A_NAME)
+  }, 0)
 }
 
-function masked(read: Masked, layer: Layer, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
+function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (shown: Masked) => Masked = shown => shown): Masked {
   const noted = (covered: string): Covered => {
     found.add(covered.trim().replace(/^\\?["']|\\?["']$/g, ''))
     return holdsMoreThanAValue(covered) ? 'words' : 'value'
   }
   let searched: string | undefined
-  let firstName = -1
-  const applied = (stages: readonly Stage[], said: Masked): Masked => {
-    let held = said
-    for (const [reads, rules] of stages) {
+  let namesFrom = 0
+  const applied = (stages: readonly Stage[], said: Masked): Masked =>
+    stages.reduce((held, [reads, rules]) => {
       if (reads === 'names' && held.text !== searched) {
         searched = held.text
-        firstName = firstNameIn(searched)
+        namesFrom = whereNamesStart(searched)
       }
-      if (reads === 'names' && firstName === -1) continue
-      const from = reads === 'names' ? Math.max(0, firstName - FURTHEST_BEFORE_A_NAME) : 0
-      held = rules.reduce((shown, rule) => hide(shown, rule, noted, from), held)
-    }
-    return held
-  }
+      const from = reads === 'names' ? namesFrom : 0
+      return from < held.text.length ? rules.reduce((shown, rule) => hide(shown, rule, noted, from), held) : held
+    }, said)
   const shown = hide(applied(layer.stages, read), layer.run, run => (layer.isGenerated(run) ? noted(run) : 'plain'))
   return applied(layer.last, hunt(shown))
 }
 
-function anyOf(values: readonly string[]): RegExp | undefined {
+function withoutFound(held: Masked, values: readonly string[], covered: Covered): Masked {
   const hunted = values.filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  return hunted.length === 0 ? undefined : new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
+  return hunted.length === 0 ? held : hide(held, new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g'), () => covered)
 }
 
 type Readings = { joined: Masked; spaced: Masked }
 
 function layered({ joined, spaced }: Readings, layer: Layer): Readings {
   if (spaced.text === joined.text) {
-    const both = masked(joined, layer, new Set())
+    const both = masked(joined, layer)
     return { joined: both, spaced: both }
   }
   const found = new Set<string>()
   const divided = masked(spaced, layer, found)
-  const anyHunted = anyOf([...new Set([...found].flatMap(value => [value, ...value.split(/\s+/)]))])
-  if (anyHunted === undefined) return { joined: masked(joined, layer, new Set()), spaced: divided }
-  return { joined: masked(joined, layer, new Set(), shown => hide(shown, anyHunted, () => (divided.wordCuts.length > 0 ? 'words' : 'value'))), spaced: divided }
+  const words = [...found].flatMap(value => [value, ...value.split(/\s+/)])
+  return { joined: masked(joined, layer, new Set(), shown => withoutFound(shown, words, divided.wordCuts.length > 0 ? 'words' : 'value')), spaced: divided }
 }
 
-const unmasked = (text: string): Masked => ({ text, wordCuts: [] })
 const reworded = ({ joined, spaced }: Readings, change: (said: string) => string): Readings => ({ joined: { ...joined, text: change(joined.text) }, spaced: { ...spaced, text: change(spaced.text) } })
 
 function afterWideSigns(original: Readings, first: Readings): Readings {
   const { joined, spaced } = reworded(original, withPlainSigns)
   const found = new Set<string>()
   masked(joined, BY_NAME, found)
-  const isDivided = spaced.text !== joined.text
-  if (isDivided) masked(spaced, BY_NAME, found)
+  masked(spaced, BY_NAME, found)
   const signed = reworded(first, withPlainSigns)
-  const anyFound = anyOf([...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), ...(isDivided ? value.split(/\s+/) : [])]))
-  const sought = (held: Masked): Masked => (anyFound === undefined ? held : hide(held, anyFound, () => 'value'))
-  return layered({ joined: sought(signed.joined), spaced: sought(signed.spaced) }, BY_NAME)
+  const isDivided = spaced.text !== joined.text
+  const values = [...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), ...(isDivided ? value.split(/\s+/) : [])])
+  return layered({ joined: withoutFound(signed.joined, values, 'value'), spaced: withoutFound(signed.spaced, values, 'value') }, BY_NAME)
 }
 
 function hidden(text: string): Masked {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const plain = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
-  const original = { joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }
+  const original = { joined: { text: plain, wordCuts: [] }, spaced: { text: uncoded.replace(CONTROL, ' '), wordCuts: [] } }
   const first = layered(original, BY_NAME)
   const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, first) : first
   const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)

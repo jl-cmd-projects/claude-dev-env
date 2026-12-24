@@ -239,6 +239,10 @@ const TAGS_CALLS_AND_KEYS = [
   `tool -pkcs12-password ${CANARY}`,
   `key=abc123,token: ${CANARY}`,
   `key=abc1,${CANARY}`,
+  `24"-p"/${CANARY}`,
+  `tool "-p"${CANARY}`,
+  `say ${CANARY}, password\uff1a${CANARY}\u0000 b`,
+  `${`${'aB3d'.repeat(16)}\n`.repeat(40)}password=${CANARY}`,
 ]
 
 const SPAN_THEN_MORE = [
@@ -303,6 +307,10 @@ const KEPT = [
   'Run it with -python3.12 -preset4 now',
   'Rename getUserByEmailAndTenantV2Id first',
   'Test on iPhone15ProMaxAndIPadM4 first',
+  'Open build20261224deployment first',
+  'Fix parseToken(req, res',
+  'Run it with -c"claude -p", then stop',
+  'Press the key\uff1aEnter',
   'Set sort key = created2024',
   'Fix <PasswordInput> focus in the <b>form</b>',
   'Tests pass(12 unit)',
@@ -348,6 +356,11 @@ test('words between a name and its sign stay', () => {
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
   expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
+  expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
+})
+
+test('a long run that mixes letters and digits is hidden unless it is spelled in words', () => {
+  for (const run of ['Zq7canaryA1b2C3d4E5f6', 'Zip7Kq3Rat9Xw5Tub2Vm8Fog4', 'PasscodePasscodeA1b2C3d4E5f6', 'Qrst7Xvbn9Mklp2Zfgh5Wrtz']) expect(redact(`Find id ${run}`)).toBe('Find id [hidden]')
 })
 
 const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
