@@ -83,6 +83,7 @@ BABYSIT_COMMAND_HINT_PATTERN = re.compile(
 ALL_WATCH_PR_PROGRAM_NAMES = frozenset({"watch-pr", "watch-pr.cmd"})
 ALL_WATCH_PR_INTERPRETER_NAMES = frozenset({"bash", "bun", "node", "sh"})
 ALL_SINGLE_READ_WATCH_PR_OPTIONS = frozenset({"--status-only", "--help", "-h"})
+ALL_WATCH_OFF_ARGUMENTS = frozenset({"--watch=false", "--watch=f", "--watch=0"})
 COMMAND_LOOKUP_LENGTH = 2
 ALL_COMMAND_LOOKUPS = frozenset({("command", "-v"), ("command", "-V")})
 HEREDOC_PATTERN = re.compile(r"(?<!<)<<(?!<)")

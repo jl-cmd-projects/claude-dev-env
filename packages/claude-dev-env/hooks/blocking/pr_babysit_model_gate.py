@@ -50,9 +50,13 @@ from hooks_constants.gh_api_budget_gate_constants import (
     GH_WATCH_OPTION,
     WATCH_PROGRAM_NAME,
 )
-from hooks_constants.gh_argument_lists import all_gh_call_argument_lists, brace_split_segments
+from hooks_constants.gh_argument_lists import (
+    all_gh_call_argument_lists,
+    brace_split_segments,
+    watch_interval_and_command,
+)
 from hooks_constants.gh_command_words import gh_api_method, gh_command_words_and_options
-from hooks_constants.gh_shell_loop_scan import is_tight_gh_loop_text, total_sleep_seconds
+from hooks_constants.gh_shell_loop_scan import tight_gh_loop_segments, total_sleep_seconds
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
@@ -68,6 +72,7 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     ALL_SCRIPT_RUNNER_SUBCOMMANDS,
     ALL_SHELL_COMMAND_INPUT_KEYS,
     ALL_SINGLE_READ_WATCH_PR_OPTIONS,
+    ALL_WATCH_OFF_ARGUMENTS,
     ALL_WATCH_PR_INTERPRETER_NAMES,
     ALL_WATCH_PR_PROGRAM_NAMES,
     ANTIGRAVITY_BABYSITTER,
@@ -110,6 +115,7 @@ from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_segments import token_basename
 from hooks_constants.shell_command_wrappers import (
     all_wrapped_command_segments,
+    all_wrapped_command_texts,
     segment_program_and_arguments,
 )
 
@@ -193,9 +199,9 @@ def _is_pr_read(all_command_words: list[str]) -> bool:
     )
 
 
-def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -> bool:
-    all_pr_read_options = []
-    for each_arguments in all_gh_call_argument_lists(command):
+def _pr_reads(all_argument_lists: list[list[str]]) -> list[tuple[list[str], list[str]]]:
+    all_reads = []
+    for each_arguments in all_argument_lists:
         all_command_words, all_option_names = gh_command_words_and_options(each_arguments)
         if (
             _is_pr_read(all_command_words)
@@ -205,14 +211,40 @@ def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -
             )
             and gh_api_method(each_arguments) in (None, *ALL_GH_API_READ_METHODS)
         ):
-            all_pr_read_options.append(all_option_names)
-    if not all_pr_read_options:
+            all_reads.append((each_arguments, all_option_names))
+    return all_reads
+
+
+def _watches_checks(all_arguments: list[str], all_option_names: list[str]) -> bool:
+    return GH_WATCH_OPTION in all_option_names and ALL_WATCH_OFF_ARGUMENTS.isdisjoint(
+        unquoted_token(each).lower() for each in all_arguments
+    )
+
+
+def _is_watch_of_a_pr_read(all_segment_tokens: list[str]) -> bool:
+    program_name, all_arguments = segment_program_and_arguments(all_segment_tokens)
+    if program_name != WATCH_PROGRAM_NAME:
         return False
-    if any(GH_WATCH_OPTION in each_options for each_options in all_pr_read_options):
+    _interval_seconds, watched_command = watch_interval_and_command(all_arguments)
+    return bool(_pr_reads(all_gh_call_argument_lists(watched_command, True)))
+
+
+def _is_tight_loop_of_a_pr_read(command_text: str) -> bool:
+    return any(
+        _pr_reads(all_gh_call_argument_lists(" ".join(each_segment)))
+        for each_segment in tight_gh_loop_segments(command_text)
+    )
+
+
+def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -> bool:
+    all_reads = _pr_reads(all_gh_call_argument_lists(command))
+    if not all_reads:
+        return False
+    if any(_watches_checks(*each_read) for each_read in all_reads):
         return True
-    if any(segment_program_and_arguments(each)[0] == WATCH_PROGRAM_NAME for each in all_segments):
+    if any(_is_watch_of_a_pr_read(each) for each in all_segments):
         return True
-    if is_tight_gh_loop_text(command):
+    if any(_is_tight_loop_of_a_pr_read(each) for each in all_wrapped_command_texts(command)):
         return True
     wait_seconds = total_sleep_seconds(all_segments)
     return wait_seconds is None or wait_seconds >= MINIMUM_BABYSIT_WAIT_SECONDS

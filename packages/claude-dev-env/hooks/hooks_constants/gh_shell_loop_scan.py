@@ -353,6 +353,24 @@ def is_tight_gh_loop_text(command_text: str) -> bool:
     )
 
 
+def tight_gh_loop_segments(command_text: str) -> list[list[str]]:
+    """Return the segments of every tight gh loop in one command text.
+
+    ::
+
+        gh pr view 1; while :; do gh run view 2; done    the loop only, not the first read
+
+    Args:
+        command_text: The shell command text, past any wrapper.
+    """
+    return [
+        each_segment
+        for each_span in _loop_spans(_ordered_segments(command_text))
+        if _is_tight_gh_loop_span(each_span)
+        for each_segment in each_span
+    ]
+
+
 def _is_tight_gh_loop_span(all_segments: list[list[str]]) -> bool:
     """Return True when one loop's segments call gh with too little sleep."""
     if not any(_segment_calls_gh(each_segment) for each_segment in all_segments):
