@@ -107,13 +107,16 @@ ALL_GH_API_METHOD_OPTIONS = frozenset({"-X", "--method"})
 GH_API_ATTACHED_METHOD_PATTERN = re.compile(r"(?:-X|--method=)(?P<method>.+)")
 GH_API_FIELD_OPTION_PATTERN = re.compile(r"-[fF].*|--(?:field|raw-field|input)(?:=.*)?")
 GH_API_GRAPHQL_ENDPOINT = "graphql"
-GRAPHQL_QUERY_FIELD_PATTERN = re.compile(r"\bquery=\s*(?:query\b|\{)")
-GRAPHQL_QUOTED_QUERY_PATTERN = re.compile(
-    r"""^((?:[^'"#\n\\]|\\\r?\n|'[^'\n]*'|"(?:\\.|[^"\\\n])*")*\s(?:-[fF]\s*|--(?:raw-)?field[ =])query=)"""
-    r"""('\s*(?:query\b|\{)[^']*'|"\s*(?:query\b|\{)(?:\\.|[^"\\])*")""",
-    re.DOTALL | re.MULTILINE,
+GRAPHQL_QUERY_KEY_PATTERN = re.compile(r"['\"]?(?:-[fF]|--(?:raw-)?field=)?query=")
+GRAPHQL_QUERY_FIELD_PATTERN = re.compile(r"(?:-[fF]|--(?:raw-)?field=)?query=\s*(?:query\b|\{)")
+SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN = re.compile(
+    r"""(?<![^\s;&|()])#[^\n]*|\\."""
+    r"""|((?:-[fF] *|field[ =])(?=(?:query=['"]|['"]query=)\s*(?:query\b|mutation\b|subscription\b|\{))"""
+    r"""(?:query=)?)?('[^']*'|"(?:\\.|[^"\\])*")""",
+    re.DOTALL,
 )
-GRAPHQL_UNREAD_PATTERN = re.compile(r"\bmutation\b|--input|`|\$[({]|(?:[{}]|\bquery)\s*\$|\bquery=.*\bquery=", re.DOTALL)
+GRAPHQL_UNREAD_PATTERN = re.compile(r"\bmutation\b|`|\$[({]|(?:[{}]|\bquery)\s*\$|[\\'\"]$")
+GH_API_INPUT_OPTION = "--input"
 ALL_HTTP_WRITE_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
 PULL_REQUEST_SCRIPT_NAME = "pull_request.py"
 ALL_PULL_REQUEST_SCRIPT_WRITE_ACTIONS = frozenset({"create", "edit", "comment", "review"})

@@ -16,7 +16,9 @@ line agree on it, so a quoted literal never reads as a command.
 from __future__ import annotations
 
 import itertools
+import re
 
+from hooks_constants.piped_pytest_blocker_constants import HEREDOC_OPENER_OPERATOR
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
     all_operator_aware_tokenizations,
@@ -44,12 +46,13 @@ from hooks_constants.verify_before_acting_constants import (
     GH_API_ATTACHED_METHOD_PATTERN,
     GH_API_FIELD_OPTION_PATTERN,
     GH_API_GRAPHQL_ENDPOINT,
+    GH_API_INPUT_OPTION,
     GH_API_SUBCOMMAND,
     GH_PROGRAM_NAME,
     GH_SUBCOMMAND_DEPTH,
     GIT_PROGRAM_NAME,
     GRAPHQL_QUERY_FIELD_PATTERN,
-    GRAPHQL_QUOTED_QUERY_PATTERN,
+    GRAPHQL_QUERY_KEY_PATTERN,
     GRAPHQL_UNREAD_PATTERN,
     POWERSHELL_SCRIPT_BLOCK_OPENER,
     POWERSHELL_WORD_BRACKETS,
@@ -57,6 +60,7 @@ from hooks_constants.verify_before_acting_constants import (
     REDIRECTION_TARGET_QUOTES,
     SED_IN_PLACE_OPTION_PATTERN,
     SED_PROGRAM_NAME,
+    SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN,
     WORD_SEPARATOR,
 )
 
@@ -84,11 +88,15 @@ def _gh_api_method(all_api_arguments: list[str]) -> str | None:
 
 def _is_graphql_read(all_api_arguments: list[str]) -> bool:
     """Return True for one spelled-out GraphQL query with no mutation, shell expansion, or ``--input``."""
-    argument_text = WORD_SEPARATOR.join(all_api_arguments)
+    all_query_fields = [
+        each for each in all_api_arguments if GRAPHQL_QUERY_KEY_PATTERN.match(each) is not None
+    ]
     return (
         GH_API_GRAPHQL_ENDPOINT in all_api_arguments
-        and GRAPHQL_QUERY_FIELD_PATTERN.search(argument_text) is not None
-        and GRAPHQL_UNREAD_PATTERN.search(argument_text) is None
+        and not any(unquoted_token(each).startswith(GH_API_INPUT_OPTION) for each in all_api_arguments)
+        and len(all_query_fields) == 1
+        and GRAPHQL_QUERY_FIELD_PATTERN.match(all_query_fields[0]) is not None
+        and GRAPHQL_UNREAD_PATTERN.search(all_query_fields[0]) is None
     )
 
 
@@ -210,16 +218,23 @@ def _line_is_mutating(command_line: str) -> bool:
     )
 
 
+def _one_line_query(shell_text: re.Match[str]) -> str:
+    """Return a quoted ``query`` field on one line, and any other quote, escape or comment as written."""
+    if shell_text[1] is None:
+        return shell_text[0]
+    return WORD_SEPARATOR.join(shell_text[0].split())
+
+
 def is_mutating_shell_command(command: str) -> bool:
     """Return True when any line of the command, or of a command string it wraps, writes.
 
     The scan reads line by line, so the quoted query of a ``gh api`` call goes onto one line first.
+    A command with a heredoc stays as written, because a quote in the body is plain text.
     """
-    one_line_query_command = GRAPHQL_QUOTED_QUERY_PATTERN.sub(
-        lambda each_match: each_match[1] + WORD_SEPARATOR.join(each_match[2].split()), command
-    )
+    if HEREDOC_OPENER_OPERATOR not in command:
+        command = SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN.sub(_one_line_query, command)
     return any(
         _line_is_mutating(each_line)
-        for each_command_text in all_wrapped_command_texts(one_line_query_command)
+        for each_command_text in all_wrapped_command_texts(command)
         for each_line in scannable_command_lines(join_line_continuations(each_command_text))
     )
