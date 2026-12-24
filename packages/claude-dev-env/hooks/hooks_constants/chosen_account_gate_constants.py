@@ -6,12 +6,17 @@ ACCOUNT_HOME_VARIABLE: str = "CLAUDE_CONFIG_DIR"
 ENTRYPOINT_VARIABLE: str = "CLAUDE_CODE_ENTRYPOINT"
 SDK_ENTRYPOINT_PREFIX: str = "sdk-"
 CLAUDE_PROGRAM_NAME: str = "claude.exe"
+CLAUDE_VERSIONS_FOLDER: str = "/.local/share/claude/versions/"
+CLAUDE_SCRIPT_PATTERN: str = r"[\\/]@anthropic-ai[\\/][^\\/]+[\\/]cli\.js$"
+SESSION_CHILD_VARIABLE: str = "CLAUDECODE"
+PERSON_ENTRYPOINT: str = "cli"
+SERVICE_ROOT_NAME: str = "services.exe"
 PERSON_SHELL_NAME: str = "explorer.exe"
 DESKTOP_RUNTIME_FOLDER: str = "/claude/claude-code/"
 ALL_TERMINAL_INSTALL_FOLDERS: tuple[str, ...] = ("/.local/bin/", "/.local/share/claude/")
 REMOTE_CONTROL_FLAG: str = "--sdk-url"
 ALL_UNATTENDED_FLAGS: frozenset[str] = frozenset(
-    {"-p", "--print", "--input-format", "--output-format"}
+    {"-p", "-cp", "-pc", "--print", "--input-format", "--output-format"}
 )
 BLOCK_REASON: str = (
     "This run names no account, so it was stopped before it used any tokens. "

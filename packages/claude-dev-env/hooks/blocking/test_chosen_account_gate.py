@@ -35,7 +35,10 @@ ALL_CLAUDE_PATHS = (
     "c:/users/a/appdata/roaming/claude/claude-code/2.1/x/claude.exe",
     "c:/python313/lib/site-packages/claude_agent_sdk/_bundled/claude.exe",
     "claude.exe",
+    "c:/users/a/.local/bin/claude.exe.old.1797995873378.70380",
+    "c:/users/a/.local/share/claude/versions/2.1.358",
 )
+SCRIPT = "C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js"
 ALL_SHELL_NAMES = (
     "cmd.exe",
     "pwsh.exe",
@@ -51,7 +54,7 @@ SHELLS = st.lists(
 SOME_SHELLS = SHELLS.filter(bool)
 OWN_PATHS = st.sampled_from(ALL_CLAUDE_PATHS)
 ARGUMENTS = st.lists(st.sampled_from(["--model", "opus", "hello", "--resume", "--bg"]), max_size=4)
-UNATTENDED = st.sampled_from(["-p", "--print", "--output-format=json", "--input-format"])
+UNATTENDED = st.sampled_from(["-p", "-cp", "--print", "--output-format=json", "--input-format"])
 MARKS = st.dictionaries(
     st.sampled_from(
         ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"]
@@ -101,7 +104,49 @@ def test_no_unattended_run_starts_without_an_account(
 def test_no_detached_run_starts_without_an_account(
     all_marks: dict[str, str], path: str, all_arguments: list[str], all_shells: list[Program]
 ) -> None:
-    assert not is_account_chosen(all_marks, [Program(path, tuple(all_arguments)), *all_shells])
+    own = Program(path, tuple(all_arguments))
+    marked = Program(path, tuple(all_arguments), is_session_child=True)
+    service = Program("c:/windows/system32/services.exe")
+    assert not is_account_chosen(all_marks, [marked, *all_shells])
+    assert not is_account_chosen(all_marks, [own, *all_shells, service])
+    assert not is_account_chosen(
+        {**all_marks, "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, [own, *all_shells]
+    )
+
+
+@given(OWN_PATHS, ARGUMENTS, SHELLS)
+def test_a_person_still_passes_after_explorer_restarts(
+    path: str, all_arguments: list[str], all_shells: list[Program]
+) -> None:
+    own = Program(path, tuple(all_arguments))
+    assert is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": "cli"}, [own, *all_shells])
+
+
+@given(MARKS, ARGUMENTS, SOME_SHELLS)
+def test_a_script_run_under_a_session_is_not_taken_for_that_session(
+    all_marks: dict[str, str], all_arguments: list[str], all_shells: list[Program]
+) -> None:
+    own = Program("c:/program files/nodejs/node.exe", (SCRIPT, *all_arguments))
+    assert not is_account_chosen(all_marks, [own, *all_shells, SESSION, DESKTOP, EXPLORER])
+
+
+class _ExitedProcess:
+    def exe(self) -> str:
+        import psutil
+
+        raise psutil.NoSuchProcess(0)
+
+
+def test_a_parent_that_exits_mid_read_keeps_the_programs_already_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psutil = pytest.importorskip("psutil")
+    live = psutil.Process()
+    monkeypatch.setattr(psutil.Process, "parents", lambda _process: [live, _ExitedProcess()])
+    monkeypatch.setenv("CLAUDECODE", "1")
+    all_programs = gate.read_chain()
+    assert [each.name for each in all_programs] == [Path(live.exe()).name.casefold()]
+    assert all_programs[0].is_session_child
 
 
 @given(MARKS, ARGUMENTS, SHELLS, SOME_SHELLS)
