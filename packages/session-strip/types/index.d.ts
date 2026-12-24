@@ -8,6 +8,7 @@ export type RecordStatus = Status | 'paused'
 export type StepOrigin = 'plan' | 'past' | 'grouped'
 export type Ending = 'none' | 'finished' | 'interrupted'
 export type RecordHelper = { id: string; isRunning: boolean }
+export type Setback = { id: string; outcome: ActionOutcome }
 export type Action = {
   id: string
   ask: number
@@ -19,6 +20,7 @@ export type Action = {
   outcome: ActionOutcome
   helpers: readonly RecordHelper[]
   helperCalls: number
+  setbacks: readonly Setback[]
 }
 export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string }
 export type Now = { sentence: string; age: number }

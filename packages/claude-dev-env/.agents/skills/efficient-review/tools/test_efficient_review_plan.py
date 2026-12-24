@@ -13,9 +13,9 @@ def test_claude_plan_supplies_strong_model_full_profile() -> None:
 
     assert plan["runtime"] == "claude"
     assert plan["model"] == "opus"
-    assert plan["effort"] == "high"
+    assert plan["effort"] == "low"
     assert plan["profile"] == "full"
-    assert plan["command"] == ["claude", "-p", "--model", "opus", "--effort", "high"]
+    assert plan["command"] == ["claude", "-p", "--model", "opus", "--effort", "low"]
     assert "--strict-mcp-config" not in plan["command"]
     assert "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" not in plan["environment"]
 

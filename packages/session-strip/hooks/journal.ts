@@ -1,9 +1,9 @@
 import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, RecordStep } from '../types'
 import type { PlanChange, PlanItem } from './calls.ts'
-import { helperCalled, helperEnded, helperNamed, helperStarted } from './helpers.ts'
+import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
 import { isFollowUp } from './plain.ts'
-import { redact } from './redact.ts'
+import { IDENTIFIER, redact } from './redact.ts'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps.ts'
 
 export type ShortStep = { stepId: string; short: string }
@@ -37,6 +37,7 @@ export type JournalEvent =
   | { kind: 'said'; intention: string; learned: string }
 
 const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batch'])
+const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
 const STUCK_WINDOW = 40
 
@@ -152,13 +153,10 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   const action = journal.actions.find(each => each.id === event.id)
   if (!action) return journal
   const isLaunched = event.helperId !== '' && event.outcome === 'passed'
-  const isNew = isLaunched && !action.helpers.some(helper => helper.id === event.helperId)
-  const helpers = isNew ? [...action.helpers, { id: event.helperId, isRunning: true }] : action.helpers
-  const isLeftRunning = isLaunched && helpers.some(helper => helper.isRunning)
   return withAction(
-    journal,
-    each => each === action,
-    each => ({ ...each, kind: event.shape, helpers, outcome: isLeftRunning ? 'running' : event.outcome }),
+    isLaunched ? withHelper(journal, action, event.helperId) : journal,
+    each => each.id === event.id,
+    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape }),
   )
 }
 
@@ -187,8 +185,8 @@ function turnStarted(journal: Journal): Journal {
 function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): Journal {
   const settled = withAction(
     journal,
-    action => action.outcome === 'running' && !(action.kind === 'helper' && action.helpers.some(helper => helper.isRunning)),
-    action => ({ ...action, outcome: 'stopped' }),
+    action => action.outcome === 'running',
+    action => ({ ...action, outcome: outcomeWith(action, 'stopped') }),
   )
   const steps = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
   return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
@@ -229,17 +227,19 @@ function labelled(journal: Journal, event: Labels): Journal {
   return learn({ ...regrouped, now: worded.now }, opened.currentStepId, event.learned)
 }
 
+const stepIdHidden = (id: string): string => (IDENTIFIER.test(id.replace(/^task:/, '')) ? id : redact(id))
+
 function hiddenIn(held: unknown, field = ''): unknown {
   if (RUNTIME_ID_FIELDS.has(field)) return held
-  if (typeof held === 'string') return redact(held)
-  if (Array.isArray(held)) return held.map(each => hiddenIn(each))
+  if (typeof held === 'string') return STEP_ID_FIELDS.has(field) ? stepIdHidden(held) : redact(held)
+  if (Array.isArray(held)) return held.map(each => hiddenIn(each, field))
   if (typeof held !== 'object' || held === null) return held
   return Object.fromEntries(Object.entries(held).map(([name, value]) => [name, hiddenIn(value, name)]))
 }
 
 function withWordsHidden(event: JournalEvent): JournalEvent {
   const safe = hiddenIn(event) as JournalEvent
-  return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: redact(safe.id) } : safe
+  return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: stepIdHidden(safe.id) } : safe
 }
 
 export function record(journal: Journal, handed: JournalEvent): Journal {

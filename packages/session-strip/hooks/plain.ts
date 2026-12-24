@@ -134,7 +134,7 @@ export function openingWords(said: string, most: number): string {
   return words.length > most ? `${words.slice(0, most).join(' ').replace(TRAILING_MARK, '')}…` : safe
 }
 
-const RESUMES = /^(?:please )?(?:continue (?:(?:from )?(?:where|there|here)|with (?:that|this|it)\b|until|what)|keep (?:going|at it)|carry on|try again|finish (?:what|up)\b|copy that(?=,|$))/i
+const RESUMES = /^(?:please )?(?:continue (?:(?:from )?(?:where|there|here)|with (?:that|this|it)\b|until|what)|keep (?:going|at it)|carry on|try again|finish what\b|copy that(?=,|$))/i
 
 export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || RESUMES.test(said.trim())
 

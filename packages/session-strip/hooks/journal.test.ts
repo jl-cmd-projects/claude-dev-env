@@ -53,6 +53,21 @@ test('bug 2: work done before any step starts comes ahead of the planned steps',
   expect(steps(run([planned('completed', 'in_progress', 'pending')], early))).toEqual(['completed Step A', 'completed ', 'in_progress Step B', 'pending Step C'])
 })
 
+test('work done after a step completes and before the next starts gets a group of its own', () => {
+  const underWay = run([planned('in_progress', 'pending'), started('a'), ended('a')])
+  const completions: JournalEvent[] = [planned('completed', 'pending'), { kind: 'moved', isAdvance: false, done: [1], start: 0 }]
+  for (const completion of completions) {
+    const between = run([completion, started('b'), started('c')], underWay)
+    expect(steps(between)).toEqual(['completed Step A', 'in_progress ', 'pending Step B'])
+    expect(actions(between)).toEqual(['Step A: a passed', ': b running', ': c running'])
+    const resumed = run([planned('completed', 'in_progress'), started('d')], between)
+    expect(steps(resumed)).toEqual(['completed Step A', 'completed ', 'in_progress Step B'])
+    expect(actions(resumed).at(-1)).toBe('Step B: d running')
+  }
+  const tasked = run([{ kind: 'taskAdded', id: '1', title: 'Build it' }, task('1', 'in_progress'), task('1', 'completed'), started('b')])
+  expect(steps(tasked)).toEqual(['completed Build it', 'in_progress '])
+})
+
 test('bug 6: one task at a time is under way', () => {
   const two = run([
     { kind: 'taskAdded', id: '1', title: 'Build it' },
@@ -117,6 +132,11 @@ test('an interrupted turn stops a helper action that never got its helper, and l
   expect(run([asked('review the signup page', true)], cut).actions.map(action => action.id)).toEqual(['survey'])
 })
 
+test('the end of a turn leaves a run action running while its helper runs', () => {
+  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, question: '' }])
+  expect(closed.actions.map(action => [action.id, action.outcome])).toEqual([['msg', 'running']])
+})
+
 test('a helper met without its starting call is named once the name arrives', () => {
   const met = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }])
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
@@ -138,6 +158,55 @@ test('a helper started again under another call stays with the action that first
   expect(again.actions.map(action => [action.id, action.helpers.length, action.helperCalls])).toEqual([['a', 1, 2], ['msg', 0, 0]])
 })
 
+test('a helper that called before its action named it ends up in that action alone', () => {
+  const called: JournalEvent = { kind: 'helperCalled', helperId: 'h1' }
+  const early = [started('a', 'helper'), called]
+  const named = ended('a', 'passed', 'helper', 'h1')
+  for (const rest of [[named, called, spawned('h1', 'a')], [called, named], [spawned('h1', 'a'), called, named], [called, spawned('h1', 'a')]])
+    expect(run([...early, ...rest]).actions.map(action => [action.id, action.helpers, action.helperCalls])).toEqual([['a', [{ id: 'h1', isRunning: true }], 2]])
+})
+
+test('an action that names a helper another action started leaves it there', () => {
+  const again = run([started('a', 'helper'), spawned('h1', 'a'), started('b', 'helper'), ended('b', 'passed', 'helper', 'h1')])
+  expect(again.actions.map(action => [action.id, action.outcome, action.helpers.length])).toEqual([['a', 'running', 1], ['b', 'passed', 0]])
+})
+
+test('an action whose helper runs reads running, whether the helper start or the end of the action comes first', () => {
+  const [begun, start, end] = [started('a', 'helper'), spawned('h1', 'a'), ended('a', 'passed', 'helper')]
+  for (const order of [[begun, end, start], [begun, start, end]]) {
+    const running = run(order)
+    const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'failed' }], running)
+    expect([running.actions[0]?.outcome, closed.actions[0]?.outcome]).toEqual(['running', 'failed'])
+  }
+})
+
+test('a helper that ended before its start arrives gives its outcome to the action that started it', () => {
+  const late = run([started('a', 'helper'), ended('a', 'passed', 'helper'), { kind: 'helperCalled', helperId: 'h1' }, { kind: 'helperEnded', helperId: 'h1', outcome: 'failed' }, spawned('h1', 'a')])
+  expect(late.actions.map(action => [action.id, action.outcome, action.helpers])).toEqual([['a', 'failed', [{ id: 'h1', isRunning: false }]]])
+})
+
+for (const outcome of ['failed', 'stopped'] as const) {
+  test(`a helper that ${outcome} is never overwritten by a launch or another helper that passed`, () => {
+    const [begun, start, launched] = [started('a', 'helper'), spawned('h1', 'a'), ended('a', 'passed', 'helper', 'h1')]
+    const called: JournalEvent = { kind: 'helperCalled', helperId: 'h1' }
+    const closed = (helperId: string, how: 'passed' | 'failed' | 'stopped'): JournalEvent => ({ kind: 'helperEnded', helperId, outcome: how })
+    const orders = [
+      [begun, start, closed('h1', outcome), launched],
+      [begun, start, launched, closed('h1', outcome)],
+      [begun, called, closed('h1', outcome), launched],
+      [begun, called, closed('h1', outcome), start, launched],
+      [begun, start, spawned('h2', 'a'), closed('h1', outcome), launched, closed('h2', 'passed')],
+    ]
+    for (const order of orders) expect(run(order).actions.map(action => [action.id, action.outcome])).toEqual([['a', outcome]])
+    expect(run([begun, start, launched, closed('h1', outcome), called, closed('h1', 'passed')]).actions[0]?.outcome).toBe('passed')
+  })
+}
+
+test('a call that failed stays failed when its helper passes later', () => {
+  const late = run([started('a', 'helper'), spawned('h1', 'a'), ended('a', 'failed', 'helper'), { kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }])
+  expect(late.actions[0]?.outcome).toBe('failed')
+})
+
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])
@@ -155,7 +224,7 @@ test('a deleted plan step is never started', () => {
 test('the same run failing again is stuck until another run passes', () => {
   const failing = (id: string): JournalEvent[] => [started(id, 'run', 'check'), ended(id, 'failed', 'run')]
   expect(stuckOn(run([planned('in_progress'), ...failing('a')]))).toBeNull()
-  const twice = run([planned('in_progress'), ...failing('a'),started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
+  const twice = run([planned('in_progress'), ...failing('a'), started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
   expect(stuckOn(twice)?.id).toBe('b')
   expect(stuckOn(run([started('other', 'run'), ended('other', 'passed', 'run')], twice))).toBeNull()
 })
@@ -191,6 +260,18 @@ test('the record hides every text it is handed, task ids used as words included'
   expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
 })
 
+test('two tasks with generated ids stay two tasks, and labels reach each of them', () => {
+  const [one, two] = ['1', '2'].map(digit => `${digit}b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed`) as [string, string]
+  const journal = run([
+    { kind: 'taskAdded', id: one, title: 'Build it' },
+    { kind: 'taskAdded', id: two, title: 'Test it' },
+    task(two, 'in_progress'),
+    labels(0, { shortSteps: [{ stepId: `task:${one}`, short: 'Build' }], moves: [{ label: 'All', stepIds: [`task:${one}`] }], askedInStepId: `task:${two}`, doing: 'Testing', learnedStepId: `task:${two}`, learned: 'It loads slowly' }),
+  ])
+  expect(journal.steps.map(step => [step.title, step.status, step.short, step.learned])).toEqual([['Build it', 'pending', 'Build', ''], ['Test it', 'in_progress', '', 'It loads slowly']])
+  expect([journal.doing, journal.moves[0]?.stepIds]).toEqual(['Testing', [journal.steps[0]?.id]])
+})
+
 test('runtime ids that look generated are kept, so calls and helpers still match', () => {
   const [callId, helperId, childId] = ['a1', 'b2', 'c3'].map(pair => `toolu_${pair.repeat(16)}`) as [string, string, string]
   const journal = run([
@@ -202,7 +283,7 @@ test('runtime ids that look generated are kept, so calls and helpers still match
     ended(callId),
   ])
   expect(steps(journal)).toEqual(['in_progress Learn the page'])
-  expect(journal.actions.map(action => [action.id, action.outcome, action.helpers.map(helper => helper.id)])).toEqual([[callId, 'passed', [helperId, childId]]])
+  expect(journal.actions.map(action => [action.id, action.outcome, action.helpers.map(helper => helper.id)])).toEqual([[callId, 'running', [helperId, childId]]])
 })
 
 test('the mark of an attempt is made from the request with its secrets hidden', () => {
@@ -212,10 +293,10 @@ test('the mark of an attempt is made from the request with its secrets hidden', 
   expect(attemptOf({ tool: 'Bash', command: 'npm test' })).not.toBe(attemptOf({ tool: 'Bash', command: 'npm run build' }))
 })
 
-test('two requests of one length that differ anywhere past the first part keep different marks', () => {
+test('two requests of one length that differ inside the part that is read keep different marks', () => {
   for (const line of ['echo ok\n', 'x', '{"a":1},']) {
     const whole = line.repeat(Math.ceil(30_000 / line.length))
-    const marks = [7_000, 8_000, 12_345, 16_000, whole.length - 1].map(at => `${whole.slice(0, at)}y${whole.slice(at + 1)}`).flatMap(command => [
+    const marks = [7_000, 8_000, 11_000].map(at => `${whole.slice(0, at)}y${whole.slice(at + 1)}`).flatMap(command => [
       attemptOf({ tool: 'Bash', command }),
       attemptOf({ tool: 'mcp__made_up__save', rows: [{ command }] }),
       attemptOf({ tool: 'mcp__made_up__save', rows: command.match(/[^]{1,500}/g) }),
@@ -228,13 +309,67 @@ test('a secret anywhere in a long request never changes its mark', () => {
   const line = 'echo ok and carry on\n'
   const forms = [(value: string) => `export API_TOKEN=${value}`, (value: string) => `curl -H "Authorization: Bearer ${value}"`, (value: string) => `git clone https://me:${value}@example.com/a.git`, (value: string) => `password: "${value}"`]
   for (const form of forms)
-    for (const from of [7_000, 7_950, 7_970, 7_985, 7_999, 15_980]) {
-      const mark = (value: string): string => attemptOf({ tool: 'Bash', command: `${line.repeat(400).slice(0, from)}\n${form(value)}\n${line.repeat(500)}` })
+    for (const from of [7_000, 7_950, 7_970, 7_985, 7_999, 15_900, 15_950, 15_970, 15_980, 15_999]) {
+      const mark = (value: string): string => attemptOf({ tool: 'Bash', command: `${line.repeat(800).slice(0, from)}\n${form(value)}\n${line.repeat(500)}` })
       expect(mark(FAKE)).toBe(mark('FAKE-another-one-11111'))
     }
 })
 
-test('two long requests that differ past the part the hider reads keep different marks', () => {
+test('the length of a secret never changes the mark of a request past the read limit', () => {
+  const line = 'echo ok and carry on\n'
+  const secrets = [10, 60, 900, 3200, 12_000].map(size => 'a1B2'.repeat(size / 2).slice(0, size))
+  const request = (at: number, secret: string): string => `${line.repeat(800).slice(0, at)}\nexport API_TOKEN=${secret}\n${line.repeat(2000)}`
+  const shapes: ((words: string) => Record<string, unknown>)[] = [
+    words => ({ command: words }),
+    words => ({ rows: words.split(/(?<=\n)/) }),
+    words => ({ file_path: '/repo/a.ts', content: words }),
+    words => ({ one: words, two: line.repeat(2000) + line.repeat(200) }),
+    words => ({ rows: [line.repeat(1000), words] }),
+  ]
+  for (const shape of shapes)
+    for (const at of [0, 7_990, 14_990, 15_990, 16_800]) {
+      const marks = secrets.map(secret => attemptOf({ tool: 'mcp__made_up__save', ...shape(request(at, secret)) }))
+      expect([shape(''), at, new Set(marks).size]).toEqual([shape(''), at, 1])
+    }
+})
+
+test('a secret far below its opening sign never changes the mark', () => {
+  const line = 'echo ok and carry on\n'
+  const forms = [
+    (value: string) => `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\n${`abcd ${value}\n`.repeat(500)}`,
+    (value: string) => `export API_TOKEN="${line.repeat(300)}${value}\n${line.repeat(300)}"`,
+    (value: string) => `export API_TOKEN="${line.repeat(500)}${value}\n${line.repeat(500)}"`,
+  ]
+  for (const form of forms) expect(attemptOf({ tool: 'Bash', command: form(FAKE) })).toBe(attemptOf({ tool: 'Bash', command: form('FAKE-another-one-11111') }))
+})
+
+test('a request of any size is marked quickly', () => {
+  for (const rows of [Array(8000).fill('--token '.repeat(30)), Array(300_000).fill(''), ['const value = compute(a, b)\n'.repeat(40_000)]]) {
+    const startedAt = Date.now()
+    attemptOf({ tool: 'mcp__made_up__save', rows })
+    expect({ rows: rows.length, isQuick: Date.now() - startedAt < 1000 }).toEqual({ rows: rows.length, isQuick: true })
+  }
+})
+
+test('a short field beside a huge one still tells two requests apart, in any order', () => {
+  const content = 'echo ok\n'.repeat(5000)
+  const mark = (path: string): string => attemptOf({ tool: 'mcp__made_up__save', content, path })
+  expect(mark('/repo/a.ts')).not.toBe(mark('/repo/b.ts'))
+  expect(attemptOf({ tool: 'mcp__made_up__save', path: '/repo/a.ts', content })).toBe(mark('/repo/a.ts'))
+})
+
+test('secrets of other lengths in two fields leave the mark as it was', () => {
+  const mark = (one: string, two: string): string => attemptOf({ tool: 'mcp__made_up__save', one: `password=${one}`, two: `password=${two}` })
+  const [short, long] = ['FAKE-11111', 'FAKE-another-one-11111']
+  expect(mark(short, long)).toBe(mark(long, short))
+})
+
+test('two long fields of one size give one mark in either order', () => {
+  const [one, two] = ['one\n', 'two\n'].map(line => line.repeat(2500)) as [string, string]
+  expect(attemptOf({ tool: 'mcp__made_up__save', one, two })).toBe(attemptOf({ tool: 'mcp__made_up__save', two, one }))
+})
+
+test('two long requests of different lengths keep different marks when they differ inside the part that is read', () => {
   for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))
     expect(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'one'] })).not.toBe(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'three'] }))

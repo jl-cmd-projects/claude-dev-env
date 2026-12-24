@@ -1,4 +1,4 @@
-"""The plan selects opus at high effort with full profile on Claude and defers elsewhere."""
+"""The plan selects opus at low effort with full profile on Claude and defers elsewhere."""
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ def test_should_select_strong_model_and_full_profile_on_claude() -> None:
     plan = plan_review({"CLAUDECODE": "1"})
     assert plan["runtime"] == "claude"
     assert plan["model"] == "opus"
-    assert plan["effort"] == "high"
+    assert plan["effort"] == "low"
     assert plan["profile"] == "full"
-    assert plan["command"] == ["claude", "-p", "--model", "opus", "--effort", "high"]
+    assert plan["command"] == ["claude", "-p", "--model", "opus", "--effort", "low"]
     assert plan["environment"] == []
     serialized = json.dumps(plan)
     assert "haiku" not in serialized
