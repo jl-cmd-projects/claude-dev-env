@@ -12,7 +12,7 @@ From the skill directory:
 python -m tools.efficient_review plan
 ```
 
-On Claude, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set and Cursor and Codex markers are absent. The plan selects `opus` at `high` effort with the `full` profile, and prints the headless command without disabling repository `CLAUDE.md` rules. Run that command. Send the review task on standard input. The criteria are in [reference/criteria.md](reference/criteria.md).
+On Claude, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set and Cursor and Codex markers are absent. The plan selects `opus` at `low` effort with the `full` profile, and prints the headless command without disabling repository `CLAUDE.md` rules. Run that command. Send the review task on standard input. The criteria are in [reference/criteria.md](reference/criteria.md).
 
 On any other platform, including a plain shell, the plan defers the model. The running agent follows [SKILL.md](SKILL.md) and picks a strong model.
 
