@@ -4,7 +4,6 @@ import { describe, test } from 'node:test'
 import { FINISHED } from '../hooks/strip.ts'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { startModel } from './model.mjs'
-import { photographTerminal } from './render.mjs'
 import { buttonsIn, cleanups, labelsIn, nodesOf, textIn } from './session.mjs'
 import { bash, calls, edit, labels, read, says, stage, todos, write } from './stage.mjs'
 
@@ -42,44 +41,39 @@ const pressLabel = async (session, prefix, label) => {
 
 describe('live desktop: every press of the route', { concurrency: 4 }, () => {
   test('the closed map is three moves with one bar segment per step, and a move opens and closes', async t => {
-    const { session, photograph } = await walked(t)
+    const { session } = await walked(t)
     const closed = await session.render()
     assert.deepEqual(labelsIn(closed, 'move:'), ['✓ Measure page', '✕ Rebuild page · failed', '○ Publish page'])
     assert.equal(buttonsIn(closed).length, 3)
-    await photograph('panel-closed')
     const open = await session.pressKey('move:', 1)
-    assert.deepEqual(labelsIn(open, 'step:'), ['✕ Rebuild page · failed'])
-    await photograph('panel-move-open')
+    assert.deepEqual(labelsIn(open, 'step:'), ['Rebuild page · failed'])
     const again = await session.pressKey('move:', 1)
     assert.equal(buttonsIn(again, 'step:').length, 0)
   })
 
   test('each action is a bead, a bead opens its plain label and fades the others, and a second press hides it', async t => {
-    const { session, photograph } = await walked(t)
+    const { session } = await walked(t)
     const open = await session.pressKey('move:', 1)
     assert.deepEqual(labelsIn(open, 'bead:'), ['⌕ Read a.ts', '✎ Edit a.ts', '✎ Edit b.ts', '✕ Run the tests failed'])
     assert.ok(!faded(open))
     const detail = await session.pressKey('bead:', 3)
     assert.match(textIn(detail), /Run the tests failed/)
     assert.ok(faded(detail))
-    await photograph('panel-bead-open')
     const hidden = await session.pressKey('bead:', 3)
     assert.doesNotMatch(textIn(hidden), /Run the tests failed/)
     assert.ok(!faded(hidden))
   })
 
   test('a step shows its title, what was learned and its parts, a part its actions, an action its detail', async t => {
-    const { session, photograph } = await walked(t)
+    const { session } = await walked(t)
     await session.pressKey('move:', 1)
     const step = await session.pressKey('step:', 0)
     assert.match(textIn(step), /Rebuild the page.*Learned: The cache never expires on phones\./)
     assert.deepEqual(labelsIn(step, 'part:'), ['⌕ Read a.ts ✓', '✎ Edit src ✓', '✕ Run the tests failed'])
-    await photograph('panel-step-open')
     const part = await pressLabel(session, 'part:', 'Edit src')
     assert.deepEqual(labelsIn(part, 'action:'), ['✎ Edit a.ts ✓', '✎ Edit b.ts ✓'])
     const action = await session.pressKey('action:', 1)
     assert.match(textIn(action), /Edit b\.ts.*Edit b\.ts/)
-    await photograph('panel-part-action-open')
     const shut = await session.pressKey('action:', 1)
     assert.equal(textIn(shut).match(/Edit b\.ts/g).length, 1)
   })
@@ -94,7 +88,7 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
   })
 
   test('the cross folds everything and only then leaves, and no other views are offered', async t => {
-    const { session, photograph } = await walked(t)
+    const { session } = await walked(t)
     assert.equal(buttonsIn(await session.render(), 'all-steps').length, 0)
     const open = await session.pressKey('move:', 1)
     assert.equal(buttonsIn(open, 'views').length + buttonsIn(open, 'view:').length, 0)
@@ -102,7 +96,6 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     const closed = await session.pressKey('all-steps')
     assert.equal(buttonsIn(closed).length, 3)
     assert.doesNotMatch(textIn(closed), /Timeline|Places|Branches|⋯/)
-    await photograph('panel-folded')
   })
 
   test('six or more of one kind stack into one tile that opens and folds', async t => {
@@ -112,11 +105,9 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     const stacked = await set.session.pressKey('move:', 0)
     assert.deepEqual(labelsIn(stacked, 'run:'), ['⌕ looked'])
     assert.equal(buttonsIn(stacked, 'bead:').length, 0)
-    await set.photograph('panel-stacked')
     const open = await set.session.pressKey('run:')
     assert.equal(buttonsIn(open, 'bead:').length, 8)
     assert.deepEqual(labelsIn(open, 'run:'), ['−'])
-    await set.photograph('panel-stack-open')
     const folded = await set.session.pressKey('run:')
     assert.equal(buttonsIn(folded, 'bead:').length, 0)
   })
@@ -131,7 +122,6 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     const cut = await set.session.pressKey('move:', 0)
     assert.equal(buttonsIn(cut, 'bead:').length, 24)
     assert.equal(buttonsIn(cut, 'earlier:').length, 1)
-    await set.photograph('panel-earlier')
     const whole = await set.session.pressKey('earlier:')
     assert.equal(buttonsIn(whole, 'bead:').length, 30)
     assert.equal(buttonsIn(whole, 'earlier:').length, 0)
@@ -146,7 +136,6 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     let open = await set.session.pressKey('run:')
     assert.equal(buttonsIn(open, 'bead:').length, 24)
     assert.equal(buttonsIn(open, 'earlier:run:').length, 1)
-    await set.photograph('panel-long-stack-earlier')
     open = await set.session.pressKey('earlier:run:')
     assert.equal(buttonsIn(open, 'bead:').length, 30)
     assert.equal(buttonsIn(open, 'earlier:run:').length, 0)
@@ -171,7 +160,6 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     assert.equal(buttonsIn(open, 'fold:').length, 4)
     assert.equal(buttonsIn(open, 'step:').length, 5 + 6)
     assert.deepEqual(labelsIn(open, 'more:steps'), ['+1'])
-    await set.photograph('panel-many-steps')
     const older = await set.session.pressKey('fold:', 0)
     assert.equal(buttonsIn(older, 'part:').length, 1)
     assert.equal(buttonsIn(older, 'step:').length, 5 + 6 + 1)
@@ -181,14 +169,13 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     assert.match(textIn(planned), /Nothing yet/)
   })
 
-  test('every step row carries its mark in the words the desktop draws', async t => {
-    const { session, photograph } = await walked(t)
+  test('every step row carries its mark as its own colored text', async t => {
+    const { session } = await walked(t)
     const done = await session.pressKey('move:', 0)
-    assert.deepEqual(labelsIn(done, 'step:'), ['✓ Measure page'])
+    assert.deepEqual(labelsIn(done, 'step:'), ['Measure page'])
     const open = await session.pressKey('move:', 1)
-    assert.deepEqual(labelsIn(open, 'step:'), ['✕ Rebuild page · failed'])
-    assert.ok(buttonsIn(open, 'step:').every(button => button.children.every(child => child.type === 'Text')))
-    await photograph('panel-step-marks')
+    assert.deepEqual(labelsIn(open, 'step:'), ['Rebuild page · failed'])
+    assert.deepEqual(buttonsIn(open, 'mark:').map(button => button.children.map(child => [child.type, child.props.color])), [[['Text', 'error']]])
   })
 
   test('a move with no work yet says Nothing yet', async t => {
@@ -208,10 +195,8 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     await terminal.shows(/○ Measure page/)
     await terminal.click('○ Measure page', { last: true })
     await terminal.shows(/✕/)
-    await photographTerminal('terminal-move-open', terminal.colored(), terminal.size.columns)
     await terminal.click('○ Measure page', { last: true })
     await terminal.shows(/List pages/)
-    await photographTerminal('terminal-step-open', terminal.colored(), terminal.size.columns)
     await terminal.click('✕', { wideBefore: 1 })
     await terminal.gone(/✕/)
   })

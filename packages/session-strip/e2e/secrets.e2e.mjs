@@ -24,7 +24,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     set.session.say('sign in #go')
     await set.session.readsTop('⚙️ I am working ▶ log in with password=[hidden]', { isWorking: true })
     await set.session.drawn((_, tree) => movesIn(tree) === '▶ Log', { isWorking: true })
-    assert.deepEqual(await stepsShown(set.session, { isWorking: true }), ['▶ Log'])
+    assert.deepEqual(await stepsShown(set.session, { isWorking: true }), ['Log'])
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
@@ -100,7 +100,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
       rows.push(...labelsIn(open, 'step:'))
       await fold(set.session, { isWorking: true })
     }
-    assert.deepEqual(rows, ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])
+    assert.deepEqual(rows, ['Rotate password: [hidden]', 'Rotate password: [hidden]'])
     closing.open()
     await set.session.turnEnds(1)
   })

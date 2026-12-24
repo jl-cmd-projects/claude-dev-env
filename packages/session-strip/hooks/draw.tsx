@@ -77,10 +77,10 @@ function moveBox(table: Table, scene: Scene, move: MoveView, width: number): Ren
             <Box flexGrow={1} flexShrink={1} minWidth={0} height={BAR_ROWS} backgroundColor={MARKS[mark].bar} />
           ))}
         </Box>
-        <Box paddingX={GAP_CELLS / 2}>
+        <Box gap={GAP_CELLS / 2} paddingX={GAP_CELLS / 2}>
+          <Text color={ink}>{glyph}</Text>
           <Text weight={move.mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={move.mark === 'planned' && !isOpen} wrap="truncate-end">
-            <Text color={ink}>{glyph}</Text>
-            {` ${name}`}
+            {name}
           </Text>
         </Box>
       </Box>
@@ -193,14 +193,20 @@ function ribbon(table: Table, scene: Scene, actions: readonly Action[]): RenderE
 }
 
 function stepName(table: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
-  const { Button } = table
+  const { Box, Button, Text } = table
   const press = scene.press(pressGroup({ kind: 'step', id: step.id }))
   const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
   const name = worded(step.short, mark)
+  const { glyph, ink } = MARKS[mark]
   return (
-    <Button key={`step:${step.id}`} plain label={`${MARKS[mark].glyph} ${name}`} dimColor={mark === 'planned'} onPress={press}>
-      {chip(table, mark, name, isOpen)}
-    </Button>
+    <Box gap={GAP_CELLS / 2} alignItems="center">
+      <Button key={`mark:${step.id}`} plain label={glyph} onPress={press}>
+        <Text color={ink}>{glyph}</Text>
+      </Button>
+      <Button key={`step:${step.id}`} plain label={name} dimColor={mark === 'planned'} onPress={press}>
+        <Text weight={isOpen ? 'bold' : 'regular'}>{name}</Text>
+      </Button>
+    </Box>
   )
 }
 
@@ -213,16 +219,18 @@ function wordTile({ Box, Svg, Text }: Table, scene: Scene, label: string, action
   const base = actions.length === 1 ? inWords(first) : `${glyphOf(first)} ${label}`
   const said = [base, state].filter(Boolean).join(' ')
   const width = Math.max(NARROWEST_TILE, Math.floor((scene.columns - STEP_CELLS - CARD_PADDING * 2) / TILES_ACROSS) - GAP_CELLS * 2)
+  const { glyph, ink, word } = MARKS[mark]
   const tail = (
-    <Text color={MARKS[mark].ink}>{state === '' ? '' : ` ${state}`}</Text>
+    <Text color={ink}>{state === '' ? '' : ` ${state}`}</Text>
   )
   const face = Svg ? (
     <Box width={width} gap={GAP_CELLS / 2} alignItems="center" overflow="hidden">
+      <Text color={ink}>{glyph}</Text>
       <Svg source={icon(first)} alt={KINDS[first.kind].lane} width={ICON_SIZE} height={ICON_SIZE} />
       <Text weight={isOpen ? 'bold' : 'regular'} wrap="truncate-end">
         {label}
-        {tail}
       </Text>
+      {word !== '' && <Text color={ink}>{word}</Text>}
     </Box>
   ) : (
     <Text>

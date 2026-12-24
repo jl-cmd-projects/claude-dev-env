@@ -3,7 +3,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { gate, startModel } from './model.mjs'
-import { photographTree } from './render.mjs'
 import { PLUGIN, buttonsIn, cleanups, sandbox, startSession, textIn, until } from './session.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -49,9 +48,6 @@ export async function stage(t, options = {}) {
     model,
     session,
     file,
-    async photograph(name, shot = {}) {
-      return photographTree(name, await session.render(shot), shot.columns ?? 100)
-    },
     held(extra = {}) {
       const made = gate()
       gates.push(made)
