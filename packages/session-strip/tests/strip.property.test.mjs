@@ -287,6 +287,9 @@ test('charset codes and device strings are left out of the row', () => {
     '\u0090q#0\u009cRun the tests',
     'Run the tests\u001bPq#0',
     'Run the \u001bPtmux;\u001b\u001b]0;build\u0007\u001b\\tests',
+    'Run the \u001bPtmux;\u001b\u001b[31mwrapped\u001b\\tests',
+    'Run the \u0090tmux;\u001b\u001b[31mwrapped\u001b\u001b[0m\u009ctests',
+    'Run the tests\u001bPtmux;\u001b\u001b[31mwrapped',
   ]
   for (const said of held) {
     assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests', JSON.stringify(said))
@@ -304,6 +307,8 @@ test('a secret word split by a code, or partly taken by one, still hides the nam
     '\u001bPpassword\u001b\\ Zq7canary',
     '\u001b(to\u001b[1mken Zq7canary',
     '\u001bPto\u001b[1mken Zq7canary',
+    'to\u001bPtmux;\u001b\u001b[1mken\u001b\\ Zq7canary',
+    'pass\u001bPtmux;\u001b\u001b[1mx\u001b\\word Zq7canary',
   ]
   for (const said of held) {
     assert.equal(waitingOn({ background_tasks: [{ description: said, type: 'shell' }] }), 'a command', JSON.stringify(said))
@@ -318,6 +323,7 @@ test('a device string does not hide that a description repeats its command', () 
     ['Deploy \u001b[1mZq7canary', '\u001bPq\ndeploy Zq7canary'],
     ['Deploy \u001bPq\u001b\\Zq7canary', 'deploy \u001bPq\u001b\\Zq7canary'],
     ['Deploy (Zq7canary', 'deploy \u001b(Zq7\u001b[1mcanary'],
+    ['Deploy \u001bPtmux;\u001b\u001b[31mwrapped\u001b\\Zq7canary', 'deploy Zq7canary'],
   ]
   for (const [description, command] of pairs) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', JSON.stringify(command))
