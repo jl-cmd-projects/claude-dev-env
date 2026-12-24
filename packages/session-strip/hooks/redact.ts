@@ -6,7 +6,8 @@ const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu
 const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u200c\u200d])[\u200c\u200d]+(?![^\u0000-\u009f])/g
 
 const SCAN_LIMIT = 8000
-export const CLOSING_READ = 2 * SCAN_LIMIT
+const CLOSING_READ = 2 * SCAN_LIMIT
+const MOST_CHECKED = 8 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
@@ -139,7 +140,7 @@ function looksGenerated(run: string): boolean {
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
 
-export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
+const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
 
 function lastLines(text: string, limit: number): string {
   if (text.length <= limit) return text
@@ -252,7 +253,24 @@ function hidden(text: string): Masked & { plain: string } {
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text
 
+const MARK_CHARACTER = '\ue000'
+const MARKER = MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)
+const MARKED_AT = 1.5 * SCAN_LIMIT
+
+function hasAnOpenValue(part: string): boolean {
+  const unmarked = part.replaceAll(MARK_CHARACTER, ' ')
+  return !hidden(`${unmarked.slice(0, MARKED_AT)}${MARKER}${unmarked.slice(MARKED_AT)}\n\n${MARKER}`).text.includes(MARKER)
+}
+
+function isUnsafeToRead(answer: string): boolean {
+  const unread = answer.length - CLOSING_READ
+  if (unread > MOST_CHECKED) return true
+  for (let from = 0; from < unread; from += SCAN_LIMIT) if (hasAnOpenValue(answer.slice(from, from + CLOSING_READ))) return true
+  return false
+}
+
 export function closingRead(answer: string): { said: string; isMissingWords: boolean } {
+  if (isUnsafeToRead(answer)) return { said: '', isMissingWords: true }
   const read = answer.slice(-CLOSING_READ)
   const isWhole = read === answer
   const lastPart = (text: string): string => lastLines(text, isWhole ? SCAN_LIMIT : Math.min(SCAN_LIMIT, Math.floor(text.length / 2)))

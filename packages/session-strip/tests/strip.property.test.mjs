@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
+import { closingRead } from '../hooks/redact.ts'
 import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
@@ -427,6 +428,42 @@ test('a question whose words cannot be shown still waits for an answer', () => {
 
 test('a question at the end of a long message is still found', () => {
   assert.equal(questionIn(`${'a line of work\n'.repeat(900)}Ship it?`), 'Ship it?')
+})
+
+const LINES = 'a line of work\n'
+const KEY_HEADER = `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}`
+const LEFT_OPEN = ['password: |\n', 'password:\n', 'The password is\n', 'token: "open\n', 'passphrase for staging:\n', 'fetch -u "admin:open\n', 'x\u0000password:\u0000|\n', 'pass\u200bword: |\n', '\ue000 password: |\n', `${KEY_HEADER}\n`]
+
+test('a value left open before the part that is read hides the closing words', () => {
+  for (const opening of LEFT_OPEN)
+    for (const before of [0, 530, 1100])
+      for (const between of [1040, 1070, 1600, 2700]) {
+        const answer = `${LINES.repeat(before)}${opening}${LINES.repeat(between)}${canaryValue}?`
+        const { said, isMissingWords } = closingRead(answer)
+        assert.deepEqual({ opening, before, between, isLeaked: said.includes('Zq7'), isMissingWords, asked: questionIn(answer) }, { opening, before, between, isLeaked: false, isMissingWords: true, asked: '[hidden]' })
+      }
+  assert.deepEqual(closingRead(LINES.repeat(6000)), { said: '', isMissingWords: true })
+})
+
+test('a value that ends before the part that is read leaves the closing words', () => {
+  const ended = [`password: ${canaryValue}\n`, `password: "${canaryValue}"\n`, `${KEY_HEADER}\n${LINES.repeat(200)}${KEY_HEADER.replace('BEGIN', 'END')}\n`, 'Rotate the token\n', '\ue000\n']
+  for (const value of ended)
+    for (let before = 0; before <= 1100; before += 110) {
+      const answer = `${LINES.repeat(before)}${value}${LINES.repeat(1200)}Ship it?`
+      const { said, isMissingWords } = closingRead(answer)
+      assert.deepEqual({ value, before, isRead: said.endsWith('Ship it?'), isMissingWords, asked: questionIn(answer) }, { value, before, isRead: true, isMissingWords: false, asked: 'Ship it?' })
+    }
+})
+
+const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((content, at) => ({ content, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
+
+test('steps that differ only in what is hidden each keep a row', () => {
+  assert.deepEqual(rows('Rotate password: A', 'Rotate password: B'), ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])
+  assert.deepEqual(rows('Rotate the logs', 'Rotate the logs'), ['▶ Rotate the logs'])
+  for (let padding = 70; padding < 90; padding += 1) {
+    const shown = rows(...['A', 'B'].map(value => `${'x'.repeat(padding)} password=${value}`))
+    assert.equal(shown.length, /\[/.test(shown[0]) ? 2 : 1, shown[0])
+  }
 })
 
 test('words saved unhidden are hidden where the row is drawn', () => {

@@ -68,4 +68,26 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const asked = (await askedOfTheSmallModel(set)).filter(words => words.includes(LEFT))
     assert.ok(asked.every(words => words.includes('Fixed the token [hidden]') && !words.includes('still open')))
   })
+
+  test('the last lines of a long open secret reach neither the row nor the small model', async t => {
+    const set = await stage(t, { side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
+    const block = `password: |\n${'  a line of the value\n'.repeat(900)}  ${CANARY}`
+    set.model.script('#go', [says(block)])
+    set.model.script('#ask', [says(`${block}?`)])
+    await set.session.ask('sign in #go')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done')
+    await set.session.ask('sign in #ask')
+    await set.session.reads('✋ I need you → [hidden]')
+    assert.ok(!set.model.asked.filter(isJudging).some(request => sent(request).includes(CANARY)))
+  })
+
+  test('two steps that differ only in their secret stay two rows', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    const closing = set.held({ say: 'All merged.' })
+    set.model.script('#go', [calls(todos([`Rotate password: ${CANARY}1`, 'in_progress'], [`Rotate password: ${CANARY}2`, 'pending'])), closing.reply])
+    set.session.say('rotate #go')
+    await set.session.reads('⚙️ I am working ▶ Rotate password: [hidden] ○ Rotate password: [hidden]', { isWorking: true })
+    closing.open()
+    await set.session.turnEnds(1)
+  })
 })
