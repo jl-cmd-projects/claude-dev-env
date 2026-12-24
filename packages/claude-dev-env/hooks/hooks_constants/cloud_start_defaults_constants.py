@@ -22,7 +22,6 @@ PROMPT_INPUT_KEY = "prompt"
 TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
 CWD_KEY = "cwd"
-PROJECT_DIRECTORY_VARIABLE = "CLAUDE_PROJECT_DIR"
 PERMISSION_MODE_KEY = "permission_mode"
 AUTO_PERMISSION_MODE = "auto"
 DENY_DECISION = "deny"
@@ -30,6 +29,7 @@ ADDITIONAL_CONTEXT_KEY = "additionalContext"
 
 GITHUB_ORIGIN_PATTERN = r"github\.com[:/]+([^/\s]+/[^/\s]+?)(?:\.git)?/?$"
 GIT_TIMEOUT_SECONDS = 5
+GIT_OUTPUT_ENCODING = "utf-8"
 ALL_CHECKOUT_ARGUMENTS = ("rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD")
 DETACHED_BRANCH_NAME = "HEAD"
 ALL_ORIGIN_URL_ARGUMENTS = ("remote", "get-url", "origin")

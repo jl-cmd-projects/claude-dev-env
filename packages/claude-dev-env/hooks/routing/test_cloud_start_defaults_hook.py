@@ -79,11 +79,17 @@ def test_should_only_add_the_environment_when_the_source_is_named(tmp_path: Path
     assert WORK_REPOSITORY not in refusal
 
 
-def test_should_read_the_project_folder_when_the_shell_is_elsewhere(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    decision = _run_hook(tmp_path, project_directory=str(_checkout(project)))
-    assert decision["updatedInput"]["environment"] == ENVIRONMENT
+def test_should_name_the_worktree_branch_when_the_project_is_the_main_checkout(tmp_path: Path) -> None:
+    main_checkout = tmp_path / "main"
+    main_checkout.mkdir()
+    _checkout(main_checkout)
+    worktree = tmp_path / "caf\u00e9"
+    _git(main_checkout, "worktree", "add", "-q", "-b", "side-task", str(worktree))
+    _git(main_checkout, "update-ref", "refs/remotes/origin/side-task", "HEAD")
+    (worktree / ".claude").mkdir()
+    (worktree / ".claude" / "cloud-start.json").write_text(DECLARATION, encoding="utf-8")
+    decision = _run_hook(worktree, project_directory=str(main_checkout))
+    assert "on branch side-task" in decision["updatedInput"]["prompt"]
 
 
 def test_should_leave_out_a_branch_origin_does_not_hold(tmp_path: Path) -> None:
