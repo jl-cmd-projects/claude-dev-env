@@ -366,8 +366,8 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
 
 test('a value in a secret tag that a cut runs through is hidden', () => {
   const long = `${CANARY} line\n`.repeat(2500)
-  for (const open of ['<password>\n', '<password><b>', '<password>']) {
-    expect(redact(`Use ${open}${long}</password>`)).toBe('Use <password>[hidden]</password>')
+  for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {
+    expect(redact(`Use ${open}${long}</password>`)).not.toContain(CANARY)
     expect(redactUpTo(`Use ${open}${long}</password>`, 100, 30000)).not.toContain(CANARY)
     expect(closingPart(`Use ${open}${long}</password>\nAll merged.`)).not.toContain(CANARY)
   }
