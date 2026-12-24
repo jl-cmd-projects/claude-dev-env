@@ -8,7 +8,6 @@ import { requestWords } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { doingOf, goalOf } from './view.ts'
 
-const FILE_NAME = /\w\.\w|\//
 const ACTS = ['Understand the request', 'Make the change', 'Check it works']
 
 const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
@@ -37,15 +36,39 @@ test('with a plan each move is named from its step titles, and the one holding t
   expect(marks(journal)).toEqual(['done', 'now', 'planned'])
   expect(marks(journal, false)).toEqual(['done', 'planned', 'planned'])
   expect(movesOf(journal, true).map(stepMarksOf)).toEqual([['done', 'done'], ['now', 'planned'], ['planned', 'planned']])
+  expect(movesOf(journal, true).at(-1)?.steps.at(-1)?.title).toBe('Tell the team')
   expect(labels(run([planned(['Build it', 'completed'], ['Test it', 'in_progress'])]))).toEqual(['Build it', 'Test it'])
+  expect(labels(run([planned(['Rebuild slow checkout parts', 'in_progress'])]))).toEqual(['Rebuild slow checkout'])
+  expect(labels(run([planned(['Fix the form', 'in_progress'], ['Fix the form', 'pending'], ['Fix the form', 'pending'])]))).toEqual(['Fix form', 'Next part', 'Last part'])
 })
 
 test('a plan names no file, and work done outside its steps names no move', () => {
   const files = run([planned(['src/login.ts', 'in_progress'], ['src/page.ts and more', 'pending'], ['Fix a.ts', 'pending'])])
-  expect(labels(files).join(' ')).not.toMatch(FILE_NAME)
+  expect(labels(files)).toEqual(['First part', 'Next part', 'Last part'])
   const early = run([planned(['Plan the page', 'completed'], ['Build the page', 'pending'], ['Test the page', 'pending']), acted('look', 'a')])
   expect(labels(early)).toEqual(['Plan page', 'Build page', 'Test page'])
   expect(marks(early)).toEqual(['done', 'now', 'planned'])
+})
+
+test('a move whose current step names a file takes its name from another plan step, else from other work', () => {
+  const nameOf = (other: string): string[] => {
+    const journal = run([planned(['Fix a.ts', 'pending'], [other, 'pending']), acted('look', 'a')])
+    const steps = journal.steps.map(step => (step.origin === 'plan' ? step : { ...step, title: 'Look around' }))
+    return labels({ ...journal, steps, moves: [{ label: 'a.ts', stepIds: steps.map(step => step.id) }] })
+  }
+  expect(nameOf('Write the tests')).toEqual(['Write tests'])
+  expect(nameOf('Fix b.ts')).toEqual(['Look around'])
+})
+
+test('the step under way is marked before an earlier one left open, and a half-done move is not done', () => {
+  const skipped = run([planned(['Plan the page', 'pending'], ['Build the page', 'in_progress'], ['Test the page', 'pending'])])
+  expect(marks(skipped)).toEqual(['planned', 'now', 'planned'])
+  const half = run([planned(['Plan the page', 'completed'], ['Build the page', 'completed'], ['Test the page', 'pending'], ['Share the page', 'pending'])])
+  expect(marks(half, false)).toEqual(['done', 'planned', 'planned'])
+})
+
+test('a step deleted from the plan is not shown', () => {
+  expect(labels(run([planned(['Build the page', 'in_progress'], ['Old idea', 'deleted'], ['Test the page', 'pending'])]))).toEqual(['Build page', 'Test page'])
 })
 
 test('moves the small model names hold the steps it gave them, and a step it left out joins the move before', () => {
@@ -56,6 +79,17 @@ test('moves the small model names hold the steps it gave them, and a step it lef
   expect(movesOf(labelled, true).map(move => move.steps.map(step => step.id))).toEqual([[first], [second, third], [last]])
   expect([needsMoves(journal), needsMoves(labelled)]).toEqual([true, true])
   expect(needsMoves({ ...journal, moves: [{ label: 'All of it', stepIds: [first, second, third, last] }] })).toBe(false)
+  const gone = { label: 'Old idea', stepIds: ['gone'] }
+  expect(labels({ ...labelled, moves: [...labelled.moves, gone] })).toEqual(['Find slow parts', 'Build', 'Share it'])
+  expect(labels({ ...journal, moves: [gone] })).toEqual(labels(journal))
+})
+
+test('names are asked for once, and work outside the plan does not ask again', () => {
+  const start = run([asked('Fix the signup form')])
+  expect([needsMoves(start), needsMoves({ ...start, moves: [{ label: 'Find bug', stepIds: [] }] })]).toEqual([true, false])
+  const early = run([planned(['Build the page', 'pending']), acted('look', 'a')])
+  const planIds = early.steps.filter(step => step.origin === 'plan').map(step => step.id)
+  expect(needsMoves({ ...early, moves: [{ label: 'Build it', stepIds: planIds }] })).toBe(false)
 })
 
 test('with no plan the moves are three different actions that follow the work', () => {
@@ -70,12 +104,26 @@ test('with no plan the moves are three different actions that follow the work', 
   expect(marks(checked)).toEqual(['done', 'done', 'now'])
   expect(marks(checked, false)).toEqual(['done', 'done', 'done'])
   expect(movesOf(checked, true).map(move => move.steps.map(step => step.actions.map(action => action.id)))).toEqual([[['a', 'b']], [['c', 'd']], [['e']]])
+  expect(movesOf(checked, true).map(stepMarksOf)).toEqual([['done'], ['done'], ['now']])
+  expect(movesOf(start, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])
+  expect(marks(run([acted('change', 'f')], checked))).toEqual(['done', 'now', 'planned'])
+  expect(marks(run([acted('change', 'a')], start))).toEqual(['planned', 'now', 'planned'])
+})
+
+test('with no plan each move holds only its own steps, named by their most common work, and a new turn or request starts clean', () => {
+  const start = run([asked('Fix the signup form'), acted('look', 'a')])
+  const nextTurn = run([{ kind: 'turnEnded', isAnswered: true, question: '' }, { kind: 'turnStarted' }], start)
+  expect(movesOf(nextTurn, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])
+  const changed = run([acted('change', 'b'), acted('change', 'c'), acted('look', 'd')], nextTurn)
+  expect(movesOf(changed, true).map(move => move.steps.map(step => step.title))).toEqual([['Reading'], ['Making changes'], []])
+  expect(marks(run([asked('Rebuild the page footer today')], changed))).toEqual(['now', 'planned', 'planned'])
 })
 
 test('names from the small model replace the three actions only when all three differ and name no file', () => {
   const withNames = (...names: string[]): string[] => labels({ ...run([asked('Fix the signup form')]), moves: names.map(label => ({ label, stepIds: [] })) })
   expect(withNames('Find the bug', 'Fix the form', 'Try the form')).toEqual(['Find bug', 'Fix form', 'Try form'])
   expect(withNames('Fix it', 'Fix it', 'Fix it')).toEqual(ACTS)
+  expect(withNames('Find bug', 'Fix form', 'Try form', 'Find bug')).toEqual(ACTS)
   expect(withNames('Read a.ts', 'Fix the form', 'Try the form')).toEqual(ACTS)
   expect(withNames('Fix the form')).toEqual(ACTS)
 })
@@ -89,7 +137,18 @@ const GOALS: Record<string, string> = {
   'Retry the failed tests': 'Retry the failed tests',
   'Now fix the signup form. It fails on phones.': 'fix the signup form',
   'Rebuild the login code in src/login.ts': 'Rebuild the login code',
+  'Rebuild login in the src/login.ts file': 'Rebuild login',
+  'Fix the signup form\nIt fails on phones': 'Fix the signup form',
+  'Fix the signup form - it fails on phones': 'Fix the signup form',
+  'Rebuild red login buttons near page top left corner': 'Rebuild red login buttons near page top left',
   'Fix login.ts so the test passes': '',
+  'Rename Mr. Smith to Dr. Jones': 'Rename Mr. Smith to Dr. Jones',
+  'Add support for GitHub sign in': 'Add support for GitHub sign in',
+  'Fix the iPhone layout': 'Fix the iPhone layout',
+  'Rebuild login in GitHub/form': 'Rebuild login',
+  'Ok, can you fix login speed': 'fix login speed',
+  'Hey, fix the login page': 'fix the login page',
+  'Fix the page I made': 'Fix the page I made',
 }
 
 for (const [said, goal] of Object.entries(GOALS)) {
@@ -102,6 +161,8 @@ const CHAT = [
   'i am seeing a weird mod ui now',
   'I am waiting on the map to be saved today',
   'Build is broken again now',
+  'Build isn\u2019t passing on main',
+  'Next test run on phones',
   'Build failed again on main today',
   'Test fails on my phone',
   'First run failed on the lock file',
@@ -110,6 +171,8 @@ const CHAT = [
   'Merge conflicts are everywhere in here',
   'plan looks good to me',
   'can you see this?',
+  'Test the page they failed',
+  'look i feel this page',
   'try again',
   'keep going please',
   'Update: still broken on phones',
@@ -141,6 +204,8 @@ test('after a slash command the goal is the new request, and a verb in its name 
 test('the gain the small model names comes first, unless it is a status sentence or names a file', () => {
   const journal = run([asked('Fix the signup form')])
   expect(goalOf({ ...journal, adds: 'A signup form for phones' })).toBe('Signup form for phones')
+  expect(goalOf({ ...journal, adds: 'Red login buttons load twice fast everywhere' })).toBe('Red login buttons load twice fast')
+  expect(goalOf({ ...journal, request: 'try again' })).toBe('Fix the signup form')
   for (const adds of ['', 'I am waiting', "I'm done", 'Still working on it', 'The form is broken', 'src/form.ts']) expect(goalOf({ ...journal, adds })).toBe('Fix the signup form')
 })
 
@@ -150,6 +215,8 @@ test('what it is doing comes from the small model, else the current step, else t
   const working = run([planned(['Me: rebuild the form in src/form.ts', 'in_progress'], ['Tests for phones', 'pending'])], start)
   expect(doingOf(working)).toBe('Rebuilding form')
   expect(doingOf({ ...working, doing: 'Making the form shorter' })).toBe('Making form shorter')
+  expect(doingOf({ ...working, doing: 'Me: making big red login buttons load faster' })).toBe('Making big red login buttons load')
+  expect(doingOf(run([asked('Add a page where users can log in')]))).toBe('Adding page')
   expect(doingOf({ ...working, doing: 'src/form.ts' })).toBe('Rebuilding form')
   const after = (first: string, second: string): string => doingOf(run([planned(['Rebuild the form', first], ['Tests for phones', second])], working))
   expect(after('completed', 'pending')).toBe('Fixing signup form')

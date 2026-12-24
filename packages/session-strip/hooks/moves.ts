@@ -10,7 +10,7 @@ const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as 
 const UNDERSTAND = 0
 const MAKE = 1
 const CHECK = 2
-const UNNAMED_PART = 'Part of the plan'
+const PARTS = ['First part', 'Next part', 'Last part'] as const
 export const MOVES = ACTS.length
 
 export const isPlanned = (journal: Journal): boolean => journal.steps.some(isPlanStep)
@@ -28,10 +28,10 @@ function currentIn(steps: readonly StepView[]): number {
   return underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay
 }
 
-function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>): string {
+function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>, taken: readonly string[]): string {
   const planned = steps.filter(step => planIds.has(step.id))
   const spoken = planned[currentIn(planned)] ?? planned.at(-1)
-  return [spoken, ...planned, ...steps].map(step => bigPicture(step?.title ?? '', STEP_WORDS)).find(Boolean) ?? UNNAMED_PART
+  return [spoken, ...planned, ...steps].map(step => bigPicture(step?.title ?? '', STEP_WORDS)).find(label => label && !taken.includes(label)) ?? ''
 }
 
 function evenSpans(steps: readonly StepView[]): Span[] {
@@ -56,13 +56,13 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const moved = movedIds(journal)
   const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps)
-  const isDone = (span: Span): boolean => span.steps.every(step => step.status === 'completed')
-  const underWay = spans.findIndex(span => span.steps.some(step => step.status === 'in_progress'))
-  const now = underWay === -1 ? spans.findIndex(span => !isDone(span)) : underWay
+  const inOrder = spans.flatMap(span => span.steps)
+  const current = inOrder[currentIn(inOrder)]
+  const labels = spans.reduce<string[]>((taken, span, index) => [...taken, span.label || namedFrom(span.steps, planIds, taken) || (PARTS[index === spans.length - 1 ? PARTS.length - 1 : Math.min(index, 1)] ?? '')], [])
   return spans.map((span, index) => ({
     id: String(index),
-    label: span.label || namedFrom(span.steps, planIds),
-    mark: isWorking && index === now ? 'now' : isDone(span) ? 'done' : 'planned',
+    label: labels[index] ?? '',
+    mark: isWorking && span.steps.some(step => step === current) ? 'now' : span.steps.every(step => step.status === 'completed') ? 'done' : 'planned',
     steps: span.steps,
   }))
 }
