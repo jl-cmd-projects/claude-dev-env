@@ -212,6 +212,28 @@ test('the mark of an attempt is made from the request with its secrets hidden', 
   expect(attemptOf({ tool: 'Bash', command: 'npm test' })).not.toBe(attemptOf({ tool: 'Bash', command: 'npm run build' }))
 })
 
+test('two requests of one length that differ anywhere past the first part keep different marks', () => {
+  for (const line of ['echo ok\n', 'x', '{"a":1},']) {
+    const whole = line.repeat(Math.ceil(30_000 / line.length))
+    const marks = [7_000, 8_000, 12_345, 16_000, whole.length - 1].map(at => `${whole.slice(0, at)}y${whole.slice(at + 1)}`).flatMap(command => [
+      attemptOf({ tool: 'Bash', command }),
+      attemptOf({ tool: 'mcp__made_up__save', rows: [{ command }] }),
+      attemptOf({ tool: 'mcp__made_up__save', rows: command.match(/[^]{1,500}/g) }),
+    ])
+    expect(new Set(marks).size).toBe(marks.length)
+  }
+})
+
+test('a secret anywhere in a long request never changes its mark', () => {
+  const line = 'echo ok and carry on\n'
+  const forms = [(value: string) => `export API_TOKEN=${value}`, (value: string) => `curl -H "Authorization: Bearer ${value}"`, (value: string) => `git clone https://me:${value}@example.com/a.git`, (value: string) => `password: "${value}"`]
+  for (const form of forms)
+    for (const from of [7_000, 7_950, 7_970, 7_985, 7_999, 15_980]) {
+      const mark = (value: string): string => attemptOf({ tool: 'Bash', command: `${line.repeat(400).slice(0, from)}\n${form(value)}\n${line.repeat(500)}` })
+      expect(mark(FAKE)).toBe(mark('FAKE-another-one-11111'))
+    }
+})
+
 test('two long requests that differ past the part the hider reads keep different marks', () => {
   for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))

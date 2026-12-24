@@ -259,7 +259,22 @@ const MARKER = `x${MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)}`
 
 const markedAt = (text: string, at: number): string => `${text.slice(0, at)}${MARKER}${text.slice(at)}`
 
-const isOpenAtItsEnd = (part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
+function readPart(text: string, from: number): string {
+  const to = from + SCAN_LIMIT
+  const around = [text.slice(Math.max(0, from - SCAN_LIMIT / 2), from), text.slice(from, to), text.slice(to, to + SCAN_LIMIT / 2)]
+  const parts = hidden(around.join(MARKER)).text.split(MARKER)
+  const isSafeToCut = parts.length === around.length && parts.join('') === hidden(around.join('')).text
+  return isSafeToCut ? parts[1]! : ''
+}
+
+export function redactWhole(text: string): string {
+  if (text.length <= SCAN_LIMIT) return redact(text)
+  const unmarked = text.replaceAll(MARK_CHARACTER, ' ')
+  const parts = Array.from({ length: Math.ceil(text.length / SCAN_LIMIT) }, (_, at) => readPart(unmarked, at * SCAN_LIMIT))
+  return [redact(text), ...parts, text.length].join('\n')
+}
+
+const isOpenAtItsEnd =(part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
 
 function isInsideAValue(answer: string, at: number): boolean {
   for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end))) return true

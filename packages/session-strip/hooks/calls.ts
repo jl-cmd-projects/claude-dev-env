@@ -1,6 +1,6 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
-import { boundedHead, redact } from './redact.ts'
+import { boundedHead, redact, redactWhole } from './redact.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -74,18 +74,20 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
+function hashOf(words: string): string {
+  let hash = HASH_SEED
+  for (let index = 0; index < words.length; index += 1) hash = Math.imul(hash ^ words.charCodeAt(index), HASH_PRIME)
+  return (hash >>> 0).toString(36)
+}
+
+const shortSafe = (said: string): string => (boundedHead(said) === said ? redact(said) : hashOf(redactWhole(said)))
+
 export function attemptOf(call: ToolCall): string {
   const request = Object.entries(call)
     .filter(([field]) => !FIELDS_LEFT_OUT.has(field))
-    .map(([field, value]) => {
-      const whole = JSON.stringify({ [field]: value })
-      const safe = redact(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? redact(held) : held)))
-      return boundedHead(whole) === whole ? safe : `${safe}${whole.length}`
-    })
+    .map(([field, value]) => redactWhole(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? shortSafe(held) : held))))
     .join('\n')
-  let hash = HASH_SEED
-  for (let index = 0; index < request.length; index += 1) hash = Math.imul(hash ^ request.charCodeAt(index), HASH_PRIME)
-  return (hash >>> 0).toString(36)
+  return hashOf(request)
 }
 
 export const outcomeOf = (answer: ToolAnswer): ActionOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
