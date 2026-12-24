@@ -10,6 +10,7 @@ call: the arguments of a writing shell command, or the whole input of another to
 
 from __future__ import annotations
 
+import itertools
 from pathlib import PureWindowsPath
 
 from hooks_constants.shell_command_mutation import all_shell_write_subjects
@@ -43,12 +44,7 @@ def _words(text: str) -> set[str]:
 
 
 def _token_words(token: str) -> set[str]:
-    """Return the words of an argument, or of the value attached to an option.
-
-    A path gives its last name, its numbers and the folder of a glob.
-    """
-    if token.startswith(OPTION_PREFIX):
-        token = token.partition(OPTION_VALUE_SEPARATOR)[2]
+    """Return the words of a text. A path gives its last name, its numbers and the folder of a glob."""
     argument = token.strip(REDIRECTION_TARGET_QUOTES)
     if ROOTED_PATH_PATTERN.match(argument) or not any(map(str.isspace, argument)):
         path = PureWindowsPath(argument)
@@ -60,16 +56,17 @@ def _token_words(token: str) -> set[str]:
 def _subject_words(tool_name: str, all_input_fields: dict[str, object]) -> set[str]:
     """Return the words of what the call changes, or of the whole command when the writer names none."""
     command = all_input_fields.get(COMMAND_KEY)
-    if tool_name not in ALL_SHELL_TOOL_NAMES or not isinstance(command, str):
-        return _words("\n".join(map(str, all_input_fields.values())))
-    command = DISCARDED_OUTPUT_PATTERN.sub(WORD_SEPARATOR, command)
-    all_written_words = {
-        each_word
-        for each_subject in all_shell_write_subjects(command)
-        for each_token in each_subject
-        for each_word in _token_words(each_token)
-    }
-    return all_written_words or _words(command)
+    if tool_name in ALL_SHELL_TOOL_NAMES and isinstance(command, str):
+        command = DISCARDED_OUTPUT_PATTERN.sub(WORD_SEPARATOR, command)
+        all_texts = [
+            each.partition(OPTION_VALUE_SEPARATOR)[2] if each.startswith(OPTION_PREFIX) else each
+            for each in itertools.chain.from_iterable(all_shell_write_subjects(command))
+        ]
+    else:
+        command = ""
+        all_texts = [str(each).replace("\\n", "\n") for each in all_input_fields.values()]
+    all_words = set().union(*map(_token_words, all_texts))
+    return all_words or _words(command)
 
 
 def linked_reasoning(reasoning: str, tool_name: str, all_input_fields: dict[str, object]) -> str:

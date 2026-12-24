@@ -558,6 +558,17 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
     assert (exit_code, logged_outcomes(tmp_path)) == (0, ["advised"])
 
 
+def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_input = {"file_path": "C:/dev/Automation/x/notes.md", "content": "hello"}
+    transcript_path = acting_transcript(
+        tmp_path, "Their automation probably retried.", "Write", write_input
+    )
+    run_hook(monkeypatch, capsys, "Write", write_input, transcript_path)
+    assert logged_outcomes(tmp_path) == ["advised"]
+
+
 @pytest.mark.parametrize(
     ("tool_name", "claim_subject", "command"),
     [

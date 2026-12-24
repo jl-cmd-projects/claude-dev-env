@@ -441,8 +441,6 @@ def main() -> int:
     if tool_name in ALL_ADVISORY_TOOL_NAMES:
         _emit_advisory(tool_name, tool_use_id, hedge_phrase, ADVISORY_CONTEXT_TEMPLATE)
         return ALLOW_EXIT_CODE
-    tool_input = hook_input.get(TOOL_INPUT_KEY)
-    all_input_fields = tool_input if isinstance(tool_input, dict) else {}
     linked_phrase = first_hedge_phrase(linked_reasoning(reasoning, tool_name, all_input_fields))
     if linked_phrase is None:
         _emit_advisory(tool_name, tool_use_id, hedge_phrase, UNLINKED_CONTEXT_TEMPLATE)
