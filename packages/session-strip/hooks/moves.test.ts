@@ -171,6 +171,9 @@ const GOALS: Record<string, string> = {
   'Fix the login on GitHub. Thanks': 'Fix the login on GitHub',
   'Build login page': 'Build login page',
   'Fix café.ts': '',
+  'Run npm test and fix what fails': '',
+  'Update the docs for `make build` users': 'Update the docs',
+  'Set up Docker for the shop': 'Set up Docker for the shop',
   'Fix GitHub.ts': '',
   'Fix GitHub-form.ts': '',
   'Edit .env values': '',
@@ -198,6 +201,12 @@ const CHAT = [
   'Continue from where you left off.',
   'Keep going until you are done',
   'Keep going until form.ts compiles',
+  'Continue with the rest',
+  'Continue with the remaining steps',
+  'Finish the remaining steps',
+  'Continue with step two',
+  'Continue with the next one',
+  'Finish the rest of the plan',
   'Finish what you started',
   'Try again with more detail',
   'Plan approved, go ahead',
@@ -328,6 +337,17 @@ for (const said of ['Copy that, now build the pricing page', 'Try again on the p
   test(`a new request after a nudge starts over: ${said}`, () => {
     expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
   })
+
+for (const [said, goal] of [['Keep going until the tests pass, then build the pricing page', 'build the pricing page'], ['Continue until it works. Add dark mode', 'Add dark mode'], ['Continue and add dark mode', 'add dark mode'], ['Copy that, now build the pricing page', 'build the pricing page']] as const)
+  test(`the goal after a nudge is the new request: ${said}`, () => {
+    expect(goalOf(run([asked('Fix the signup form now'), asked(said)]))).toBe(goal)
+  })
+
+test('a command in a step never shows', () => {
+  const journal = run([planned(['Fix signup form', 'completed'], ['Run npm test', 'in_progress'], ['Run `make ship`', 'pending'])])
+  expect(labels(journal)).toEqual(['Fix signup form', 'Next part', 'Last part'])
+  expect(doingOf(journal)).toBe('Working on your request')
+})
 
 test('a gain that is only a report or a nudge gives way to the request', () => {
   for (const adds of ['Build broken on main', 'Plan approved, go ahead', 'Ready for review']) expect(goalOf({ ...run([asked('Fix the signup form')]), adds })).toBe('Fix the signup form')

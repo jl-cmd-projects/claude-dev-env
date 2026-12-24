@@ -114,11 +114,12 @@ export function fewWords(said: string, most: number): string {
 }
 
 const BRAND = /^(?:i(?:Phone|Pad|OS|Cloud|Message)|macOS|GitHub|GitLab|YouTube|LinkedIn|PayPal|WhatsApp|TikTok|OpenAI|JavaScript|TypeScript|PowerPoint)s?(?![\w/\\-]|\.\w)/
+const COMMAND_TOOL = /^(?:.*`.*|(?:bash|cargo|curl|docker|eslint|git|kubectl|npm|npx|pip3?|pnpm|pytest|python3?|sudo|tsc|yarn)[.,;:!]*)$/
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
 function untechnical(said: string): string[] {
   const words = redact(said).split(/\s+/).filter(Boolean)
-  const technicalAt = words.findIndex(word => TECHNICAL_WORD.test(word) && !BRAND.test(word))
+  const technicalAt = words.findIndex(word => COMMAND_TOOL.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
   if (technicalAt === -1) return words
   const opening = words.slice(0, technicalAt)
   while (isJoining(opening.at(-1))) opening.pop()
@@ -129,8 +130,10 @@ const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage)\s+\d+(?:\s*(?:of|\/)\s*\
 
 export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
 
-const LEFT_WORK = String.raw`(?:(?:from |with )?(?:where (?:you|we) (?:left off|stopped)|there|here|that|this|it|(?:the )?(?:next step|plan)|what you (?:started|were doing)|more detail)|until (?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+)`
-const NUDGE = new RegExp(`^(?:please )?(?:(?:continue|carry on|keep (?:going|at it)|try again|pick up|start|resume|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)[.!]*$`, 'i')
+const LEFT_WORK = String.raw`(?:(?:from |with )?(?:where (?:you|we) (?:left off|stopped)|there|here|that|this|it|(?:the )?(?:plan|(?:next|last|other|remaining)(?: (?:ones?|steps?|parts?|tasks?))?|rest(?: of (?:it|them|(?:the )?(?:plan|steps|tasks|work)))?)|(?:step|part|phase|task) \w+|what you (?:started|were doing)|more detail)|until (?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+)`
+const CARRY_ON = `^(?:please )?(?:(?:continue|carry on|keep (?:going|at it)|try again|pick up|start|resume|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)`
+const NUDGE = new RegExp(`${CARRY_ON}[.!]*$`, 'i')
+const PAST_NUDGE = new RegExp(String.raw`${CARRY_ON}(?:[.,;!]+\s+|\s+(?=(?:then|and|also)\b))(?:(?:then|and|also|now)\s+)*`, 'i')
 
 export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || NUDGE.test(said.trim())
 
@@ -174,7 +177,7 @@ function isReport(said: string): boolean {
 export const isNews = (said: string): boolean => NEWS.test(said) || NUDGE.test(said) || isReport(said)
 
 export function instruction(said: string): string {
-  const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().split(SENTENCE_END)[0] ?? ''
+  const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().replace(PAST_NUDGE, '').split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
   const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
