@@ -90,7 +90,8 @@ function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>)
   const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && step.status === 'in_progress')).map(step => step.id))
   const steps = journal.steps.map((step): RecordStep => (doneIds.has(step.id) ? { ...step, status: 'completed' } : step))
   const following = change.isAdvance ? steps.find(isUnfinishedPlan) : undefined
-  const nextId = (plan[change.start - 1] ?? following)?.id
+  const named = plan[change.start - 1]
+  const nextId = (named?.title ? named : following)?.id
   return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }
 }
 

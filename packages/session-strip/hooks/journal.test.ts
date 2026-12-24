@@ -134,6 +134,12 @@ test('the desktop plan tool moves steps by place, and old work stays when the pl
   expect(replaced.steps[0]?.origin).toBe('past')
 })
 
+test('a deleted plan step is never started', () => {
+  const plan = run([planned('in_progress', 'deleted', 'pending')])
+  expect(steps(run([{ kind: 'moved', isAdvance: false, done: [], start: 2 }], plan))).toEqual(['in_progress Step A', 'pending ', 'pending Step C'])
+  expect(steps(run([{ kind: 'moved', isAdvance: true, done: [], start: 2 }], plan))).toEqual(['completed Step A', 'pending ', 'in_progress Step C'])
+})
+
 test('the same run failing again is stuck until another run passes', () => {
   const failing = (id: string): JournalEvent[] => [started(id, 'run', 'check'), ended(id, 'failed', 'run')]
   expect(stuckOn(run([planned('in_progress'), ...failing('a')]))).toBeNull()
