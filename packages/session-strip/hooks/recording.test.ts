@@ -1,0 +1,146 @@
+import type { On } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import type { Journal } from '../types'
+import { EMPTY_JOURNAL } from './steps.ts'
+
+type Reply = Record<string, unknown> | Error
+
+function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []): () => Journal {
+  on('state.set', (_, e, next) => {
+    if (e.key === 'journal') all.push((e.value as { value: Journal }).value)
+    return next(e)
+  })
+  on('tool.call', (_, e) => {
+    const reply = replies[String((e as { command?: string }).command ?? e.tool)] ?? { result: {}, text: 'fine' }
+    if (reply instanceof Error) throw reply
+    return reply as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  return () => all.at(-1) ?? EMPTY_JOURNAL
+}
+
+const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
+const bash = ($: Engine, id: string, command: string) => call($, { tool: 'Bash', tool_use_id: id, command, description: `Run ${command}` })
+const plan = ($: Engine, ...steps: [string, string][]) => call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
+const prompt = ($: Engine, text: string, kind = 'composer', extra = {}) => $.prompt.submit({ text, wait: false, origin: { kind }, ...extra } as never)
+const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
+const endTurn = ($: Engine, answer: string, extra = {}) => $.turn.complete({ answer, reason: 'answer', turnId: 't', durationMs: 1, isAborted: false, ...extra } as never)
+const say = ($: Engine, text: string, extra = {}) =>
+  $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: text, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] }, ...extra } as never)
+
+const steps = ({ steps }: Journal) => steps.map(step => [step.title, step.status])
+const actions = ({ actions }: Journal) => actions.map(action => [action.label, action.outcome])
+
+test('a turn is recorded: the request, each step, each action, what it said and how it ended', async ($, on) => {
+  const now = kept(on, { 'npm test': { result: {}, text: 'failed', isError: true } })
+  await prompt($, 'Make the login test pass today')
+  await startTurn($)
+  await plan($, ['Find the cause', 'in_progress'], ['Fix it', 'pending'])
+  await say($, 'The cookie expires far too early. Let me run the tests.')
+  await call($, { tool: 'Read', tool_use_id: 'a', file_path: '/work/login.ts' })
+  expect(now().now.sentence).toBe('Running the tests.')
+  await plan($, ['Find the cause', 'completed'], ['Fix it', 'in_progress'])
+  await bash($, 'b', 'npm test')
+  expect(steps(now())).toEqual([['Find the cause', 'completed'], ['Fix it', 'in_progress']])
+  expect(actions(now())).toEqual([['Read login.ts', 'passed'], ['Run npm test', 'failed']])
+  expect(now().actions.map(action => action.stepId)).toEqual(now().steps.map(step => step.id))
+  expect(now().request).toBe('Make the login test pass today')
+  expect(now().steps[0]?.learned).toBe('The cookie expires far too early.')
+  await endTurn($, 'Both versions work.\n\nShould I ship the smaller one?')
+  expect(now().ending).toBe('finished')
+  expect(now().question).toBe('Should I ship the smaller one?')
+})
+
+test('the task tools and the desktop plan tool are recorded as steps', async ($, on) => {
+  const now = kept(on, { TaskCreate: { result: { task: { id: '7', subject: 'Ship it' } } } })
+  await call($, { tool: 'TaskCreate', subject: 'Ship it' })
+  await call($, { tool: 'TaskUpdate', taskId: '7', status: 'in_progress' })
+  expect(steps(now())).toEqual([['Ship it', 'in_progress']])
+  await call($, { tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
+  await call($, { tool: 'mcp__ccd_turn__update_plan', advance: true })
+  expect(steps(now())).toEqual([['Build it', 'completed'], ['Test it', 'in_progress']])
+})
+
+test('a question is recorded while it waits, and clears even when its call fails', async ($, on) => {
+  const all: Journal[] = []
+  const now = kept(on, { AskUserQuestion: new Error('closed') }, all)
+  await call($, { tool: 'AskUserQuestion', questions: [{ question: 'Ship it today?' }] }).catch(() => undefined)
+  expect(all.map(each => each.question)).toEqual(['Ship it today?', ''])
+  expect(now().actions).toEqual([])
+})
+
+test('an action whose call throws reads stopped', async ($, on) => {
+  const now = kept(on, { boom: new Error('cut off') })
+  await bash($, 'a', 'boom').catch(() => undefined)
+  expect(actions(now())).toEqual([['Run boom', 'stopped']])
+})
+
+test('only what a person sends is recorded as a request', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Make the login test pass today')
+  for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation']) await prompt($, 'Some news that nobody typed', kind)
+  await prompt($, 'A note the app added itself', 'composer', { isMeta: true })
+  expect(now().request).toBe('Make the login test pass today')
+  await prompt($, '/review the signup page for bugs', 'composer', { command: { name: 'review', args: '' } })
+  expect(now().request).toBe('the signup page for bugs')
+})
+
+test('a helper is one action that counts its calls, takes its name from the stop and ends with its own turn', async ($, on) => {
+  const now = kept(on, { Agent: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
+  await call($, { tool: 'Agent', tool_use_id: 'a', description: 'Map the parser', prompt: 'x' })
+  await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h1' })
+  await call($, { tool: 'Read', tool_use_id: 'c', file_path: '/work/c.ts', agentId: 'h2' })
+  await call($, { tool: 'TodoWrite', todos: [{ content: 'Helper list', status: 'in_progress' }], agentId: 'h1' })
+  await $.classic.Stop({ background_tasks: [{ id: 'h2', type: 'subagent', status: 'running', description: 'Check the docs' }], session_crons: [] } as never)
+  await startTurn($)
+  await say($, 'Let me read the parser.', { agentId: 'h1' })
+  expect(actions(now())).toEqual([['Helper: Map the parser', 'running'], ['Helper: Check the docs', 'running']])
+  expect(now().actions[0]?.helperCalls).toBe(1)
+  await endTurn($, 'The parser has two entry points. Shall I go on?', { agentId: 'h1' })
+  await endTurn($, '', { agentId: 'h2', reason: 'aborted' })
+  expect(actions(now())).toEqual([['Helper: Map the parser', 'passed'], ['Helper: Check the docs', 'stopped']])
+  expect(JSON.stringify(now())).not.toContain('Helper list')
+  expect(now().question).toBe('')
+  expect(now().now.sentence).toBe('')
+})
+
+test('an interrupted turn is recorded as interrupted, and the end of the session empties the record', async ($, on) => {
+  const now = kept(on)
+  await bash($, 'a', 'make')
+  await endTurn($, 'Shall I go on?', { reason: 'aborted' })
+  expect(now().question).toBe('')
+  await $.turn.start({ text: '', turnId: 'u', agentId: 'h1' } as never)
+  expect(now().ending).toBe('interrupted')
+  await startTurn($)
+  expect(now().ending).toBe('none')
+  await $.session.end({ reason: 'clear', sessionId: 's' } as never)
+  expect(now()).toEqual(EMPTY_JOURNAL)
+})
+
+test('a record kept by an earlier shape is read as empty', async ($, on) => {
+  const now = kept(on)
+  on('state.get', (_, e, next) => (e.key === 'journal' && now() === EMPTY_JOURNAL ? ({ value: { value: { steps: 'left by an older copy' }, version: 1 } } as never) : next(e)))
+  await plan($, ['Build it', 'in_progress'])
+  expect(steps(now())).toEqual([['Build it', 'in_progress']])
+})
+
+test('a secret never reaches the kept record', async ($, on) => {
+  const all: Journal[] = []
+  const now = kept(on, {}, all)
+  await prompt($, 'Use password=Zq7canary to log in please')
+  await say($, 'The login works with password=Zq7canary now. Let me use password=Zq7canary again.')
+  await bash($, 'a', 'deploy --password Zq7canary')
+  await plan($, ['log in with password=Zq7canary', 'in_progress'])
+  await endTurn($, 'Shall I keep password=Zq7canary?')
+  await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h1' })
+  await $.classic.Stop({ background_tasks: [{ id: 'h1', description: `${'Check '.repeat(12)}https://bob:Zq7canary@example.com` }], session_crons: [] } as never)
+  expect(now().request).toBe('Use password=[hidden] to log in please')
+  expect(now().steps.length).toBeGreaterThan(0)
+  expect(JSON.stringify(all)).not.toContain('Zq7')
+})

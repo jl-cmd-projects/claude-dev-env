@@ -68,5 +68,16 @@
   ] },
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
-  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
+  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
+  { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append", "hook:session.end"], "file": "hooks/recording.test.ts", "tests": [
+    "a turn is recorded: the request, each step, each action, what it said and how it ended",
+    "the task tools and the desktop plan tool are recorded as steps",
+    "a question is recorded while it waits, and clears even when its call fails",
+    "an action whose call throws reads stopped",
+    "only what a person sends is recorded as a request",
+    "a helper is one action that counts its calls, takes its name from the stop and ends with its own turn",
+    "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
+    "a record kept by an earlier shape is read as empty",
+    "a secret never reaches the kept record"
+  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" }
 ]
