@@ -138,6 +138,19 @@ test('a helper started again under another call stays with the action that first
   expect(again.actions.map(action => [action.id, action.helpers.length, action.helperCalls])).toEqual([['a', 1, 2], ['msg', 0, 0]])
 })
 
+test('a helper that called before its action named it ends up in that action alone', () => {
+  const called: JournalEvent = { kind: 'helperCalled', helperId: 'h1' }
+  const early = [started('a', 'helper'), called]
+  const named = ended('a', 'passed', 'helper', 'h1')
+  for (const rest of [[named, called, spawned('h1', 'a')], [called, named], [spawned('h1', 'a'), called, named], [called, spawned('h1', 'a')]])
+    expect(run([...early, ...rest]).actions.map(action => [action.id, action.helpers, action.helperCalls])).toEqual([['a', [{ id: 'h1', isRunning: true }], 2]])
+})
+
+test('an action that names a helper another action started leaves it there', () => {
+  const again = run([started('a', 'helper'), spawned('h1', 'a'), started('b', 'helper'), ended('b', 'passed', 'helper', 'h1')])
+  expect(again.actions.map(action => [action.id, action.outcome, action.helpers.length])).toEqual([['a', 'running', 1], ['b', 'passed', 0]])
+})
+
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])

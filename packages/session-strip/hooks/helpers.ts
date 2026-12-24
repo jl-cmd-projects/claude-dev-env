@@ -26,21 +26,26 @@ const loneHelper = (helperId: string, name: string): FreshAction => ({
   helpers: [{ id: helperId, isRunning: true }],
 })
 
-export function helperStarted(journal: Journal, event: HelperStarted): Journal {
-  const noted = journal.actions.find(isHelpedBy(event.helperId))
-  const starter = journal.actions.find(action => (event.parentId ? isHelpedBy(event.parentId)(action) : action.id === event.callId))
-  if (!starter) return noted ? helperNamed(journal, { ...event, kind: 'helperNamed' }) : addAction(journal, loneHelper(event.helperId, event.name))
-  if (noted === starter || (noted && noted.id !== loneId(event.helperId))) return journal
+export function withHelper(journal: Journal, starter: Action, helperId: string): Journal {
+  const noted = journal.actions.find(isHelpedBy(helperId))
+  if (noted === starter || (noted && noted.id !== loneId(helperId))) return journal
   const joined = withAction(
     journal,
     action => action === starter,
     action => ({
       ...action,
-      helpers: [...action.helpers, ...(noted?.helpers ?? [{ id: event.helperId, isRunning: true }])],
+      helpers: [...action.helpers, ...(noted?.helpers ?? [{ id: helperId, isRunning: true }])],
       helperCalls: action.helperCalls + (noted?.helperCalls ?? 0),
     }),
   )
   return { ...joined, actions: joined.actions.filter(action => action !== noted) }
+}
+
+export function helperStarted(journal: Journal, event: HelperStarted): Journal {
+  const starter = journal.actions.find(action => (event.parentId ? isHelpedBy(event.parentId)(action) : action.id === event.callId))
+  if (starter) return withHelper(journal, starter, event.helperId)
+  const isMet = journal.actions.some(isHelpedBy(event.helperId))
+  return isMet ? helperNamed(journal, { ...event, kind: 'helperNamed' }) : addAction(journal, loneHelper(event.helperId, event.name))
 }
 
 export function helperCalled(journal: Journal, event: HelperCalled): Journal {

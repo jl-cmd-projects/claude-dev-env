@@ -63,6 +63,7 @@ test('any run of events keeps one step under way, unique ids and the record it w
         assert.ok(journal.steps.filter(step => step.status === 'in_progress').length <= 1)
         assert.ok(isUnique(journal.steps.map(step => step.id)))
         assert.ok(isUnique(journal.actions.map(action => action.id)))
+        assert.ok(isUnique(journal.actions.flatMap(action => action.helpers.map(helper => helper.id))))
         stuckOn(journal)
       }
     }),
