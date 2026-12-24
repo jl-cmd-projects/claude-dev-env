@@ -63,6 +63,9 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
     re.MULTILINE,
 )
+PICTURE_FILE_PATTERN = re.compile(
+    r"""\.(?:avif|bmp|gif|jpe?g|pdf|png|svg|webp)\b|\.html?['"`]"""
+)
 MARKUP_PATTERN = re.compile(
     r"(?i:<!doctype)\b|<(?:html|body)(?:\s[^<>\n]{0,200})?>"
     r"|<(?:div|pre|span|svg|table)\b"

@@ -217,9 +217,12 @@ def _helper_message(relative_path: str, file_text: str) -> str | None:
         if screen_constants.TEST_FILE_MARKER in relative_path
         else screen_constants.MARKUP_PATTERN
     )
-    if screen_constants.PICTURE_TOOL_PATTERN.search(
-        file_text
-    ) or markup_pattern.search(file_text):
+    is_mod_file = not relative_path.startswith(screen_constants.VERIFY_SCRIPTS_PREFIX)
+    if (
+        screen_constants.PICTURE_TOOL_PATTERN.search(file_text)
+        or markup_pattern.search(file_text)
+        or (is_mod_file and screen_constants.PICTURE_FILE_PATTERN.search(file_text))
+    ):
         return screen_constants.DRAWING_HELPER_MESSAGE
     if (
         relative_path not in screen_constants.ALL_EARLIER_STAND_IN_PATHS
