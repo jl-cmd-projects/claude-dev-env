@@ -151,6 +151,20 @@ test('an action that names a helper another action started leaves it there', () 
   expect(again.actions.map(action => [action.id, action.outcome, action.helpers.length])).toEqual([['a', 'running', 1], ['b', 'passed', 0]])
 })
 
+test('an action whose helper runs reads running, whether the helper start or the end of the action comes first', () => {
+  const [begun, start, end] = [started('a', 'helper'), spawned('h1', 'a'), ended('a', 'passed', 'helper')]
+  for (const order of [[begun, end, start], [begun, start, end]]) {
+    const running = run(order)
+    const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'failed' }], running)
+    expect([running.actions[0]?.outcome, closed.actions[0]?.outcome]).toEqual(['running', 'failed'])
+  }
+})
+
+test('a helper that ended before its start arrives gives its outcome to the action that started it', () => {
+  const late = run([started('a', 'helper'), ended('a', 'passed', 'helper'), { kind: 'helperCalled', helperId: 'h1' }, { kind: 'helperEnded', helperId: 'h1', outcome: 'failed' }, spawned('h1', 'a')])
+  expect(late.actions.map(action => [action.id, action.outcome, action.helpers])).toEqual([['a', 'failed', [{ id: 'h1', isRunning: false }]]])
+})
+
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])
@@ -215,7 +229,7 @@ test('runtime ids that look generated are kept, so calls and helpers still match
     ended(callId),
   ])
   expect(steps(journal)).toEqual(['in_progress Learn the page'])
-  expect(journal.actions.map(action => [action.id, action.outcome, action.helpers.map(helper => helper.id)])).toEqual([[callId, 'passed', [helperId, childId]]])
+  expect(journal.actions.map(action => [action.id, action.outcome, action.helpers.map(helper => helper.id)])).toEqual([[callId, 'running', [helperId, childId]]])
 })
 
 test('the mark of an attempt is made from the request with its secrets hidden', () => {

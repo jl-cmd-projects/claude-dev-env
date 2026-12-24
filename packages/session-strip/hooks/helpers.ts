@@ -11,6 +11,7 @@ export type HelperEvent = HelperStarted | HelperCalled | HelperEnded | HelperNam
 const isHelpedBy = (helperId: string) => (action: Action): boolean => action.helpers.some(helper => helper.id === helperId)
 const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunning: boolean): RecordHelper[] =>
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
+export const outcomeWith = (helpers: readonly RecordHelper[], settled: ActionOutcome): ActionOutcome => (helpers.some(helper => helper.isRunning) ? 'running' : settled)
 
 const UNNAMED = 'Helper at work'
 const labelFor = (name: string): string => (name ? `Helper: ${name}` : UNNAMED)
@@ -29,14 +30,12 @@ const loneHelper = (helperId: string, name: string): FreshAction => ({
 export function withHelper(journal: Journal, starter: Action, helperId: string): Journal {
   const noted = journal.actions.find(isHelpedBy(helperId))
   if (noted === starter || (noted && noted.id !== loneId(helperId))) return journal
+  const helpers = [...starter.helpers, ...(noted?.helpers ?? [{ id: helperId, isRunning: true }])]
+  const settled = starter.outcome === 'running' ? 'running' : (noted?.outcome ?? starter.outcome)
   const joined = withAction(
     journal,
     action => action === starter,
-    action => ({
-      ...action,
-      helpers: [...action.helpers, ...(noted?.helpers ?? [{ id: helperId, isRunning: true }])],
-      helperCalls: action.helperCalls + (noted?.helperCalls ?? 0),
-    }),
+    action => ({ ...action, helpers, helperCalls: action.helperCalls + (noted?.helperCalls ?? 0), outcome: outcomeWith(helpers, settled) }),
   )
   return { ...joined, actions: joined.actions.filter(action => action !== noted) }
 }
@@ -68,6 +67,5 @@ export const helperNamed = (journal: Journal, event: HelperNamed): Journal =>
 export const helperEnded = (journal: Journal, event: HelperEnded): Journal =>
   withAction(journal, isHelpedBy(event.helperId), action => {
     const helpers = withRunning(action.helpers, event.helperId, false)
-    const isAnyRunning = helpers.some(helper => helper.isRunning)
-    return { ...action, helpers, outcome: isAnyRunning ? 'running' : event.outcome }
+    return { ...action, helpers, outcome: outcomeWith(helpers, event.outcome) }
   })

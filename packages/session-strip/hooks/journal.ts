@@ -1,6 +1,6 @@
 import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, RecordStep } from '../types'
 import type { PlanChange, PlanItem } from './calls.ts'
-import { helperCalled, helperEnded, helperNamed, helperStarted, withHelper } from './helpers.ts'
+import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
 import { isFollowUp } from './plain.ts'
 import { redact } from './redact.ts'
@@ -148,7 +148,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...each, kind: event.shape, outcome: isLaunched && each.helpers.some(helper => helper.isRunning) ? 'running' : event.outcome }),
+    each => ({ ...each, kind: event.shape, outcome: outcomeWith(each.helpers, event.outcome) }),
   )
 }
 
