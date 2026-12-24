@@ -193,7 +193,7 @@ test('the waiting line names each task by its description, else its type in plai
   assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }, { type: 'something new' }] })), '⏳ Waiting on: a helper · a background task')
 })
 
-test('a command or a secret never reaches the waiting line or the saved state', () => {
+test('a description that repeats its command, or marks a secret in one of these ways, gives way to the task type', () => {
   const canary = 'Zq7canary'
   const held = [
     `export API_TOKEN=${canary}`,
