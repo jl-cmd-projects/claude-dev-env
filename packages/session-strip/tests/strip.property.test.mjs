@@ -214,6 +214,7 @@ test('a description that repeats its command, or marks a secret in one of these 
     `se\u001b[31mcret ${canary}`,
     `coo\ufeffkie ${canary}`,
     `${'\u200b'.repeat(500)}password ${canary}`,
+    `deploy ${canary} ${'then wait '.repeat(50)}password`,
     `passwd ${canary}`,
     `passphrase ${canary}`,
     `passcode ${canary}`,

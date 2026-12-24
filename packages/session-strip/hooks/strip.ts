@@ -216,7 +216,7 @@ function taskName(task: unknown): string {
   const isInCommand = ran.includes(said.toLowerCase().replace(OUTER_MARKS, ''))
   const isAroundCommand = !ONE_WORD.test(ran) && whole.toLowerCase().includes(ran)
   const isFromCommand = ran !== '' && (isInCommand || isAroundCommand)
-  const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
+  const isSafe = !isFromCommand && !SECRET_LIKE.test(whole)
   const kind = text(type)
   return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
