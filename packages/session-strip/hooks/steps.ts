@@ -59,8 +59,8 @@ export function openGrouped(journal: Journal, title: string): Journal {
 }
 
 export function addAction(journal: Journal, fresh: FreshAction): Journal {
-  const hasStep = journal.steps.some(step => step.id === journal.currentStepId)
-  const placed = hasStep ? journal : openGrouped(journal, '')
+  const isInStep = journal.steps.some(step => step.id === journal.currentStepId && step.status !== 'completed')
+  const placed = isInStep ? journal : openGrouped(journal, '')
   const action: Action = { ...fresh, ask: placed.ask, stepId: placed.currentStepId, outcome: 'running', helperCalls: 0, setbacks: [] }
   return { ...placed, now: { ...placed.now, age: placed.now.age + 1 }, actions: [...placed.actions.filter(held => held.id !== action.id), action].slice(-ACTIONS_KEPT) }
 }

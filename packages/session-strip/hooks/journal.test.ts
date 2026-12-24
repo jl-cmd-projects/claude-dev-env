@@ -53,6 +53,21 @@ test('bug 2: work done before any step starts comes ahead of the planned steps',
   expect(steps(run([planned('completed', 'in_progress', 'pending')], early))).toEqual(['completed Step A', 'completed ', 'in_progress Step B', 'pending Step C'])
 })
 
+test('work done after a step completes and before the next starts gets a group of its own', () => {
+  const underWay = run([planned('in_progress', 'pending'), started('a'), ended('a')])
+  const completions: JournalEvent[] = [planned('completed', 'pending'), { kind: 'moved', isAdvance: false, done: [1], start: 0 }]
+  for (const completion of completions) {
+    const between = run([completion, started('b'), started('c')], underWay)
+    expect(steps(between)).toEqual(['completed Step A', 'in_progress ', 'pending Step B'])
+    expect(actions(between)).toEqual(['Step A: a passed', ': b running', ': c running'])
+    const resumed = run([planned('completed', 'in_progress'), started('d')], between)
+    expect(steps(resumed)).toEqual(['completed Step A', 'completed ', 'in_progress Step B'])
+    expect(actions(resumed).at(-1)).toBe('Step B: d running')
+  }
+  const tasked = run([{ kind: 'taskAdded', id: '1', title: 'Build it' }, task('1', 'in_progress'), task('1', 'completed'), started('b')])
+  expect(steps(tasked)).toEqual(['completed Build it', 'in_progress '])
+})
+
 test('bug 6: one task at a time is under way', () => {
   const two = run([
     { kind: 'taskAdded', id: '1', title: 'Build it' },
