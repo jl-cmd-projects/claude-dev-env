@@ -291,6 +291,21 @@ test('a type that is no task type is a background task', () => {
   for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
 })
 
+test('safe names stay on the line when a cut or a neighbour makes them look like a secret', () => {
+  const row = (...descriptions) => headline(stopped({ background_tasks: descriptions.map(description => ({ description })) }))
+  assert.equal(row('Check the doc and then ask the author'), '⏳ Waiting on: Check the doc and then ask the aut…')
+  assert.equal(row('Look at the page: http://localhost:8080'), '⏳ Waiting on: Look at the page: http://localhost…')
+  assert.equal(row('Restart mysql', 'Forward -p 80'), '⏳ Waiting on: Restart mysql · Forward -p 80')
+  assert.equal(row('Solve for x =', 'Two', 'Three'), '⏳ Waiting on: Solve for x = · Two +1 more')
+  assert.equal(row('Solve for x =', 'Solve for x ='), '⏳ Waiting on: Solve for x = +1 more')
+})
+
+test('a saved name that looks secret is never drawn, wherever it stands', () => {
+  for (const waitingOn of ['password Zq7canary', 'One · password Zq7canary', 'password Zq7canary · One +2 more', 'mysql -h db -p Zq7canary · One']) {
+    assert.equal(view({ ...EMPTY, waits: 2, waitingOn, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting, waitingOn)
+  }
+})
+
 test('a new turn drops the saved name', () => {
   assert.equal(after([...stopped({ background_tasks: [{ description: 'Run the tests' }] }), { kind: 'started' }]).waitingOn, '')
 })

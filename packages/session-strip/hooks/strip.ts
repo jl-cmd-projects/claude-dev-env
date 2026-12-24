@@ -44,6 +44,7 @@ const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[
 const UNSEEN = /[\p{Cf}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu
 const UNEVEN_SPACE = /[^\S ][\s\u0085]*|\u0085[\s\u0085]*| [\s\u0085]+/g
 const TITLE_START = /\u001b\]|\u009d/g
+const NAME_BREAK = / · | \+\d+ more$/
 const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
@@ -186,7 +187,7 @@ const plain = (said: string): string => said.replace(TERMINAL_CODE, '').replace(
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
   const named = plain(state.waitingOn ?? '')
-  return now === 'waiting' && named && !SECRET_LIKE.test(named) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
+  return now === 'waiting' && named && !named.split(NAME_BREAK).some(name => SECRET_LIKE.test(name)) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
 }
 
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
@@ -208,6 +209,12 @@ const listedFrom = (value: unknown): Listed[] =>
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+function shortName(safe: string): string {
+  let limit = NAME_LIMIT
+  while (SECRET_LIKE.test(clean(safe, limit))) limit -= 1
+  return clean(safe, limit)
+}
+
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
   const whole = plain(text(description))
@@ -218,7 +225,7 @@ function taskName(task: unknown): string {
   const isFromCommand = ran !== '' && (isInCommand || isAroundCommand)
   const isSafe = !isFromCommand && !SECRET_LIKE.test(whole)
   const kind = text(type)
-  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return (isSafe ? shortName(said) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
