@@ -44,6 +44,7 @@ from hooks_constants.merge_review_gate_constants import (
     ASSIGNMENT_SEPARATOR,
     BRANCH_SETTING_SECTION,
     BYPASS_ENVIRONMENT_VARIABLE,
+    BYPASS_IN_FRONT_PATTERN,
     BYPASS_ON_VALUE,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     LONE_CREATE_UNQUOTED_REFUSED_CHARACTERS,
@@ -1023,7 +1024,7 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
     floor_call = _floor_open_call(command, folder, is_lone_create)
     if floor_call is not None:
         is_first_create_settled = bool(all_creates) and all_creates[0].is_head_settled
-        is_bypassed = bool(all_calls) and all_calls[0].has_bypass_flag and all_calls[0].branch == floor_call.branch
+        is_bypassed = floor_call.has_bypass_flag and bool(all_creates) and _has_bypass_flag(all_creates[0])
         is_settled = is_lone_create or is_first_create_settled
         all_calls.append(replace(floor_call, is_head_settled=is_settled, has_bypass_flag=is_bypassed))
     is_settled_by_call: dict[ShellOpenCall, bool] = {}
@@ -1354,6 +1355,7 @@ def _floor_open_call(command: str, folder: str | None, is_lone_create: bool) -> 
         is_base_readable=is_each_flag_read
         and all(_is_github_repository_value(each_value) for each_value in all_repository_values),
         is_lone_create=is_lone_create,
+        has_bypass_flag=BYPASS_IN_FRONT_PATTERN.search(options_only[: create_match.start()]) is not None,
         is_plain_words=_is_first_create_plain(command, create_match["rest"]),
     )
 

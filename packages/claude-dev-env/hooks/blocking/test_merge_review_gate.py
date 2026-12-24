@@ -3782,7 +3782,8 @@ def test_should_let_a_first_open_through_with_the_bypass_flag_in_front(
         f"CLAUDE_REVIEW_GATE_BYPASS=false {PLAIN_CREATE}",
         "gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1 --body x --base main --head feature",
         f"{FLAGGED_CREATE}; {PLAIN_CREATE}",
-        f"ssh host gh pr create --fill --base main --head main; {FLAGGED_CREATE}",
+        f"ssh host {PLAIN_CREATE}; {FLAGGED_CREATE}",
+        f"ssh host gh pr create --fill --base release --head feature; {FLAGGED_CREATE}",
     ],
 )
 def test_should_refuse_an_open_whose_own_command_carries_no_bypass_flag(
