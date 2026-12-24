@@ -179,6 +179,39 @@ def test_should_pass_a_branch_that_left_main_before_main_raised_the_number(
     assert run_policy(clone) == (0, "", "")
 
 
+def test_should_keep_reading_previews_after_main_and_the_branch_merge_each_other(
+    mod_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_git(mod_repository, ("checkout", "-q", "-b", "strip--preview"))
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "blue mark"})
+    run_git(mod_repository, ("checkout", "-q", "-b", "topic", "main"))
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
+    run_git(mod_repository, ("tag", "first-topic"))
+    run_git(mod_repository, ("checkout", "-q", "main"))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00Z")
+    _commit_mod(mod_repository, "0.6.0", {"README.md": "Later than the topic."})
+    run_git(mod_repository, ("tag", "first-main"))
+    run_git(mod_repository, ("merge", "-q", "--no-ff", "--no-edit", "first-topic"))
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    run_git(clone, ("checkout", "-q", "topic"))
+    run_git(clone, ("merge", "-q", "--no-ff", "--no-edit", "first-main"))
+    _assert_reused(clone, "0.6.1", _DRAWING)
+
+
+def test_should_judge_a_branch_that_shares_no_commit_with_main(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    run_git(clone, ("checkout", "-q", "--orphan", "alone"))
+    _commit_mod(clone, "0.6.1", {_DRAWING: "green mark"})
+    assert run_policy(clone) == (0, "", "")
+
+    _commit_mod(clone, "0.6.0", {})
+    _assert_reused(clone, "0.6.0", _DRAWING)
+
+
 @pytest.mark.parametrize(
     "unshipped_path",
     [
