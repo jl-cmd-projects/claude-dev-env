@@ -160,6 +160,22 @@ HEDGE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 WORD_SEPARATOR = " "
+SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])[^\w\s]*\s+|\n")
+SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
+PLURAL_ENDING_PATTERN = re.compile(r"(?:ie|e|y)?(?:(?<!s)s)?$")
+OPTION_NAME_PATTERN = re.compile(r"^--?[\w-]+=?")
+PATH_LIST_SEPARATOR = ","
+DISCARDED_OUTPUT_PATTERN = re.compile(r"[\d&]?>+\s*(?:/dev/null|\$null|nul)\b", re.IGNORECASE)
+GLOB_CHARACTER = "*"
+ROOTED_PATH_PATTERN = re.compile(r"(?=[^\n]*\Z)(?:(?:[A-Za-z]:)?[/\\]|[~.]|\$(?!\())")
+COMMON_WORD_PATTERN = re.compile(
+    r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|each|"
+    r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|like|may|"
+    r"more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|same|see|"
+    r"set|she|should|silentlycontinue|since|some|still|stop|such|than|that|the|them|then|there|these|they|this|those|"
+    r"through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|where|whether|"
+    r"which|while|who|why|will|with|work|would|yet|you|your"
+)
 
 DECISION_KEY = "decision"
 BLOCK_DECISION = "block"
@@ -173,6 +189,11 @@ ADVISORY_CONTEXT_TEMPLATE = (
     "This {tool_name} call started with an unchecked claim behind it. "
     "Check the claims it rests on with a read-only tool before you act on the agent's result. "
     "If one is wrong, send the agent a correction or stop it."
+)
+
+UNLINKED_CONTEXT_TEMPLATE = (
+    "This {tool_name} call followed an unchecked claim that names nothing the call changed. "
+    "If the call rests on that claim, check it with a read-only tool."
 )
 
 DECISION_LOG_RELATIVE_PATH = ".claude/logs/verify-before-acting.jsonl"

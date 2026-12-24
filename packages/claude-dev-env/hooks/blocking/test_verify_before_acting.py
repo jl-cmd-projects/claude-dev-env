@@ -527,7 +527,87 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     command: str,
 ) -> None:
     tool_input = {"command": command}
-    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, tool_input)
+    hedge = f"Probably {' '.join(command.split())}"
+    transcript_path = acting_transcript(tmp_path, hedge, tool_name, tool_input)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
+    assert exit_code == 0
+    assert json.loads(stdout_text) == expected_block(tool_name)
+
+
+def test_should_block_when_the_hedge_names_a_word_inside_nested_input(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_edits = [{"old_string": "x", "new_string": "def load():\n\tlock = 1"}]
+    tool_input = {"file_path": "docs/a.md", "edits": all_edits}
+    transcript_path = acting_transcript(tmp_path, "The lock is probably stale.", "MultiEdit", tool_input)
+    run_hook(monkeypatch, capsys, "MultiEdit", tool_input, transcript_path)
+    assert logged_outcomes(tmp_path) == ["blocked"]
+
+
+RETRY_HEDGE = "The branch is missing my change, so their retry probably never triggers either."
+
+
+@pytest.mark.parametrize(
+    ("thinking_text", "command"),
+    [
+        ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
+        ("That bug is probably hard to see.", "git reset -q --hard origin/feat/x"),
+        ("The field is probably null.", 'git commit -qm "probably fixed" 2>/dev/null'),
+        (f"# index.lock\n(The index.lock is left.) {RETRY_HEDGE}", "rm .git/index.lock"),
+    ],
+)
+def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    thinking_text: str,
+    command: str,
+) -> None:
+    tool_input = {"command": command}
+    transcript_path = acting_transcript(tmp_path, thinking_text, "Bash", tool_input)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
+    output = json.loads(stdout_text)
+    assert "decision" not in output
+    assert "names nothing the call changed" in output["hookSpecificOutput"]["additionalContext"]
+    assert (exit_code, logged_outcomes(tmp_path)) == (0, ["advised"])
+
+
+def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_input = {"file_path": "C:\\dev\\Automation\\notes.md", "content": "hello"}
+    transcript_path = acting_transcript(
+        tmp_path, "Their automation probably retried.", "Write", write_input
+    )
+    run_hook(monkeypatch, capsys, "Write", write_input, transcript_path)
+    assert logged_outcomes(tmp_path) == ["advised"]
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "claim_subject", "command"),
+    [
+        ("Bash", "lock", 'rm "C:/dev/Information Technology/repo/.git/index.lock"'),
+        ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
+        ("Bash", "cache directory", "rm -rf build/directories/*.json"),
+        ("Bash", "build", "ls build | xargs rm 2>/dev/null"),
+        ("Bash", "stale lock", "git commit -m \"$(cat <<'EOF'\nDrop the lock in docs/a.md now\nEOF\n)\""),
+        ("Bash", "infra label", "gh pr edit 12 --add-label=infra"),
+        ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
+        ("PowerShell", "notes file", "Remove-Item C:\\dev\\notes.md,C:\\dev\\old.md"),
+        ("Bash", "stale lock", 'git commit -m"lock fix"'),
+    ],
+)
+def test_should_block_when_a_later_hedge_names_what_the_call_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    tool_name: str,
+    claim_subject: str,
+    command: str,
+) -> None:
+    tool_input = {"command": command}
+    thinking_text = f"{RETRY_HEDGE} The {claim_subject} was probably left behind by a killed check."
+    transcript_path = acting_transcript(tmp_path, thinking_text, tool_name, tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block(tool_name)
@@ -583,7 +663,7 @@ def test_should_block_a_git_change_behind_global_options(
     subcommand: str,
 ) -> None:
     tool_input = {"command": f"git {global_options} {subcommand}"}
-    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Bash", tool_input)
+    transcript_path = acting_transcript(tmp_path, f"Probably {subcommand}", "Bash", tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block("Bash")
@@ -621,7 +701,7 @@ def test_should_block_a_git_change_behind_a_wrapper(
     subcommand: str,
 ) -> None:
     tool_input = {"command": command_template.format(subcommand=subcommand)}
-    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Bash", tool_input)
+    transcript_path = acting_transcript(tmp_path, f"Probably {subcommand}", "Bash", tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block("Bash")
@@ -650,8 +730,8 @@ def test_should_block_each_always_mutating_tool_after_hedged_reasoning(
     tmp_path: Path,
     tool_name: str,
 ) -> None:
-    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, {})
-    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, {}, transcript_path)
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, WRITE_INPUT)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, WRITE_INPUT, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text)["decision"] == "block"
 
@@ -864,7 +944,7 @@ def test_should_block_on_each_hedge_phrase(
     hedge_phrase: str,
 ) -> None:
     transcript_path = acting_transcript(
-        tmp_path, f"The cause {hedge_phrase} the stale cache.", "Write", WRITE_INPUT
+        tmp_path, f"The cause {hedge_phrase} the stale settings.", "Write", WRITE_INPUT
     )
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert exit_code == 0
@@ -874,7 +954,7 @@ def test_should_block_on_each_hedge_phrase(
 def test_should_block_a_long_hedged_sentence_without_quoting_any_of_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    long_sentence = ("word " * 60) + "this is probably the cause " + ("tail " * 40) + "end."
+    long_sentence = ("word " * 60) + "the settings are probably the cause " + ("tail " * 40) + "end."
     transcript_path = acting_transcript(tmp_path, long_sentence, "Write", WRITE_INPUT)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert exit_code == 0

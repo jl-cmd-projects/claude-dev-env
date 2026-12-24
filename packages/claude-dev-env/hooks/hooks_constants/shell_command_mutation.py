@@ -9,6 +9,11 @@ its program plus arguments after the wrappers in front of it::
     rg 'gh pr merge' docs              reads
     grep "a|cp b" notes.md             reads
 
+``all_shell_write_subjects`` returns the tokens each write acts on, in both tokenizations::
+
+    git push origin feat/x             push, origin, feat/x
+    grep -c cache log > counts.txt     counts.txt
+
 A write counts only when the POSIX tokenization and the raw tokenization of a
 line agree on it, so a quoted literal never reads as a command.
 """
@@ -64,7 +69,7 @@ from hooks_constants.verify_before_acting_constants import (
     WORD_SEPARATOR,
 )
 
-__all__ = ["is_mutating_shell_command"]
+__all__ = ["all_shell_write_subjects", "is_mutating_shell_command"]
 
 
 def _is_mutating_git_arguments(all_arguments: list[str]) -> bool:
@@ -181,41 +186,45 @@ def _redirect_target_is_a_file(operator: str, target: str) -> bool:
     )
 
 
-def _segment_redirects_into_a_file(all_segment_tokens: list[str]) -> bool:
-    return any(
-        each_operator in ALL_WRITE_REDIRECTION_OPERATORS
-        and _redirect_target_is_a_file(each_operator, each_target)
+def _redirected_files(all_segment_tokens: list[str]) -> list[str]:
+    return [
+        each_target
         for each_operator, each_target in itertools.pairwise(all_segment_tokens)
-    )
+        if each_operator in ALL_WRITE_REDIRECTION_OPERATORS
+        and _redirect_target_is_a_file(each_operator, each_target)
+    ]
 
 
-def _segment_is_mutating(all_segment_tokens: list[str]) -> bool:
+def _segment_write_subject(all_segment_tokens: list[str]) -> list[str] | None:
+    """Return the writing program's arguments, else the files a read redirects into, else None."""
     program_name, all_arguments = segment_program_and_arguments(all_segment_tokens)
-    return (
+    if (
         _program_mutates(program_name, all_arguments)
         or _runs_a_pull_request_script_write(all_segment_tokens)
         or _runs_a_powershell_write_cmdlet(program_name, all_segment_tokens)
-        or _segment_redirects_into_a_file(all_segment_tokens)
-    )
+    ):
+        return all_arguments
+    return _redirected_files(all_segment_tokens) or None
 
 
-def _line_is_mutating(command_line: str) -> bool:
-    """Return True when every quote-aware tokenization of the line has a mutating segment.
+def _line_write_subjects(command_line: str) -> list[list[str]]:
+    """Return the write subjects of the line when every quote-aware tokenization has one.
 
     The POSIX tokenization strips the quotes from ``rg 'Remove-Item' docs`` and
     the raw one splits ``--format='%h > %s'`` mid-quote, so a write counts only
     when both spellings agree on it.
     """
-    all_tokenizations = all_operator_aware_tokenizations(command_line)
-    return bool(all_tokenizations) and all(
-        any(
-            _segment_is_mutating(each_segment)
+    all_subjects = [
+        [
+            each_subject
             for each_segment, _following_operator in segments_with_following_operator(
                 each_tokenization
             )
-        )
-        for each_tokenization in all_tokenizations
-    )
+            if (each_subject := _segment_write_subject(each_segment)) is not None
+        ]
+        for each_tokenization in all_operator_aware_tokenizations(command_line)
+    ]
+    return list(itertools.chain.from_iterable(all_subjects)) if all(all_subjects) else []
 
 
 def _one_line_query(shell_text: re.Match[str]) -> str:
@@ -225,16 +234,22 @@ def _one_line_query(shell_text: re.Match[str]) -> str:
     return WORD_SEPARATOR.join(shell_text[0].split())
 
 
-def is_mutating_shell_command(command: str) -> bool:
-    """Return True when any line of the command, or of a command string it wraps, writes.
+def all_shell_write_subjects(command: str) -> list[list[str]]:
+    """Return what each write in the command, or in a command string it wraps, acts on; empty for a read.
 
     The scan reads line by line, so the quoted query of a ``gh api`` call goes onto one line first.
     A command with a heredoc stays as written, because a quote in the body is plain text.
     """
     if HEREDOC_OPENER_OPERATOR not in command:
         command = SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN.sub(_one_line_query, command)
-    return any(
-        _line_is_mutating(each_line)
+    return [
+        each_subject
         for each_command_text in all_wrapped_command_texts(command)
         for each_line in scannable_command_lines(join_line_continuations(each_command_text))
-    )
+        for each_subject in _line_write_subjects(each_line)
+    ]
+
+
+def is_mutating_shell_command(command: str) -> bool:
+    """Return True when any line of the command, or of a command string it wraps, writes."""
+    return bool(all_shell_write_subjects(command))

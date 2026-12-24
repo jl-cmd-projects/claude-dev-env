@@ -2,12 +2,14 @@
 """PostToolUse hook that blocks a mutating call made on an unchecked claim.
 
 The hook reads the thinking text of the assistant message that made the call,
-found in the session transcript by the call's ``tool_use_id``. When that
-reasoning hedges, the hook blocks. Neither the block reason nor the advisory
+found in the session transcript by the call's ``tool_use_id``. When a hedged
+sentence there shares a word with what the call changes, the hook blocks. A hedge
+that names nothing the call changes gets a note with no decision. No message
 holds any text from the thinking, because a message that echoes the thinking
 back into the chat trips the model's reasoning-extraction safeguard::
 
-    flag: The config probably lives in settings.json.   -> Write blocks
+    flag: The config probably lives in settings.json.   -> Write settings.json blocks
+    note: The config probably lives in settings.json.   -> git push gets a note
     note: The config probably lives in settings.json.   -> Agent gets advice
     ok:   The config lives in settings.json, as read.   -> Write passes
     ok:   The config probably lives in settings.json.   -> gh pr view passes
@@ -65,6 +67,7 @@ if hooks_root_directory not in sys.path:
 from hooks_constants.bash_post_call_dispatcher_constants import (
     POST_TOOL_USE_HOOK_EVENT_NAME,
 )
+from hooks_constants.claim_subject import linked_reasoning
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
@@ -131,6 +134,7 @@ from hooks_constants.verify_before_acting_constants import (
     TRANSCRIPT_PATH_KEY,
     TRANSCRIPT_POLL_INTERVAL_SECONDS,
     TRANSCRIPT_POLL_LIMIT_SECONDS,
+    UNLINKED_CONTEXT_TEMPLATE,
     WORD_SEPARATOR,
 )
 
@@ -409,9 +413,9 @@ def _emit_block(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
     sys.stdout.write(json.dumps(block_payload))
 
 
-def _emit_advisory(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
+def _emit_advisory(tool_name: str, tool_use_id: object, hedge_phrase: str, template: str) -> None:
     _log_decision(tool_name, tool_use_id, OUTCOME_ADVISED, hedge_phrase)
-    write_post_tool_use_context_to_stdout(ADVISORY_CONTEXT_TEMPLATE.format(tool_name=tool_name))
+    write_post_tool_use_context_to_stdout(template.format(tool_name=tool_name))
 
 
 def main() -> int:
@@ -435,9 +439,13 @@ def main() -> int:
     if isinstance(tool_use_id, str) and not claim_call(tool_use_id):
         return ALLOW_EXIT_CODE
     if tool_name in ALL_ADVISORY_TOOL_NAMES:
-        _emit_advisory(tool_name, tool_use_id, hedge_phrase)
+        _emit_advisory(tool_name, tool_use_id, hedge_phrase, ADVISORY_CONTEXT_TEMPLATE)
         return ALLOW_EXIT_CODE
-    _emit_block(tool_name, tool_use_id, hedge_phrase)
+    linked_phrase = first_hedge_phrase(linked_reasoning(reasoning, tool_name, all_input_fields))
+    if linked_phrase is None:
+        _emit_advisory(tool_name, tool_use_id, hedge_phrase, UNLINKED_CONTEXT_TEMPLATE)
+        return ALLOW_EXIT_CODE
+    _emit_block(tool_name, tool_use_id, linked_phrase)
     return ALLOW_EXIT_CODE
 
 
