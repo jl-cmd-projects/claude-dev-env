@@ -56,15 +56,15 @@ SCREEN_COMMAND = (
     "node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>"
 )
 DRAWING_HELPER_MESSAGE = (
-    "draws its own picture of a mod, which says nothing about the desktop app; "
+    "defect: this file draws its own picture of a mod, which says nothing about the desktop app; "
     f"delete it and run `{SCREEN_COMMAND}`, which saves the app's own window"
 )
 STAND_IN_MESSAGE = (
-    "answers in place of the thing under test; delete it and drive the shipped app "
+    "defect: this file answers in place of the thing under test; delete it and drive the shipped app "
     f"and Claude Code with `{SCREEN_COMMAND}`"
 )
 MISSING_SCREEN_CALLS_MESSAGE = (
-    "the mod draws on screen and has no e2e/desktop-app.json, so CI never runs the "
+    "defect: the mod draws on screen and has no e2e/desktop-app.json, so CI never runs the "
     "desktop app on it; add the file with the list of tool calls that give the mod "
     f"something to draw, then run `{SCREEN_COMMAND}`"
 )

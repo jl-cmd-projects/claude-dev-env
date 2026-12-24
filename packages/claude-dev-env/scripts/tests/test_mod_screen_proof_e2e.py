@@ -79,9 +79,9 @@ _STAND_INS = {
     "packages/strip/e2e/calls.mjs": "if (method === `tools/call`) answer()",
     "packages/strip/e2e/plan.mjs": "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
 }
-_OWN_PICTURE = "draws its own picture of a mod"
-_STAND_IN = "answers in place of the thing under test"
-_NO_APP_RUN = "the mod draws on screen and has no e2e/desktop-app.json"
+_OWN_PICTURE = "defect: this file draws its own picture of a mod"
+_STAND_IN = "defect: this file answers in place of the thing under test"
+_NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
 
 
 def _commit_files(tmp_path: Path, all_files: dict[str, str]) -> Path:
