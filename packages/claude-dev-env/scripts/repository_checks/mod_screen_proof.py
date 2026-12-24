@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import posixpath
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path, PurePosixPath
 
 from policy_lint.config.constants import UTF8_ENCODING
@@ -21,6 +21,7 @@ def collect_mod_screen_proof_findings(
 
     A mod is the plugin folder around a JSON file under ``packages/`` that lists hook
     ``modules``. The files those modules import ship, and every other file is a helper.
+    A script of the verify skill counts as a helper when it names a mod.
 
     ::
 
@@ -44,6 +45,8 @@ def collect_mod_screen_proof_findings(
         **modules_by_prefix,
     }.items():
         text_by_path = _text_by_path(repository_root, all_tracked_paths, each_prefix)
+        if not each_modules:
+            text_by_path = _naming_a_mod(text_by_path, modules_by_prefix)
         all_findings.extend(_find_helpers(text_by_path, each_modules))
         calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
         if (
@@ -70,6 +73,18 @@ def _text_by_path(
         if each_path.startswith(prefix)
         and PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
         and (repository_root / each_path).is_file()
+    }
+
+
+def _naming_a_mod(
+    text_by_path: dict[str, str], all_mod_prefixes: Iterable[str]
+) -> dict[str, str]:
+    all_names = [PurePosixPath(each_prefix).name for each_prefix in all_mod_prefixes]
+    return {
+        each_path: each_text
+        for each_path, each_text in text_by_path.items()
+        if screen_constants.MOD_MENTION_PATTERN.search(each_text)
+        or any(each_name in each_text for each_name in all_names)
     }
 
 
@@ -142,7 +157,7 @@ def _listed_modules(json_text: str) -> list[str]:
 
 def _is_drawing(text_by_path: dict[str, str]) -> bool:
     return any(
-        screen_constants.DRAWING_HOOK_PATTERN.search(each_text)
+        screen_constants.DRAWING_PATTERN.search(each_text)
         for each_path, each_text in text_by_path.items()
         if not _is_test_file(each_path)
     )
@@ -186,7 +201,11 @@ def _shipped_paths(
 
 def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:
     all_candidates = (
-        f"{named_path}{each_ending}"
+        f"{each_path}{each_ending}"
+        for each_path in (
+            named_path,
+            named_path.removesuffix(screen_constants.BUILT_SUFFIX),
+        )
         for each_ending in screen_constants.ALL_IMPORT_ENDINGS
     )
     return next((each for each in all_candidates if each in text_by_path), None)
@@ -194,7 +213,7 @@ def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:
 
 def _helper_message(relative_path: str, file_text: str) -> str | None:
     markup_pattern = (
-        screen_constants.BUILT_MARKUP_PATTERN
+        screen_constants.STYLED_MARKUP_PATTERN
         if screen_constants.TEST_FILE_MARKER in relative_path
         else screen_constants.MARKUP_PATTERN
     )

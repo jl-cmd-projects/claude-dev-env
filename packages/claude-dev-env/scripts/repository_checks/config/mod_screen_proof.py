@@ -12,7 +12,11 @@ TEST_FILE_MARKER = ".test."
 ALL_TEST_FOLDERS: frozenset[str] = frozenset({"e2e", "tests"})
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
 SCREEN_CALLS_RELATIVE_PATH = "e2e/desktop-app.json"
-DRAWING_HOOK_PATTERN = re.compile(r"""['"`]ui\.render['"`]""")
+DRAWING_PATTERN = re.compile(
+    r"""['"`]ui\.(?:render|\*)['"`]"""
+    r"|\bui\.(?:open|resolve|status|toast)\s*\(|\btheme\.set\s*\("
+)
+MOD_MENTION_PATTERN = re.compile(r"\bAbovePrompt|\bui\.render\b|--plugin-dir\b")
 ALL_SCANNED_SUFFIXES: frozenset[str] = frozenset(
     {
         ".cjs",
@@ -42,13 +46,18 @@ ALL_IMPORT_ENDINGS = (
     "/index.tsx",
     "/index.js",
 )
-OWN_IMPORT_PATTERN = re.compile(r"""\b(?:from|import)\s*\(?\s*['"](\.[^'"\n]+)['"]""")
+BUILT_SUFFIX = ".js"
+OWN_IMPORT_PATTERN = re.compile(
+    r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
+)
 
 PICTURE_TOOL_PATTERN = re.compile(
-    r"""['"`](?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)"""
+    r"""(?:(?:\b(?:from|import|require|resolve)|\))\s*(?:\(\s*)?['"`]"""
+    r"""|['"`][^'"`\n]{0,300}\bnode_modules/)"""
+    r"(?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)"
     r"""(?:[/@][\w./^~-]*)?['"`]"""
-    r"|^\s*(?:from|import)\s+(?:playwright|pyppeteer|selenium)\b"
-    r"|\bplaywright(?:@[\w.^~-]+)?\s+(?:screenshot|pdf)\b|--screenshot\b"
+    r"|^[ \t]*(?:from|import)[ \t]+(?:playwright|pyppeteer|selenium)\b"
+    r"""|\bplaywright(?:@[\w.^~-]+)?['"`,\s]{1,9}(?:screenshot|pdf)\b|--screenshot\b"""
     r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
     re.MULTILINE,
 )
@@ -56,9 +65,9 @@ MARKUP_PATTERN = re.compile(
     r"(?i:<!doctype)\b|<(?:html|body)(?:\s[^<>\n]{0,200})?>"
     r"|<(?:div|pre|span|svg|table)\b"
 )
-BUILT_MARKUP_PATTERN = re.compile(
-    r"(?i:<!doctype)\b|<(?:html|body|div|pre|span|svg|table)\b"
-    r"""(?:[^`]{0,500}\$\{|[^'"\n]{0,500}['"]\s*\+)"""
+STYLED_MARKUP_PATTERN = re.compile(
+    r"<[a-z]+\s[^<>]{0,200}?\b(?:class|color|fill|height|stroke|style|width)"
+    r"""\s?=\s?["']?[^<>"'`]{0,200}(?:\$\{|['"`]\s?\+)"""
 )
 STAND_IN_PATTERN = re.compile(
     r"""createServer\s*\(|http\.Server\s*\(|serverInfo|['"`]tools/(?:call|list)['"`]"""

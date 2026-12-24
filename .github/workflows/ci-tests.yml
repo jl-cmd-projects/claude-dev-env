@@ -87,6 +87,7 @@ jobs:
               - '.github/workflows/ci-tests.yml'
             desktop_app:
               - 'packages/!(claude-dev-env)/**'
+              - 'packages/claude-dev-env?*/**'
               - '.agents/skills/verify/scripts/verify-desktop-app.mjs'
               - '.agents/skills/verify/scripts/desktop-app/**'
               - '.github/workflows/ci-tests.yml'
@@ -345,6 +346,7 @@ jobs:
           npm install --global @anthropic-ai/claude-code@2.1.352
 
       - name: Show every mod that draws in the desktop app itself
+        if: hashFiles('packages/*/e2e/desktop-app.json') != ''
         run: node .agents/skills/verify/scripts/verify-desktop-app.mjs run --out "$RUNNER_TEMP/desktop-app"
 
       - name: Upload the app's own windows

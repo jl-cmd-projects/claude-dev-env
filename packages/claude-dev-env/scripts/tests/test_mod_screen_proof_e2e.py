@@ -21,7 +21,8 @@ _NAMES_A_MODULE = '{ "modules": ["./register.tsx"] }'
 _MOD_FILES = {
     "packages/strip/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/strip/hooks/register.tsx": (
-        "import { icon } from '../src/icon'\nimport { TOOLS } from './places.ts'\n"
+        "import { icon } from '../src/icon'\nimport { dot } from '../src/dot.js'\n"
+        "import { TOOLS } from './places.ts'\n"
         "on('ui.render', { component: 'AbovePrompt' }, draw)"
     ),
     "packages/strip/hooks/places.ts": "export const TOOLS = ['pytest', 'jest', 'playwright']",
@@ -30,7 +31,9 @@ _MOD_FILES = {
 _FILES_TO_LEAVE_ALONE = {
     ".agents/skills/verify/scripts/observer/hooks/hooks.json": _NAMES_A_MODULE,
     ".agents/skills/verify/scripts/observer/hooks/register.tsx": "on('ui.render', save)",
-    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer)",
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer('strip'))",
+    ".agents/skills/verify/scripts/verify-registry.mjs": "createServer(answer)",
+    ".agents/skills/verify/scripts/verify-status-page.mjs": "import { chromium } from 'playwright'",
     "packages/page/hooks/hooks.json": '{ "hooks": {} }',
     "packages/page/tests/page.test.js": "html('<div>a</div>')",
     "packages/quiet/e2e/words.mjs": "refuse('ui.render')",
@@ -41,7 +44,9 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
     "packages/strip/e2e/run.sh": "npx playwright test",
     "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'; i<body.length",
-    "packages/strip/hooks/redact.test.ts": "redact('<body><div>key</div></body>')",
+    "packages/strip/hooks/redact.test.ts": "redact('<body><div>key</div></body>', `<pre>key: ${KEY}</pre>`)",
+    "packages/strip/hooks/places.test.ts": "expect(kindOf(['jest', 'playwright'])).toBe('Tests')",
+    "packages/strip/src/dot.ts": "export const dot = `<svg r=\"${SIZE}\">`",
     "packages/strip/src/icon.tsx": "import './mark'\nexport const icon = <svg><circle/></svg>",
     "packages/strip/src/mark/index.ts": "export const mark = `<svg width=\"${SIZE}\">`",
     "packages/strip/src/rows.ts": "read<Table, { id: string }>(rows)",
@@ -51,7 +56,8 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
 _DRAWING_HELPERS = {
-    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div>${row}</div>`))",
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div>${row}</div>`, 'strip'))",
+    ".agents/skills/verify/scripts/look.mjs": "import puppeteer from 'puppeteer'; show('AbovePrompt')",
     "packages/strip/e2e/frame.js": "const page = '<html lang=en>'",
     "packages/strip/e2e/look.mts": "import puppeteer from 'puppeteer'",
     "packages/strip/e2e/markup.jsx": "renderToStaticMarkup(strip)",
@@ -72,13 +78,18 @@ _DRAWING_HELPERS = {
     "packages/strip/e2e/newest.sh": "npx playwright@latest screenshot page",
     "packages/strip/e2e/split.mjs": "`<div\\n  style=${style}>`",
     "packages/strip/e2e/subpath.mjs": "import { chromium } from 'playwright/test'",
-    "packages/strip/hooks/picture.test.ts": "expect('<div>' + row).toBe(picture)",
+    "packages/strip/e2e/installed.mjs": "import { chromium } from '/opt/lib/node_modules/playwright/index.mjs'",
+    "packages/strip/e2e/loaded.cjs": "createRequire(here)('playwright')",
+    "packages/strip/e2e/named.mjs": "const TOOL = '/opt/lib/node_modules/playwright'",
+    "packages/strip/e2e/spawned.mjs": "spawn('npx', ['playwright', 'screenshot', page])",
+    "packages/strip/hooks/shots.test.ts": "import { chromium } from 'playwright'",
+    "packages/strip/hooks/picture.test.ts": "expect('<div style=\"' + look + '\">').toBe(picture)",
     "packages/strip/hooks/bars.test.ts": "`<svg><rect width=\"${wide}\"/></svg>`",
     "packages/strip/hooks/render.mjs": "const page = '<!doctype html>'",
-    "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div>${row}</div>`).toBe(picture)",
+    "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div style=${look}>`).toBe(picture)",
 }
 _STAND_INS = {
-    ".agents/skills/verify/scripts/second-api.mjs": "createServer (answer)",
+    ".agents/skills/verify/scripts/second-api.mjs": "run('--plugin-dir'); createServer (answer)",
     "packages/strip/e2e/archive.mjs": "reply({ serverInfo })",
     "packages/strip/e2e/fake-agent.mjs": "new MockAgent()",
     "packages/strip/e2e/fake-call.mjs": "jest.fn()",
@@ -143,6 +154,12 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         **_MOD_FILES,
         "packages/tray/hooks/hooks.json": _NAMES_A_MODULE,
         "packages/tray/hooks/register.tsx": 'on("ui.render", draw)',
+        "packages/dusk/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/dusk/hooks/register.tsx": "$.theme.set({ colors })",
+        "packages/light/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/light/hooks/register.tsx": "$.ui.status('build green')",
+        "packages/whole/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/whole/hooks/register.tsx": "on('*', async ($, e) => $.ui.resolve(e))",
         "packages/tail/settings/mod.json": '{ "modules": ["../lib/register.tsx"] }',
         "packages/tail/lib/register.tsx": "on('ui.render', draw)",
         "packages/tick/hooks/hooks.json": _NAMES_A_MODULE,
@@ -159,12 +176,15 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         _commit_files(tmp_path, all_files),
         dict.fromkeys(
             (
+                "packages/dusk",
                 "packages/kit/samples/tock",
+                "packages/light",
                 "packages/lone",
                 "packages/strip",
                 "packages/tail",
                 "packages/tick",
                 "packages/tray",
+                "packages/whole",
             ),
             _NO_APP_RUN,
         ),
