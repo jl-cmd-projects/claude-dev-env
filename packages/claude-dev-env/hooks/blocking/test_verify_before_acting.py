@@ -408,7 +408,7 @@ def test_should_allow_a_write_after_clean_reasoning(
         ("Bash", "gh api graphql -f query='query{viewer{login}}' --jq .data"),
         ("Bash", "gh api graphql -F number=12 -f query='{ viewer { login } }'"),
         ("Bash", "gh api graphql -f query='query($n: Int!) {\n  node(n: $n) { id }\n}' -F n=12"),
-        ("Bash", "gh api graphql -f query='\n  query { viewer { login } }\n'"),
+        ("Bash", "gh api --paginate graphql -f query='\n  query { viewer { login } }\n'"),
     ],
 )
 def test_should_pass_a_read_only_command_untouched(
@@ -499,7 +499,9 @@ def test_should_pass_a_read_only_command_untouched(
         ("Bash", "gh api graphql -F query=@change.graphql"),
         ("Bash", "gh api graphql -f query='\n  mutation { addStar { id } }\n'"),
         ("Bash", "gh api graphql -f query='query A { a }\nmutation B { b }'"),
-        ("Bash", "# The PR's thread\ngh api graphql -f query='\nmutation { b }\n'"),
+        ("Bash", "cd x # the PR's thread\ngh api graphql -f query='\nmutation { b }\n'"),
+        ("Bash", "ls # it's\ngit push && gh api graphql -f query='\nquery { b }\n'"),
+        ("Bash", 'git commit -m "fix: thing\n\n#123"'),
         ("Bash", "gh api graphql -f query='{ a }' -F query=@change.graphql"),
         ("Bash", 'gh api graphql -f query="{ $CHANGE }"'),
         ("PowerShell", "Get-ChildItem *.tmp | % {Remove-Item $_}"),
@@ -525,7 +527,7 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
         ("Temp/claude/s/1/scratchpad", False, []),
         ("tmp/claude-501/repo/1/scratchpad/probe", False, []),
         ("tmp/claude/s/1/scratchpad/clone", True, ["blocked"]),
-        ("tmp/claude-dev-env/hooks/scratchpad", False, ["blocked"]),
+        ("/work/tmp/claude-dev-env/hooks/scratchpad", False, ["blocked"]),
     ],
 )
 def test_should_pass_a_scratch_file_and_block_a_file_of_the_work(
@@ -537,9 +539,8 @@ def test_should_pass_a_scratch_file_and_block_a_file_of_the_work(
     all_outcomes: list[str],
 ) -> None:
     target_folder = tmp_path / folder
-    target_folder.mkdir(parents=True)
     if is_checkout:
-        (target_folder / ".git").mkdir()
+        (target_folder / ".git").mkdir(parents=True)
     write_input = {"file_path": str(target_folder / "settings.json"), "content": "{}"}
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", write_input)
     run_hook(monkeypatch, capsys, "Write", write_input, transcript_path)

@@ -39,7 +39,6 @@ from hooks_constants.verify_before_acting_constants import (
     ALL_POWERSHELL_WRITE_CMDLET_NAMES,
     ALL_PULL_REQUEST_SCRIPT_WRITE_ACTIONS,
     ALL_WRITE_REDIRECTION_OPERATORS,
-    COMMENT_LINE_PATTERN,
     DESCRIPTOR_CLOSE_TARGET,
     DESCRIPTOR_DUPLICATION_OPERATOR,
     GH_API_ATTACHED_METHOD_PATTERN,
@@ -49,8 +48,8 @@ from hooks_constants.verify_before_acting_constants import (
     GH_PROGRAM_NAME,
     GH_SUBCOMMAND_DEPTH,
     GIT_PROGRAM_NAME,
-    GRAPHQL_OPEN_QUERY_LINE_PATTERN,
     GRAPHQL_QUERY_FIELD_PATTERN,
+    GRAPHQL_QUOTED_QUERY_PATTERN,
     GRAPHQL_UNREAD_PATTERN,
     POWERSHELL_SCRIPT_BLOCK_OPENER,
     POWERSHELL_WORD_BRACKETS,
@@ -87,7 +86,7 @@ def _is_graphql_read(all_api_arguments: list[str]) -> bool:
     """Return True for one spelled-out GraphQL query with no mutation, shell expansion, or ``--input``."""
     argument_text = WORD_SEPARATOR.join(all_api_arguments)
     return (
-        all_api_arguments[:1] == [GH_API_GRAPHQL_ENDPOINT]
+        GH_API_GRAPHQL_ENDPOINT in all_api_arguments
         and GRAPHQL_QUERY_FIELD_PATTERN.search(argument_text) is not None
         and GRAPHQL_UNREAD_PATTERN.search(argument_text) is None
     )
@@ -197,12 +196,8 @@ def _line_is_mutating(command_line: str) -> bool:
 
     The POSIX tokenization strips the quotes from ``rg 'Remove-Item' docs`` and
     the raw one splits ``--format='%h > %s'`` mid-quote, so a write counts only
-    when both spellings agree on it. A line whose quoted GraphQL query closes on a
-    later line counts as no write, because the copy with quoted line breaks joined
-    holds the whole query.
+    when both spellings agree on it.
     """
-    if GRAPHQL_OPEN_QUERY_LINE_PATTERN.fullmatch(command_line):
-        return False
     all_tokenizations = all_operator_aware_tokenizations(command_line)
     return bool(all_tokenizations) and all(
         any(
@@ -218,11 +213,13 @@ def _line_is_mutating(command_line: str) -> bool:
 def is_mutating_shell_command(command: str) -> bool:
     """Return True when any line of the command, or of a command string it wraps, writes.
 
-    Comment lines go first, because an apostrophe in one would open a quote in the joined copy.
+    A quoted GraphQL query goes onto one line first, because the scan reads line by line.
     """
-    live_command = COMMENT_LINE_PATTERN.sub("", command)
+    one_line_query_command = GRAPHQL_QUOTED_QUERY_PATTERN.sub(
+        lambda each_match: WORD_SEPARATOR.join(each_match.group().split()), command
+    )
     return any(
         _line_is_mutating(each_line)
-        for each_command_text in all_wrapped_command_texts(live_command)
+        for each_command_text in all_wrapped_command_texts(one_line_query_command)
         for each_line in scannable_command_lines(join_line_continuations(each_command_text))
     )

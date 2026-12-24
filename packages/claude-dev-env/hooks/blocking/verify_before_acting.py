@@ -32,7 +32,7 @@ in-place sed, or a PowerShell write cmdlet, or redirects output into a file,
 or when an MCP tool's last name segment is in ALL_MCP_MUTATING_ACTION_NAMES or
 holds a write verb as one of its words and no read verb. Shell segments come
 from the quote-aware parser after every wrapper is stepped over, so
-``rg 'gh pr merge' docs`` reads and ``sudo git push`` writes. A file written into
+``rg 'gh pr merge' docs`` reads and ``sudo git push`` writes. A file tool writing into
 the session scratchpad, outside any git checkout there, and an update of the
 session's task list change none of the work. Those and every other call pass with no
 log line.
