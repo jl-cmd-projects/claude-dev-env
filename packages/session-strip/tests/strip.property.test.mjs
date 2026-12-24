@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -183,4 +183,139 @@ const headline = events => view(after(events), false, 8)[0].text
 
 test('a verdict that lands after a new turn began is dropped', () => {
   assert.equal(headline([ended, { kind: 'started' }, { kind: 'judged', outcome: 'done' }]), HEADLINES.none)
+})
+
+const stopped = stop => [{ kind: 'waiting', count: 1, on: waitingOn(stop) }, ended]
+
+test('the waiting line names each task by its description, else its type in plain words', () => {
+  const background_tasks = [{ description: 'Run the tests', command: 'npm test', type: 'shell' }, { command: 'make build', type: 'shell' }]
+  assert.equal(headline(stopped({ background_tasks })), '⏳ Waiting on: Run the tests · a command')
+  assert.equal(headline(stopped({ background_tasks: [{ type: 'subagent' }, { type: 'something new' }] })), '⏳ Waiting on: a helper · a background task')
+})
+
+test('a description that repeats its command, or marks a secret in one of these ways, gives way to the task type', () => {
+  const canary = 'Zq7canary'
+  const held = [
+    `export API_TOKEN=${canary}`,
+    `curl -u admin:${canary} host`,
+    `mysql -p${canary} main`,
+    `clone https://bob:${canary}@host/repo`,
+    `send Authorization: Bearer ${canary}`,
+    `use ghp_${canary}abcdefghijklmnop`,
+    `${'word '.repeat(10)}password ${canary}`,
+    `fetch 9f8e7d6c5b4a39281706f5e4d3c2b1a0`,
+    `unlock with pin ${canary}`,
+    `log in, pass ${canary}`,
+    `send X-Auth: ${canary}`,
+    `open with DB_PASS ${canary}`,
+    `set USER_PIN: ${canary}`,
+    `tok\u200ben ${canary}`,
+    `pass\u0000word ${canary}`,
+    `se\u001b[31mcret ${canary}`,
+    `coo\ufeffkie ${canary}`,
+    `${'\u200b'.repeat(500)}password ${canary}`,
+    `passwd ${canary}`,
+    `passphrase ${canary}`,
+    `passcode ${canary}`,
+    `pwd ${canary}`,
+    `credential ${canary}`,
+    `bearer ${canary}`,
+    `authorization ${canary}`,
+    `private key ${canary}`,
+    `API key ${canary}`,
+    `access_key ${canary}`,
+    `open ftp://${canary}@host`,
+    `open ftp://bob:${canary}`,
+    `tool -p${canary}`,
+    `tool --user ${canary}`,
+    `sshpass -p ${canary}`,
+    `use sk-${canary}-x`,
+    `set level=${canary}`,
+  ]
+  for (const description of held) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: description, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting, description)
+  }
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `deploy ${canary}`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy ${canary}`, command: `cd app && deploy ${canary} --now`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy ${canary}\n`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `deploy  ${canary} now`, command: `cd app\ndeploy\t${canary}\n  now`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy \n ${canary}`, type: 'shell' }] }), 'a command')
+  const long = `deploy ${canary} ${'--with more '.repeat(40)}`
+  assert.equal(waitingOn({ background_tasks: [{ description: `Run ${long}`, command: long, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `Deploy ${canary}`, command: `deploy ${canary}`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ description: `run deploy ${canary}`, command: `DEPLOY ${canary}`, type: 'shell' }] }), 'a command')
+  assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
+})
+
+test('plain descriptions keep their words', () => {
+  const plain = ['Watch the review checks', 'Run pytest in tests/', 'Build the passing-state page', 'Run the tests', 'Rebuild Zanzibar invoices', 'List the author names', 'Pinpoint the slow page']
+  for (const description of plain) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command: 'node --test tests/zebra.test.mjs', type: 'shell' }] }), description)
+  }
+})
+
+test('a one-word command hides only a description that says nothing more', () => {
+  const named = (description, command) => waitingOn({ background_tasks: [{ description, command, type: 'shell' }] })
+  for (const [description, command] of [['Make the build', 'make'], ['Run pytest', 'pytest\n'], ['List the tools', 'ls'], ['Start docker-compose', 'docker-compose']]) {
+    assert.equal(named(description, command), description)
+  }
+  for (const [description, command] of [['make', 'make'], ['Make.', 'make'], ['`make`', 'make'], ['$ make build', 'make build'], ['build', 'make build'], ['Run make build now', 'make build'], ['Run ./deploy>log now', './deploy>log']]) {
+    assert.equal(named(description, command), 'a command', description)
+  }
+})
+
+test('codes and unseen characters in a name are left out of the row', () => {
+  const said = '\u001b[1mRun\u001b[0m the\n\u202etests\u0007'
+  assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
+  assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
+})
+
+test('a terminal title with no end is left out of the row', () => {
+  for (const said of ['Run the tests\u001b]0;build', 'Run the tests\u009d0;build', '\u001b]0;build\u001b[0mRun the tests']) {
+    assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests')
+  }
+  assert.equal(waitingOn({ background_tasks: [{ description: '\u001b]0;build', type: 'shell' }] }), 'a command')
+})
+
+test('a title escape in a command does not drop the words after it', () => {
+  for (const start of ['\u001b]', '\u009d']) {
+    const command = `${start}0;t\ndeploy Zq7canary`
+    assert.equal(waitingOn({ background_tasks: [{ description: 'Deploy Zq7canary', command, type: 'shell' }] }), 'a command')
+  }
+})
+
+test('a type that is no task type is a background task', () => {
+  for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
+})
+
+test('a new turn drops the saved name', () => {
+  assert.equal(after([...stopped({ background_tasks: [{ description: 'Run the tests' }] }), { kind: 'started' }]).waitingOn, '')
+})
+
+test('tasks sharing a name are each still counted', () => {
+  const shell = { type: 'shell' }
+  assert.equal(waitingOn({ background_tasks: [shell, shell, shell] }), 'a command +2 more')
+  assert.equal(waitingOn({ background_tasks: [shell, shell, { type: 'subagent' }] }), 'a command · a helper +1 more')
+  assert.equal(waitingOn({ session_crons: [{}, {}] }), 'a scheduled check +1 more')
+})
+
+test('past two names the rest are counted, and a cron is a scheduled check', () => {
+  const background_tasks = [{ description: 'One' }, { description: 'Two' }, { description: 'Three' }]
+  assert.equal(headline(stopped({ background_tasks, session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: One · Two +2 more')
+  assert.equal(headline(stopped({ session_crons: [{ prompt: 'look again' }] })), '⏳ Waiting on: a scheduled check')
+})
+
+test('with nothing to name, or in state saved before names, the waiting line still says what is waited on', () => {
+  assert.equal(headline(stopped({ background_tasks: [{}] })), '⏳ Waiting on: a background task')
+  assert.equal(view({ ...EMPTY, waits: 1, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: a background task')
+})
+
+holds('a waiting line stays one short line whatever the tasks are', fc.anything({ maxDepth: 3 }), anythingListed => {
+  const long = { description: 'x'.repeat(300) }
+  for (const background_tasks of [anythingListed, [long, { command: 'y'.repeat(300) }, anythingListed]]) {
+    const text = headline(stopped({ background_tasks }))
+    assert.ok([...text].length <= 102 && !/[\n\r]/.test(text))
+  }
 })
