@@ -51,6 +51,7 @@ export function countAsked(tree) {
     const add = (color, prefix = '') => {
         const rgb = rgbOf(color);
         if (rgb && inkOf(rgb) <= SAME_COLOR) return problems.add(`${color} cannot be seen on the band`);
+        if (rgb && !prefix && chromaOf(rgb) < HUED && inkOf(rgb) < LEAST_GRAY_INK) return problems.add(`words in ${color} are too pale to count`);
         if (!rgb || !nameOf(rgb)) return problems.add(`the color ${color} is not measured yet`);
         return asked.set(prefix + nameOf(rgb), (asked.get(prefix + nameOf(rgb)) ?? 0) + 1);
     };
