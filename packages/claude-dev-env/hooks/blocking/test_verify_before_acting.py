@@ -519,7 +519,8 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     command: str,
 ) -> None:
     tool_input = {"command": command}
-    transcript_path = acting_transcript(tmp_path, f"Probably {command}", tool_name, tool_input)
+    hedge = f"Probably {' '.join(command.split())}"
+    transcript_path = acting_transcript(tmp_path, hedge, tool_name, tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block(tool_name)
