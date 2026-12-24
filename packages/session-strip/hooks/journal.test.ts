@@ -42,8 +42,8 @@ test('a scripted run leaves its steps, actions and helpers in the record', () =>
   expect(actions(journal)).toEqual(['Step A: Read login.ts passed', 'Step A: Helper: survey running', 'Step B: Run the tests failed'])
   expect(journal.actions[1]?.helpers).toEqual([{ id: 'h1', isRunning: true }])
   expect(journal.actions[1]?.helperCalls).toBe(2)
-  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, { kind: 'turnEnded', isAnswered: true, question: 'Ship it today?' }], journal)
-  expect(closed.actions[1]?.outcome).toBe('passed')
+  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, started('left'), { kind: 'turnEnded', isAnswered: true, question: 'Ship it today?' }], journal)
+  expect([closed.actions[1]?.outcome, closed.actions.at(-1)?.outcome]).toEqual(['passed', 'stopped'])
   expect([closed.ending, closed.question]).toEqual(['finished', 'Ship it today?'])
 })
 
@@ -92,6 +92,13 @@ test('two helpers started together each keep their own calls, whichever reports 
   expect(reported.actions.map(action => action.outcome)).toEqual(['running', 'passed'])
 })
 
+test('an action with two helpers stays running until both have ended', () => {
+  const nested = run([started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'helperStarted', helperId: 'h2', callId: 'none', parentId: 'h1', name: '' }])
+  const half = run([{ kind: 'helperEnded', helperId: 'h2', outcome: 'passed' }], nested)
+  const whole = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }], half)
+  expect([half.actions[0]?.outcome, whole.actions[0]?.outcome]).toEqual(['running', 'passed'])
+})
+
 test('a helper met without its starting call is named once the name arrives', () => {
   const met = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }])
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
@@ -107,7 +114,8 @@ test('the desktop plan tool moves steps by place, and old work stays when the pl
 
 test('the same run failing again is stuck until another run passes', () => {
   const failing = (id: string): JournalEvent[] => [started(id, 'run', 'check'), ended(id, 'failed', 'run')]
-  const twice = run([planned('in_progress'), ...failing('a'), started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
+  expect(stuckOn(run([planned('in_progress'), ...failing('a')]))).toBeNull()
+  const twice = run([planned('in_progress'), ...failing('a'),started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
   expect(stuckOn(twice)?.id).toBe('b')
   expect(stuckOn(run([started('other', 'run'), ended('other', 'passed', 'run')], twice))).toBeNull()
 })
@@ -144,7 +152,7 @@ test('the record hides every text it is handed, task ids used as words included'
 })
 
 test('runtime ids that look generated are kept, so calls and helpers still match', () => {
-  const [callId, helperId, childId] = ['a1', 'b2', 'c3'].map(pair => `toolu_${pair.repeat(12)}`) as [string, string, string]
+  const [callId, helperId, childId] = ['a1', 'b2', 'c3'].map(pair => `toolu_${pair.repeat(16)}`) as [string, string, string]
   const journal = run([
     asked('Rebuild the checkout page today'),
     started(callId),
