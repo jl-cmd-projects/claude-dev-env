@@ -23,7 +23,7 @@ MINIMUM_BYPASS_COMMIT_LENGTH: int = 7
 SECOND_TRY_LABEL: str = "second try"
 BYPASS_FLAG_LABEL: str = "bypass flag"
 UNREVIEWED_LOG_NAME: str = "unreviewed.log"
-ADDRESS_LOGIN_PATTERN: re.Pattern[str] = re.compile(r"(?<=//)[^/@]+@")
+ADDRESS_LOGIN_PATTERN: re.Pattern[str] = re.compile(r"(?<=//)[^/]*@")
 ALL_DISABLED_PUSH_ADDRESSES: frozenset[str] = frozenset({"no_push", "nopush", "no-push", "disable", "disabled"})
 _LOOPBACK_HOST: str = r"(?i:localhost|127\.0\.0\.1|\[::1\])"
 NETWORK_REMOTE_PATTERN: re.Pattern[str] = re.compile(

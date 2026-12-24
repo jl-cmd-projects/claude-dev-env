@@ -3779,7 +3779,7 @@ def test_should_let_a_first_open_through_with_the_bypass_flag_in_front(
     "command",
     [
         f"export CLAUDE_REVIEW_GATE_BYPASS=1; {PLAIN_CREATE}",
-        f"CLAUDE_REVIEW_GATE_BYPASS=0 {PLAIN_CREATE}",
+        f"CLAUDE_REVIEW_GATE_BYPASS=false {PLAIN_CREATE}",
         "gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1 --body x --base main --head feature",
         f"{FLAGGED_CREATE}; {PLAIN_CREATE}",
     ],

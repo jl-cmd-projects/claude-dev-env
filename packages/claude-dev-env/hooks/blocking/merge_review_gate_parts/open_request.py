@@ -34,7 +34,6 @@ from hooks_constants.followup_pr_dedupe_constants import (
     WINDOWS_EXECUTABLE_SUFFIX,
 )
 from hooks_constants.merge_review_gate_constants import (
-    ALL_BYPASS_OFF_VALUES,
     ALL_LONE_CREATE_SUBCOMMANDS,
     ALL_LONE_CREATE_REFUSED_CHARACTERS,
     ALL_LONE_LAUNCHER_FLAG_OPTIONS,
@@ -45,6 +44,7 @@ from hooks_constants.merge_review_gate_constants import (
     ASSIGNMENT_SEPARATOR,
     BRANCH_SETTING_SECTION,
     BYPASS_ENVIRONMENT_VARIABLE,
+    BYPASS_ON_VALUE,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     LONE_CREATE_UNQUOTED_REFUSED_CHARACTERS,
     LONE_LAUNCHER_CREATE_WORD,
@@ -1042,7 +1042,7 @@ def _has_bypass_flag(placed_create: PlacedCreate) -> bool:
         each_prefix.split(ASSIGNMENT_SEPARATOR, 1)
         for each_prefix in takewhile(LEADING_ASSIGNMENT_PATTERN.match, all_words)
     )
-    return value_by_name.get(BYPASS_ENVIRONMENT_VARIABLE, "") not in ALL_BYPASS_OFF_VALUES
+    return value_by_name.get(BYPASS_ENVIRONMENT_VARIABLE) == BYPASS_ON_VALUE
 
 
 def _is_lone_create(command: str) -> bool:

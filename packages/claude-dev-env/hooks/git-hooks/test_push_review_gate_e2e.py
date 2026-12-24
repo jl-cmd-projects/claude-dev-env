@@ -526,3 +526,19 @@ def test_blocking_findings_are_shown_once_before_a_second_try_passes(repo: Path)
     assert shown.returncode != 0
     assert "old-finding" in shown.stderr
     assert _push(repo).returncode == 0
+
+
+def test_a_login_in_a_typed_address_stays_out_of_the_log(repo: Path) -> None:
+    commit = _commit(repo, "one.txt")
+    address = "https://user:p@ss@host.invalid/x.git"
+    checked = subprocess.run(
+        [sys.executable, str(_GATE_SCRIPT), "check", "--stdin", "--remote", address],
+        cwd=repo,
+        env={**os.environ, "CLAUDE_REVIEW_GATE_BYPASS": commit},
+        input=f"HEAD {commit} refs/heads/feat/work {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "to https://host.invalid/x.git refs/heads/feat/work" in _unreviewed_log(repo)
+    assert "ss@" not in checked.stderr
