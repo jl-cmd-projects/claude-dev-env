@@ -6,8 +6,8 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 
     needless ask         -> deny, with the judge's one-line reason
     claim with no source -> allow, the reason as additionalContext for the agent
-    no judge verdict     -> allow, a self-check reminder as additionalContext for the agent
-    both pass            -> no output
+    no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
+    ask passes, claim passes or has no verdict -> no output
 """
 
 from __future__ import annotations
