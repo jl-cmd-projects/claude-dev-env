@@ -29,7 +29,7 @@ const loneHelper = (helperId: string, name: string): FreshAction => ({
 export function helperStarted(journal: Journal, event: HelperStarted): Journal {
   const noted = journal.actions.find(isHelpedBy(event.helperId))
   const starter = journal.actions.find(action => (event.parentId ? isHelpedBy(event.parentId)(action) : action.id === event.callId))
-  if (!starter) return noted ? journal : addAction(journal, loneHelper(event.helperId, event.name))
+  if (!starter) return noted ? helperNamed(journal, { ...event, kind: 'helperNamed' }) : addAction(journal, loneHelper(event.helperId, event.name))
   if (noted === starter || (noted && noted.id !== loneId(event.helperId))) return journal
   const joined = withAction(
     journal,
