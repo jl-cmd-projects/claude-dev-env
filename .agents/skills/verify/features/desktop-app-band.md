@@ -34,7 +34,8 @@ Preconditions:
 - **Give the mod its steps.** Write them in the mod's own `e2e/desktop-app.json`. The file holds a list of tool calls, each with `tool` and the tool's own inputs: `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. The picture is taken after the last call ends. Calls that take over two minutes in all fail the run.
 - **Read `app-words`.** A line such as `FAIL success: the mod asks for 13, the app shows 1` names the color the app lost. `text` holds the uncolored words and `inactive` the dim ones, so a lost color shows there too, as words the mod did not ask for. A line that starts with `bar` counts filled bars.
 - **Look at each picture.** Open every `<mod>/<release>.png` in the evidence folder and compare it with what the mod should show. The driver counts words. It cannot read them, and it passes two marks with swapped colors, a word cut short, an emoji of two parts such as `🚬` or two touching marks in colors the driver does not know, either one in place of a lost emoji, a last word the app turns into `…`, bold or larger text drawn plain, and a wrong layout.
-- **Proof.** Keep the printed evidence folder. It holds the pictures and `proof.json`, with the tree Claude Code sent to each release.
+- **Proof.** Keep the printed evidence folder. It holds the pictures and `proof.json`, with the tree Claude Code sent to each release. When one release cannot run, its error is in there too, and the others still run.
+- **Compare words with care when the mod has a running clock.** The output then says that the mod kept changing. The counts still match the picture, and a word in the tree can be a moment older or newer than the one on screen.
 
 ## Gotchas
 
@@ -46,6 +47,6 @@ Preconditions:
 - The app loads its screens from its own package here. The app that a signed-in person runs loads them from claude.ai, so it can be newer or older than the release number says. The three releases cover the older ways it drew a Button. A newer way shows up here once Anthropic publishes a release with it.
 - A color name, element or color-changing prop the driver cannot count, such as `underline` or a border, fails with `is not counted yet` or `is not measured yet`. For a color, draw a `Box` with that `backgroundColor`, read its color from the picture, and add it to `THEME` in `desktop-app/colors.mjs`.
 - Words in `promptBorder` fail with `too pale to count`. A bar in that color counts.
-- A mod that changes how many words, marks or bars it asks for more often than every two seconds can fail, because the picture must fall between two equal trees.
+- A mod that changes how many words, marks or bars it asks for more often than every two seconds can fail, because the picture must fall between two trees that ask for the same counts.
 - Some correct drawings fail the count: a bar at 0% or 100% of its track, two bars of one color that touch, a bar under 0.3 high, `█` or `■` as text, a pale, black or blue emoji such as `❔`, `⬛` or `🔵`, and two `Text` neighbors with no gap between them. Give the test mod steps that avoid them.
 - When a Button has children, give them every word of its `label`. An older app draws the label in their place, and the counts could then match by chance.

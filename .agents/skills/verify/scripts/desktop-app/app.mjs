@@ -187,16 +187,21 @@ async function sendPrompt(environment, log) {
     return engine();
 }
 
-/** Saves the window at a moment when the tree asks for the same counts before and after, so that the picture and the tree belong together. */
+/**
+ * Saves the window at a moment when the tree is the same before and after, so that the picture and the tree belong together.
+ *
+ * A mod with a running clock never holds still that long. Its picture is taken once the wait is over, when both trees ask for the same counts.
+ */
 async function savePicture(environment, picture, treeFile) {
     const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
     const deadline = Date.now() + STILL_LIMIT_MS;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline + STILL_LIMIT_MS) {
         const before = readTree();
         await sleep(PAINT_MS);
         run('import', ['-window', 'root', picture], { env: environment });
         const tree = readTree();
-        if (isDeepStrictEqual(countAsked(before).asked, countAsked(tree).asked)) return tree;
+        const isStill = isDeepStrictEqual(before, tree);
+        if (isStill || (Date.now() > deadline && isDeepStrictEqual(countAsked(before).asked, countAsked(tree).asked))) return { isStill, tree };
     }
     throw new Error(`the mod kept changing what it asks for; the last window is in ${picture}`);
 }
@@ -204,7 +209,7 @@ async function savePicture(environment, picture, treeFile) {
 /**
  * Runs one app release with one mod, sends a prompt, and saves the app's own window.
  *
- * @returns the window picture, the tree the engine sent, and the version of Claude Code that sent it.
+ * @returns the tree the engine sent, whether it held still for the picture, and the version of Claude Code that sent it.
  */
 export async function capture({ app, engineCache, mod, calls, picture }) {
     const home = mkdtempSync(join(tmpdir(), 'desktop-app-home-'));
@@ -225,7 +230,7 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
         while (spawnedOn && !existsSync(box.refusalsFile) && Date.now() < deadline) await sleep(500);
         const hasEnded = existsSync(box.refusalsFile);
         await sleep(BAND_SETTLES_MS);
-        const tree = await savePicture(environment, picture, box.treeFile);
+        const { isStill, tree } = await savePicture(environment, picture, box.treeFile);
         if (!spawnedOn) throw new Error(`no session started; the window is in ${picture}`);
         if (!hasEnded) throw new Error(`the tool calls did not end; the window is in ${picture}`);
         const refusals = readFileSync(box.refusalsFile, 'utf8');
@@ -235,7 +240,7 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);
             return join(partial, 'engine');
         });
-        return { engine: spawnedOn, tree };
+        return { engine: spawnedOn, isStill, tree };
     } finally {
         process.off('exit', remove);
         remove();

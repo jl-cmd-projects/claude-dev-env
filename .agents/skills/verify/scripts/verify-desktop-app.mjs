@@ -51,6 +51,21 @@ function judge(tree, picture) {
     return problems;
 }
 
+/** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
+async function check(release, options) {
+    const { picture } = options;
+    rmSync(picture, { force: true });
+    try {
+        const { engine, isStill, tree } = await capture({ app: unpack(release), ...options });
+        console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
+        if (!isStill) console.log('  The mod kept changing, so the tree in proof.json can be a moment older or newer than the picture');
+        return { engine, isStill, picture, problems: judge(tree, picture), tree };
+    } catch (error) {
+        console.log(`App ${release.version}: stopped`);
+        return { ...(existsSync(picture) && { picture }), problems: [error.message] };
+    }
+}
+
 async function run(mod, versions, folder) {
     const callsFile = join(mod, CALLS_FILE);
     const calls = existsSync(callsFile) ? JSON.parse(readFileSync(callsFile, 'utf8')) : [];
@@ -67,12 +82,9 @@ async function run(mod, versions, folder) {
     const engineCache = await engineFor(newest, mod);
     const results = [];
     for (const release of chosen) {
-        const picture = join(folder, `${release.version}.png`);
-        const { engine, tree } = await capture({ app: unpack(release), engineCache, mod, calls, picture });
-        console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
-        const problems = judge(tree, picture);
-        for (const problem of problems) console.log(`  FAIL ${problem}`);
-        results.push({ app: release.version, engine, picture, problems, tree });
+        const result = await check(release, { engineCache, mod, calls, picture: join(folder, `${release.version}.png`) });
+        for (const problem of result.problems) console.log(`  FAIL ${problem}`);
+        results.push({ app: release.version, ...result });
     }
     writeFileSync(proof, JSON.stringify(results, null, 2));
     const passed = results.filter(({ problems }) => problems.length === 0).length;
