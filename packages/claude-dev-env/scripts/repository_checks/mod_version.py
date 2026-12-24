@@ -15,7 +15,7 @@ from repository_checks.models import RepositoryFinding
 
 
 def collect_mod_version_findings(
-    repository_root: Path, _all_tracked_paths: Sequence[str]
+    repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
     """Report each mod whose version number an earlier commit gave to other files.
 
@@ -35,7 +35,7 @@ def collect_mod_version_findings(
 
     Args:
         repository_root: Git repository root that holds the tracked files.
-        _all_tracked_paths: Unused. The mods come from the commit, and these paths
+        all_tracked_paths: Unused. The mods come from the commit, and these paths
             come from the index.
 
     Returns:
