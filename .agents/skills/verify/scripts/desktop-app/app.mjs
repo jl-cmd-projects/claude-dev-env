@@ -79,9 +79,8 @@ export function unpack({ version, file, sha256 }) {
 
 /** Passes on nothing of the caller's environment but the search path, and the proxy when the app has its engine to download. */
 function cleanEnvironment(home, isOnline) {
-    const own = { HOME: home, LANG: 'C.UTF-8', PATH: process.env.PATH, TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_RUNTIME_DIR: join(home, 'runtime') };
     const proxies = PROXIES.map(name => [name, isOnline ? process.env[name] : CLOSED_PORT]).filter(([, address]) => address);
-    return { ...own, ...Object.fromEntries(proxies) };
+    return { HOME: home, LANG: 'C.UTF-8', PATH: process.env.PATH, TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_RUNTIME_DIR: join(home, 'runtime'), ...Object.fromEntries(proxies) };
 }
 
 function writeJson(path, content) {
@@ -119,8 +118,9 @@ function makeHome(home, mod, calls, isOnline) {
         .map(([constant, held]) => `export const ${constant} = ${JSON.stringify(held)}\n`).join(''));
     const plugins = [{ name: 'desktop-observer', source: './observer' }, { name, source: './mod' }];
     writeJson(join(market, '.claude-plugin', 'marketplace.json'), { name: 'capture', owner: { name: 'local' }, plugins });
-    run('claude', ['plugin', 'marketplace', 'add', market], { env: environment });
-    for (const plugin of plugins) run('claude', ['plugin', 'install', `${plugin.name}@capture`], { env: environment });
+    const offline = { env: { ...environment, ANTHROPIC_BASE_URL: CLOSED_PORT } };
+    run('claude', ['plugin', 'marketplace', 'add', market], offline);
+    for (const plugin of plugins) run('claude', ['plugin', 'install', `${plugin.name}@capture`], offline);
     return { environment, appData, treeFile, deniedFile, log: join(appData, 'logs', 'main.log') };
 }
 
@@ -149,11 +149,11 @@ async function startDisplay(environment) {
     return `:${number}`;
 }
 
-/** Waits until two pictures in a row match, apart from a blinking caret. */
-async function waitForStillWindow(environment) {
+/** Waits until two pictures in a row match, apart from a blinking caret, or until there is nothing left to wait for. */
+async function waitForStillWindow(environment, isOver) {
     const deadline = Date.now() + STILL_LIMIT_MS;
     let before = Buffer.alloc(0);
-    while (Date.now() < deadline) {
+    while (!isOver() && Date.now() < deadline) {
         const now = run('import', ['-window', 'root', '-depth', '8', 'rgb:-'], { env: environment });
         let changed = Math.abs(now.length - before.length);
         for (let at = 0; at < now.length && changed <= CARET_BYTES; at += 1) if (now[at] !== before[at]) changed += 1;
@@ -177,7 +177,7 @@ async function sendPrompt(environment, log) {
     }
     await sleep(10_000);
     for (const step of steps) {
-        await waitForStillWindow(environment);
+        await waitForStillWindow(environment, engine);
         if (engine()) break;
         press(...step);
         await sleep(4_000);
