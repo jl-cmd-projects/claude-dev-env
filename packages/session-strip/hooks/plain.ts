@@ -5,7 +5,7 @@ const CLOSING_SENTENCES = 6
 const OPENING_WORD = /^(?:(?:ok|okay|sure|great|good|perfect|alright|right|now|next|first|then|so|and)\b[,.!:]?\s*)+/i
 const INTENT = /^(?:let me|let's|i'll|i will|i'm going to|i am going to|i'm about to|i need to)\s+/i
 const FILLER = /^(?:(?:now|also|first|next|then|just|quickly|go ahead and|start by|begin by|try to)\s+)+/i
-const UNDER_WAY = /^(?:i'm|i am)\s+(?=[a-z]+ing\b)/i
+const UNDER_WAY = /^(?:i'm|i am)\s+(?!going to\b)(?=[a-z]+ing\b)/i
 const ADDRESSED_TO_PERSON = /^(?:know|wait|be|have|stop|do so)\b/i
 const PLANNED_PART = /\b(?:i'll|i will|i'm going to|let me|let's)\b/i
 const ASKS = /\?["')]*$/

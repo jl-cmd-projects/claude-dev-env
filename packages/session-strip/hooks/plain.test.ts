@@ -16,6 +16,7 @@ const INTENTIONS: Record<string, string> = {
   'Let me format the notes.': 'Formatting the notes.',
   "I'll reset the cache.": 'Resetting the cache.',
   'I will rerun the build.': 'Rerunning the build.',
+  "I'm going to run the tests.": 'Running the tests.',
   'Let me know if you want more.': '',
   'The build fails because the lock file is stale.': '',
   'Should I run it again?': '',
