@@ -145,18 +145,19 @@ HEDGE_PATTERN = re.compile(
 WORD_SEPARATOR = " "
 SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n\s*\n")
 SENTENCE_JOINER = "\n\n"
-SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{3,}")
+SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
 PLURAL_ENDING = "s"
 OPTION_PREFIX = "-"
+GLOB_CHARACTER = "*"
 PATH_SEPARATOR_PATTERN = re.compile(r"[/\\]")
 ROOTED_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\]|[~.$]")
-ALL_COMMON_WORDS = frozenset(
-    """about after all also and any are because been before being but can could did does done each
-    else false first for from get got had has have her here him his how into its just like may more
-    most need next none nor not now off one only other our out over own ran run same see set she
-    should since some still such than that the them then there these they this those through too
-    true try two under until use very was way want were what when where whether which while who why
-    will with work would yet you your""".split()
+COMMON_WORD_PATTERN = re.compile(
+    r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|"
+    r"each|else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|"
+    r"like|may|more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|"
+    r"same|see|set|she|should|since|some|still|such|than|that|the|them|then|there|these|they|"
+    r"this|those|through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|"
+    r"where|whether|which|while|who|why|will|with|work|would|yet|you|your"
 )
 
 DECISION_KEY = "decision"

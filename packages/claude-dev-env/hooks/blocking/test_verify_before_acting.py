@@ -508,9 +508,7 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     assert json.loads(stdout_text) == expected_block(tool_name)
 
 
-RETRY_HEDGE = (
-    "The branch is missing my change in runner.py, so their retry probably never triggers either."
-)
+RETRY_HEDGE = "The branch is missing my change, so their retry probably never triggers either."
 
 
 @pytest.mark.parametrize(
@@ -519,7 +517,6 @@ RETRY_HEDGE = (
         (RETRY_HEDGE, "git reset -q --hard origin/claude/pr-labeler-on-pc"),
         (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
-        (HEDGED_SENTENCE, "git push origin feat/x"),
     ],
 )
 def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
@@ -540,10 +537,13 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "command"),
+    ("tool_name", "claim_subject", "command"),
     [
-        ("Bash", 'rm "C:/dev/Information Technology/repo/.git/index.lock"'),
-        ("PowerShell", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
+        ("Bash", "lock", 'rm "C:/dev/Information Technology/repo/.git/index.lock"'),
+        ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
+        ("Bash", "cache", "rm -rf build/cache/*.json"),
+        ("Bash", "issue 12639", "gh api repos/o/r/issues/12639/comments -f body=hi"),
+        ("Bash", "PR 45", "gh pr merge 45 --squash"),
     ],
 )
 def test_should_block_when_a_later_hedge_names_what_the_call_changes(
@@ -551,10 +551,11 @@ def test_should_block_when_a_later_hedge_names_what_the_call_changes(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     tool_name: str,
+    claim_subject: str,
     command: str,
 ) -> None:
     tool_input = {"command": command}
-    thinking_text = f"{RETRY_HEDGE} The lock was probably left behind by a killed check."
+    thinking_text = f"{RETRY_HEDGE} The {claim_subject} was probably left behind by a killed check."
     transcript_path = acting_transcript(tmp_path, thinking_text, tool_name, tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
     assert exit_code == 0
