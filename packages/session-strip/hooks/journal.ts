@@ -101,15 +101,21 @@ function resumePaused(journal: Journal): Journal {
   return paused ? enter(journal, paused.id) : journal
 }
 
-type TaskChange = { id: string; title: string; status: string }
+function taskDeleted(journal: Journal, id: string): Journal {
+  const plan = journal.steps.filter(step => step.origin === 'plan' && step.id !== id)
+  const left = { ...journal, steps: besideHistory(journal, plan) }
+  return id === journal.currentStepId ? resumePaused(enter(left, '')) : left
+}
+
+type TaskChange ={ id: string; title: string; status: string }
 
 function taskChanged(journal: Journal, change: TaskChange): Journal {
   const id = `task:${change.id}`
-  const before = journal.steps.find(step => step.id === id)
-  if (change.status === 'deleted') return { ...journal, steps: journal.steps.filter(step => step.id !== id) }
+  if (change.status === 'deleted') return taskDeleted(journal, id)
+  const before = journal.steps.find(step => step.id === id && step.origin === 'plan')
   if (!before && !change.title) return journal
   const task: RecordStep = before ?? { id, title: change.title, short: '', status: 'pending', origin: 'plan', learned: '' }
-  const listed = before ? journal : { ...journal, steps: [...journal.steps, task] }
+  const listed = before ? journal : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const isRenamed = change.title !== '' && change.title !== task.title
   const wording = isRenamed ? { title: change.title, short: '' } : {}
   if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)

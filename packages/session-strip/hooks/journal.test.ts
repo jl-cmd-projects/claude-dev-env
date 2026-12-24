@@ -62,7 +62,19 @@ test('bug 6: one task at a time is under way', () => {
   ])
   expect(steps(two)).toEqual(['paused Build it', 'in_progress Test it'])
   expect(steps(run([task('2', 'completed')], two))).toEqual(['in_progress Build it', 'completed Test it'])
-  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['paused Build it'])
+  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['in_progress Build it'])
+})
+
+test('deleting the current task keeps the work done in it, and new work goes to the task that resumes', () => {
+  const add = (id: string, title: string): JournalEvent => ({ kind: 'taskAdded', id, title })
+  const only = run([add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
+  const two = run([add('1', 'Build it'), task('1', 'in_progress'), add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
+  expect(actions(run([task('2', 'deleted'), started('b', 'look', 'b')], two))).toEqual(['Test it: a passed', 'Build it: b running'])
+  const cleared = run([task('2', 'deleted')], only)
+  expect([steps(cleared), cleared.currentStepId]).toEqual([['completed Test it'], ''])
+  expect(steps(run([task('2', 'in_progress')], cleared))).toEqual(['completed Test it'])
+  expect(steps(run([add('2', 'Test it again')], cleared))).toEqual(['pending Test it again'])
+  expect(run([add('3', 'Unstarted'), task('3', 'deleted')], only).steps).toEqual(only.steps)
 })
 
 test('a new request starts over, a short follow-up keeps the goal, and unfinished steps stay', () => {
