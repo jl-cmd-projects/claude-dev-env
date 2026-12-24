@@ -2,16 +2,10 @@ import fs from 'node:fs'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { signal, stopLeftovers } from './processes.mjs'
+
 const GRACE_MS = 5_000
 const root = process.argv[2]
-
-const signal = (pid, name) => {
-  try {
-    return process.kill(pid, name)
-  } catch {
-    return false
-  }
-}
 
 const pids = new Set()
 for await (const line of createInterface({ input: process.stdin })) {
@@ -31,4 +25,5 @@ await Promise.all(
     if (alive) signal(pid, 'SIGKILL')
   }),
 )
+await stopLeftovers(root)
 fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
