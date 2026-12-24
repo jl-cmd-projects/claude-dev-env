@@ -58,6 +58,8 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"""(?:[/@][\w./^~-]*)?['"`]"""
     r"|^[ \t]*(?:from|import)[ \t]+(?:playwright|pyppeteer|selenium)\b"
     r"""|\bplaywright(?:@[\w.^~-]+)?['"`,\s]{1,9}(?:screenshot|pdf)\b|--screenshot\b"""
+    r"|\b(?:chromium|firefox|webkit)\s*\.\s*(?:connect|launch)"
+    r"|\.\s*(?:screenshot|setContent|set_content)\s*\("
     r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
     re.MULTILINE,
 )

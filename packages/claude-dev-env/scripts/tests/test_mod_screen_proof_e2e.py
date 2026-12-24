@@ -83,6 +83,8 @@ _DRAWING_HELPERS = {
     "packages/strip/e2e/named.mjs": "const TOOL = '/opt/lib/node_modules/playwright'",
     "packages/strip/e2e/spawned.mjs": "spawn('npx', ['playwright', 'screenshot', page])",
     "packages/strip/hooks/shots.test.ts": "import { chromium } from 'playwright'",
+    "packages/strip/hooks/look.test.mjs": "const { chromium } = await import(TOOL); await chromium.launch()",
+    "packages/strip/hooks/saved.test.mjs": "await tab.setContent(PAGE); await tab.screenshot({ path })",
     "packages/strip/hooks/picture.test.ts": "expect('<div style=\"' + look + '\">').toBe(picture)",
     "packages/strip/hooks/bars.test.ts": "`<svg><rect width=\"${wide}\"/></svg>`",
     "packages/strip/hooks/render.mjs": "const page = '<!doctype html>'",
