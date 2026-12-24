@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.215.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.214.2...claude-dev-env-v8.215.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** let a second try or a flag pass the push and open review gates ([#3203](https://github.com/jl-cmd-projects/claude-dev-env/issues/3203)) ([6491672](https://github.com/jl-cmd-projects/claude-dev-env/commit/6491672866cf5df22cce2796ec1c17a4db20a932))
+
 ## [8.214.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.214.1...claude-dev-env-v8.214.2) (2026-12-24)
 
 
