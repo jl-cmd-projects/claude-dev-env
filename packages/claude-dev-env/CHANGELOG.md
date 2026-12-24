@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.217.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.216.0...claude-dev-env-v8.217.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** hand pull request babysitting to one model per host ([#3226](https://github.com/jl-cmd-projects/claude-dev-env/issues/3226)) ([2a44d44](https://github.com/jl-cmd-projects/claude-dev-env/commit/2a44d442588b095437ea416eee9619a8ee6dd64c))
+
 ## [8.216.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.3...claude-dev-env-v8.216.0) (2026-12-24)
 
 
