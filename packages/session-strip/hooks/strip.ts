@@ -107,6 +107,8 @@ function isOnLastStep(steps: readonly Step[]): boolean {
 const checkedOff = (steps: readonly Step[]): readonly Step[] =>
   isOnLastStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
 
+export const isAllDone = (state: State): boolean => state.outcome === 'done' && unfinished(state.steps).length === 0
+
 const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
 const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/

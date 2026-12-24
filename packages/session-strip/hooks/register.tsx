@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { forget, note, noteCall, noteEnding, noteHelperNames, notePrompt, noteWords } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
@@ -24,7 +24,8 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
-  if (isCurrent()) await apply($, { kind: 'judged', outcome })
+  if (!isCurrent()) return
+  if (isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -51,7 +52,7 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    await forget($)
+    if (e.reason !== 'unload') await forget($)
     return next(e)
   })
 
@@ -90,7 +91,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
     }
     return next(e)
   })

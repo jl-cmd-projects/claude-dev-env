@@ -156,6 +156,29 @@ test('an interrupted turn is recorded as interrupted, and the end of the session
   expect(now()).toEqual(EMPTY_JOURNAL)
 })
 
+test('turning the strip off and on keeps the record', async ($, on) => {
+  const now = kept(on)
+  await plan($, ['Build it', 'in_progress'])
+  await $.session.end({ reason: 'unload', sessionId: 's' } as never)
+  expect(steps(now())).toEqual([['Build it', 'in_progress']])
+})
+
+test('a last step ticked off because the turn reads done is ticked in the record too', async ($, on) => {
+  const now = kept(on)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  const ticked = new Promise<void>(resolve => {
+    on('state.set', { key: 'journal' } as never, (async (_: unknown, e: { value: { value: Journal } }, next: (e: unknown) => Promise<unknown>) => {
+      const written = await next(e)
+      if (e.value.value.steps[0]?.status === 'completed') resolve()
+      return written
+    }) as never)
+  })
+  await plan($, ['Build it', 'in_progress'])
+  await endTurn($, 'Everything is built.')
+  await ticked
+  expect(steps(now())).toEqual([['Build it', 'completed']])
+})
+
 test('a record kept by an earlier shape is read as empty', async ($, on) => {
   const now = kept(on)
   on('state.get', (_, e, next) => (e.key === 'journal' && now() === EMPTY_JOURNAL ? ({ value: { value: { steps: 'left by an older copy' }, version: 1 } } as never) : next(e)))
