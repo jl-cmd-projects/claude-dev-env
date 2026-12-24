@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.215.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.1...claude-dev-env-v8.215.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **hooks:** see a delete that ignores errors after a doubt ([#3210](https://github.com/jl-cmd-projects/claude-dev-env/issues/3210)) ([3df665f](https://github.com/jl-cmd-projects/claude-dev-env/commit/3df665f3da58ff91fa85278b7b361eccec3c34c3))
+
 ## [8.215.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.0...claude-dev-env-v8.215.1) (2026-12-24)
 
 
