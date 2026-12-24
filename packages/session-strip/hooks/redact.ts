@@ -316,11 +316,14 @@ function layered({ joined, spaced }: Read, layer: Layer): Read {
 const unmasked = (text: string): Masked => ({ text, wordCuts: [] })
 const reworded = ({ joined, spaced }: Read, change: (said: string) => string): Read => ({ joined: { ...joined, text: change(joined.text) }, spaced: { ...spaced, text: change(spaced.text) } })
 
-function afterWideSigns(plain: string, first: Read): Read {
+function afterWideSigns(original: Read, first: Read): Read {
+  const { joined, spaced } = reworded(original, withPlainSigns)
   const found = new Set<string>()
-  masked(unmasked(withPlainSigns(plain)), BY_NAME, found)
+  masked(joined, BY_NAME, found)
+  const isDivided = spaced.text !== joined.text
+  if (isDivided) masked(spaced, BY_NAME, found)
   const signed = reworded(first, withPlainSigns)
-  const anyFound = anyOf([...found].flatMap(value => [value, value.split(/[:=]\s*/).at(-1) ?? value]))
+  const anyFound = anyOf([...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), ...(isDivided ? value.split(/\s+/) : [])]))
   const sought = (held: Masked): Masked => (anyFound === undefined ? held : hide(held, anyFound, () => 'value'))
   return layered({ joined: sought(signed.joined), spaced: sought(signed.spaced) }, BY_NAME)
 }
@@ -328,8 +331,9 @@ function afterWideSigns(plain: string, first: Read): Read {
 function hidden(text: string): Masked & { plain: string } {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const plain = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
-  const first = layered({ joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }, BY_NAME)
-  const named = WIDE_SIGN.test(plain) ? afterWideSigns(plain, first) : first
+  const original = { joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }
+  const first = layered(original, BY_NAME)
+  const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, first) : first
   const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)
   const { joined } = reworded(shaped, said => said.replaceAll(SET_ASIDE, '-'))
   return { ...(joined.text === withPlainSigns(first.joined.text) ? first.joined : joined), plain }

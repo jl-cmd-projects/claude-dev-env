@@ -341,6 +341,7 @@ test('words between a name and its sign stay', () => {
   expect(redact(`password to use: ${CANARY}`)).toBe('password to use: [hidden]')
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
+  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
 })
 
 const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
