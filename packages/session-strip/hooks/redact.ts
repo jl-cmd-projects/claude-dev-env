@@ -276,7 +276,7 @@ export function redactWhole(text: string): string {
   return [redact(text), ...parts, text.length].join('\n')
 }
 
-const isOpenAtItsEnd =(part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
+const isOpenAtItsEnd = (part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
 
 function isInsideAValue(answer: string, at: number): boolean {
   for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end))) return true

@@ -155,7 +155,7 @@ test('a deleted plan step is never started', () => {
 test('the same run failing again is stuck until another run passes', () => {
   const failing = (id: string): JournalEvent[] => [started(id, 'run', 'check'), ended(id, 'failed', 'run')]
   expect(stuckOn(run([planned('in_progress'), ...failing('a')]))).toBeNull()
-  const twice = run([planned('in_progress'), ...failing('a'),started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
+  const twice = run([planned('in_progress'), ...failing('a'), started('edit', 'change'), ended('edit', 'passed', 'change'), ...failing('b')])
   expect(stuckOn(twice)?.id).toBe('b')
   expect(stuckOn(run([started('other', 'run'), ended('other', 'passed', 'run')], twice))).toBeNull()
 })
