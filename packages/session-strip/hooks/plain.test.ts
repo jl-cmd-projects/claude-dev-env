@@ -27,6 +27,19 @@ const INTENTIONS: Record<string, string> = {
   "I'll apply the patch.": 'Applying the patch.',
   "I'll of course check the config.": 'Checking the config.',
   'I will no longer use the cache.': '',
+  'I will in a moment check the config.': '',
+  "I'll need the log first.": '',
+  'Let me bring the notes.': 'Bringing the notes.',
+  "I'll stop here.": '',
+  "I'm willing to try it.": '',
+  'So build time is long.': '',
+  'First run failed on the lock file.': '',
+  'Let me start by reading the log.': 'Reading the log.',
+  "I'll patch the parser.": 'Patching the parser.',
+  "I'll skip the slow test.": 'Skipping the slow test.',
+  "I'll update the docs and test files.": 'Updating the docs.',
+  "I'll read the log and then fix the bug.": 'Reading the log and then fixing the bug.',
+  "I'll run the tests and commit.": 'Running the tests and committing.',
 }
 
 for (const [said, understood] of Object.entries(INTENTIONS)) {
@@ -64,6 +77,7 @@ test('a name that is not an instruction is never bent into one', () => {
 
 test('a finding is a statement, never a plan', () => {
   expect(finding("Let me read the whole log. The cookie expires too early. I'll fix it.", LIMIT)).toBe('The cookie expires too early.')
+  expect(finding("I'm hoping this helps you. The cookie expires too early.", LIMIT)).toBe('The cookie expires too early.')
 })
 
 test('the last of two plans is the one under way', () => {

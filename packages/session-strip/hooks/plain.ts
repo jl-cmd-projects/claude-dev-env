@@ -3,20 +3,22 @@ import { clip, closingSentences, sentences, wordCount } from './text.ts'
 const FEWEST_WORDS = 4
 const CLOSING_SENTENCES = 6
 const OPENING_WORD = /^(?:(?:ok|okay|sure|great|good|perfect|alright|right|now|next|first|then|so|and)\b[,.!:]?\s*)+/i
-const INTENT = /^(?:let me|let's|i'll|i will|i'm going to|i am going to|i'm about to|i need to)\s+/i
+const INTENT = /^(?:let me|let's|i'll|i will|i'm going to|i am going to|i'm about to|i need to|(?:i'm|i am)(?= [a-z]+ing\b))\s+/i
 const FILLER = /^(?:(?:now|also|first|next|then|just|quickly|go ahead and|start by|begin by|try to|instead|still|of course|(?!(?:apply|reply|rely|supply|multiply|comply)\b)[a-z]+ly)\s+)+/i
-const UNDER_WAY = /^(?:i'm|i am)\s+(?!going to\b)(?=[a-z]+ing\b)/i
-const ADDRESSED_TO_PERSON = /^(?:know|wait|be|have|stop|do so|not|never|no longer)\b/i
-const PLANNED_PART = /\b(?:i'll|i will|i'm going to|let me|let's)\b/i
+const HALT = /^stop\b/i
+const PLANNED_PART = /\b(?:i'll|i will|let me|let's|(?:i'm|i am) [a-z]+ing)\b/i
 const ASKS = /\?["')]*$/
 const ENDS_OPEN = /[?:]$/
 const TRAILING_MARK = /[\s.:;,…!]+$/
-const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig', 'debug', 'format', 'rerun', 'reset'])
+const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig', 'debug', 'format', 'rerun', 'reset', 'skip', 'pin', 'grab', 'stub', 'step', 'spin', 'scrub', 'unwrap', 'flag'])
 const VERBS = new Set([
   ...DOUBLED,
-  ...'add apply ask audit build bump call capture change check clean clear clone close collect compare compile confirm connect convert copy count create delete deploy describe diagnose diff disable document download draft draw edit enable examine execute explain explore extract fetch fill find finish fix follow gather generate handle identify implement import improve inspect install investigate launch learn list load locate look make mark measure merge migrate monitor move open organize parse pick prepare print profile prove publish pull push query read rebuild record refactor release reload remove rename render replace report reproduce research resolve restore review revise rewrite save search see send show simplify sort start store study summarize switch sync take test time trace translate try tune turn update upgrade upload use validate verify view watch write'.split(' '),
+  ...'add adjust align analyze append apply ask assign attach audit automate benchmark bisect bring build bump cache call cancel capture change check clean clear clone close collect combine compare compile complete configure confirm connect consolidate continue convert copy correct count cover create define delete deploy describe detect determine diagnose diff disable dispatch document download draft draw dump duplicate edit enable ensure evaluate examine execute expand explain explore expose extend extract fetch fill filter find finish fix flatten follow gather generate group guard handle identify implement import improve include initialize inline insert inspect install integrate introduce investigate invoke isolate join keep kill launch learn link lint list load locate lock look make mark measure merge migrate mock modify monitor move open optimize organize outline override package parse patch pause pick polish port post prepare print process profile propose prove publish pull push query read rebase rebuild record redo reduce refactor release reload remove rename render reorder repair replace report reproduce research resolve restart restore restructure retry return reuse revert review revise rework rewrite save scaffold search see seed send shorten show simplify solve sort spawn squash stage start stash store study summarize switch sync tackle take test tighten time trace translate trigger try tune turn undo uninstall update upgrade upload use validate verify view watch wire write'.split(' '),
 ])
-const JOINED_VERB = /\b(and|then) ([a-z]+)\b/g
+const OBJECT = '(?:a|an|the|my|our|your|its|this|these|those|it|them|all|each|every|any)\\b'
+const COMMAND = new RegExp(`^[a-z]+ ${OBJECT}`, 'i')
+const JOINED_VERB = /\b((?:and )?then|and) ([a-z]+)\b/g
+const JOINED_NAME = new RegExp(`\\b(?:(?:and )?then|and) ([a-z]+) (?!${OBJECT})`, 'g')
 const PURPOSE = /\s(?:to|so|because|since|before|after|that)\s/
 
 const capitalized = (said: string): string => said.charAt(0).toUpperCase() + said.slice(1)
@@ -28,30 +30,33 @@ function ongoing(verb: string): string {
   return DOUBLED.has(verb) ? `${verb}${verb.at(-1)}ing` : `${verb}ing`
 }
 
-function underWay(phrase: string, isVerbCertain: boolean): string {
+const UNDER_WAY = new Set([...VERBS].map(ongoing))
+
+function underWay(phrase: string): string {
   const [first = '', ...others] = phrase.split(' ')
   const verb = first.toLowerCase()
-  if (/^[a-z]+ing$/.test(verb) && !VERBS.has(verb)) return isVerbCertain ? capitalized(phrase) : ''
-  if (!/^[a-z]+$/.test(verb) || !(isVerbCertain || VERBS.has(verb))) return ''
+  if (UNDER_WAY.has(verb)) return capitalized(phrase)
+  if (!VERBS.has(verb)) return ''
   const rest = others.join(' ')
   const purpose = PURPOSE.exec(` ${rest}`)?.index ?? rest.length
-  const joined = rest.slice(0, purpose).replace(JOINED_VERB, (whole, join: string, next: string) => (VERBS.has(next) ? `${join} ${ongoing(next)}` : whole))
+  const planned = rest.slice(0, purpose)
+  const unsure = [...planned.matchAll(JOINED_NAME)].find(([, next = '']) => VERBS.has(next))
+  if (unsure) return capitalized(`${ongoing(verb)} ${planned.slice(0, unsure.index)}`.replace(TRAILING_MARK, ''))
+  const joined = planned.replace(JOINED_VERB, (whole, join: string, next: string) => (VERBS.has(next) ? `${join} ${ongoing(next)}` : whole))
   return capitalized(`${ongoing(verb)} ${joined}${rest.slice(purpose)}`.trim())
 }
 
-export const doing = (instruction: string): string => underWay(instruction.replace(TRAILING_MARK, ''), false)
+export const doing = (instruction: string): string => underWay(instruction.replace(TRAILING_MARK, ''))
 
 function intentIn(sentence: string): string {
   const body = sentence.replace(OPENING_WORD, '')
   if (ASKS.test(body)) return ''
-  if (UNDER_WAY.test(body)) return capitalized(body.replace(UNDER_WAY, '').replace(TRAILING_MARK, ''))
   const isAnnounced = INTENT.test(body)
   const phrase = body.replace(INTENT, '').replace(FILLER, '').replace(TRAILING_MARK, '')
-  if (isAnnounced) return ADDRESSED_TO_PERSON.test(phrase) ? '' : underWay(phrase, true)
-  const verb = phrase.split(' ')[0]?.toLowerCase() ?? ''
-  const isUnderWay = [...VERBS].some(each => ongoing(each) === verb)
-  if (isUnderWay) return capitalized(phrase)
-  return body === sentence ? '' : doing(phrase)
+  if (isAnnounced) return HALT.test(phrase) ? '' : underWay(phrase)
+  const isUnderWay = UNDER_WAY.has(phrase.split(' ')[0]?.toLowerCase() ?? '')
+  const isCommand = body !== sentence && COMMAND.test(phrase)
+  return isUnderWay || isCommand ? underWay(phrase) : ''
 }
 
 export function intention(said: string, limit: number): string {
