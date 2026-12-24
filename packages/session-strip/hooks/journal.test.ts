@@ -117,6 +117,11 @@ test('an interrupted turn stops a helper action that never got its helper, and l
   expect(run([asked('review the signup page', true)], cut).actions.map(action => action.id)).toEqual(['survey'])
 })
 
+test('the end of a turn leaves a run action running while its helper runs', () => {
+  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, question: '' }])
+  expect(closed.actions.map(action => [action.id, action.outcome])).toEqual([['msg', 'running']])
+})
+
 test('a helper met without its starting call is named once the name arrives', () => {
   const met = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }])
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
