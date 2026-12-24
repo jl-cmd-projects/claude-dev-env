@@ -218,14 +218,15 @@ const wordsOf = (said: string): string => ` ${partsOf(said.toLowerCase()).join('
 
 function repeatsArgument(said: string, command: string): boolean {
   const [program = '', ...rest] = command.split(SHELL_BREAK).filter(Boolean)
-  const args = program.includes('=') ? [program, ...rest] : rest
-  const passed = new Set(args.flatMap(token => (FILE_PATH.test(token) ? [token] : partsOf(token.replace(LONG_FLAG, '')))).flatMap(part => [part, part.length > 3 ? part.toLowerCase() : part]))
-  const attached = args.filter(token => SHORT_FLAG.test(token)).map(token => token.slice(2).toLowerCase())
-  const named = said.split(/\s+/).filter(token => FILE_PATH.test(token))
-  return [...named, ...partsOf(said)].some((word, at) => {
-    const lower = word.toLowerCase()
-    const isAttached = attached.some(value => value === lower || ((lower.length > 2 || /\d/.test(lower)) && value.endsWith(lower)))
-    return passed.has(word) || ((at !== named.length || lower.length > 3) && passed.has(lower)) || isAttached
+  const args = (program.includes('=') ? [program, ...rest] : rest).map(token => token.replace(LONG_FLAG, ''))
+  const unnamed = args.filter(token => !FILE_PATH.test(token))
+  const texts = unnamed.flatMap(token => [token, partsOf(token).join('')])
+  const exact = new Set([...unnamed, ...unnamed.filter(token => SHORT_FLAG.test(token)).map(token => token.slice(2))].flatMap(partsOf))
+  return partsOf(said).some((word, at) => {
+    const isAsWritten = at === 0 && word.length <= 3
+    const held = isAsWritten ? word : word.toLowerCase()
+    const isInside = (word.length > 2 || /\d/.test(word)) && texts.some(text => (isAsWritten ? text : text.toLowerCase()).includes(held))
+    return isInside || exact.has(word) || exact.has(held)
   })
 }
 

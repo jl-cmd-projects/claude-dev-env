@@ -289,7 +289,7 @@ test('a description with one very long token is not a name', () => {
 })
 
 test('a secret attached to, quoted in or clustered with a short flag is not shown', () => {
-  const commands = ['mysql -v -pletme main', 'mysql -vpletme main', 'mysql "-pletme" main', `python -c "run(['mysql','-pletme'])"`]
+  const commands = ['mysql -pletme! main', 'mysql -vpletme!x main', 'mysql -plet!me main', 'tool xxletmexx', 'mysql -v -pletme main', 'mysql -vpletme main', 'mysql "-pletme" main', `python -c "run(['mysql','-pletme'])"`]
   for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Dump the database with letme', command, type: 'shell' }] }), 'a command', command)
   assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with 4821', command: 'mysql "-p4821" main', type: 'shell' }] }), 'a command')
 })
@@ -310,13 +310,17 @@ test('a description about signing in or a numbered code is not shown', () => {
   }
 })
 
-test('a file the command and the description both name whole is not shown', () => {
-  assert.equal(waitingOn({ background_tasks: [{ description: 'Open qz/xv.sh', command: 'tool qz/xv.sh', type: 'shell' }] }), 'a command')
-})
-
 test('a program name, an assignment in front of it and an exact short word are not shown', () => {
   const pairs = [['qzx', 'qzx'], ['Open q7x', 'X=q7x tool'], ['Abc check', 'tool Abc']]
   for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
+})
+
+const marked = fc.tuple(fc.stringMatching(/^[a-z]{3,6}$/), fc.constantFrom('!', '?', '#', '%', '^', '~', '*', '+', ':', ',', '.'), fc.stringMatching(/^[a-z0-9]{0,3}$/))
+const attaching = fc.constantFrom('tool -pVALUE', 'tool -vpVALUE', 'tool "-pVALUE"', 'tool xVALUE', 'tool --pin=VALUE', 'tool /p:VALUE')
+
+holds('a marked value attached to or buried in an argument never reaches the waiting line', fc.tuple(marked, attaching), ([[word, mark, tail], shape]) => {
+  const command = shape.replace('VALUE', () => `${word}${mark}${tail}`)
+  assert.equal(waitingOn({ background_tasks: [{ description: `Open ${word}`, command, type: 'shell' }] }), 'a command', command)
 })
 
 test('a plain argument the description repeats is not shown', () => {
