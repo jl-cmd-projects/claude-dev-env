@@ -47,6 +47,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
     signal('SIGTERM')
     await until('claude to exit', () => !signal(0), 5_000).catch(() => signal('SIGKILL'))
     await until('the terminal to exit', () => !signal(0))
+    box.exited(pid)
   })
 
   const screen = () => tmux('capture-pane', '-p', '-t', 'main')

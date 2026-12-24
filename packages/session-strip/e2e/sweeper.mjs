@@ -13,15 +13,22 @@ const signal = (pid, name) => {
   }
 }
 
-const pids = []
-for await (const line of createInterface({ input: process.stdin })) pids.push(Number(line))
+const pids = new Set()
+for await (const line of createInterface({ input: process.stdin })) {
+  const [word, pid] = line.split(' ')
+  if (word === 'exited') pids.delete(Number(pid))
+  else pids.add(Number(pid))
+}
 
 await Promise.all(
-  pids.map(async pid => {
-    signal(pid, 'SIGTERM')
+  [...pids].map(async pid => {
+    let alive = signal(pid, 'SIGTERM')
     const end = Date.now() + GRACE_MS
-    while (signal(pid, 0) && Date.now() < end) await sleep(50)
-    signal(pid, 'SIGKILL')
+    while (alive && Date.now() < end) {
+      await sleep(50)
+      alive = signal(pid, 0)
+    }
+    if (alive) signal(pid, 'SIGKILL')
   }),
 )
 fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })

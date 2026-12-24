@@ -51,7 +51,8 @@ export function sandbox(defer) {
   const home = path.join(root, 'home')
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
   fs.mkdirSync(work)
-  return { root, work, home, owns: pid => sweeper.stdin.write(`${pid}\n`) }
+  const tell = word => pid => sweeper.stdin.write(`${word} ${pid}\n`)
+  return { root, work, home, owns: tell('started'), exited: tell('exited') }
 }
 
 export const environment = (box, model, tasks = 'todo') => ({
@@ -102,6 +103,7 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
     { cwd: box.work, env: { ...environment(box, model, tasks), ...env } },
   )
   box.owns(child.pid)
+  child.once('exit', () => box.exited(child.pid))
   let pending = ''
   let errors = ''
   let serial = 0
