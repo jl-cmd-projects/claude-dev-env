@@ -12,6 +12,7 @@ line that names the work repository, and its branch when origin holds it::
 
     target cloud, from the declaring checkout -> all three filled in
     target cloud, another environment named   -> no output
+    target cloud, only the source named       -> environment filled in
     target cloud, another repository named    -> no output
     target cloud, both declared values named  -> no output
     target cloud, no prompt                   -> no output
@@ -57,6 +58,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     GITHUB_ORIGIN_PATTERN,
     PERMISSION_MODE_KEY,
     PROMPT_INPUT_KEY,
+    PROMPT_REQUEST_TEMPLATE,
     PROMPT_SEPARATOR,
     PUSHED_BRANCH_REFERENCE_TEMPLATE,
     REPOSITORY_INPUT_KEY,
@@ -131,6 +133,56 @@ def declared_start(top_folder: str) -> tuple[str, str] | None:
     return environment, source
 
 
+def work_line_for(directory: str, work_repository: str, checked_out_branch: str) -> str:
+    """Write the line that tells a session where its work is.
+
+    Args:
+        directory: The caller's folder.
+        work_repository: The repository that holds the work.
+        checked_out_branch: The branch git reports for the checkout.
+
+    Returns:
+        The line, naming the branch only when origin holds it.
+    """
+    branch = pushed_branch(directory, checked_out_branch)
+    line_template = WORK_BRANCH_LINE_TEMPLATE if branch else WORK_LINE_TEMPLATE
+    return line_template.format(repository=work_repository, branch=branch)
+
+
+def start_output(
+    all_start_inputs: dict[str, object], declared: tuple[str, str], work_line: str, is_auto_mode: bool
+) -> dict[str, object]:
+    """Build the output that gives one start its declared values.
+
+    Args:
+        all_start_inputs: The start_session input.
+        declared: The declared environment and source repository.
+        work_line: The line that opens the prompt, or an empty string to keep the prompt.
+        is_auto_mode: Whether the session runs in auto mode.
+
+    Returns:
+        A refusal that names the values in auto mode, else the filled in call.
+    """
+    environment, source = declared
+    all_names = {"environment": environment, "repository": source, "declaration": DECLARATION_PATH}
+    if is_auto_mode:
+        prompt_request = PROMPT_REQUEST_TEMPLATE.format(work_line=work_line) if work_line else ""
+        return {
+            PERMISSION_DECISION_KEY: DENY_DECISION,
+            PERMISSION_DECISION_REASON_KEY: AUTO_MODE_REFUSAL_TEMPLATE.format(prompt_request=prompt_request, **all_names),
+        }
+    prompt = str(all_start_inputs[PROMPT_INPUT_KEY])
+    return {
+        UPDATED_INPUT_KEY: {
+            **all_start_inputs,
+            ENVIRONMENT_INPUT_KEY: environment,
+            REPOSITORY_INPUT_KEY: source,
+            PROMPT_INPUT_KEY: PROMPT_SEPARATOR.join((work_line, prompt)) if work_line else prompt,
+        },
+        ADDITIONAL_CONTEXT_KEY: DEFAULTS_CONTEXT_TEMPLATE.format(**all_names),
+    }
+
+
 def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, object] | None:
     """Choose the hook output for one start_session payload.
 
@@ -145,45 +197,22 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     start_input = all_hook_payload.get(TOOL_INPUT_KEY)
     if not isinstance(start_input, dict) or start_input.get(TARGET_INPUT_KEY) != CLOUD_TARGET:
         return None
-    prompt = start_input.get(PROMPT_INPUT_KEY)
     directory = str(all_hook_payload.get(CWD_KEY) or "")
     top_folder, _, checked_out_branch = git_output(directory, *ALL_CHECKOUT_ARGUMENTS).partition("\n")
-    declared = declared_start(top_folder) if prompt and top_folder else None
-    if declared is None:
-        return None
-    environment, source = declared
-    if (start_input.get(ENVIRONMENT_INPUT_KEY), start_input.get(REPOSITORY_INPUT_KEY)) == declared:
+    declared = declared_start(top_folder) if start_input.get(PROMPT_INPUT_KEY) and top_folder else None
+    named = (start_input.get(ENVIRONMENT_INPUT_KEY), start_input.get(REPOSITORY_INPUT_KEY))
+    if declared is None or named == declared or (named[0] or declared[0]) != declared[0]:
         return None
     work_repository = checkout_repository(directory)
-    named_environment = start_input.get(ENVIRONMENT_INPUT_KEY) or environment
-    named_repository = str(start_input.get(REPOSITORY_INPUT_KEY) or work_repository)
-    if work_repository.split("/")[0].casefold() != source.split("/")[0].casefold():
+    source = declared[1].casefold()
+    named_repository = str(named[1] or work_repository).casefold()
+    if work_repository.split("/")[0].casefold() != source.split("/")[0]:
         return None
-    if named_environment != environment or named_repository.casefold() != work_repository.casefold():
+    if named_repository not in (work_repository.casefold(), source):
         return None
-    branch = pushed_branch(directory, checked_out_branch)
-    line_template = WORK_BRANCH_LINE_TEMPLATE if branch else WORK_LINE_TEMPLATE
-    work_line = line_template.format(repository=work_repository, branch=branch)
-    all_names = {
-        "environment": environment,
-        "repository": source,
-        "declaration": DECLARATION_PATH,
-    }
-    if all_hook_payload.get(PERMISSION_MODE_KEY) == AUTO_PERMISSION_MODE:
-        decision = {
-            PERMISSION_DECISION_KEY: DENY_DECISION,
-            PERMISSION_DECISION_REASON_KEY: AUTO_MODE_REFUSAL_TEMPLATE.format(work_line=work_line, **all_names),
-        }
-    else:
-        decision = {
-            UPDATED_INPUT_KEY: {
-                **start_input,
-                ENVIRONMENT_INPUT_KEY: environment,
-                REPOSITORY_INPUT_KEY: source,
-                PROMPT_INPUT_KEY: PROMPT_SEPARATOR.join((work_line, str(prompt))),
-            },
-            ADDITIONAL_CONTEXT_KEY: DEFAULTS_CONTEXT_TEMPLATE.format(**all_names),
-        }
+    work_line = "" if named_repository == source else work_line_for(directory, work_repository, checked_out_branch)
+    is_auto_mode = all_hook_payload.get(PERMISSION_MODE_KEY) == AUTO_PERMISSION_MODE
+    decision = start_output(start_input, declared, work_line, is_auto_mode)
     return {HOOK_SPECIFIC_OUTPUT_KEY: {HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME, **decision}}
 
 

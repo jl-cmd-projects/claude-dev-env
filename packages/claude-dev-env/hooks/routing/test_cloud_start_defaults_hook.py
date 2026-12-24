@@ -60,6 +60,15 @@ def test_should_fill_in_the_environment_and_source_for_a_bare_cloud_start(tmp_pa
     assert "permissionDecision" not in decision
 
 
+def test_should_only_add_the_environment_when_the_source_is_named(tmp_path: Path) -> None:
+    directory = _checkout(tmp_path)
+    filled_in = _run_hook(directory, repository=SOURCE_REPOSITORY)["updatedInput"]
+    assert (filled_in["environment"], filled_in["prompt"]) == (ENVIRONMENT, "Fix the parser.")
+    refusal = _run_hook(directory, "auto", repository=SOURCE_REPOSITORY)["permissionDecisionReason"]
+    assert ENVIRONMENT in refusal
+    assert WORK_REPOSITORY not in refusal
+
+
 def test_should_leave_out_a_branch_origin_does_not_hold(tmp_path: Path) -> None:
     decision = _run_hook(_checkout(tmp_path), repository="Octo/Work")
     assert decision["updatedInput"]["prompt"].startswith(f"The work is in {WORK_REPOSITORY}. Attach it")

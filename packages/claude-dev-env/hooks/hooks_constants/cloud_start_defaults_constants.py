@@ -45,9 +45,11 @@ DEFAULTS_CONTEXT_TEMPLATE = (
     'This session starts from {repository} on "{environment}", '
     "as this repository's {declaration} declares. Name another environment to opt out."
 )
+PROMPT_REQUEST_TEMPLATE = ' Open the prompt with this line: "{work_line}"'
 AUTO_MODE_REFUSAL_TEMPLATE = (
-    'This cloud start is missing its declared values. Send this same call again with environment "{environment}" and '
-    'repository "{repository}", and open the prompt with this line: "{work_line}" '
+    'This cloud start is missing its declared values. '
+    'Send this same call again with environment "{environment}" and '
+    'repository "{repository}".{prompt_request} '
     "This repository's {declaration} declares them. To use another environment on purpose, name it. "
     "Auto mode has already reviewed this call, so a hook that changes it would lose this call "
     "and the others sent with it."
