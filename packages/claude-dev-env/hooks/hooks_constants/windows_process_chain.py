@@ -11,6 +11,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 from hooks_constants.windows_process_chain_constants import (
     ALL_PROCESS_ENTRY_FIELDS,
@@ -52,6 +53,9 @@ class RunningProgram:
     all_variable_names: frozenset[str]
 
 
+_KERNEL: Any
+_NATIVE: Any
+_SHELL: Any
 if sys.platform == "win32":
     _KERNEL = ctypes.WinDLL("kernel32", use_last_error=True)
     _NATIVE = ctypes.WinDLL("ntdll")

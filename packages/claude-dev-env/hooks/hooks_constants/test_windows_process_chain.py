@@ -35,6 +35,6 @@ def test_it_reads_the_path_arguments_and_variable_names_of_each_parent() -> None
     )
     all_programs = json.loads(done.stdout)
     all_marked = [each for each in all_programs if "CHAIN_MARK" in each[2]]
-    assert Path(all_marked[0][0]).name.casefold() == Path(sys.executable).name.casefold()
+    assert Path(all_marked[0][0]).samefile(sys.executable)
     assert all_marked[0][1] == all_words
     assert any(each[1] == sys.orig_argv[1:] for each in all_programs)
