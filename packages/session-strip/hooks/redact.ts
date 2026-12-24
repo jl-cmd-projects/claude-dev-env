@@ -134,7 +134,7 @@ const KNOWN_TOKEN =
 const VAULT_TOKEN = /\bhv[sbr]\.(?:\[hidden\]|[\w-]{24,})/g
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
 const LONG_RUN = /[A-Za-z0-9_+=-]{32,}/g
-const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+export const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 function looksGenerated(run: string): boolean {
   if (IDENTIFIER.test(run)) return true
   const isMixed = /[A-Za-z]/.test(run) && /\d/.test(run)

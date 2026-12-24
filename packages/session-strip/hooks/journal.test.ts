@@ -223,6 +223,18 @@ test('the record hides every text it is handed, task ids used as words included'
   expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
 })
 
+test('two tasks with generated ids stay two tasks, and labels reach each of them', () => {
+  const [one, two] = ['1', '2'].map(digit => `${digit}b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed`) as [string, string]
+  const journal = run([
+    { kind: 'taskAdded', id: one, title: 'Build it' },
+    { kind: 'taskAdded', id: two, title: 'Test it' },
+    task(two, 'in_progress'),
+    labels(0, { shortSteps: [{ stepId: `task:${one}`, short: 'Build' }], moves: [{ label: 'All', stepIds: [`task:${one}`] }], askedInStepId: `task:${two}`, doing: 'Testing', learnedStepId: `task:${two}`, learned: 'It loads slowly' }),
+  ])
+  expect(journal.steps.map(step => [step.title, step.status, step.short, step.learned])).toEqual([['Build it', 'pending', 'Build', ''], ['Test it', 'in_progress', '', 'It loads slowly']])
+  expect([journal.doing, journal.moves[0]?.stepIds]).toEqual(['Testing', [journal.steps[0]?.id]])
+})
+
 test('runtime ids that look generated are kept, so calls and helpers still match', () => {
   const [callId, helperId, childId] = ['a1', 'b2', 'c3'].map(pair => `toolu_${pair.repeat(16)}`) as [string, string, string]
   const journal = run([

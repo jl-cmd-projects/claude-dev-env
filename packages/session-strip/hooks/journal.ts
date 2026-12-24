@@ -3,7 +3,7 @@ import type { PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
 import { isFollowUp } from './plain.ts'
-import { redact } from './redact.ts'
+import { IDENTIFIER, redact } from './redact.ts'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps.ts'
 
 export type ShortStep = { stepId: string; short: string }
@@ -37,6 +37,7 @@ export type JournalEvent =
   | { kind: 'said'; intention: string; learned: string }
 
 const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batch'])
+const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
 const STUCK_WINDOW = 40
 
@@ -219,17 +220,19 @@ function labelled(journal: Journal, event: Labels): Journal {
   return learn({ ...regrouped, now: worded.now }, opened.currentStepId, event.learned)
 }
 
+const stepIdHidden = (id: string): string => (IDENTIFIER.test(id.replace(/^task:/, '')) ? id : redact(id))
+
 function hiddenIn(held: unknown, field = ''): unknown {
   if (RUNTIME_ID_FIELDS.has(field)) return held
-  if (typeof held === 'string') return redact(held)
-  if (Array.isArray(held)) return held.map(each => hiddenIn(each))
+  if (typeof held === 'string') return STEP_ID_FIELDS.has(field) ? stepIdHidden(held) : redact(held)
+  if (Array.isArray(held)) return held.map(each => hiddenIn(each, field))
   if (typeof held !== 'object' || held === null) return held
   return Object.fromEntries(Object.entries(held).map(([name, value]) => [name, hiddenIn(value, name)]))
 }
 
 function withWordsHidden(event: JournalEvent): JournalEvent {
   const safe = hiddenIn(event) as JournalEvent
-  return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: redact(safe.id) } : safe
+  return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: stepIdHidden(safe.id) } : safe
 }
 
 export function record(journal: Journal, handed: JournalEvent): Journal {
