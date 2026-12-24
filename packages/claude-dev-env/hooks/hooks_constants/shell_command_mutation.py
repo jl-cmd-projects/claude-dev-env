@@ -189,7 +189,7 @@ def _line_write_subjects(command_line: str) -> list[list[str]]:
     the raw one splits ``--format='%h > %s'`` mid-quote, so a write counts only
     when both spellings agree on it.
     """
-    all_subjects_by_tokenization = [
+    all_subjects = [
         [
             each_subject
             for each_segment, _following_operator in segments_with_following_operator(
@@ -199,9 +199,7 @@ def _line_write_subjects(command_line: str) -> list[list[str]]:
         ]
         for each_tokenization in all_operator_aware_tokenizations(command_line)
     ]
-    if not all_subjects_by_tokenization or not all(all_subjects_by_tokenization):
-        return []
-    return list(itertools.chain.from_iterable(all_subjects_by_tokenization))
+    return list(itertools.chain.from_iterable(all_subjects)) if all(all_subjects) else []
 
 
 def all_shell_write_subjects(command: str) -> list[list[str]]:

@@ -143,21 +143,19 @@ HEDGE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 WORD_SEPARATOR = " "
-SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n\s*\n")
-SENTENCE_JOINER = "\n\n"
+SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n(?=\s*(?:\n|[-*]\s))")
 SUBJECT_WORD_PATTERN = re.compile(r"[a-z]{3,}|\d{2,}")
-PLURAL_ENDING = "s"
+PLURAL_LETTERS = "es"
 OPTION_PREFIX = "-"
 GLOB_CHARACTER = "*"
-PATH_SEPARATOR_PATTERN = re.compile(r"[/\\]")
 ROOTED_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\]|[~.$]")
 COMMON_WORD_PATTERN = re.compile(
-    r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|"
-    r"each|else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|"
-    r"like|may|more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|"
-    r"same|see|set|she|should|since|some|still|such|than|that|the|them|then|there|these|they|"
-    r"this|those|through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|"
-    r"where|whether|which|while|who|why|will|with|work|would|yet|you|your"
+    r"about|after|all|also|and|any|are|because|been|before|being|but|can|could|did|does|done|each|"
+    r"else|false|first|for|from|get|got|had|has|have|her|here|him|his|how|into|its|just|like|may|"
+    r"more|most|need|next|none|nor|not|now|off|one|only|other|our|out|over|own|ran|run|same|see|"
+    r"set|she|should|since|some|still|such|than|that|the|them|then|there|these|they|this|those|"
+    r"through|too|true|try|two|under|until|use|very|was|way|want|were|what|when|where|whether|"
+    r"which|while|who|why|will|with|work|would|yet|you|your"
 )
 
 DECISION_KEY = "decision"

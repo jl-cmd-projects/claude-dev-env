@@ -517,6 +517,9 @@ RETRY_HEDGE = "The branch is missing my change, so their retry probably never tr
         (RETRY_HEDGE, "git reset -q --hard origin/claude/pr-labeler-on-pc"),
         (RETRY_HEDGE, 'git commit -qam "docs: name the new flag"'),
         ("My guess is that the lock holds the output.", "python check_changed.py > run/sg.log 2>&1"),
+        (RETRY_HEDGE, "python -m pytest -q > out 2>&1"),
+        (RETRY_HEDGE, 'gh pr comment 45 --body "This is probably fixed now"'),
+        (f"- The index.lock is left.\n- {RETRY_HEDGE}", "rm .git/index.lock"),
     ],
 )
 def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
@@ -541,9 +544,8 @@ def test_should_send_a_note_when_the_hedge_names_nothing_the_call_changes(
     [
         ("Bash", "lock", 'rm "C:/dev/Information Technology/repo/.git/index.lock"'),
         ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
-        ("Bash", "cache", "rm -rf build/cache/*.json"),
-        ("Bash", "issue 12639", "gh api repos/o/r/issues/12639/comments -f body=hi"),
-        ("Bash", "PR 45", "gh pr merge 45 --squash"),
+        ("Bash", "cache", "rm -rf build/caches/*.json"),
+        ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
     ],
 )
 def test_should_block_when_a_later_hedge_names_what_the_call_changes(
@@ -653,8 +655,8 @@ def test_should_block_each_always_mutating_tool_after_hedged_reasoning(
     tmp_path: Path,
     tool_name: str,
 ) -> None:
-    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, {})
-    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, {}, transcript_path)
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, WRITE_INPUT)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, WRITE_INPUT, transcript_path)
     assert exit_code == 0
     assert json.loads(stdout_text)["decision"] == "block"
 

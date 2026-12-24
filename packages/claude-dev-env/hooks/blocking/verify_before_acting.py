@@ -389,11 +389,9 @@ def _emit_block(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
     sys.stdout.write(json.dumps(block_payload))
 
 
-def _emit_advisory(
-    tool_name: str, tool_use_id: object, hedge_phrase: str, message_template: str
-) -> None:
+def _emit_advisory(tool_name: str, tool_use_id: object, hedge_phrase: str, template: str) -> None:
     _log_decision(tool_name, tool_use_id, OUTCOME_ADVISED, hedge_phrase)
-    write_post_tool_use_context_to_stdout(message_template.format(tool_name=tool_name))
+    write_post_tool_use_context_to_stdout(template.format(tool_name=tool_name))
 
 
 def main() -> int:
