@@ -36,6 +36,10 @@ def test_roster_checks_writes_before_the_notes_and_runs_the_resolve_gate_last() 
             replaced_by_plugin_name="shell-guards",
         ),
         BashHostedHookEntry(
+            script_relative_path="blocking/pr_babysit_model_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
+        ),
+        BashHostedHookEntry(
             script_relative_path="blocking/gh_api_budget_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
