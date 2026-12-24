@@ -217,12 +217,21 @@ const SYMBOL_KEYS = [
   `config[:password]: ${CANARY}`,
 ]
 
+const TAGS_CALLS_AND_KEYS = [
+  `<wsse:Password Type="text">\n  ${CANARY}\n</wsse:Password>`,
+  `user.set_password(encode('bob'), '${CANARY}')`,
+  `tool -p'my ${CANARY}' main`,
+  `ssh_key=abc,${CANARY}`,
+  `password for staging\uff1a${CANARY}`,
+  `key\uff1d${CANARY}`,
+]
+
 const SPAN_THEN_MORE = [
   ...['`whoami`', '`id -un`', '\u201cbob\u201d', '\u2018bob\u2019'].flatMap(user => ['-u ', '-u', '--user ', '-su '].flatMap(flag => [`fetch ${flag}${user}:"my ${CANARY}" a.test`, `fetch ${flag}${user}:'my ${CANARY}' a.test`, `fetch ${flag}${user}:my\\ ${CANARY} a.test`])),
   ...['deploy --password ', 'mysql -p', 'docker login -p ', 'sshpass -p ', 'password=', 'The password is '].flatMap(before => [`${before}\`a\`"my ${CANARY}" main`, `${before}\`a\`\`b ${CANARY}\` main`, `${before}\u201ca\u201d'my ${CANARY}' main`]),
 ]
 
-for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBOL_KEYS, ...SPAN_THEN_MORE])
+for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBOL_KEYS, ...TAGS_CALLS_AND_KEYS, ...SPAN_THEN_MORE])
   test(`hides the secret in ${JSON.stringify(said)}`, () => {
     const shown = redact(said)
     expect({ shown, isLeaked: shown.includes(CANARY) }).toEqual({ shown, isLeaked: false })
@@ -272,6 +281,15 @@ const KEPT = [
   'const [token, setToken] = useState()',
   'Make validateToken(req) => boolean',
   'Call hf_hub_download first',
+  'Set key = value',
+  'Set sort key = created2024',
+  'Fix <PasswordInput> focus in the <b>form</b>',
+  'Tests pass(12 unit)',
+  'Run the app with -p8080:80/udp',
+  'Serve it with -port=8080',
+  'List them with find -print0',
+  'Add shouldRetryWhenHttp2Fails first',
+  '\u624b\u9806\uff1a\u30d3\u30eb\u30c9',
 ]
 
 for (const said of KEPT)
@@ -497,6 +515,11 @@ const AROUND: [string, string][] = [
   ['deploy --auth-token ', ''],
   ['https://admin:', '@a.test/path'],
   ['Authorization: Bearer ', ''],
+  ['key = ', ''],
+  ['tool -p', ''],
+  ['<password>', '</password>'],
+  ['SetPassword("', '")'],
+  ['password\uff1a', ''],
 ]
 const VALUE = 'Zq7Xw9Kp4Lm2'
 const HALVES = ['Zq7Xw9', 'Kp4Lm2']
@@ -653,7 +676,7 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', '<token>', '<token a', 'token("a', 'token(f(', 'key = a1', '-pa1', 'a1', 'token\uff1a', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()

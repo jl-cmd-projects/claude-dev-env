@@ -7,6 +7,23 @@ import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 
 const CANARY = 'Zq7canary'
 const STEP = `log in with password=${CANARY}`
+const WRITTEN = [
+  [`Set key = ${CANARY}`, 'Set key = [hidden]'],
+  [`Export TOKEN+=${CANARY}`, 'Export TOKEN+=[hidden]'],
+  [`Send <password>${CANARY}</password>`, 'Send <password>[hidden]</password>'],
+  [`Call SetPassword("${CANARY}")`, 'Call SetPassword([hidden])'],
+  [`Try password=abc;${CANARY}`, 'Try password=[hidden]'],
+  [`Use password=abc&${CANARY}`, 'Use password=[hidden]'],
+  [`Read password: abc,${CANARY}`, 'Read password: [hidden]'],
+  [`Run tool -p${CANARY}`, 'Run tool -p[hidden]'],
+  [`Find id ${CANARY}A1b2C3d4E5f6`, 'Find id [hidden]'],
+  [`Run docker login -p ${CANARY}`, 'Run docker login -p [hidden]'],
+  [`Check password\uff1a${CANARY}`, 'Check password:[hidden]'],
+  [`Check passphrase\uff1a${CANARY}`, 'Check passphrase:[hidden]'],
+]
+const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Add shouldRetryWhenHttp2Fails']
+const finished = titles => calls(todos(...titles.map(title => [title, 'completed'])))
+const drawn = titles => ['⚙️ I am working', ...titles.map(title => `✓ ${title}`)].join(' ')
 const sent = request => JSON.stringify(request)
 const isSmall = request => (request.tools?.length ?? 0) <= 1
 const isJudging = request => isSmall(request) && sent(request).includes(LEFT)
@@ -29,6 +46,26 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden]')
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
+  test('every way of writing a secret is hidden on the row and from the small model', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    const written = WRITTEN.map(([title]) => title)
+    const closing = set.held({ say: written.join('\n') })
+    set.model.script('#go', [finished(written), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads(drawn(WRITTEN.map(([, shown]) => shown)), { isWorking: true })
+    closing.open()
+    const asked = await askedOfTheSmallModel(set)
+    assert.ok(asked.some(words => WRITTEN.every(([, shown]) => words.includes(shown))))
+    assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
+  test('ordinary step titles that look like code stay whole', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    set.model.script('#go', [finished(PLAIN), set.held().reply])
+    set.session.say('tidy up #go')
+    await set.session.reads(drawn(PLAIN), { isWorking: true })
   })
 
   test('a password in a question is hidden and the question stays', async t => {

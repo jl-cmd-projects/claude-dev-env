@@ -243,6 +243,8 @@ const WORDS_CUT = [
   `${WORK.repeat(1100)}${`${KEY_LINE}\n`.repeat(180)}${OPEN}\n${WORK.repeat(300)}`,
   `${DASHES}BEGIN PRIVATE KEY-----\nZq7canary\n${OPEN}`,
   pem(OPEN),
+  `<token>${OPEN}</token>`,
+  'rotateToken("Zq7canary", "deploy pending")',
 ]
 const ONLY_THE_VALUE_CUT = [
   'The new password is "Zq7canary".',
@@ -252,6 +254,7 @@ const ONLY_THE_VALUE_CUT = [
   'All merged.\npassword:\n```\nZq7canary\n```',
   'I ran fetch -u "admin:Zq7 canary" https://a.test\nAll merged.',
   'I sent Authorization: Bearer Zq7canary\nAll merged.',
+  'I ran SetPassword("Zq7canary") and tool -pZq7canary\nAll merged.',
   `I made this key:\n${pem(`Proc-Type: 4,ENCRYPTED\n\n${KEY_LINE}\n${KEY_LINE}`)}\nAll merged.`,
   `password: see the notes, then go\n${WORK.repeat(900)}All merged.`,
   `${WORK.repeat(1200)}I ran log in with password=Zq7canary\nAll merged.`,

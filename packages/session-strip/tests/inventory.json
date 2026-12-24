@@ -60,5 +60,9 @@
     "a finished message that names a password is still judged done",
     "a finished verdict reads could not tell when words after a secret were hidden"
   ] },
+  { "behaviour": "a secret is hidden however it is written, and ordinary titles stay whole", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
+    "every way of writing a secret is hidden on the row and from the small model",
+    "ordinary step titles that look like code stay whole"
+  ] },
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
 ]

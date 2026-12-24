@@ -232,6 +232,10 @@ test('a description that repeats its command, or marks a secret in one of these 
     `sshpass -p ${canary}`,
     `use sk-${canary}-x`,
     `set level=${canary}`,
+    `auth: ask ${canary}`,
+    `fetch ${canary}andmoreletters`,
+    `mysql -p with ${canary}`,
+    `use sk_${canary}`,
   ]
   for (const description of held) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)

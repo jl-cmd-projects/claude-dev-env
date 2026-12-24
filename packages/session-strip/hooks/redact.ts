@@ -8,6 +8,7 @@ const JOINER_BESIDE_PLAIN_TEXT = /(?<![^\u0000-\u009f])[\u200c\u200d]+|(?<![\u20
 const SCAN_LIMIT = 8000
 export const CLOSING_READ = 2 * SCAN_LIMIT
 const LONGEST_PLAIN_RUN = 20
+const LEAST_SWITCHING = 0.4
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
 const ORPHAN_KEY_END = /^[\s\S]*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/
@@ -105,6 +106,30 @@ const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PL
 const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
+const NAMED_TAG = new RegExp(`(<((?:[\\w.-]{1,40}:)?${NAMED})(?:\\s[^<>]{0,200})?>)[\\s\\S]+?(?=</\\2\\s*>)`, 'g')
+const NAMED_CALL = new RegExp(`(${NAMED}\\()(?=[^)\\n]{0,200}["'\`])(?:${QUOTED}|\\([^()\\n]*\\)|[^)\\n])+`, 'g')
+const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
+const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
+const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
+const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=["'][^\\s"',;.)]|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
+const withPlainSigns = (said: string): string => said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '='))
+const MAY_HOLD_A_SECRET = new RegExp(
+  [
+    '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
+    ...SECRET_WORDS,
+    ...KEY_NAMES,
+    'bearer|authorization',
+    '://(?:\\S{0,200}@|[^\\s/:]{0,200}:(?!\\d))',
+    '(?<!\\S)-(?:[pu]\\S|-user\\b|u\\s{1,8}\\S{1,100}:)',
+    '(?:sshpass|mysql\\w{0,8}|mariadb)\\b.{0,200}\\s-p',
+    '\\b(?:sk|gh[ops]|github_pat|xox[abp]|AKIA)[-\\w]{8}',
+    '(?=[a-z\\d+_=]{0,19}\\d)[a-z\\d+_=]{20}',
+    '\\w\\s?=\\s?\\S',
+  ].join('|'),
+  'i',
+)
 
 const CLOSED_VALUE = `${GAP}*(?:\\\\"[^"\\\\\\n]*\\\\"|"[^"\\\\\\n]*"|'[^'\\\\\\n]*'|\\[hidden\\])(?:[\\s,;&|<>(){}\\]\`.]|$)`
 const BLOCK_ON_THE_LINE = '(?:[^\\n`~<]*[`~<])+?(?<=`{3}|~{3}|<(?=[A-Za-z]))'
@@ -132,12 +157,16 @@ const KNOWN_TOKEN =
 const VAULT_TOKEN = /\bhv[sbr]\.(?:\[hidden\]|[\w-]{24,})/g
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
 const LONG_RUN = /[A-Za-z0-9_+=-]{32,}/g
+const MIXED_RUN = new RegExp(`(?=[A-Za-z]*\\d)(?=\\d*[A-Za-z])[A-Za-z0-9]{${LONGEST_PLAIN_RUN},}`, 'g')
+const SWITCH = /[a-z](?=[A-Z\d])|[A-Z](?=[a-z\d])|\d(?=[A-Za-z])/g
 const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 function looksGenerated(run: string): boolean {
   if (IDENTIFIER.test(run)) return true
   const isMixed = /[A-Za-z]/.test(run) && /\d/.test(run)
   return isMixed && run.split(/[-_]/).some(part => part.length >= LONGEST_PLAIN_RUN && /\d/.test(part))
 }
+
+const switchesOften = (run: string): boolean => (run.match(SWITCH)?.length ?? 0) >= run.length * LEAST_SWITCHING
 
 export const boundedHead = (text: string): string => (text.length > SCAN_LIMIT ? text.slice(0, SCAN_LIMIT).replace(/(?<!\S)\S*$/, '').trimEnd() || HIDDEN : text)
 
@@ -156,8 +185,8 @@ const ANY_TEXT = /(?:)/
 const STAGES: readonly Stage[] = [
   [ANY_TEXT, [PRIVATE_KEY, ORPHAN_KEY_END]],
   [ANY_NAME, [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
-  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
-  [ANY_NAME, [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
+  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]],
+  [ANY_NAME, [NAMED_TAG, NAMED_CALL, NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
   [ANY_TEXT, [KNOWN_TOKEN, CLOUD_KEY]],
 ]
 const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
@@ -233,14 +262,15 @@ function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Maske
     }
     return held
   }
-  const shown = hide(applied(STAGES, { text, wordCuts: [] }), LONG_RUN, run => (looksGenerated(run) ? noted(run) : 'plain'))
+  const named = hide(applied(STAGES, { text, wordCuts: [] }), LONG_RUN, run => (looksGenerated(run) ? noted(run) : 'plain'))
+  const shown = hide(named, MIXED_RUN, run => (switchesOften(run) ? noted(run) : 'plain'))
   return applied(STAGES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }
 
 function hidden(text: string): Masked & { plain: string } {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
-  const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
-  const spaced = uncoded.replace(CONTROL, ' ')
+  const joined = withPlainSigns(withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, ''))
+  const spaced = withPlainSigns(uncoded.replace(CONTROL, ' '))
   if (spaced === joined) return { ...masked(joined, new Set()), plain: joined }
   const found = new Set<string>()
   const { wordCuts } = masked(spaced, found)
@@ -251,6 +281,8 @@ function hidden(text: string): Masked & { plain: string } {
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text
+
+export const mayHoldASecret = (name: string): boolean => MAY_HOLD_A_SECRET.test(name) || redact(name) !== name
 
 export function closingRead(answer: string): { said: string; isMissingWords: boolean } {
   const read = answer.slice(-CLOSING_READ)
