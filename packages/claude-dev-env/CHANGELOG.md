@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.215.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.2...claude-dev-env-v8.215.3) (2026-12-24)
+
+
+### Performance
+
+* **efficient-review:** run the Claude review at low effort ([#3221](https://github.com/jl-cmd-projects/claude-dev-env/issues/3221)) ([ae4c585](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae4c585731b9d8e97e9ab506a65bc52f2fc6d6b1))
+
 ## [8.215.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.1...claude-dev-env-v8.215.2) (2026-12-24)
 
 
