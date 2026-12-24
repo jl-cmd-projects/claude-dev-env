@@ -18,7 +18,13 @@ ALL_UNSHIPPED_PATHSPECS = (
     ":(exclude){mod}/README.md",
     ":(exclude){mod}/LICENSE",
 )
-ALL_MOD_HISTORY_ARGUMENTS = ("log", "--full-history", "--format=%H", "--")
+ALL_MOD_HISTORY_ARGUMENTS = ("log", "--full-history", "--format=%H", "HEAD")
+PREVIEW_BRANCHES_ARGUMENT = "--glob=refs/remotes/*preview*"
+ALL_MAIN_BRANCH_ARGUMENTS = (
+    "for-each-ref",
+    "--format=%(refname)",
+    "refs/remotes/origin/main",
+)
 ALL_CHANGED_FILES_ARGUMENTS = ("diff", "--name-only", "-z")
 ALL_SHALLOW_ARGUMENTS = ("rev-parse", "--is-shallow-repository")
 SHALLOW_ANSWER = "true"

@@ -20,9 +20,11 @@ def collect_mod_version_findings(
     """Report each mod whose version number an earlier commit gave to other files.
 
     Every commit the current one descends from counts, so two commits of one
-    branch cannot share a number either. Test files, the LICENSE and the README at
-    the root of the mod are left out. A checkout with only part of the history is
-    refused, because the earlier commit can be the part it lacks.
+    branch cannot share a number either. A number that origin/main does not hold
+    yet is also compared with every fetched branch that has preview in its name,
+    because people load those before they merge. Test files, the LICENSE and the
+    README at the root of the mod are left out. A checkout with only part of the
+    history is refused, because the earlier commit can be the part it lacks.
 
     ::
 
@@ -73,9 +75,7 @@ def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding |
             manifest_path,
             version_constants.MISSING_VERSION_MESSAGE,
         )
-    for each_commit in _git_lines(
-        repository_root, (*version_constants.ALL_MOD_HISTORY_ARGUMENTS, mod)
-    ):
+    for each_commit in _earlier_commits(repository_root, mod, version):
         if _version_at(repository_root, each_commit, manifest_path) != version:
             continue
         all_changed_files = _changed_files(repository_root, each_commit, mod)
@@ -93,6 +93,26 @@ def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding |
     return None
 
 
+def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]:
+    manifest_path = f"{mod}/{version_constants.MANIFEST_RELATIVE_PATH}"
+    is_on_main = any(
+        _version_at(repository_root, each_branch, manifest_path) == version
+        for each_branch in _git_lines(
+            repository_root, version_constants.ALL_MAIN_BRANCH_ARGUMENTS
+        )
+    )
+    all_previews = () if is_on_main else (version_constants.PREVIEW_BRANCHES_ARGUMENT,)
+    return _git_lines(
+        repository_root,
+        (
+            *version_constants.ALL_MOD_HISTORY_ARGUMENTS,
+            *all_previews,
+            version_constants.PATHS_SEPARATOR,
+            mod,
+        ),
+    )
+
+
 def _version_in(manifest_bytes: bytes) -> str | None:
     try:
         manifest = json.loads(manifest_bytes)
@@ -103,7 +123,7 @@ def _version_in(manifest_bytes: bytes) -> str | None:
         if isinstance(manifest, dict)
         else None
     )
-    return version if isinstance(version, str) else None
+    return version if isinstance(version, str) and version.strip() else None
 
 
 def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:

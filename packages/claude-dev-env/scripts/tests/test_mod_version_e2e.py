@@ -53,7 +53,15 @@ def test_should_refuse_new_files_under_a_used_number(mod_repository: Path) -> No
     assert run_policy(mod_repository) == (0, "", "")
 
 
-@pytest.mark.parametrize("bad_manifest", ['{"name": "strip"}', '{"version": "0.6.1",}'])
+@pytest.mark.parametrize(
+    "bad_manifest",
+    [
+        '{"name": "strip"}',
+        '{"version": "0.6.1",}',
+        '{"version": ""}',
+        '{"version": " "}',
+    ],
+)
 def test_should_name_an_unreadable_manifest_until_it_is_fixed(
     mod_repository: Path, bad_manifest: str
 ) -> None:
@@ -108,6 +116,26 @@ def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -
     exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
     assert exit_code == 1
     assert "version 0.6.1 already names other files" in stdout_text
+
+
+def test_should_refuse_a_number_a_preview_branch_took(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    run_git(mod_repository, ("checkout", "-q", "-b", "strip--preview"))
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "red mark"})
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "blue mark"})
+    run_git(mod_repository, ("checkout", "-q", "main"))
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    assert run_policy(clone) == (0, "", "")
+
+    _commit_mod(clone, "0.6.1", {_DRAWING: "green mark"})
+    exit_code, stdout_text, _stderr_text = run_policy(clone)
+    assert exit_code == 1
+    assert "version 0.6.1 already names other files" in stdout_text
+
+    _commit_mod(clone, "0.6.2", {})
+    assert run_policy(clone) == (0, "", "")
 
 
 @pytest.mark.parametrize(
