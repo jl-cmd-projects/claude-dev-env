@@ -1,6 +1,6 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
-import { boundedHead, redact } from './redact.ts'
+import { LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -39,6 +39,8 @@ const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'
 const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
+const ATTEMPT_KEPT = 15_000
+const SMALLEST_READ = 20
 const HASH_SEED = 0x811c9dc5
 const HASH_PRIME = 0x01000193
 
@@ -74,11 +76,37 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
-export function attemptOf(call: ToolCall): string {
-  const request = JSON.stringify(Object.entries(call).filter(([field]) => !FIELDS_LEFT_OUT.has(field)))
+function hashOf(words: string): string {
   let hash = HASH_SEED
-  for (let index = 0; index < request.length; index += 1) hash = Math.imul(hash ^ request.charCodeAt(index), HASH_PRIME)
+  for (let index = 0; index < words.length; index += 1) hash = Math.imul(hash ^ words.charCodeAt(index), HASH_PRIME)
   return (hash >>> 0).toString(36)
+}
+
+function boundedReader(share: number): (said: string) => string {
+  let kept = Math.floor(ATTEMPT_KEPT * share)
+  let unread = Math.floor(LONGEST_READ * share)
+  return said => {
+    if (kept <= 0 || unread <= 0) return ''
+    const read = redactUpTo(said, kept, unread)
+    kept -= Math.max(read.length, SMALLEST_READ)
+    unread -= Math.max(said.length, SMALLEST_READ)
+    return read
+  }
+}
+
+export function attemptOf(call: ToolCall): string {
+  const fields = Object.entries(call).filter(([field]) => !FIELDS_LEFT_OUT.has(field))
+  const share = 1 / fields.length
+  const request = fields.map(([field, value]) => {
+    const readWords = boundedReader(share)
+    const safe = (_: string, held: unknown): unknown => {
+      if (typeof held !== 'string') return held
+      const read = readWords(held)
+      return read.length > (ATTEMPT_KEPT * share) / 2 ? hashOf(read) : read
+    }
+    return boundedReader(share)(JSON.stringify({ [field]: value }, safe))
+  })
+  return hashOf(request.sort().join('\n'))
 }
 
 export const outcomeOf = (answer: ToolAnswer): ActionOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
