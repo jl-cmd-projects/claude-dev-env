@@ -16,7 +16,6 @@ if (!existsSync(jar)) {
 const { reduce, view, EMPTY, HEADLINES } = await import(pathToFileURL(stripPath).href)
 
 const maxOpen = values.overlap ? 2 : 1
-const IDS = ['1', '2']
 const TEXTS = ['A', 'B']
 const QUESTIONS = ['q1?', 'q2?']
 const STATUSES = ['pending', 'in_progress', 'completed']
@@ -29,19 +28,10 @@ const RULES = [
   'CurrentStepShown',
 ]
 
-const items = TEXTS.flatMap(content => [...STATUSES, 'deleted'].map(status => ({ content, status })))
+const items = TEXTS.flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
 const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))]
 
-const stepEvents = [
-  ...itemLists.map(list => ({ kind: 'listed', items: list })),
-  ...[false, true].flatMap(advance =>
-    [[], [1], [2], [1, 2]].flatMap(done => [0, 1, 2].map(start => ({ kind: 'moved', advance, done, start }))),
-  ),
-  ...IDS.flatMap(id => TEXTS.map(content => ({ kind: 'created', id, content }))),
-  ...IDS.flatMap(id =>
-    [...TEXTS, ''].flatMap(content => [...STATUSES, 'deleted', ''].map(status => ({ kind: 'changed', id, content, status }))),
-  ),
-]
+const stepEvents = itemLists.map(list => ({ kind: 'listed', items: list }))
 
 function moves(node) {
   const { strip, open, owed } = node

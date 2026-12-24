@@ -92,7 +92,7 @@ test('deleting the current task keeps the work done in it, and new work goes to 
   expect(run([add('3', 'Unstarted'), task('3', 'deleted')], only).steps).toEqual(only.steps)
 })
 
-test('a new request starts over, a short follow-up keeps the goal, and unfinished steps stay', () => {
+test('a new request starts over, a short follow-up keeps the goal, and the steps of a plan stay', () => {
   const first = run([asked('Make the login test pass today'), planned('completed', 'in_progress'), started('read'), ended('read')])
   const followed = run([asked('yes')], first)
   expect([followed.ask, followed.goal]).toEqual([1, 'Make the login test pass today'])
@@ -101,7 +101,7 @@ test('a new request starts over, a short follow-up keeps the goal, and unfinishe
   expect(steps(next)).toEqual(['completed Step A', 'in_progress Step B'])
   expect(actions(next)).toEqual(['Step B: read passed'])
   const fresh = run([planned('completed'), asked('Write the release notes for Friday')], first)
-  expect([fresh.steps, fresh.actions, fresh.learned]).toEqual([[], [], ''])
+  expect([steps(fresh), fresh.actions, fresh.learned]).toEqual([['completed Step A'], [], ''])
 })
 
 test('two helpers started together each keep their own calls, whichever reports first', () => {

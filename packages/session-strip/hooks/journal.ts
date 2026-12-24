@@ -155,8 +155,9 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   if (!event.goal || (journal.goal && !event.isCommand && isFollowUp(event.goal))) return { ...journal, question: '' }
-  const steps = journal.steps.some(isUnfinishedPlan) ? journal.steps.filter(step => step.origin !== 'grouped') : []
-  const keptIds = new Set(steps.map(step => step.id))
+  const isMidPlan = journal.steps.some(isUnfinishedPlan)
+  const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
+  const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
   return {
     ...EMPTY_JOURNAL,
     ask: journal.ask + 1,

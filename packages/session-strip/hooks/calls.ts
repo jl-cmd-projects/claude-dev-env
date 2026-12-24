@@ -17,7 +17,7 @@ export type PlanChange =
 type Shape = { kind: ActionKind | 'by answer'; verb: string; target: string }
 
 export const LABEL_LIMIT = 90
-const TITLE_LIMIT = 60
+const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
 const QUESTION_LIMIT = 200
 
@@ -133,7 +133,7 @@ const planItems = (listed: readonly unknown[]): PlanItem[] =>
   listed.map(entry => ({ title: shown(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
 
 export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | null {
-  if (helperOf(call) || isRefused(answer)) return null
+  if (call.agentId !== undefined || isRefused(answer)) return null
   const tool = text(call.tool)
   if (tool.endsWith(PLAN_TOOL)) {
     if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']) }
@@ -141,8 +141,10 @@ export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | nul
     return { kind: 'moved', isAdvance: call['advance'] === true, done, start: typeof call['start'] === 'number' ? call['start'] : 0 }
   }
   if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']) }
-  if (tool === 'TaskUpdate')
+  if (tool === 'TaskUpdate') {
+    if (record(answer.result)['success'] === false) return null
     return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']) }
+  }
   if (tool === 'TaskCreate') {
     const task = record(record(answer.result)['task'])
     return text(task['id']) ? { kind: 'taskAdded', id: text(task['id']), title: shown(task['subject'], TITLE_LIMIT) } : null
