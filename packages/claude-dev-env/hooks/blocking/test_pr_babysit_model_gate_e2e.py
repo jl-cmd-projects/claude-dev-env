@@ -4,11 +4,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
 
 
 def _registered_hook_output(tool_name: str, tool_input: dict[str, object], model: str) -> str:
@@ -24,8 +26,10 @@ def _registered_hook_output(tool_name: str, tool_input: dict[str, object], model
     }
     return "".join(
         subprocess.run(
-            each_hook["command"],
-            shell=True,
+            [
+                sys.executable,
+                *each_hook["command"].replace(PLUGIN_ROOT_VARIABLE, str(PACKAGE_ROOT)).split()[1:],
+            ],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
@@ -33,12 +37,11 @@ def _registered_hook_output(tool_name: str, tool_input: dict[str, object], model
             env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(PACKAGE_ROOT)},
         ).stdout
         for each_group in registration["hooks"]["PreToolUse"]
-        if re.fullmatch(each_group.get("matcher") or ".*", tool_name)
+        if each_group["matcher"] == "*" or re.fullmatch(each_group["matcher"], tool_name)
         for each_hook in each_group["hooks"]
     )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the registered commands use POSIX shell expansion")
 @pytest.mark.parametrize(
     ("tool_name", "tool_input"),
     [
