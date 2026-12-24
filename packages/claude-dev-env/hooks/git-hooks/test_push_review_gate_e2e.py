@@ -473,3 +473,84 @@ def test_an_annotated_tag_of_a_claim_is_refused(repo: Path) -> None:
         check=False,
     )
     assert checked.returncode != 0, checked.stderr
+
+
+def _unreviewed_log(repo: Path) -> str:
+    return (repo.parent / "home" / ".claude" / "push-review" / "unreviewed.log").read_text(encoding="utf-8")
+
+
+def test_the_same_push_goes_through_on_its_second_try_and_a_new_commit_starts_over(repo: Path) -> None:
+    commit = _commit(repo, "one.txt")
+    refused = _push(repo)
+    assert refused.returncode != 0
+    assert "run the same push again" in refused.stderr
+    assert f"CLAUDE_REVIEW_GATE_BYPASS={commit} git push" in refused.stderr
+    repeated = _push(repo)
+    assert repeated.returncode == 0, repeated.stderr
+    assert "without a passing review (second try)" in repeated.stderr
+    assert f"second try: {commit} to origin refs/heads/feat/work" in _unreviewed_log(repo)
+    _commit(repo, "two.txt")
+    assert _push(repo).returncode != 0
+
+
+def test_a_first_push_goes_through_only_when_the_flag_names_its_commit(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = _commit(repo, "one.txt")
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", commit[:12])
+    flagged = _push(repo)
+    assert flagged.returncode == 0, flagged.stderr
+    assert f"bypass flag: {commit}" in _unreviewed_log(repo)
+    _commit(repo, "two.txt")
+    assert _push(repo).returncode != 0
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", _commit(repo, "three.txt")[:6])
+    assert _push(repo).returncode != 0
+
+
+def test_a_second_try_for_another_branch_or_remote_is_refused(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    other = repo.parent / "other.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(other)], check=True)
+    _git(repo, "remote", "add", "other", f"example.invalid:{other.as_posix()}")
+    assert _push(repo).returncode != 0
+    assert _push(repo, "other").returncode != 0
+    assert not _is_pushed(repo, "feat/work", "feat/renamed")
+    assert _push(repo).returncode == 0
+
+
+def test_one_push_to_two_addresses_does_not_count_as_two_tries(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    second = repo.parent / "second.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(second)], check=True)
+    first_address = _git(repo, "remote", "get-url", "origin")
+    for each_address in (first_address, f"example.invalid:{second.as_posix()}"):
+        _git(repo, "remote", "set-url", "--add", "--push", "origin", each_address)
+    assert _push(repo).returncode != 0
+    assert _push(repo).returncode != 0
+    assert _git(second, "for-each-ref") == ""
+
+
+def test_blocking_findings_are_shown_once_before_a_second_try_passes(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    refused = _push(repo)
+    _subagent_stops(f"old-finding\n{_marker(refused.stderr, 1)}")
+    shown = _push(repo)
+    assert shown.returncode != 0
+    assert "old-finding" in shown.stderr
+    assert _push(repo).returncode == 0
+
+
+def test_a_login_in_a_typed_address_stays_out_of_the_log(repo: Path) -> None:
+    commit = _commit(repo, "one.txt")
+    address = "https://user:p@ss@host.invalid/x.git"
+    checked = subprocess.run(
+        [sys.executable, str(_GATE_SCRIPT), "check", "--stdin", "--remote", address],
+        cwd=repo,
+        env={**os.environ, "CLAUDE_REVIEW_GATE_BYPASS": commit},
+        input=f"HEAD {commit} refs/heads/feat/work {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "to https://host.invalid/x.git refs/heads/feat/work" in _unreviewed_log(repo)
+    assert "ss@" not in checked.stderr

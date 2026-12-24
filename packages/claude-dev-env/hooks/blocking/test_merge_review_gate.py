@@ -88,6 +88,12 @@ def _deny_reason(payload: dict[str, object]) -> str:
     return reason
 
 
+def _first_try_reason(payload: dict[str, object]) -> str:
+    for each_marker in (receipts.receipt_directory() / "refused-opens").glob("*"):
+        each_marker.unlink()
+    return _deny_reason(payload)
+
+
 def test_should_deny_a_merge_with_no_review() -> None:
     assert "no clean review" in _deny_reason(_merge_tool(CLEAN_HEAD))
 
@@ -1604,7 +1610,7 @@ def test_should_tell_a_pass_with_findings_at_the_head_itself_to_commit_and_push_
     folder, head = branch_checkout
     merge_review_receipt.record_open_review("acme/tools", head, 2)
     for each_payload in (_create_tool(folder), _bash_in(folder, "gh pr create --fill --base main")):
-        reason = _deny_reason(each_payload)
+        reason = _first_try_reason(each_payload)
         assert f"no clean review for head {head}" in reason
         assert f"A review pass on {head}, this head itself, is recorded with 2 findings" in reason
         assert "git push origin HEAD:refs/heads/feature" in reason
@@ -1618,7 +1624,7 @@ def test_should_tell_an_open_whose_fix_commits_are_not_pushed_to_push_them(
     merge_review_receipt.record_open_review("acme/tools", reviewed_head, 3)
     _commit_on(folder, "fix")
     for each_payload in (_create_tool(folder), _bash_in(folder, "gh pr create --fill --base main")):
-        reason = _deny_reason(each_payload)
+        reason = _first_try_reason(each_payload)
         assert f"A review pass on {reviewed_head}, this head itself, is recorded with 3 findings" in reason
         assert "open the pull request at the head GitHub holds" in reason
         assert "Run one review pass" not in reason
@@ -1643,7 +1649,7 @@ def test_should_say_the_local_branch_is_behind_its_pushed_fix_commits(
     assert f"git merge --ff-only {fixed_head}" in reason
     assert "Delete" not in reason
     _commit_on(folder, "local work the head lacks")
-    diverged_reason = _deny_reason(_create_tool(folder))
+    diverged_reason = _first_try_reason(_create_tool(folder))
     assert "refs/heads/feature holds" in diverged_reason
     assert "is behind" not in diverged_reason
 
@@ -1860,7 +1866,7 @@ def test_should_read_the_github_branch_before_the_fetched_one_for_a_shell_open(
     _git(folder, "update-ref", "refs/remotes/origin/feature", fetched_head)
     merge_review_receipt.record_open_review("acme/tools", fetched_head, 0)
     for each_command in ("gh pr create --repo acme/tools --head feature", "gh pr create --fill"):
-        assert f"head {pushed_head}" in _deny_reason(_bash_in(folder, each_command))
+        assert f"head {pushed_head}" in _first_try_reason(_bash_in(folder, each_command))
 
 
 def test_should_read_a_fork_head_of_a_shell_open_from_the_fork(
@@ -2343,13 +2349,13 @@ def test_should_deny_a_create_whose_short_flag_cluster_names_an_unreviewed_head(
     folder, first_head, second_head = two_branch_checkout
     merge_review_receipt.record_open_review("acme/tools", second_head, 0)
     assert _reason(_bash_in(folder, "gh pr create --repo acme/tools -dHsecond")) is None
-    assert f"no clean review for head {first_head}" in _deny_reason(
+    assert f"no clean review for head {first_head}" in _first_try_reason(
         _bash_in(folder, "gh pr create --repo acme/tools -dHfeature")
     )
-    assert f"no clean review for head {first_head}" in _deny_reason(
+    assert f"no clean review for head {first_head}" in _first_try_reason(
         _bash_in(folder, "gh pr create --repo acme/tools -dHfeature --head second")
     )
-    assert f"no clean review for head {first_head}" in _deny_reason(
+    assert f"no clean review for head {first_head}" in _first_try_reason(
         _bash_in(folder, "gh pr create --repo acme/tools --head second -dH feature")
     )
 
@@ -3726,3 +3732,117 @@ def test_should_say_the_way_on_for_a_fixed_or_clean_fourth_round(
     with pytest.raises(SystemExit):
         _record("12", rounds[4], 0)
     assert "revert it here and put it in the follow-up" in capsys.readouterr().err
+
+
+def _run_gate(payload: dict[str, object]) -> tuple[str, str]:
+    completed = subprocess.run(
+        [sys.executable, str(HOOKS_DIRECTORY / "blocking" / "merge_review_gate.py")],
+        input=json.dumps(payload).encode("utf-8"),
+        capture_output=True,
+        check=True,
+    )
+    return completed.stdout.decode("utf-8"), completed.stderr.decode("utf-8")
+
+
+PLAIN_CREATE = "gh pr create --fill --base main --head feature"
+FLAGGED_CREATE = f"CLAUDE_REVIEW_GATE_BYPASS=1 {PLAIN_CREATE}"
+
+
+@pytest.mark.parametrize("is_tool_call", [True, False])
+def test_should_let_the_same_open_through_on_its_second_try_and_refuse_a_new_commit(
+    branch_checkout: tuple[Path, str], github_repository: Path, receipt_folder: Path, is_tool_call: bool
+) -> None:
+    folder, head = branch_checkout
+    payload = _create_tool(folder) if is_tool_call else _bash_in(folder, PLAIN_CREATE)
+    refusal, _ = _run_gate(payload)
+    assert f"no clean review for head {head}" in refusal
+    assert "make the same open again, or put `CLAUDE_REVIEW_GATE_BYPASS=1` in front" in refusal
+    assert not (receipt_folder / "unreviewed.log").exists()
+    decision, notice = _run_gate(payload)
+    assert decision == ""
+    assert f"opens a pull request at {head} without a clean review (second try)" in notice
+    logged = (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
+    assert f"second try: acme/tools {head} from feature into main" in logged
+    new_head = _commit_and_push(folder, github_repository, "more work")
+    assert f"no clean review for head {new_head}" in _run_gate(payload)[0]
+
+
+def test_should_let_a_first_open_through_with_the_bypass_flag_in_front(
+    branch_checkout: tuple[Path, str], receipt_folder: Path
+) -> None:
+    folder, head = branch_checkout
+    assert _run_gate(_bash_in(folder, FLAGGED_CREATE))[0] == ""
+    assert f"bypass flag: acme/tools {head}" in (receipt_folder / "unreviewed.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"export CLAUDE_REVIEW_GATE_BYPASS=1; {PLAIN_CREATE}",
+        f"CLAUDE_REVIEW_GATE_BYPASS=false {PLAIN_CREATE}",
+        "gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1 --body x --base main --head feature",
+        f"{FLAGGED_CREATE}; {PLAIN_CREATE}",
+        f"ssh host {PLAIN_CREATE}; {FLAGGED_CREATE}",
+        f"ssh host gh pr create --fill --base release --head feature; {FLAGGED_CREATE}",
+    ],
+)
+def test_should_refuse_an_open_whose_own_command_carries_no_bypass_flag(
+    branch_checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    folder, _head = branch_checkout
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", "1")
+    assert "no clean review" in _run_gate(_bash_in(folder, command))[0]
+
+
+def test_should_refuse_a_second_try_for_another_branch_base_or_repository(
+    branch_checkout: tuple[Path, str], github_repository: Path
+) -> None:
+    folder, _head = branch_checkout
+    _git(folder, "push", "--quiet", str(github_repository), "feature:renamed", "feature:release")
+    _git(github_repository.parent, "clone", "--quiet", "--bare", str(github_repository), "other.git")
+    _deny_reason(_create_tool(folder))
+    for each_change in ({"head": "renamed"}, {"base": "release"}, {"repo": "other"}):
+        payload = _create_tool(folder)
+        payload["tool_input"] |= each_change
+        assert "no clean review" in _deny_reason(payload)
+    baseless_payload = _bash_in(folder, "gh pr create --fill --head feature")
+    _deny_reason(baseless_payload)
+    _git(folder, "config", "branch.feature.gh-merge-base", "stack")
+    assert "no clean review" in _deny_reason(baseless_payload)
+    assert _reason(baseless_payload) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "host"),
+    [
+        (f"git push origin feature && {PLAIN_CREATE}", ""),
+        (f"{PLAIN_CREATE} -R ghe.example.com/acme/tools", ""),
+        (PLAIN_CREATE, "ghe.example.com"),
+    ],
+)
+def test_should_refuse_every_try_of_an_open_that_may_go_elsewhere(
+    branch_checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, command: str, host: str
+) -> None:
+    folder, _head = branch_checkout
+    _deny_reason(_bash_in(folder, PLAIN_CREATE))
+    monkeypatch.setenv("GH_HOST", host)
+    assert "a second try is refused too" in _deny_reason(_bash_in(folder, command))
+
+
+def test_should_refuse_a_second_try_whose_repository_or_head_read_is_in_doubt(
+    branch_checkout: tuple[Path, str], github_repository: Path
+) -> None:
+    folder, _head = branch_checkout
+    payload = _bash_in(folder, f"cd . && {PLAIN_CREATE}")
+    assert "make the same open again" in _deny_reason(payload)
+    assert _deny_reason(_bash_in(folder, f'{FLAGGED_CREATE} --base "$BASE"'))
+    _git(folder, "config", "branch.feature.merge", "refs/heads/other")
+    unnamed_head = _bash_in(folder, "gh pr create --fill --base main")
+    assert "a second try is refused too" in _deny_reason(unnamed_head)
+    _git(folder, "remote", "add", "upstream", "https://github.com/upstream/tools.git")
+    assert "a second try is refused too" in _deny_reason(payload)
+    _git(folder, "remote", "remove", "upstream")
+    github_repository.rename(github_repository.with_name("away.git"))
+    assert "a second try is refused too" in _deny_reason(payload)
+    _git(folder, "remote", "remove", "origin")
+    assert _deny_reason(_bash_in(folder, FLAGGED_CREATE)) == UNKNOWN_OPEN_TARGET_REASON

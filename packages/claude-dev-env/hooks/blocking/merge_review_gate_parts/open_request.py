@@ -8,6 +8,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from itertools import takewhile
 from pathlib import Path
 
 hooks_directory = str(Path(__file__).resolve().parent.parent.parent)
@@ -40,7 +41,11 @@ from hooks_constants.merge_review_gate_constants import (
     ALL_LONE_LAUNCHER_VALUE_OPTIONS,
     ALL_ORIGIN_PUSH_KEYS,
     ALL_PUSH_REMOTE_BRANCH_KEYS,
+    ASSIGNMENT_SEPARATOR,
     BRANCH_SETTING_SECTION,
+    BYPASS_ENVIRONMENT_VARIABLE,
+    BYPASS_IN_FRONT_PATTERN,
+    BYPASS_ON_VALUE,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     LONE_CREATE_UNQUOTED_REFUSED_CHARACTERS,
     LONE_LAUNCHER_CREATE_WORD,
@@ -157,7 +162,8 @@ from hooks_constants.merge_review_gate_constants import (
     TILDE_CHARACTER,
     UNREADABLE_WORD_MARK,
 )
-from hooks_constants.shell_command_segments import token_basename
+from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.shell_command_segments import LEADING_ASSIGNMENT_PATTERN, token_basename
 from hooks_constants.shell_command_wrappers import segment_program_and_arguments
 
 
@@ -231,6 +237,7 @@ class OpenRequest:
         is_push_target_known: False when the create names no head and the
             git settings may send gh to another branch name or repository
             than the branch the gate read.
+        is_repository_named: False when a shell create leaves gh to pick its repository.
     """
 
     owner: str
@@ -246,6 +253,7 @@ class OpenRequest:
     is_head_read_on_github: bool = field(default=True, compare=False)
     is_head_settled: bool = field(default=True, compare=False)
     is_push_target_known: bool = field(default=True, compare=False)
+    is_repository_named: bool = field(default=True, compare=False)
 
     @property
     def slug(self) -> str:
@@ -302,6 +310,8 @@ class ShellOpenCall:
             before gh opens it. Equal calls compare equal
             either way, and a command that gives two equal calls keeps False
             when either is False.
+        has_bypass_flag: True when ``CLAUDE_REVIEW_GATE_BYPASS=1`` stands in front
+            of the create, so a flagged and a plain create are never equal calls.
     """
 
     repository: tuple[str, str] | None
@@ -314,6 +324,7 @@ class ShellOpenCall:
     is_lone_create: bool = field(default=False, compare=False)
     is_plain_words: bool = True
     is_head_settled: bool = field(default=True, compare=False)
+    has_bypass_flag: bool = False
 
 
 OpenCall = ToolOpenCall | ShellOpenCall
@@ -439,6 +450,7 @@ def _shell_open_request(call: ShellOpenCall) -> OpenRequest:
         is_head_read_on_github=settled_head.is_read_on_github,
         is_head_settled=call.is_head_settled,
         is_push_target_known=_is_push_target_known(call, owner, repo, branch),
+        is_repository_named=call.repository is not None,
     )
 
 
@@ -506,12 +518,12 @@ def _unknown_base_cause(
         return WithheldCredit.NOT_LONE
     if call.base is None and branch is None:
         return WithheldCredit.NO_BASE_OR_BRANCH
-    if call.repository is None and _resolves_to_another_remote(call.folder):
+    if call.repository is None and resolves_to_another_remote(call.folder):
         return WithheldCredit.OTHER_REMOTE
     return None
 
 
-def _resolves_to_another_remote(folder: str | None) -> bool:
+def resolves_to_another_remote(folder: str | None) -> bool:
     """Return whether gh may open in a repository other than origin.
 
     A create with no ``--repo`` opens in the repository gh picks among the
@@ -858,7 +870,7 @@ def base_tip(request: OpenRequest) -> str | None:
         return None
     base = request.base
     if base is None and request.base_setting_branch is not None:
-        merge_base = _merge_base_setting(request.base_setting_branch, request.folder)
+        merge_base = merge_base_setting(request.base_setting_branch, request.folder)
         if merge_base is None:
             return None
         base = merge_base or None
@@ -870,7 +882,7 @@ def base_tip(request: OpenRequest) -> str | None:
     return _listed_commit(listing, reference) if listing is not None else None
 
 
-def _merge_base_setting(branch: str, folder: str | None) -> str | None:
+def merge_base_setting(branch: str, folder: str | None) -> str | None:
     """Return the ``gh-merge-base`` setting gh reads for a branch.
 
     ::
@@ -1005,13 +1017,16 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
                 each_call,
                 is_plain_words=each_create.is_plain_words,
                 is_head_settled=each_create.is_head_settled,
+                has_bypass_flag=_has_bypass_flag(each_create),
             )
             for each_call in _placed_open_calls(each_create, is_gh_repository_set, is_lone_create)
         )
     floor_call = _floor_open_call(command, folder, is_lone_create)
     if floor_call is not None:
         is_first_create_settled = bool(all_creates) and all_creates[0].is_head_settled
-        all_calls.append(replace(floor_call, is_head_settled=is_lone_create or is_first_create_settled))
+        is_bypassed = floor_call.has_bypass_flag and bool(all_creates) and _has_bypass_flag(all_creates[0])
+        is_settled = is_lone_create or is_first_create_settled
+        all_calls.append(replace(floor_call, is_head_settled=is_settled, has_bypass_flag=is_bypassed))
     is_settled_by_call: dict[ShellOpenCall, bool] = {}
     for each_call in all_calls:
         is_settled_by_call[each_call] = is_settled_by_call.get(each_call, True) and each_call.is_head_settled
@@ -1019,6 +1034,16 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
         replace(each_call, is_head_settled=each_is_settled)
         for each_call, each_is_settled in is_settled_by_call.items()
     ]
+
+
+def _has_bypass_flag(placed_create: PlacedCreate) -> bool:
+    """Return whether the last ``CLAUDE_REVIEW_GATE_BYPASS=`` in front of a create turns the bypass on."""
+    all_words = [unquoted_token(each_word) for each_word in placed_create.all_command_words]
+    value_by_name = dict(
+        each_prefix.split(ASSIGNMENT_SEPARATOR, 1)
+        for each_prefix in takewhile(LEADING_ASSIGNMENT_PATTERN.match, all_words)
+    )
+    return value_by_name.get(BYPASS_ENVIRONMENT_VARIABLE) == BYPASS_ON_VALUE
 
 
 def _is_lone_create(command: str) -> bool:
@@ -1330,6 +1355,7 @@ def _floor_open_call(command: str, folder: str | None, is_lone_create: bool) -> 
         is_base_readable=is_each_flag_read
         and all(_is_github_repository_value(each_value) for each_value in all_repository_values),
         is_lone_create=is_lone_create,
+        has_bypass_flag=BYPASS_IN_FRONT_PATTERN.search(options_only[: create_match.start()]) is not None,
         is_plain_words=_is_first_create_plain(command, create_match["rest"]),
     )
 

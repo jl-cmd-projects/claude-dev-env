@@ -17,6 +17,13 @@ PASSED_KEY: str = "passed"
 REMOTE_TRACKING_NAMESPACE_TEMPLATE: str = "refs/remotes/{remote}/"
 COMMAND_WORD_SEPARATOR: str = " "
 BLOCKED_KEY: str = "blocked"
+REFUSED_PUSH_NAME_TEMPLATE: str = "{branch_key}-{commit}-{remote_key}.refused"
+BYPASS_ENVIRONMENT_VARIABLE: str = "CLAUDE_REVIEW_GATE_BYPASS"
+MINIMUM_BYPASS_COMMIT_LENGTH: int = 7
+SECOND_TRY_LABEL: str = "second try"
+BYPASS_FLAG_LABEL: str = "bypass flag"
+UNREVIEWED_LOG_NAME: str = "unreviewed.log"
+ADDRESS_LOGIN_PATTERN: re.Pattern[str] = re.compile(r"(?<=//)[^/]*@")
 ALL_DISABLED_PUSH_ADDRESSES: frozenset[str] = frozenset({"no_push", "nopush", "no-push", "disable", "disabled"})
 _LOOPBACK_HOST: str = r"(?i:localhost|127\.0\.0\.1|\[::1\])"
 NETWORK_REMOTE_PATTERN: re.Pattern[str] = re.compile(
@@ -31,7 +38,13 @@ REFUSAL_MESSAGE: str = (
     "Review `{diff_command}` in {repository}. Report each blocking finding: a bug, a broken test, "
     "a security hole, or a broken repository rule. End your reply with this line, with the number of "
     "blocking findings in place of <count>:\n"
-    "REVIEW-VERDICT {branch_key} {commit} blocking=<count>\n"
+    "REVIEW-VERDICT {branch_key} {commit} blocking=<count>\n\n"
+    "Two ways through without a review: run the same push again, unless the remote has several "
+    "push addresses, or set {bypass_variable} to the pushed "
+    "commit for that one push, such as `{bypass_variable}={commit} git push`. Each is logged in {log_path}.\n"
+)
+UNREVIEWED_PUSH_MESSAGE: str = (
+    "Review gate: {push} goes through without a passing review ({route}). Logged in {log_path}.\n"
 )
 BLOCKED_COMMIT_MESSAGE: str = "The review of this commit reported blocking findings. Fix them, commit, and have the new commit reviewed:\n{findings}\n"
 LEFTOVERS_MESSAGE: str = (
