@@ -90,3 +90,14 @@ test('the record holds the latest 400 actions', () => {
   const { actions } = many.reduce(record, EMPTY_JOURNAL)
   assert.deepEqual([actions.length, actions[0].id], [400, '50'])
 })
+
+test('an action stays past the limit while its helper runs, with its name and call count', () => {
+  const start = (id, label = '') => ({ kind: 'actionStarted', id, shape: 'helper', label, place: '', attempt: '' })
+  const many = from => Array.from({ length: 450 }, (_, at) => start(`${from}${at}`))
+  const called = { kind: 'helperCalled', helperId: 'h1' }
+  const spawned = { kind: 'helperStarted', helperId: 'h1', callId: 'survey', parentId: '', name: '' }
+  const running = [start('survey', 'Helper: survey'), spawned, called, ...many('a'), called].reduce(record, EMPTY_JOURNAL)
+  assert.deepEqual([running.actions.length, running.actions[0].label, running.actions[0].helperCalls], [401, 'Helper: survey', 2])
+  const closed = [{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, ...many('b')].reduce(record, running)
+  assert.deepEqual([closed.actions.length, closed.actions[0].id], [400, 'b50'])
+})

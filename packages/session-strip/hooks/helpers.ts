@@ -1,5 +1,5 @@
 import type { Action, RecordHelper, Journal, ActionOutcome, Setback } from '../types'
-import { addAction, withAction } from './steps.ts'
+import { addAction, isHelpRunning, withAction } from './steps.ts'
 import type { FreshAction } from './steps.ts'
 
 type HelperStarted = { kind: 'helperStarted'; helperId: string; callId: string; parentId: string; name: string }
@@ -13,9 +13,9 @@ const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunni
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
 
 const WORST_FIRST: readonly ActionOutcome[] = ['failed', 'stopped']
-export function outcomeWith({ helpers, setbacks }: Pick<Action, 'helpers' | 'setbacks'>, settled: ActionOutcome): ActionOutcome {
-  if (helpers.some(helper => helper.isRunning)) return 'running'
-  return WORST_FIRST.find(worst => setbacks.some(setback => setback.outcome === worst)) ?? settled
+export function outcomeWith(action: Pick<Action, 'helpers' | 'setbacks'>, settled: ActionOutcome): ActionOutcome {
+  if (isHelpRunning(action)) return 'running'
+  return WORST_FIRST.find(worst => action.setbacks.some(setback => setback.outcome === worst)) ?? settled
 }
 
 const setbacksBeside = (action: Action, id: string): Setback[] => action.setbacks.filter(setback => setback.id !== id)
