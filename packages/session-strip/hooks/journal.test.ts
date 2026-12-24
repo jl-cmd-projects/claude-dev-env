@@ -170,6 +170,28 @@ test('a helper that ended before its start arrives gives its outcome to the acti
   expect(late.actions.map(action => [action.id, action.outcome, action.helpers])).toEqual([['a', 'failed', [{ id: 'h1', isRunning: false }]]])
 })
 
+for (const outcome of ['failed', 'stopped'] as const) {
+  test(`a helper that ${outcome} is never overwritten by a launch or another helper that passed`, () => {
+    const [begun, start, launched] = [started('a', 'helper'), spawned('h1', 'a'), ended('a', 'passed', 'helper', 'h1')]
+    const called: JournalEvent = { kind: 'helperCalled', helperId: 'h1' }
+    const closed = (helperId: string, how: 'passed' | 'failed' | 'stopped'): JournalEvent => ({ kind: 'helperEnded', helperId, outcome: how })
+    const orders = [
+      [begun, start, closed('h1', outcome), launched],
+      [begun, start, launched, closed('h1', outcome)],
+      [begun, called, closed('h1', outcome), launched],
+      [begun, called, closed('h1', outcome), start, launched],
+      [begun, start, spawned('h2', 'a'), closed('h1', outcome), launched, closed('h2', 'passed')],
+    ]
+    for (const order of orders) expect(run(order).actions.map(action => [action.id, action.outcome])).toEqual([['a', outcome]])
+    expect(run([begun, start, launched, closed('h1', outcome), called, closed('h1', 'passed')]).actions[0]?.outcome).toBe('passed')
+  })
+}
+
+test('a call that failed stays failed when its helper passes later', () => {
+  const late = run([started('a', 'helper'), spawned('h1', 'a'), ended('a', 'failed', 'helper'), { kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }])
+  expect(late.actions[0]?.outcome).toBe('failed')
+})
+
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])

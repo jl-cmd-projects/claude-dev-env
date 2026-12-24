@@ -1,6 +1,6 @@
 import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, RecordStep } from '../types'
 import type { PlanChange, PlanItem } from './calls.ts'
-import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withHelper } from './helpers.ts'
+import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
 import { isFollowUp } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
@@ -149,7 +149,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...each, kind: event.shape, outcome: outcomeWith(each.helpers, event.outcome) }),
+    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape }),
   )
 }
 
@@ -179,7 +179,7 @@ function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnE
   const settled = withAction(
     journal,
     action => action.outcome === 'running',
-    action => ({ ...action, outcome: outcomeWith(action.helpers, 'stopped') }),
+    action => ({ ...action, outcome: outcomeWith(action, 'stopped') }),
   )
   const steps = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
   return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }

@@ -1,4 +1,4 @@
-import type { Action, RecordHelper, Journal, ActionOutcome } from '../types'
+import type { Action, RecordHelper, Journal, ActionOutcome, Setback } from '../types'
 import { addAction, withAction } from './steps.ts'
 import type { FreshAction } from './steps.ts'
 
@@ -11,7 +11,19 @@ export type HelperEvent = HelperStarted | HelperCalled | HelperEnded | HelperNam
 const isHelpedBy = (helperId: string) => (action: Action): boolean => action.helpers.some(helper => helper.id === helperId)
 const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunning: boolean): RecordHelper[] =>
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
-export const outcomeWith = (helpers: readonly RecordHelper[], settled: ActionOutcome): ActionOutcome => (helpers.some(helper => helper.isRunning) ? 'running' : settled)
+
+const WORST_FIRST: readonly ActionOutcome[] = ['failed', 'stopped']
+export function outcomeWith({ helpers, setbacks }: Pick<Action, 'helpers' | 'setbacks'>, settled: ActionOutcome): ActionOutcome {
+  if (helpers.some(helper => helper.isRunning)) return 'running'
+  return WORST_FIRST.find(worst => setbacks.some(setback => setback.outcome === worst)) ?? settled
+}
+
+const setbacksBeside = (action: Action, id: string): Setback[] => action.setbacks.filter(setback => setback.id !== id)
+export function withEnd(action: Action, id: string, outcome: ActionOutcome): Action {
+  const others = setbacksBeside(action, id)
+  const setbacks = outcome === 'passed' ? others : [...others, { id, outcome }]
+  return { ...action, setbacks, outcome: outcomeWith({ ...action, setbacks }, outcome) }
+}
 
 const UNNAMED = 'Helper at work'
 const labelFor = (name: string): string => (name ? `Helper: ${name}` : UNNAMED)
@@ -31,11 +43,12 @@ export function withHelper(journal: Journal, starter: Action, helperId: string):
   const noted = journal.actions.find(isHelpedBy(helperId))
   if (noted === starter || (noted && noted.id !== loneId(helperId))) return journal
   const helpers = [...starter.helpers, ...(noted?.helpers ?? [{ id: helperId, isRunning: true }])]
+  const setbacks = [...starter.setbacks, ...(noted?.setbacks ?? [])]
   const settled = starter.outcome === 'running' ? 'running' : (noted?.outcome ?? starter.outcome)
   const joined = withAction(
     journal,
     action => action === starter,
-    action => ({ ...action, helpers, helperCalls: action.helperCalls + (noted?.helperCalls ?? 0), outcome: outcomeWith(helpers, settled) }),
+    action => ({ ...action, helpers, setbacks, helperCalls: action.helperCalls + (noted?.helperCalls ?? 0), outcome: outcomeWith({ helpers, setbacks }, settled) }),
   )
   return { ...joined, actions: joined.actions.filter(action => action !== noted) }
 }
@@ -53,6 +66,7 @@ export function helperCalled(journal: Journal, event: HelperCalled): Journal {
     ...action,
     helpers: withRunning(action.helpers, event.helperId, true),
     helperCalls: action.helperCalls + 1,
+    setbacks: setbacksBeside(action, event.helperId),
     outcome: 'running',
   }))
 }
@@ -65,7 +79,6 @@ export const helperNamed = (journal: Journal, event: HelperNamed): Journal =>
   )
 
 export const helperEnded = (journal: Journal, event: HelperEnded): Journal =>
-  withAction(journal, isHelpedBy(event.helperId), action => {
-    const helpers = withRunning(action.helpers, event.helperId, false)
-    return { ...action, helpers, outcome: outcomeWith(helpers, event.outcome) }
-  })
+  withAction(journal, isHelpedBy(event.helperId), action =>
+    withEnd({ ...action, helpers: withRunning(action.helpers, event.helperId, false) }, event.helperId, event.outcome),
+  )
