@@ -84,7 +84,8 @@ import {
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     SESSION_STRIP_PLUGIN_SPEC,
-    enableMarketplaceAutoUpdate,
+    isMarketplaceAutoUpdateOff,
+    writeMarketplaceAutoUpdate,
     installMarketplacePlugins,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
@@ -3553,16 +3554,22 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         ));
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
+        const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
+        const isAutoUpdateOff = isMarketplaceAutoUpdateOff(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
         const sessionStripPlugin = installMarketplacePlugins([SESSION_STRIP_PLUGIN_SPEC], {
             claudeRoot: CLAUDE_HOME,
         });
         summary.sessionStripPlugin = sessionStripPlugin;
         printPluginHostOutcomes([SESSION_STRIP_PLUGIN_SPEC], sessionStripPlugin);
-        if (sessionStripPlugin.status === 'installed') {
-            const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
-            const { addedKeys } = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
+        if (isAutoUpdateOff || sessionStripPlugin.status === 'installed') {
+            const { addedKeys } = writeMarketplaceAutoUpdate(
+                SESSION_STRIP_PLUGIN_SPEC,
+                settingsPath,
+                !isAutoUpdateOff,
+            );
             if (addedKeys.length > 0) {
-                console.log(`  \u2713 ${settingsPath} (plugin auto-update: ${addedKeys.join(', ')})`);
+                const outcomeLabel = isAutoUpdateOff ? 'plugin auto-update kept off' : 'plugin auto-update';
+                console.log(`  \u2713 ${settingsPath} (${outcomeLabel}: ${addedKeys.join(', ')})`);
             }
         }
     }

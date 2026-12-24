@@ -320,35 +320,56 @@ export function shouldInstallMarketplacePlugin(
     return environment[spec.optOutVariable] !== '0';
 }
 
-function isSwitchedOffInPluginMenu(settingsPath, marketplaceName) {
+function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
     const knownMarketplacesPath = join(dirname(settingsPath), 'plugins', 'known_marketplaces.json');
-    if (!existsSync(knownMarketplacesPath)) return false;
-    return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))[marketplaceName]?.autoUpdate === false;
+    try {
+        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName]?.autoUpdate;
+    } catch {
+        return undefined;
+    }
 }
 
 /**
- * Turn on auto-update for one plugin's marketplace in a user settings file.
+ * Tell whether the user switched auto-update off for one plugin's marketplace.
+ *
+ * The settings entry decides when it holds a value, as it does in Claude Code.
+ * Otherwise the `/plugin` menu's record in `known_marketplaces.json` decides.
+ * Read this before the plugin install, which can drop and re-add the
+ * marketplace and lose both records.
+ *
+ * @param {typeof SESSION_STRIP_PLUGIN_SPEC} spec The plugin whose marketplace is read.
+ * @param {string} settingsPath The absolute user settings.json path.
+ * @returns {boolean} True when auto-update is switched off.
+ */
+export function isMarketplaceAutoUpdateOff(spec, settingsPath) {
+    const { extraKnownMarketplaces } = loadClaudeSettingsObject(settingsPath);
+    const settingsValue = extraKnownMarketplaces?.[spec.marketplaceName]?.autoUpdate;
+    return (settingsValue ?? pluginMenuAutoUpdate(settingsPath, spec.marketplaceName)) === false;
+}
+
+/**
+ * Write the auto-update choice for one plugin's marketplace to a user settings file.
  *
  * Claude Code leaves auto-update off for a third-party marketplace, so the step
  * writes `autoUpdate` on the marketplace entry, which covers every plugin of
- * that marketplace. A value already present stays, so `"autoUpdate": false`
- * turns the behavior off across later runs. A marketplace switched off in the
- * `/plugin` menu stays off too. The spec's opt-out skips the step.
+ * that marketplace. A value already present stays. The spec's opt-out skips the
+ * step.
  *
  * @param {typeof SESSION_STRIP_PLUGIN_SPEC} spec The plugin whose marketplace updates itself.
  * @param {string} settingsPath The absolute user settings.json path.
+ * @param {boolean} shouldAutoUpdate The value to write when the entry holds none.
  * @param {string[]} [argumentList] The installer's command-line arguments.
  * @param {Record<string, string|undefined>} [environment] The process environment.
  * @returns {{addedKeys: string[]}} Each setting this run wrote.
  */
-export function enableMarketplaceAutoUpdate(
+export function writeMarketplaceAutoUpdate(
     spec,
     settingsPath,
+    shouldAutoUpdate,
     argumentList = process.argv.slice(2),
     environment = process.env,
 ) {
     if (!shouldInstallMarketplacePlugin(spec, argumentList, environment)) return { addedKeys: [] };
-    if (isSwitchedOffInPluginMenu(settingsPath, spec.marketplaceName)) return { addedKeys: [] };
     const settingsText = readClaudeSettingsText(settingsPath);
     const settings = loadClaudeSettingsObject(settingsPath, settingsText);
     settings.extraKnownMarketplaces ??= {};
@@ -357,7 +378,7 @@ export function enableMarketplaceAutoUpdate(
         source: { source: 'github', repo: spec.marketplaceRepository },
     };
     if (!isPlainObject(marketplaceEntry) || marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
-    marketplaceEntry.autoUpdate = true;
+    marketplaceEntry.autoUpdate = shouldAutoUpdate;
     const indentation = hostConfigurationIndent(settingsText, '    ');
     writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
     return { addedKeys: [`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`] };

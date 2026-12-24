@@ -21,7 +21,7 @@ import {
     SUBAGENT_MODELS_PLUGIN_SPEC,
     USAGE_WRAPUP_PLUGIN_SPEC,
     accountSyncedPluginIdentifiers,
-    enableMarketplaceAutoUpdate,
+    writeMarketplaceAutoUpdate,
     hostCommandInvocation,
     installMarketplacePlugins,
     marketplacePluginsPlan,
@@ -1108,7 +1108,7 @@ const SESSION_STRIP_MARKETPLACE_ENTRY = {
 
 test('auto-update adds the marketplace entry to a home without settings', () => {
     withSettingsFile(null, (settingsPath, readSettings) => {
-        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
         assert.deepEqual(readSettings(), {
             extraKnownMarketplaces: { 'claude-dev-env': { ...SESSION_STRIP_MARKETPLACE_ENTRY, autoUpdate: true } },
         });
@@ -1125,7 +1125,7 @@ test('auto-update keeps every other key', () => {
         },
     };
     withSettingsFile(initialSettings, (settingsPath, readSettings) => {
-        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
         assert.deepEqual(readSettings(), {
             ...initialSettings,
             extraKnownMarketplaces: {
@@ -1142,7 +1142,7 @@ test('auto-update leaves settings alone when the session strip is opted out', ()
         [[], { CDE_INSTALL_SESSION_STRIP: '0' }],
     ]) {
         withSettingsFile({ model: 'opus' }, (settingsPath, readSettings) => {
-            enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, argumentList, environment);
+            writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, argumentList, environment);
             assert.deepEqual(readSettings(), { model: 'opus' });
         });
     }
@@ -1150,9 +1150,9 @@ test('auto-update leaves settings alone when the session strip is opted out', ()
 
 test('a second auto-update run changes nothing', () => {
     withSettingsFile({ model: 'opus' }, (settingsPath) => {
-        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
         const afterFirstRun = readFileSync(settingsPath, 'utf8');
-        const secondRun = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        const secondRun = writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
         assert.deepEqual(secondRun.addedKeys, []);
         assert.equal(readFileSync(settingsPath, 'utf8'), afterFirstRun);
     });
@@ -1161,7 +1161,7 @@ test('a second auto-update run changes nothing', () => {
 test('auto-update keeps the indentation the settings file already uses', () => {
     withSettingsFile(null, (settingsPath) => {
         writeFileSync(settingsPath, '{\n  "model": "opus"\n}\n');
-        enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+        writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
         assert.match(readFileSync(settingsPath, 'utf8'), /\n {2}"model": "opus",\n/);
     });
 });
@@ -1171,7 +1171,7 @@ test('auto-update names the file to fix when settings cannot be read', () => {
         withSettingsFile(null, (settingsPath) => {
             writeFileSync(settingsPath, brokenText);
             assert.throws(
-                () => enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {}),
+                () => writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {}),
                 /settings\.json .*Fix it and rerun\./,
             );
             assert.equal(readFileSync(settingsPath, 'utf8'), brokenText);
@@ -1182,7 +1182,7 @@ test('auto-update names the file to fix when settings cannot be read', () => {
 test('auto-update leaves a marketplace list or entry that is not an object', () => {
     for (const extraKnownMarketplaces of [{ 'claude-dev-env': true }, 5, 'x', []]) {
         withSettingsFile({ extraKnownMarketplaces }, (settingsPath, readSettings) => {
-            const outcome = enableMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, [], {});
+            const outcome = writeMarketplaceAutoUpdate(SESSION_STRIP_PLUGIN_SPEC, settingsPath, true, [], {});
             assert.deepEqual(outcome.addedKeys, []);
             assert.deepEqual(readSettings(), { extraKnownMarketplaces });
         });

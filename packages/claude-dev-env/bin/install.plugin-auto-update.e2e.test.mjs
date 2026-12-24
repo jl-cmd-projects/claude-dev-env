@@ -13,6 +13,35 @@ import { fileURLToPath } from 'node:url';
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INSTALLER_PATH = join(PACKAGE_ROOT, 'bin', 'install.mjs');
 const OTHER_MARKETPLACE = { source: { source: 'github', repo: 'owner/other' } };
+const CURRENT_SOURCE = { source: 'github', repo: 'jl-cmd-projects/claude-dev-env' };
+const OLD_SPARSE_SOURCE = { ...CURRENT_SOURCE, sparsePaths: ['.claude-plugin', 'packages/deepen-first-prompt'] };
+
+/**
+ * A `claude` that refuses to add a store recorded with an older source, and drops the store's entry on remove.
+ */
+function rebuildingClaude(settingsPath, canAddAgain) {
+    return `
+import { readFileSync, writeFileSync } from 'node:fs';
+const settingsPath = ${JSON.stringify(settingsPath)};
+const [, area, verb, target] = process.argv.slice(2);
+const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+const stores = settings.extraKnownMarketplaces;
+const save = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 4));
+if (area === 'marketplace' && verb === 'remove') {
+    delete stores[target];
+    save();
+}
+if (area === 'marketplace' && verb === 'add' && target.includes('claude-dev-env')) {
+    if (stores['claude-dev-env']) {
+        console.error("its source doesn't match its extraKnownMarketplaces entry");
+        process.exit(1);
+    }
+    if (!${canAddAgain}) process.exit(1);
+    stores['claude-dev-env'] = { source: ${JSON.stringify(CURRENT_SOURCE)} };
+    save();
+}
+`;
+}
 
 function homeWithSettings(context) {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-plugin-auto-update-'));
@@ -21,7 +50,17 @@ function homeWithSettings(context) {
     const settingsPath = join(claudeHome, 'settings.json');
     const isWindows = process.platform === 'win32';
     const executable = join(homeDirectory, isWindows ? 'claude.cmd' : 'claude');
-    writeFileSync(executable, isWindows ? '@echo off\r\n' : '#!/bin/sh\n', { mode: 0o755 });
+    const useClaudeStandIn = (scriptText = '') => {
+        const scriptPath = join(homeDirectory, 'claude-stand-in.mjs');
+        writeFileSync(scriptPath, scriptText);
+        const command = `"${process.execPath}" "${scriptPath}"`;
+        writeFileSync(
+            executable,
+            isWindows ? `@echo off\r\n${command} %*\r\n` : `#!/bin/sh\nexec ${command} "$@"\n`,
+            { mode: 0o755 },
+        );
+    };
+    useClaudeStandIn();
     mkdirSync(claudeHome, { recursive: true });
     const writeSettings = settings => writeFileSync(settingsPath, JSON.stringify(settings, null, 4) + '\n');
     writeSettings({ model: 'opus', extraKnownMarketplaces: { other: OTHER_MARKETPLACE } });
@@ -52,7 +91,7 @@ function homeWithSettings(context) {
         return installerRun.stdout;
     };
     const readSettings = () => JSON.parse(readFileSync(settingsPath, 'utf8'));
-    return { claudeHome, runInstaller, readSettings, writeSettings };
+    return { claudeHome, runInstaller, readSettings, useClaudeStandIn, writeSettings };
 }
 
 test('install switches plugin updates on once, and a switch turned off by hand stays off', (context) => {
@@ -82,9 +121,30 @@ test('install keeps updates off for a user who switched them off in the plugin m
         JSON.stringify({ 'claude-dev-env': { autoUpdate: false } }),
     );
 
-    assert.doesNotMatch(home.runInstaller(), /plugin auto-update/);
-    assert.deepEqual(home.readSettings().extraKnownMarketplaces, { other: OTHER_MARKETPLACE });
+    home.runInstaller();
+    assert.equal(home.readSettings().extraKnownMarketplaces['claude-dev-env'].autoUpdate, false);
 });
+
+for (const canAddAgain of [true, false]) {
+    test(`updates stay off when the store is rebuilt and the add ${canAddAgain ? 'succeeds' : 'fails'}`, (context) => {
+        const home = homeWithSettings(context);
+        home.writeSettings({
+            extraKnownMarketplaces: {
+                other: OTHER_MARKETPLACE,
+                'claude-dev-env': { source: OLD_SPARSE_SOURCE, autoUpdate: false },
+            },
+        });
+        home.useClaudeStandIn(rebuildingClaude(join(home.claudeHome, 'settings.json'), canAddAgain));
+
+        home.runInstaller();
+        home.useClaudeStandIn();
+        home.runInstaller();
+
+        const { extraKnownMarketplaces } = home.readSettings();
+        assert.deepEqual(extraKnownMarketplaces.other, OTHER_MARKETPLACE);
+        assert.deepEqual(extraKnownMarketplaces['claude-dev-env'], { source: CURRENT_SOURCE, autoUpdate: false });
+    });
+}
 
 test('install without the session strip leaves plugin updates as they were', (context) => {
     const home = homeWithSettings(context);
