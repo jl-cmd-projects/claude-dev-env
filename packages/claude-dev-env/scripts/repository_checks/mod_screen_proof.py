@@ -18,7 +18,7 @@ def collect_mod_screen_proof_findings(
 ) -> list[RepositoryFinding]:
     """Report drawing helpers, new stand-ins, and drawing mods the app never runs.
 
-    A mod is a package whose ``hooks/hooks.json`` names hook modules.
+    A mod is a folder under ``packages/`` whose ``hooks/hooks.json`` names hook modules.
 
     ::
 
@@ -35,27 +35,31 @@ def collect_mod_screen_proof_findings(
     Returns:
         One finding for each file or mod that breaks the rule.
     """
+    all_mod_prefixes = _mod_prefixes(repository_root, all_tracked_paths)
     all_text_by_path = {
         each_path: _read_text(repository_root / each_path)
         for each_path in all_tracked_paths
-        if PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
+        if each_path.startswith(
+            (screen_constants.VERIFY_SCRIPTS_PREFIX, *all_mod_prefixes)
+        )
+        and PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
         and (repository_root / each_path).is_file()
     }
     all_findings = _find_helpers(
         all_text_by_path, screen_constants.VERIFY_SCRIPTS_PREFIX
     )
-    for each_mod in _mod_directories(repository_root, all_tracked_paths):
-        all_findings.extend(_find_helpers(all_text_by_path, f"{each_mod}/"))
-        calls_path = f"{each_mod}/{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
+    for each_prefix in all_mod_prefixes:
+        all_findings.extend(_find_helpers(all_text_by_path, each_prefix))
+        calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
         if calls_path not in all_tracked_paths and any(
             screen_constants.DRAWING_HOOK_PATTERN.search(each_text)
             for each_path, each_text in all_text_by_path.items()
-            if _is_shipped_hook(each_path, each_mod)
+            if _is_shipped_hook(each_path, each_prefix)
         ):
             all_findings.append(
                 RepositoryFinding(
                     CHECK_ID_MOD_SCREEN_PROOF,
-                    each_mod,
+                    each_prefix.rstrip("/"),
                     screen_constants.MISSING_SCREEN_CALLS_MESSAGE,
                 )
             )
@@ -66,45 +70,42 @@ def _read_text(file_path: Path) -> str:
     return file_path.read_text(encoding=UTF8_ENCODING, errors="replace")
 
 
-def _mod_directories(
-    repository_root: Path, all_tracked_paths: Sequence[str]
-) -> list[str]:
+def _mod_prefixes(repository_root: Path, all_tracked_paths: Sequence[str]) -> list[str]:
     return [
-        str(PurePosixPath(each_path).parent.parent)
+        f"{each_path.removesuffix(screen_constants.HOOKS_FILE_SUFFIX)}/"
         for each_path in all_tracked_paths
-        if PurePosixPath(each_path).name == screen_constants.HOOKS_FILE_NAME
-        and PurePosixPath(each_path).parent.name
-        == screen_constants.HOOKS_DIRECTORY_NAME
+        if each_path.startswith(screen_constants.PACKAGES_PREFIX)
+        and each_path.endswith(screen_constants.HOOKS_FILE_SUFFIX)
         and screen_constants.MODULES_KEY
         in json.loads(_read_text(repository_root / each_path))
     ]
 
 
-def _is_shipped_hook(relative_path: str, mod_directory: str) -> bool:
-    hooks_prefix = f"{mod_directory}/{screen_constants.HOOKS_DIRECTORY_NAME}/"
+def _is_shipped_hook(relative_path: str, prefix: str) -> bool:
     return (
-        relative_path.startswith(hooks_prefix)
+        relative_path.startswith(f"{prefix}{screen_constants.HOOKS_PREFIX}")
         and screen_constants.TEST_FILE_MARKER not in relative_path
     )
 
 
 def _find_helpers(
-    all_text_by_path: dict[str, str], directory_prefix: str
+    all_text_by_path: dict[str, str], prefix: str
 ) -> list[RepositoryFinding]:
     return [
         RepositoryFinding(CHECK_ID_MOD_SCREEN_PROOF, each_path, message)
         for each_path, each_text in all_text_by_path.items()
-        if each_path.startswith(directory_prefix)
-        and not _is_shipped_hook(each_path, directory_prefix.rstrip("/"))
-        and (message := _helper_message(each_path, each_text)) is not None
+        if each_path.startswith(prefix)
+        and not _is_shipped_hook(each_path, prefix)
+        and (message := _helper_message(each_path, each_text))
     ]
 
 
 def _helper_message(relative_path: str, file_text: str) -> str | None:
     if screen_constants.DRAWING_HELPER_PATTERN.search(file_text):
         return screen_constants.DRAWING_HELPER_MESSAGE
-    if relative_path in screen_constants.ALL_EARLIER_STAND_IN_PATHS:
-        return None
-    if screen_constants.STAND_IN_PATTERN.search(file_text):
+    if (
+        relative_path not in screen_constants.ALL_EARLIER_STAND_IN_PATHS
+        and screen_constants.STAND_IN_PATTERN.search(file_text)
+    ):
         return screen_constants.STAND_IN_MESSAGE
     return None

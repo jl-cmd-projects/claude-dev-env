@@ -86,8 +86,7 @@ jobs:
               - '.claude-plugin/marketplace.json'
               - '.github/workflows/ci-tests.yml'
             desktop_app:
-              - 'packages/*/hooks/**/*.ts'
-              - 'packages/*/hooks/**/*.tsx'
+              - 'packages/*/hooks/**'
               - 'packages/*/e2e/desktop-app.json'
               - '.agents/skills/verify/scripts/verify-desktop-app.mjs'
               - '.agents/skills/verify/scripts/desktop-app/**'

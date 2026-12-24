@@ -4,25 +4,42 @@ from __future__ import annotations
 
 import re
 
-HOOKS_FILE_NAME = "hooks.json"
-HOOKS_DIRECTORY_NAME = "hooks"
+PACKAGES_PREFIX = "packages/"
+HOOKS_FILE_SUFFIX = "/hooks/hooks.json"
+HOOKS_PREFIX = "hooks/"
 MODULES_KEY = "modules"
 TEST_FILE_MARKER = ".test."
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
 SCREEN_CALLS_RELATIVE_PATH = "e2e/desktop-app.json"
-DRAWING_HOOK_PATTERN = re.compile(r"""['"]ui\.render['"]""")
+DRAWING_HOOK_PATTERN = re.compile(r"""['"`]ui\.render['"`]""")
 ALL_SCANNED_SUFFIXES: frozenset[str] = frozenset(
-    {".cjs", ".html", ".js", ".jsx", ".mjs", ".mts", ".py", ".ts", ".tsx"}
+    {
+        ".cjs",
+        ".cts",
+        ".htm",
+        ".html",
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".mts",
+        ".ps1",
+        ".py",
+        ".sh",
+        ".ts",
+        ".tsx",
+    }
 )
 
 DRAWING_HELPER_PATTERN = re.compile(
-    r"playwright|puppeteer|createCanvas|ImageDraw|renderToStatic"
-    r"|<!doctype|<html|<(?:div|span)\b",
+    r"playwright|puppeteer|selenium|createCanvas|ImageDraw|renderTo(?:Static|String)"
+    r"|--screenshot|<!doctype|<(?:html|body|div|span|svg|table)\b",
     re.IGNORECASE,
 )
 STAND_IN_PATTERN = re.compile(
-    r"""createServer\s*\(|serverInfo|['"]tools/list['"]"""
-    r"|\b(?:nock|msw|sinon|unittest\.mock|(?:jest|vi|mock)\.(?:fn|mock|method|module))\b"
+    r"""createServer\s*\(|http\.Server\s*\(|serverInfo|['"`]tools/(?:call|list)['"`]"""
+    r"|\b(?:nock|msw|sinon|McpServer|MockAgent|spyOn|stubGlobal|mocker\.patch"
+    r"|monkeypatch\.setattr|unittest\.mock|unittest import mock"
+    r"|(?:jest|vi|mock)\.(?:fn|mock|method|module))\b"
 )
 
 ALL_EARLIER_STAND_IN_PATHS: frozenset[str] = frozenset(

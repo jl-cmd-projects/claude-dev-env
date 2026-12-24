@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
-
-import pytest
 
 _TESTS_DIRECTORY = Path(__file__).resolve().parent
 if str(_TESTS_DIRECTORY) not in sys.path:
@@ -18,90 +17,128 @@ from repository_policy_test_support import (
     write_text,
 )
 
+_NAMES_A_MODULE = '{ "modules": ["./register.tsx"] }'
 _MOD_FILES = {
-    "packages/strip/hooks/hooks.json": '{ "modules": ["./register.tsx"] }',
+    "packages/strip/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/strip/hooks/register.tsx": "on('ui.render', { component: 'AbovePrompt' }, draw)",
     "packages/strip/hooks/pictures.ts": "export const icon = '<svg><circle/></svg>'",
     "packages/strip/hooks/places.ts": "export const TESTS = /playwright|pytest/",
     "packages/strip/e2e/desktop-app.json": "[]",
-    "packages/strip/e2e/session.mjs": "import { spawn } from 'node:child_process'",
+}
+_FILES_TO_LEAVE_ALONE = {
+    ".agents/skills/verify/scripts/observer/hooks/hooks.json": _NAMES_A_MODULE,
+    ".agents/skills/verify/scripts/observer/hooks/register.tsx": "on('ui.render', save)",
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer)",
+    "packages/page/hooks/hooks.json": '{ "hooks": {} }',
+    "packages/page/tests/page.test.js": "html('<div>a</div>')",
+    "packages/quiet/e2e/words.mjs": "refuse('ui.render')",
+    "packages/quiet/hooks/hooks.json": _NAMES_A_MODULE,
+    "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
+    "packages/strip/e2e/README.md": "This mod has no playwright script.",
+    "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'",
+}
+_DRAWING_HELPERS = {
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer('<div>'))",
+    "packages/strip/e2e/frame.js": "const page = '<html lang=en>'",
+    "packages/strip/e2e/look.mts": "import puppeteer from 'puppeteer'",
+    "packages/strip/e2e/markup.jsx": "renderToStaticMarkup(strip)",
+    "packages/strip/e2e/page.htm": "<body>",
+    "packages/strip/e2e/page.html": "<!DOCTYPE html>",
+    "packages/strip/e2e/paint.py": "ImageDraw.Draw(image)",
+    "packages/strip/e2e/paint.ts": "createCanvas(320, 40)",
+    "packages/strip/e2e/picture.cts": "renderToString(strip)",
+    "packages/strip/e2e/picture.mjs": "const picture = `<svg>${row}</svg>`",
+    "packages/strip/e2e/render.mjs": 'const htmlOf = node => `<span style="${style}">${inside}</span>`',
+    "packages/strip/e2e/shots.cjs": "const { chromium } = require('playwright')",
+    "packages/strip/e2e/shots.ps1": "chrome --screenshot=strip.png strip.txt",
+    "packages/strip/e2e/shots.py": "from selenium import webdriver",
+    "packages/strip/e2e/shots.sh": "npx playwright screenshot page",
+    "packages/strip/e2e/rows.mjs": "`<table>${rows}</table>`",
+    "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div>${row}</div>`).toBe(picture)",
+}
+_STAND_INS = {
+    ".agents/skills/verify/scripts/second-api.mjs": "createServer (answer)",
+    "packages/strip/e2e/archive.mjs": "reply({ serverInfo })",
+    "packages/strip/e2e/fake-agent.mjs": "new MockAgent()",
+    "packages/strip/e2e/fake-call.mjs": "jest.fn()",
+    "packages/strip/e2e/fake-global.mjs": "vi.stubGlobal('fetch', answer)",
+    "packages/strip/e2e/fake-host.mjs": "nock(host)",
+    "packages/strip/e2e/fake-method.mjs": "mock.method(api, 'send')",
+    "packages/strip/e2e/fake-module.mjs": "mock.module('./api.mjs')",
+    "packages/strip/e2e/fake-patch.py": "from unittest.mock import patch",
+    "packages/strip/e2e/fake-patcher.py": "mocker.patch('api.send')",
+    "packages/strip/e2e/fake-python.py": "from unittest import mock",
+    "packages/strip/e2e/fake-reply.mjs": "import { http } from 'msw'",
+    "packages/strip/e2e/fake-setting.py": "monkeypatch.setattr(api, 'send', answer)",
+    "packages/strip/e2e/fake-spied.mjs": "jest.spyOn(api, 'send')",
+    "packages/strip/e2e/fake-spy.mjs": "sinon.stub(api)",
+    "packages/strip/e2e/fake-whole.mjs": "vi.mock('./api.mjs')",
+    "packages/strip/e2e/notes.mjs": 'if (method === "tools/list") answer()',
+    "packages/strip/e2e/host.mjs": "new http.Server(answer)",
+    "packages/strip/e2e/kit.mjs": "new McpServer(kit)",
+    "packages/strip/e2e/calls.mjs": "if (method === `tools/call`) answer()",
+    "packages/strip/e2e/plan.mjs": "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
 }
 _OWN_PICTURE = "draws its own picture of a mod"
 _STAND_IN = "answers in place of the thing under test"
-_NO_APP_RUN = "has no e2e/desktop-app.json"
+_NO_APP_RUN = "the mod draws on screen and has no e2e/desktop-app.json"
 
 
-def _policy_output(tmp_path: Path, all_files: dict[str, str]) -> tuple[int, str]:
+def _commit_files(tmp_path: Path, all_files: dict[str, str]) -> Path:
     repository_root = seed_clean_repository(tmp_path / "repo")
     for each_path, each_text in all_files.items():
         write_text(repository_root / each_path, each_text)
     commit_tracked_files(repository_root)
+    return repository_root
+
+
+def _assert_refused(repository_root: Path, message_by_path: dict[str, str]) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(repository_root)
-    return exit_code, stdout_text
+    all_lines = stdout_text.splitlines()
+    assert exit_code == 1
+    assert [re.split("[,;] ", each_line)[0] for each_line in all_lines] == [
+        f"mod-screen-proof: {each_path}: {each_message}"
+        for each_path, each_message in sorted(message_by_path.items())
+    ]
+    assert all("verify-desktop-app.mjs run --mod" in each for each in all_lines)
 
 
 def test_should_pass_a_mod_whose_look_the_app_proves(tmp_path: Path) -> None:
-    assert _policy_output(tmp_path, _MOD_FILES) == (0, "")
+    repository_root = _commit_files(tmp_path, {**_MOD_FILES, **_FILES_TO_LEAVE_ALONE})
+    assert run_policy(repository_root)[:2] == (0, "")
 
 
-@pytest.mark.parametrize(
-    ("relative_path", "file_text", "expected_message"),
-    [
-        (
-            "packages/strip/e2e/render.mjs",
-            "const htmlOf = node => `<span style=\"${style}\">${inside}</span>`",
-            _OWN_PICTURE,
-        ),
-        (
-            "packages/strip/e2e/shots.mjs",
-            "const { chromium } = await import('playwright')",
-            _OWN_PICTURE,
-        ),
-        (
-            "packages/strip/hooks/register.e2e.test.tsx",
-            "expect(`<div>${row}</div>`).toBe(picture)",
-            _OWN_PICTURE,
-        ),
-        (
-            "packages/strip/e2e/api.mjs",
-            "const server = http.createServer(answer)",
-            _STAND_IN,
-        ),
-        (
-            "packages/strip/e2e/plan.mjs",
-            "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
-            _STAND_IN,
-        ),
-        (
-            ".agents/skills/verify/scripts/second-api.mjs",
-            "createServer(answer)",
-            _STAND_IN,
-        ),
-    ],
-)
-def test_should_refuse_a_drawing_helper_or_a_new_stand_in(
-    tmp_path: Path, relative_path: str, file_text: str, expected_message: str
-) -> None:
-    exit_code, stdout_text = _policy_output(
-        tmp_path, {**_MOD_FILES, relative_path: file_text}
+def test_should_refuse_every_drawing_helper_and_new_stand_in(tmp_path: Path) -> None:
+    _assert_refused(
+        _commit_files(tmp_path, {**_MOD_FILES, **_DRAWING_HELPERS, **_STAND_INS}),
+        dict.fromkeys(_DRAWING_HELPERS, _OWN_PICTURE)
+        | dict.fromkeys(_STAND_INS, _STAND_IN),
     )
-    assert exit_code == 1
-    assert stdout_text.startswith(
-        f"mod-screen-proof: {relative_path}: {expected_message}"
-    )
-    assert "verify-desktop-app.mjs run --mod" in stdout_text
 
 
 def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> None:
-    all_files = dict(_MOD_FILES)
+    all_files = {
+        **_MOD_FILES,
+        "packages/tray/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/tray/hooks/register.tsx": 'on("ui.render", draw)',
+        "packages/tick/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/tick/hooks/register.tsx": "on(`ui.render`, draw)",
+    }
     del all_files["packages/strip/e2e/desktop-app.json"]
-    exit_code, stdout_text = _policy_output(tmp_path, all_files)
-    assert exit_code == 1
-    assert stdout_text.startswith("mod-screen-proof: packages/strip: ")
-    assert _NO_APP_RUN in stdout_text
+    _assert_refused(
+        _commit_files(tmp_path, all_files),
+        dict.fromkeys(
+            ("packages/strip", "packages/tick", "packages/tray"), _NO_APP_RUN
+        ),
+    )
 
 
-def test_should_leave_a_package_that_is_no_mod_alone(tmp_path: Path) -> None:
-    assert _policy_output(
-        tmp_path, {"packages/page/tests/page.test.js": "html('<div>a</div>')"}
-    ) == (0, "")
+def test_should_read_past_a_deleted_file_and_a_stray_byte(tmp_path: Path) -> None:
+    gone_path = "packages/strip/e2e/gone.mjs"
+    shots_path = "packages/strip/e2e/shots.cjs"
+    repository_root = _commit_files(
+        tmp_path, {**_MOD_FILES, gone_path: "", shots_path: ""}
+    )
+    (repository_root / gone_path).unlink()
+    (repository_root / shots_path).write_bytes(b"\xff require('playwright')")
+    _assert_refused(repository_root, {shots_path: _OWN_PICTURE})
