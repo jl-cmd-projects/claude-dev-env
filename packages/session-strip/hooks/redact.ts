@@ -114,7 +114,8 @@ const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS}
 const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=["'][^\\s"',;.)]|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
-const withPlainSigns = (said: string): string => said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '='))
+const WIDE_SIGN = /[\uff1a\uff1d]/
+const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
 const MAY_HOLD_A_SECRET = new RegExp(
   [
     '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
