@@ -92,6 +92,18 @@ test('names are asked for once, and work outside the plan does not ask again', (
   expect(needsMoves({ ...early, moves: [{ label: 'Build it', stepIds: planIds }] })).toBe(false)
 })
 
+test('work done before the plan joins its first move, and the last move stays current until the turn ends', () => {
+  const plan = planned(['Measure speed', 'in_progress'], ['Rebuild form', 'pending'], ['Publish page', 'pending'])
+  expect(labels(run([acted('look', 'a'), plan]))).toEqual(['Measure speed', 'Rebuild form', 'Publish page'])
+  const finished = run([planned(['Measure speed', 'completed'], ['Rebuild form', 'completed'], ['Publish page', 'completed'])])
+  expect([marks(finished), marks(finished, false)]).toEqual([['done', 'done', 'now'], ['done', 'done', 'done']])
+  const five = run([planned(...['Measure speed', 'Rebuild form', 'Publish page', 'Tell people', 'Watch errors'].map((title): [string, 'pending'] => [title, 'pending']))])
+  const moves = five.steps.map(step => ({ label: step.title, stepIds: [step.id] }))
+  expect(movesOf({ ...five, moves }, true).map(move => move.steps.length)).toEqual([1, 1, 3])
+  expect(labels({ ...run([asked('Fix the signup form')]), moves: moves.slice(0, 3) })).toEqual(ACTS)
+  expect(movesOf(run([acted('look', 'a')], finished), true).map(move => move.steps.length)).toEqual([1, 1, 2])
+})
+
 test('with no plan the moves are three different actions that follow the work', () => {
   const start = run([asked('Fix the signup form in src/form.ts')])
   expect(labels(start)).toEqual(ACTS)
@@ -148,6 +160,19 @@ const GOALS: Record<string, string> = {
   'Rebuild login in GitHub/form': 'Rebuild login',
   'Ok, can you fix login speed': 'fix login speed',
   'Hey, fix the login page': 'fix the login page',
+  'Also fix the footer': 'fix the footer',
+  'Also, fix login speed': 'fix login speed',
+  'Lets add dark mode': 'add dark mode',
+  'Just fix the signup form': 'fix the signup form',
+  "Let's add dark mode": 'add dark mode',
+  'I\u2019d like to add dark mode': 'add dark mode',
+  'Fix the page and check it works': 'Fix the page and check it works',
+  'Fix the login on GitHub. Thanks': 'Fix the login on GitHub',
+  'Build login page': 'Build login page',
+  'Fix café.ts': '',
+  'Fix GitHub.ts': '',
+  'Fix GitHub-form.ts': '',
+  'Edit .env values': '',
   'Fix the page I made': 'Fix the page I made',
 }
 
@@ -173,6 +198,10 @@ const CHAT = [
   'can you see this?',
   'Test the page they failed',
   'look i feel this page',
+  'Plan sounds good to me',
+  'Deploy finished on main today',
+  'Merge conflict on main',
+  "let's see what happens",
   'try again',
   'keep going please',
   'Update: still broken on phones',
@@ -196,6 +225,7 @@ test('after a slash command the goal is the new request, and a verb in its name 
   const goalAfter = (said: string): string => goalOf(run([asked(said, true)], before))
   expect(goalAfter('/fix the signup form')).toBe('fix the signup form')
   expect(goalAfter('/review the signup page for bugs')).toBe('review the signup page for bugs')
+  expect(goalAfter('/Fix the signup form')).toBe('fix the signup form')
   expect(goalAfter('/careful-mode fix login')).toBe('fix login')
   expect(goalAfter('/compact')).toBe('')
   expect(doingOf(run([asked('/compact', true)], before))).toBe('Working on your request')
@@ -206,7 +236,7 @@ test('the gain the small model names comes first, unless it is a status sentence
   expect(goalOf({ ...journal, adds: 'A signup form for phones' })).toBe('Signup form for phones')
   expect(goalOf({ ...journal, adds: 'Red login buttons load twice fast everywhere' })).toBe('Red login buttons load twice fast')
   expect(goalOf({ ...journal, request: 'try again' })).toBe('Fix the signup form')
-  for (const adds of ['', 'I am waiting', "I'm done", 'Still working on it', 'The form is broken', 'src/form.ts']) expect(goalOf({ ...journal, adds })).toBe('Fix the signup form')
+  for (const adds of ['', 'I am waiting', "I'm done", 'I\u2019m done', "It's done", 'Tests pass now', 'Reading the login code', 'Still working on it', 'The form is broken', 'src/form.ts']) expect(goalOf({ ...journal, adds })).toBe('Fix the signup form')
 })
 
 test('what it is doing comes from the small model, else the current step, else the request, and never names a file', () => {

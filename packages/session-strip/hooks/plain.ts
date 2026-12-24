@@ -33,6 +33,8 @@ function ongoing(verb: string): string {
 
 const UNDER_WAY = new Set([...VERBS].map(ongoing))
 
+export const isUnderWay = (said: string): boolean => UNDER_WAY.has(said.split(' ')[0]?.toLowerCase() ?? '')
+
 function underWay(phrase: string): string {
   const [first = '', ...others] = phrase.split(' ')
   const verb = first.toLowerCase()
@@ -55,9 +57,8 @@ function intentIn(sentence: string): string {
   const isAnnounced = INTENT.test(body)
   const phrase = body.replace(INTENT, '').replace(FILLER, '').replace(TRAILING_MARK, '')
   if (isAnnounced) return HALT.test(phrase) ? '' : underWay(phrase)
-  const isUnderWay = UNDER_WAY.has(phrase.split(' ')[0]?.toLowerCase() ?? '')
   const isCommand = body !== sentence && COMMAND.test(phrase)
-  return isUnderWay || isCommand ? underWay(phrase) : ''
+  return isUnderWay(phrase) || isCommand ? underWay(phrase) : ''
 }
 
 export function intention(said: string, limit: number): string {
@@ -83,13 +84,13 @@ const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
 export function requestWords(said: string, isCommand: boolean): string {
   const safe = redact(said)
   if (!isCommand) return safe
-  const name = COMMAND_NAME.exec(safe)?.[1] ?? ''
+  const name = COMMAND_NAME.exec(safe)?.[1]?.toLowerCase() ?? ''
   const words = safe.replace(COMMAND_NAME, '').trim()
   if (words && VERBS.has(name)) return `${name} ${words}`
   return wordCount(words) >= FEWEST_WORDS || instruction(words) ? words : `Run ${safe.trim()}`
 }
 
-const PLEASANTRY = /^(?:(?:please|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me)\s+)+/i
+const PLEASANTRY = /^(?:(?:please|also|just|let'?s(?! (?:see|go|wait|talk|try|not)\b)|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me),?\s+)+/i
 const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those', 'just', 'please'])
 const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
@@ -111,8 +112,8 @@ export function fewWords(said: string, most: number): string {
   return capitalized(cutToFit(words, most))
 }
 
-const BRAND = /^(?:i(?:Phone|Pad|OS|Cloud|Message)|macOS|GitHub|GitLab|YouTube|LinkedIn|PayPal|WhatsApp|TikTok|OpenAI|JavaScript|TypeScript|PowerPoint)s?(?![\w./\\])/
-const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|\w\.\w|^--?\w|[a-z][A-Z]/
+const BRAND = /^(?:i(?:Phone|Pad|OS|Cloud|Message)|macOS|GitHub|GitLab|YouTube|LinkedIn|PayPal|WhatsApp|TikTok|OpenAI|JavaScript|TypeScript|PowerPoint)s?(?![\w/\\-]|\.\w)/
+const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
 function untechnical(said: string): string[] {
   const words = redact(said).split(/\s+/).filter(Boolean)
@@ -143,6 +144,8 @@ export const specific = (label: string): string => (isVague(label) ? '' : label)
 
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
+const NEWS = /^(?:plan|deploy|merge|build|test|release|push|patch|commit|run) (?:sounds?|finish(?:ed|es)|completed?|stopped|crash(?:ed|es)|timed|says|shows|keeps|needs|conflicts?|errors?|failures?|succeeded|landed|hangs|hung)\b/i
+const PROVES = new Set(['check', 'ensure', 'confirm', 'verify', 'sure', 'see'])
 const SPEAKERS = new Set(['i', 'you', 'we', 'he', 'she', 'they'])
 const STATE_WORDS = new Set(
   "i you we he she they is are am was were isn't aren't wasn't weren't has have had does did doesn't don't didn't fails failed passes passed works worked breaks broke looks looked seems seemed went got will won't can cannot can't would should could".split(' '),
@@ -152,17 +155,17 @@ const CHAT_OBJECTS = new Set('again ahead back going good great here him her me 
 export function isStatement(said: string): boolean {
   const words = said.replace(CURLY_APOSTROPHE, "'").toLowerCase().split(/[\s,]+/).filter(Boolean)
   const isDescribing = (word: string, index: number): boolean => SPEAKERS.has(word) && ARTICLES.has(words[1] ?? '') && !STATE_WORDS.has(words[index + 1] ?? word)
-  const clauseAt = words.findIndex((word, index) => SUBCLAUSE.has(word) || isDescribing(word, index))
+  const clauseAt = words.findIndex((word, index) => SUBCLAUSE.has(word) || isDescribing(word, index) || (word === 'it' && PROVES.has(words[index - 1] ?? '')))
   return words.slice(0, clauseAt === -1 ? words.length : clauseAt).some((word, index) => STATE_WORDS.has(word) && !ARTICLES.has(words[index - 1] ?? ''))
 }
 
 export function instruction(said: string): string {
-  const opening = redact(said).trim().split(SENTENCE_END)[0] ?? ''
+  const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
   const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
-  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !isStatement(asked)
+  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !NEWS.test(asked) && !isStatement(asked)
   const isNamed = !isVague(object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
   return isAsked && isNamed ? asked : ''
 }

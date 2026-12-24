@@ -34,30 +34,37 @@ function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>, tak
   return [spoken, ...planned, ...steps].map(step => bigPicture(step?.title ?? '', STEP_WORDS)).find(label => label && !taken.includes(label)) ?? ''
 }
 
-function evenSpans(steps: readonly StepView[]): Span[] {
-  const count = Math.min(MOVES, steps.length)
-  const edge = (index: number): number => Math.round((index * steps.length) / count)
-  return Array.from({ length: count }, (_, index) => ({ label: '', steps: steps.slice(edge(index), edge(index + 1)) }))
-}
-
-function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
-  const held = journal.moves.map(({ label }) => ({ label: bigPicture(label, STEP_WORDS), steps: [] as StepView[] }))
+function spansOf(labels: readonly string[], steps: readonly StepView[], placeOf: (step: StepView) => number): Span[] {
+  const held = labels.map(label => ({ label, steps: [] as StepView[] }))
   let place = 0
   for (const step of steps) {
-    const named = journal.moves.findIndex(move => move.stepIds.includes(step.id))
-    place = named === -1 ? place : named
+    const own = placeOf(step)
+    place = own === -1 ? place : Math.min(own, held.length - 1)
     held[place]?.steps.push(step)
   }
   return held.filter(span => span.steps.length > 0)
+}
+
+function evenSpans(steps: readonly StepView[], planIds: ReadonlySet<string>): Span[] {
+  const planned = steps.filter(step => planIds.has(step.id))
+  const count = Math.min(MOVES, planned.length)
+  const ends = Array.from({ length: count }, (_, index) => Math.round(((index + 1) * planned.length) / count))
+  const comingAt = (step: StepView): number => planned.findIndex(each => steps.indexOf(each) >= steps.indexOf(step))
+  return spansOf(ends.map(() => ''), steps, step => ends.findIndex(end => comingAt(step) !== -1 && comingAt(step) < end))
+}
+
+function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
+  const labels = journal.moves.slice(0, MOVES).map(({ label }) => bigPicture(label, STEP_WORDS))
+  return spansOf(labels, steps, step => journal.moves.findIndex(move => move.stepIds.includes(step.id)))
 }
 
 function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
   const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
-  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps)
+  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const inOrder = spans.flatMap(span => span.steps)
-  const current = inOrder[currentIn(inOrder)]
+  const current = inOrder.at(currentIn(inOrder))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, span.label || namedFrom(span.steps, planIds, taken) || (PARTS[index === spans.length - 1 ? PARTS.length - 1 : Math.min(index, 1)] ?? '')], [])
   return spans.map((span, index) => ({
     id: String(index),
@@ -73,7 +80,7 @@ function actAfter(act: number, action: Action): number {
 }
 
 function actNames(journal: Journal): readonly string[] {
-  const named = journal.moves.map(move => bigPicture(move.label, STEP_WORDS)).filter(Boolean)
+  const named = journal.moves.filter(move => move.stepIds.length === 0).map(move => bigPicture(move.label, STEP_WORDS)).filter(Boolean)
   return named.length === MOVES && new Set(named).size === MOVES ? named : ACTS
 }
 
@@ -96,6 +103,6 @@ export const movesOf = (journal: Journal, isWorking: boolean): MoveView[] =>
 
 export function stepMarksOf(move: MoveView): Mark[] {
   if (move.steps.length === 0 || move.mark === 'done') return Array.from({ length: Math.max(1, move.steps.length) }, () => move.mark)
-  const current = Math.max(0, currentIn(move.steps))
+  const current = move.steps.indexOf(move.steps.at(currentIn(move.steps)) as StepView)
   return move.steps.map((step, index) => (move.mark === 'now' && index === current ? 'now' : step.status === 'completed' ? 'done' : 'planned'))
 }

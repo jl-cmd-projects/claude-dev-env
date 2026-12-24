@@ -1,6 +1,6 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
-import { bigPicture, doing, instruction, isStatement, shortRequest } from './plain.ts'
-import { unspoken } from './text.ts'
+import { bigPicture, doing, instruction, isStatement, isUnderWay, shortRequest } from './plain.ts'
+import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
 export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
 export type Mark = 'done' | 'now' | 'planned'
@@ -12,7 +12,7 @@ const GOAL_WORDS = 8
 
 const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
-const STATUS_WORD = /^(?:i'm|i've|we're|still|waiting|done|paused|stopped|working|blocked|finished)\b/i
+const STATUS_WORD = /^(?:i'm|i've|we're|it's|that's|all|\w+ (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b/i
 const FINISHING = 'Finishing up'
 const WORKING = 'Working on your request'
 
@@ -36,7 +36,10 @@ export function stepsOf(journal: Journal, actions: readonly Action[] = journal.a
 
 export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== ''
 
-const gainOf = ({ adds }: Journal): string => (STATUS_WORD.test(adds) || isStatement(adds) ? '' : bigPicture(adds, ADDS_WORDS))
+function gainOf(journal: Journal): string {
+  const adds = journal.adds.replace(CURLY_APOSTROPHE, "'")
+  return STATUS_WORD.test(adds) || isUnderWay(adds) || isStatement(adds) ? '' : bigPicture(adds, ADDS_WORDS)
+}
 
 export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequest(journal.goal || journal.request, GOAL_WORDS)
 
