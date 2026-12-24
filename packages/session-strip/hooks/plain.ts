@@ -129,7 +129,7 @@ const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage)\s+\d+(?:\s*(?:of|\/)\s*\
 
 export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
 
-const LEFT_WORK = String.raw`(?:(?:from |with )?(?:where (?:you|we) (?:left off|stopped)|there|here|that|this|it|(?:the )?(?:next step|plan)|what you (?:started|were doing)|more detail)|until .+)`
+const LEFT_WORK = String.raw`(?:(?:from |with )?(?:where (?:you|we) (?:left off|stopped)|there|here|that|this|it|(?:the )?(?:next step|plan)|what you (?:started|were doing)|more detail)|until (?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+)`
 const NUDGE = new RegExp(`^(?:please )?(?:(?:continue|carry on|keep (?:going|at it)|try again|pick up|start|resume|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)[.!]*$`, 'i')
 
 export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || NUDGE.test(said.trim())

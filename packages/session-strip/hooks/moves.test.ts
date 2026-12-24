@@ -197,6 +197,7 @@ const CHAT = [
   'Continue where you left off',
   'Continue from where you left off.',
   'Keep going until you are done',
+  'Keep going until form.ts compiles',
   'Finish what you started',
   'Try again with more detail',
   'Plan approved, go ahead',
@@ -323,7 +324,7 @@ test('a nudge to carry on keeps the goal', () => {
   expect(goalOf(journal)).toBe('Fix the signup form now')
 })
 
-for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page'])
+for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page', 'Keep going until the tests pass, build the pricing page', 'Continue until it works. Add a dark mode switch', 'Continue until the tests pass then build the pricing page', 'Try again until it works and rename the footer', 'Keep going until done also add a pricing page'])
   test(`a new request after a nudge starts over: ${said}`, () => {
     expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
   })
@@ -350,6 +351,25 @@ test('a deleted task takes its name with it, and a step added later keeps the na
   const reused = run([{ kind: 'taskChanged', id: '1', title: '', status: 'deleted' }, { kind: 'taskAdded', id: '1', title: 'Draw price page' }], named)
   expect(labels(reused)).not.toContain('Learn it')
   expect(needsMoves(reused)).toBe(true)
+})
+
+test('a move that loses one of its steps loses its name too', () => {
+  const PLAN = ['Fix signup form', 'Run the tests', 'Commit the change', 'Open pull request']
+  const shared = (journal: Journal): Journal => ({ ...journal, moves: [{ label: 'Repair signup', stepIds: journal.steps.slice(0, 2).map(step => step.id) }, { label: 'Share it', stepIds: journal.steps.slice(2).map(step => step.id) }] })
+  const replan = (...titles: string[]): JournalEvent => planned(...titles.map((title): [string, string] => [title, 'pending']))
+  const plan = shared(run([replan(...PLAN)]))
+  const tasks = shared(run(PLAN.map((title, index): JournalEvent => ({ kind: 'taskAdded', id: String(index + 1), title }))))
+  expect(labels(plan)).toEqual(['Repair signup', 'Share it'])
+  for (const journal of [
+    record(plan, replan('Draw price page', 'Build price page', ...PLAN.slice(1))),
+    record(plan, replan(...PLAN.slice(1))),
+    record(tasks, { kind: 'taskChanged', id: '1', title: 'Draw price page', status: '' }),
+    record(tasks, { kind: 'taskChanged', id: '1', title: '', status: 'deleted' }),
+  ]) {
+    expect(labels(journal)).not.toContain('Repair signup')
+    expect(needsMoves(journal)).toBe(true)
+  }
+  expect(labels(record(tasks, { kind: 'taskChanged', id: '1', title: '', status: 'completed' }))).toEqual(['Repair signup', 'Share it'])
 })
 
 test('two moves given one name do not both show it', () => {
