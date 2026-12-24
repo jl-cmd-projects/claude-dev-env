@@ -17,7 +17,7 @@ export function clip(text: string, limit: number): string {
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
-export const safeLine = (said: unknown, limit: number): string => (typeof said === 'string' ? clip(unspoken(redact(said)), limit) : '')
+export const safeLine = (said: string, limit: number): string => clip(unspoken(redact(said)), limit)
 
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 

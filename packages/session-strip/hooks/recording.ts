@@ -99,7 +99,7 @@ export async function noteWords($: EngineInterface, { uuid, message }: Row): Pro
   if (event.intention || event.learned) await note($, event)
 }
 
-export async function noteCall<Answer>($: EngineInterface, call: ToolCall, run: () => Promise<Answer>): Promise<Answer> {
+export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, call: ToolCall, run: () => Promise<Answer>): Promise<Answer> {
   const question = questionOf(call)
   if (question) {
     await note($, { kind: 'asked', question })
@@ -107,7 +107,7 @@ export async function noteCall<Answer>($: EngineInterface, call: ToolCall, run: 
   }
   if (!isDrawn(call)) {
     const answer = await run()
-    const change = planChange(call, answer as ToolAnswer)
+    const change = planChange(call, answer)
     if (change) await note($, change)
     return answer
   }
@@ -122,7 +122,6 @@ export async function noteCall<Answer>($: EngineInterface, call: ToolCall, run: 
     await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
     throw error
   })
-  const said = answer as ToolAnswer
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, said), outcome: outcomeOf(said), helperId: helperStarted(said) })
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
   return answer
 }

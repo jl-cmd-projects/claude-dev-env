@@ -113,10 +113,8 @@ export function attemptOf(call: ToolCall): string {
   return hashOf(request.sort().join('\n'))
 }
 
-const lastLine = (said: string): string => said.trimEnd().split('\n').at(-1) ?? ''
-
 export function outcomeOf(answer: ToolAnswer): ActionOutcome {
-  if (answer.isError && lastLine(text(answer.text)).startsWith(INTERRUPTED)) return 'stopped'
+  if (answer.isError && text(answer.text).trimEnd().split('\n').at(-1)?.startsWith(INTERRUPTED)) return 'stopped'
   return answer.deny !== undefined || answer.isError ? 'failed' : 'passed'
 }
 

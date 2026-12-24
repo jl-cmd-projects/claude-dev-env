@@ -36,6 +36,7 @@ function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []):
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
 const bash = ($: Engine, id: string, command: string) => call($, { tool: 'Bash', tool_use_id: id, command, description: 'Check the work' })
 const plan = ($: Engine, ...steps: [string, string][]) => call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
+const stop = ($: Engine, background_tasks?: unknown[]) => $.classic.Stop({ background_tasks, session_crons: [] } as never)
 const startTurn = ($: Engine, text = '') => $.turn.start({ text, turnId: 't' })
 const prompt = ($: Engine, text: string, kind = 'composer', extra = {}) => {
   startOwnTurn = own => startTurn($, own)
@@ -212,7 +213,7 @@ test('a helper is one action that counts its calls, takes its name from the stop
   await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h1' })
   await call($, { tool: 'Read', tool_use_id: 'c', file_path: '/work/c.ts', agentId: 'h2' })
   await call($, { tool: 'TodoWrite', todos: [{ content: 'Helper list', status: 'in_progress' }], agentId: 'h1' })
-  await $.classic.Stop({ background_tasks: [{ id: 'h2', type: 'subagent', status: 'running', description: 'Check the docs' }], session_crons: [] } as never)
+  await stop($, [{ id: 'h2', type: 'subagent', status: 'running', description: 'Check the docs' }])
   await startTurn($)
   await say($, 'Let me read the parser.', { agentId: 'h1' })
   expect(actions(now())).toEqual([['Helper: Map the parser', 'running'], ['Helper: Check the docs', 'running']])
@@ -227,14 +228,13 @@ test('a helper is one action that counts its calls, takes its name from the stop
 
 test('a helper that never reports its end stops once nothing left running could own it', async ($, on) => {
   const now = kept(on, { Agent: { result: { status: 'async_launched', agentId: 'h1' }, text: 'started' } })
-  const stop = (background_tasks?: unknown[]) => $.classic.Stop({ background_tasks, session_crons: [] } as never)
   await call($, { tool: 'Agent', tool_use_id: 'a', description: 'Map the parser', prompt: 'x' })
   await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h2' })
-  await stop()
-  await stop([{ id: 'h1', type: 'subagent', status: 'running', description: 'Map the parser' }])
-  await stop([{ id: 'w1', type: 'workflow', status: 'running', description: 'Check each page' }])
+  await stop($)
+  await stop($, [{ id: 'h1', type: 'subagent', status: 'running', description: 'Map the parser' }])
+  await stop($, [{ id: 'w1', type: 'workflow', status: 'running', description: 'Check each page' }])
   expect(now().actions.map(action => action.outcome)).toEqual(['running', 'running'])
-  await stop([{ id: 's1', type: 'shell', status: 'running', description: 'Serve the page', command: 'npm start' }])
+  await stop($, [{ id: 's1', type: 'shell', status: 'running', description: 'Serve the page', command: 'npm start' }])
   expect(now().actions.map(action => action.outcome)).toEqual(['stopped', 'stopped'])
   await call($, { tool: 'Read', tool_use_id: 'c', file_path: '/work/c.ts', agentId: 'h2' })
   expect(now().actions.map(action => action.outcome)).toEqual(['stopped', 'running'])
@@ -247,7 +247,7 @@ test('a background task that repeats its command or looks like a secret names no
     { id: 'h2', description: 'Log in as bob with pin Zq7canary' },
   ]
   for (const { id } of background_tasks) await call($, { tool: 'Read', tool_use_id: id, file_path: '/work/b.ts', agentId: id })
-  await $.classic.Stop({ background_tasks, session_crons: [] } as never)
+  await stop($, background_tasks)
   expect(actions(now())).toEqual([['Helper at work', 'running'], ['Helper at work', 'running']])
 })
 
@@ -303,7 +303,7 @@ test('a secret never reaches the kept record', async ($, on) => {
   await plan($, ['log in with password=Zq7canary', 'in_progress'])
   await endTurn($, 'Shall I keep password=Zq7canary?')
   await call($, { tool: 'Read', tool_use_id: 'b', file_path: '/work/b.ts', agentId: 'h1' })
-  await $.classic.Stop({ background_tasks: [{ id: 'h1', description: `${'Check '.repeat(12)}https://bob:Zq7canary@example.com` }], session_crons: [] } as never)
+  await stop($, [{ id: 'h1', description: `${'Check '.repeat(12)}https://bob:Zq7canary@example.com` }])
   expect(now().request).toBe('Use password=[hidden] to log in please')
   expect(now().steps.length).toBeGreaterThan(0)
   expect(JSON.stringify(all)).not.toContain('Zq7')

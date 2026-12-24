@@ -24,8 +24,7 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
-  if (!isCurrent()) return
-  if (isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
+  if (isCurrent() && isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
 }
 
 async function archive($: EngineInterface): Promise<void> {
