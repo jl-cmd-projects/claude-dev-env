@@ -288,6 +288,21 @@ test('a secret far below its opening sign never changes the mark', () => {
   for (const form of forms) expect(attemptOf({ tool: 'Bash', command: form(FAKE) })).toBe(attemptOf({ tool: 'Bash', command: form('FAKE-another-one-11111') }))
 })
 
+test('a request of any size is marked quickly', () => {
+  for (const rows of [Array(8000).fill('--token '.repeat(30)), Array(300_000).fill(''), ['const value = compute(a, b)\n'.repeat(40_000)]]) {
+    const startedAt = Date.now()
+    attemptOf({ tool: 'mcp__made_up__save', rows })
+    expect({ rows: rows.length, isQuick: Date.now() - startedAt < 1000 }).toEqual({ rows: rows.length, isQuick: true })
+  }
+})
+
+test('a short field beside a huge one still tells two requests apart, in any order', () => {
+  const content = 'echo ok\n'.repeat(5000)
+  const mark = (path: string): string => attemptOf({ tool: 'mcp__made_up__save', content, path })
+  expect(mark('/repo/a.ts')).not.toBe(mark('/repo/b.ts'))
+  expect(attemptOf({ tool: 'mcp__made_up__save', path: '/repo/a.ts', content })).toBe(mark('/repo/a.ts'))
+})
+
 test('two long requests of different lengths keep different marks', () => {
   for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000), 'x'.repeat(20_000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))

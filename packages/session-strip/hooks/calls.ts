@@ -40,6 +40,7 @@ const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
 const ATTEMPT_READ = 16_000
+const SMALLEST_READ = 20
 const HASH_SEED = 0x811c9dc5
 const HASH_PRIME = 0x01000193
 
@@ -81,15 +82,30 @@ function hashOf(words: string): string {
   return (hash >>> 0).toString(36)
 }
 
-const readForMark = (said: string): string => `${redactHead(said, ATTEMPT_READ)}${said.length > ATTEMPT_READ ? ` ${said.length}` : ''}`
-const shortSafe = (said: string): string => (boundedHead(said) === said ? redact(said) : hashOf(readForMark(said)))
+function boundedReader(): (said: string) => string {
+  let left = ATTEMPT_READ
+  return said => {
+    if (left === 0) return `${said.length}`
+    const read = said.length > left ? `${redactHead(said, left)} ${said.length}` : redactHead(said, left)
+    left = Math.max(0, left - Math.max(said.length, SMALLEST_READ))
+    return read
+  }
+}
 
 export function attemptOf(call: ToolCall): string {
+  const readWords = boundedReader()
+  const readField = boundedReader()
+  const safe = (_: string, held: unknown): unknown => {
+    if (typeof held !== 'string') return held
+    const read = readWords(held)
+    return boundedHead(held) === held ? read : hashOf(read)
+  }
   const request = Object.entries(call)
     .filter(([field]) => !FIELDS_LEFT_OUT.has(field))
-    .map(([field, value]) => readForMark(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? shortSafe(held) : held))))
-    .join('\n')
-  return hashOf(request)
+    .map(([field, value]) => ({ field, value, size: String(JSON.stringify(value)).length }))
+    .sort((one, other) => one.size - other.size)
+    .map(({ field, value }) => readField(JSON.stringify({ [field]: value }, safe)))
+  return hashOf(request.sort().join('\n'))
 }
 
 export const outcomeOf = (answer: ToolAnswer): ActionOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
