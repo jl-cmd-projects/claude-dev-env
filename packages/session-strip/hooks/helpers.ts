@@ -13,13 +13,14 @@ const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunni
   helpers.map(helper => (helper.id === helperId ? { ...helper, isRunning } : helper))
 
 const UNNAMED = 'Helper at work'
-const isUnnamed = (action: Action): boolean => action.label === UNNAMED
+const labelFor = (name: string): string => (name ? `Helper: ${name}` : UNNAMED)
+const isUnnamed =(action: Action): boolean => action.label === UNNAMED
 
 const loneId = (helperId: string): string => `helper:${helperId}`
 const loneHelper = (helperId: string, name: string): FreshAction => ({
   id: loneId(helperId),
   kind: 'helper',
-  label: name ? `Helper: ${name}` : UNNAMED,
+  label: labelFor(name),
   place: 'Helpers',
   attempt: '',
   helpers: [{ id: helperId, isRunning: true }],
@@ -56,7 +57,7 @@ export const helperNamed = (journal: Journal, event: HelperNamed): Journal =>
   withAction(
     journal,
     action => isUnnamed(action) && isHelpedBy(event.helperId)(action),
-    action => ({ ...action, label: `Helper: ${event.name}` }),
+    action => ({ ...action, label: labelFor(event.name) }),
   )
 
 export const helperEnded = (journal: Journal, event: HelperEnded): Journal =>

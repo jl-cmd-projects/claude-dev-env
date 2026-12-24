@@ -104,6 +104,12 @@ test('a helper met without its starting call is named once the name arrives', ()
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
 })
 
+test('an empty name leaves a helper open to the proper name', () => {
+  const unnamed = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: '' }])
+  const named = run([{ kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }], unnamed)
+  expect([unnamed.actions[0]?.label, named.actions[0]?.label]).toEqual(['Helper at work', 'Helper: Split the branch'])
+})
+
 test('a helper started again under another call stays with the action that first started it', () => {
   const again = run([started('a', 'helper'), spawned('h1', 'a'), { kind: 'helperCalled', helperId: 'h1' }, started('msg', 'run'), spawned('h1', 'msg'), { kind: 'helperCalled', helperId: 'h1' }])
   expect(again.actions.map(action => [action.id, action.helpers.length, action.helperCalls])).toEqual([['a', 1, 2], ['msg', 0, 0]])
