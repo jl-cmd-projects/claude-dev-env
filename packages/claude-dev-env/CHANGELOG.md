@@ -1,5 +1,40 @@
 # Changelog
 
+## [8.219.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.0...claude-dev-env-v8.219.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **repository-policy:** judge a branch that shares no commit with main ([#3239](https://github.com/jl-cmd-projects/claude-dev-env/issues/3239)) ([49a18c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/49a18c3ef2f87bc122144beb7bca6a6768333838))
+
+## [8.219.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.218.0...claude-dev-env-v8.219.0) (2026-12-24)
+
+
+### Features
+
+* **repository-policy:** refuse a mod change with no new version number ([#3235](https://github.com/jl-cmd-projects/claude-dev-env/issues/3235)) ([292d0d9](https://github.com/jl-cmd-projects/claude-dev-env/commit/292d0d91e06845717cf214d7d1cbc216b1dd1806))
+
+## [8.218.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.217.0...claude-dev-env-v8.218.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** stop a local Claude run whose account nobody chose ([#3229](https://github.com/jl-cmd-projects/claude-dev-env/issues/3229)) ([fd811c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/fd811c338a6337fafca564b59861b35047753681))
+
+## [8.217.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.216.0...claude-dev-env-v8.217.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** hand pull request babysitting to one model per host ([#3226](https://github.com/jl-cmd-projects/claude-dev-env/issues/3226)) ([2a44d44](https://github.com/jl-cmd-projects/claude-dev-env/commit/2a44d442588b095437ea416eee9619a8ee6dd64c))
+
+## [8.216.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.3...claude-dev-env-v8.216.0) (2026-12-24)
+
+
+### Features
+
+* **settings:** allow live tests for tasks the user set out ([#3228](https://github.com/jl-cmd-projects/claude-dev-env/issues/3228)) ([c69db39](https://github.com/jl-cmd-projects/claude-dev-env/commit/c69db3926004d81031263b03cf6f8fc3b8711fc2))
+
 ## [8.215.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.2...claude-dev-env-v8.215.3) (2026-12-24)
 
 

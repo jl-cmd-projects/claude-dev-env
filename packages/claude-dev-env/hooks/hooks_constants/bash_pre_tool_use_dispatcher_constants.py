@@ -60,10 +60,11 @@ class BashHostedHookEntry:
     replaced_by_plugin_name: str | None = None
 
 
+ALL_SHELL_TOOL_NAMES = ALL_BASH_AND_POWERSHELL_TOOL_NAMES | {"exec_command", "shell_command"}
 ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
     BashHostedHookEntry(
         script_relative_path="blocking/secret_input_gate.py",
-        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
+        applicable_tool_names=ALL_SHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/msys_rev_path_rewriter.py",
@@ -81,6 +82,10 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
         script_relative_path="blocking/gh_global_account_switch_gate.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         replaced_by_plugin_name=SHELL_GUARDS_PLUGIN_NAME,
+    ),
+    BashHostedHookEntry(
+        script_relative_path="blocking/pr_babysit_model_gate.py",
+        applicable_tool_names=ALL_SHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/gh_api_budget_gate.py",

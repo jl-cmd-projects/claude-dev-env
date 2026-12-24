@@ -158,6 +158,20 @@ test('a message sent during a turn becomes the request when its own turn starts'
   expect(now().request).toBe('Afterwards write the release notes please')
 })
 
+test('a slash command becomes the request when its own turn starts', async ($, on) => {
+  const now = kept(on)
+  const turnOf = (name: string, given = '') => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>${given && `\n<command-args>${given}</command-args>`}`
+  await prompt($, 'Run the slow check')
+  for (const sent of ['/fix the  "login" banner', '/fix the footer', '/check']) await prompt($, sent, 'composer', { turnId: 't', command: { name: 'fix' } })
+  const requests: string[] = []
+  for (const text of [turnOf('fix', 'the  "login" banner'), turnOf('fix', 'the footer'), turnOf('check')]) {
+    await startTurn($, text)
+    requests.push(now().request)
+    await endTurn($, 'Done.')
+  }
+  expect(requests).toEqual(['Run /fix the "login" banner', 'Run /fix the footer', 'Run /check'])
+})
+
 for (const [what, start] of [
   ['the person answers', ($: Engine) => prompt($, 'yes')],
   ['a background task reports', ($: Engine) => prompt($, 'The build is done', 'task-notification')],
@@ -177,6 +191,7 @@ for (const [what, start] of [
 for (const [what, start] of [
   ['message', ($: Engine) => prompt($, 'yes')],
   ['shell command', ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
+  ['slash command', ($: Engine) => startTurn($, '<command-message>fix</command-message>\n<command-name>/fix</command-name>')],
 ] as const) {
   test(`a message cut off while its hook runs is no request of the next ${what}`, async ($, on) => {
     const now = kept(on)

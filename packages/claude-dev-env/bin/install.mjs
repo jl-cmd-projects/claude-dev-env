@@ -2525,17 +2525,22 @@ function selectCodexNativeHooksConfig(hooksConfig) {
         new Set([shellDispatcherScript]),
     ).map(group => ({
         matcher: `${CODEX_SHELL_TOOL_MATCHER}|${group.matcher}`,
-        hooks: group.hooks.map(hook => ({
+        hooks: group.hooks.flatMap(hook => ['secret_input_gate.py', 'pr_babysit_model_gate.py'].map(gateScript => ({
             ...hook,
-            command: hook.command.replace(shellDispatcherScript, 'secret_input_gate.py'),
-        })),
+            command: hook.command.replace(shellDispatcherScript, gateScript),
+        }))),
     }));
+    const allBabysitToolGroups = selectCodexNativeGroupsByScriptName(
+        preToolUseGroups,
+        new Set(['pr_babysit_model_gate.py']),
+    );
     return {
         ...hooksConfig,
         hooks: {
             PreToolUse: [
                 ...preToolUseGroups.filter(group => group?.matcher === CODEX_NATIVE_ROUTING_MATCHER),
                 ...allSecretWriteGroups,
+                ...allBabysitToolGroups,
             ],
             UserPromptSubmit: withoutCodexExcludedPromptHooks(hooksConfig.hooks?.UserPromptSubmit),
             PostToolUse: selectCodexNativeGroupsByScriptName(

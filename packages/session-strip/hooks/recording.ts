@@ -24,6 +24,7 @@ const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
+const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\s*<command-name>([^<]+)<\/command-name>(?:\s*<command-args>([\s\S]*)<\/command-args>)?/
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let entering: Held | null = null
@@ -64,9 +65,19 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
   return entered
 }
 
+const inOneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')
+
+function asTyped(text: string): string {
+  const [, name, given = ''] = COMMAND_TURN.exec(text) ?? []
+  return inOneLine(name === undefined ? text : `${name} ${given}`)
+}
+
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
-  const sent = text.startsWith(SHELL_OUTPUT) && entering?.text !== text ? null : entering
-  const started = sent ?? queued.findLast(held => held.text === text)
+  const typed = asTyped(text)
+  const isTyped = (held: Held | null): boolean => held !== null && inOneLine(held.text) === typed
+  const isWrapped = text.startsWith(SHELL_OUTPUT) || COMMAND_TURN.test(text)
+  const sent = isWrapped && !isTyped(entering) ? null : entering
+  const started = sent ?? queued.findLast(isTyped)
   entering = null
   if (started) queued = queued.slice(queued.indexOf(started) + 1)
   if (started?.request) await note($, started.request)
