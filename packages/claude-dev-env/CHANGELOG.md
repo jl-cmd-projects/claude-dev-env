@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.213.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.5...claude-dev-env-v8.213.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pr-gate:** check the description before a pull request opens ([#3195](https://github.com/jl-cmd-projects/claude-dev-env/issues/3195)) ([dc7eb29](https://github.com/jl-cmd-projects/claude-dev-env/commit/dc7eb29fd93e20786517acf37dd899f68e99dc3c))
+
 ## [8.213.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.213.4...claude-dev-env-v8.213.5) (2026-12-24)
 
 
