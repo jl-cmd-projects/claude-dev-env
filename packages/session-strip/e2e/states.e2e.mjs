@@ -39,8 +39,15 @@ function copyOfPlugin(box) {
 async function reload(set, file, content) {
   const loads = () => set.session.debug().split('hooks module session-strip@inline reloaded').length
   const before = loads()
-  fs.writeFileSync(file, content)
-  await until('the reload', () => loads() > before)
+  let writtenAt = 0
+  await until('the reload', () => {
+    if (loads() > before) return true
+    if (Date.now() - writtenAt > 3_000) {
+      writtenAt = Date.now()
+      fs.writeFileSync(file, content)
+    }
+    return false
+  })
 }
 
 const OLD_STRIP = `import { atom, update } from 'claude-code'
@@ -56,7 +63,13 @@ export const register: Register = on => {
 }
 `
 
-describe('live desktop: where the agent stands', { concurrency: 4 }, () => {
+describe('live strip', { concurrency: 8 }, () => {
+  test('the terminal draws the headline above the prompt', { skip: !hasTmux() }, async t => {
+    const defer = cleanups(t)
+    const terminal = await startTerminal({ defer, model: await startModel(defer) })
+    await terminal.shows(/^💬 Ready for your message(\s+\[-\])?$/m)
+  })
+
   test('before any work it reads ready, and a survey hides it', async t => {
     const set = await stage(t)
     assert.equal(await set.session.row(), ROW.ready)
@@ -89,9 +102,11 @@ describe('live desktop: where the agent stands', { concurrency: 4 }, () => {
   test('a closing question stays through background news and clears on a reply', async t => {
     const set = await stage(t)
     const stop = set.held()
-    set.model.script('#go', [calls(bash('sleep 2', 'Run the build', { run_in_background: true })), says('Which one should I ship?')])
+    const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done'
+    set.model.script('#go', [calls(bash(untilReleased, 'Run the build', { run_in_background: true })), says('Which one should I ship?')])
     set.model.script('#reply', [stop.reply])
-    set.session.say(REQUEST)
+    await set.session.ask(REQUEST)
+    fs.writeFileSync(set.file('release'), '')
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
@@ -175,9 +190,7 @@ describe('live desktop: where the agent stands', { concurrency: 4 }, () => {
     await reload(set, register, current)
     await set.session.reads(`${ROW.needs} → Keep the old colors? ○ Kept from before`)
   })
-})
 
-describe('live desktop: the step list', { concurrency: 4 }, () => {
   test('the todo list shows each step with its mark', async t => {
     const set = await turn(t, [calls(todos(['Read it', 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
     assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Read it ▶ Build it ○ Ship it`)
@@ -210,9 +223,7 @@ describe('live desktop: the step list', { concurrency: 4 }, () => {
     assert.ok(set.model.asked.some(request => /SUB1.*Todos have been modified/.test(JSON.stringify(request.messages))), 'the helper wrote its own list')
     assert.equal(await set.session.row(WORKING), `${ROW.working} ▶ Build it`)
   })
-})
 
-describe('live desktop: Archive and neighbours', { concurrency: 4 }, () => {
   const done = async (t, options = {}) => {
     const set = await turn(t, [says('Merged.')], { allow: 'mcp__ccd_session_mgmt__archive_session', ...options })
     await set.session.reads(options.archiveTool ? `${ROW.done} Archive` : ROW.done)
@@ -254,19 +265,11 @@ describe('live desktop: Archive and neighbours', { concurrency: 4 }, () => {
     })
     assert.equal(await set.session.row(), `${ROW.ready} another strip`)
   })
-})
 
-describe('live surfaces', { concurrency: 2 }, () => {
   test('the vscode and mobile surfaces draw the headline', async t => {
     for (const surface of ['vscode', 'mobile']) {
       const set = await stage(t, { surface })
       assert.equal(await set.session.row(), ROW.ready, surface)
     }
-  })
-
-  test('the terminal draws the headline above the prompt', { skip: !hasTmux() }, async t => {
-    const defer = cleanups(t)
-    const terminal = await startTerminal({ defer, model: await startModel(defer) })
-    await terminal.shows(/^💬 Ready for your message(\s+\[-\])?$/m)
   })
 })
