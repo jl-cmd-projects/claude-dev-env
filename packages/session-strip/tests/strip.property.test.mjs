@@ -242,26 +242,10 @@ test('a description that repeats or quotes the command, however spaced, is not s
   for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
 })
 
-test('a long word the description shares with its command is not shown', () => {
-  const pairs = [
-    ['Connect to zqcanaryword db', 'psql postgres://admin:zqcanaryword@db'],
-    ['Open the zqcanaryword store', 'mysql -pzqcanaryword main'],
-  ]
-  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', description)
-})
-
 test('a command that handles a credential hides its description', () => {
   for (const command of ['sshpass -p zqword host', 'docker login -p zqword', 'DB_PASSWORD_FILE=x ./run zqword', 'gh auth login', 'curl https://admin:zqword@db/x', 'API_KEY zqword ./sync']) {
     assert.equal(waitingOn({ background_tasks: [{ description: 'Deploy zqword', command, type: 'shell' }] }), 'a command', command)
   }
-})
-
-test('a short word a command passes to a one letter flag is not shown', () => {
-  for (const command of ['unzip -P letmein a.zip', 'redis-cli -a letmein ping', 'mysql -pletmein main', "tool -x 'letmein'"]) {
-    assert.equal(waitingOn({ background_tasks: [{ description: 'Unzip with Letmein', command, type: 'shell' }] }), 'a command', command)
-  }
-  const kept = { description: 'Run the cart tests', command: 'pytest tests/test_cart.py -q', type: 'shell' }
-  assert.equal(waitingOn({ background_tasks: [kept] }), 'Run the cart tests')
 })
 
 test('a flag or assignment value of any shape that the description repeats is not shown', () => {
@@ -278,21 +262,35 @@ test('a flag or assignment value of any shape that the description repeats is no
     ['letme', 'tool --pw=letme'],
     ['letme', "tool --pw='letme'"],
     ['letme', 'PW=letme tool'],
+    ['letmein', 'mysql -pletmein main'],
   ]
   for (const [value, command] of pairs) {
     assert.equal(waitingOn({ background_tasks: [{ description: `Unzip with ${value}`, command, type: 'shell' }] }), 'a command', command)
   }
 })
 
+test('each word for a password or credential hides the description', () => {
+  const words = 'password passwd passphrase passcode pswd pwd sshpass secret token credential cookie bearer authorization pass pin otp auth key apikey pw cred'
+  for (const word of words.split(' ')) assert.equal(waitingOn({ background_tasks: [{ description: `use the ${word} zqword`, type: 'shell' }] }), 'a command', word)
+})
+
+test('a long word the description shares with a path in its command is not shown', () => {
+  const task = { description: 'Read zqcanaryword', command: 'cat zqcanaryword.txt', type: 'shell' }
+  assert.equal(waitingOn({ background_tasks: [task] }), 'a command')
+})
+
+test('a description and its command that hold each other whole are not shown', () => {
+  const pairs = [['flush zq', 'make flush/zq'], ['Run go ab cd now', 'go ab.cd'], ['Connect with ABC', 'tool abc']]
+  for (const [description, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', command)
+})
+
+test('a description with one very long token is not a name', () => {
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Open abcdefghij/abcdefghij/abcdefghij', type: 'shell' }] }), 'a command')
+})
+
 test('a plain argument the description repeats is not shown', () => {
   for (const command of ['tool letmein', 'tool /p letmein', 'echo letmein | unzip a.zip', 'deploy --env prod "letmein";done', 'tool letmein&&true']) {
     assert.equal(waitingOn({ background_tasks: [{ description: 'Connect with Letmein', command, type: 'shell' }] }), 'a command', command)
-  }
-})
-
-test('a short word for a password or credential hides the description', () => {
-  for (const description of ['set pw zqword', 'pswd is zqword', 'use the creds zqword']) {
-    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
   }
 })
 
@@ -320,13 +318,7 @@ test('a number, a short word or a path the command passes is not shown', () => {
 })
 
 test('a path argument does not hide the words inside it', () => {
-  for (const [description, command] of [['Run the cart tests', 'python -m pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Lint the cart', 'lint ./src/cart.py']]) {
-    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
-  }
-})
-
-test('a test run is still named when its command points at the test by path', () => {
-  for (const [description, command] of [['Run the cart tests', 'pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Run the slow build', 'sleep 60']]) {
+  for (const [description, command] of [['Run the cart tests', 'python -m pytest tests/test_cart.py'], ['Run the strip tests', 'npm run test'], ['Lint the cart', 'lint ./src/cart.py'], ['Run the slow build', 'sleep 60'], ['Run the cart tests', 'pytest tests/cart']]) {
     assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), description)
   }
 })

@@ -241,9 +241,7 @@ function taskName(task: unknown): string {
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
-  const tasks = listOf(stop.background_tasks).map(taskName)
-  const crons = listOf(stop.session_crons).map(() => SCHEDULED)
-  const all = [...tasks, ...crons]
+  const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
   const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
   const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
   return `${shown.join(' · ')}${more}`
