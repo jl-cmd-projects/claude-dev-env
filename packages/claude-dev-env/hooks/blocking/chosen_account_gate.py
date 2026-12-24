@@ -102,9 +102,8 @@ def read_chain() -> list[Program]:
 
 
 def _is_desktop_app(program: Program) -> bool:
-    all_other_folders = (DESKTOP_RUNTIME_FOLDER, *ALL_TERMINAL_INSTALL_FOLDERS)
     return program.name == CLAUDE_PROGRAM_NAME and not any(
-        each in program.path for each in all_other_folders
+        each in program.path for each in (DESKTOP_RUNTIME_FOLDER, *ALL_TERMINAL_INSTALL_FOLDERS)
     )
 
 

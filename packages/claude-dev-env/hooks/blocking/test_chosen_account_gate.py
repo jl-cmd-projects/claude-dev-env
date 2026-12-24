@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from hypothesis import given
@@ -130,19 +131,13 @@ def test_a_script_run_under_a_session_is_not_taken_for_that_session(
     assert not is_account_chosen(all_marks, [own, *all_shells, SESSION, DESKTOP, EXPLORER])
 
 
-class _ExitedProcess:
-    def exe(self) -> str:
-        import psutil
-
-        raise psutil.NoSuchProcess(0)
-
-
 def test_a_parent_that_exits_mid_read_keeps_the_programs_already_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     psutil = pytest.importorskip("psutil")
     live = psutil.Process()
-    monkeypatch.setattr(psutil.Process, "parents", lambda _process: [live, _ExitedProcess()])
+    exited = Mock(exe=Mock(side_effect=psutil.NoSuchProcess(0)))
+    monkeypatch.setattr(psutil.Process, "parents", lambda _process: [live, exited])
     monkeypatch.setenv("CLAUDECODE", "1")
     all_programs = gate.read_chain()
     assert [each.name for each in all_programs] == [Path(live.exe()).name.casefold()]

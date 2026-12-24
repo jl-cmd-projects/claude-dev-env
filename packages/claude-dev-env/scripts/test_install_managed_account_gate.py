@@ -24,10 +24,6 @@ def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return folder
 
 
-def _all_files(folder: Path) -> list[Path]:
-    return [each for each in folder.rglob("*") if each.is_file()]
-
-
 @pytest.mark.skipif(sys.platform != "win32", reason="the gate runs only on Windows")
 def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> None:
     assert installer.main() == 0
@@ -63,4 +59,4 @@ def test_remove_deletes_only_what_it_installed(
     other_file.write_text("", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["install", "--remove"])
     assert installer.main() == 0
-    assert _all_files(program_folder) == [other_file]
+    assert [each for each in program_folder.rglob("*") if each.is_file()] == [other_file]
