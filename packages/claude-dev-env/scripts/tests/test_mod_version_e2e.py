@@ -22,7 +22,9 @@ from repository_policy_test_support import (
 
 _MOD = "packages/strip"
 _DRAWING = "hooks/register.tsx"
-_REFUSAL = f"mod-version: {_MOD}: version 0.6.0 already names other files at commit "
+_REFUSAL = (
+    f"mod-version: {_MOD}: defect: version 0.6.0 already names other files at commit "
+)
 
 
 def _commit_mod(repository_root: Path, version: str, all_files: dict[str, str]) -> None:
@@ -69,7 +71,7 @@ def test_should_name_an_unreadable_manifest_until_it_is_fixed(
     commit_tracked_files(mod_repository)
     exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
     assert exit_code == 1
-    assert f"mod-version: {_MOD}/.claude-plugin/plugin.json: " in stdout_text
+    assert f"mod-version: {_MOD}/.claude-plugin/plugin.json: defect: " in stdout_text
 
     _commit_mod(mod_repository, "0.6.1", {})
     assert run_policy(mod_repository) == (0, "", "")
@@ -86,6 +88,7 @@ def test_should_refuse_a_checkout_without_the_full_history(
     )
     exit_code, stdout_text, _stderr_text = run_policy(shallow_checkout)
     assert exit_code == 1
+    assert "defect: this checkout" in stdout_text
     assert "run git fetch --unshallow" in stdout_text
 
 
@@ -116,6 +119,32 @@ def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -
     exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
     assert exit_code == 1
     assert "version 0.6.1 already names other files" in stdout_text
+
+
+def test_should_refuse_a_number_main_took_after_the_branch_left_it(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    _commit_mod(clone, "0.6.1", {_DRAWING: "green mark"})
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "blue mark"})
+    assert run_policy(clone) == (0, "", "")
+
+    run_git(clone, ("fetch", "-q", "origin"))
+    exit_code, stdout_text, _stderr_text = run_policy(clone)
+    assert exit_code == 1
+    assert "version 0.6.1 already names other files" in stdout_text
+
+
+def test_should_judge_the_commit_and_not_an_unsaved_raise(mod_repository: Path) -> None:
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
+    write_text(
+        mod_repository / _MOD / ".claude-plugin/plugin.json",
+        json.dumps({"name": "strip", "version": "0.6.1"}),
+    )
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert stdout_text.startswith(_REFUSAL)
 
 
 def test_should_refuse_a_number_a_preview_branch_took(

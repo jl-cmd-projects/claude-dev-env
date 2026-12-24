@@ -19,7 +19,8 @@ def collect_mod_version_findings(
 ) -> list[RepositoryFinding]:
     """Report each mod whose version number an earlier commit gave to other files.
 
-    Every commit the current one descends from counts, so two commits of one
+    The files of the current commit are compared with every commit it descends
+    from and with every fetched commit of origin/main, so two commits of one
     branch cannot share a number either. A number that origin/main does not hold
     yet is also compared with every fetched branch that has preview in its name,
     because people load those before they merge. Test files, the LICENSE and the
@@ -68,7 +69,13 @@ def collect_mod_version_findings(
 
 def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding | None:
     manifest_path = f"{mod}/{version_constants.MANIFEST_RELATIVE_PATH}"
-    version = _version_in((repository_root / manifest_path).read_bytes())
+    version = _version_at(
+        repository_root, version_constants.HEAD_REVISION, manifest_path
+    )
+    if not _is_in_commit(
+        repository_root, version_constants.HEAD_REVISION, manifest_path
+    ):
+        return None
     if version is None:
         return RepositoryFinding(
             CHECK_ID_MOD_VERSION,
@@ -95,17 +102,19 @@ def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding |
 
 def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]:
     manifest_path = f"{mod}/{version_constants.MANIFEST_RELATIVE_PATH}"
+    main_branch = _git_lines(
+        repository_root, version_constants.ALL_MAIN_BRANCH_ARGUMENTS
+    )
     is_on_main = any(
         _version_at(repository_root, each_branch, manifest_path) == version
-        for each_branch in _git_lines(
-            repository_root, version_constants.ALL_MAIN_BRANCH_ARGUMENTS
-        )
+        for each_branch in main_branch
     )
     all_previews = () if is_on_main else (version_constants.PREVIEW_BRANCHES_ARGUMENT,)
     return _git_lines(
         repository_root,
         (
             *version_constants.ALL_MOD_HISTORY_ARGUMENTS,
+            *main_branch,
             *all_previews,
             version_constants.PATHS_SEPARATOR,
             mod,
@@ -126,11 +135,17 @@ def _version_in(manifest_bytes: bytes) -> str | None:
     return version if isinstance(version, str) and version.strip() else None
 
 
+def _is_in_commit(repository_root: Path, commit: str, path: str) -> bool:
+    return bool(
+        _git_lines(
+            repository_root,
+            (*version_constants.ALL_LISTED_FILE_ARGUMENTS, commit, path),
+        )
+    )
+
+
 def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:
-    if not _git_lines(
-        repository_root,
-        (*version_constants.ALL_LISTED_FILE_ARGUMENTS, commit, manifest_path),
-    ):
+    if not _is_in_commit(repository_root, commit, manifest_path):
         return None
     return _version_in(
         git_bytes_for(
@@ -147,6 +162,7 @@ def _changed_files(repository_root: Path, commit: str, mod: str) -> tuple[str, .
             (
                 *version_constants.ALL_CHANGED_FILES_ARGUMENTS,
                 commit,
+                version_constants.HEAD_REVISION,
                 version_constants.PATHS_SEPARATOR,
                 mod,
                 *(

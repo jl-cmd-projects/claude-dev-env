@@ -18,7 +18,8 @@ ALL_UNSHIPPED_PATHSPECS = (
     ":(exclude){mod}/README.md",
     ":(exclude){mod}/LICENSE",
 )
-ALL_MOD_HISTORY_ARGUMENTS = ("log", "--full-history", "--format=%H", "HEAD")
+HEAD_REVISION = "HEAD"
+ALL_MOD_HISTORY_ARGUMENTS = ("log", "--full-history", "--format=%H", HEAD_REVISION)
 PREVIEW_BRANCHES_ARGUMENT = "--glob=refs/remotes/*preview*"
 ALL_MAIN_BRANCH_ARGUMENTS = (
     "for-each-ref",
@@ -34,13 +35,15 @@ PATHS_SEPARATOR = "--"
 SHORT_COMMIT_LENGTH = 9
 
 REUSED_VERSION_MESSAGE_TEMPLATE = (
-    "version {version} already names other files at commit {commit} "
+    "defect: version {version} already names other files at commit {commit} "
     "(first difference: {changed_file}); Claude Code keeps an installed copy while "
-    "the number stays the same, so raise version in {manifest}, in "
+    "the number stays the same, so commit a higher version in {manifest}, in "
     ".claude-plugin/marketplace.json and in the mod's package.json if it has one"
 )
-MISSING_VERSION_MESSAGE = "this file holds no version that can be read, so give it one"
+MISSING_VERSION_MESSAGE = (
+    "defect: this file holds no version that can be read, so give it one"
+)
 SHALLOW_MESSAGE = (
-    "this checkout holds only part of the history, so an earlier use of a version "
+    "defect: this checkout holds only part of the history, so an earlier use of a version "
     "number can be missed; run git fetch --unshallow, then run this check again"
 )
