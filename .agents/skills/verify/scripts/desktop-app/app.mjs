@@ -163,13 +163,13 @@ async function waitForStillWindow(environment, isOver) {
     }
 }
 
-/** Accepts the folder question, sends the prompt, and answers the version of Claude Code the session started on. */
+/** Picks a role where the app asks for one, accepts the folder question, sends the prompt, and answers the version of Claude Code the session started on. */
 async function sendPrompt(environment, log) {
     const press = (...steps) => run('xdotool', steps, { env: environment });
     const fill = ['search', '--onlyvisible', '--name', 'Claude', 'windowmove', '0', '0', 'windowsize', '100%', '100%'];
     const engine = () => (existsSync(log) ? SPAWNED.exec(readFileSync(log, 'utf8'))?.[1] : undefined);
     const deadline = Date.now() + START_LIMIT_MS;
-    const steps = [['key', 'Tab', 'key', 'Return'], ['key', 'Return'], ['mousemove', ...COMPOSER, 'click', '1', 'key', 'Return'], ['key', 'Return']];
+    const steps = [['key', 'Tab', 'key', 'Return'], ['key', 'Down', 'key', 'Return'], ['key', 'Tab', 'key', 'Return'], ['key', 'Tab', 'key', 'Return'], ['key', 'Return'], ['mousemove', ...COMPOSER, 'click', '1', 'key', 'Return'], ['key', 'Return']];
     while (!existsSync(log) && Date.now() < deadline) await sleep(500);
     while (spawnSync('xdotool', fill, { env: environment }).status !== 0) {
         if (Date.now() > deadline) throw new Error('the app opened no window');
