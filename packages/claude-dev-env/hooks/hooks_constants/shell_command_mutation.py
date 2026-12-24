@@ -98,7 +98,7 @@ def _is_graphql_read(all_api_arguments: list[str]) -> bool:
     ]
     return (
         GH_API_GRAPHQL_ENDPOINT in all_api_arguments
-        and not any(each.startswith(GH_API_INPUT_OPTION) for each in all_api_arguments)
+        and not any(unquoted_token(each).startswith(GH_API_INPUT_OPTION) for each in all_api_arguments)
         and len(all_query_fields) == 1
         and GRAPHQL_QUERY_FIELD_PATTERN.match(all_query_fields[0]) is not None
         and GRAPHQL_UNREAD_PATTERN.search(all_query_fields[0]) is None
