@@ -52,7 +52,7 @@ function homeWithSettings(context) {
         return installerRun.stdout;
     };
     const readSettings = () => JSON.parse(readFileSync(settingsPath, 'utf8'));
-    return { runInstaller, readSettings, writeSettings };
+    return { claudeHome, runInstaller, readSettings, writeSettings };
 }
 
 test('install switches plugin updates on once, and a switch turned off by hand stays off', (context) => {
@@ -71,6 +71,19 @@ test('install switches plugin updates on once, and a switch turned off by hand s
     home.writeSettings(settings);
     assert.doesNotMatch(home.runInstaller(), /plugin auto-update/);
     assert.equal(home.readSettings().extraKnownMarketplaces['claude-dev-env'].autoUpdate, false);
+});
+
+test('install keeps updates off for a user who switched them off in the plugin menu', (context) => {
+    const home = homeWithSettings(context);
+    const pluginsDirectory = join(home.claudeHome, 'plugins');
+    mkdirSync(pluginsDirectory, { recursive: true });
+    writeFileSync(
+        join(pluginsDirectory, 'known_marketplaces.json'),
+        JSON.stringify({ 'claude-dev-env': { autoUpdate: false } }),
+    );
+
+    assert.doesNotMatch(home.runInstaller(), /plugin auto-update/);
+    assert.deepEqual(home.readSettings().extraKnownMarketplaces, { other: OTHER_MARKETPLACE });
 });
 
 test('install without the session strip leaves plugin updates as they were', (context) => {

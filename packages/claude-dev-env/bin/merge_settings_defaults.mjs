@@ -21,17 +21,17 @@ export function isPlainObject(candidate) {
     return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate);
 }
 
-export function loadClaudeSettingsObject(settingsPath) {
-    if (!existsSync(settingsPath)) {
-        return {};
-    }
-    const raw = readFileSync(settingsPath, 'utf8').trim();
-    if (!raw) {
+export function readClaudeSettingsText(settingsPath) {
+    return existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8').trim() : '';
+}
+
+export function loadClaudeSettingsObject(settingsPath, settingsText = readClaudeSettingsText(settingsPath)) {
+    if (!settingsText) {
         return {};
     }
     let settings;
     try {
-        settings = JSON.parse(raw);
+        settings = JSON.parse(settingsText);
     } catch {
         throw new Error('settings.json is malformed JSON. Fix it and rerun.');
     }
