@@ -279,6 +279,13 @@ test('a terminal title with no end is left out of the row', () => {
   assert.equal(waitingOn({ background_tasks: [{ description: '\u001b]0;build', type: 'shell' }] }), 'a command')
 })
 
+test('a title escape in a command does not drop the words after it', () => {
+  for (const start of ['\u001b]', '\u009d']) {
+    const command = `${start}0;t\ndeploy Zq7canary`
+    assert.equal(waitingOn({ background_tasks: [{ description: 'Deploy Zq7canary', command, type: 'shell' }] }), 'a command')
+  }
+})
+
 test('a type that is no task type is a background task', () => {
   for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
 })
