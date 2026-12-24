@@ -43,6 +43,8 @@ const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passph
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g
 const UNSEEN = /[\p{Cf}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu
 const UNEVEN_SPACE = /[^\S ][\s\u0085]*|\u0085[\s\u0085]*| [\s\u0085]+/g
+const ONE_WORD = /^[\w.-]+$/
+const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -210,7 +212,9 @@ function taskName(task: unknown): string {
   const whole = plain(text(description))
   const said = whole.slice(0, SCANNED)
   const ran = plain(text(command)).toLowerCase()
-  const isFromCommand = ran !== '' && (ran.includes(said.toLowerCase()) || whole.toLowerCase().includes(ran))
+  const isInCommand = ran.includes(said.toLowerCase().replace(OUTER_MARKS, ''))
+  const isAroundCommand = !ONE_WORD.test(ran) && whole.toLowerCase().includes(ran)
+  const isFromCommand = ran !== '' && (isInCommand || isAroundCommand)
   const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
   const kind = text(type)
   return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)

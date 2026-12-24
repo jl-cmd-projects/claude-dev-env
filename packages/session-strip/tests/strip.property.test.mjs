@@ -255,6 +255,16 @@ test('plain descriptions keep their words', () => {
   }
 })
 
+test('a one-word command hides only a description that says nothing more', () => {
+  const named = (description, command) => waitingOn({ background_tasks: [{ description, command, type: 'shell' }] })
+  for (const [description, command] of [['Make the build', 'make'], ['Run pytest', 'pytest\n'], ['List the tools', 'ls'], ['Start docker-compose', 'docker-compose']]) {
+    assert.equal(named(description, command), description)
+  }
+  for (const [description, command] of [['make', 'make'], ['Make.', 'make'], ['`make`', 'make'], ['$ make build', 'make build'], ['build', 'make build'], ['Run make build now', 'make build'], ['Run ./deploy>log now', './deploy>log']]) {
+    assert.equal(named(description, command), 'a command', description)
+  }
+})
+
 test('codes and unseen characters in a name are left out of the row', () => {
   const said = '\u001b[1mRun\u001b[0m the\n\u202etests\u0007'
   assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests')
