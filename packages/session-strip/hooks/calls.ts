@@ -1,6 +1,6 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
-import { boundedHead, redact, redactWhole } from './redact.ts'
+import { boundedHead, redact, redactHead } from './redact.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -39,6 +39,7 @@ const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'
 const PLAN_TOOL = '__update_plan'
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
+const ATTEMPT_READ = 16_000
 const HASH_SEED = 0x811c9dc5
 const HASH_PRIME = 0x01000193
 
@@ -80,12 +81,13 @@ function hashOf(words: string): string {
   return (hash >>> 0).toString(36)
 }
 
-const shortSafe = (said: string): string => (boundedHead(said) === said ? redact(said) : hashOf(redactWhole(said)))
+const readForMark = (said: string): string => `${redactHead(said, ATTEMPT_READ)}${said.length > ATTEMPT_READ ? ` ${said.length}` : ''}`
+const shortSafe = (said: string): string => (boundedHead(said) === said ? redact(said) : hashOf(readForMark(said)))
 
 export function attemptOf(call: ToolCall): string {
   const request = Object.entries(call)
     .filter(([field]) => !FIELDS_LEFT_OUT.has(field))
-    .map(([field, value]) => redactWhole(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? shortSafe(held) : held))))
+    .map(([field, value]) => readForMark(JSON.stringify({ [field]: value }, (_, held: unknown) => (typeof held === 'string' ? shortSafe(held) : held))))
     .join('\n')
   return hashOf(request)
 }
