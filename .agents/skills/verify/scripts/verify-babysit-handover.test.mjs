@@ -29,17 +29,19 @@ function runDriver(command, { signInExitCode = 0, sessionOutput = '' } = {}) {
         const signInFolder = join(sandbox, 'sign-in-folder');
         mkdirSync(programs);
         mkdirSync(temporary);
+        const signInToken = join(sandbox, 'sign-in-token');
         const output = join(sandbox, 'session-output');
         writeFileSync(output, sessionOutput);
-        writeFileSync(join(programs, 'claude'), `#!/bin/sh\ncase "$*" in\n*"auth status"*) pwd > "${signInFolder}"; exit ${signInExitCode} ;;\n"-p "*) cat > /dev/null; cat "${output}"; exit 1 ;;\nesac\necho stand-in\n`, { mode: 0o755 });
+        writeFileSync(join(programs, 'claude'), `#!/bin/sh\ncase "$*" in\n*"auth status"*) pwd > "${signInFolder}"; printf %s "$CLAUDE_CODE_OAUTH_TOKEN" > "${signInToken}"; exit ${signInExitCode} ;;\n"-p "*) cat > /dev/null; cat "${output}"; exit 1 ;;\nesac\necho stand-in\n`, { mode: 0o755 });
         const doctor = spawnSync(process.execPath, [copyCheckout(join(sandbox, 'checkout')), command], {
             encoding: 'utf8',
-            env: { ...process.env, PATH: `${programs}${delimiter}${process.env.PATH}`, TMPDIR: temporary },
+            env: { ...process.env, PATH: `${programs}${delimiter}${process.env.PATH}`, TMPDIR: temporary, CLAUDE_CODE_OAUTH_TOKEN: 'another-account' },
         });
         const folder = existsSync(signInFolder) ? readFileSync(signInFolder, 'utf8').trim() : '';
         const evidence = /^Evidence: (.+)$/m.exec(doctor.stdout)?.[1];
         const events = evidence ? readFileSync(join(evidence, 'plain-events.jsonl'), 'utf8').split('\n').map(line => JSON.parse(line)) : [];
-        return { doctor, events, folder, temporary: realpathSync(temporary), isFolderLeft: folder !== '' && existsSync(folder) };
+        const token = existsSync(signInToken) ? readFileSync(signInToken, 'utf8') : null;
+        return { doctor, events, token, folder, temporary: realpathSync(temporary), isFolderLeft: folder !== '' && existsSync(folder) };
     } finally {
         rmSync(sandbox, { recursive: true, force: true });
     }
@@ -71,4 +73,10 @@ test('a failed session keeps the text of a cut-off event', SKIP_ON_WINDOWS, () =
     const { events } = runDriver('run', { sessionOutput: '{"type":"system"}\n{"type":"res' });
 
     assert.deepEqual(events, [{ type: 'system' }, { type: 'unparsed', line: '{"type":"res' }]);
+});
+
+test('doctor keeps another account token away from claude', SKIP_ON_WINDOWS, () => {
+    const { token } = runDriver('doctor');
+
+    assert.equal(token, '');
 });
