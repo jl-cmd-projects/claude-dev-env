@@ -80,7 +80,7 @@
   { "behaviour": "older steps fold into one mark each and planned steps count the rest", "sources": ["key:run", "key:fold"], "file": "e2e/panel.e2e.mjs", "tests": ["older steps fold into one mark each, a mark opens its step, and planned steps count the rest"] },
   { "behaviour": "a move with no work yet says so", "sources": ["hook:session.append", "hook:session.end", "hook:agent.spawn"], "file": "e2e/panel.e2e.mjs", "tests": ["a move with no work yet says Nothing yet"] },
   { "behaviour": "the terminal draws the route in characters", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["the terminal draws the route in characters and a click opens a move and a step"] },
-  { "behaviour": "every step row carries its mark as plain words", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["every step row carries its mark in the words the desktop draws"] },
+  { "behaviour": "every step row carries its mark as its own colored text", "sources": ["key:mark"], "file": "e2e/panel.e2e.mjs", "tests": ["every step row carries its mark as its own colored text"] },
   { "behaviour": "a failed step is marked on its sub-item, row and move", "sources": [], "file": "e2e/marks.e2e.mjs", "tests": ["a failed step marks its sub-item, row and move, and a finished one reads done"] },
   { "behaviour": "running background work reads waiting on its sub-item, row and move", "sources": [], "file": "e2e/marks.e2e.mjs", "tests": ["a background command still running marks its sub-item, row and move as waiting"] },
   { "behaviour": "an open question marks the current row and move", "sources": [], "file": "e2e/marks.e2e.mjs", "tests": ["a question left open marks the current row and move as needing you, and planned rows stay planned"] }
