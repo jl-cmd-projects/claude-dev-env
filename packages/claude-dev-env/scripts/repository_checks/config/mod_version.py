@@ -20,7 +20,9 @@ ALL_UNSHIPPED_PATHSPECS = (
 )
 HEAD_REVISION = "HEAD"
 ALL_MOD_HISTORY_ARGUMENTS = ("rev-list", "--full-history", HEAD_REVISION)
-ALL_BRANCH_POINT_ARGUMENTS = ("merge-base", HEAD_REVISION)
+BRANCH_POINT_RANGE_TEMPLATE = "HEAD...{branch}"
+BRANCH_POINT_MARK = "^"
+REV_PARSE_ARGUMENT = "rev-parse"
 PREVIEW_BRANCHES_ARGUMENT = "--glob=refs/remotes/*preview*"
 ALL_MAIN_BRANCH_ARGUMENTS = (
     "for-each-ref",
@@ -28,7 +30,7 @@ ALL_MAIN_BRANCH_ARGUMENTS = (
     "refs/remotes/origin/main",
 )
 ALL_CHANGED_FILES_ARGUMENTS = ("diff", "--name-only", "-z")
-ALL_SHALLOW_ARGUMENTS = ("rev-parse", "--is-shallow-repository")
+ALL_SHALLOW_ARGUMENTS = (REV_PARSE_ARGUMENT, "--is-shallow-repository")
 SHALLOW_ANSWER = "true"
 ALL_LISTED_FILE_ARGUMENTS = ("ls-tree", "--name-only")
 ALL_HEAD_FILES_ARGUMENTS = (

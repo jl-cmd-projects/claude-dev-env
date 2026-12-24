@@ -103,10 +103,7 @@ def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]
     is_from_main = any(
         _version_at(repository_root, each_commit, manifest_path) == version
         for each_branch in main_branch
-        for each_commit in _git_lines(
-            repository_root,
-            (*version_constants.ALL_BRANCH_POINT_ARGUMENTS, each_branch),
-        )
+        for each_commit in _branch_points(repository_root, each_branch)
     )
     all_previews = (
         () if is_from_main else (version_constants.PREVIEW_BRANCHES_ARGUMENT,)
@@ -121,6 +118,22 @@ def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]
             mod,
         ),
     )
+
+
+def _branch_points(repository_root: Path, branch: str) -> list[str]:
+    all_revisions = _git_lines(
+        repository_root,
+        (
+            version_constants.REV_PARSE_ARGUMENT,
+            version_constants.BRANCH_POINT_RANGE_TEMPLATE.format(branch=branch),
+        ),
+    )
+    mark = version_constants.BRANCH_POINT_MARK
+    return [
+        each_revision.removeprefix(mark)
+        for each_revision in all_revisions
+        if each_revision.startswith(mark)
+    ]
 
 
 def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:

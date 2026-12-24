@@ -179,6 +179,19 @@ def test_should_pass_a_branch_that_left_main_before_main_raised_the_number(
     assert run_policy(clone) == (0, "", "")
 
 
+def test_should_judge_a_branch_that_shares_no_commit_with_main(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    run_git(clone, ("checkout", "-q", "--orphan", "alone"))
+    _commit_mod(clone, "0.6.1", {_DRAWING: "green mark"})
+    assert run_policy(clone) == (0, "", "")
+
+    _commit_mod(clone, "0.6.0", {})
+    _assert_reused(clone, "0.6.0", _DRAWING)
+
+
 @pytest.mark.parametrize(
     "unshipped_path",
     [
