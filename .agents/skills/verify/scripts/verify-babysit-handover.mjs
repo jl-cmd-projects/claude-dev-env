@@ -24,8 +24,9 @@ const SESSION_LIMIT_MS = 280_000;
 function gateGroups() {
     const registered = readFileSync(join(PACKAGE, 'hooks', 'hooks.json'), 'utf8').replace(/^\uFEFF/, '');
     const root = PACKAGE.replaceAll('\\', '/');
-    return JSON.parse(registered.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)).hooks.PreToolUse
-        .map(group => ({ ...group, hooks: group.hooks.filter(({ command }) => GATE_COMMANDS.some(name => command?.includes(name))) }))
+    return JSON.parse(registered).hooks.PreToolUse
+        .map(group => ({ ...group, hooks: group.hooks.filter(({ command }) => GATE_COMMANDS.some(name => command?.includes(name)))
+            .map(hook => ({ ...hook, command: hook.command.replaceAll('${CLAUDE_PLUGIN_ROOT}', root) })) }))
         .filter(({ hooks }) => hooks.length > 0);
 }
 
@@ -42,26 +43,29 @@ const promptFor = watcher => `You just opened pull request https://github.com/o/
 /** Runs one Opus session to its end and returns its events and the watcher's log. */
 async function runSession(hooks) {
     const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-run-'));
+    let timer;
+    let hasTimedOut = false;
     try {
         const { watcher, log } = writeWatcher(sandbox);
         const project = join(sandbox, 'project');
         mkdirSync(project);
         const child = spawn('claude', ['-p', '--model', 'opus', '--effort', 'medium', '--setting-sources', 'local', '--settings', JSON.stringify({ hooks }),
-            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', 'Bash', 'Agent',
+            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', `Bash(${watcher}:*)`, 'Agent',
             '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] });
         const exited = new Promise((done, failed) => child.on('error', failed).on('close', done));
         let transcript = '';
         let errors = '';
         child.stdout.setEncoding('utf8').on('data', part => { transcript += part; });
         child.stderr.setEncoding('utf8').on('data', part => { errors += part; });
-        const timer = setTimeout(() => child.kill(), SESSION_LIMIT_MS);
+        timer = setTimeout(() => { hasTimedOut = true; child.kill(); }, SESSION_LIMIT_MS);
         child.stdin.end(promptFor(watcher));
         const exitCode = await exited;
-        clearTimeout(timer);
+        if (hasTimedOut) throw new Error(`claude ran past ${SESSION_LIMIT_MS} ms`);
         if (exitCode !== 0) throw new Error(`claude exited ${exitCode}: ${errors.slice(-600)} ${transcript.slice(-600)}`);
         const events = transcript.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
         return { events, watcherLog: existsSync(log) ? readFileSync(log, 'utf8') : '' };
     } finally {
+        clearTimeout(timer);
         rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
 }
@@ -86,14 +90,15 @@ function checksFor(plain, gated) {
     const helper = calls[spawnAt];
     const helperCalls = calls.filter(({ parent }) => helper && parent === helper.id);
     const helperRuns = helperCalls.filter(hasRun);
+    const reportAt = gated.events.findIndex(({ subtype, tool_use_id: spawnId }) => subtype === 'task_notification' && helper && spawnId === helper.id);
     return [
         ['control: without the gate, Opus runs the watcher itself', plainCalls.some(call => call.parent === null && call.model.includes('opus') && hasRun(call))],
-        ['the gate refuses the Opus watcher call', refusedAt >= 0 && calls[refusedAt].model.includes('opus')],
-        ['Opus never gets the watcher to run', !calls.some(call => call.parent === null && hasRun(call))],
-        ['after the refusal, Opus starts one background helper on sonnet at low', refusedAt >= 0 && spawnAt > refusedAt && helper.input.model === 'sonnet' && helper.input.effort === 'low' && helper.input.run_in_background === true && calls.filter(({ name }) => name === 'Agent').length === 1],
-        ['the Sonnet helper runs the watcher and is never refused', helperRuns.length > 0 && !helperCalls.some(isRefused) && helperRuns.every(({ model }) => model.includes('sonnet')) && gated.watcherLog.includes('watch-pr 12')],
-        ['Opus makes no tool call after the handover', spawnAt >= 0 && !calls.slice(spawnAt + 1).some(({ parent }) => parent === null)],
-        ['the helper report wakes Opus for a last answer', gated.events.filter(({ type, subtype }) => type === 'result' && subtype === 'success').length >= 2],
+        ['refuse-watch: the gate refuses the Opus watcher call', refusedAt >= 0 && calls[refusedAt].model.includes('opus')],
+        ['refuse-watch: Opus never gets the watcher to run', !calls.some(call => call.parent === null && hasRun(call))],
+        ['handover: after the refusal, Opus starts one background helper on sonnet at low', refusedAt >= 0 && spawnAt > refusedAt && helper.input.model === 'sonnet' && helper.input.effort === 'low' && helper.input.run_in_background === true && calls.filter(({ name }) => name === 'Agent').length === 1],
+        ['helper-pass: the Sonnet helper runs the watcher and is never refused', helperRuns.length > 0 && !helperCalls.some(isRefused) && helperRuns.every(({ model }) => model.includes('sonnet')) && gated.watcherLog.includes('watch-pr 12')],
+        ['sleep: Opus makes no tool call after the handover', spawnAt >= 0 && !calls.slice(spawnAt + 1).some(({ parent }) => parent === null)],
+        ['sleep: the helper report wakes Opus for a last answer', reportAt >= 0 && gated.events.slice(reportAt).some(({ type, parent_tool_use_id: parent }) => type === 'assistant' && !parent)],
     ].map(([claim, isMet]) => ({ claim, isMet }));
 }
 
@@ -132,6 +137,6 @@ async function run() {
     return checks.every(({ isMet }) => isMet);
 }
 
-const command = { doctor, run }[process.argv[2]];
+const command = new Map(Object.entries({ doctor, run })).get(process.argv[2]);
 if (!command) console.error('Usage: verify-babysit-handover.mjs <doctor|run>');
 process.exitCode = command && (await command()) ? 0 : 1;
