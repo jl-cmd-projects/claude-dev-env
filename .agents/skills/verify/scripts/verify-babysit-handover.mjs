@@ -36,6 +36,16 @@ function gateGroups() {
         .filter(({ hooks }) => hooks.length > 0);
 }
 
+/** Reads the sign-in state the way the sessions load settings, from a private folder of its own. */
+function signInStatus() {
+    const folder = mkdtempSync(join(tmpdir(), 'babysit-handover-doctor-'));
+    try {
+        return spawnSync('claude', ['--setting-sources', 'local', 'auth', 'status'], { cwd: folder, encoding: 'utf8', env: sessionEnvironment(), timeout: 30_000 });
+    } finally {
+        rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+}
+
 /** The caller's environment without the variables that change its account, models, effort or plugins, or mark it as nested. */
 function sessionEnvironment() {
     const environment = { ...process.env };
@@ -131,7 +141,7 @@ function checksFor(plain, gated) {
 
 function doctor() {
     const groups = gateGroups();
-    const signIn = spawnSync('claude', ['--setting-sources', 'local', 'auth', 'status'], { cwd: tmpdir(), encoding: 'utf8', env: sessionEnvironment(), timeout: 30_000 });
+    const signIn = signInStatus();
     const unquotedPaths = [PACKAGE, tmpdir()];
     const checks = [
         ...['claude', 'python3'].map(program => {
