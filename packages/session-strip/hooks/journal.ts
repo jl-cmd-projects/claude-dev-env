@@ -173,7 +173,7 @@ function turnStarted(journal: Journal): Journal {
 function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): Journal {
   const settled = withAction(
     journal,
-    action => action.outcome === 'running' && action.kind !== 'helper',
+    action => action.outcome === 'running' && !(action.kind === 'helper' && action.helpers.some(helper => helper.isRunning)),
     action => ({ ...action, outcome: 'stopped' }),
   )
   const steps = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))

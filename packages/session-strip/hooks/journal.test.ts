@@ -99,6 +99,12 @@ test('an action with two helpers stays running until both have ended', () => {
   expect([half.actions[0]?.outcome, whole.actions[0]?.outcome]).toEqual(['running', 'passed'])
 })
 
+test('an interrupted turn stops a helper action that never got its helper, and leaves a running helper alone', () => {
+  const cut = run([asked('Make the login test pass today'), started('never', 'helper'), started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'turnEnded', isAnswered: false, question: '' }])
+  expect(cut.actions.map(action => [action.id, action.outcome])).toEqual([['never', 'stopped'], ['survey', 'running']])
+  expect(run([asked('review the signup page', true)], cut).actions.map(action => action.id)).toEqual(['survey'])
+})
+
 test('a helper met without its starting call is named once the name arrives', () => {
   const met = run([{ kind: 'helperCalled', helperId: 'h9' }, { kind: 'helperNamed', helperId: 'h9', name: 'Split the branch' }])
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
