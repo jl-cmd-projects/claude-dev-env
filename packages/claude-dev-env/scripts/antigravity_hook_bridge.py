@@ -599,12 +599,16 @@ def _base_claude_payload(
     claude_event: str,
     cwd: str,
 ) -> dict[str, object]:
-    return {
+    claude_payload: dict[str, object] = {
         "session_id": str(all_payload_fields.get("conversationId", "")),
         "transcript_path": str(all_payload_fields.get("transcriptPath", "")),
         "cwd": cwd,
         "hook_event_name": claude_event,
     }
+    model_name = _string_field(all_payload_fields, "modelName")
+    if model_name:
+        claude_payload["model"] = model_name
+    return claude_payload
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
