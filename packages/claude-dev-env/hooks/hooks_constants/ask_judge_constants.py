@@ -19,18 +19,6 @@ ALL_VERDICT_SCHEMA_FLAGS = (
     '{"type":"object","properties":{"ok":{"type":"boolean"},"reason":{"type":"string"}},'
     '"required":["ok"]}',
 )
-ASK_WORDING_PATTERN = (
-    r"(?im)\?|\b(?:want me to|should I|let me know|needs your|waiting on you|please|can you"
-    r"|could you|tell me|send me|reply with)\b"
-    r"|(?:^|[.!]\s+)(?:run|rerun|check|merge|approve|review|confirm|pick|choose|open|click|paste)\b"
-)
-QUESTION_FIELD_NAMES = frozenset({"questions", "question", "options", "choices"})
-HELD_ASKS_FOLDER_NAME = "claude-ask-judge"
-QUOTED_OR_LINKED_PATTERN = r"```.*?```|`[^`]*`|https?://[^\s)\"\\]+(?<![?.!,])"
-HELD_ASK_REASON = (
-    "No judge could read this ask. Drop it and take the step yourself if you can. "
-    "If only the user can answer it, send the same message again and it posts."
-)
 REASON_PARAGRAPH_SEPARATOR = "\n\n"
 SELF_CHECK_REMINDER = (
     "No judge gave a verdict on this message, so check it yourself. Give each fact its "
