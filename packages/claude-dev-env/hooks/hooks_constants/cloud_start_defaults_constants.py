@@ -22,6 +22,7 @@ PROMPT_INPUT_KEY = "prompt"
 TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
 CWD_KEY = "cwd"
+PROJECT_DIRECTORY_VARIABLE = "CLAUDE_PROJECT_DIR"
 PERMISSION_MODE_KEY = "permission_mode"
 AUTO_PERMISSION_MODE = "auto"
 DENY_DECISION = "deny"
@@ -32,6 +33,7 @@ GIT_TIMEOUT_SECONDS = 5
 GIT_OUTPUT_ENCODING = "utf-8"
 ALL_CHECKOUT_ARGUMENTS = ("rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD")
 DETACHED_BRANCH_NAME = "HEAD"
+ALL_SHARED_FOLDER_ARGUMENTS = ("rev-parse", "--path-format=absolute", "--git-common-dir")
 ALL_ORIGIN_URL_ARGUMENTS = ("remote", "get-url", "origin")
 ALL_PUSHED_BRANCH_ARGUMENTS = ("rev-parse", "--verify", "--quiet")
 PUSHED_BRANCH_REFERENCE_TEMPLATE = "refs/remotes/origin/{branch}"

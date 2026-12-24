@@ -92,6 +92,17 @@ def test_should_name_the_worktree_branch_when_the_project_is_the_main_checkout(t
     assert "on branch side-task" in decision["updatedInput"]["prompt"]
 
 
+def test_should_ignore_the_declaration_of_another_checkout_the_shell_is_in(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    other = tmp_path / "other"
+    project.mkdir()
+    other.mkdir()
+    assert _run_hook(_checkout(other), project_directory=str(_checkout(project, ""))) is None
+    (project / ".claude").mkdir()
+    (project / ".claude" / "cloud-start.json").write_text(DECLARATION, encoding="utf-8")
+    assert _run_hook(other, project_directory=str(project)) is not None
+
+
 def test_should_leave_out_a_branch_origin_does_not_hold(tmp_path: Path) -> None:
     decision = _run_hook(_checkout(tmp_path), repository="Octo/Work")
     assert decision["updatedInput"]["prompt"].startswith(f"The work is in {WORK_REPOSITORY}. Attach it")

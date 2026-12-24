@@ -9,8 +9,8 @@ cloud start in ``.claude/cloud-start.json``::
 A cloud start for that repository gets the declared environment and starts from
 the declared source, whose setup prepares the session. The prompt opens with a
 line that names the work repository, and its branch when origin held it at the
-last fetch. The checkout is the folder the session works in, which is its
-worktree when it has one::
+last fetch. The checkout is the folder the session works in when that
+belongs to its project, as a worktree does, else the project folder::
 
     target cloud, from the declaring checkout -> all three filled in
     target cloud, another environment named   -> no output
@@ -29,6 +29,7 @@ there the hook refuses the call and names the values to send.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -44,6 +45,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     ALL_CHECKOUT_ARGUMENTS,
     ALL_ORIGIN_URL_ARGUMENTS,
     ALL_PUSHED_BRANCH_ARGUMENTS,
+    ALL_SHARED_FOLDER_ARGUMENTS,
     AUTO_MODE_REFUSAL_TEMPLATE,
     AUTO_PERMISSION_MODE,
     CLOUD_TARGET,
@@ -60,6 +62,7 @@ from hooks_constants.cloud_start_defaults_constants import (
     GIT_TIMEOUT_SECONDS,
     GITHUB_ORIGIN_PATTERN,
     PERMISSION_MODE_KEY,
+    PROJECT_DIRECTORY_VARIABLE,
     PROMPT_INPUT_KEY,
     PROMPT_REQUEST_TEMPLATE,
     PROMPT_SEPARATOR,
@@ -97,6 +100,23 @@ def git_output(directory: str, *all_arguments: str) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def session_checkout(working_directory: str) -> str:
+    """Return the working folder when it shares the project's git folder, else the project folder.
+
+    Args:
+        working_directory: The folder the session's shell is in.
+
+    Returns:
+        The working folder for a worktree of the project or when no project is set.
+    """
+    project_directory = os.environ.get(PROJECT_DIRECTORY_VARIABLE, "")
+    if not project_directory:
+        return working_directory
+    project_git_folder = git_output(project_directory, *ALL_SHARED_FOLDER_ARGUMENTS)
+    is_same_project = project_git_folder == git_output(working_directory, *ALL_SHARED_FOLDER_ARGUMENTS)
+    return working_directory if is_same_project else project_directory
 
 
 def checkout_repository(directory: str) -> str:
@@ -201,7 +221,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     start_input = all_hook_payload.get(TOOL_INPUT_KEY)
     if not isinstance(start_input, dict) or start_input.get(TARGET_INPUT_KEY) != CLOUD_TARGET:
         return None
-    directory = str(all_hook_payload.get(CWD_KEY) or "")
+    directory = session_checkout(str(all_hook_payload.get(CWD_KEY) or ""))
     top_folder, _, checked_out_branch = git_output(directory, *ALL_CHECKOUT_ARGUMENTS).partition("\n")
     declared = declared_start(top_folder) if start_input.get(PROMPT_INPUT_KEY) and top_folder else None
     named = (start_input.get(ENVIRONMENT_INPUT_KEY), start_input.get(REPOSITORY_INPUT_KEY))
