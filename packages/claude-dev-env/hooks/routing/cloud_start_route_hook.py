@@ -4,16 +4,14 @@
 Registered on ``mcp__ccd_session__start_session``. A repository declares its
 cloud start in ``.claude/cloud-start.json``::
 
-    {"environment": "Work cloud", "environment_id": "env_1",
-     "repositories": ["octo/bootstrap", "octo/work"]}
+    {"environment": "Work cloud", "command": "python -m tools.start_cloud"}
 
 A cloud start that names no environment opens in the app's default one. The hook
-refuses it and hands back the RemoteTrigger body that starts the same work with
-the declared environment and repositories. The checkout is the folder the session
-works in when that belongs to its project, as a worktree does, else the project
-folder::
+refuses it and hands back the declared command, which starts the same work with
+setup finished. The checkout is the folder the session works in when that belongs
+to its project, as a worktree does, else the project folder::
 
-    target cloud, no environment named     -> refused, with the body to send
+    target cloud, no environment named     -> refused, with the command to run
     target cloud, any environment named    -> no output
     target cloud, any repository named     -> no output
     target cloud, no prompt                -> no output
@@ -39,34 +37,26 @@ if hooks_root_directory not in sys.path:
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NAME
 from hooks_constants.cloud_start_route_constants import (
     ALL_SHARED_FOLDER_ARGUMENTS,
-    ALL_TASK_TOOLS,
     ALL_TOP_FOLDER_ARGUMENTS,
-    BRIEF_PLACEHOLDER,
     CLOUD_TARGET,
+    COMMAND_PATTERN,
     CWD_KEY,
     DECLARATION_PATH,
-    DECLARED_ENVIRONMENT_ID_KEY,
+    DECLARED_COMMAND_KEY,
     DECLARED_ENVIRONMENT_KEY,
-    DECLARED_REPOSITORIES_KEY,
     DENY_DECISION,
-    ENVIRONMENT_ID_PATTERN,
     ENVIRONMENT_INPUT_KEY,
     ENVIRONMENT_NAME_PATTERN,
     GIT_OUTPUT_ENCODING,
     GIT_TIMEOUT_SECONDS,
-    IDENTIFIER_PLACEHOLDER,
     INITIATION_INPUT_KEY,
-    MODEL_PLACEHOLDER,
     PROJECT_DIRECTORY_VARIABLE,
     PROMPT_INPUT_KEY,
     PROPOSAL_INITIATION,
     REPOSITORY_INPUT_KEY,
-    REPOSITORY_NAME_PATTERN,
-    REPOSITORY_URL_TEMPLATE,
     ROUTE_REFUSAL_TEMPLATE,
     START_SESSION_TOOL_NAME,
     TARGET_INPUT_KEY,
-    TITLE_PLACEHOLDER,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
 )
@@ -83,8 +73,7 @@ class CloudStart(NamedTuple):
     """Where a repository declares its cloud work starts."""
 
     environment: str
-    environment_id: str
-    all_repositories: tuple[str, ...]
+    command: str
 
 
 def git_output(directory: str, *all_arguments: str) -> str:
@@ -141,35 +130,10 @@ def declared_start(top_folder: str) -> CloudStart | None:
     if not isinstance(declaration, dict):
         return None
     environment = declaration.get(DECLARED_ENVIRONMENT_KEY)
-    environment_id = declaration.get(DECLARED_ENVIRONMENT_ID_KEY)
-    all_repositories = declaration.get(DECLARED_REPOSITORIES_KEY)
-    if not is_plain_value(environment, ENVIRONMENT_NAME_PATTERN):
+    command = declaration.get(DECLARED_COMMAND_KEY)
+    if not is_plain_value(environment, ENVIRONMENT_NAME_PATTERN) or not is_plain_value(command, COMMAND_PATTERN):
         return None
-    if not is_plain_value(environment_id, ENVIRONMENT_ID_PATTERN):
-        return None
-    if not isinstance(all_repositories, list) or not all_repositories:
-        return None
-    if not all(is_plain_value(each, REPOSITORY_NAME_PATTERN) for each in all_repositories):
-        return None
-    return CloudStart(environment, environment_id, tuple(all_repositories))
-
-
-def task_body(start: CloudStart) -> dict[str, object]:
-    """Return the RemoteTrigger create body for a declared start, with placeholders for the brief."""
-    message = {"role": "user", "content": BRIEF_PLACEHOLDER}
-    event = {
-        "type": "user",
-        "uuid": IDENTIFIER_PLACEHOLDER,
-        "session_id": "",
-        "parent_tool_use_id": None,
-        "message": message,
-    }
-    all_sources = [
-        {"git_repository": {"url": REPOSITORY_URL_TEMPLATE.format(repository=each)}} for each in start.all_repositories
-    ]
-    session = {"model": MODEL_PLACEHOLDER, "allowed_tools": list(ALL_TASK_TOOLS), "sources": all_sources}
-    run = {"environment_id": start.environment_id, "events": [{"data": event}], "session_context": session}
-    return {"name": TITLE_PLACEHOLDER, "enabled": True, "job_config": {"ccr": run}}
+    return CloudStart(environment, command)
 
 
 def is_bare_cloud_start(all_start_inputs: dict[str, object]) -> bool:
@@ -200,7 +164,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
     if start is None:
         return None
     reason = ROUTE_REFUSAL_TEMPLATE.format(
-        declaration=DECLARATION_PATH, body=json.dumps(task_body(start)), environment=start.environment
+        declaration=DECLARATION_PATH, command=start.command, environment=start.environment
     )
     return {
         HOOK_SPECIFIC_OUTPUT_KEY: {

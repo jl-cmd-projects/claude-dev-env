@@ -9,12 +9,9 @@ from __future__ import annotations
 START_SESSION_TOOL_NAME = "mcp__ccd_session__start_session"
 DECLARATION_PATH = ".claude/cloud-start.json"
 DECLARED_ENVIRONMENT_KEY = "environment"
-DECLARED_ENVIRONMENT_ID_KEY = "environment_id"
-DECLARED_REPOSITORIES_KEY = "repositories"
+DECLARED_COMMAND_KEY = "command"
 ENVIRONMENT_NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}"
-ENVIRONMENT_ID_PATTERN = r"env_[A-Za-z0-9]{1,64}"
-REPOSITORY_NAME_PATTERN = r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+"
-REPOSITORY_URL_TEMPLATE = "https://github.com/{repository}"
+COMMAND_PATTERN = r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,199}"
 
 TARGET_INPUT_KEY = "target"
 CLOUD_TARGET = "cloud"
@@ -35,18 +32,12 @@ GIT_OUTPUT_ENCODING = "utf-8"
 ALL_TOP_FOLDER_ARGUMENTS = ("rev-parse", "--show-toplevel")
 ALL_SHARED_FOLDER_ARGUMENTS = ("rev-parse", "--path-format=absolute", "--git-common-dir")
 
-ALL_TASK_TOOLS = ("preset:default",)
-TITLE_PLACEHOLDER = "<short title>"
-MODEL_PLACEHOLDER = "<model id>"
-IDENTIFIER_PLACEHOLDER = "<new uuid>"
-BRIEF_PLACEHOLDER = "<your prompt and background>"
 ROUTE_REFUSAL_TEMPLATE = (
-    "This cloud start names no environment, so it would open in the app's default one with no setup. "
-    "This repository's {declaration} declares where its cloud work starts. Start it with RemoteTrigger, "
-    "which clones the declared repositories and runs setup before Claude starts: call create with this body, "
-    "then run with the trigger id it returns. {body} "
-    "The clones are on each default branch, so name the work branch in the brief. Read the result with "
-    "list_runs and get_run_log, because the run sends no note back. If RemoteTrigger is missing or refuses, "
-    'send this same start_session call again with environment "{environment}". '
-    "To use another environment on purpose, name it."
+    "This cloud start names no environment, so it would open in the app's default one, which may have no setup. "
+    "This repository's {declaration} declares the command that starts its cloud work with setup finished. "
+    "Write your prompt and background to a file, then run this from the checkout, in the background: "
+    "{command} --model <model> --effort <level> <file>. It prints the session's link, then the session's last "
+    "message, so ask the session for no other report. The session opens on each default branch, so name the work "
+    "branch in the file. If the command is refused, or exits with an error before it prints a link, send this same "
+    'start_session call again with environment "{environment}". To use another environment on purpose, name it.'
 )
