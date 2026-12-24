@@ -1,0 +1,114 @@
+"""Committed-tree check that one mod version number names one set of files."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+from policy_lint.config.constants import UTF8_ENCODING
+from policy_lint.selection_git import git_bytes_for, split_nul_tokens
+
+from repository_checks.config import mod_version as version_constants
+from repository_checks.config.constants import CHECK_ID_MOD_VERSION
+from repository_checks.models import RepositoryFinding
+
+
+def collect_mod_version_findings(
+    repository_root: Path, all_tracked_paths: Sequence[str]
+) -> list[RepositoryFinding]:
+    """Report each mod whose version number an earlier commit gave to other files.
+
+    Every commit the current one descends from counts, so two commits of one
+    branch cannot share a number either. Test files and the README are left out.
+
+    ::
+
+        0.6.0 draws a gray mark, then 0.6.0 draws a green one   -> flag
+        0.6.0 draws a gray mark, then 0.6.1 draws a green one   -> ok
+        0.6.1 changes only packages/<mod>/e2e/                  -> ok
+
+    Args:
+        repository_root: Git repository root that holds the tracked files.
+        all_tracked_paths: Tracked paths relative to the root.
+
+    Returns:
+        One finding for each mod that reuses a version number.
+    """
+    all_mods = [
+        manifest_match[1]
+        for each_path in all_tracked_paths
+        if (
+            manifest_match := version_constants.MOD_MANIFEST_PATTERN.fullmatch(
+                each_path
+            )
+        )
+    ]
+    return [
+        finding
+        for each_mod in all_mods
+        if (finding := _find_reused_version(repository_root, each_mod)) is not None
+    ]
+
+
+def _find_reused_version(repository_root: Path, mod: str) -> RepositoryFinding | None:
+    manifest_path = f"{mod}/{version_constants.MANIFEST_RELATIVE_PATH}"
+    version = _version_in((repository_root / manifest_path).read_bytes())
+    for each_commit in _git_lines(
+        repository_root, (*version_constants.ALL_MOD_HISTORY_ARGUMENTS, mod)
+    ):
+        if _version_at(repository_root, each_commit, manifest_path) != version:
+            continue
+        all_changed_files = _changed_files(repository_root, each_commit, mod)
+        if all_changed_files:
+            return RepositoryFinding(
+                CHECK_ID_MOD_VERSION,
+                mod,
+                version_constants.REUSED_VERSION_MESSAGE_TEMPLATE.format(
+                    version=version,
+                    commit=each_commit[: version_constants.SHORT_COMMIT_LENGTH],
+                    changed_file=all_changed_files[0],
+                    manifest=manifest_path,
+                ),
+            )
+    return None
+
+
+def _version_in(manifest_bytes: bytes) -> str:
+    return json.loads(manifest_bytes)[version_constants.VERSION_KEY]
+
+
+def _version_at(repository_root: Path, commit: str, manifest_path: str) -> str | None:
+    if not _git_lines(
+        repository_root,
+        (*version_constants.ALL_LISTED_FILE_ARGUMENTS, commit, manifest_path),
+    ):
+        return None
+    return _version_in(
+        git_bytes_for(
+            repository_root,
+            (version_constants.SHOW_ARGUMENT, f"{commit}:{manifest_path}"),
+        )
+    )
+
+
+def _changed_files(repository_root: Path, commit: str, mod: str) -> tuple[str, ...]:
+    return split_nul_tokens(
+        git_bytes_for(
+            repository_root,
+            (
+                *version_constants.ALL_CHANGED_FILES_ARGUMENTS,
+                commit,
+                version_constants.PATHS_SEPARATOR,
+                mod,
+                *(
+                    each_pathspec.format(mod=mod)
+                    for each_pathspec in version_constants.ALL_UNSHIPPED_PATHSPECS
+                ),
+            ),
+        )
+    )
+
+
+def _git_lines(repository_root: Path, all_arguments: tuple[str, ...]) -> list[str]:
+    return git_bytes_for(repository_root, all_arguments).decode(UTF8_ENCODING).split()

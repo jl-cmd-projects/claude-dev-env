@@ -1,0 +1,88 @@
+"""End-to-end test of the mod version check through the policy command."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+_TESTS_DIRECTORY = Path(__file__).resolve().parent
+if str(_TESTS_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIRECTORY))
+
+from repository_policy_test_support import (
+    commit_tracked_files,
+    run_git,
+    run_policy,
+    seed_clean_repository,
+    write_text,
+)
+
+_MOD = "packages/strip"
+_DRAWING = "hooks/register.tsx"
+_REFUSAL = f"mod-version: {_MOD}: version 0.6.0 already names other files at commit "
+
+
+def _commit_mod(repository_root: Path, version: str, all_files: dict[str, str]) -> None:
+    write_text(
+        repository_root / _MOD / ".claude-plugin/plugin.json",
+        json.dumps({"name": "strip", "version": version}),
+    )
+    for each_path, each_text in all_files.items():
+        write_text(repository_root / _MOD / each_path, each_text)
+    commit_tracked_files(repository_root)
+
+
+@pytest.fixture
+def mod_repository(tmp_path: Path) -> Path:
+    repository_root = seed_clean_repository(tmp_path / "repo")
+    _commit_mod(repository_root, "0.6.0", {_DRAWING: "gray mark"})
+    return repository_root
+
+
+def test_should_refuse_new_files_under_a_used_number(mod_repository: Path) -> None:
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "green mark"})
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert stdout_text.startswith(_REFUSAL)
+    assert f"{_MOD}/{_DRAWING}" in stdout_text
+
+    _commit_mod(mod_repository, "0.6.1", {})
+    assert run_policy(mod_repository) == (0, "", "")
+
+
+def test_should_refuse_a_return_to_an_older_number(mod_repository: Path) -> None:
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "blue mark"})
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert stdout_text.startswith(_REFUSAL)
+
+
+def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -> None:
+    run_git(mod_repository, ("checkout", "-q", "-b", "other"))
+    _commit_mod(mod_repository, "0.6.1", {"hooks/steps.ts": "steps"})
+    run_git(mod_repository, ("checkout", "-q", "main"))
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
+    run_git(mod_repository, ("merge", "-q", "--no-edit", "other"))
+    exit_code, stdout_text, _stderr_text = run_policy(mod_repository)
+    assert exit_code == 1
+    assert "version 0.6.1 already names other files" in stdout_text
+
+
+@pytest.mark.parametrize(
+    "unshipped_path",
+    [
+        "README.md",
+        "e2e/states.e2e.mjs",
+        "tests/inventory.json",
+        "hooks/register.e2e.test.tsx",
+    ],
+)
+def test_should_keep_the_number_for_files_a_session_never_loads(
+    mod_repository: Path, unshipped_path: str
+) -> None:
+    _commit_mod(mod_repository, "0.6.0", {unshipped_path: "new words"})
+    assert run_policy(mod_repository) == (0, "", "")
