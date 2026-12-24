@@ -11,10 +11,10 @@ const PLANNED_PART = /\b(?:i'll|i will|i'm going to|let me|let's)\b/i
 const ASKS = /\?["')]*$/
 const ENDS_OPEN = /[?:]$/
 const TRAILING_MARK = /[\s.:;,…!]+$/
-const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig'])
+const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig', 'debug', 'format', 'rerun', 'reset'])
 const VERBS = new Set([
   ...DOUBLED,
-  ...'add apply ask audit build bump call capture change check clean clear clone close collect compare compile confirm connect convert copy count create debug delete deploy describe diagnose diff disable document download draft draw edit enable examine execute explain explore extract fetch fill find finish fix follow format gather generate handle identify implement import improve inspect install investigate launch learn list load locate look make mark measure merge migrate monitor move open organize parse pick prepare print profile prove publish pull push query read rebuild record refactor release reload remove rename render replace report reproduce rerun research reset resolve restore review revise rewrite save search see send show simplify sort start store study summarize switch sync take test time trace translate try tune turn update upgrade upload use validate verify view watch write'.split(' '),
+  ...'add apply ask audit build bump call capture change check clean clear clone close collect compare compile confirm connect convert copy count create delete deploy describe diagnose diff disable document download draft draw edit enable examine execute explain explore extract fetch fill find finish fix follow gather generate handle identify implement import improve inspect install investigate launch learn list load locate look make mark measure merge migrate monitor move open organize parse pick prepare print profile prove publish pull push query read rebuild record refactor release reload remove rename render replace report reproduce research resolve restore review revise rewrite save search see send show simplify sort start store study summarize switch sync take test time trace translate try tune turn update upgrade upload use validate verify view watch write'.split(' '),
 ])
 const JOINED_VERB = /\b(and|then) ([a-z]+)\b/g
 const PURPOSE = /\s(?:to|so|because|since|before|after|that)\s/
