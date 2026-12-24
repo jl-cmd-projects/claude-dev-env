@@ -1023,7 +1023,7 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
     floor_call = _floor_open_call(command, folder, is_lone_create)
     if floor_call is not None:
         is_first_create_settled = bool(all_creates) and all_creates[0].is_head_settled
-        is_bypassed = bool(all_creates) and _has_bypass_flag(all_creates[0])
+        is_bypassed = bool(all_calls) and all_calls[0].has_bypass_flag and all_calls[0].branch == floor_call.branch
         is_settled = is_lone_create or is_first_create_settled
         all_calls.append(replace(floor_call, is_head_settled=is_settled, has_bypass_flag=is_bypassed))
     is_settled_by_call: dict[ShellOpenCall, bool] = {}
