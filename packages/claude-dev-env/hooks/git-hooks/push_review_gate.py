@@ -155,7 +155,7 @@ def _branch_key(common_directory: str, remote_ref: str) -> str:
 
 def _remote_key(repo_dir: Path, remote: str) -> str:
     all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
-    return hashlib.sha256("\n".join(all_addresses).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(all_addresses).encode()).hexdigest()
 
 
 def _record_unreviewed_push(log_path: Path, route: str, push_summary: str) -> None:

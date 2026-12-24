@@ -462,6 +462,7 @@ REFUSED_OPEN_DIRECTORY_NAME = "refused-opens"
 UNREVIEWED_LOG_NAME = "unreviewed.log"
 SECOND_TRY_LABEL = "second try"
 BYPASS_FLAG_LABEL = "bypass flag"
+UNCONFIRMED_FLAG_LABEL = "bypass flag, target not confirmed"
 UNREVIEWED_OPEN_MESSAGE = (
     "Merge review gate: {slug} opens a pull request at {head} without a clean review ({route}). "
     "Logged in {log_path}.\n"
@@ -472,10 +473,10 @@ SECOND_TRY_SENTENCE = (
     "`" + BYPASS_ENVIRONMENT_VARIABLE + "=1` in front of `gh pr create`. Each is logged in {log_path}."
 )
 FLAG_ONLY_SENTENCE = (
-    " The gate cannot tell that a second try of this command opens the same commit, so a second try "
-    "is refused too. To go through without a review, run the create as its own command with "
-    "`--head <branch>` and make that open twice, or put `" + BYPASS_ENVIRONMENT_VARIABLE + "=1` in "
-    "front of `gh pr create`. Each is logged in {log_path}."
+    " The gate cannot tell that a second try of this command opens the same commit in the same place, so "
+    "a second try is refused too. To go through without a review, run the create as its own command with "
+    "`--repo <owner/name>`, `--base <branch>` and `--head <branch>` and make that open twice, or put "
+    "`" + BYPASS_ENVIRONMENT_VARIABLE + "=1` in front of `gh pr create`. Each is logged in {log_path}."
 )
 REPOSITORY_SEPARATOR = ","
 RECEIPT_HEAD_KEY = "head"

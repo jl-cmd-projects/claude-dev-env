@@ -7,38 +7,44 @@ so the same open made again is known, while a new commit, branch, base or reposi
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from blocking.merge_review_gate_parts.open_request import OpenRequest
+from blocking.merge_review_gate_parts.open_request import OpenRequest, WithheldCredit
 from blocking.merge_review_gate_parts.receipts import receipt_directory
 from hooks_constants import merge_review_gate_constants as constants
 
 
 def _marker_path(request: OpenRequest) -> Path:
-    all_parts = [request.slug.casefold(), request.head_owner, request.branch, request.head]
-    open_identity = "\n".join(each_part or "" for each_part in [*all_parts, request.base])
-    marker_name = hashlib.sha256(open_identity.encode()).hexdigest()
+    all_parts = [request.slug.casefold(), request.head_owner, request.branch, request.head, request.base]
+    marker_name = hashlib.sha256(json.dumps(all_parts).encode()).hexdigest()
     return receipt_directory() / constants.REFUSED_OPEN_DIRECTORY_NAME / marker_name
 
 
 def _is_repeatable(request: OpenRequest) -> bool:
-    return request.is_head_settled and request.is_push_target_known
+    return (
+        request.is_head_settled
+        and request.is_push_target_known
+        and request.is_head_read_on_github
+        and request.unknown_base_cause in (None, WithheldCredit.NOT_LONE)
+    )
 
 
 def unreviewed_route(request: OpenRequest, has_bypass_flag: bool) -> str | None:
     """Return how an unreviewed open may go through, or None after recording its refusal.
 
-    An open whose head another step in its command may move, or whose push target is unknown,
-    has no second try, since that try may open another commit.
+    An open whose head another step in its command may move, or whose head, push target, host,
+    repository or base the gate could not read, has no second try, since that try may open
+    another commit or open elsewhere. The flag's label says so for such an open.
 
     Args:
         request: The open the tool call asks for.
         has_bypass_flag: Whether the bypass flag stands in front of the create.
     """
     if has_bypass_flag:
-        return constants.BYPASS_FLAG_LABEL
+        return constants.BYPASS_FLAG_LABEL if _is_repeatable(request) else constants.UNCONFIRMED_FLAG_LABEL
     if not _is_repeatable(request):
         return None
     marker_path = _marker_path(request)

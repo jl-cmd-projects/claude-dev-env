@@ -308,7 +308,7 @@ class ShellOpenCall:
             either way, and a command that gives two equal calls keeps False
             when either is False.
         has_bypass_flag: True when ``CLAUDE_REVIEW_GATE_BYPASS=1`` stands in front
-            of the create. Two equal calls keep True only when both carry it.
+            of the create, so a flagged and a plain create are never equal calls.
     """
 
     repository: tuple[str, str] | None
@@ -321,7 +321,7 @@ class ShellOpenCall:
     is_lone_create: bool = field(default=False, compare=False)
     is_plain_words: bool = True
     is_head_settled: bool = field(default=True, compare=False)
-    has_bypass_flag: bool = field(default=False, compare=False)
+    has_bypass_flag: bool = False
 
 
 OpenCall = ToolOpenCall | ShellOpenCall
@@ -496,9 +496,9 @@ def _unknown_base_cause(
         gh pr create --fill -R ghe.example.com/acme/tools -> UNREAD_FLAG
         GH_HOST=ghe.example.com in the gate's environment -> OTHER_HOST
         GH_REPO=evil/tools in the gate's environment      -> SESSION_REPOSITORY
+        no --repo, and a second remote in the folder      -> OTHER_REMOTE
         cd . && gh pr create --fill                       -> NOT_LONE
         no --base and no checkout branch                  -> NO_BASE_OR_BRANCH
-        no --repo, and a second remote in the folder      -> OTHER_REMOTE
         gh pr create --fill --base main, origin alone     -> None
 
     The checks run in that order, and the remote read runs only when every
@@ -510,12 +510,12 @@ def _unknown_base_cause(
         return WithheldCredit.OTHER_HOST
     if _names_another_repository(os.environ.get(GH_REPOSITORY_ENVIRONMENT_NAME), owner, repo):
         return WithheldCredit.SESSION_REPOSITORY
+    if call.repository is None and _resolves_to_another_remote(call.folder):
+        return WithheldCredit.OTHER_REMOTE
     if not call.is_lone_create:
         return WithheldCredit.NOT_LONE
     if call.base is None and branch is None:
         return WithheldCredit.NO_BASE_OR_BRANCH
-    if call.repository is None and _resolves_to_another_remote(call.folder):
-        return WithheldCredit.OTHER_REMOTE
     return None
 
 
@@ -1024,26 +1024,16 @@ def _shell_open_calls(command: str, folder: str | None) -> list[OpenCall]:
         is_settled = is_lone_create or is_first_create_settled
         all_calls.append(replace(floor_call, is_head_settled=is_settled, has_bypass_flag=is_bypassed))
     is_settled_by_call: dict[ShellOpenCall, bool] = {}
-    is_bypassed_by_call: dict[ShellOpenCall, bool] = {}
     for each_call in all_calls:
         is_settled_by_call[each_call] = is_settled_by_call.get(each_call, True) and each_call.is_head_settled
-        is_bypassed_by_call[each_call] = is_bypassed_by_call.get(each_call, True) and each_call.has_bypass_flag
     return [
-        replace(each_call, is_head_settled=each_is_settled, has_bypass_flag=is_bypassed_by_call[each_call])
+        replace(each_call, is_head_settled=each_is_settled)
         for each_call, each_is_settled in is_settled_by_call.items()
     ]
 
 
 def _has_bypass_flag(placed_create: PlacedCreate) -> bool:
-    """Return whether the last ``CLAUDE_REVIEW_GATE_BYPASS=`` in front of a create turns the bypass on.
-
-    ::
-
-        CLAUDE_REVIEW_GATE_BYPASS=1 gh pr create --fill             -> True
-        CLAUDE_REVIEW_GATE_BYPASS=0 gh pr create --fill             -> False
-        export CLAUDE_REVIEW_GATE_BYPASS=1; gh pr create --fill     -> False
-        gh pr create --title CLAUDE_REVIEW_GATE_BYPASS=1            -> False
-    """
+    """Return whether the last ``CLAUDE_REVIEW_GATE_BYPASS=`` in front of a create turns the bypass on."""
     all_words = [unquoted_token(each_word) for each_word in placed_create.all_command_words]
     value_by_name = dict(
         each_prefix.split(ASSIGNMENT_SEPARATOR, 1)
