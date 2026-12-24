@@ -13,7 +13,10 @@ const TOOL = {
 const RESULTS = {
   initialize: request => ({ protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'ccd_turn', version: '1.0.0' } }),
   'tools/list': () => ({ tools: [TOOL] }),
-  'tools/call': () => ({ content: [{ type: 'text', text: 'Plan updated' }] }),
+  'tools/call': request => {
+    const isRefusing = !Array.isArray(request.params.arguments.items ?? [])
+    return { isError: isRefusing, content: [{ type: 'text', text: isRefusing ? 'items must be a list' : 'Plan updated' }] }
+  },
 }
 
 createInterface({ input: process.stdin }).on('line', line => {
