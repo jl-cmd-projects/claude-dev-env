@@ -49,5 +49,6 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
-  { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] }
+  { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
+  { "behaviour": "a live test run leaves no background command running", "sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
 ]
