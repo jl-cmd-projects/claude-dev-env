@@ -43,12 +43,13 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import DENY_DECISION, HOOK_EVENT_NAME
 from hooks_constants.cloud_graphql_gate_constants import GH_API_SUBCOMMAND
 from hooks_constants.gh_api_budget_gate_constants import (
+    ALL_GH_API_READ_METHODS,
     GH_COMMAND_PATH_LENGTH,
     GH_WATCH_OPTION,
     WATCH_PROGRAM_NAME,
 )
 from hooks_constants.gh_argument_lists import all_gh_call_argument_lists, brace_split_segments
-from hooks_constants.gh_command_words import gh_command_words_and_options
+from hooks_constants.gh_command_words import gh_api_method, gh_command_words_and_options
 from hooks_constants.gh_shell_loop_scan import is_tight_gh_loop_text, total_sleep_seconds
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_specific_output_keys import (
@@ -186,13 +187,15 @@ def _is_pr_read(all_command_words: list[str]) -> bool:
 
 
 def _is_watched_or_waited_pr_read(command: str, all_segments: list[list[str]]) -> bool:
-    all_pr_read_options = [
-        all_option_names
-        for all_command_words, all_option_names in map(
-            gh_command_words_and_options, all_gh_call_argument_lists(command)
-        )
-        if _is_pr_read(all_command_words) and ALL_NON_READ_GH_OPTIONS.isdisjoint(all_option_names)
-    ]
+    all_pr_read_options = []
+    for each_arguments in all_gh_call_argument_lists(command):
+        all_command_words, all_option_names = gh_command_words_and_options(each_arguments)
+        if (
+            _is_pr_read(all_command_words)
+            and ALL_NON_READ_GH_OPTIONS.isdisjoint(all_option_names)
+            and gh_api_method(each_arguments) in (None, *ALL_GH_API_READ_METHODS)
+        ):
+            all_pr_read_options.append(all_option_names)
     if not all_pr_read_options:
         return False
     if any(GH_WATCH_OPTION in each_options for each_options in all_pr_read_options):
