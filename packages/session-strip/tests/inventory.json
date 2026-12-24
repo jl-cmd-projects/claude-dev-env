@@ -28,6 +28,12 @@
     "the task tools fill and move the list",
     "the desktop plan tool fills and advances the list"
   ] },
+  { "behaviour": "a refused step call changes no step, so it cannot read done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "a step list Claude Code refuses keeps the steps and does not read done",
+    "task calls Claude Code refuses add, finish and delete nothing",
+    "a task a hook refuses to complete stays open",
+    "a plan call the desktop refuses moves no step"
+  ] },
   { "behaviour": "a long list fits its rows and counts the rest", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a long list keeps the current step and counts the rest"] },
   { "behaviour": "a helper's calls never change the step list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a helper's steps stay off the list"] },
   { "behaviour": "Archive shows when done, archives, and says what the app answered", "sources": ["key:archive"], "file": "e2e/states.e2e.mjs", "tests": [

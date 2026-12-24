@@ -1,4 +1,4 @@
-"""Choose opus at high effort with the full profile on Claude, and defer elsewhere."""
+"""Choose opus at low effort with the full profile on Claude, and defer elsewhere."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def plan_review(all_environment: Mapping[str, str]) -> dict[str, object]:
         all_environment: The process environment.
 
     Returns:
-        Claude selects opus at high effort with the full profile. Every other
+        Claude selects opus at low effort with the full profile. Every other
         runtime defers the model.
     """
     if _is_claude_runtime(all_environment):

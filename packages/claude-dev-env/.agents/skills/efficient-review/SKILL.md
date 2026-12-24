@@ -2,7 +2,7 @@
 name: efficient-review
 description: >-
   Review the current branch from the installed skill. On Claude, the plan
-  selects opus at high effort with the full profile. On any other platform,
+  selects opus at low effort with the full profile. On any other platform,
   the running agent follows the criteria and picks a strong model. Triggers:
   /efficient-review, "efficient review".
 ---
@@ -13,7 +13,7 @@ Review the current branch with the criteria in [reference/criteria.md](reference
 
 ## Claude
 
-When the plan runtime is `claude`, the model is `opus` at `high` effort and the profile is `full` so repository instructions and full review criteria stay loaded. Run the printed command and send the review task on standard input. See [reference/criteria.md](reference/criteria.md).
+When the plan runtime is `claude`, the model is `opus` at `low` effort and the profile is `full` so repository instructions and full review criteria stay loaded. Run the printed command and send the review task on standard input. See [reference/criteria.md](reference/criteria.md).
 
 ## Other platforms
 

@@ -299,3 +299,23 @@ test('an ordinary closing message that mentions a secret can be judged done', as
   }
   await ui.unmount()
 })
+
+test('a refused step call leaves the list as it was', async ($, on) => {
+  let answer: object = { result: {} }
+  on('tool.call', () => answer as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  for (const refusal of [{ result: {}, isError: true }, { deny: 'not allowed' }, { result: { success: false } }]) {
+    answer = refusal
+    await $.tool.call({ tool: 'TodoWrite', todos: 'all' } as never)
+  }
+  const ui = await $.ui.mount(band('desktop'))
+  expect(await ui.find({ type: 'Text', text: /▶ Build it/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
+  await ui.unmount()
+})

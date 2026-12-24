@@ -287,6 +287,9 @@ export function questionAsked(call: ToolCall): string {
   return clean(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
 }
 
+export const isRefused = (answer: { deny?: string; isError?: boolean; result?: unknown }): boolean =>
+  answer.deny !== undefined || answer.isError === true || record(answer.result)['success'] === false
+
 export function taskEvent(call: ToolCall, result: unknown): Event | null {
   const tool = text(call.tool)
   if (call.agentId !== undefined) return null
