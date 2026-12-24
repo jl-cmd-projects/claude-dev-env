@@ -67,6 +67,28 @@ test('the task tools and the desktop plan tool are recorded as steps', async ($,
   expect(steps(now())).toEqual([['Build it', 'completed'], ['Test it', 'in_progress']])
 })
 
+test('words the session files a second time stay with the step they were said in', async ($, on) => {
+  const now = kept(on)
+  const words = 'The cookie expires far too early in every browser.'
+  await plan($, ['Find the cause', 'in_progress'], ['Fix it', 'pending'])
+  await say($, words)
+  await plan($, ['Find the cause', 'completed'], ['Fix it', 'in_progress'])
+  await say($, words)
+  expect(now().steps.map(step => step.learned)).toEqual([words, ''])
+})
+
+test('a record that cannot be saved leaves the strip itself working', async ($, on) => {
+  const asks: string[] = []
+  on('turn.complete', () => ({ text: '' }))
+  on('state.set', (_, e, next) => {
+    if (e.key === 'journal') return { deny: 'full' } as never
+    asks.push(String((e.value as { value: { ask?: string } }).value?.ask))
+    return next(e)
+  })
+  await endTurn($, 'Ship it?')
+  expect(asks.at(-1)).toBe('Ship it?')
+})
+
 test('a question is recorded while it waits, and clears even when its call fails', async ($, on) => {
   const all: Journal[] = []
   const now = kept(on, { AskUserQuestion: new Error('closed') }, all)
@@ -84,7 +106,7 @@ test('an action whose call throws reads stopped', async ($, on) => {
 test('only what a person sends is recorded as a request', async ($, on) => {
   const now = kept(on)
   await prompt($, 'Make the login test pass today')
-  for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation']) await prompt($, 'Some news that nobody typed', kind)
+  for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin', 'auto-continuation', 'observer', 'observer-activity']) await prompt($, 'Some news that nobody typed', kind)
   await prompt($, 'A note the app added itself', 'composer', { isMeta: true })
   expect(now().request).toBe('Make the login test pass today')
   await prompt($, '/review the signup page for bugs', 'composer', { command: { name: 'review', args: '' } })

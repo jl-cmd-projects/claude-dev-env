@@ -102,7 +102,7 @@ export const register: Register = on => {
   })
 
   on('session.append', { door: 'response' }, async ($, e, next) => {
-    if (e.agentId === undefined) await noteWords($, e.message.content)
+    if (e.agentId === undefined) await noteWords($, e)
     return next(e)
   })
 

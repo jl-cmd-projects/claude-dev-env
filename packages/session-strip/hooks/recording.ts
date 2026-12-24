@@ -1,6 +1,7 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
+import type { Journal } from '../types'
 import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
 import type { ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
@@ -11,6 +12,7 @@ import { isFromPerson } from './strip.ts'
 import { safeLine } from './text.ts'
 
 type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown }
+type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
@@ -18,19 +20,24 @@ const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
-const CONTINUED_BY_ITSELF = 'auto-continuation'
+const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
+const wordsRead = new Set<string>()
+
+async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
+  await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
+}
 
 export async function note($: EngineInterface, event: JournalEvent): Promise<void> {
-  await update($, journal, current => record(current, event))
+  await save($, current => record(current, event))
 }
 
 export async function forget($: EngineInterface): Promise<void> {
-  await update($, journal, () => EMPTY_JOURNAL)
+  await save($, () => EMPTY_JOURNAL)
 }
 
 export async function notePrompt($: EngineInterface, prompt: Prompt): Promise<void> {
   const origin = prompt.origin?.kind
-  if (!isFromPerson(origin) || origin === CONTINUED_BY_ITSELF || prompt.isMeta) return
+  if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
   await note($, { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand })
@@ -49,8 +56,10 @@ export async function noteHelperNames($: EngineInterface, tasks: readonly { id: 
   }
 }
 
-export async function noteWords($: EngineInterface, content: readonly { type: string; text?: unknown }[]): Promise<void> {
-  const said = content.map(block => (block.type === 'text' ? String(block.text) : '')).join('\n')
+export async function noteWords($: EngineInterface, { uuid, message }: Row): Promise<void> {
+  if (wordsRead.has(uuid)) return
+  wordsRead.add(uuid)
+  const said = message.content.map(block => (block.type === 'text' ? String(block.text) : '')).join('\n')
   const event = { kind: 'said', intention: intention(said, SENTENCE_LIMIT), learned: finding(said, LEARNED_LIMIT) } as const
   if (event.intention || event.learned) await note($, event)
 }
