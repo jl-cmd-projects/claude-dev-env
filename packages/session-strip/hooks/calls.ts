@@ -1,6 +1,7 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
-import { LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
+import { HIDDEN, LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
+import { isSafeName } from './strip.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
@@ -66,9 +67,11 @@ export const kindAtEnd = (call: ToolCall, answer: ToolAnswer): ActionKind =>
 
 export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
-  const target = redact(text(call[shape.target]))
-  if (shape.kind === 'by answer' && text(call['description'])) return shown(call['description'], LABEL_LIMIT)
+  const description = text(call['description'])
+  const isSafe = isSafeName(description, text(call['command']))
+  if (shape.kind === 'by answer' && description && isSafe) return shown(description, LABEL_LIMIT)
   if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
+  const target = shape.target === 'description' && !isSafe ? HIDDEN : redact(text(call[shape.target]))
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)
 }

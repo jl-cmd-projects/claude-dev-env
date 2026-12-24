@@ -26,7 +26,7 @@ function kept(on: On, replies: Record<string, Reply> = {}, all: Journal[] = []):
 }
 
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
-const bash = ($: Engine, id: string, command: string) => call($, { tool: 'Bash', tool_use_id: id, command, description: `Run ${command}` })
+const bash = ($: Engine, id: string, command: string) => call($, { tool: 'Bash', tool_use_id: id, command, description: 'Check the work' })
 const plan = ($: Engine, ...steps: [string, string][]) => call($, { tool: 'TodoWrite', todos: steps.map(([content, status]) => ({ content, status, activeForm: '' })) })
 const prompt = ($: Engine, text: string, kind = 'composer', extra = {}) => $.prompt.submit({ text, wait: false, origin: { kind }, ...extra } as never)
 const startTurn = ($: Engine) => $.turn.start({ text: '', turnId: 't' })
@@ -48,7 +48,7 @@ test('a turn is recorded: the request, each step, each action, what it said and 
   await plan($, ['Find the cause', 'completed'], ['Fix it', 'in_progress'])
   await bash($, 'b', 'npm test')
   expect(steps(now())).toEqual([['Find the cause', 'completed'], ['Fix it', 'in_progress']])
-  expect(actions(now())).toEqual([['Read login.ts', 'passed'], ['Run npm test', 'failed']])
+  expect(actions(now())).toEqual([['Read login.ts', 'passed'], ['Check the work', 'failed']])
   expect(now().actions.map(action => action.stepId)).toEqual(now().steps.map(step => step.id))
   expect(now().request).toBe('Make the login test pass today')
   expect(now().steps[0]?.learned).toBe('The cookie expires far too early.')
@@ -100,7 +100,7 @@ test('a question is recorded while it waits, and clears even when its call fails
 test('an action whose call throws reads stopped', async ($, on) => {
   const now = kept(on, { boom: new Error('cut off') })
   await bash($, 'a', 'boom').catch(() => undefined)
-  expect(actions(now())).toEqual([['Run boom', 'stopped']])
+  expect(actions(now())).toEqual([['Check the work', 'stopped']])
 })
 
 test('only what a person sends is recorded as a request', async ($, on) => {
@@ -130,6 +130,17 @@ test('a helper is one action that counts its calls, takes its name from the stop
   expect(JSON.stringify(now())).not.toContain('Helper list')
   expect(now().question).toBe('')
   expect(now().now.sentence).toBe('')
+})
+
+test('a background task that repeats its command or looks like a secret names no helper', async ($, on) => {
+  const now = kept(on)
+  const background_tasks = [
+    { id: 'h1', description: 'curl -H Zq7canary example.com', command: 'curl -H Zq7canary example.com' },
+    { id: 'h2', description: 'Log in as bob with pin Zq7canary' },
+  ]
+  for (const { id } of background_tasks) await call($, { tool: 'Read', tool_use_id: id, file_path: '/work/b.ts', agentId: id })
+  await $.classic.Stop({ background_tasks, session_crons: [] } as never)
+  expect(actions(now())).toEqual([['Helper at work', 'running'], ['Helper at work', 'running']])
 })
 
 test('an interrupted turn is recorded as interrupted, and the end of the session empties the record', async ($, on) => {

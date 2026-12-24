@@ -8,7 +8,7 @@ import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
-import { isFromPerson } from './strip.ts'
+import { isFromPerson, isSafeName } from './strip.ts'
 import { safeLine } from './text.ts'
 
 type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown }
@@ -49,9 +49,9 @@ export async function noteEnding($: EngineInterface, { answer, reason, agentId }
   else await note($, { kind: 'turnEnded', isAnswered, question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
 }
 
-export async function noteHelperNames($: EngineInterface, tasks: readonly { id: string; description?: unknown }[]): Promise<void> {
+export async function noteHelperNames($: EngineInterface, tasks: readonly { id: string; description?: string; command?: string }[]): Promise<void> {
   for (const task of tasks) {
-    const name = safeLine(task.description, HELPER_NAME_LIMIT)
+    const name = isSafeName(task.description ?? '', task.command ?? '') ? safeLine(task.description, HELPER_NAME_LIMIT) : ''
     if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
   }
 }
