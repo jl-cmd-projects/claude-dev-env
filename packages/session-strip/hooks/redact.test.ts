@@ -357,6 +357,7 @@ test('words between a name and its sign stay', () => {
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
   expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
   expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
+  expect(redact(`say ${CANARY}, password\uff1a ${CANARY.slice(0, 3)}\u0000${CANARY.slice(3)}`)).toBe('say [hidden], password: [hidden]')
 })
 
 test('a long run that mixes letters and digits is hidden unless it is spelled in words', () => {

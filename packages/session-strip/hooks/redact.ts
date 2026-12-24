@@ -128,8 +128,8 @@ const STRINGS_AND_STRAYS = [
   { quote: '"', inside: '(?:[^"\\\\\\n]|\\\\[^\\n])', stray: '(?<!\\\\)"' },
   { quote: "'", inside: "[^'\\n]", stray: "(?<!\\w)'|'(?!\\w)" },
 ].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
-const FLAG_AT_THE_END = new RegExp(`(?<![\\w-])-(?=p\\\\?["']$)`)
-const AFTER_A_STRING = new RegExp(`[\\s\\])},;:.|/"'\`\\\\]`)
+const FLAG_AT_THE_END = /(?<![\w-])-(?=p\\?["']$)/
+const AFTER_A_STRING = /[\s\])},;:.|/"'`\\]/
 const SET_ASIDE = '\ue001'
 const asideInALine = (line: string): string =>
   STRINGS_AND_STRAYS.reduce((text, parts) => {
@@ -149,7 +149,7 @@ const MAY_HOLD_A_SECRET = new RegExp(
     ...SECRET_WORDS,
     ...KEY_NAMES,
     'bearer|authorization',
-    '://(?:\\S{0,200}@|[^\\s/:]{0,200}:(?!\\d))',
+    ':\\/\\/(?:\\S{0,200}@|[^\\s/:]{0,200}:(?!\\d))',
     '(?<!\\S)-(?:[pu]\\S|-user\\b|u\\s{1,8}\\S{1,100}:)',
     '(?:sshpass|mysql\\w{0,8}|mariadb)\\b.{0,200}\\s-p',
     '\\b(?:sk|gh[ops]|github_pat|xox[abp]|AKIA)[-\\w]{8}',
@@ -338,11 +338,10 @@ const reworded = ({ joined, spaced }: Readings, change: (said: string) => string
 
 function afterWideSigns(original: Readings, first: Readings): Readings {
   const { joined, spaced } = reworded(original, withPlainSigns)
-  const found = new Set<string>()
-  masked(joined, BY_NAME, found)
-  masked(spaced, BY_NAME, found)
-  const signed = reworded(first, withPlainSigns)
   const isDivided = spaced.text !== joined.text
+  const found = new Set<string>()
+  for (const reading of isDivided ? [joined, spaced] : [joined]) masked(reading, BY_NAME, found)
+  const signed = reworded(first, withPlainSigns)
   const values = [...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), ...(isDivided ? value.split(/\s+/) : [])])
   return layered({ joined: withoutFound(signed.joined, values, 'value'), spaced: withoutFound(signed.spaced, values, 'value') }, BY_NAME)
 }
