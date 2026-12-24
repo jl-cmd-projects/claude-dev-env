@@ -87,7 +87,36 @@ const MORE_SECRETS: Record<string, string> = {
   'a private key named with a space': `private key: ${CANARY}`,
   'an access key named with a space': `Access key = ${CANARY}`,
   'a secret key named with a space': `secret key:\n${CANARY}`,
+  'a login after bundled flags': `fetch -su admin:${CANARY} https://a.test`,
+  'a quoted login after bundled flags': `fetch -sSLu "admin:my ${CANARY}" https://a.test`,
+  'a login attached to bundled flags': `fetch -suadmin:${CANARY} https://a.test`,
+  'a container login': `docker login -u bob -p ${CANARY} host.test`,
+  'an attached container login': `podman login host.test -p${CANARY}`,
+  'a chart login': `helm registry login host.test -u bob -p '${CANARY}'`,
+  'a cloud login': `az login --service-principal -u app -p ${CANARY} --tenant t`,
+  'a cache login': `redis-cli -h db -a ${CANARY} ping`,
+  'an auth line in a settings file': `//host.test/:_auth=${CANARY}`,
+  'an auth environment line': `REDIS_AUTH=${CANARY}`,
+  'an auth header': `X-Auth: ${CANARY}`,
+  'a quoted auth field': `{"auth": "${CANARY}"}`,
+  'an auth flag': `deploy --auth ${CANARY}`,
+  'a camel case auth name': `redisAuth=${CANARY}`,
+  'a password that is now something': `The password is now ${CANARY}`,
+  'a password that was set to something': `The password was set to ${CANARY}`,
+  'a password that is still something': `The password is still: ${CANARY}`,
+  'a password that is now something on the next line': `The password is now\nother ${CANARY}`,
+  'a password that is now something quoted': `The password is now "other ${CANARY}"`,
+  'a passphrase of several words': `The passphrase is correct horse ${CANARY} staple`,
+  'a new passphrase of several words': `The passphrase is now set to correct horse battery ${CANARY}`,
 }
+
+test('ordinary sentences near these names keep their words', () => {
+  for (const said of ['auth: fix the login page', 'fix(auth): keep the session', 'Ask the author: is it done', 'docker run -p 80:80 app', 'Fix docker login on Windows', 'tar -xu notes', 'ps -eu root', 'redis-cli ping -a', 'Write the passphrase prompt'])
+    expect(redact(said)).toBe(said)
+  expect(redact('The passphrase is required for the deploy step')).toBe('The passphrase is [hidden] for the deploy step')
+  expect(redact('The passphrase is correct horse battery staple for the vault')).toBe('The passphrase is [hidden] for the vault')
+  expect(redact('The password is still valid for a week')).toBe('The password is still [hidden] for a week')
+})
 
 test('the words after a value stay when the value ends', () => {
   expect(redact('https://a.test/?token=abc&page=1')).toBe('https://a.test/?token=[hidden]&page=1')
@@ -362,7 +391,7 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b']
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth']
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()

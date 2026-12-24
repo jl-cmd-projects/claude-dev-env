@@ -25,17 +25,23 @@ const KEY_NAMES = ['(?:api|access|private|auth|secret)[ _-]?key']
 const NAMES_NOT_SAID_IN_PROSE = ['pwd', 'credential', 'cookie']
 const SHORT_NAME = `(?:(?<![A-Za-z])${anyCase('(?:pin|otp)')}|${CAMEL_SHORT_NAME})[sS]?(?![a-z])`
 const PASS_NAME = `(?<!${anyCase('(?:by|com|sur)')})${anyCase('pass')}(?![A-Za-z])`
-const SECRET_NAME = `(?:${anyCase([...SECRET_WORDS, ...KEY_NAMES].join('|'))}|${PASS_NAME}|${SHORT_NAME})`
+const BARE_AUTH_TITLE = `(?!(?<=(?<![\\w."'-])${anyCase('auth')})[*\`]{0,3}[^\\S\\n]{0,200}:)`
+const AUTH_NAME = `(?:(?<![A-Za-z])(?:${anyCase('auth')})|(?<=[a-z0-9])Auth)(?![A-Za-z])${BARE_AUTH_TITLE}`
+const SECRET_NAME = `(?:${anyCase([...SECRET_WORDS, ...KEY_NAMES].join('|'))}|${PASS_NAME}|${AUTH_NAME}|${SHORT_NAME})`
 const SAID_WORDS = [...SECRET_WORDS.filter(word => !NAMES_NOT_SAID_IN_PROSE.includes(word)), 'api key']
 const SAID_NAME = `(?:\\b${anyCase(`(?:${SAID_WORDS.join('|')})`)}|${SHORT_NAME})`
+
+const STILL = `(?:${anyCase('(?:now|still|currently)')}|${anyCase('(?:set|changed|reset)')}\\s+${anyCase('to')})`
+const SAYS = `(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
+const PROSE = anyCase('(?:a|an|the|and|or|but|so|for|from|of|on|in|at|by|to|as|if|with|when|while|until|before|after|because|then|than|that|this|it|we|you|they|is|was|are|be|not)')
 
 const GAP = '[^\\S\\n]'
 const SAME_LINE = '[^\\S\\r\\n]{0,200}'
 const QUOTED = `\\\\"[^"\\n]*"|"(?:\\\\.|[^"\\\\\\n])*"|'[^'\\n]*'`
 const SHELL_VALUE = `(?:(?:${QUOTED}|\\\\[\\s\\S]?|[^\\s"'\\\\])+(?:["'][\\s\\S]*)?|["'][\\s\\S]*)`
-const LOGIN_FLAG = new RegExp(`((?<![\\w-])(?:-u|--user)[\\s=]+)${SHELL_VALUE}`, 'g')
-const ATTACHED_LOGIN_FLAG = new RegExp(`((?<![\\w-])-u)(?=["'][^"'\\n]{0,100}["']?:|(?:\\\\.|[^\\s:"'\\\\-])(?:\\\\.|[^\\s:\\\\]){0,100}:)${SHELL_VALUE}`, 'g')
-const PASSWORD_FLAG = new RegExp(`(\\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\\b[^\\n|;&]{0,200}?\\s-p[ \\t]*)${SHELL_VALUE}`, 'g')
+const LOGIN_FLAG = new RegExp(`((?<![\\w-])(?:(?:-u|--user)[\\s=]+|-[A-Za-z]{1,8}u\\s+(?=["']?[^\\s"':]{1,100}["']?:\\S)))${SHELL_VALUE}`, 'g')
+const ATTACHED_LOGIN_FLAG = new RegExp(`((?<![\\w-])-[sSfLkivgG]{0,8}u)(?=["'][^"'\\n]{0,100}["']?:|(?:\\\\.|[^\\s:"'\\\\-])(?:\\\\.|[^\\s:\\\\]){0,100}:)${SHELL_VALUE}`, 'g')
+const PASSWORD_FLAG = new RegExp(`((?:\\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\\b[^\\n|;&]{0,200}?\\s-p|\\b(?:docker|podman|helm|az)\\b[^\\n|;&]{0,200}?\\slogin\\b[^\\n|;&]{0,200}?\\s-p|\\bredis-cli\\b[^\\n|;&]{0,200}?\\s-a)[ \\t=]*)${SHELL_VALUE}`, 'g')
 const NAMED = `(?<![\\w.-])[\\w.-]{0,80}?${SECRET_NAME}[\\w.-]{0,80}`
 const EQUALS = `[*\`]{0,3}${SAME_LINE}={1,3}>?${SAME_LINE}`
 const IN_A_QUERY = `(?:://|(?<!\\S)/)\\S{0,300}[?&]`
@@ -57,9 +63,10 @@ const MARK = `[*\`]{0,3}\\\\?["']?${GAP}{0,200}[:=]{1,3}>?[*\`]{0,3}`
 const OPEN_AUTHORIZATION = `${anyCase('authorization')}${MARK}(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED})`
 const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED}${MARK}|${SECRET_FLAG}(?=\\s))${OPEN_VALUE}|${OPEN_AUTHORIZATION})\\s*)\\S[\\s\\S]*`)
 const ALL_AFTER_OPEN_WORDS = new RegExp(
-  `(${SAID_NAME}[*\`]{0,3}(?:\\s+(?:${anyCase('is|was|to')}):?[^\\S\\n]*\\n\\s*|\\s+(?:(?:${anyCase('is|was|to')}):?\\s+)?(?=\\\\?["'\\u2018\\u201c])))\\S[\\s\\S]*`,
+  `(${SAID_NAME}[*\`]{0,3}(?:\\s+${SAYS}[^\\S\\n]*\\n\\s*|\\s+(?:${SAYS}\\s+)?(?=\\\\?["'\\u2018\\u201c])))\\S[\\s\\S]*`,
 )
-const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+(?:${anyCase('is|was|to')}):?\\s+)\\S+`, 'g')
+const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\])\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
+const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)\\S+`, 'g')
 const NAMED_BEFORE_A_VALUE = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+)(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`, 'g')
 const KNOWN_TOKEN =
   /\b(?:sk-[\w-]{8,}|[sr]k_(?:live|test)_\w+|whsec_\w+|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{12,}|xox[a-z]-[\w-]{8,}|xapp-[\w-]{8,}|A(?:KIA|SIA)[A-Z0-9]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|npm_\w{20,}|eyJ[\w-]{8,}(?:\.[\w-]+){1,2})/g
@@ -103,6 +110,7 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [QUOTED_NAME_BY_COLON, ''],
   [NAMED_BY_COLON, ''],
   [NAMED_BY_FLAG, ''],
+  [PASSPHRASE_IN_WORDS, ''],
   [NAMED_IN_WORDS, ''],
   [NAMED_BEFORE_A_VALUE, ''],
   [KNOWN_TOKEN, ''],
