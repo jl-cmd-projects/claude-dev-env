@@ -229,6 +229,7 @@ const TAGS_CALLS_AND_KEYS = [
   `<password token: a>\n  ${CANARY}\n</password>`,
   ...['', '/', '.', ';', ':my ', '\\"my '].map(first => `7z x backup.7z -o"/tmp/out/" -p"${first}${CANARY}"`),
   `7z x -o"/tmp/a\\"b/" -p"/${CANARY}"`,
+  `The password is staging\uff1a abcdef12" "-cache_key2=x+=${CANARY}`,
   ...["don't", "users'", "O'Brien", "'tis", "'90s"].flatMap(word => [`${word} 7z x -o'/tmp/out/' -p'/${CANARY}'`, `${word} 7z x -p'/${CANARY}'`]),
   ...['24"', '24 "', '"a";'].flatMap(word => [`${word} 7z x -o"/tmp/out/" -p"/${CANARY}"`, `${word} 7z x -p"/${CANARY}"`]),
   `ssh_key=abc,${CANARY}`,
