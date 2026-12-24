@@ -107,7 +107,13 @@ const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 const NAMED_TAG = new RegExp(`(<((?:[\\w.-]{1,40}:)?${NAMED})(?:\\s[^<>]{0,200})?>)[\\s\\S]+?(?=</\\2\\s*>)`, 'g')
-const NAMED_CALL = new RegExp(`(${NAMED}\\()(?=[^)\\n]{0,200}["'\`])(?:${QUOTED}|\\([^()\\n]*\\)|[^)\\n])+`, 'g')
+const CALL_DEPTH = 4
+const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\))*`, `(?:${piece})*`)
+const NO_QUOTE = '[^()\\n"\'`]'
+const CALL_STRING = ['"', "'", '`'].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`).join('|')
+const CALL_PIECE = `\\\\"[^"\\n]*"|${CALL_STRING}|(?!\\\\")${NO_QUOTE}`
+const CLOSES_WITH_NO_QUOTE = `${withNestedCalls(NO_QUOTE)}\\)`
+const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?=[^\\n"'\`]*["'\`])(?:${withNestedCalls(CALL_PIECE)}(?=[)\\n]|$)|[^\\n]*)`, 'g')
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
