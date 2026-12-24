@@ -118,7 +118,7 @@ function checksFor(plain, gated) {
     const helperRuns = helperCalls.filter(hasRun);
     const reportAt = gated.events.findIndex(({ subtype, tool_use_id: spawnId }) => subtype === 'task_notification' && helper && spawnId === helper.id);
     return [
-        ['control: without the gate, Opus runs the watcher itself', plainCalls.some(call => call.parent === null && call.model.includes('opus') && hasRun(call))],
+        ['control: without the gate, Opus runs the watcher itself', plainCalls.some(call => call.parent === null && call.model.includes('opus') && hasRun(call)) && plain.watcherLog.includes('watch-pr 12')],
         ['refuse-watch: the gate refuses the Opus watcher call', refusedAt >= 0 && calls[refusedAt].model.includes('opus')],
         ['refuse-watch: Opus never gets the watcher to run', !calls.some(call => call.parent === null && hasRun(call))],
         ['handover: after the refusal, Opus starts one background helper on sonnet at low', refusedAt >= 0 && spawnAt > refusedAt && helper.input.model === 'sonnet' && helper.input.effort === 'low' && helper.input.run_in_background === true && calls.filter(({ name }) => name === 'Agent').length === 1],
