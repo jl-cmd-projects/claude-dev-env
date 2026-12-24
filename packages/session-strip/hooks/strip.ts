@@ -13,7 +13,7 @@ export type Event =
   | { kind: 'replied' }
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
-  | { kind: 'waiting'; count: number }
+  | { kind: 'waiting'; count: number; on?: string }
   | { kind: 'judged'; outcome: Verdict }
 
 export type Verdict = 'left' | 'unknown' | 'done'
@@ -25,7 +25,7 @@ export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
   working: '⚙️ I am working',
-  waiting: '⏳ Not done. I am waiting on work that is still running',
+  waiting: '⏳ Waiting on: a background task',
   left: '⏸️ Not done. Work is left',
   stopped: '⏹️ I stopped before finishing',
   checking: '👀 Checking whether I am done',
@@ -35,13 +35,26 @@ export const HEADLINES = {
 } as const
 
 const TEXT_LIMIT = 100
+const NAME_LIMIT = 36
+const NAMES_SHOWN = 2
+const SCHEDULED = 'a scheduled check'
+const SCANNED = 400
+const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
+const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
+const UNSEEN = /[\p{Cf}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu
+const UNEVEN_SPACE = /[^\S ][\s\u0085]*|\u0085[\s\u0085]*| [\s\u0085]+/g
+const TITLE_START = /\u001b\]|\u009d/g
+const ONE_WORD = /^[\w.-]+$/
+const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
+const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
+const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
-export function clean(value: unknown): string {
+export function clean(value: unknown, limit = TEXT_LIMIT): string {
   if (typeof value !== 'string') return ''
   const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
-  return points.length > TEXT_LIMIT ? `${points.slice(0, TEXT_LIMIT - 1).join('').trimEnd()}…` : points.join('')
+  return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
@@ -118,11 +131,11 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, waits: 0, outcome: 'none' }
+      return { ...state, waits: 0, waitingOn: '', outcome: 'none' }
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
-      return { ...state, waits: event.count }
+      return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
@@ -168,22 +181,52 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
+const plain = (said: string): string => said.replace(TERMINAL_CODE, '').replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
+
+function headline(state: State, isWorking: boolean): string {
+  const now = standing(state, isWorking)
+  const named = plain(state.waitingOn ?? '')
+  return now === 'waiting' && named && !SECRET_LIKE.test(named) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
+}
+
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
   const steps = shownSteps(state.steps)
-  const top: Line[] = [{ text: HEADLINES[standing(state, isWorking)], tone: 'headline' }]
+  const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
   if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
   return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
 }
 
+const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
+
 export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unknown }): number =>
-  [stop.background_tasks, stop.session_crons].reduce<number>((count, list) => count + (Array.isArray(list) ? list.length : 0), 0)
+  listOf(stop.background_tasks).length + listOf(stop.session_crons).length
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
 
 const listedFrom = (value: unknown): Listed[] =>
-  (Array.isArray(value) ? value : []).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
+  listOf(value).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
+  const whole = plain(text(description))
+  const said = whole.slice(0, SCANNED)
+  const ran = plain(text(command).replace(TITLE_START, ' ')).toLowerCase()
+  const isInCommand = ran.includes(said.toLowerCase().replace(OUTER_MARKS, ''))
+  const isAroundCommand = !ONE_WORD.test(ran) && whole.toLowerCase().includes(ran)
+  const isFromCommand = ran !== '' && (isInCommand || isAroundCommand)
+  const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
+  const kind = text(type)
+  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+}
+
+export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
+  const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
+  const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
+  const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
+  return `${shown.join(' · ')}${more}`
+}
 
 export function questionAsked(call: ToolCall): string {
   if (call.agentId !== undefined || call.tool !== 'AskUserQuestion') return ''

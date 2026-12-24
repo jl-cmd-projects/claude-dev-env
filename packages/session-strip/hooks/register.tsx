@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, isFromPerson, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -83,7 +83,7 @@ export const register: Register = on => {
   })
 
   on('classic.Stop', async ($, e, next) => {
-    await apply($, { kind: 'waiting', count: waitsIn(e) })
+    await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
     return next(e)
   })
 
