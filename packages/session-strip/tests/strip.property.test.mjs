@@ -224,6 +224,8 @@ test('a command or a secret never reaches the waiting line or the saved state', 
   assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy ${canary}\n`, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ description: `deploy  ${canary} now`, command: `cd app\ndeploy\t${canary}\n  now`, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ description: `Run deploy ${canary} again`, command: `deploy \n ${canary}`, type: 'shell' }] }), 'a command')
+  const long = `deploy ${canary} ${'--with more '.repeat(40)}`
+  assert.equal(waitingOn({ background_tasks: [{ description: `Run ${long}`, command: long, type: 'shell' }] }), 'a command')
   assert.equal(waitingOn({ background_tasks: [{ command: canary, type: canary }] }), 'a background task')
 })
 

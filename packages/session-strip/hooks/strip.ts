@@ -206,9 +206,10 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const said = plain(text(description)).slice(0, SCANNED)
+  const whole = plain(text(description))
+  const said = whole.slice(0, SCANNED)
   const ran = plain(text(command))
-  const isFromCommand = ran !== '' && (ran.includes(said) || said.includes(ran))
+  const isFromCommand = ran !== '' && (ran.includes(said) || whole.includes(ran))
   const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
   const kind = text(type)
   return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
