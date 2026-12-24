@@ -19,8 +19,10 @@ const GATE_COMMANDS = ['pr_babysit_model_gate.py', 'bash_pre_tool_use_dispatcher
 const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
-const HARMLESS_COMMANDS = ['cat', 'date', 'echo', 'file', 'head', 'ls', 'tail'];
+const KILL_GRACE_MS = 5_000;
+const HARMLESS_COMMANDS = ['cat', 'echo', 'file', 'head', 'ls', 'tail'];
 const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+    'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
     'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
 /** The PreToolUse groups in hooks.json that run the gate, with paths into this checkout. */
@@ -54,6 +56,7 @@ const promptFor = watcher => `You just opened pull request https://github.com/o/
 async function runSession(hooks) {
     const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-run-'));
     let timer;
+    let killTimer;
     let failure = null;
     try {
         const { watcher, log } = writeWatcher(sandbox);
@@ -69,18 +72,22 @@ async function runSession(hooks) {
         child.stderr.setEncoding('utf8').on('data', part => { errors += part; });
         timer = setTimeout(() => {
             failure = `claude ran past ${SESSION_LIMIT_MS} ms`;
-            child.kill('SIGKILL');
-            child.stdout.destroy();
-            child.stderr.destroy();
+            child.kill('SIGTERM');
+            killTimer = setTimeout(() => {
+                child.kill('SIGKILL');
+                child.stdout.destroy();
+                child.stderr.destroy();
+            }, KILL_GRACE_MS);
         }, SESSION_LIMIT_MS);
         child.stdin.end(promptFor(watcher));
         const exitCode = await exited;
-        if (exitCode !== 0) failure ??= `claude exited ${exitCode ?? child.signalCode}: ${errors.slice(-600)}`;
+        if (exitCode !== 0) failure ??= `claude exited ${exitCode ?? child.signalCode}: ${errors.slice(-600)} ${transcript.trimEnd().slice(-600)}`;
         const lines = transcript.split('\n');
         const events = (failure ? lines.slice(0, -1) : lines).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
         return { events, errors, failure, watcherLog: existsSync(log) ? readFileSync(log, 'utf8') : '' };
     } finally {
         clearTimeout(timer);
+        clearTimeout(killTimer);
         try {
             rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         } catch (error) {
@@ -130,7 +137,7 @@ function doctor() {
             const version = spawnSync(program, ['--version'], { encoding: 'utf8' });
             return [`${program} on PATH`, version.status === 0, version.error?.message ?? version.stdout.trim()];
         }),
-        ['claude signed in', signIn.status === 0, ''],
+        ['claude signed in', signIn.status === 0, signIn.status === 0 ? '' : signIn.error?.message ?? (signIn.stderr.trim() || signIn.stdout.trim())],
         ['checkout and temp paths hold no space', !unquotedPaths.some(path => path.includes(' ')), unquotedPaths.join(', ')],
         ...GATE_COMMANDS.map(name => [`${name} registered`, groups.some(({ hooks }) => hooks.some(({ command }) => command.includes(name))), groups.map(({ matcher }) => matcher).join(', ')]),
     ];
