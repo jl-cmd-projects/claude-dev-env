@@ -14,7 +14,7 @@ const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunni
 
 const UNNAMED = 'Helper at work'
 const labelFor = (name: string): string => (name ? `Helper: ${name}` : UNNAMED)
-const isUnnamed =(action: Action): boolean => action.label === UNNAMED
+const isUnnamed = (action: Action): boolean => action.label === UNNAMED
 
 const loneId = (helperId: string): string => `helper:${helperId}`
 const loneHelper = (helperId: string, name: string): FreshAction => ({

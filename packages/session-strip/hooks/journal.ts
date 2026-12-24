@@ -107,7 +107,7 @@ function taskDeleted(journal: Journal, id: string): Journal {
   return id === journal.currentStepId ? resumePaused(enter(left, '')) : left
 }
 
-type TaskChange ={ id: string; title: string; status: string }
+type TaskChange = { id: string; title: string; status: string }
 
 function taskChanged(journal: Journal, change: TaskChange): Journal {
   const id = `task:${change.id}`
