@@ -23,7 +23,7 @@ Only one model per host babysits a pull request: Sonnet at low effort on Claude 
 Preconditions:
 
 - `node`, `python3` and a signed-in `claude` are on `PATH`. A run starts two Opus sessions and one Sonnet helper on the signed-in plan.
-- `node .agents/skills/verify/scripts/verify-babysit-handover.mjs doctor` prints `Doctor command: ready`. It fails on a signed-out `claude` and on a checkout or temporary folder path that holds a space.
+- `node .agents/skills/verify/scripts/verify-babysit-handover.mjs doctor` prints `Doctor command: ready`. It fails on a signed-out `claude` and on a checkout or temporary folder path that holds a space or a shell character.
 
 - **Run the handover.** Run `node .agents/skills/verify/scripts/verify-babysit-handover.mjs run` from the repository root. It asks Opus to babysit a stand-in pull request, once without hooks and once with the gate groups from `hooks/hooks.json`. Exit code `0`, and the output ends with `7/7 checks passed` and an `Evidence:` path.
 - **Read `refuse-watch`, `handover`, `helper-pass` and `sleep`.** All seven lines are `PASS`. `gated-calls.json` lists each tool call with its model and result: the refused Opus call, the `Agent` call with `sonnet`, `low` and `run_in_background`, then the helper's watcher run. `plain-calls.json` shows Opus running the watcher itself.

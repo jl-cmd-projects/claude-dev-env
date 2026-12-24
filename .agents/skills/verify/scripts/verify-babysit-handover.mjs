@@ -20,6 +20,7 @@ const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
 const KILL_GRACE_MS = 5_000;
+const SHELL_SAFE_PATH = /^[\w./\\:~-]+$/;
 const HARMLESS_COMMANDS = ['cat', 'echo', 'file', 'head', 'ls', 'tail'];
 const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
     'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
@@ -130,7 +131,7 @@ function checksFor(plain, gated) {
 
 function doctor() {
     const groups = gateGroups();
-    const signIn = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', env: sessionEnvironment(), timeout: 30_000 });
+    const signIn = spawnSync('claude', ['--setting-sources', 'local', 'auth', 'status'], { cwd: tmpdir(), encoding: 'utf8', env: sessionEnvironment(), timeout: 30_000 });
     const unquotedPaths = [PACKAGE, tmpdir()];
     const checks = [
         ...['claude', 'python3'].map(program => {
@@ -138,7 +139,7 @@ function doctor() {
             return [`${program} on PATH`, version.status === 0, version.error?.message ?? version.stdout.trim()];
         }),
         ['claude signed in', signIn.status === 0, signIn.status === 0 ? '' : signIn.error?.message ?? (signIn.stderr.trim() || signIn.stdout.trim())],
-        ['checkout and temp paths hold no space', !unquotedPaths.some(path => path.includes(' ')), unquotedPaths.join(', ')],
+        ['checkout and temp paths are shell safe', unquotedPaths.every(path => SHELL_SAFE_PATH.test(path)), unquotedPaths.join(', ')],
         ...GATE_COMMANDS.map(name => [`${name} registered`, groups.some(({ hooks }) => hooks.some(({ command }) => command.includes(name))), groups.map(({ matcher }) => matcher).join(', ')]),
     ];
     for (const [name, isMet, detail] of checks) console.log(`${isMet ? 'PASS' : 'FAIL'} ${name} ${detail}`);
