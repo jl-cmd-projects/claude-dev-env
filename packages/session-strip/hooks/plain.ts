@@ -10,6 +10,7 @@ const HALT = /^stop\b/i
 const PLANNED_PART = /\b(?:i'll|i will|let me|let's|(?:i'm|i am) [a-z]+ing)\b/i
 const ASKS = /\?["')]*$/
 const ENDS_OPEN = /[?:]$/
+const CURLY_APOSTROPHE = /\u2019/g
 const TRAILING_MARK = /[\s.:;,…!]+$/
 const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig', 'debug', 'format', 'rerun', 'reset', 'skip', 'pin', 'grab', 'stub', 'step', 'spin', 'scrub', 'unwrap', 'flag'])
 const VERBS = new Set([
@@ -78,40 +79,40 @@ export function firstSentence(said: string, limit: number): string {
 export const closingQuestion = (answer: string, limit: number): string =>
   clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
 
-const COMMAND_NAME = /^\s*\/[\w:.-]+\s*/
-
-export function requestWords(said: string, isCommand: boolean): string {
-  const safe = redact(said)
-  if (!isCommand) return safe
-  const words = safe.replace(COMMAND_NAME, '').trim()
-  return wordCount(words) >= FEWEST_WORDS ? words : `Run ${safe.trim()}`
-}
-
 const PLEASANTRY = /^(?:(?:please|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me)\s+)+/i
 const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those', 'just', 'please'])
 const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which'])
 
 const FEWEST_KEPT = 2
 
+const isJoining = (word = ''): boolean => CONNECTORS.has(word.toLowerCase()) || ARTICLES.has(word.toLowerCase())
+
+function cutToFit(words: readonly string[], most: number): string {
+  if (words.length <= most) return words.join(' ').replace(TRAILING_MARK, '')
+  const cut = words.slice(0, most)
+  const joint = cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase()))
+  const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
+  while (kept.length > 1 && isJoining(kept.at(-1))) kept.pop()
+  return kept.join(' ').replace(TRAILING_MARK, '')
+}
+
 export function fewWords(said: string, most: number): string {
   const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/).filter((word, index, all) => word && (index === all.length - 1 || !ARTICLES.has(word.toLowerCase())))
-  const cut = words.slice(0, most)
-  const joint = words.length > most ? cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase())) : -1
-  const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
-  while (words.length > most && kept.length > 1 && CONNECTORS.has((kept.at(-1) ?? '').toLowerCase())) kept.pop()
-  return capitalized(kept.join(' ').replace(TRAILING_MARK, ''))
+  return capitalized(cutToFit(words, most))
 }
 
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|\w\.\w|^--?\w|[a-z][A-Z]/
 
-export function bigPicture(said: string, most: number): string {
+function untechnical(said: string): string[] {
   const words = redact(said).split(/\s+/).filter(Boolean)
   const technicalAt = words.findIndex(word => TECHNICAL_WORD.test(word))
-  if (technicalAt === -1) return fewWords(said, most)
+  if (technicalAt === -1) return words
   const opening = words.slice(0, technicalAt)
-  while (CONNECTORS.has((opening.at(-1) ?? '').toLowerCase()) || ARTICLES.has((opening.at(-1) ?? '').toLowerCase())) opening.pop()
-  return opening.length < FEWEST_KEPT ? '' : fewWords(opening.join(' '), most)
+  while (isJoining(opening.at(-1))) opening.pop()
+  return opening.length < FEWEST_KEPT ? [] : opening
 }
+
+export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said).join(' '), most)
 
 export function openingWords(said: string, most: number): string {
   const safe = redact(said)
@@ -128,3 +129,40 @@ const EMPTY_WORDS = new Set(
 export const isVague = (label: string): boolean => label.toLowerCase().split(/[^\p{L}\p{N}]+/u).every(word => word === '' || EMPTY_WORDS.has(word))
 
 export const specific = (label: string): string => (isVague(label) ? '' : label)
+
+const SENTENCE_END = /[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
+const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
+const STATE_WORDS = new Set(
+  "i you we he she they is are am was were isn't aren't wasn't weren't has have had does did doesn't don't didn't fails failed passes passed works worked breaks broke looks looked seems seemed went got will won't can cannot can't would should could".split(' '),
+)
+const CHAT_OBJECTS = new Set('again ahead back going good great here him her me now over please sense there us waiting well them'.split(' '))
+
+export function isStatement(said: string): boolean {
+  const words = said.replace(CURLY_APOSTROPHE, "'").toLowerCase().split(/[\s,]+/).filter(Boolean)
+  const clauseAt = words.findIndex(word => SUBCLAUSE.has(word))
+  return words.slice(0, clauseAt === -1 ? words.length : clauseAt).some((word, index) => STATE_WORDS.has(word) && !ARTICLES.has(words[index - 1] ?? ''))
+}
+
+export function instruction(said: string): string {
+  const opening = redact(said).trim().split(SENTENCE_END)[0] ?? ''
+  const body = opening.replace(OPENING_WORD, '')
+  const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
+  const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
+  const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
+  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || COMMAND.test(asked)) && !isStatement(asked)
+  const isNamed = !isVague(object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
+  return isAsked && isNamed ? asked : ''
+}
+
+export const shortRequest = (said: string, most: number): string => cutToFit(untechnical(instruction(said)), most)
+
+const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
+
+export function requestWords(said: string, isCommand: boolean): string {
+  const safe = redact(said)
+  if (!isCommand) return safe
+  const name = COMMAND_NAME.exec(safe)?.[1] ?? ''
+  const words = safe.replace(COMMAND_NAME, '').trim()
+  if (words && VERBS.has(name)) return `${name} ${words}`
+  return wordCount(words) >= FEWEST_WORDS || instruction(words) ? words : `Run ${safe.trim()}`
+}

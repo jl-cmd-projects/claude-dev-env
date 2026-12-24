@@ -1,0 +1,101 @@
+import type { Action, Journal } from '../types'
+import { bigPicture } from './plain.ts'
+import { STEP_WORDS, actionsOf, isPlanStep, stepsOf } from './view.ts'
+import type { Mark, StepView } from './view.ts'
+
+export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
+type Span = { label: string; steps: readonly StepView[] }
+
+const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as const
+const UNDERSTAND = 0
+const MAKE = 1
+const CHECK = 2
+const UNNAMED_PART = 'Part of the plan'
+export const MOVES = ACTS.length
+
+export const isPlanned = (journal: Journal): boolean => journal.steps.some(isPlanStep)
+
+const movedIds = (journal: Journal): Set<string> => new Set(journal.moves.flatMap(move => move.stepIds))
+
+export function needsMoves(journal: Journal): boolean {
+  if (!isPlanned(journal)) return journal.moves.length === 0
+  const moved = movedIds(journal)
+  return journal.steps.some(step => isPlanStep(step) && !moved.has(step.id))
+}
+
+function currentIn(steps: readonly StepView[]): number {
+  const underWay = steps.findIndex(step => step.status === 'in_progress')
+  return underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay
+}
+
+function namedFrom(steps: readonly StepView[], planIds: ReadonlySet<string>): string {
+  const planned = steps.filter(step => planIds.has(step.id))
+  const spoken = planned[currentIn(planned)] ?? planned.at(-1)
+  return [spoken, ...planned, ...steps].map(step => bigPicture(step?.title ?? '', STEP_WORDS)).find(Boolean) ?? UNNAMED_PART
+}
+
+function evenSpans(steps: readonly StepView[]): Span[] {
+  const count = Math.min(MOVES, steps.length)
+  const edge = (index: number): number => Math.round((index * steps.length) / count)
+  return Array.from({ length: count }, (_, index) => ({ label: '', steps: steps.slice(edge(index), edge(index + 1)) }))
+}
+
+function namedSpans(journal: Journal, steps: readonly StepView[]): Span[] {
+  const held = journal.moves.map(({ label }) => ({ label: bigPicture(label, STEP_WORDS), steps: [] as StepView[] }))
+  let place = 0
+  for (const step of steps) {
+    const named = journal.moves.findIndex(move => move.stepIds.includes(step.id))
+    place = named === -1 ? place : named
+    held[place]?.steps.push(step)
+  }
+  return held.filter(span => span.steps.length > 0)
+}
+
+function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
+  const steps = stepsOf(journal)
+  const moved = movedIds(journal)
+  const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
+  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps)
+  const isDone = (span: Span): boolean => span.steps.every(step => step.status === 'completed')
+  const underWay = spans.findIndex(span => span.steps.some(step => step.status === 'in_progress'))
+  const now = underWay === -1 ? spans.findIndex(span => !isDone(span)) : underWay
+  return spans.map((span, index) => ({
+    id: String(index),
+    label: span.label || namedFrom(span.steps, planIds),
+    mark: isWorking && index === now ? 'now' : isDone(span) ? 'done' : 'planned',
+    steps: span.steps,
+  }))
+}
+
+function actAfter(act: number, action: Action): number {
+  if (action.kind === 'change') return MAKE
+  return action.kind === 'run' && act !== UNDERSTAND ? CHECK : act
+}
+
+function actNames(journal: Journal): readonly string[] {
+  const named = journal.moves.map(move => bigPicture(move.label, STEP_WORDS)).filter(Boolean)
+  return named.length === MOVES && new Set(named).size === MOVES ? named : ACTS
+}
+
+function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
+  const held: Action[][] = ACTS.map(() => [])
+  let now = UNDERSTAND
+  for (const action of actionsOf(journal)) {
+    now = actAfter(now, action)
+    held[now]?.push(action)
+  }
+  return actNames(journal).map((label, index) => {
+    const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
+    const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length > 0 ? 'done' : 'planned'
+    return { id: String(index), label, mark, steps }
+  })
+}
+
+export const movesOf = (journal: Journal, isWorking: boolean): MoveView[] =>
+  isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking)
+
+export function stepMarksOf(move: MoveView): Mark[] {
+  if (move.steps.length === 0 || move.mark === 'done') return Array.from({ length: Math.max(1, move.steps.length) }, () => move.mark)
+  const current = Math.max(0, currentIn(move.steps))
+  return move.steps.map((step, index) => (move.mark === 'now' && index === current ? 'now' : step.status === 'completed' ? 'done' : 'planned'))
+}

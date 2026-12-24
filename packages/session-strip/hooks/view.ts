@@ -1,0 +1,50 @@
+import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
+import { bigPicture, doing, instruction, isStatement, shortRequest } from './plain.ts'
+import { unspoken } from './text.ts'
+
+export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
+export type Mark = 'done' | 'now' | 'planned'
+
+export const NOW_WORDS = 6
+export const ADDS_WORDS = 6
+export const STEP_WORDS = 3
+const GOAL_WORDS = 8
+
+const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
+const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
+const STATUS_WORD = /^(?:i'm|i've|we're|still|waiting|done|paused|stopped|working|blocked|finished)\b/i
+const FINISHING = 'Finishing up'
+const WORKING = 'Working on your request'
+
+function workIn(actions: readonly Action[]): string {
+  const countOf = (kind: ActionKind): number => actions.filter(action => action.kind === kind).length
+  return WORK_BY_KIND[KINDS.reduce((most, kind) => (countOf(kind) > countOf(most) ? kind : most))]
+}
+
+export const actionsOf = (journal: Journal): readonly Action[] => {
+  const stepIds = new Set(journal.steps.map(step => step.id))
+  return journal.actions.filter(action => stepIds.has(action.stepId))
+}
+
+export function stepsOf(journal: Journal, actions: readonly Action[] = journal.actions): StepView[] {
+  const isShown = (step: RecordStep): boolean => step.title !== '' || step.origin === 'grouped'
+  return journal.steps.filter(isShown).map(step => {
+    const held = actions.filter(action => action.stepId === step.id)
+    return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, actions: held }
+  })
+}
+
+export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== ''
+
+const gainOf = ({ adds }: Journal): string => (STATUS_WORD.test(adds) || isStatement(adds) ? '' : bigPicture(adds, ADDS_WORDS))
+
+export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequest(journal.goal || journal.request, GOAL_WORDS)
+
+export function doingOf(journal: Journal): string {
+  if (journal.steps.some(isPlanStep) && journal.steps.every(step => step.status === 'completed')) return FINISHING
+  const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')
+  const title = unspoken(current?.title ?? '')
+  const asked = instruction(journal.goal || journal.request)
+  const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
+  return said.map(words => bigPicture(words, NOW_WORDS)).find(Boolean) ?? WORKING
+}
