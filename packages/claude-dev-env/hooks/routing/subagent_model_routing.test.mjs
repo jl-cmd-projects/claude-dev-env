@@ -76,6 +76,15 @@ test('preserves every non-routing tool field', () => {
     });
 });
 
+test('leaves a Sol Low pull request babysitter as it is', () => {
+    const toolInput = { model: 'gpt-6.2-sol', reasoning_effort: 'low', message: 'Read /x/worker.md before anything else.\nBabysit pull request https://example.test/1' };
+
+    assert.deepEqual(buildSubagentModelRoutingResponse(buildHookPayload(toolInput)), {});
+
+    const otherWork = buildSubagentModelRoutingResponse(buildHookPayload({ ...toolInput, message: 'Fix the build' }));
+    assert.equal(otherWork.hookSpecificOutput.updatedInput.model, 'gpt-5.6-luna');
+});
+
 test('passes unrelated tool calls through', () => {
     const hookResponse = buildSubagentModelRoutingResponse({
         tool_name: 'Task',

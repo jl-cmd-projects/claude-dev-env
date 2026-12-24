@@ -63,6 +63,7 @@ ALL_ACTION_BOUNDARY_SEGMENTS = frozenset(
 ALL_ACTION_BOUNDARY_PREFIXES = ("deny_", "block_", "ask_")
 ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/bash_pre_tool_use_dispatcher.py",
+    "blocking/pr_babysit_model_gate.py",
     "blocking/pr_lifecycle_skill_gate.py",
     "blocking/merge_review_gate.py",
     "blocking/pull_request_judge.py",
