@@ -7,6 +7,7 @@ import re
 PACKAGES_PREFIX = "packages/"
 JSON_SUFFIX = ".json"
 MODULES_KEY = "modules"
+PLUGIN_MANIFEST_SUFFIX = "/.claude-plugin/plugin.json"
 TEST_FILE_MARKER = ".test."
 ALL_TEST_FOLDERS: frozenset[str] = frozenset({"e2e", "tests"})
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
@@ -30,16 +31,34 @@ ALL_SCANNED_SUFFIXES: frozenset[str] = frozenset(
     }
 )
 
+ALL_IMPORT_ENDINGS = (
+    "",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    "/index.ts",
+    "/index.tsx",
+    "/index.js",
+)
+OWN_IMPORT_PATTERN = re.compile(r"""\b(?:from|import)\s*\(?\s*['"](\.[^'"\n]+)['"]""")
+
 PICTURE_TOOL_PATTERN = re.compile(
-    r"""['"`](?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)['"`]"""
+    r"""['"`](?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)"""
+    r"""(?:[/@][\w./^~-]*)?['"`]"""
     r"|^\s*(?:from|import)\s+(?:playwright|pyppeteer|selenium)\b"
-    r"|\bplaywright\s+screenshot\b|--screenshot\b"
+    r"|\bplaywright(?:@[\w.^~-]+)?\s+(?:screenshot|pdf)\b|--screenshot\b"
     r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
     re.MULTILINE,
 )
-MARKUP_PAGE_PATTERN = re.compile(
-    r"(?i:<!doctype)\b|<(?:html|body)\b"
-    r"|<(?:div|pre|span|svg|table)\b[^>\n]*>?\s*\$?\{"
+MARKUP_PATTERN = re.compile(
+    r"(?i:<!doctype)\b|<(?:html|body)(?:\s[^<>\n]{0,200})?>"
+    r"|<(?:div|pre|span|svg|table)\b"
+)
+BUILT_MARKUP_PATTERN = re.compile(
+    r"(?i:<!doctype)\b|<(?:html|body|div|pre|span|svg|table)\b"
+    r"""(?:[^`]{0,500}\$\{|[^'"\n]{0,500}['"]\s*\+)"""
 )
 STAND_IN_PATTERN = re.compile(
     r"""createServer\s*\(|http\.Server\s*\(|serverInfo|['"`]tools/(?:call|list)['"`]"""

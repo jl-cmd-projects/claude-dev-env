@@ -20,9 +20,11 @@ from repository_policy_test_support import (
 _NAMES_A_MODULE = '{ "modules": ["./register.tsx"] }'
 _MOD_FILES = {
     "packages/strip/hooks/hooks.json": _NAMES_A_MODULE,
-    "packages/strip/hooks/register.tsx": "on('ui.render', { component: 'AbovePrompt' }, draw)",
-    "packages/strip/hooks/pictures.ts": "export const icon = '<svg><circle/></svg>'",
-    "packages/strip/hooks/places.ts": "export const TESTS = /playwright|pytest/",
+    "packages/strip/hooks/register.tsx": (
+        "import { icon } from '../src/icon'\nimport { TOOLS } from './places.ts'\n"
+        "on('ui.render', { component: 'AbovePrompt' }, draw)"
+    ),
+    "packages/strip/hooks/places.ts": "export const TOOLS = ['pytest', 'jest', 'playwright']",
     "packages/strip/e2e/desktop-app.json": "[]",
 }
 _FILES_TO_LEAVE_ALONE = {
@@ -35,12 +37,17 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/quiet/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
     "packages/strip/.vscode/settings.json": '{ "modules": "all" } // a note',
+    "packages/strip/deep.json": "[" * 200_000,
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
     "packages/strip/e2e/run.sh": "npx playwright test",
-    "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'",
-    "packages/strip/hooks/redact.test.ts": "redact('<div>key</div>')",
-    "packages/strip/src/icon.tsx": "export const icon = <svg><circle/></svg>",
+    "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'; i<body.length",
+    "packages/strip/hooks/redact.test.ts": "redact('<body><div>key</div></body>')",
+    "packages/strip/src/icon.tsx": "import './mark'\nexport const icon = <svg><circle/></svg>",
+    "packages/strip/src/mark/index.ts": "export const mark = `<svg width=\"${SIZE}\">`",
     "packages/strip/src/rows.ts": "read<Table, { id: string }>(rows)",
+    "packages/page/skills/sample/template/hooks/hooks.json": _NAMES_A_MODULE,
+    "packages/page/skills/sample/template/hooks/register.tsx": "on('tool.call', keep)",
+    "packages/page/tests/shots.mjs": "import { chromium } from 'playwright'",
     "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
 _DRAWING_HELPERS = {
@@ -61,7 +68,13 @@ _DRAWING_HELPERS = {
     "packages/strip/e2e/shots.sh": "npx playwright screenshot page",
     "packages/strip/e2e/rows.mjs": "`<table>${rows}</table>`",
     "packages/strip/e2e/screen.mjs": '`<pre style="font:${font}">`',
-    "packages/strip/hooks/render.mjs": "await import('playwright')",
+    "packages/strip/e2e/joined.mjs": "'<div>' + row + '</div>'",
+    "packages/strip/e2e/newest.sh": "npx playwright@latest screenshot page",
+    "packages/strip/e2e/split.mjs": "`<div\\n  style=${style}>`",
+    "packages/strip/e2e/subpath.mjs": "import { chromium } from 'playwright/test'",
+    "packages/strip/hooks/picture.test.ts": "expect('<div>' + row).toBe(picture)",
+    "packages/strip/hooks/bars.test.ts": "`<svg><rect width=\"${wide}\"/></svg>`",
+    "packages/strip/hooks/render.mjs": "const page = '<!doctype html>'",
     "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div>${row}</div>`).toBe(picture)",
 }
 _STAND_INS = {
@@ -85,6 +98,7 @@ _STAND_INS = {
     "packages/strip/e2e/host.mjs": "new http.Server(answer)",
     "packages/strip/e2e/kit.mjs": "new McpServer(kit)",
     "packages/strip/e2e/calls.mjs": "if (method === `tools/call`) answer()",
+    "packages/strip/hooks/server.mjs": "createServer(answer)",
     "packages/strip/e2e/plan.mjs": "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
 }
 _OWN_PICTURE = "defect: this file draws its own picture of a mod"
@@ -134,12 +148,24 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         "packages/tick/hooks/hooks.json": _NAMES_A_MODULE,
         "packages/tick/hooks/register.tsx": "import { draw } from '../src/draw'",
         "packages/tick/src/draw.tsx": "on(`ui.render`, draw)",
+        "packages/kit/samples/tock/.claude-plugin/plugin.json": "{}",
+        "packages/kit/samples/tock/a/b/hooks.json": _NAMES_A_MODULE,
+        "packages/kit/samples/tock/a/b/register.tsx": "on('ui.render', draw)",
+        "packages/lone/hooks.json": _NAMES_A_MODULE,
+        "packages/lone/register.tsx": "on('ui.render', draw)",
     }
     del all_files["packages/strip/e2e/desktop-app.json"]
     _assert_refused(
         _commit_files(tmp_path, all_files),
         dict.fromkeys(
-            ("packages/strip", "packages/tail", "packages/tick", "packages/tray"),
+            (
+                "packages/kit/samples/tock",
+                "packages/lone",
+                "packages/strip",
+                "packages/tail",
+                "packages/tick",
+                "packages/tray",
+            ),
             _NO_APP_RUN,
         ),
     )
