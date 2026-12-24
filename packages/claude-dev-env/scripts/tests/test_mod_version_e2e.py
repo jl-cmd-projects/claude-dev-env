@@ -108,12 +108,15 @@ def test_should_refuse_a_return_to_an_older_number(mod_repository: Path) -> None
     _assert_reused(mod_repository, "0.6.0")
 
 
-def test_should_refuse_two_branches_that_took_one_number(mod_repository: Path) -> None:
+@pytest.mark.parametrize("merge_strategy", ["ort", "ours"])
+def test_should_refuse_two_branches_that_took_one_number(
+    mod_repository: Path, merge_strategy: str
+) -> None:
     run_git(mod_repository, ("checkout", "-q", "-b", "other"))
     _commit_mod(mod_repository, "0.6.1", {"hooks/steps.ts": "steps"})
     run_git(mod_repository, ("checkout", "-q", "main"))
     _commit_mod(mod_repository, "0.6.1", {_DRAWING: "green mark"})
-    run_git(mod_repository, ("merge", "-q", "--no-edit", "other"))
+    run_git(mod_repository, ("merge", "-q", "--no-edit", "-s", merge_strategy, "other"))
     _assert_reused(mod_repository, "0.6.1")
 
 
@@ -160,6 +163,19 @@ def test_should_refuse_a_number_a_preview_branch_took(
     _assert_reused(clone, "0.6.1")
 
     _commit_mod(clone, "0.6.2", {})
+    assert run_policy(clone) == (0, "", "")
+
+
+def test_should_pass_a_branch_that_left_main_before_main_raised_the_number(
+    mod_repository: Path, tmp_path: Path
+) -> None:
+    run_git(mod_repository, ("checkout", "-q", "-b", "strip--preview"))
+    _commit_mod(mod_repository, "0.6.0", {_DRAWING: "red mark"})
+    run_git(mod_repository, ("checkout", "-q", "main"))
+    clone = tmp_path / "clone"
+    run_git(tmp_path, ("clone", "-q", mod_repository.as_uri(), str(clone)))
+    _commit_mod(mod_repository, "0.6.1", {_DRAWING: "blue mark"})
+    run_git(clone, ("fetch", "-q", "origin"))
     assert run_policy(clone) == (0, "", "")
 
 

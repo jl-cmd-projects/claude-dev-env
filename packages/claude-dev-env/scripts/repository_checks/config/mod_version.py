@@ -19,7 +19,8 @@ ALL_UNSHIPPED_PATHSPECS = (
     ":(exclude){mod}/LICENSE",
 )
 HEAD_REVISION = "HEAD"
-ALL_MOD_HISTORY_ARGUMENTS = ("log", "--full-history", "--format=%H", HEAD_REVISION)
+ALL_MOD_HISTORY_ARGUMENTS = ("rev-list", "--full-history", HEAD_REVISION)
+ALL_BRANCH_POINT_ARGUMENTS = ("merge-base", HEAD_REVISION)
 PREVIEW_BRANCHES_ARGUMENT = "--glob=refs/remotes/*preview*"
 ALL_MAIN_BRANCH_ARGUMENTS = (
     "for-each-ref",

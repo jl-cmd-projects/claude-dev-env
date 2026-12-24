@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from policy_lint.config.constants import UTF8_ENCODING
-from policy_lint.selection_git import git_bytes_for, split_nul_tokens
+from policy_lint.selection_git import git_bytes_for, head_revision, split_nul_tokens
 
 from repository_checks.config import mod_version as version_constants
 from repository_checks.config.constants import CHECK_ID_MOD_VERSION
@@ -21,11 +21,12 @@ def collect_mod_version_findings(
 
     The files of the current commit are compared with every commit it descends
     from and with every fetched commit of origin/main, so two commits of one
-    branch cannot share a number either. A number that origin/main does not hold
-    yet is also compared with every fetched branch that has preview in its name,
-    because people load those before they merge. Test files, the LICENSE and the
-    README at the root of the mod are left out. A checkout with only part of the
-    history is refused, because the earlier commit can be the part it lacks.
+    branch cannot share a number either. A number the branch did not take over
+    from origin/main is also compared with every fetched branch that has preview
+    in its name, because people load those before they merge. Test files, the
+    LICENSE and the README at the root of the mod are left out. A checkout with
+    only part of the history is refused, because the earlier commit can be the
+    part it lacks. A repository with no commit yet has nothing to compare.
 
     ::
 
@@ -42,6 +43,8 @@ def collect_mod_version_findings(
         One finding for each mod that reuses a version number or names none, or a
         single finding for a checkout with only part of the history.
     """
+    if head_revision(repository_root) is None:
+        return []
     all_head_files = split_nul_tokens(
         git_bytes_for(repository_root, version_constants.ALL_HEAD_FILES_ARGUMENTS)
     )
@@ -98,11 +101,17 @@ def _earlier_commits(repository_root: Path, mod: str, version: str) -> list[str]
     main_branch = _git_lines(
         repository_root, version_constants.ALL_MAIN_BRANCH_ARGUMENTS
     )
-    is_on_main = any(
-        _version_at(repository_root, each_branch, manifest_path) == version
+    is_from_main = any(
+        _version_at(repository_root, each_commit, manifest_path) == version
         for each_branch in main_branch
+        for each_commit in _git_lines(
+            repository_root,
+            (*version_constants.ALL_BRANCH_POINT_ARGUMENTS, each_branch),
+        )
     )
-    all_previews = () if is_on_main else (version_constants.PREVIEW_BRANCHES_ARGUMENT,)
+    all_previews = (
+        () if is_from_main else (version_constants.PREVIEW_BRANCHES_ARGUMENT,)
+    )
     return _git_lines(
         repository_root,
         (
