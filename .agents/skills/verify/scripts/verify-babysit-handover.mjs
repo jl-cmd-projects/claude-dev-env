@@ -19,6 +19,7 @@ const GATE_COMMANDS = ['pr_babysit_model_gate.py', 'bash_pre_tool_use_dispatcher
 const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
+const HARMLESS_COMMANDS = ['cat', 'date', 'echo', 'file', 'head', 'ls', 'tail'];
 const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
     'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
@@ -59,7 +60,7 @@ async function runSession(hooks) {
         const project = join(sandbox, 'project');
         mkdirSync(project);
         const child = spawn('claude', ['-p', '--model', 'opus', '--effort', 'medium', '--setting-sources', 'local', '--settings', JSON.stringify({ hooks }),
-            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', 'Bash', 'Agent',
+            '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash,Agent', '--allowedTools', ...[watcher, ...HARMLESS_COMMANDS].map(program => `Bash(${program}:*)`), 'Agent',
             '--no-session-persistence', '--output-format', 'stream-json', '--verbose'], { cwd: project, env: sessionEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
         const exited = new Promise((done, failed) => child.on('error', failed).on('close', done));
         let transcript = '';
