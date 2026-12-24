@@ -7,7 +7,7 @@ import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { PLUGIN, buttonsIn, cleanups, textIn, until } from './session.mjs'
 import { agent, ask, bash, calls, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
-import { startModel } from './model.mjs'
+import { gate, startModel } from './model.mjs'
 
 const ROW = {
   ready: '💬 Ready for your message',
@@ -28,6 +28,13 @@ async function turn(t, replies, options = {}) {
   set.model.script('#go', replies)
   await set.session.ask(REQUEST)
   return set
+}
+
+async function heldCheck(t, options = {}) {
+  const verdict = gate()
+  const set = await turn(t, [says('Merged.')], { side: () => ({ hold: verdict.wait, text: FINISHED }), ...options })
+  await set.session.reads(ROW.checking)
+  return { set, verdict }
 }
 
 function copyOfPlugin(box) {
@@ -150,24 +157,14 @@ describe('live strip', { concurrency: 8 }, () => {
   })
 
   test('the strip says it is checking until the verdict lands', async t => {
-    const set = await stage(t)
-    const verdict = set.gate()
-    set.model.onSide(async () => (await verdict.wait, { text: FINISHED }))
-    set.model.script('#go', [says('Merged.')])
-    await set.session.ask(REQUEST)
-    await set.session.reads(ROW.checking)
+    const { set, verdict } = await heldCheck(t)
     verdict.open()
     await set.session.reads(ROW.done)
   })
 
   test('code saved during the check reloads and reads could not tell', async t => {
     let folder
-    const set = await stage(t, { env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' }, pluginCopy: box => (folder = copyOfPlugin(box)) })
-    const verdict = set.gate()
-    set.model.onSide(async () => (await verdict.wait, { text: FINISHED }))
-    set.model.script('#go', [says('Merged.')])
-    await set.session.ask(REQUEST)
-    await set.session.reads(ROW.checking)
+    const { set } = await heldCheck(t, { env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' }, pluginCopy: box => (folder = copyOfPlugin(box)) })
     const register = path.join(folder, 'hooks', 'register.tsx')
     await reload(set, register, `${fs.readFileSync(register, 'utf8')}\n`)
     await set.session.reads(ROW.unknown)

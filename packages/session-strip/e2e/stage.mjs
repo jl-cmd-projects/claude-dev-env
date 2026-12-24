@@ -47,11 +47,6 @@ export async function stage(t, options = {}) {
     model,
     session,
     file,
-    gate() {
-      const made = gate()
-      gates.push(made)
-      return made
-    },
     held(extra = {}) {
       const made = gate()
       gates.push(made)
