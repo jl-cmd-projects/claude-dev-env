@@ -17,7 +17,7 @@ These calls count as babysitting::
     mcp__x__subscribe_pr_activity                    a pull request subscription
     watch-pr 12                                      the watcher, without --status-only
     gh pr checks 12 --watch                          a watch command
-    while :; do gh pr checks 12; sleep 60; done      a PR read beside a wait of 10 seconds or more
+    while :; do gh pr checks 12; sleep 60; done      a PR read in a tight loop or beside 10 seconds of sleep
     watch -n 60 gh pr view 12                        a PR read under watch
 
 One read, such as ``gh pr view 12``, passes. A payload with no model, or with a
@@ -266,11 +266,12 @@ def deny_reason(all_payload_fields: dict[str, object]) -> str | None:
     tool_input = all_payload_fields.get("tool_input")
     if not isinstance(model, str) or not isinstance(tool_input, dict):
         return None
-    babysitter = _host_babysitter(model.lower())
+    lowered_model = model.lower()
+    babysitter = _host_babysitter(lowered_model)
     if babysitter is None or not is_babysit_call(str(all_payload_fields.get("tool_name")), tool_input):
         return None
     effort = _current_effort(all_payload_fields, babysitter)
-    if _may_babysit(model.lower(), effort, babysitter):
+    if _may_babysit(lowered_model, effort, babysitter):
         return None
     return DENY_REASON_TEMPLATE.format(
         model_word=babysitter.model_word.capitalize(),

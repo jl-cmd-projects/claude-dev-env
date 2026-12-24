@@ -1,8 +1,0 @@
-{
-  "rule_id": "validators",
-  "file_path": "packages/claude-dev-env/hooks/blocking/pr_babysit_model_gate.py",
-  "message": "packages/claude-dev-env/hooks/blocking/pr_babysit_model_gate.py:112: Function '_codex_turn_effort' has nesting depth 4 (max 2)",
-  "check_id": "validators/nesting-depth",
-  "severity": "smell",
-  "origin_commit": "47137abc7aa5a12836c5c5d06d4c742caf8d5405"
-}
