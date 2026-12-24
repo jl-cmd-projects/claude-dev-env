@@ -1,0 +1,51 @@
+name: Windows app probe
+
+on:
+  push:
+    branches: [claude/desktop-app-windows-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  picture:
+    name: ${{ matrix.name }} ${{ matrix.theme }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [probe, e6644bf6f, 258a3949a]
+        theme: [light]
+    env:
+      WANTED: 19.58133.0
+      CLAUDE_CODE_ENABLE_TODO_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the mod
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\mods | Out-Null
+          if ('${{ matrix.name }}' -eq 'probe') { Copy-Item -Recurse windows-probe\probe C:\mods\mod }
+          else {
+            git archive --format=zip --output=C:\mods\mod.zip '${{ matrix.name }}:packages/session-strip'
+            Expand-Archive C:\mods\mod.zip C:\mods\mod
+          }
+          Get-ChildItem C:\mods\mod -Force
+      - name: Install the app
+        shell: powershell
+        run: ./windows-probe/install.ps1
+      - name: Install the command line
+        shell: pwsh
+        run: npm install --global @anthropic-ai/claude-code
+      - name: Drive the app
+        shell: pwsh
+        run: ./windows-probe/drive.ps1 -Mod C:\mods\mod -Name '${{ matrix.name }}' -Theme '${{ matrix.theme }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}-${{ matrix.theme }}
+          path: out
