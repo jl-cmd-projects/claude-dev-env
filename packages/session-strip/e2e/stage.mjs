@@ -30,15 +30,16 @@ export async function stage(t, options = {}) {
     fs.writeFileSync(file, content)
   }
   if (options.side) model.onSide(options.side)
-  if (options.planTool || options.notesTool) {
+  if (options.planTool || options.notesTool || options.archiveTool) {
     const servers = {
       ...(options.planTool ? { ccd_turn: { command: process.execPath, args: [path.join(HERE, 'plan-server.mjs')] } } : {}),
+      ...(options.archiveTool ? { ccd_session_mgmt: { command: process.execPath, args: [path.join(HERE, 'archive-server.mjs'), options.archiveTool] } } : {}),
       ...(options.notesTool ? { team_notes: { command: process.execPath, args: [path.join(HERE, 'notes-server.mjs')] } } : {}),
     }
     fs.writeFileSync(path.join(box.work, '.mcp.json'), JSON.stringify({ mcpServers: servers }))
     fs.writeFileSync(path.join(box.home, '.claude', 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }))
   }
-  const session = await startSession({ defer, model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)] : (options.plugins ?? [PLUGIN]), allow: options.allow, surface: options.surface, tasks: options.tasks, env: options.env })
+  const session = await startSession({ defer, model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)].flat() : (options.plugins ?? [PLUGIN]), allow: options.allow, surface: options.surface, tasks: options.tasks, env: options.env })
   const gates = []
   defer(() => gates.forEach(each => each.open()))
   const file = name => path.join(box.work, name)
@@ -46,6 +47,11 @@ export async function stage(t, options = {}) {
     model,
     session,
     file,
+    gate() {
+      const made = gate()
+      gates.push(made)
+      return made
+    },
     held(extra = {}) {
       const made = gate()
       gates.push(made)
