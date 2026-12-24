@@ -26,7 +26,7 @@ MISSING_OUTCOME_REASON = (
 )
 MISSING_BLOCKER_CLAUSE_REASON = (
     "The brief has no blocker clause. Add `On a blocker: try other routes that "
-    "reach the outcome; hand the user a step only when it needs their hands.` "
+    "reach the outcome; ask the user nothing, and report what is left to me.` "
     "Name any route as `Suggested route: <route>`, a default the worker may leave."
 )
 REFUSAL_PREFIX = "Spawn refused before the worker starts."

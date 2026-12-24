@@ -20,7 +20,7 @@ ROUTE_ONLY_BRIEF = "Run X on the PC via RC and send me the output."
 GOOD_BRIEF = (
     "Outcome: the user has X's output in this thread. Suggested route: RC on the PC. "
     "On a blocker: try the bridge, a cloud run, or another route that reaches the "
-    "outcome; hand the user a step only when it needs their hands."
+    "outcome; ask the user nothing, and report what is left to me."
 )
 OUTCOME_ONLY_BRIEF = (
     "Outcome: the user has X's output in this thread. Suggested route: RC on the PC."

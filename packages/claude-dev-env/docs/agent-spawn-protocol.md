@@ -21,7 +21,7 @@ May change: <exact files, or none for read-only work>
 Leave alone: <files and actions out of scope>
 Checked so far: <facts you confirmed, with file:line or commit>
 Suggested route: <a starting point the worker may change>
-On a blocker: Try another permitted route, then report the obstacle and its evidence. Hand the user only a step that needs them.
+On a blocker: Try another permitted route, then report the obstacle and its evidence to the lead session. Ask the user nothing, show no card, and finish the rest.
 
 Done when:
 1. <what anyone can observe, and the command that shows it>
