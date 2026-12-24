@@ -41,9 +41,12 @@ const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
 const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
+const STRING_CODE = /(?:\u001bP|\u0090)[^\u001b\u009c]*|\u001b(?:[$-/]+[0-~]?|\\)/g
 const UNSEEN = /[\p{Cf}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu
 const UNEVEN_SPACE = /[^\S ][\s\u0085]*|\u0085[\s\u0085]*| [\s\u0085]+/g
 const TITLE_START = /\u001b\]|\u009d/g
+const STRING_START = /\u001b[\]P]|[\u0090\u009d]/g
+const NAME_BREAK = / · | \+\d+ more$/
 const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
@@ -181,12 +184,17 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
-const plain = (said: string): string => said.replace(TERMINAL_CODE, '').replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
+const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
+const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
+const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
+const readings = (said: string): string[] => [plain(said), uncoloured(said), visible(said)]
+const looksSecret = (name: string): boolean => SECRET_LIKE.test(name)
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
-  const named = plain(state.waitingOn ?? '')
-  return now === 'waiting' && named && !SECRET_LIKE.test(named) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
+  const saved = state.waitingOn ?? ''
+  const named = plain(saved)
+  return now === 'waiting' && named && !readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
 }
 
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
@@ -208,17 +216,30 @@ const listedFrom = (value: unknown): Listed[] =>
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+function shortName(safe: string): string {
+  let limit = NAME_LIMIT
+  while (looksSecret(clean(safe, limit))) limit -= 1
+  return clean(safe, limit)
+}
+
+function repeats(whole: string, command: string): boolean {
+  const ran = command.toLowerCase()
+  const isInCommand = ran.includes(whole.slice(0, SCANNED).toLowerCase().replace(OUTER_MARKS, ''))
+  const isAroundCommand = !ONE_WORD.test(ran) && whole.toLowerCase().includes(ran)
+  return ran !== '' && (isInCommand || isAroundCommand)
+}
+
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
-  const whole = plain(text(description))
-  const said = whole.slice(0, SCANNED)
-  const ran = plain(text(command).replace(TITLE_START, ' ')).toLowerCase()
-  const isInCommand = ran.includes(said.toLowerCase().replace(OUTER_MARKS, ''))
-  const isAroundCommand = !ONE_WORD.test(ran) && whole.toLowerCase().includes(ran)
-  const isFromCommand = ran !== '' && (isInCommand || isAroundCommand)
-  const isSafe = !isFromCommand && !SECRET_LIKE.test(said)
+  const said = text(description)
+  const ran = text(command)
+  const isFromCommand =
+    repeats(plain(said), plain(ran.replace(STRING_START, ' '))) ||
+    repeats(uncoloured(said), uncoloured(ran.replace(TITLE_START, ' '))) ||
+    repeats(visible(said), visible(ran))
+  const isSafe = !isFromCommand && !readings(said).some(looksSecret)
   const kind = text(type)
-  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return (isSafe ? shortName(plain(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {

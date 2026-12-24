@@ -214,6 +214,7 @@ test('a description that repeats its command, or marks a secret in one of these 
     `se\u001b[31mcret ${canary}`,
     `coo\ufeffkie ${canary}`,
     `${'\u200b'.repeat(500)}password ${canary}`,
+    `deploy ${canary} ${'then wait '.repeat(50)}password`,
     `passwd ${canary}`,
     `passphrase ${canary}`,
     `passcode ${canary}`,
@@ -279,6 +280,50 @@ test('a terminal title with no end is left out of the row', () => {
   assert.equal(waitingOn({ background_tasks: [{ description: '\u001b]0;build', type: 'shell' }] }), 'a command')
 })
 
+test('charset codes and device strings are left out of the row', () => {
+  const held = [
+    '\u001b(BRun\u001b)0 the\u001b$(C tests',
+    '\u001bP1$r0m\u001b\\Run the tests',
+    '\u0090q#0\u009cRun the tests',
+    'Run the tests\u001bPq#0',
+    'Run the \u001bPtmux;\u001b\u001b]0;build\u0007\u001b\\tests',
+  ]
+  for (const said of held) {
+    assert.equal(headline(stopped({ background_tasks: [{ description: said }] })), '⏳ Waiting on: Run the tests', JSON.stringify(said))
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, '⏳ Waiting on: Run the tests', JSON.stringify(said))
+  }
+})
+
+test('a secret word split by a code, or partly taken by one, still hides the name', () => {
+  const held = [
+    'pass\u001b(Bword Zq7canary',
+    'to\u001bPq#0\u001b\\ken Zq7canary',
+    'to\u0090q#0\u009cken Zq7canary',
+    '\u001b(password Zq7canary',
+    '\u001b[password Zq7canary',
+    '\u001bPpassword\u001b\\ Zq7canary',
+    '\u001b(to\u001b[1mken Zq7canary',
+    '\u001bPto\u001b[1mken Zq7canary',
+  ]
+  for (const said of held) {
+    assert.equal(waitingOn({ background_tasks: [{ description: said, type: 'shell' }] }), 'a command', JSON.stringify(said))
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: said, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting, JSON.stringify(said))
+  }
+})
+
+test('a device string does not hide that a description repeats its command', () => {
+  const pairs = [
+    ['Deploy Zq7canary', '\u001bPq\ndeploy Zq7canary'],
+    ['Deploy Zq7canary', '\u0090q\ndeploy Zq7canary'],
+    ['Deploy \u001b[1mZq7canary', '\u001bPq\ndeploy Zq7canary'],
+    ['Deploy \u001bPq\u001b\\Zq7canary', 'deploy \u001bPq\u001b\\Zq7canary'],
+    ['Deploy (Zq7canary', 'deploy \u001b(Zq7\u001b[1mcanary'],
+  ]
+  for (const [description, command] of pairs) {
+    assert.equal(waitingOn({ background_tasks: [{ description, command, type: 'shell' }] }), 'a command', JSON.stringify(command))
+  }
+})
+
 test('a title escape in a command does not drop the words after it', () => {
   for (const start of ['\u001b]', '\u009d']) {
     const command = `${start}0;t\ndeploy Zq7canary`
@@ -288,6 +333,21 @@ test('a title escape in a command does not drop the words after it', () => {
 
 test('a type that is no task type is a background task', () => {
   for (const type of ['__proto__', 'constructor', 'toString']) assert.equal(waitingOn({ background_tasks: [{ type }] }), 'a background task', type)
+})
+
+test('safe names stay on the line when a cut or a neighbour makes them look like a secret', () => {
+  const row = (...descriptions) => headline(stopped({ background_tasks: descriptions.map(description => ({ description })) }))
+  assert.equal(row('Check the doc and then ask the author'), '⏳ Waiting on: Check the doc and then ask the aut…')
+  assert.equal(row('Look at the page: http://localhost:8080'), '⏳ Waiting on: Look at the page: http://localhost…')
+  assert.equal(row('Restart mysql', 'Forward -p 80'), '⏳ Waiting on: Restart mysql · Forward -p 80')
+  assert.equal(row('Solve for x =', 'Two', 'Three'), '⏳ Waiting on: Solve for x = · Two +1 more')
+  assert.equal(row('Solve for x =', 'Solve for x ='), '⏳ Waiting on: Solve for x = +1 more')
+})
+
+test('a saved name that looks secret is never drawn, wherever it stands', () => {
+  for (const waitingOn of ['password Zq7canary', 'One · password Zq7canary', 'password Zq7canary · One +2 more', 'mysql -h db -p Zq7canary · One']) {
+    assert.equal(view({ ...EMPTY, waits: 2, waitingOn, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting, waitingOn)
+  }
 })
 
 test('a new turn drops the saved name', () => {
