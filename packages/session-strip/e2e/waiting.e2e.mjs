@@ -13,7 +13,7 @@ async function waitingAfter(t, turns, extra = {}) {
   return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
 }
 
-describe('live desktop: the waiting line says what is waited on', { concurrency: 4 }, () => {
+describe('live desktop: the waiting line says what is waited on', { concurrency: 8 }, () => {
   test('a description names the work', async t => {
     const { row } = await waitingAfter(t, [background('sleep 60', 'Run the slow build')])
     assert.equal(row, '⏳ Waiting on: Run the slow build')

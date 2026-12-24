@@ -12,13 +12,13 @@ const BAND = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 2
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-export async function until(what, read, timeout = WAIT_MS) {
+export async function until(what, read, timeout = WAIT_MS, every = 100) {
   const end = Date.now() + timeout
   for (;;) {
     const held = await read()
     if (held) return held
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await sleep(100)
+    await sleep(every)
   }
 }
 
@@ -114,7 +114,7 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
   })
   defer(async () => {
     child.stdin.end()
-    const timers = [setTimeout(() => child.kill('SIGTERM'), 500), setTimeout(() => child.kill('SIGKILL'), 5_000)]
+    const timers = [setTimeout(() => child.kill('SIGTERM'), 100), setTimeout(() => child.kill('SIGKILL'), 5_000)]
     await exited
     timers.forEach(timer => clearTimeout(timer))
   })
@@ -166,7 +166,7 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
     debug: () => fs.readFileSync(debugFile, 'utf8'),
     say: text => write({ type: 'user', message: { role: 'user', content: text } }),
     async turnEnds(count = results() + 1) {
-      await until(`turn ${count} to end`, () => results() >= count)
+      await until(`turn ${count} to end`, () => results() >= count, WAIT_MS, 20)
     },
     async ask(text) {
       const before = results()
