@@ -23,8 +23,8 @@ from __future__ import annotations
 import itertools
 import re
 
-from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.piped_pytest_blocker_constants import HEREDOC_OPENER_OPERATOR
+from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
     all_operator_aware_tokenizations,
     join_line_continuations,
@@ -57,7 +57,7 @@ from hooks_constants.verify_before_acting_constants import (
     GH_SUBCOMMAND_DEPTH,
     GIT_PROGRAM_NAME,
     GRAPHQL_QUERY_FIELD_PATTERN,
-    GRAPHQL_QUERY_KEY,
+    GRAPHQL_QUERY_KEY_PATTERN,
     GRAPHQL_UNREAD_PATTERN,
     POWERSHELL_SCRIPT_BLOCK_OPENER,
     POWERSHELL_WORD_BRACKETS,
@@ -93,12 +93,14 @@ def _gh_api_method(all_api_arguments: list[str]) -> str | None:
 
 def _is_graphql_read(all_api_arguments: list[str]) -> bool:
     """Return True for one spelled-out GraphQL query with no mutation, shell expansion, or ``--input``."""
-    all_query_fields = [each for each in all_api_arguments if GRAPHQL_QUERY_KEY in each]
+    all_query_fields = [
+        each for each in all_api_arguments if GRAPHQL_QUERY_KEY_PATTERN.match(each) is not None
+    ]
     return (
         GH_API_GRAPHQL_ENDPOINT in all_api_arguments
         and not any(each.startswith(GH_API_INPUT_OPTION) for each in all_api_arguments)
         and len(all_query_fields) == 1
-        and GRAPHQL_QUERY_FIELD_PATTERN.search(all_query_fields[0]) is not None
+        and GRAPHQL_QUERY_FIELD_PATTERN.match(all_query_fields[0]) is not None
         and GRAPHQL_UNREAD_PATTERN.search(all_query_fields[0]) is None
     )
 
