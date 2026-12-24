@@ -518,6 +518,18 @@ def test_a_second_try_for_another_branch_or_remote_is_refused(repo: Path) -> Non
     assert _push(repo).returncode == 0
 
 
+def test_one_push_to_two_addresses_does_not_count_as_two_tries(repo: Path) -> None:
+    _commit(repo, "one.txt")
+    second = repo.parent / "second.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(second)], check=True)
+    first_address = _git(repo, "remote", "get-url", "origin")
+    for each_address in (first_address, f"example.invalid:{second.as_posix()}"):
+        _git(repo, "remote", "set-url", "--add", "--push", "origin", each_address)
+    assert _push(repo).returncode != 0
+    assert _push(repo).returncode != 0
+    assert _git(second, "for-each-ref") == ""
+
+
 def test_blocking_findings_are_shown_once_before_a_second_try_passes(repo: Path) -> None:
     _commit(repo, "one.txt")
     refused = _push(repo)

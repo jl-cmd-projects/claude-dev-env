@@ -39,7 +39,8 @@ REFUSAL_MESSAGE: str = (
     "a security hole, or a broken repository rule. End your reply with this line, with the number of "
     "blocking findings in place of <count>:\n"
     "REVIEW-VERDICT {branch_key} {commit} blocking=<count>\n\n"
-    "Two ways through without a review: run the same push again, or set {bypass_variable} to the pushed "
+    "Two ways through without a review: run the same push again, unless the remote has several "
+    "push addresses, or set {bypass_variable} to the pushed "
     "commit for that one push, such as `{bypass_variable}={commit} git push`. Each is logged in {log_path}.\n"
 )
 UNREVIEWED_PUSH_MESSAGE: str = (

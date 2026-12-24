@@ -869,7 +869,7 @@ def base_tip(request: OpenRequest) -> str | None:
         return None
     base = request.base
     if base is None and request.base_setting_branch is not None:
-        merge_base = _merge_base_setting(request.base_setting_branch, request.folder)
+        merge_base = merge_base_setting(request.base_setting_branch, request.folder)
         if merge_base is None:
             return None
         base = merge_base or None
@@ -881,7 +881,7 @@ def base_tip(request: OpenRequest) -> str | None:
     return _listed_commit(listing, reference) if listing is not None else None
 
 
-def _merge_base_setting(branch: str, folder: str | None) -> str | None:
+def merge_base_setting(branch: str, folder: str | None) -> str | None:
     """Return the ``gh-merge-base`` setting gh reads for a branch.
 
     ::

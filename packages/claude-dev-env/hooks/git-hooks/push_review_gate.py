@@ -231,7 +231,8 @@ def review_allows_push(
     sent to a branch under the claim prefix needs no review. An unreviewed commit goes through
     when this gate already refused it for the same remote ref and remote, or when
     ``CLAUDE_REVIEW_GATE_BYPASS`` names it by at least seven characters. The value names one
-    commit, so a variable left set does not cover a later commit. Both write a line to
+    commit, so a variable left set does not cover a later commit. Git runs this check once per
+    push address, so a remote with several addresses has only the variable. Both write a line to
     ``~/.claude/push-review/unreviewed.log``.
 
     Args:
@@ -279,7 +280,8 @@ def review_allows_push(
     log_path = refusal_path.with_name(UNREVIEWED_LOG_NAME)
     flag = environment.get(BYPASS_ENVIRONMENT_VARIABLE, "").lower()
     has_bypass_flag = len(flag) >= MINIMUM_BYPASS_COMMIT_LENGTH and commit.startswith(flag)
-    if has_bypass_flag or refusal_path.is_file():
+    has_one_address = len(_remote_addresses(repo_dir, remote, "--push", "--all")) == 1
+    if has_bypass_flag or (has_one_address and refusal_path.is_file()):
         route = BYPASS_FLAG_LABEL if has_bypass_flag else SECOND_TRY_LABEL
         shown_remote = ADDRESS_LOGIN_PATTERN.sub("", remote)
         push_summary = f"{commit} to {shown_remote} {remote_ref} from {repo_dir.resolve()}"

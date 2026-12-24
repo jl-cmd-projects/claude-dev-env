@@ -12,13 +12,25 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from blocking.merge_review_gate_parts.open_request import OpenRequest, WithheldCredit, resolves_to_another_remote
+from blocking.merge_review_gate_parts.open_request import (
+    OpenRequest,
+    WithheldCredit,
+    merge_base_setting,
+    resolves_to_another_remote,
+)
 from blocking.merge_review_gate_parts.receipts import receipt_directory
 from hooks_constants import merge_review_gate_constants as constants
 
 
+def _opened_base(request: OpenRequest) -> str | None:
+    """Return the base gh opens into, empty for the default branch and None when it is unknown."""
+    if request.base is None and request.base_setting_branch is not None:
+        return merge_base_setting(request.base_setting_branch, request.folder)
+    return request.base
+
+
 def _marker_path(request: OpenRequest) -> Path:
-    all_parts = [request.slug.casefold(), request.head_owner, request.branch, request.head, request.base]
+    all_parts = [request.slug.casefold(), request.head_owner, request.branch, request.head, _opened_base(request)]
     marker_name = hashlib.sha256(json.dumps(all_parts).encode()).hexdigest()
     return receipt_directory() / constants.REFUSED_OPEN_DIRECTORY_NAME / marker_name
 
@@ -29,6 +41,7 @@ def _is_repeatable(request: OpenRequest) -> bool:
         and request.is_push_target_known
         and request.is_head_read_on_github
         and request.unknown_base_cause in (None, WithheldCredit.NOT_LONE)
+        and _opened_base(request) is not None
         and (request.is_repository_named or not resolves_to_another_remote(request.folder))
     )
 
@@ -69,7 +82,7 @@ def record_unreviewed_open(request: OpenRequest, route: str) -> None:
     log_path = receipt_directory() / constants.UNREVIEWED_LOG_NAME
     log_path.parent.mkdir(parents=True, exist_ok=True)
     moment = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    base = request.base or constants.DEFAULT_BASE_LABEL
+    base = _opened_base(request) or constants.DEFAULT_BASE_LABEL
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write(
             f"{moment} {route}: {request.slug} {request.head} from {request.branch} into {base}\n"

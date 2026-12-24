@@ -3803,6 +3803,11 @@ def test_should_refuse_a_second_try_for_another_branch_base_or_repository(
         payload = _create_tool(folder)
         payload["tool_input"] |= each_change
         assert "no clean review" in _deny_reason(payload)
+    baseless_payload = _bash_in(folder, "gh pr create --fill --head feature")
+    _deny_reason(baseless_payload)
+    _git(folder, "config", "branch.feature.gh-merge-base", "stack")
+    assert "no clean review" in _deny_reason(baseless_payload)
+    assert _reason(baseless_payload) is None
 
 
 @pytest.mark.parametrize(
