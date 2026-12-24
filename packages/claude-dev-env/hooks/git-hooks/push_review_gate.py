@@ -20,6 +20,7 @@ from git_hooks_constants.push_review_constants import (
     BLOCKED_KEY,
     BLOCKING_ROUND_LIMIT,
     BRANCH_KEY_LENGTH,
+    CLAIM_REFERENCE_PREFIX,
     COMMAND_WORD_SEPARATOR,
     FINDINGS_LINE_SEPARATOR,
     LEFTOVERS_MESSAGE,
@@ -58,10 +59,11 @@ def _write_state(
     os.replace(partial_path, state_path)
 
 
-def _git(repo_dir: Path, *arguments: str) -> str:
+def _git(repo_dir: Path, *arguments: str, stdin_text: str = "") -> str:
     completed = subprocess.run(
         ["git", *arguments],
         cwd=repo_dir,
+        input=stdin_text,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -139,6 +141,23 @@ def _branch_key(common_directory: str, remote_ref: str) -> str:
     return hashlib.sha256(branch_identity).hexdigest()[:BRANCH_KEY_LENGTH]
 
 
+def _is_empty_claim(repo_dir: Path, local_object: str, remote_ref: str) -> bool:
+    """Return whether this push is an in-flight claim that carries no files and no history.
+
+    The parent check by ``rev-list`` sees a graft, which makes a push send the grafted
+    parents. The header check sees a parent that a shallow file hides from ``rev-list``.
+    """
+    if not remote_ref.startswith(CLAIM_REFERENCE_PREFIX):
+        return False
+    raw_objects = "--no-replace-objects"
+    lineage = _git(repo_dir, raw_objects, "rev-list", "--parents", "--max-count=1", local_object)
+    if lineage != local_object:
+        return False
+    all_commit_lines = _git(repo_dir, raw_objects, "cat-file", "commit", local_object).splitlines()
+    empty_tree = _git(repo_dir, "hash-object", "-t", "tree", "--stdin")
+    return all_commit_lines[0] == f"tree {empty_tree}" and not all_commit_lines[1].startswith("parent ")
+
+
 def record_review_report(report: object) -> None:
     """Record the verdict when a subagent's reply closes with the review marker.
 
@@ -178,7 +197,8 @@ def review_allows_push(
 ) -> bool:
     """Return whether this push may go ahead, explaining on stderr when it matters.
 
-    A push to a repository on this machine is not checked.
+    A push to a repository on this machine is not checked. A parentless empty-tree commit
+    sent to a branch under the claim prefix needs no review.
 
     Args:
         repo_dir: The repository being pushed from.
@@ -194,6 +214,8 @@ def review_allows_push(
     environment = os.environ if all_environment is None else all_environment
     is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
     if not is_agent or not _requires_push_review(repo_dir, remote):
+        return True
+    if _is_empty_claim(repo_dir, local_object, remote_ref):
         return True
     common_directory, commit = _git(
         repo_dir,
