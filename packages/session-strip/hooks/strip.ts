@@ -72,6 +72,11 @@ const TEST_FILE = /^(?:[\w-]+\/)*([\w.-]*(?:test|spec)[\w.-]*\.(?:py|mjs|js|jsx|
 const AROUND_WORD = /^[("]+|[)",.;:!?…]+$/g
 const JOINERS = /^[&+–—-]?$/
 const SHORT_NUMBER = /^\d{1,2}$/
+const DIGIT_LIMIT = 2
+const QUOTING = /["'\\]/g
+const CREDENTIAL_COMMAND = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|secret|token|credential|cookie|bearer|auth|apikey|login|@|(?<![a-z])(?:pass|pin|otp|key|pw|cred)s?(?![a-z])/i
+const PASSWORD_FLAG = /(?:^|\s)(?:-[a-z]*?[paukw]|--(?:user|pw|pass))/i
+const PASSED_VALUE = /(?:(?<=(?:^|\s)-[^\s=]*(?:=|\s))(?!-)|(?<=\w=))[^\s]+|(?<=(?:^|\s)-[A-Za-z])[^\s=-][^\s=]*/g
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -239,8 +244,16 @@ function testFileWords(command: string): string[] {
   return args.flatMap(token => TEST_FILE.exec(token)?.[1]?.toLowerCase().split(/[._-]/) ?? [])
 }
 
+function isDoubtful(said: string, command: string): boolean {
+  const bare = command.replace(QUOTING, '').replace(/\s+/g, ' ')
+  if (CREDENTIAL_COMMAND.test(bare) || PASSWORD_FLAG.test(bare)) return true
+  const passed = new Set((bare.match(PASSED_VALUE) ?? []).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))
+  return said.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(word => passed.has(word))
+}
+
 function isKnown(said: string, command: string): boolean {
   if (said.length > DESCRIPTION_LIMIT || !/[\p{L}\p{N}]/u.test(said)) return false
+  if ((said.match(/\p{N}/gu)?.length ?? 0) > DIGIT_LIMIT || isDoubtful(said, command)) return false
   const fromFiles = new Set(testFileWords(command))
   return said.trim().split(/\s+/).every(token => {
     const core = token.replace(AROUND_WORD, '')

@@ -215,6 +215,27 @@ test('a secret a command passes is not shown in any shape', () => {
   for (const [value, command] of pairs) assert.equal(waitingOn({ background_tasks: [{ description: `Open ${value}`, command, type: 'shell' }] }), 'a command', command)
 })
 
+test('a command that handles a login or a password hides even a description of known words', () => {
+  const commands = [
+    'mysql -p open', 'mysql -popen', "mysql -p'op'en", 'unzip -P open a.zip', 'redis-cli -a open ping', 'curl -u bob:open host', 'tool -vpopen', 'tool -k open',
+    'tool --password open', 'tool --pass=open', 'tool --user bob', 'API_KEY=open tool', 'tool --token open', 'gh auth login', 'curl https://bob:open@host.com/x',
+    'curl bob:open@host.com', 'sshpass open', 'echo pin | tool',
+  ]
+  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Open the slow build', command, type: 'shell' }] }), 'a command', command)
+})
+
+test('a known word passed to a flag or an assignment is not shown', () => {
+  const commands = ['tool -x open', 'tool -xopen', 'tool --with open', 'tool --with=open', 'WITH=open tool', 'tool -x "open"', "tool -x op''en"]
+  for (const command of commands) assert.equal(waitingOn({ background_tasks: [{ description: 'Open the slow build', command, type: 'shell' }] }), 'a command', command)
+})
+
+test('digits spread across a description are not shown', () => {
+  for (const description of ['Open 48-21-30', 'Open 48 21 30', 'Open 4 8 2', 'Open 48/21', 'Run step 1 of 20']) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+  }
+  assert.equal(waitingOn({ background_tasks: [{ description: 'Run the e2e suite (step 2)', type: 'shell' }] }), 'Run the e2e suite (step 2)')
+})
+
 test('a secret in one task never shows through another', () => {
   const background_tasks = [{ command: 'mysql -p letme', type: 'shell' }, { description: 'Retry with letme', command: './retry.sh', type: 'shell' }]
   assert.equal(waitingOn({ background_tasks }), 'a command +1 more')
