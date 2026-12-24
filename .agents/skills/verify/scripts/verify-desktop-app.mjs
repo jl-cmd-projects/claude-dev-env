@@ -39,7 +39,7 @@ function doctor() {
 function judge(tree, picture) {
     const image = readPicture(picture);
     const band = bandRows(image, EDGE_COLOR);
-    if (!band) return ['the app drew no band, or cut it off so that it scrolls'];
+    if (!band) return ['the app drew no band above the message box, or cut it off so that it scrolls; this command reads no other place'];
     const { asked, problems } = countAsked(tree);
     if (asked.size === 0) return [...problems, 'the mod asked for nothing this check can count'];
     const shown = countShown(image, band);

@@ -21,6 +21,7 @@ const SCREEN = { width: 1400 * SCALE, height: 1000 * SCALE };
 const COMPOSER = [String(850 * SCALE), String(937 * SCALE)];
 const SPAWNED = /session spawn on [a-z_]+:([0-9.]+)/;
 const START_LIMIT_MS = 120_000;
+const CALLS_LIMIT_MS = 120_000;
 const STILL_LIMIT_MS = 20_000;
 const CARET_BYTES = 3_000;
 const BAND_SETTLES_MS = 12_000;
@@ -110,17 +111,17 @@ function makeHome(home, mod, calls, isOnline) {
     const { name } = JSON.parse(readFileSync(join(mod, '.claude-plugin', 'plugin.json'), 'utf8'));
     const market = join(home, 'market');
     const treeFile = join(home, 'tree.json');
-    const deniedFile = join(home, 'denied.txt');
+    const refusalsFile = join(home, 'refusals.txt');
     cpSync(mod, join(market, 'mod'), { recursive: true, filter: from => !from.includes('node_modules') });
     cpSync(OBSERVER, join(market, 'observer'), { recursive: true });
-    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: calls, DENIED_FILE: deniedFile, EDGE_COLOR, MOD: name, TREE_FILE: treeFile })
+    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: calls, EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
         .map(([constant, held]) => `export const ${constant} = ${JSON.stringify(held)}\n`).join(''));
     const plugins = [{ name: 'desktop-observer', source: './observer' }, { name, source: './mod' }];
     writeJson(join(market, '.claude-plugin', 'marketplace.json'), { name: 'capture', owner: { name: 'local' }, plugins });
     const offline = { env: { ...environment, ANTHROPIC_BASE_URL: CLOSED_PORT } };
     run('claude', ['plugin', 'marketplace', 'add', market], offline);
     for (const plugin of plugins) run('claude', ['plugin', 'install', `${plugin.name}@capture`], offline);
-    return { environment, appData, treeFile, deniedFile, log: join(appData, 'logs', 'main.log') };
+    return { environment, appData, treeFile, refusalsFile, log: join(appData, 'logs', 'main.log') };
 }
 
 function programsIn(home) {
@@ -220,10 +221,14 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
         const binary = join(app, 'usr', 'lib', PRODUCT, PRODUCT);
         spawn('dbus-run-session', ['--', binary, '--no-sandbox', '--disable-gpu', `--force-device-scale-factor=${SCALE}`, link], { env: environment, stdio: 'ignore' });
         const spawnedOn = await sendPrompt(environment, box.log);
+        const deadline = Date.now() + CALLS_LIMIT_MS;
+        while (spawnedOn && !existsSync(box.refusalsFile) && Date.now() < deadline) await sleep(500);
         await sleep(BAND_SETTLES_MS);
         const tree = await savePicture(environment, picture, box.treeFile);
         if (!spawnedOn) throw new Error(`no session started; the window is in ${picture}`);
-        if (existsSync(box.deniedFile)) throw new Error(`a tool call failed: ${readFileSync(box.deniedFile, 'utf8')}`);
+        if (!existsSync(box.refusalsFile)) throw new Error(`the tool calls did not end; the window is in ${picture}`);
+        const refusals = readFileSync(box.refusalsFile, 'utf8');
+        if (refusals) throw new Error(`a tool call failed: ${refusals}`);
         if (tree === undefined) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
         if (!hasEngine) keep(engineCache, partial => {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);

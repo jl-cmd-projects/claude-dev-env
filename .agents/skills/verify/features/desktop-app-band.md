@@ -31,7 +31,7 @@ Preconditions:
 - `node .agents/skills/verify/scripts/verify-desktop-app.mjs doctor` prints `Doctor command: ready`.
 
 - **Run the mod.** Run `node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>` from the repository root. It takes about two minutes. The first run downloads three app releases of about 200 MB each and keeps about 3 GB in `~/.cache/claude-desktop-app`. On a pass, the exit code is `0` and the output holds `<mod>: 3/3 app releases show the words, marks and bars asked for in each color`, then the evidence folder. Without `--mod`, it runs every package that has an `e2e/desktop-app.json`.
-- **Give the mod its steps.** Write them in the mod's own `e2e/desktop-app.json`. The file holds a list of tool calls, each with `tool` and the tool's own inputs: `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`.
+- **Give the mod its steps.** Write them in the mod's own `e2e/desktop-app.json`. The file holds a list of tool calls, each with `tool` and the tool's own inputs: `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. The picture is taken after the last call ends. Calls that take over two minutes in all fail the run.
 - **Read `app-words`.** A line such as `FAIL success: the mod asks for 13, the app shows 1` names the color the app lost. `text` holds the uncolored words and `inactive` the dim ones, so a lost color shows there too, as words the mod did not ask for. A line that starts with `bar` counts filled bars.
 - **Look at each picture.** Open every `<mod>/<release>.png` in the evidence folder and compare it with what the mod should show. The driver counts words. It cannot read them, and it passes two marks with swapped colors, a word cut short, an emoji of two parts such as `🚬` that stands in for a lost one, a last word the app turns into `…`, bold or larger text drawn plain, and a wrong layout.
 - **Proof.** Keep the printed evidence folder. It holds the pictures and `proof.json`, with the tree Claude Code sent to each release.
@@ -39,6 +39,7 @@ Preconditions:
 ## Gotchas
 
 - The two pink lines are the driver's own. They mark where the mod's row begins and ends.
+- The driver reads only the row above the message box. For a pane, a status line or a message row, teach the driver to read that place first.
 - The prompt goes to an address where nothing answers, so the turn stays in progress. The mod, Claude Code and the app are the shipped ones, and no reply is made up. A state that needs a finished reply is out of reach.
 - Releases before the newest run on the Claude Code build that the newest one downloads. The proof names it.
 - A band taller than its limit scrolls, and the run fails. A word the app splits over two lines fails the count as well. Keep the steps in `e2e/desktop-app.json` short enough to fit.
