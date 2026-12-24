@@ -52,5 +52,12 @@
   ] },
   { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
-  { "behaviour": "a live test run leaves no background command running", "sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
+  { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
+    "a password in a step and in the closing message reaches neither the row nor the small model",
+    "a password in a question is hidden and the question stays",
+    "a closing question that names a password is hidden and still asks",
+    "a description only the hider knows as secret gives way to the task type",
+    "a finished message that names a password is still judged done"
+  ] },
+  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
 ]
