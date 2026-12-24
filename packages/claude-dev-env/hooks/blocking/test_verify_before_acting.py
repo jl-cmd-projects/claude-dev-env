@@ -534,12 +534,12 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     assert json.loads(stdout_text) == expected_block(tool_name)
 
 
-def test_should_block_when_the_hedge_names_a_file_inside_nested_input(
+def test_should_block_when_the_hedge_names_a_word_inside_nested_input(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    all_edits = [{"old_string": "x", "new_string": "Open C:\\dev\\notes.md first"}]
+    all_edits = [{"old_string": "x", "new_string": "def load():\n\tlock = 1"}]
     tool_input = {"file_path": "docs/a.md", "edits": all_edits}
-    transcript_path = acting_transcript(tmp_path, "The notes are probably stale.", "MultiEdit", tool_input)
+    transcript_path = acting_transcript(tmp_path, "The lock is probably stale.", "MultiEdit", tool_input)
     run_hook(monkeypatch, capsys, "MultiEdit", tool_input, transcript_path)
     assert logged_outcomes(tmp_path) == ["blocked"]
 
@@ -590,7 +590,7 @@ def test_should_send_a_note_when_the_hedge_names_only_a_parent_folder(
         ("PowerShell", "lock", "Remove-Item C:\\dev\\repo\\.git\\index.lock"),
         ("Bash", "cache directory", "rm -rf build/directories/*.json"),
         ("Bash", "build", "ls build | xargs rm 2>/dev/null"),
-        ("Bash", "stale lock", "git commit -m \"$(cat <<'EOF'\nDrop the lock, see docs/a.md now\nEOF\n)\""),
+        ("Bash", "stale lock", "git commit -m \"$(cat <<'EOF'\nDrop the lock in docs/a.md now\nEOF\n)\""),
         ("Bash", "infra label", "gh pr edit 12 --add-label=infra"),
         ("Bash", "PR 45", "gh api repos/o/r/issues/45/comments -f body=hi"),
         ("PowerShell", "notes file", "Remove-Item C:\\dev\\notes.md,C:\\dev\\old.md"),
