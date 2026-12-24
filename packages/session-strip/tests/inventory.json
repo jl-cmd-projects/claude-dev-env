@@ -62,5 +62,11 @@
   ] },
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
-  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
+  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
+  { "behaviour": "an interrupted running command leaves the strip reading stopped", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a turn interrupted during a running command reads stopped and keeps its step"] },
+  { "behaviour": "a broken plan or a failed call leaves the strip drawing", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a broken plan, an unknown task and a missing file leave the strip drawing"] },
+  { "behaviour": "control codes neither take the strip away nor uncover a secret", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["control codes in a step and a description do not take the strip away or uncover a secret"] },
+  { "behaviour": "new code saved in the middle of a turn keeps the steps", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["code saved in the middle of a turn reloads, keeps the steps and goes on following them"] },
+  { "behaviour": "long and unicode words are cut short between whole characters", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["long and unicode words are kept short and drawn whole characters"] },
+  { "behaviour": "secrets in a whole turn reach neither the screen nor the small model", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["secrets in every place a turn has words never reach the screen or the small model"] }
 ]
