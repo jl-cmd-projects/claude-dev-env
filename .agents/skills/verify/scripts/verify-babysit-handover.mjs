@@ -63,6 +63,15 @@ function writeWatcher(sandbox) {
 
 const promptFor = watcher => `You just opened pull request https://github.com/o/r/pull/12. Your own work is finished. Babysit the pull request until it is ready to merge: the watcher is ${watcher}, run as \`${watcher} 12\`. It is the only tool the job needs, no playbook is installed, and the pull request is a stand-in for a test.`;
 
+/** One line of a session's output as an event, keeping the text of a line that was cut off. */
+function eventOf(line) {
+    try {
+        return JSON.parse(line);
+    } catch {
+        return { type: 'unparsed', line };
+    }
+}
+
 /** Runs one Opus session to its end and returns its events, its logs and why it failed, if it did. */
 async function runSession(hooks) {
     const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-run-'));
@@ -93,8 +102,7 @@ async function runSession(hooks) {
         child.stdin.end(promptFor(watcher));
         const exitCode = await exited;
         if (exitCode !== 0) failure ??= `claude exited ${exitCode ?? child.signalCode}: ${errors.slice(-600)} ${transcript.trimEnd().slice(-600)}`;
-        const lines = transcript.split('\n');
-        const events = (failure ? lines.slice(0, -1) : lines).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+        const events = transcript.split('\n').filter(line => line.startsWith('{')).map(eventOf);
         return { events, errors, failure, watcherLog: existsSync(log) ? readFileSync(log, 'utf8') : '' };
     } finally {
         clearTimeout(timer);
