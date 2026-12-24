@@ -128,7 +128,7 @@ function isBareCommand([verb = '', next = '', ...others]: readonly string[]): bo
 
 function untechnical(said: string): string[] {
   const words = (redact(said).split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
-  if (isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
+  if (isBareCommand(words)) return []
   const technicalAt = words.findIndex(word => COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
   if (technicalAt === -1) return words
   const opening = words.slice(0, technicalAt)

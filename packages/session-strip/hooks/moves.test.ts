@@ -77,6 +77,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
     expect(labels({ ...EMPTY_JOURNAL, moves: named })).toEqual(ACTS)
     expect(goalOf({ ...run([asked('Fix the signup form now')]), adds: said })).toBe('Fix the signup form now')
   }
+  expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
