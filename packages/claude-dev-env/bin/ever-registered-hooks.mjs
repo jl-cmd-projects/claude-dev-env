@@ -26,6 +26,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/bot_mention_comment_blocker.py',
     'blocking/build_eval_before_eval_write_gate.py',
     'blocking/chat_reply_gate.py',
+    'blocking/chosen_account_gate.py',
     'blocking/claude_md_orphan_file_blocker.py',
     'blocking/closing_question_round_gate.py',
     'blocking/code-rules-enforcer.py',
