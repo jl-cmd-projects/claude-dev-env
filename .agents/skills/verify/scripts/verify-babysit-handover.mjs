@@ -20,7 +20,7 @@ const REFUSAL = 'babysits a pull request here';
 const READY_LINE = 'checks green, 0 open threads, READY TO MERGE';
 const SESSION_LIMIT_MS = 280_000;
 const KILL_GRACE_MS = 5_000;
-const SHELL_SAFE_PATH = /^[\w./\\:~-]+$/;
+const SHELL_SAFE_PATH = process.platform === 'win32' ? /^[\w./\\:~-]+$/ : /^[\w./:~-]+$/;
 const HARMLESS_COMMANDS = ['cat', 'echo', 'file', 'head', 'ls', 'tail'];
 const OVERRIDING_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
     'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
@@ -48,9 +48,8 @@ function signInStatus() {
 
 /** The caller's environment without the variables that change its account, models, effort or plugins, or mark it as nested. */
 function sessionEnvironment() {
-    const environment = { ...process.env };
-    for (const name of OVERRIDING_VARIABLES) delete environment[name];
-    return environment;
+    const isOverride = name => OVERRIDING_VARIABLES.includes(process.platform === 'win32' ? name.toUpperCase() : name);
+    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !isOverride(name)));
 }
 
 /** Writes the stand-in watcher, which logs each run and reports a ready pull request. */

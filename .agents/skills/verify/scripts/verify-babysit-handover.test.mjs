@@ -21,7 +21,7 @@ function copyCheckout(checkout) {
 }
 
 /** Runs the driver against a stand-in claude with the given sign-in exit code and session output. */
-function runDriver(command, { signInExitCode = 0, sessionOutput = '' } = {}) {
+function runDriver(command, { signInExitCode = 0, sessionOutput = '', checkoutName = 'checkout' } = {}) {
     const sandbox = mkdtempSync(join(tmpdir(), 'babysit-handover-test-'));
     try {
         const programs = join(sandbox, 'bin');
@@ -33,7 +33,7 @@ function runDriver(command, { signInExitCode = 0, sessionOutput = '' } = {}) {
         const output = join(sandbox, 'session-output');
         writeFileSync(output, sessionOutput);
         writeFileSync(join(programs, 'claude'), `#!/bin/sh\ncase "$*" in\n*"auth status"*) pwd > "${signInFolder}"; printf %s "$CLAUDE_CODE_OAUTH_TOKEN" > "${signInToken}"; exit ${signInExitCode} ;;\n"-p "*) cat > /dev/null; cat "${output}"; exit 1 ;;\nesac\necho stand-in\n`, { mode: 0o755 });
-        const doctor = spawnSync(process.execPath, [copyCheckout(join(sandbox, 'checkout')), command], {
+        const doctor = spawnSync(process.execPath, [copyCheckout(join(sandbox, checkoutName)), command], {
             encoding: 'utf8',
             env: { ...process.env, PATH: `${programs}${delimiter}${process.env.PATH}`, TMPDIR: temporary, CLAUDE_CODE_OAUTH_TOKEN: 'another-account' },
         });
@@ -79,4 +79,11 @@ test('doctor keeps another account token away from claude', SKIP_ON_WINDOWS, () 
     const { token } = runDriver('doctor');
 
     assert.equal(token, '');
+});
+
+test('doctor is not ready in a checkout path that holds a backslash', SKIP_ON_WINDOWS, () => {
+    const { doctor } = runDriver('doctor', { checkoutName: 'check\\out' });
+
+    assert.equal(doctor.status, 1);
+    assert.match(doctor.stdout, /FAIL checkout and temp paths are shell safe/);
 });
