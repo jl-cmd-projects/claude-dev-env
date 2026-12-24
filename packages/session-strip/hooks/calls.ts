@@ -46,7 +46,7 @@ const text = (held: unknown): string => (typeof held === 'string' ? held : '')
 const record = (held: unknown): Record<string, unknown> => (typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {})
 const shown = (said: unknown, limit: number): string => clip(redact(text(said)), limit)
 
-const plainName = (tool: string): string => tool.replace(/^mcp__.*?__/, '').replace(/_+/g, ' ')
+const plainName = (tool: string): string => redact(tool).replace(/^mcp__.*?__/, '').replace(/_+/g, ' ')
 const shapeOf = (tool: string): Shape => SHAPE_BY_TOOL[tool] ?? { kind: 'by answer', verb: plainName(tool), target: '' }
 const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
@@ -64,7 +64,7 @@ export const kindAtEnd = (call: ToolCall, answer: ToolAnswer): ActionKind =>
 
 export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
-  const target = text(call[shape.target])
+  const target = redact(text(call[shape.target]))
   if (shape.kind === 'by answer' && text(call['description'])) return shown(call['description'], LABEL_LIMIT)
   if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')

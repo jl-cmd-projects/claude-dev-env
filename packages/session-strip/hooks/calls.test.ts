@@ -28,7 +28,7 @@ test('every name that carries text from the agent passes through the hider', () 
     labelOf({ tool: 'Agent', description: ASSIGNED }),
     labelOf({ tool: 'Skill', skill: ASSIGNED }),
     labelOf({ tool: 'Read', file_path: `/repo/${ASSIGNED}` }),
-    placeOf({ tool: 'Read', file_path: `/repo/${ASSIGNED}/notes` }),
+    placeOf({ tool: 'Read', file_path: `/repo/${ASSIGNED} old/notes` }),
     questionOf({ tool: 'AskUserQuestion', questions: [{ question: ASSIGNED }] }),
     JSON.stringify([planned, changed, added]),
   ]
@@ -36,4 +36,25 @@ test('every name that carries text from the agent passes through the hider', () 
     expect(name).toContain(HIDDEN)
     expect(name).not.toContain(FAKE)
   }
+})
+
+for (const slash of ['/', '\\']) {
+  test(`a secret that holds ${slash} is hidden before the path is cut`, () => {
+    const file_path = ['', 'repo', 'password=ab', FAKE].join(slash)
+    expect(labelOf({ tool: 'Read', file_path })).toBe(`Read password=${HIDDEN}`)
+    expect(placeOf({ tool: 'Read', file_path: `${file_path}${slash}notes` })).toBe('repo folder')
+  })
+}
+
+test('a folder named after a secret word keeps its name', () => {
+  const call = { tool: 'Read', file_path: '/repo/tokens/refresh.ts' }
+  expect(labelOf(call)).toBe('Read refresh.ts')
+  expect(placeOf(call)).toBe('tokens folder')
+})
+
+test('a secret is hidden before a name is cut to its first line or loses its marks', () => {
+  const generated = 'a1'.repeat(12)
+  expect(labelOf({ tool: 'Agent', description: `${FAKE}\n-----END PRIVATE KEY-----` })).toBe(`Helper: ${HIDDEN}`)
+  expect(labelOf({ tool: `mcp__notes__key_${generated}` })).not.toContain(generated)
+  expect(placeOf({ tool: `mcp__key_${generated}__add_note` })).not.toContain(generated.slice(0, 8))
 })

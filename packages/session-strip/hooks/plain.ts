@@ -1,3 +1,4 @@
+import { redact } from './redact.ts'
 import { clip, closingSentences, sentences, wordCount } from './text.ts'
 
 const FEWEST_WORDS = 4
@@ -46,7 +47,7 @@ function underWay(phrase: string): string {
   return capitalized(`${ongoing(verb)} ${joined}${rest.slice(purpose)}`.trim())
 }
 
-export const doing = (instruction: string): string => underWay(instruction.replace(TRAILING_MARK, ''))
+export const doing = (instruction: string): string => underWay(redact(instruction).replace(TRAILING_MARK, ''))
 
 function intentIn(sentence: string): string {
   const body = sentence.replace(OPENING_WORD, '')
@@ -80,9 +81,10 @@ export const closingQuestion = (answer: string, limit: number): string =>
 const COMMAND_NAME = /^\s*\/[\w:.-]+\s*/
 
 export function requestWords(said: string, isCommand: boolean): string {
-  if (!isCommand) return said
-  const words = said.replace(COMMAND_NAME, '').trim()
-  return wordCount(words) >= FEWEST_WORDS ? words : `Run ${said.trim()}`
+  const safe = redact(said)
+  if (!isCommand) return safe
+  const words = safe.replace(COMMAND_NAME, '').trim()
+  return wordCount(words) >= FEWEST_WORDS ? words : `Run ${safe.trim()}`
 }
 
 const PLEASANTRY = /^(?:(?:please|can you|could you|would you|i want you to|i want to|i want|i need you to|i need to|i need|i'd like you to|i'd like to|help me)\s+)+/i
@@ -92,7 +94,7 @@ const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 
 const FEWEST_KEPT = 2
 
 export function fewWords(said: string, most: number): string {
-  const words = said.replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/).filter((word, index, all) => word && (index === all.length - 1 || !ARTICLES.has(word.toLowerCase())))
+  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/).filter((word, index, all) => word && (index === all.length - 1 || !ARTICLES.has(word.toLowerCase())))
   const cut = words.slice(0, most)
   const joint = words.length > most ? cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase())) : -1
   const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
@@ -103,7 +105,7 @@ export function fewWords(said: string, most: number): string {
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|\w\.\w|^--?\w|[a-z][A-Z]/
 
 export function bigPicture(said: string, most: number): string {
-  const words = said.split(/\s+/).filter(Boolean)
+  const words = redact(said).split(/\s+/).filter(Boolean)
   const technicalAt = words.findIndex(word => TECHNICAL_WORD.test(word))
   if (technicalAt === -1) return fewWords(said, most)
   const opening = words.slice(0, technicalAt)
@@ -112,8 +114,9 @@ export function bigPicture(said: string, most: number): string {
 }
 
 export function openingWords(said: string, most: number): string {
-  const words = said.split(/\s+/).filter(Boolean)
-  return words.length > most ? `${words.slice(0, most).join(' ').replace(TRAILING_MARK, '')}…` : said
+  const safe = redact(said)
+  const words = safe.split(/\s+/).filter(Boolean)
+  return words.length > most ? `${words.slice(0, most).join(' ').replace(TRAILING_MARK, '')}…` : safe
 }
 
 export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS

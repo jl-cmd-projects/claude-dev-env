@@ -23,13 +23,13 @@ const CONNECTED_SERVER = /^mcp__(?:plugin_)?(.*?)__/
 function placeOfPath(path: string): string {
   const known = PLACES_BY_PATH.find(([shape]) => shape.test(path))
   if (known) return known[1]
-  const folder = path.split(/[\\/]/).filter(Boolean).at(-2)
+  const folder = redact(path).split(/[\\/]/).filter(Boolean).at(-2)
   return folder ? `${folder} folder` : CODE
 }
 
 export function placeFor(tool: string, path: string, command: string): string {
   if (tool === 'Bash') return PLACES_BY_COMMAND.find(([shape]) => shape.test(command))?.[1] ?? COMMAND_LINE
   if (path) return clip(redact(placeOfPath(path)), PLACE_LIMIT)
-  const server = CONNECTED_SERVER.exec(tool)?.[1]?.replace(/_+/g, ' ')
+  const server = CONNECTED_SERVER.exec(redact(tool))?.[1]?.replace(/_+/g, ' ')
   return PLACE_BY_TOOL[tool] ?? clip(redact(server || CODE), PLACE_LIMIT)
 }
