@@ -104,6 +104,11 @@ test('a helper met without its starting call is named once the name arrives', ()
   expect(met.actions.map(action => [action.label, action.kind, action.helperCalls])).toEqual([['Helper: Split the branch', 'helper', 1]])
 })
 
+test('a helper started again under another call stays with the action that first started it', () => {
+  const again = run([started('a', 'helper'), spawned('h1', 'a'), { kind: 'helperCalled', helperId: 'h1' }, started('msg', 'run'), spawned('h1', 'msg'), { kind: 'helperCalled', helperId: 'h1' }])
+  expect(again.actions.map(action => [action.id, action.helpers.length, action.helperCalls])).toEqual([['a', 1, 2], ['msg', 0, 0]])
+})
+
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])

@@ -15,8 +15,9 @@ const withRunning = (helpers: readonly RecordHelper[], helperId: string, isRunni
 const UNNAMED = 'Helper at work'
 const isUnnamed = (action: Action): boolean => action.label === UNNAMED
 
+const loneId = (helperId: string): string => `helper:${helperId}`
 const loneHelper = (helperId: string, name: string): FreshAction => ({
-  id: `helper:${helperId}`,
+  id: loneId(helperId),
   kind: 'helper',
   label: name ? `Helper: ${name}` : UNNAMED,
   place: 'Helpers',
@@ -28,7 +29,7 @@ export function helperStarted(journal: Journal, event: HelperStarted): Journal {
   const noted = journal.actions.find(isHelpedBy(event.helperId))
   const starter = journal.actions.find(action => (event.parentId ? isHelpedBy(event.parentId)(action) : action.id === event.callId))
   if (!starter) return noted ? journal : addAction(journal, loneHelper(event.helperId, event.name))
-  if (noted === starter) return journal
+  if (noted === starter || (noted && noted.id !== loneId(event.helperId))) return journal
   const joined = withAction(
     journal,
     action => action === starter,
