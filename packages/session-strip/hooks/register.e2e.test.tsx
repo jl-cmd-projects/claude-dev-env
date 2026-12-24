@@ -124,3 +124,18 @@ test('a check cut off by a restart does not stay on screen', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /could not tell/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('the waiting line names the running work the stop reports', async ($, on) => {
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.classic.Stop({ background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'Run the tests' }], session_crons: [] } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Waiting on: Run the tests/ })).toBeDefined()
+  await ui.unmount()
+})
