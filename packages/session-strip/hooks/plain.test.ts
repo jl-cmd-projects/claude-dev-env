@@ -61,7 +61,15 @@ test('a name that is not an instruction is never bent into one', () => {
 })
 
 test('a finding is a statement, never a plan', () => {
-  expect(finding("Let me look. The cookie expires too early. I'll fix it.", LIMIT)).toBe('The cookie expires too early.')
+  expect(finding("Let me read the whole log. The cookie expires too early. I'll fix it.", LIMIT)).toBe('The cookie expires too early.')
+})
+
+test('the last of two plans is the one under way', () => {
+  expect(intention('I will read the log. Then I will fix the bug.', LIMIT)).toBe('Fixing the bug.')
+})
+
+test('a question at the end of a long answer is still found', () => {
+  expect(closingQuestion(`${'One more line of work.\n'.repeat(1000)}Which one should I ship?`, LIMIT)).toBe('Which one should I ship?')
 })
 
 test('a closing question is found, and a question that was answered earlier is not', () => {
