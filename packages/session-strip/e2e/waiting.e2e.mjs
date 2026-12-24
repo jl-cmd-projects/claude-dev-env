@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { textIn } from './session.mjs'
+import { topIn } from './session.mjs'
 import { agent, bash, calls, says, stage } from './stage.mjs'
 
 const background = (command, description) => calls(bash(command, description, { run_in_background: true }))
@@ -10,7 +10,7 @@ async function waitingAfter(t, turns) {
   const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch' })
   set.model.script('#go', [...turns, says('Started.'), says('Noted.')])
   await set.session.ask('rebuild checkout #go')
-  return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
+  return { set, row: topIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
 }
 
 describe('live desktop: the waiting line says what is waited on', { concurrency: 8 }, () => {
@@ -45,10 +45,10 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace', { run_in_background: true })), says('The helper is away.'), says('All done.')])
     set.model.script('SUB1', [{ ...away.reply, say: 'Traced.' }])
     await set.session.ask('rebuild checkout #go')
-    await set.session.reads('⏳ Waiting on: Trace the triggers')
+    await set.session.readsTop('⏳ Waiting on: Trace the triggers')
     away.open()
     await set.session.turnEnds(2)
-    await set.session.reads('❔ I stopped. I could not tell whether I am done')
+    await set.session.readsTop('❔ I stopped. I could not tell whether I am done')
   })
 
   test("a helper's own turns leave the line alone", async t => {
@@ -58,10 +58,10 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('SUB1', [first.reply, set.held().reply])
     set.model.script('SUB2', [says('Which color should it be?')])
     await set.session.ask('rebuild checkout #go')
-    await set.session.reads('⏳ Waiting on: Trace the triggers')
+    await set.session.readsTop('⏳ Waiting on: Trace the triggers')
     first.open()
     await set.reaches(1, 'Which color should it be?')
-    assert.equal(await set.session.row(), '⏳ Waiting on: Trace the triggers')
+    assert.equal(await set.session.top(), '⏳ Waiting on: Trace the triggers')
   })
 
   test('a scheduled check is named', async t => {
@@ -75,7 +75,7 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#again', [stop.reply])
     set.session.say('check the sign in page #again')
     await set.reaches(0, '#again')
-    assert.equal(await set.session.row({ isWorking: true }), '⚙️ I am working')
-    assert.equal(await set.session.row(), '💬 Ready for your message')
+    assert.equal(await set.session.top({ isWorking: true }), '⚙️ I am working')
+    assert.equal(await set.session.top(), '💬 Ready for your message')
   })
 })

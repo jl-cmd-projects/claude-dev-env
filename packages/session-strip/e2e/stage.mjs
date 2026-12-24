@@ -3,10 +3,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { gate, startModel } from './model.mjs'
-import { PLUGIN, cleanups, sandbox, startSession, until } from './session.mjs'
+import { photographTree } from './render.mjs'
+import { PLUGIN, buttonsIn, cleanups, sandbox, startSession, textIn, until } from './session.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
+export const labels = over => ({ text: JSON.stringify({ adds: '', moves: [], steps: [], learned: '', group: '', isNewGroup: false, ...over }) })
 export const bash = (command, description = command, extra = {}) => ({ name: 'Bash', input: { command, description, ...extra } })
 export const read = file => ({ name: 'Read', input: { file_path: file } })
 export const edit = (file, from, to) => ({ name: 'Edit', input: { file_path: file, old_string: from, new_string: to } })
@@ -47,6 +49,9 @@ export async function stage(t, options = {}) {
     model,
     session,
     file,
+    async photograph(name, shot = {}) {
+      return photographTree(name, await session.render(shot), shot.columns ?? 100)
+    },
     held(extra = {}) {
       const made = gate()
       gates.push(made)
@@ -58,4 +63,21 @@ export async function stage(t, options = {}) {
       )
     },
   }
+}
+
+export async function fold(session, options = {}) {
+  const [close] = buttonsIn(await session.render(options), 'all-steps')
+  if (close) await session.press(close)
+}
+
+export async function stepsShown(session, options = {}) {
+  await fold(session, options)
+  const count = buttonsIn(await session.render(options), 'move:').length
+  const seen = []
+  for (let index = 0; index < count; index += 1) {
+    const tree = await session.pressKey('move:', index, options)
+    seen.push(...buttonsIn(tree, 'step:').map(button => (button.children?.length ? textIn(button) : String(button.props.label))))
+    await fold(session, options)
+  }
+  return seen
 }

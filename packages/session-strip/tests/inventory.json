@@ -34,7 +34,7 @@
     "a task a hook refuses to complete stays open",
     "a plan call the desktop refuses moves no step"
   ] },
-  { "behaviour": "a long list fits its rows and counts the rest", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a long list keeps the current step and counts the rest"] },
+  { "behaviour": "a long list stays three moves and names every step inside them", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a long list stays three moves and the moves name every step"] },
   { "behaviour": "a helper's calls never change the step list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a helper's steps stay off the list"] },
   { "behaviour": "Archive shows when done, archives, and says what the app answered", "sources": ["key:archive"], "file": "e2e/states.e2e.mjs", "tests": [
     "Archive shows when done, calls the tool and keeps the words",
@@ -68,5 +68,16 @@
   ] },
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
-  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
+  { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
+  { "behaviour": "the route is three moves with a bar per step, and a move opens and closes", "sources": ["key:move"], "file": "e2e/panel.e2e.mjs", "tests": ["the closed map is three moves with one bar segment per step, and a move opens and closes"] },
+  { "behaviour": "a bead opens its label, fades the others and hides on a second press", "sources": ["key:action", "key:bead"], "file": "e2e/panel.e2e.mjs", "tests": ["each action is a bead, a bead opens its plain label and fades the others, and a second press hides it"] },
+  { "behaviour": "a step opens its title, parts, actions and detail", "sources": ["key:step", "key:part"], "file": "e2e/panel.e2e.mjs", "tests": ["a step shows its title, what was learned and its parts, a part its actions, an action its detail"] },
+  { "behaviour": "a part with one action opens it at once", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["a part with one action opens that action at once"] },
+  { "behaviour": "the cross folds the route before Archive leaves", "sources": ["key:all-steps"], "file": "e2e/panel.e2e.mjs", "tests": ["the cross folds everything and only then leaves, and no other views are offered"] },
+  { "behaviour": "six or more of one kind stack into one tile", "sources": ["key:more"], "file": "e2e/panel.e2e.mjs", "tests": ["six or more of one kind stack into one tile that opens and folds"] },
+  { "behaviour": "a long ribbon, stack and part keep the newest and Earlier brings back the rest", "sources": ["key:earlier"], "file": "e2e/panel.e2e.mjs", "tests": ["a long ribbon, a long stack and a long part keep the newest and Earlier brings back the rest"] },
+  { "behaviour": "a long stack and part keep the newest and Earlier brings back the rest", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["a long stack and a long part keep the newest and Earlier brings back the rest"] },
+  { "behaviour": "older steps fold into one mark each and planned steps count the rest", "sources": ["key:run", "key:fold"], "file": "e2e/panel.e2e.mjs", "tests": ["older steps fold into one mark each, a mark opens its step, and planned steps count the rest"] },
+  { "behaviour": "a move with no work yet says so", "sources": ["hook:session.append", "hook:session.end", "hook:agent.spawn"], "file": "e2e/panel.e2e.mjs", "tests": ["a move with no work yet says Nothing yet"] },
+  { "behaviour": "the terminal draws the route in characters", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["the terminal draws the route in characters and a click opens a move and a step"] }
 ]

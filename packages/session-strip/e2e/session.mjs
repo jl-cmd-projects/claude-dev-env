@@ -94,7 +94,22 @@ export function nodesOf(node, found = []) {
   return found
 }
 
+const holdsRoute = node => buttonsIn(node, 'move:').length > 0
+
+function withoutRoute(node) {
+  if (!node || typeof node !== 'object') return node
+  if (Array.isArray(node)) return node.map(withoutRoute)
+  const children = node.children ?? []
+  const isBesideRoute = children.length > 1 && children.some(holdsRoute)
+  return { ...node, children: isBesideRoute ? children.filter(child => !holdsRoute(child)) : children.map(withoutRoute) }
+}
+
+export const topIn = tree => textIn(withoutRoute(tree))
+export const movesIn = tree => buttonsIn(tree, 'move:').map(textIn).join(' ')
+
 export const buttonsIn = (tree, prefix = '') => nodesOf(tree).filter(node => node.type === 'Button' && String(node.props?.key ?? '').startsWith(prefix))
+export const labelsIn = (tree, prefix) => buttonsIn(tree, prefix).map(node => String(node.props.label))
+
 export async function startSession({ defer, model, plugins = [PLUGIN], box = sandbox(defer), surface = 'desktop', tasks = 'todo', env = {}, allow = 'Bash,Read,Edit,Write,Grep,Glob,TodoWrite,TaskCreate,TaskUpdate,Agent,Task,Skill' }) {
   const messages = []
   const waiting = new Map()
@@ -204,7 +219,9 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
       return session.render(options)
     },
     row: async options => textIn(await session.render(options)),
+    top: async options => topIn(await session.render(options)),
     reads: (row, options) => session.drawn(words => words === row, options, `the row "${row}"`),
+    readsTop: (row, options) => session.drawn((_, tree) => topIn(tree) === row, options, `the top of the row "${row}"`),
     async drawn(predicate, options = {}, what = 'the drawing') {
       checkLoaded()
       let last = null

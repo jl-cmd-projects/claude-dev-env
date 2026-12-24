@@ -38,7 +38,7 @@ let pace = FRESH_PACE
 let sessionsEnded = 0
 
 const logFault = ($: EngineInterface) => (error: unknown): null => {
-  $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' })
+  $.ui.log(`background: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' })
   return null
 }
 
@@ -228,7 +228,7 @@ export const register: Register = on => {
       await note($, { kind: 'turnEnded', isAnswered, question: isAnswered ? closingQuestion(e.answer, SENTENCE_LIMIT) : '' })
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(logFault($))
     }
     return next(e)
   })

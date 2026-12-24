@@ -65,6 +65,8 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
 
   const terminal = {
     screen,
+    colored: () => tmux('capture-pane', '-p', '-e', '-t', 'main'),
+    size: { columns, rows },
     async shows(pattern, timeout) {
       try {
         return await until(`${pattern} on screen`, async () => (pattern.test(screen()) ? screen() : null), timeout)
@@ -80,12 +82,12 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       await sleep(250)
       tmux('send-keys', '-t', 'main', 'Enter')
     },
-    async click(text, { from = 0, last = false } = {}) {
+    async click(text, { from = 0, last = false, wideBefore = 0 } = {}) {
       await terminal.shows(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
       const lines = screen().split('\n')
       const found = lines.map((line, row) => ({ row, column: line.indexOf(text, from) })).filter(each => each.column >= 0)
       const at = last ? found.at(-1) : found[0]
-      const column = [...lines[at.row].slice(0, at.column)].length + 1
+      const column = [...lines[at.row].slice(0, at.column)].length + 1 + wideBefore
       tmux('send-keys', '-t', 'main', '-l', `\u001b[<0;${column};${at.row + 1}M\u001b[<0;${column};${at.row + 1}m`)
       await sleep(600)
     },
