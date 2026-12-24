@@ -169,6 +169,9 @@ function fitted(steps: readonly Step[], room: number): Line[] {
   return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
 }
 
+export const carried = (old: State | OldState): State | null =>
+  'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
+
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
   if (state.ask) return 'needs'
   if (isWorking) return 'working'
@@ -216,9 +219,6 @@ export const hiddenAgain = (state: State): State => ({
   ask: cleanSaved(state.ask),
   waitingOn: nameSaved(state.waitingOn ?? ''),
 })
-
-export const carried = (old: State | OldState): State | null =>
-  'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)

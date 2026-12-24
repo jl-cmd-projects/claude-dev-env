@@ -12,8 +12,8 @@ const LONGEST_PLAIN_RUN = 20
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
 const ORPHAN_KEY_END = /^[\s\S]*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/
 const BARE_BASE64_LINE = /^[ \t]*(?=[A-Za-z+/]{0,200}\d)(?=[a-z\d+/]{0,200}[A-Z])(?=[A-Z\d+/]{0,200}[a-z])[A-Za-z0-9+/]{40,}={0,2}[ \t]*$/gm
-const LOGIN_IN_ADDRESS = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/]{0,300}@/gi
-const PASSWORD_IN_ADDRESS = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/:]{0,200}:(?!\d{1,5}[/?#])\S{0,300}@/gi
+const LOGIN_IN_ADDRESS = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/]{0,300}(?=@)/gi
+const PASSWORD_IN_ADDRESS = /(\b[a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/:]{0,200}:(?!\d{1,5}[/?#])\S{0,300}(?=@)/gi
 const AUTHORIZATION_IN_QUOTES = /((["'])[\w-]{0,40}?authorization[^\S\r\n]*[:=]\s*)(?:\\.|(?!\2(?:[\s,;|&)\]}]|$))[^\r\n\\])+/gi
 const AUTHORIZATION =
   /((?:(?<!["'][\w-]{0,40})authorization[^\S\r\n]*|authorization\\?["'\u0060]\]?[^\S\r\n]*)[:=]\s*)(?:(?:\\"[^"\r\n]*?\\"|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')(?=[^\S\r\n]*(?:[,}\]\r\n]|$))|[^\r\n]+)/gi
@@ -37,8 +37,7 @@ const SAID_WORDS = [...SECRET_WORDS.filter(word => !NAMES_NOT_SAID_IN_PROSE.incl
 const SAID_NAME = `(?:\\b${anyCase(`(?:${SAID_WORDS.join('|')})`)}|${SHORT_NAME})`
 
 const STILL = `(?:${anyCase('(?:now|still|currently)')}|${anyCase('(?:set|changed|reset)')}\\s+${anyCase('to')})`
-const TO_USE = `${anyCase('to')}\\s+${anyCase('use')}\\s*[:=]`
-const SAYS = `(?!${TO_USE})(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
+const SAYS = `(?!${anyCase('to')}\\s+${anyCase('use')}\\s*[:=])(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
 const PROSE = anyCase('(?:a|an|the|and|or|but|so|for|from|of|on|in|at|by|to|as|if|with|when|while|until|before|after|because|then|than|that|this|it|we|you|they|is|was|are|be|not)')
 
 const GAP = '[^\\S\\n]'
@@ -152,55 +151,19 @@ function lastLines(text: string, limit: number): string {
 const MOST_CODE_PASSES = 3
 const SHORTEST_VALUE_HUNTED = 4
 
-const RULES: readonly (readonly [RegExp, string])[] = [
-  [PRIVATE_KEY, ''],
-  [ORPHAN_KEY_END, ''],
-  [ALL_AFTER_AN_OPEN_VALUE, ''],
-  [ALL_AFTER_OPEN_WORDS, ''],
-  [ALL_AFTER_A_PASSPHRASE, ''],
-  [BARE_BASE64_LINE, ''],
-  [PASSWORD_IN_ADDRESS, '@'],
-  [LOGIN_IN_ADDRESS, '@'],
-  [AUTHORIZATION_IN_QUOTES, ''],
-  [AUTHORIZATION, ''],
-  [BEARER, ''],
-  [LOGIN_FLAG, ''],
-  [ATTACHED_LOGIN_FLAG, ''],
-  [PASSWORD_FLAG, ''],
-  [NAMED_IN_A_QUERY, ''],
-  [NAMED_BY_EQUALS, ''],
-  [QUOTED_NAME_BY_COLON, ''],
-  [NAMED_BY_COLON, ''],
-  [NAMED_BY_FLAG, ''],
-  [PASSPHRASE_IN_WORDS, ''],
-  [NAMED_IN_WORDS, ''],
-  [NAMED_BEFORE_A_VALUE, ''],
-  [KNOWN_TOKEN, ''],
-  [CLOUD_KEY, ''],
+type Stage = readonly [gate: RegExp, rules: readonly RegExp[]]
+const ANY_TEXT = /(?:)/
+const STAGES: readonly Stage[] = [
+  [ANY_TEXT, [PRIVATE_KEY, ORPHAN_KEY_END]],
+  [ANY_NAME, [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
+  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
+  [ANY_NAME, [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
+  [ANY_TEXT, [KNOWN_TOKEN, CLOUD_KEY]],
 ]
-const RULES_ONCE_THE_REST_IS_HIDDEN: readonly (readonly [RegExp, string])[] = [
-  [VAULT_TOKEN, ''],
-  [NAMED_ABOUT_BY_COLON, ''],
-  [NAMED_THEN_WORDS, ''],
-  [NAMED_ABOUT_BY_EQUALS, ''],
+const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
+  [ANY_TEXT, [VAULT_TOKEN]],
+  [ANY_NAME, [NAMED_ABOUT_BY_COLON, NAMED_THEN_WORDS, NAMED_ABOUT_BY_EQUALS]],
 ]
-
-const NEEDING_A_NAME: ReadonlySet<RegExp> = new Set([
-  ALL_AFTER_AN_OPEN_VALUE,
-  ALL_AFTER_OPEN_WORDS,
-  NAMED_IN_A_QUERY,
-  NAMED_BY_EQUALS,
-  QUOTED_NAME_BY_COLON,
-  NAMED_BY_COLON,
-  NAMED_BY_FLAG,
-  ALL_AFTER_A_PASSPHRASE,
-  PASSPHRASE_IN_WORDS,
-  NAMED_IN_WORDS,
-  NAMED_BEFORE_A_VALUE,
-  NAMED_ABOUT_BY_COLON,
-  NAMED_THEN_WORDS,
-  NAMED_ABOUT_BY_EQUALS,
-])
 
 function withoutCodes(text: string): string {
   let held = text
@@ -213,25 +176,24 @@ function withoutCodes(text: string): string {
 }
 
 function masked(text: string, found: Set<string>, hunt: (shown: string) => string = shown => shown): string {
-  const hide = (match: string, first: unknown, suffix: string): string => {
+  const hide = (match: string, first?: unknown): string => {
     const kept = typeof first === 'string' ? first : ''
-    const covered = match.slice(kept.length, match.length - suffix.length).trim().replace(/^\\?["']|\\?["']$/g, '')
+    const covered = match.slice(kept.length).trim().replace(/^\\?["']|\\?["']$/g, '')
     for (const each of [covered, ...covered.split(/\s+/)]) found.add(each)
-    return `${kept}${HIDDEN}${suffix}`
+    return `${kept}${HIDDEN}`
   }
-  let read: string | undefined
-  let hasName = false
-  const namesSomething = (said: string): boolean => {
-    if (said !== read) {
-      read = said
-      hasName = ANY_NAME.test(said)
+  let unnamed: string | undefined
+  const applied = (stages: readonly Stage[], said: string): string => {
+    let held = said
+    for (const [gate, rules] of stages) {
+      if (gate === ANY_NAME && held === unnamed) continue
+      if (gate.test(held)) held = rules.reduce((shown, rule) => shown.replace(rule, hide), held)
+      else unnamed = held
     }
-    return hasName
+    return held
   }
-  const applied = (rules: typeof RULES, said: string): string =>
-    rules.reduce((held, [rule, suffix]) => (NEEDING_A_NAME.has(rule) && !namesSomething(held) ? held : held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix))), said)
-  const shown = applied(RULES, text).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run, '', '') : run))
-  return applied(RULES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
+  const shown = applied(STAGES, text).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run) : run))
+  return applied(STAGES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }
 
 function hidden(text: string): string {

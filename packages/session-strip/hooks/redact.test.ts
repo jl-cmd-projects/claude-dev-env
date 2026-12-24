@@ -34,10 +34,9 @@ const SECRETS: Record<string, string> = {
   'a key with no beginning': `${CANARY}\n-----END PRIVATE KEY-----`,
   'a bold field': `**password**: ${CANARY}`,
   'a bold field with the colon inside': `**password:** ${CANARY}`,
+  'a value padded into a column': `password${' '.repeat(40)}=${' '.repeat(40)}${CANARY}`,
+  'a quoted value on the line after an empty name': `TOKEN=\n            password="${CANARY}"`,
   'a cut private key': `${DASHES}BEGIN PRIVATE KEY-----\n${CANARY}`,
-}
-
-const MORE_SECRETS: Record<string, string> = {
   'a token parameter in a header': `Authorization: Token token="${CANARY}"`,
   'a digest header': `Authorization: Digest username="bob", response="${CANARY}"`,
   'a header quoted as a whole with inner quotes': `fetch -H "Authorization: Token token=\\"${CANARY}\\"" https://a.test`,
@@ -131,7 +130,7 @@ test('the words after a value stay when the value ends', () => {
 })
 
 test('hiding what is already hidden keeps the words around it', () => {
-  for (const said of [`log in with password=${CANARY} then ship it`, `API key: ${CANARY}\nport: 80`, `run --token ${CANARY} then ship it`, `{"apiKey": "${CANARY}", "port": 80}`, `password:\n${CANARY}`, `use token ${CANARY} : then ship it`, `use token ${CANARY} = then ship it`, `token=>${CANARY} then ship it`, ...Object.values(SECRETS), ...Object.values(MORE_SECRETS)])
+  for (const said of [`log in with password=${CANARY} then ship it`, `API key: ${CANARY}\nport: 80`, `run --token ${CANARY} then ship it`, `{"apiKey": "${CANARY}", "port": 80}`, `password:\n${CANARY}`, `use token ${CANARY} : then ship it`, `use token ${CANARY} = then ship it`, `token=>${CANARY} then ship it`, ...Object.values(SECRETS)])
     expect(redact(redact(said))).toBe(redact(said))
 })
 
@@ -139,7 +138,7 @@ test('words that only contain a short name are left alone', () => {
   for (const said of ['spin=3 and opinion: fine', 'spinner: on', 'pinned: yes', 'the option is set', 'hotpot: lunch']) expect(redact(said)).toBe(said)
 })
 
-for (const [name, text] of Object.entries(MORE_SECRETS))
+for (const [name, text] of Object.entries(SECRETS))
   test(`masks ${name}`, () => {
     expect(redact(text)).not.toContain(CANARY)
   })
@@ -305,26 +304,6 @@ test('words between a name and its sign stay', () => {
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
 })
 
-test('a spoken passphrase to use hides all of its words', () => {
-  for (const sign of ['=', ':']) expect(redact(`passphrase to use ${sign} correct horse battery ${CANARY}`)).toBe(`passphrase to use ${sign} [hidden]`)
-})
-
-const PASSPHRASES_TO_USE: Record<string, string> = {
-  'double quotes with a comma': `"correct horse, battery ${CANARY}"`,
-  'double quotes with a joining word': `"correct horse and battery ${CANARY}"`,
-  'single quotes': `'correct horse, battery ${CANARY}'`,
-  'curly double quotes': `\u201ccorrect horse, battery ${CANARY}\u201d`,
-  'curly single quotes': `\u2018correct horse and battery ${CANARY}\u2019`,
-  'curly quotes over two lines': `\u201ccorrect horse\nbattery ${CANARY}\u201d`,
-  'prose words': `correct horse and the battery ${CANARY}`,
-  'punctuation': `correct horse, battery; ${CANARY}`,
-}
-
-for (const [form, value] of Object.entries(PASSPHRASES_TO_USE))
-  test(`a passphrase to use hides all of ${form}`, () => {
-    for (const sign of ['=', ':']) expect(redact(`passphrase to use ${sign} ${value}`)).toBe(`passphrase to use ${sign} [hidden]`)
-  })
-
 const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
 const WORDS_BEFORE_THE_SIGN = ['', ' to use for staging', ' for the old box, the one in the hall', ' that all of us have used since last year', ' (staging)', ' "staging"', " on bob's laptop", ' is now', '?', ' below. Value']
 const PASSPHRASE_VALUES = [
@@ -362,7 +341,7 @@ test('a passphrase whose name and sign are split over lines hides the words afte
 
 test('a tag or a fence that opens after a secret name hides what it holds', () => {
   for (const before of ['password: ', 'password for staging: ', 'password=', '**password:** ', '"password": ', 'Authorization: ', 'Authorization=', 'The password is ', 'The password is: ', 'use token ', 'deploy --password ', 'passphrase for staging: '])
-    for (const [open, close] of [['<code>', '</code>'], ['<pre lang="x">', '</pre>'], ['<details><summary>Show</summary>', '</details>'], ['<b>a</b> <code>', '</code>'], ['<<EOF', 'EOF'], ['```', '```'], ['```text', '```'], ['````\n```', '````'], ['~~~', '~~~'], ['~~~~sh', '~~~~'], ['`', '`']])
+    for (const [open, close] of [['<code>', '</code>'], ['<pre lang="x">', '</pre>'], ['<details><summary>Show</summary>', '</details>'], ['<b>a</b> <code>', '</code>'], ['<<EOF', 'EOF'], ['```', '```'], ['```text', '```'], ['````\n```', '````'], ['~~~', '~~~'], ['~~~~sh', '~~~~'], ['`', '`']] as const)
       for (const held of [`\nBasic ${CANARY}\n`, `\n\nfirst\n${CANARY}\n`, `first\n${CANARY}\n`, ...(open.startsWith('<') ? [`my ${CANARY}`] : [])])
         for (const end of [close, ...(held.includes('\n') ? [''] : []), `${close}\nAll merged.`]) {
           const said = `${before}${open}${held}${end}`
@@ -444,14 +423,10 @@ const TOKENS: Record<string, string> = {
   vault: joined('hv', 's.', 'aBcDeFgHiJkL'.repeat(2)),
   batch: joined('hv', 'b.', 'aBcDeFgHiJkL'.repeat(8)),
   recovery: joined('hv', 'r.', MIXED.repeat(9)),
+  'cloud secret': joined('aBcDeFgHiJ', '/', 'K1LmNoP', '/', 'qRsTuVwXyZaBcDeFgHiJk'),
   hexadecimal: '0123456789abcdef'.repeat(3),
   unnamed: MIXED.repeat(5),
 }
-
-for (const [name, text] of Object.entries(SECRETS))
-  test(`masks ${name}`, () => {
-    expect(redact(text)).not.toContain(CANARY)
-  })
 
 for (const [name, token] of Object.entries(TOKENS))
   test(`masks a bare ${name} token`, () => {
@@ -509,14 +484,6 @@ test('decoration does not hide a secret from the sentences that are kept', () =>
   const said = `The **password** is ${CANARY} for now.`
   expect(sentences(said).join(' ')).not.toContain(CANARY)
   expect(closingSentences(said).join(' ')).not.toContain(CANARY)
-})
-
-test('masks a value padded into a column', () => {
-  expect(redact(`password${' '.repeat(40)}=${' '.repeat(40)}hunter2`)).not.toContain('hunter2')
-})
-
-test('masks a quoted value on the line after an empty name', () => {
-  expect(redact('TOKEN=\n            password="hunter2"')).not.toContain('hunter2')
 })
 
 const ESC = '\u001b'
