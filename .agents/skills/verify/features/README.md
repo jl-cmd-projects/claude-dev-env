@@ -17,3 +17,4 @@ Use the feature file that matches the changed user path:
 - [Release and publish](release-publish.md)
 - [PR visual](pr-visual.md)
 - [Lean session plugins](lean-session-plugins.md)
+- [Desktop app band](desktop-app-band.md)

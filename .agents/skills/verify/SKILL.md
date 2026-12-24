@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verifies the claude-dev-env command-line installer in a disposable home. Drives the lean-compaction and lean-start session plugins. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
+description: Verifies the claude-dev-env command-line installer in a disposable home. Drives the lean-compaction and lean-start session plugins. Runs the Claude desktop app itself to show what a mod draws in it. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
 ---
 
 # Verify claude-dev-env
@@ -34,6 +34,8 @@ Continue only when the command prints `Doctor command: ready`. The doctor prints
 `verify-installer.mjs run` covers the installer lifecycle only. It calls `.agents/skills/verify/scripts/driver.mjs`.
 
 For a change under `packages/lean-compaction` or `packages/lean-start`, run `verify-session-plugins.mjs run`. It drives headless Claude Code sessions with and without the plugins against a local stand-in for the API.
+
+For a change to what a mod draws above the message box, run `verify-desktop-app.mjs run --mod packages/<mod>`. It saves the window of the desktop app itself, and it is the one way to claim what a mod looks like there. Follow [desktop app band](features/desktop-app-band.md).
 
 For other changes, use the matching file in [features](features/README.md). Exercise each changed feature before you verify.
 
@@ -80,6 +82,8 @@ node .agents/skills/verify/scripts/verify-installer.mjs run
 node --test .agents/skills/verify/scripts/verify-installer.test.mjs
 node .agents/skills/verify/scripts/verify-session-plugins.mjs doctor
 node .agents/skills/verify/scripts/verify-session-plugins.mjs run
+node .agents/skills/verify/scripts/verify-desktop-app.mjs doctor
+node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/session-strip
 python -m pytest packages/claude-dev-env/scripts/tests/test_policy_lint_selection.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_engine.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_registry.py packages/claude-dev-env/scripts/tests/test_cde_lint.py -q
 node --test packages/claude-dev-env/bin/cde.test.mjs
 ```
