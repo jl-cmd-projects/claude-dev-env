@@ -17,16 +17,18 @@ from repository_checks.models import RepositoryFinding
 def collect_mod_screen_proof_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
-    """Report drawing helpers, new stand-ins, and drawing mods the app never runs.
+    """Report new helpers, drawings, stand-ins, and drawing mods the app never runs.
 
     A mod is the plugin folder around a JSON file under ``packages/`` that lists hook
-    ``modules``. The files those modules import ship, and every other file is a helper.
+    ``modules``. The files those modules import ship. Any other file is a test, plain
+    text such as JSON, or a helper that ALL_KNOWN_HELPER_PATHS names.
     A script of the verify skill counts as a helper when it names a mod.
 
     ::
 
-        packages/<mod>/e2e/render.mjs builds HTML from the tree  -> flag
-        packages/<mod>/e2e/server.mjs answers for a tool         -> flag
+        packages/<mod>/e2e/render.sh, a helper no list names     -> flag
+        packages/<mod>/hooks/look.test.ts saves strip.png        -> flag
+        packages/<mod>/hooks/kit.test.ts answers for a tool      -> flag
         packages/<mod>/hooks/register.tsx hooks ui.render,
             with no packages/<mod>/e2e/desktop-app.json          -> flag
         a stand-in named in ALL_EARLIER_STAND_IN_PATHS           -> ok
@@ -47,12 +49,12 @@ def collect_mod_screen_proof_findings(
         text_by_path = _text_by_path(repository_root, all_tracked_paths, each_prefix)
         if not each_modules:
             text_by_path = _naming_a_mod(text_by_path, modules_by_prefix)
-        all_findings.extend(_find_helpers(text_by_path, each_modules))
+        shipped_paths = _shipped_paths(text_by_path, each_modules)
+        all_findings.extend(_find_helpers(text_by_path, shipped_paths))
         calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
-        if (
-            each_modules
-            and calls_path not in all_tracked_paths
-            and _is_drawing(text_by_path)
+        if calls_path not in all_tracked_paths and any(
+            screen_constants.DRAWING_PATTERN.search(text_by_path[each_path])
+            for each_path in shipped_paths
         ):
             all_findings.append(
                 RepositoryFinding(
@@ -71,7 +73,7 @@ def _text_by_path(
         each_path: _read_text(repository_root / each_path)
         for each_path in all_tracked_paths
         if each_path.startswith(prefix)
-        and PurePosixPath(each_path).suffix in screen_constants.ALL_SCANNED_SUFFIXES
+        and not screen_constants.PLAIN_FILE_PATTERN.search(each_path)
         and (repository_root / each_path).is_file()
     }
 
@@ -151,33 +153,17 @@ def _listed_modules(json_text: str) -> list[str]:
         each
         for each in listed
         if isinstance(each, str)
-        and PurePosixPath(each).suffix in screen_constants.ALL_SCANNED_SUFFIXES
+        and PurePosixPath(each).suffix in screen_constants.ALL_MODULE_SUFFIXES
     ]
 
 
-def _is_drawing(text_by_path: dict[str, str]) -> bool:
-    return any(
-        screen_constants.DRAWING_PATTERN.search(each_text)
-        for each_path, each_text in text_by_path.items()
-        if not _is_test_file(each_path)
-    )
-
-
-def _is_test_file(relative_path: str) -> bool:
-    return (
-        screen_constants.TEST_FILE_MARKER in relative_path
-        or not screen_constants.ALL_TEST_FOLDERS.isdisjoint(relative_path.split("/"))
-    )
-
-
 def _find_helpers(
-    text_by_path: dict[str, str], all_modules: frozenset[str]
+    text_by_path: dict[str, str], all_shipped_paths: set[str]
 ) -> list[RepositoryFinding]:
-    shipped_paths = _shipped_paths(text_by_path, all_modules)
     return [
         RepositoryFinding(CHECK_ID_MOD_SCREEN_PROOF, each_path, message)
         for each_path, each_text in text_by_path.items()
-        if each_path not in shipped_paths
+        if each_path not in all_shipped_paths
         and (message := _helper_message(each_path, each_text))
     ]
 
@@ -212,16 +198,18 @@ def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:
 
 
 def _helper_message(relative_path: str, file_text: str) -> str | None:
-    markup_pattern = (
-        screen_constants.STYLED_MARKUP_PATTERN
-        if screen_constants.TEST_FILE_MARKER in relative_path
-        else screen_constants.MARKUP_PATTERN
-    )
-    is_mod_file = not relative_path.startswith(screen_constants.VERIFY_SCRIPTS_PREFIX)
     if (
-        screen_constants.PICTURE_TOOL_PATTERN.search(file_text)
-        or markup_pattern.search(file_text)
-        or (is_mod_file and screen_constants.PICTURE_FILE_PATTERN.search(file_text))
+        relative_path not in screen_constants.ALL_KNOWN_HELPER_PATHS
+        and not screen_constants.TEST_FILE_PATTERN.search(relative_path)
+    ):
+        return screen_constants.UNKNOWN_HELPER_MESSAGE
+    is_saving_a_picture = screen_constants.PICTURE_FILE_PATTERN.search(
+        file_text
+    ) and screen_constants.SAVING_CALL_PATTERN.search(file_text)
+    if (
+        is_saving_a_picture
+        or screen_constants.PICTURE_TOOL_PATTERN.search(file_text)
+        or screen_constants.MARKUP_PATTERN.search(file_text)
     ):
         return screen_constants.DRAWING_HELPER_MESSAGE
     if (

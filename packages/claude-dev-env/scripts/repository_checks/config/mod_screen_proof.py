@@ -8,8 +8,8 @@ PACKAGES_PREFIX = "packages/"
 JSON_SUFFIX = ".json"
 MODULES_KEY = "modules"
 PLUGIN_MANIFEST_SUFFIX = "/.claude-plugin/plugin.json"
-TEST_FILE_MARKER = ".test."
-ALL_TEST_FOLDERS: frozenset[str] = frozenset({"e2e", "tests"})
+TEST_FILE_PATTERN = re.compile(r"\.test\.[cm]?[jt]sx?$")
+PLAIN_FILE_PATTERN = re.compile(r"(?:\.(?:json|md)|\.d\.ts|/(?:LICENSE|\.gitignore))$")
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
 SCREEN_CALLS_RELATIVE_PATH = "e2e/desktop-app.json"
 DRAWING_PATTERN = re.compile(
@@ -17,24 +17,9 @@ DRAWING_PATTERN = re.compile(
     r"|\bui\.(?:open|resolve|status|toast)\s*\(|\btheme\.set\s*\("
 )
 MOD_MENTION_PATTERN = re.compile(r"\bAbovePrompt|\bui\.render\b|--plugin-dir\b")
-ALL_SCANNED_SUFFIXES: frozenset[str] = frozenset(
-    {
-        ".cjs",
-        ".cts",
-        ".htm",
-        ".html",
-        ".js",
-        ".jsx",
-        ".mjs",
-        ".mts",
-        ".ps1",
-        ".py",
-        ".sh",
-        ".ts",
-        ".tsx",
-    }
+ALL_MODULE_SUFFIXES: frozenset[str] = frozenset(
+    {".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
 )
-
 ALL_IMPORT_ENDINGS = (
     "",
     ".ts",
@@ -56,28 +41,22 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"""|['"`][^'"`\n]{0,300}\bnode_modules/)"""
     r"(?:@playwright/test|(?:playwright|puppeteer)(?:-[a-z]+)*|selenium-webdriver)"
     r"""(?:[/@][\w./^~-]*)?['"`]"""
-    r"|^[ \t]*(?:from|import)[ \t]+(?:playwright|pyppeteer|selenium)\b"
     r"""|\bplaywright(?:@[\w.^~-]+)?['"`,\s]{1,9}(?:screenshot|pdf)\b|--screenshot\b"""
     r"|\b(?:chromium|firefox|webkit)\s*\.\s*(?:connect|launch)"
-    r"|\.\s*(?:screenshot|setContent|set_content)\s*\("
-    r"|\bcreateCanvas\s*\(|\bImageDraw\b|\brenderTo(?:Static|String)",
-    re.MULTILINE,
+    r"|\.\s*(?:screenshot|setContent)\s*\("
+    r"|\bcreateCanvas\s*\(|\brenderTo(?:Static|String)"
 )
-PICTURE_FILE_PATTERN = re.compile(
-    r"""\.(?:avif|bmp|gif|jpe?g|pdf|png|svg|webp)\b|\.html?['"`]"""
+PICTURE_FILE_PATTERN = re.compile(r"\.(?:avif|bmp|gif|html?|jpe?g|pdf|png|svg|webp)\b")
+SAVING_CALL_PATTERN = re.compile(
+    r"(?:\b\w*[wW]rite\w*|\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*)\s*\("
 )
 MARKUP_PATTERN = re.compile(
-    r"(?i:<!doctype)\b|<(?:html|body)(?:\s[^<>\n]{0,200})?>"
-    r"|<(?:div|pre|span|svg|table)\b"
-)
-STYLED_MARKUP_PATTERN = re.compile(
     r"<[a-z]+\s[^<>]{0,200}?\b(?:class|color|fill|height|stroke|style|width)"
     r"""\s?=\s?["']?[^<>"'`]{0,200}(?:\$\{|['"`]\s?\+)"""
 )
 STAND_IN_PATTERN = re.compile(
     r"""createServer\s*\(|http\.Server\s*\(|serverInfo|['"`]tools/(?:call|list)['"`]"""
-    r"|\b(?:nock|msw|sinon|McpServer|MockAgent|spyOn|stubGlobal|mocker\.patch"
-    r"|monkeypatch\.setattr|unittest\.mock|unittest import mock"
+    r"|\b(?:nock|msw|sinon|McpServer|MockAgent|spyOn|stubGlobal"
     r"|(?:jest|vi|mock)\.(?:fn|mock|method|module))\b"
 )
 
@@ -90,9 +69,36 @@ ALL_EARLIER_STAND_IN_PATHS: frozenset[str] = frozenset(
         "packages/session-strip/e2e/plan-server.mjs",
     }
 )
+ALL_KNOWN_HELPER_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
+    {
+        ".agents/skills/verify/scripts/desktop-app/observer/hooks/register.tsx",
+        ".agents/skills/verify/scripts/verify-session-plugins.mjs",
+        "packages/session-strip/e2e/before-after.mjs",
+        "packages/session-strip/e2e/processes.mjs",
+        "packages/session-strip/e2e/secrets.e2e.mjs",
+        "packages/session-strip/e2e/session.mjs",
+        "packages/session-strip/e2e/stage.mjs",
+        "packages/session-strip/e2e/states.e2e.mjs",
+        "packages/session-strip/e2e/sweeper.mjs",
+        "packages/session-strip/e2e/teardown.e2e.mjs",
+        "packages/session-strip/e2e/terminal.mjs",
+        "packages/session-strip/e2e/waiting.e2e.mjs",
+        "packages/session-strip/hooks/calls.ts",
+        "packages/session-strip/hooks/helpers.ts",
+        "packages/session-strip/hooks/journal.ts",
+        "packages/session-strip/hooks/places.ts",
+        "packages/session-strip/hooks/plain.ts",
+        "packages/session-strip/hooks/steps.ts",
+    }
+)
 
 SCREEN_COMMAND = (
     "node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>"
+)
+UNKNOWN_HELPER_MESSAGE = (
+    "defect: this is a new helper beside a mod, and the mod does not load it; "
+    f"delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; "
+    "a helper that shows no look goes in ALL_KNOWN_HELPER_PATHS, where a reviewer sees it"
 )
 DRAWING_HELPER_MESSAGE = (
     "defect: this file draws its own picture of a mod, which says nothing about the desktop app; "

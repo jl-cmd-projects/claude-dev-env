@@ -29,94 +29,89 @@ _MOD_FILES = {
     "packages/strip/e2e/desktop-app.json": "[]",
 }
 _FILES_TO_LEAVE_ALONE = {
-    ".agents/skills/verify/scripts/observer/hooks/hooks.json": _NAMES_A_MODULE,
-    ".agents/skills/verify/scripts/observer/hooks/register.tsx": "on('ui.render', save)",
+    ".agents/skills/verify/scripts/desktop-app/observer/hooks/hooks.json": _NAMES_A_MODULE,
+    ".agents/skills/verify/scripts/desktop-app/observer/hooks/register.tsx": "on('ui.render', save)",
     ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer('strip'))",
     ".agents/skills/verify/scripts/verify-registry.mjs": "createServer(answer)",
     ".agents/skills/verify/scripts/verify-status-page.mjs": "import { chromium } from 'playwright'",
     "packages/page/hooks/hooks.json": '{ "hooks": {} }',
     "packages/page/tests/page.test.js": "html('<div>a</div>')",
-    "packages/quiet/e2e/words.mjs": "refuse('ui.render')",
+    "packages/quiet/hooks/words.test.ts": "refuse('ui.render')",
     "packages/quiet/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
+    "packages/session-strip/hooks/hooks.json": _NAMES_A_MODULE,
+    "packages/session-strip/hooks/register.tsx": "on('tool.call', keep)",
     "packages/strip/.vscode/settings.json": '{ "modules": "all" } // a note',
     "packages/strip/deep.json": "[" * 200_000,
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
-    "packages/strip/e2e/run.sh": "npx playwright test",
-    "packages/strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'; i<body.length",
+    "packages/session-strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'; i<body.length",
     "packages/strip/hooks/redact.test.ts": "redact('<body><div>key</div></body>', `<pre>key: ${KEY}</pre>`)",
     "packages/strip/hooks/places.test.ts": "expect(kindOf(['jest', 'playwright'])).toBe('Tests')",
     "packages/strip/src/dot.ts": "export const dot = `<svg r=\"${SIZE}\">`",
     "packages/strip/src/icon.tsx": "import './mark'\nexport const icon = <svg><circle/></svg>",
     "packages/strip/src/mark/index.ts": "export const mark = `<svg width=\"${SIZE}\">`",
-    "packages/strip/src/rows.ts": "read<Table, { id: string }>(rows)",
+    "packages/strip/hooks/label.test.ts": "expect(labelOf({ tool: 'Write', path: '/repo/logo.png' })).toBe(WORD.exec(label))",
+    "packages/strip/hooks/rows.test.ts": "read<Table, { id: string }>(rows)",
+    "packages/strip/types/index.d.ts": "export type Row = string",
     "packages/page/skills/sample/template/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/page/skills/sample/template/hooks/register.tsx": "on('tool.call', keep)",
     "packages/page/tests/shots.mjs": "import { chromium } from 'playwright'",
     "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
-_DRAWING_HELPERS = {
-    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div>${row}</div>`, 'strip'))",
-    ".agents/skills/verify/scripts/look.mjs": "import puppeteer from 'puppeteer'; show('AbovePrompt')",
-    "packages/strip/e2e/frame.js": "const page = '<html lang=en>'",
-    "packages/strip/e2e/look.mts": "import puppeteer from 'puppeteer'",
-    "packages/strip/e2e/markup.jsx": "renderToStaticMarkup(strip)",
-    "packages/strip/e2e/page.htm": "<body>",
-    "packages/strip/e2e/page.html": "<!DOCTYPE html>",
-    "packages/strip/e2e/paint.py": "ImageDraw.Draw(image)",
-    "packages/strip/e2e/paint.ts": "createCanvas(320, 40)",
-    "packages/strip/e2e/picture.cts": "renderToString(strip)",
-    "packages/strip/e2e/picture.mjs": "const picture = `<svg>${row}</svg>`",
-    "packages/strip/e2e/render.mjs": 'const htmlOf = node => `<span style="${style}">${inside}</span>`',
-    "packages/strip/e2e/shots.cjs": "const { chromium } = require('playwright')",
-    "packages/strip/e2e/shots.ps1": "chrome --screenshot=strip.png strip.txt",
-    "packages/strip/e2e/shots.py": "from selenium import webdriver",
-    "packages/strip/e2e/shots.sh": "npx playwright screenshot page",
-    "packages/strip/e2e/rows.mjs": "`<table>${rows}</table>`",
-    "packages/strip/e2e/screen.mjs": '`<pre style="font:${font}">`',
-    "packages/strip/e2e/joined.mjs": "'<div>' + row + '</div>'",
-    "packages/strip/e2e/newest.sh": "npx playwright@latest screenshot page",
-    "packages/strip/e2e/split.mjs": "`<div\\n  style=${style}>`",
-    "packages/strip/e2e/subpath.mjs": "import { chromium } from 'playwright/test'",
-    "packages/strip/e2e/installed.mjs": "import { chromium } from '/opt/lib/node_modules/playwright/index.mjs'",
-    "packages/strip/e2e/loaded.cjs": "createRequire(here)('playwright')",
-    "packages/strip/e2e/named.mjs": "const TOOL = '/opt/lib/node_modules/playwright'",
-    "packages/strip/e2e/spawned.mjs": "spawn('npx', ['playwright', 'screenshot', page])",
-    "packages/strip/hooks/shots.test.ts": "import { chromium } from 'playwright'",
-    "packages/strip/hooks/look.test.mjs": "const { chromium } = await import(TOOL); await chromium.launch()",
-    "packages/strip/hooks/saved.test.mjs": "await tab.setContent(PAGE); await tab.screenshot({ path })",
-    "packages/strip/hooks/draw.test.mjs": "await sharp(Buffer.from(strip)).toFile('strip.png')",
-    "packages/strip/e2e/annotate.mjs": "execFileSync('convert', ['xc:white', '-annotate', '0', '4 done', 'strip.png'])",
-    "packages/strip/e2e/styled.mjs": "writeFileSync('strip.html', row)",
-    "packages/strip/hooks/picture.test.ts": "expect('<div style=\"' + look + '\">').toBe(picture)",
+_NEW_HELPERS = {
+    ".agents/skills/verify/scripts/draw-strip.mjs": "execFileSync('convert', ['4 done', 'strip.png'])",
+    ".agents/skills/verify/scripts/look.mjs": "show('AbovePrompt')",
+    "packages/strip/draw": "#!/bin/sh",
+    "packages/strip/e2e/draw-page.ps1": "$row | Out-File strip.html",
+    "packages/strip/e2e/draw-page.py": "subprocess.run('aha > strip.html', shell=True)",
+    "packages/strip/e2e/draw-page.sh": "node terminal.mjs | aha > strip.html",
+    "packages/strip/e2e/page.html": "<li>4 done</li>",
+    "packages/strip/e2e/render.mjs": "writeFileSync(process.argv[2], rows)",
+    "packages/strip/e2e/strip.test.py": "draw()",
+    "packages/strip/hooks/render.mjs": "export const page = rows",
+}
+_DRAWINGS = {
+    ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div class=${look}>`, 'strip'))",
+    "packages/session-strip/e2e/stage.mjs": "import puppeteer from 'puppeteer'",
+    "packages/strip/hooks/annotate.test.mjs": "execFileSync('convert', ['xc:white', '-annotate', '0', '4 done', 'strip.png'])",
     "packages/strip/hooks/bars.test.ts": "`<svg><rect width=\"${wide}\"/></svg>`",
-    "packages/strip/hooks/render.mjs": "const page = '<!doctype html>'",
+    "packages/strip/hooks/canvas.test.ts": "createCanvas(320, 40)",
+    "packages/strip/hooks/draw.test.mjs": "await sharp(Buffer.from(strip)).toFile('strip.png')",
+    "packages/strip/hooks/installed.test.mjs": "import { chromium } from '/opt/lib/node_modules/playwright/index.mjs'",
+    "packages/strip/hooks/loaded.test.cjs": "createRequire(here)('playwright')",
+    "packages/strip/hooks/look.test.mjs": "const { chromium } = await import(TOOL); await chromium.launch()",
+    "packages/strip/hooks/markup.test.tsx": "renderToStaticMarkup(strip)",
+    "packages/strip/hooks/named.test.mjs": "const TOOL = '/opt/lib/node_modules/playwright'",
+    "packages/strip/hooks/picture.test.ts": "expect('<div style=\"' + look + '\">').toBe(picture)",
     "packages/strip/hooks/register.e2e.test.tsx": "expect(`<div style=${look}>`).toBe(picture)",
+    "packages/strip/hooks/saved.test.mjs": "await tab.setContent(PAGE); await tab.screenshot({ path })",
+    "packages/strip/hooks/shell.test.mjs": "exec('node terminal.mjs | aha > strip.html')",
+    "packages/strip/hooks/shots.test.cjs": "const { chromium } = require('playwright')",
+    "packages/strip/hooks/shots.test.ts": "import { chromium } from 'playwright'",
+    "packages/strip/hooks/spawned.test.mjs": "spawn('npx', ['playwright', 'screenshot', page])",
+    "packages/strip/hooks/subpath.test.mjs": "import { chromium } from 'playwright/test'",
+    "packages/strip/tests/styled.test.mjs": "writeFileSync('strip.html', row)",
 }
 _STAND_INS = {
-    ".agents/skills/verify/scripts/second-api.mjs": "run('--plugin-dir'); createServer (answer)",
-    "packages/strip/e2e/archive.mjs": "reply({ serverInfo })",
-    "packages/strip/e2e/fake-agent.mjs": "new MockAgent()",
-    "packages/strip/e2e/fake-call.mjs": "jest.fn()",
-    "packages/strip/e2e/fake-global.mjs": "vi.stubGlobal('fetch', answer)",
-    "packages/strip/e2e/fake-host.mjs": "nock(host)",
-    "packages/strip/e2e/fake-method.mjs": "mock.method(api, 'send')",
-    "packages/strip/e2e/fake-module.mjs": "mock.module('./api.mjs')",
-    "packages/strip/e2e/fake-patch.py": "from unittest.mock import patch",
-    "packages/strip/e2e/fake-patcher.py": "mocker.patch('api.send')",
-    "packages/strip/e2e/fake-python.py": "from unittest import mock",
-    "packages/strip/e2e/fake-reply.mjs": "import { http } from 'msw'",
-    "packages/strip/e2e/fake-setting.py": "monkeypatch.setattr(api, 'send', answer)",
-    "packages/strip/e2e/fake-spied.mjs": "jest.spyOn(api, 'send')",
-    "packages/strip/e2e/fake-spy.mjs": "sinon.stub(api)",
-    "packages/strip/e2e/fake-whole.mjs": "vi.mock('./api.mjs')",
-    "packages/strip/e2e/notes.mjs": 'if (method === "tools/list") answer()',
-    "packages/strip/e2e/host.mjs": "new http.Server(answer)",
-    "packages/strip/e2e/kit.mjs": "new McpServer(kit)",
-    "packages/strip/e2e/calls.mjs": "if (method === `tools/call`) answer()",
-    "packages/strip/hooks/server.mjs": "createServer(answer)",
-    "packages/strip/e2e/plan.mjs": "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
+    ".agents/skills/verify/scripts/second-api.test.mjs": "run('--plugin-dir'); createServer (answer)",
+    "packages/session-strip/e2e/session.mjs": "createServer(answer)",
+    "packages/strip/hooks/agent.test.mjs": "new MockAgent()",
+    "packages/strip/hooks/archive.test.mjs": "reply({ serverInfo })",
+    "packages/strip/hooks/call.test.mjs": "jest.fn()",
+    "packages/strip/hooks/calls.test.mjs": "if (method === `tools/call`) answer()",
+    "packages/strip/hooks/global.test.mjs": "vi.stubGlobal('fetch', answer)",
+    "packages/strip/hooks/host.test.mjs": "new http.Server(answer)",
+    "packages/strip/hooks/kit.test.mjs": "new McpServer(kit)",
+    "packages/strip/hooks/knock.test.mjs": "nock(host)",
+    "packages/strip/hooks/method.test.mjs": "mock.method(api, 'send')",
+    "packages/strip/hooks/module.test.mjs": "mock.module('./api.mjs')",
+    "packages/strip/hooks/plan.test.mjs": "const RESULTS = { 'tools/list': () => ({ tools: [] }) }",
+    "packages/strip/hooks/reply.test.mjs": "import { http } from 'msw'",
+    "packages/strip/hooks/spied.test.mjs": "jest.spyOn(api, 'send')",
+    "packages/strip/hooks/spy.test.mjs": "sinon.stub(api)",
+    "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
+_NEW_HELPER = "defect: this is a new helper beside a mod"
 _OWN_PICTURE = "defect: this file draws its own picture of a mod"
 _STAND_IN = "defect: this file answers in place of the thing under test"
 _NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
@@ -146,10 +141,20 @@ def test_should_pass_a_mod_whose_look_the_app_proves(tmp_path: Path) -> None:
     assert run_policy(repository_root)[:2] == (0, "")
 
 
-def test_should_refuse_every_drawing_helper_and_new_stand_in(tmp_path: Path) -> None:
+def test_should_refuse_a_new_helper_and_a_test_that_draws_or_stands_in(tmp_path: Path) -> None:
     _assert_refused(
-        _commit_files(tmp_path, {**_MOD_FILES, **_DRAWING_HELPERS, **_STAND_INS}),
-        dict.fromkeys(_DRAWING_HELPERS, _OWN_PICTURE)
+        _commit_files(
+            tmp_path,
+            {
+                **_MOD_FILES,
+                "packages/session-strip/hooks/hooks.json": _NAMES_A_MODULE,
+                **_NEW_HELPERS,
+                **_DRAWINGS,
+                **_STAND_INS,
+            },
+        ),
+        dict.fromkeys(_NEW_HELPERS, _NEW_HELPER)
+        | dict.fromkeys(_DRAWINGS, _OWN_PICTURE)
         | dict.fromkeys(_STAND_INS, _STAND_IN),
     )
 
@@ -198,7 +203,7 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
 
 def test_should_read_past_a_deleted_file_and_a_stray_byte(tmp_path: Path) -> None:
     gone_path = "packages/strip/e2e/gone.mjs"
-    shots_path = "packages/strip/e2e/shots.cjs"
+    shots_path = "packages/strip/hooks/shots.test.cjs"
     repository_root = _commit_files(
         tmp_path, {**_MOD_FILES, gone_path: "", shots_path: ""}
     )
