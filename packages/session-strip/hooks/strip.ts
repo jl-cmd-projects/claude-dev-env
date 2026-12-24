@@ -39,17 +39,39 @@ const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
 const SCHEDULED = 'a scheduled check'
 const DESCRIPTION_LIMIT = 200
-const CREDENTIAL_WORD = /password|passwd|passphrase|passcode|pswd|pwd|sshpass|secret|token|credential|cookie|bearer|authorization|\b(?:pass|pin|otp|auth|key|apikey|pw|cred)s?\b/i
-const LOGS_IN = /\blogin\b|:\/\/[^\s/]*@/i
-const SHELL_BREAK = /[\s;|&<>()[\]{},"']+/
-const FILE_PATH = /^(?![^]*[:@])(?:[\w-]*\.{0,2}\/)*[\w-]+(?:\.[\w-]+)*\.(?:py|mjs|cjs|js|jsx|ts|tsx|sh|rb|go|rs|java|json|md|toml|yaml|yml|html|css|sql)$/
-const SHORT_FLAG = /^-[^-]/
-const LONG_FLAG = /^--[^=]*=?/
-const SIGNS_IN = /\b(?:log|sign)(?:s|ed|ing|ged|ned)?[ -]?in\b|\bcode\b(?=\D*\d)/i
-const WORD_PART = String.raw`(?:\p{Lu}?\p{Ll}{1,16}|\p{Lu}{1,6}|(?:\p{Lu}\p{Ll}{2,8}){2,3})`
-const PLAIN_TOKEN = new RegExp(String.raw`^[("]*(?:${WORD_PART}(?:['’/-]${WORD_PART})*\/?|#?\d{1,5}|(?=\p{L}*\d)[\p{L}\d]{2,4}|[&+–—-])?[)",.;!?…]*$`, 'u')
-const TOKEN_LIMIT = 24
-const SHARED_WORD = 8
+const KNOWN_WORDS = new Set(`
+a about after again against agent all also an and another any api app are artifact as asset at audit back backend background badge band bar base batch
+be been before begin behavior benchmark board body both box branch browser budget bug build building builds built bundle button by cache call can card
+cart case catalog change changes chaos chart check checked checkout checks chunk ci claude clean cleanup clear client clone close command commit
+compare compile complete component config confirm connect container content context convert copy coverage crash create css current cycle daemon
+dashboard data database db debug deploy design desktop desktops dev diff directory dist doc docs does done download draft drive e2e edge edit eight
+email end ends engine ensure entry env error errors eval event every example export extension fail failed failing failure fast feature fetch field
+file files filter find finish finished finishes first five fix fixture flag flaky flow folder font for form format four frame from front frontend full
+function fuzz gate generate get git github green group guard harness has have head health helper helpers hook hooks host html icon id if image images
+import in index info inspect install instance integration into is it its job jobs json keep kill last latest launch layout level library limit line
+link lint list listener live load local lock logs long look loop machine main make manifest map mark markdown match matrix media memory menu merge
+merged merges message method metrics migration migrations minute minutes mirror missing mobile mock mod mode model module monitor more mutation name
+native network new next night nine no node not note nothing number of off old on once one only onto open option order other out output over own
+package packages page pages pair panel parallel parity parse parser pass passes passing patch path pattern pause pending per perf phone phones photo
+picture pipeline plan platform playtest plugin point policy poll port post pr pre prepare press preview probe process product production profile
+progress project proof property prove publish pull push python quality query queue quick random range rate rc re read ready rebase rebuild receipt
+record recorded recover reference refresh regression release reload remote remove render repeat replay report repository request required rerun reset
+resize resolve response rest restart result results resume retry return reuse review reviewer reviews ring route row rows rule rules run runner
+running runs s sample save scan scenario scene schedule schema scope screen screenshot script scripts search second seconds section seed seen select
+send sequence serve server service session set setup seven shape shard share shell shim ship shop show side site six size slice slow small smoke
+snapshot sort source spec split stack stage staging start started starts state static status step steps stop storage store stream stress strip style
+subagent submit suite summary support sure sweep switch sync system table tag tail target task tasks team template ten terminal test testing tests
+text than that the their them theme then these this thread three time timeout to tool tools top total trace tracked transcript tree trial trigger
+triggers trim try turn two type types ui under unit until up update upload url use used user using valid validate validation value verdict verify
+version via video view wait waiting waits warm watch watcher watching web when where which while whole widget will window with without work worker
+workflow workspace write zero
+`.split(/\s+/).filter(Boolean))
+const TEST_COMMAND = /^(?:(?:python3? -m )?pytest|node(?: --[a-z-]+(?:=\d+)?)*? --test|npm(?: run)? test|(?:npx )?(?:vitest|jest)(?: run)?|go test|cargo test)(?= |$)/
+const TEST_ARGUMENT = /^(?:-[qvx]+|--[a-z-]+(?:=\d+)?|(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*)$/
+const TEST_FILE = /^(?:[\w-]+\/)*([\w.-]*(?:test|spec)[\w.-]*\.(?:py|mjs|js|jsx|ts|tsx|rb|go|rs))$/
+const AROUND_WORD = /^[("]+|[)",.;:!?…]+$/g
+const JOINERS = /^[&+–—-]?$/
+const SHORT_NUMBER = /^\d{1,2}$/
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
@@ -209,41 +231,29 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
-const isPlain = (said: string): boolean =>
-  said.length <= DESCRIPTION_LIMIT && /[\p{L}\p{N}]/u.test(said) && !CREDENTIAL_WORD.test(said) && !SIGNS_IN.test(said) && said.split(/\s+/).every(token => token.length <= TOKEN_LIMIT && PLAIN_TOKEN.test(token))
-
-const partsOf = (said: string): string[] => said.match(/[\p{L}\p{N}]+/gu) ?? []
-
-const wordsOf = (said: string): string => ` ${partsOf(said.toLowerCase()).join(' ')} `
-
-function repeatsArgument(said: string, command: string): boolean {
-  const [program = '', ...rest] = command.split(SHELL_BREAK).filter(Boolean)
-  const args = (program.includes('=') ? [program, ...rest] : rest).map(token => token.replace(LONG_FLAG, ''))
-  const unnamed = args.filter(token => !FILE_PATH.test(token))
-  const texts = unnamed.flatMap(token => [token, partsOf(token).join('')])
-  const exact = new Set([...unnamed, ...unnamed.filter(token => SHORT_FLAG.test(token)).map(token => token.slice(2))].flatMap(partsOf))
-  return partsOf(said).some((word, at) => {
-    const isAsWritten = at === 0 && word.length <= 3
-    const held = isAsWritten ? word : word.toLowerCase()
-    const isInside = (word.length > 2 || /\d/.test(word)) && texts.some(text => (isAsWritten ? text : text.toLowerCase()).includes(held))
-    return isInside || exact.has(word) || exact.has(held)
-  })
+function testFileWords(command: string): string[] {
+  const start = TEST_COMMAND.exec(command)?.[0]
+  if (start === undefined) return []
+  const args = command.slice(start.length).split(' ').filter(Boolean)
+  if (!args.every(token => TEST_ARGUMENT.test(token))) return []
+  return args.flatMap(token => TEST_FILE.exec(token)?.[1]?.toLowerCase().split(/[._-]/) ?? [])
 }
 
-function isFromCommand(said: string, command: string): boolean {
-  const [ofSaid, ofCommand] = [wordsOf(said), wordsOf(command)]
-  if (ofCommand.trim() === '') return false
-  if (CREDENTIAL_WORD.test(ofCommand) || LOGS_IN.test(command)) return true
-  const hasLongWord = partsOf(ofSaid).some(word => word.length >= SHARED_WORD && ofCommand.includes(word))
-  return ofCommand.includes(ofSaid) || hasLongWord || repeatsArgument(said, command)
+function isKnown(said: string, command: string): boolean {
+  if (said.length > DESCRIPTION_LIMIT || !/[\p{L}\p{N}]/u.test(said)) return false
+  const fromFiles = new Set(testFileWords(command))
+  return said.trim().split(/\s+/).every(token => {
+    const core = token.replace(AROUND_WORD, '')
+    if (JOINERS.test(core)) return true
+    return core.replace(/\/$/, '').split(/[-/]/).every(piece => KNOWN_WORDS.has(piece.toLowerCase()) || fromFiles.has(piece.toLowerCase()) || SHORT_NUMBER.test(piece))
+  })
 }
 
 function taskName(task: unknown): string {
   const { description, command, type } = record(task)
   const said = text(description)
-  const isSafe = isPlain(said) && !isFromCommand(said, text(command))
   const kind = text(type)
-  return (isSafe ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return (isKnown(said, text(command)) ? clean(said, NAME_LIMIT) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
