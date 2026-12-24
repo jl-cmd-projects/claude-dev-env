@@ -68,6 +68,12 @@ test('work done after a step completes and before the next starts gets a group o
   expect(steps(tasked)).toEqual(['completed Build it', 'in_progress '])
 })
 
+test('the same plan sent twice keeps the same step under way, steps without words included', () => {
+  const items = [{ title: 'Drop it', status: 'deleted' }, { title: '', status: 'in_progress' }, { title: '', status: 'in_progress' }]
+  const once = run([{ kind: 'planned', items }])
+  expect(steps(run([{ kind: 'planned', items }], once))).toEqual(steps(once))
+})
+
 test('bug 6: one task at a time is under way', () => {
   const two = run([
     { kind: 'taskAdded', id: '1', title: 'Build it' },
