@@ -503,6 +503,8 @@ def test_a_first_push_goes_through_only_when_the_flag_names_its_commit(
     assert f"bypass flag: {commit}" in _unreviewed_log(repo)
     _commit(repo, "two.txt")
     assert _push(repo).returncode != 0
+    monkeypatch.setenv("CLAUDE_REVIEW_GATE_BYPASS", _commit(repo, "three.txt")[:6])
+    assert _push(repo).returncode != 0
 
 
 def test_a_second_try_for_another_branch_or_remote_is_refused(repo: Path) -> None:

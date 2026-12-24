@@ -3828,6 +3828,10 @@ def test_should_refuse_a_second_try_whose_repository_or_head_read_is_in_doubt(
     folder, _head = branch_checkout
     payload = _bash_in(folder, f"cd . && {PLAIN_CREATE}")
     assert "make the same open again" in _deny_reason(payload)
+    assert _deny_reason(_bash_in(folder, f'{FLAGGED_CREATE} --base "$BASE"'))
+    _git(folder, "config", "branch.feature.merge", "refs/heads/other")
+    unnamed_head = _bash_in(folder, "gh pr create --fill --base main")
+    assert "a second try is refused too" in _deny_reason(unnamed_head)
     _git(folder, "remote", "add", "upstream", "https://github.com/upstream/tools.git")
     assert "a second try is refused too" in _deny_reason(payload)
     _git(folder, "remote", "remove", "upstream")
