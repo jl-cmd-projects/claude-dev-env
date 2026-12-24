@@ -52,17 +52,20 @@ function judge(tree, picture) {
 }
 
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
-async function check(release, options) {
+async function check(release, findEngine, options) {
     const { picture } = options;
-    rmSync(picture, { force: true });
+    let isCleared = false;
     try {
-        const { engine, isStill, tree } = await capture({ app: unpack(release), ...options });
+        rmSync(picture, { force: true });
+        isCleared = true;
+        const engineCache = await findEngine();
+        const { engine, isStill, tree } = await capture({ app: unpack(release), engineCache, ...options });
         console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
         if (!isStill) console.log('  The mod kept changing, so the tree in proof.json can be a moment older or newer than the picture');
         return { engine, isStill, picture, problems: judge(tree, picture), tree };
     } catch (error) {
         console.log(`App ${release.version}: stopped`);
-        return { ...(existsSync(picture) && { picture }), problems: [error.message] };
+        return { ...(isCleared && existsSync(picture) && { picture }), problems: [error.message] };
     }
 }
 
@@ -79,10 +82,11 @@ async function run(mod, versions, folder) {
         if (!release) throw new Error(`${version} is not in the package index`);
         return release;
     });
-    const engineCache = await engineFor(newest, mod);
+    let engine;
+    const findEngine = () => (engine ??= engineFor(newest, mod));
     const results = [];
     for (const release of chosen) {
-        const shown = await check(release, { engineCache, mod, calls, picture: join(folder, `${release.version}.png`) });
+        const shown = await check(release, findEngine, { mod, calls, picture: join(folder, `${release.version}.png`) });
         for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
         results.push({ app: release.version, ...shown });
     }
