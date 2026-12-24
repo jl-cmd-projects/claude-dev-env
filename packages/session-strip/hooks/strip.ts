@@ -1,4 +1,6 @@
 import type { State, Status, Step } from '../types'
+import { HIDDEN, closingPart, redact } from './redact.ts'
+import { clip } from './text.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
 export type Listed = { content: string; status: string }
@@ -54,11 +56,7 @@ const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
-export function clean(value: unknown, limit = TEXT_LIMIT): string {
-  if (typeof value !== 'string') return ''
-  const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
-  return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
-}
+export const clean = (value: unknown): string => (typeof value === 'string' ? clip(redact(value), TEXT_LIMIT) : '')
 
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
 
@@ -112,9 +110,13 @@ const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
 const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
 
+const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]/g, '').trim()).filter(Boolean)
+
 export function questionIn(answer: string): string {
-  const lines = answer.replace(FENCED, '').split('\n').map(line => line.replace(/[*`]/g, '').trim()).filter(Boolean)
-  return clean(lines.slice(-CLOSING_LINES).findLast(line => ASKS.test(line)) ?? '')
+  const asked = writtenLines(answer.replace(FENCED, '')).slice(-CLOSING_LINES).findLast(line => ASKS.test(line))
+  if (!asked) return ''
+  const isShownAsWritten = writtenLines(closingPart(answer)).includes(redact(asked))
+  return isShownAsWritten ? clean(asked) : HIDDEN
 }
 
 export function reduce(state: State, event: Event): State {
@@ -166,9 +168,6 @@ function fitted(steps: readonly Step[], room: number): Line[] {
   return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
 }
 
-export const carried = (old: State | OldState): State | null =>
-  'isStopped' in old ? { steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' } : null
-
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
   if (state.ask) return 'needs'
   if (isWorking) return 'working'
@@ -188,16 +187,27 @@ const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVE
 const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
 const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
 const readings = (said: string): string[] => [plain(said), uncoloured(said), visible(said)]
-const looksSecret = (name: string): boolean => SECRET_LIKE.test(name)
+const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(name) !== name
+
+const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : plain(saved))
+
+export const hiddenAgain = (state: State): State => ({
+  ...state,
+  steps: state.steps.map(step => ({ ...step, content: clean(step.content) })),
+  ask: clean(state.ask),
+  waitingOn: safeName(state.waitingOn ?? ''),
+})
+
+export const carried = (old: State | OldState): State | null =>
+  'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
-  const saved = state.waitingOn ?? ''
-  const named = plain(saved)
-  return now === 'waiting' && named && !readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? `⏳ Waiting on: ${named}` : HEADLINES[now]
+  return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
-export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
+export function view(saved: State, isWorking: boolean, maxRows: number): Line[] {
+  const state = hiddenAgain(saved)
   const steps = shownSteps(state.steps)
   const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
   if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
@@ -218,8 +228,8 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function shortName(safe: string): string {
   let limit = NAME_LIMIT
-  while (looksSecret(clean(safe, limit))) limit -= 1
-  return clean(safe, limit)
+  while (looksSecret(clip(safe, limit))) limit -= 1
+  return clip(safe, limit)
 }
 
 function repeats(whole: string, command: string): boolean {

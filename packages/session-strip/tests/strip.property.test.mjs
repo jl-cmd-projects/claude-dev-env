@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -378,4 +378,75 @@ holds('a waiting line stays one short line whatever the tasks are', fc.anything(
     const text = headline(stopped({ background_tasks }))
     assert.ok([...text].length <= 102 && !/[\n\r]/.test(text))
   }
+})
+
+const canaryValue = 'Zq7canary'
+const carrying = fc.constantFrom(
+  `log in with password=${canaryValue}`,
+  `export API_TOKEN=${canaryValue}`,
+  `send Authorization: Bearer ${canaryValue}`,
+  `open ftp://bob:${canaryValue}@host/a`,
+  `the password is ${canaryValue}. Ship it?`,
+  `Is the password fake-${canaryValue} right?`,
+  `password: |\n  ${canaryValue}?`,
+  `${'word '.repeat(19)}password=${canaryValue}`,
+)
+const secretEvent = fc.oneof(
+  event.filter(made => made.kind !== 'waiting'),
+  fc.record({ kind: fc.constant('listed'), items: fc.array(fc.record({ content: carrying, status }), { maxLength: 4 }) }),
+  fc.record({ kind: fc.constant('created'), id, content: carrying }),
+  fc.record({ kind: fc.constant('changed'), id, content: carrying, status }),
+  fc.record({ kind: fc.constant('asked'), question: carrying }),
+  fc.record({ kind: fc.constant('finished'), answer: carrying, reason: fc.constantFrom(...REASONS) }),
+)
+
+holds('a secret never reaches the saved state or the screen', fc.array(secretEvent, { maxLength: 20 }), events => {
+  const state = after(events)
+  assert.ok(!JSON.stringify(state).includes('Zq7'))
+  assert.ok(!view(state, false, 20).some(line => line.text.includes('Zq7')))
+})
+
+test('a secret is hidden before a line is cut to length', () => {
+  assert.ok(!clean(`${'x '.repeat(44)}password=${canaryValue}`).includes('Zq7'))
+  assert.equal(clean(`log in with password=${canaryValue}`), 'log in with password=[hidden]')
+})
+
+test('a question whose words cannot be shown still waits for an answer', () => {
+  assert.equal(questionIn(`password: |\n  ${canaryValue}?`), '[hidden]')
+  assert.equal(questionIn('token: "open\nShip it?'), '[hidden]')
+  assert.equal(questionIn(`The password is ${canaryValue}.\nShip it?`), 'Ship it?')
+  assert.equal(questionIn(`Is **password**=${canaryValue} right, or not?`), 'Is password=[hidden] right, or not?')
+  assert.equal(questionIn('All finished.'), '')
+})
+
+test('a question at the end of a long message is still found', () => {
+  assert.equal(questionIn(`${'a line of work\n'.repeat(900)}Ship it?`), 'Ship it?')
+})
+
+test('words saved unhidden are hidden where the row is drawn', () => {
+  const saved = { ...EMPTY, steps: [{ id: '1', content: `log in with password=${canaryValue}`, status: 'pending' }], ask: `use token=${canaryValue}?`, waits: 1, waitingOn: `unlock with otp ${canaryValue}` }
+  for (const state of [saved, { ...saved, ask: '' }]) assert.ok(!view(state, false, 8).some(line => line.text.includes('Zq7')))
+})
+
+test('words saved by the earlier version are hidden as they are carried over', () => {
+  const old = { steps: [{ id: '1', content: `log in with password=${canaryValue}`, status: 'pending' }], ask: `use token=${canaryValue}`, isStopped: false }
+  assert.ok(!JSON.stringify(carried(old)).includes('Zq7'))
+})
+
+test('a name the hider would mask gives way to the task type, where main showed it', () => {
+  const held = [`unlock with otp ${canaryValue}`, `Send code otp: ${canaryValue}`, `Ask pswd: ${canaryValue}`]
+  for (const description of held) {
+    assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
+    assert.equal(view({ ...EMPTY, waits: 1, waitingOn: description, outcome: 'done' }, false, 8)[0].text, HEADLINES.waiting, description)
+  }
+})
+
+test('a question longer than the hider reads still waits for an answer', () => {
+  const state = reduce(EMPTY, { kind: 'asked', question: `${'x'.repeat(9000)}?` })
+  assert.equal(view(state, false, 8)[1].text, '→ [hidden]')
+})
+
+test('a question after code that began before the part that is read keeps its words', () => {
+  const answer = `\`\`\`\n${'a line of code\n'.repeat(1200)}\`\`\`\nShip it?\n\`\`\`\nx\n\`\`\``
+  assert.equal(questionIn(answer), 'Ship it?')
 })
