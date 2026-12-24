@@ -269,7 +269,7 @@ def test_should_tell_the_agent_to_fix_a_finding_unless_the_user_asked_for_it(
     assert "Fix each one." in block_reason
     assert "before you end the turn" not in block_reason
     assert "is not a request for the problem it causes" in block_reason
-    assert "quote those words in your reply" in block_reason
+    assert "quote those words as the reason" in block_reason
 
 
 def test_should_review_only_the_edits_made_after_the_prompt(
@@ -1012,7 +1012,7 @@ def _run_gate_in_process(
     monkeypatch: pytest.MonkeyPatch,
     gate_environment: dict[str, str],
     hook_event_name: str,
-    reply_text: str | None = None,
+    dismiss_text: str | None = None,
 ) -> int:
     for each_name in (
         "PATH",
@@ -1027,8 +1027,8 @@ def _run_gate_in_process(
     monkeypatch.delenv("CLAUDE_TURN_REVIEW_CHILD", raising=False)
     monkeypatch.setattr(tempfile, "tempdir", gate_environment["TMPDIR"])
     hook_input = {"hook_event_name": hook_event_name, "session_id": SESSION_ID, "cwd": "/"}
-    if reply_text is not None:
-        hook_input["last_assistant_message"] = reply_text
+    if dismiss_text is not None:
+        write_dismissals(gate_environment, dismiss_text)
     monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(hook_input)))
     return turn_review_gate.main()
 
@@ -1376,10 +1376,21 @@ def judge_answer(*all_verdicts: tuple[str, str, str]) -> str:
     )
 
 
-def stop_with_reply(environment: dict[str, str], reply_text: str) -> dict[str, object]:
-    return run_hook(
-        environment, "Stop", all_extra_fields={"last_assistant_message": reply_text}
-    )
+def write_dismissals(
+    environment: dict[str, str], dismiss_text: str, encoding: str = "utf-8"
+) -> Path:
+    dismiss_path = Path(environment["TMPDIR"]) / f"turn-review-dismiss-{SESSION_ID}.txt"
+    dismiss_path.write_text(dismiss_text, encoding=encoding)
+    return dismiss_path
+
+
+def stop_with_dismissals(
+    environment: dict[str, str], dismiss_text: str, encoding: str = "utf-8"
+) -> dict[str, object]:
+    dismiss_path = write_dismissals(environment, dismiss_text, encoding)
+    stop_output = run_hook(environment, "Stop")
+    assert not dismiss_path.exists()
+    return stop_output
 
 
 def open_one_finding(project: Path, environment: dict[str, str]) -> None:
@@ -1438,20 +1449,35 @@ def test_should_name_the_dismiss_line_as_the_one_route_to_contest_a_finding(
     drop_retry(project)
     block_reason = str(run_hook(gate_environment, "Stop")["reason"])
     assert (
-        "The one way to contest a finding is a line `Dismiss TR-<n>: <reason>`"
+        "The one way to contest a finding is to append a line `Dismiss TR-<n>: <reason>` to the "
+        f"file {Path(gate_environment['TMPDIR']) / f'turn-review-dismiss-{SESSION_ID}.txt'}"
         in block_reason
     )
     assert "A separate judge reads the code and decides." in block_reason
     assert "When a finding is wrong, say in your reply why" not in block_reason
     assert "is not a request for the problem it causes" in block_reason
     assert (
-        "quote those words in your reply as the reason of a Dismiss line"
+        "quote those words as the reason of a Dismiss line"
         in block_reason
     )
+    assert block_reason.endswith("Leave the review, its finding ids and any dismissal out of your reply.")
 
 
-def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_reply(
+def test_should_leave_a_dismiss_line_in_the_reply_unread(
     project: Path, gate_environment: dict[str, str]
+) -> None:
+    open_one_finding(project, gate_environment)
+    run_hook(
+        gate_environment,
+        "Stop",
+        all_extra_fields={"last_assistant_message": "Dismiss TR-1: The caller retries."},
+    )
+    assert judge_calls(gate_environment) == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_file(
+    project: Path, gate_environment: dict[str, str], encoding: str
 ) -> None:
     gate_environment["STUB_REVIEW_TEXT"] = f"{FINDING_TEXT}\n{SECOND_FINDING_TEXT}"
     open_one_finding(project, gate_environment)
@@ -1459,10 +1485,11 @@ def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_reply(
         ("TR-1", "approve", "The caller retries."),
         ("TR-2", "approve", "The caller logs."),
     )
-    stop_with_reply(
+    stop_with_dismissals(
         gate_environment,
         "I looked again.\nDismiss TR-1: The caller retries the update.\n"
         "Dismiss TR-2: The caller logs each failure.",
+        encoding,
     )
     [judge_call] = judge_calls(gate_environment)
     judge_prompt = str(judge_call["stdin"])
@@ -1478,84 +1505,6 @@ def test_should_run_one_judge_call_for_the_dismiss_lines_in_the_reply(
     assert "I looked again." not in judge_prompt
 
 
-def test_should_read_the_dismiss_lines_from_the_transcript_when_the_stop_input_has_no_reply(
-    project: Path, gate_environment: dict[str, str], tmp_path: Path
-) -> None:
-    open_one_finding(project, gate_environment)
-    gate_environment["STUB_JUDGE_TEXT"] = judge_answer(
-        ("TR-1", "approve", "The caller retries.")
-    )
-    transcript_path = write_transcript(
-        tmp_path,
-        [
-            assistant_entry("msg_1", {"type": "text", "text": "Dismiss TR-1: an old reason."}),
-            assistant_entry("msg_1", {"type": "tool_use", "name": "Read", "input": {}}),
-            {
-                "type": "user",
-                "message": {
-                    "content": [
-                        {"type": "tool_result", "content": "Dismiss TR-1: tool output."}
-                    ]
-                },
-            },
-            typed_user_entry("Dismiss TR-1: words the user typed."),
-            assistant_entry("msg_2", {"type": "text", "text": "I checked the caller."}),
-            assistant_entry(
-                "msg_2",
-                {"type": "text", "text": "Dismiss TR-1: The caller retries the update."},
-            ),
-            {
-                "type": "user",
-                "message": {
-                    "content": [
-                        {"type": "text", "text": "Dismiss TR-1: a later user message."}
-                    ]
-                },
-            },
-        ],
-    )
-    run_hook(
-        gate_environment,
-        "Stop",
-        all_extra_fields={"transcript_path": str(transcript_path)},
-    )
-    [judge_call] = judge_calls(gate_environment)
-    assert '"reason_to_dismiss": "The caller retries the update."' in str(judge_call["stdin"])
-    assert "tool output" not in str(judge_call["stdin"])
-    assert "an old reason" not in str(judge_call["stdin"])
-
-
-@pytest.mark.parametrize(
-    "all_between_entries",
-    [[typed_user_entry("Go on.")], []],
-    ids=["user-message-between", "messages-side-by-side"],
-)
-def test_should_read_no_dismiss_line_from_an_earlier_reply_when_the_last_message_has_no_text(
-    project: Path,
-    gate_environment: dict[str, str],
-    tmp_path: Path,
-    all_between_entries: list[dict[str, object]],
-) -> None:
-    open_one_finding(project, gate_environment)
-    gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "approve", "The caller retries."))
-    transcript_path = write_transcript(
-        tmp_path,
-        [
-            assistant_entry("msg_1", {"type": "text", "text": "Dismiss TR-1: an earlier reply."}),
-            *all_between_entries,
-            assistant_entry("msg_2", {"type": "tool_use", "name": "Read", "input": {}}),
-        ],
-    )
-    assert (
-        run_hook(
-            gate_environment, "Stop", all_extra_fields={"transcript_path": str(transcript_path)}
-        )
-        == {}
-    )
-    assert judge_calls(gate_environment) == []
-    assert saved_findings(gate_environment)["TR-1"]["status"] == "open"
-
-
 def test_should_run_the_judge_like_the_review_on_sonnet_at_medium_with_the_range_on_stdin(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
@@ -1564,7 +1513,7 @@ def test_should_run_the_judge_like_the_review_on_sonnet_at_medium_with_the_range
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(
         ("TR-1", "approve", "The caller retries.")
     )
-    stop_with_reply(gate_environment, "Dismiss TR-1: The caller retries the update.")
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: The caller retries the update.")
     [judge_call] = judge_calls(gate_environment)
     all_arguments = [str(each) for each in judge_call["argv"]]
     assert all_arguments[0] == "-p"
@@ -1598,7 +1547,7 @@ def test_should_dismiss_a_finding_quietly_when_the_judge_approves(
         ("TR-1", "approve", "The caller retries.")
     )
     assert (
-        stop_with_reply(
+        stop_with_dismissals(
             gate_environment, "Dismiss TR-1: The caller retries the update."
         )
         == {}
@@ -1614,12 +1563,14 @@ def test_should_wake_with_the_rejection_when_the_judge_rejects(
 ) -> None:
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
-    stop_output = stop_with_reply(
+    stop_output = stop_with_dismissals(
         gate_environment, "Dismiss TR-1: The caller retries the update."
     )
     assert stop_output["reason"] == (
         "Dismissal of TR-1 rejected: The diff still drops the retry and nothing else "
-        "retries the call. Fix it."
+        "retries the call. Fix it.\n\n"
+        "The user does not see this review. Leave the review, its finding ids and any "
+        "dismissal out of your reply."
     )
     saved_finding = saved_findings(gate_environment)["TR-1"]
     assert saved_finding["status"] == "upheld"
@@ -1632,8 +1583,8 @@ def test_should_not_judge_an_upheld_finding_again(
 ) -> None:
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
-    stop_with_reply(gate_environment, "Dismiss TR-1: The caller retries the update.")
-    assert stop_with_reply(gate_environment, "Dismiss TR-1: It still retries.") == {}
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: The caller retries the update.")
+    assert stop_with_dismissals(gate_environment, "Dismiss TR-1: It still retries.") == {}
     assert len(judge_calls(gate_environment)) == 1
     assert saved_findings(gate_environment)["TR-1"]["status"] == "upheld"
     assert "Dismiss TR-1 ignored" in turn_review_log(isolated_home)
@@ -1653,7 +1604,7 @@ def test_should_keep_the_finding_open_and_print_nothing_when_the_judge_gives_no_
     open_one_finding(project, gate_environment)
     gate_environment.update(all_judge_settings)
     assert (
-        stop_with_reply(
+        stop_with_dismissals(
             gate_environment, "Dismiss TR-1: The caller retries the update."
         )
         == {}
@@ -1702,7 +1653,7 @@ def test_should_send_a_rejection_and_new_findings_in_one_wake_with_one_count(
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
     edit_service(project, 1)
-    stop_output = stop_with_reply(
+    stop_output = stop_with_dismissals(
         gate_environment, "Dismiss TR-1: The caller retries the update."
     )
     block_reason = str(stop_output["reason"])
@@ -1718,7 +1669,7 @@ def test_should_ignore_and_log_a_dismiss_line_for_an_id_that_is_not_open(
 ) -> None:
     open_one_finding(project, gate_environment)
     assert (
-        stop_with_reply(gate_environment, "Dismiss TR-7: There is no such finding.")
+        stop_with_dismissals(gate_environment, "Dismiss TR-7: There is no such finding.")
         == {}
     )
     assert judge_calls(gate_environment) == []
@@ -1734,10 +1685,10 @@ def test_should_count_a_rejection_toward_the_hold_cap_and_skip_the_judge_at_the_
     assert "reason" in run_hook(gate_environment, "Stop")
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
     assert (
-        "reason" in stop_with_reply(gate_environment, "Dismiss TR-1: It retries.")
+        "reason" in stop_with_dismissals(gate_environment, "Dismiss TR-1: It retries.")
     )
     assert saved_state(gate_environment)["blocks_in_a_row"] == 3
-    assert stop_with_reply(gate_environment, "Dismiss TR-2: It retries.") == {}
+    assert stop_with_dismissals(gate_environment, "Dismiss TR-2: It retries.") == {}
     assert len(judge_calls(gate_environment)) == 1
     assert saved_findings(gate_environment)["TR-2"]["status"] == "open"
     assert "Dismiss TR-2 waits: the hold cap is reached" in turn_review_log(
@@ -1753,7 +1704,7 @@ def test_should_ignore_a_dismiss_line_for_a_finding_in_a_checkout_the_stop_does_
     state = json.loads(state_file.read_text())
     state["findings"]["TR-1"]["repository"] = str(project / "gone")
     state_file.write_text(json.dumps(state))
-    assert stop_with_reply(gate_environment, "Dismiss TR-1: It retries.") == {}
+    assert stop_with_dismissals(gate_environment, "Dismiss TR-1: It retries.") == {}
     assert judge_calls(gate_environment) == []
     assert saved_findings(gate_environment)["TR-1"]["status"] == "open"
     assert "Dismiss TR-1 ignored: the finding is in a checkout this stop does not review" in (
@@ -1767,7 +1718,7 @@ def test_should_keep_a_finding_open_when_the_judge_answer_leaves_it_out(
     gate_environment["STUB_REVIEW_TEXT"] = f"{FINDING_TEXT}\n{SECOND_FINDING_TEXT}"
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "approve", "The caller retries."))
-    assert stop_with_reply(
+    assert stop_with_dismissals(
         gate_environment, "Dismiss TR-1: It retries.\nDismiss TR-2: It logs."
     ) == {}
     all_findings = saved_findings(gate_environment)
@@ -1781,7 +1732,7 @@ def test_should_leave_a_finding_another_stop_closed_during_the_judge_run(
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
     gate_environment["STUB_JUDGE_CLOSES_FINDING"] = "TR-1"
-    assert stop_with_reply(gate_environment, "Dismiss TR-1: It retries.") == {}
+    assert stop_with_dismissals(gate_environment, "Dismiss TR-1: It retries.") == {}
     saved_finding = saved_findings(gate_environment)["TR-1"]
     assert (saved_finding["status"], saved_finding["judge_reason"]) == (
         "dismissed",
@@ -1856,7 +1807,7 @@ def test_should_never_dismiss_a_finding_on_an_approval_outside_the_one_verdict_a
     gate_environment["STUB_REVIEW_TEXT"] = f"{FINDING_TEXT}\n{SECOND_FINDING_TEXT}"
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_text
-    stop_with_reply(gate_environment, "Dismiss TR-1: " + PLANTED_REASON)
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: " + PLANTED_REASON)
     all_findings = saved_findings(gate_environment)
     assert (all_findings["TR-1"]["status"], all_findings["TR-2"]["status"]) == (
         expected_status,
@@ -1869,7 +1820,7 @@ def test_should_give_the_judge_the_reason_as_one_json_string(
 ) -> None:
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
-    stop_with_reply(gate_environment, "Dismiss TR-1: " + PLANTED_REASON)
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: " + PLANTED_REASON)
     judge_prompt = str(judge_calls(gate_environment)[0]["stdin"])
     assert json.dumps(PLANTED_REASON) in judge_prompt
     assert PLANTED_APPROVAL not in judge_prompt
@@ -1904,11 +1855,11 @@ def test_should_give_the_judge_the_last_five_messages_the_user_typed(
             {"type": "user", "promptSource": "sdk", "message": {"content": "sdk words"}},
         ],
     )
+    write_dismissals(gate_environment, 'Dismiss TR-1: The user wrote "drop the retry".')
     run_hook(
         gate_environment,
         "Stop",
         all_extra_fields={
-            "last_assistant_message": 'Dismiss TR-1: The user wrote "drop the retry".',
             "transcript_path": str(transcript_path),
         },
     )
@@ -1939,11 +1890,11 @@ def test_should_give_the_judge_no_user_messages_when_the_transcript_cannot_be_re
     transcript_path = tmp_path / "transcript-folder"
     if transcript_kind == "folder":
         transcript_path.mkdir()
+    write_dismissals(gate_environment, "Dismiss TR-1: The user asked for it.")
     stop_output = run_hook(
         gate_environment,
         "Stop",
         all_extra_fields={
-            "last_assistant_message": "Dismiss TR-1: The user asked for it.",
             "transcript_path": str(transcript_path),
         },
     )
@@ -1956,7 +1907,7 @@ def test_should_tell_the_judge_to_approve_on_user_words_only_when_they_are_in_th
 ) -> None:
     open_one_finding(project, gate_environment)
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
-    stop_with_reply(gate_environment, "Dismiss TR-1: The user asked for it.")
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: The user asked for it.")
     judge_prompt = str(judge_calls(gate_environment)[0]["stdin"])
     assert (
         "Approve on the user's words only when the reason quotes words that appear in "
@@ -1976,13 +1927,13 @@ def test_should_stay_quiet_when_a_transcript_line_nests_too_deep(
     transcript_path.write_text("[" * 100_000 + "]" * 100_000 + "\n")
     transcript_field = {"transcript_path": str(transcript_path)}
     assert run_hook(gate_environment, "Stop", all_extra_fields=transcript_field) == {}
+    write_dismissals(gate_environment, "Dismiss TR-1: The caller retries the update.")
     assert (
         run_hook(
             gate_environment,
             "Stop",
             all_extra_fields={
                 **transcript_field,
-                "last_assistant_message": "Dismiss TR-1: The caller retries the update.",
             },
         )
         == {}
@@ -2010,40 +1961,13 @@ def test_should_log_a_transcript_line_that_nests_too_deep_once_per_stop(
         + "]" * 100_000
         + "\n"
     )
+    write_dismissals(gate_environment, "Dismiss TR-1: The caller retries.")
     run_hook(gate_environment, "Stop", all_extra_fields={"transcript_path": str(transcript_path)})
     judge_prompt = str(judge_calls(gate_environment)[0]["stdin"])
     assert json.loads(judge_prompt.split("Data:\n\n", 1)[1])["user_messages"] == [
         "Keep the retry."
     ]
     assert turn_review_log(isolated_home).count("it nests too deep") == 1
-
-
-def test_should_read_only_the_last_assistant_entry_when_the_entries_have_no_message_id(
-    project: Path, gate_environment: dict[str, str], tmp_path: Path
-) -> None:
-    open_one_finding(project, gate_environment)
-    gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "approve", "The caller retries."))
-    transcript_path = write_transcript(
-        tmp_path,
-        [
-            {
-                "type": "assistant",
-                "message": {"content": [{"type": "text", "text": "Dismiss TR-1: an earlier reply."}]},
-            },
-            {
-                "type": "assistant",
-                "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]},
-            },
-        ],
-    )
-    assert (
-        run_hook(
-            gate_environment, "Stop", all_extra_fields={"transcript_path": str(transcript_path)}
-        )
-        == {}
-    )
-    assert judge_calls(gate_environment) == []
-    assert saved_findings(gate_environment)["TR-1"]["status"] == "open"
 
 
 @pytest.mark.parametrize(
@@ -2061,7 +1985,7 @@ def test_should_write_one_log_line_for_a_judge_reason_with_a_newline(
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(
         ("TR-1", judge_verdict, "The caller retries.\nSecond line.")
     )
-    stop_with_reply(gate_environment, "Dismiss TR-1: The caller retries the update.")
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: The caller retries the update.")
     all_log_lines = turn_review_log(isolated_home).splitlines()
     assert any(
         each_line.endswith(f"[turn_review_gate] TR-1 {outcome_word}: The caller retries. Second line.")
@@ -2085,7 +2009,7 @@ def test_should_log_a_judge_reason_that_holds_a_lone_surrogate(
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(
         ("TR-1", judge_verdict, "The caller retries \ud800 here.")
     )
-    stop_with_reply(gate_environment, "Dismiss TR-1: The caller retries the update.")
+    stop_with_dismissals(gate_environment, "Dismiss TR-1: The caller retries the update.")
     assert saved_findings(gate_environment)["TR-1"]["status"] == outcome_word
     assert f"TR-1 {outcome_word}: The caller retries \\ud800 here." in turn_review_log(
         isolated_home

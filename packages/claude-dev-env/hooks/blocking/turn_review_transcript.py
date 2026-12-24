@@ -1,10 +1,7 @@
-"""Read the reply and the user's messages from a Stop input, for the turn review gate.
+"""Read the last reply and the user's messages from a session's transcript.
 
-The reply comes from ``last_assistant_message`` in the Stop input, or from
-the text of the last assistant message in ``transcript_path`` when that field
-is missing::
+The reply is the text of the last assistant message in ``transcript_path``::
 
-    {"last_assistant_message": "Dismiss TR-1: the caller retries"}  ->  that text
     {"transcript_path": "session.jsonl"}  ->  the text of the last assistant message
 
 The user's messages come from ``transcript_path``. Only entries with
@@ -23,7 +20,6 @@ from hooks_constants.turn_review_gate_constants import (
     ALL_TRANSCRIPT_NOT_TYPED_FLAGS,
     MAXIMUM_USER_MESSAGE_CHARACTERS,
     NESTED_TOO_DEEP_REASON,
-    REPLY_TEXT_KEY,
     TRANSCRIPT_ASSISTANT_TYPE,
     TRANSCRIPT_BLOCK_TYPE_KEY,
     TRANSCRIPT_CONTENT_KEY,
@@ -123,13 +119,6 @@ def _last_assistant_message_text(transcript: _ReversedTranscript) -> str:
             break
         last_message_id = message_id
     return TRANSCRIPT_TEXT_SEPARATOR.join(reversed(all_text_parts)).strip()
-
-
-def _reply_text(hook_input: dict, transcript: _ReversedTranscript) -> str:
-    reply_text = hook_input.get(REPLY_TEXT_KEY)
-    if isinstance(reply_text, str):
-        return reply_text
-    return _last_assistant_message_text(transcript)
 
 
 def _typed_user_text(transcript_entry: dict) -> str:

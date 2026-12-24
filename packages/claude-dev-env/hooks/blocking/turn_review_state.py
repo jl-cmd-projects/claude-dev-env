@@ -1,5 +1,11 @@
 """Keep the session's review state, its file lock and the log for the turn review gate.
 
+The agent contests a finding in a second file beside it, one line per finding.
+The next stop takes the file and removes it::
+
+    turn-review-dismiss-<session>.txt
+        Dismiss TR-1: the caller retries the update
+
 Each session has one state file in the temp folder. It holds the snapshot each
 checkout was last reviewed up to, the HEAD commit and the default branch
 commit at that snapshot, the hold count, and every finding by its id::
@@ -43,6 +49,7 @@ from hooks_constants.turn_review_gate_constants import (
     ALL_FINDING_STATUSES,
     ALL_LOG_PATH_PARTS,
     BASELINE_COMMIT_PATTERN,
+    DISMISS_FILE_TEMPLATE,
     FINDING_BASE_KEY,
     FINDING_ID_PATTERN,
     FINDING_ID_TEMPLATE,
@@ -122,6 +129,22 @@ def _state_path(session_id: object) -> Path:
     return Path(tempfile.gettempdir()) / STATE_FILE_TEMPLATE.format(
         session_id=session_file_id(session_id)
     )
+
+
+def _dismiss_path(session_id: object) -> Path:
+    return Path(tempfile.gettempdir()) / DISMISS_FILE_TEMPLATE.format(
+        session_id=session_file_id(session_id)
+    )
+
+
+def _take_dismiss_text(session_id: object) -> str:
+    dismiss_path = _dismiss_path(session_id)
+    try:
+        dismiss_bytes = dismiss_path.read_bytes()
+        dismiss_path.unlink()
+    except OSError:
+        return ""
+    return dismiss_bytes.decode(json.detect_encoding(dismiss_bytes), errors="replace")
 
 
 @dataclass
