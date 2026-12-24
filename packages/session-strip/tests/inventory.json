@@ -35,6 +35,7 @@
     "a refused Archive says why",
     "there is no Archive button without the archive tool"
   ] },
+  { "behaviour": "the next turn clears what Archive answered", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["the next turn clears what Archive answered"] },
   { "behaviour": "another strip in the same place is still drawn", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["another strip in the same place is still drawn under this one"] },
   { "behaviour": "draws on desktop, vscode, mobile and the terminal", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the vscode and mobile surfaces draw the headline",
@@ -49,6 +50,7 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
+  { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a live test run leaves no background command running", "sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] }
 ]

@@ -37,23 +37,27 @@ async function heldCheck(t, options = {}) {
   return { set, verdict }
 }
 
-function copyOfPlugin(box) {
-  const copy = path.join(box.root, 'session-strip')
-  fs.cpSync(PLUGIN, copy, { recursive: true, filter: source => !/^(e2e|tests|node_modules)($|[\\/])/.test(path.relative(PLUGIN, source)) })
-  return copy
-}
+const REGISTER = path.join('hooks', 'register.tsx')
+const CURRENT = fs.readFileSync(path.join(PLUGIN, REGISTER), 'utf8')
 
-async function reload(set, file, content) {
+const watched = register => ({
+  env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' },
+  pluginCopy: box => {
+    const copy = path.join(box.work, 'session-strip')
+    fs.cpSync(PLUGIN, copy, { recursive: true, filter: source => !/^(e2e|tests|node_modules)($|[\\/])/.test(path.relative(PLUGIN, source)) })
+    fs.writeFileSync(path.join(copy, REGISTER), register)
+    return copy
+  },
+})
+
+async function reload(set, content) {
   const loads = () => set.session.debug().split('hooks module session-strip@inline reloaded').length
   const before = loads()
   let writtenAt = 0
   await until('the reload', () => {
-    if (loads() > before) return true
-    if (Date.now() - writtenAt > 3_000) {
-      writtenAt = Date.now()
-      fs.writeFileSync(file, content)
-    }
-    return false
+    if (loads() > before || Date.now() - writtenAt <= 3_000) return loads() > before
+    writtenAt = Date.now()
+    fs.writeFileSync(set.file(path.join('session-strip', REGISTER)), content)
   })
 }
 
@@ -108,23 +112,20 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a closing question stays through background news and clears on a reply', async t => {
     const set = await stage(t)
-    const stop = set.held()
     const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done'
     set.model.script('#go', [calls(bash(untilReleased, 'Run the build', { run_in_background: true })), says('Which one should I ship?')])
-    set.model.script('#reply', [stop.reply])
+    set.model.script('#reply', [set.held().reply])
     await set.session.ask(REQUEST)
     fs.writeFileSync(set.file('release'), '')
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
     await set.session.reads(ROW.working, WORKING)
-    stop.open()
   })
 
   test('an interrupted turn reads stopped', async t => {
     const set = await stage(t)
-    const stop = set.held()
-    set.model.script('#go', [calls(todos(['Rebuild the login', 'in_progress'])), stop.reply])
+    set.model.script('#go', [calls(todos(['Rebuild the login', 'in_progress'])), set.held().reply])
     set.session.say(REQUEST)
     await set.reaches(1)
     await set.session.interrupt()
@@ -163,28 +164,14 @@ describe('live strip', { concurrency: 8 }, () => {
   })
 
   test('code saved during the check reloads and reads could not tell', async t => {
-    let folder
-    const { set } = await heldCheck(t, { env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' }, pluginCopy: box => (folder = copyOfPlugin(box)) })
-    const register = path.join(folder, 'hooks', 'register.tsx')
-    await reload(set, register, `${fs.readFileSync(register, 'utf8')}\n`)
+    const { set } = await heldCheck(t, watched(CURRENT))
+    await reload(set, `${CURRENT}\n`)
     await set.session.reads(ROW.unknown)
   })
 
   test('steps and a question kept by an earlier copy are carried over', async t => {
-    let register, current
-    const set = await stage(t, {
-      env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' },
-      pluginCopy: box => {
-        const folder = copyOfPlugin(box)
-        register = path.join(folder, 'hooks', 'register.tsx')
-        current = fs.readFileSync(register, 'utf8')
-        fs.writeFileSync(register, OLD_STRIP)
-        return folder
-      },
-    })
-    set.model.script('#go', [says('Saved.')])
-    await set.session.ask(REQUEST)
-    await reload(set, register, current)
+    const set = await turn(t, [says('Saved.')], watched(OLD_STRIP))
+    await reload(set, CURRENT)
     await set.session.reads(`${ROW.needs} → Keep the old colors? ○ Kept from before`)
   })
 
@@ -234,10 +221,20 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.done} Archive Archived self`)
   })
 
-  test('a refused Archive says why', async t => {
+  const refused = async t => {
     const set = await done(t, { archiveTool: 'refuses' })
     await set.session.pressKey('archive')
     await set.session.reads(`${ROW.done} Archive This session is pinned`)
+    return set
+  }
+
+  test('a refused Archive says why', refused)
+
+  test('the next turn clears what Archive answered', async t => {
+    const set = await refused(t)
+    set.model.script('#again', [set.held().reply])
+    set.session.say('one more thing #again')
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('there is no Archive button without the archive tool', async t => {
@@ -247,18 +244,12 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('another strip in the same place is still drawn under this one', async t => {
     const set = await stage(t, {
-      pluginCopy: box => {
-        const folder = path.join(box.root, 'other-strip')
-        fs.mkdirSync(path.join(folder, '.claude-plugin'), { recursive: true })
-        fs.mkdirSync(path.join(folder, 'hooks'))
-        fs.writeFileSync(path.join(folder, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'other-strip', version: '1.0.0', description: 'stand-in' }))
-        fs.writeFileSync(path.join(folder, 'hooks', 'hooks.json'), JSON.stringify({ modules: ['./register.tsx'] }))
-        fs.writeFileSync(
-          path.join(folder, 'hooks', 'register.tsx'),
-          "export const register = on => on('ui.render', { component: 'AbovePrompt' }, ($, e) => {\n  const { Text } = $.ui.resolve(e)\n  return <Text>another strip</Text>\n})\n",
-        )
-        return [PLUGIN, folder]
+      files: {
+        'other-strip/.claude-plugin/plugin.json': JSON.stringify({ name: 'other-strip', version: '1.0.0', description: 'stand-in' }),
+        'other-strip/hooks/hooks.json': JSON.stringify({ modules: ['./register.tsx'] }),
+        'other-strip/hooks/register.tsx': "export const register = on => on('ui.render', { component: 'AbovePrompt' }, ($, e) => {\n  const { Text } = $.ui.resolve(e)\n  return <Text>another strip</Text>\n})\n",
       },
+      pluginCopy: box => [PLUGIN, path.join(box.work, 'other-strip')],
     })
     assert.equal(await set.session.row(), `${ROW.ready} another strip`)
   })

@@ -30,8 +30,9 @@ test('every live test belongs to exactly one behaviour', () => {
 })
 
 test('every hook has a row', () => {
-  const hooks = [...code.matchAll(/\bon\(\s*'([\w.]+)'(?:\s*,\s*\{\s*component:\s*'(\w+)')?/g)].map(([, event, component]) => `hook:${event}${component ? `:${component}` : ''}`)
+  const hooks = [...code.matchAll(/\bon\(\s*(['"`])([\w.]+)\1(?:\s*,\s*\{\s*component:\s*(['"`])(\w+)\3)?/g)].map(([, , event, , component]) => `hook:${event}${component ? `:${component}` : ''}`)
   assert.ok(hooks.length > 0)
+  assert.equal(hooks.length, [...code.matchAll(/\bon\(/g)].length)
   assert.deepEqual(hooks.filter(each => !listed.has(each)), [])
 })
 
