@@ -67,7 +67,7 @@ export const kindAtEnd = (call: ToolCall, answer: ToolAnswer): ActionKind =>
 export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
   const target = redact(text(call[shape.target]))
-  if (shape.kind === 'by answer' && text(call['description'])) return shown(call['description'], LABEL_LIMIT)
+  if (shape.kind === 'by answer' && text(call['description']) && text(call['description']) !== text(call['command'])) return shown(call['description'], LABEL_LIMIT)
   if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)

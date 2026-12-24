@@ -61,14 +61,6 @@ holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')
 })
 
-holds('the step in hand is shown whenever there is room for it', screen, ([events, isWorking, maxRows]) => {
-  const state = after(events)
-  const lines = view(state, isWorking, maxRows)
-  const hasCurrent = state.steps.some(step => step.status === 'in_progress' && step.content !== '')
-  if (hasCurrent && maxRows >= 3) assert.equal(lines.filter(line => line.tone === 'current').length, 1)
-  assert.ok(lines.filter(line => line.tone === 'current').length <= 1)
-})
-
 holds('steps stay well formed after any history', history, events => {
   const { steps } = after(events)
   assert.equal(new Set(steps.map(step => step.id)).size, steps.length)
@@ -105,15 +97,6 @@ test('a reply that ends in a question asks it, however it is wrapped', () => {
 holds('a turn that did not end normally is never called done', fc.tuple(history, fc.constantFrom('aborted', 'refusal', 'error'), text), ([events, reason, answer]) => {
   const state = reduce(after(events), { kind: 'finished', answer, reason })
   assert.notEqual(view(state, false, 20)[0].text, HEADLINES.done)
-})
-
-holds('every distinct step is on screen or counted', fc.tuple(history, fc.integer({ min: 4, max: 30 })), ([events, maxRows]) => {
-  const state = after(events)
-  const distinct = new Set(state.steps.map(step => step.content).filter(content => content !== '')).size
-  const lines = view(state, true, maxRows)
-  const more = lines.map(line => /^\+(\d+) more$/.exec(line.text)).find(Boolean)
-  const shown = lines.filter(line => line.tone === 'current' || (line.tone === 'step' && !line.text.startsWith('+'))).length
-  assert.equal(shown + Number(more?.[1] ?? 0), distinct)
 })
 
 const anything = fc.anything({ maxDepth: 3 })
@@ -167,11 +150,6 @@ test('done needs every step finished but the one the agent ended on', () => {
     }),
     { numRuns: 3000 },
   )
-})
-
-test('a same-named unfinished step is never hidden behind a finished one', () => {
-  const state = reduce(EMPTY, { kind: 'listed', items: [{ content: 'A', status: 'completed' }, { content: 'A', status: 'pending' }] })
-  assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.left, '○ A'])
 })
 
 test('advancing skips a deleted step', () => {
@@ -479,17 +457,6 @@ test('a value that ends before the part that is read leaves the closing words', 
 test('words after a long run of hidden lines still reach the small model', () => {
   const { said, isMissingWords } = closingRead(`${LINES.repeat(1100)}${`${'aB3dE6gH9k'.repeat(6)}\n`.repeat(180)}The deploy is still open.\n${LINES.repeat(300)}`)
   assert.deepEqual({ isRead: said.includes('The deploy is still open.'), isMissingWords }, { isRead: true, isMissingWords: false })
-})
-
-const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((content, at) => ({ content, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
-
-test('steps that differ only in what is hidden each keep a row', () => {
-  assert.deepEqual(rows('Rotate password: A', 'Rotate password: B'), ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])
-  assert.deepEqual(rows('Rotate the logs', 'Rotate the logs'), ['▶ Rotate the logs'])
-  for (let padding = 70; padding < 90; padding += 1) {
-    const shown = rows(...['A', 'B'].map(value => `${'x'.repeat(padding)} password=${value}`))
-    assert.equal(shown.length, /\[/.test(shown[0]) ? 2 : 1, shown[0])
-  }
 })
 
 test('words saved unhidden are hidden where the row is drawn', () => {

@@ -39,6 +39,7 @@ export type JournalEvent =
 const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batch'])
 const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
+export const LEARNED_LIMIT = 140
 const STUCK_WINDOW = 40
 
 const isStatus = (word: string): word is RecordStatus => word === 'pending' || word === 'in_progress' || word === 'completed'
@@ -234,6 +235,8 @@ function withWordsHidden(event: JournalEvent): JournalEvent {
   const safe = hiddenIn(event) as JournalEvent
   return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: stepIdHidden(safe.id) } : safe
 }
+
+export const rehidden = (journal: Journal): Journal => hiddenIn(journal) as Journal
 
 export function record(journal: Journal, handed: JournalEvent): Journal {
   const event = withWordsHidden(handed)
