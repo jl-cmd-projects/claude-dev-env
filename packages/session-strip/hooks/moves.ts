@@ -65,10 +65,10 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
   const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
-  const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
+  const spans = steps.some(step => planIds.has(step.id) && moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const inOrder = spans.flatMap(span => span.steps)
   const current = inOrder.at(currentIn(inOrder))
-  const labels = spans.reduce<string[]>((taken, span, index) => [...taken, span.label || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])
+  const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])
   return spans.map((span, index) => ({
     id: String(index),
     label: labels[index] ?? '',

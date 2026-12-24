@@ -124,7 +124,9 @@ function untechnical(said: string): string[] {
   return opening.length < FEWEST_KEPT ? [] : opening
 }
 
-export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said).join(' '), most)
+const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
+
+export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
 
 export function openingWords(said: string, most: number): string {
   const safe = redact(said)
@@ -132,7 +134,9 @@ export function openingWords(said: string, most: number): string {
   return words.length > most ? `${words.slice(0, most).join(' ').replace(TRAILING_MARK, '')}…` : safe
 }
 
-export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS
+const RESUMES = /^(?:please )?(?:continue (?:(?:from )?(?:where|there|here)|with (?:that|this|it)\b|until|what)|keep (?:going|at it)|carry on|try again|finish (?:what|up)\b|copy that(?=,|$))/i
+
+export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || RESUMES.test(said.trim())
 
 const EMPTY_WORDS = new Set(
   'a an the it its this that these those and or to of in on for with how up is are be if into out about find finding found check checking checked make making made build building change changing setup set read reading look looking understand understanding get getting do doing start starting started work working works task tasks thing things stuff job code file files project feature features step steps test testing tests done sure new more some helper helpers'.split(' '),
@@ -145,6 +149,8 @@ export const specific = (label: string): string => (isVague(label) ? '' : label)
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
 const NEWS = /^(?:plan|deploy|merge|build|test|release|push|patch|commit|run) (?:sounds?|finish(?:ed|es)|completed?|stopped|crash(?:ed|es)|timed|says|shows|keeps|needs|conflicts?|errors?|failures?|succeeded|landed|hangs|hung)\b/i
+const NEWS_SUBJECTS = new Set('build deploy merge push search fix draft close release test patch run plan commit copy review update sync upload download install import export design report filter sort'.split(' '))
+const FOUND_STATE = new Set('broken failing green red stuck blocked rejected ready merged pending slow missing done finished approved offline down live late'.split(' '))
 const PROVES = new Set(['check', 'ensure', 'confirm', 'verify', 'sure', 'see'])
 const SPEAKERS = new Set(['i', 'you', 'we', 'he', 'she', 'they'])
 const STATE_WORDS = new Set(
@@ -159,13 +165,19 @@ export function isStatement(said: string): boolean {
   return words.slice(0, clauseAt === -1 ? words.length : clauseAt).some((word, index) => STATE_WORDS.has(word) && !ARTICLES.has(words[index - 1] ?? ''))
 }
 
+function isReport(said: string): boolean {
+  const [subject = '', ...words] = (said.toLowerCase().split(/[,;:.!?]\s/)[0] ?? '').replace(/\W+$/, '').split(/\s+/).filter(Boolean)
+  const stateAt = words.findIndex((word, index) => FOUND_STATE.has(word) && (index === words.length - 1 || isJoining(words[index + 1]) || CHAT_OBJECTS.has(words[index + 1] ?? '')))
+  return NEWS_SUBJECTS.has(subject) && stateAt !== -1 && !words.slice(0, stateAt).some(isJoining)
+}
+
 export function instruction(said: string): string {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
   const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
-  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !NEWS.test(asked) && !isStatement(asked)
+  const isAsked = VERBS.has(verb.toLowerCase()) && (body === opening || PLEASANTRY.test(body) || COMMAND.test(asked)) && !NEWS.test(asked) && !RESUMES.test(asked) && !isReport(asked) && !isStatement(asked)
   const isNamed = !isVague(object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
   return isAsked && isNamed ? asked : ''
 }

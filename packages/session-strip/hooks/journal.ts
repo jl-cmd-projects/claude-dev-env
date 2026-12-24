@@ -65,6 +65,12 @@ function besideHistory(journal: Journal, plan: readonly RecordStep[]): RecordSte
   return [...(followers.get('') ?? []), ...plan.flatMap(step => [step, ...(followers.get(step.id) ?? [])])]
 }
 
+function withoutNamesOf(journal: Journal, renamedIds: ReadonlySet<string>): Journal {
+  const isNamed = (move: Journal['moves'][number]): boolean => move.stepIds.some(id => renamedIds.has(id))
+  const moves = journal.moves.map(move => (isNamed(move) ? { ...move, stepIds: move.stepIds.filter(id => !renamedIds.has(id)) } : move))
+  return { ...journal, moves: moves.filter((move, index) => move === journal.moves[index] || move.stepIds.length > 0) }
+}
+
 function planned(journal: Journal, items: readonly PlanItem[]): Journal {
   const paired = pairs(journal.steps.filter(step => step.origin === 'plan'), items)
   const plan = items.map((planItem, index): RecordStep => {
@@ -79,7 +85,8 @@ function planned(journal: Journal, items: readonly PlanItem[]): Journal {
       learned: before?.learned ?? '',
     }
   })
-  const listed = { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, plan) }
+  const renamedIds = new Set(plan.filter((step, index) => paired[index] && paired[index].title !== step.title).map(step => step.id))
+  const listed = { ...withoutNamesOf(journal, renamedIds), serial: journal.serial + items.length, steps: besideHistory(journal, plan) }
   const underWay = plan.filter(step => step.status === 'in_progress')
   const active = underWay.find(step => step.id === journal.currentStepId) ?? underWay[0]
   return active ? enter(listed, active.id) : listed
@@ -115,8 +122,8 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const before = journal.steps.find(step => step.id === id && step.origin === 'plan')
   if (!before && !change.title) return journal
   const task: RecordStep = before ?? { id, title: change.title, short: '', status: 'pending', origin: 'plan', learned: '' }
-  const listed = before ? journal : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const isRenamed = change.title !== '' && change.title !== task.title
+  const listed = before ? (isRenamed ? withoutNamesOf(journal, new Set([id])) : journal) : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const wording = isRenamed ? { title: change.title, short: '' } : {}
   if (change.status === 'in_progress') return enter(withStep(listed, id, wording), id)
   const updated = withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) })
