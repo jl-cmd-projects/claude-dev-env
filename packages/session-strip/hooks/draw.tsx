@@ -176,21 +176,9 @@ function ribbon(table: Table, scene: Scene, actions: readonly Action[]): RenderE
   )
 }
 
-function stepName({ Box, Button, Svg, Text }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
-  const { glyph, ink } = MARKS[mark]
+function stepName({ Button }: Table, scene: Scene, { step, mark }: StepRow): RenderElement {
   const press = scene.press(pressGroup({ kind: 'step', id: step.id }))
-  const isOpen = isOpened(scene.drill, { kind: 'step', id: step.id }) && scene.drill.actionId === ''
-  if (!Svg) return <Button key={`step:${step.id}`} plain label={`${glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
-  return (
-    <Button key={`step:${step.id}`} plain label={step.title} onPress={press}>
-      <Box width={STEP_CELLS} gap={GAP_CELLS / 2} flexShrink={0} overflow="hidden">
-        <Text color={ink}>{glyph}</Text>
-        <Text weight={mark === 'now' || isOpen ? 'bold' : 'regular'} dimColor={mark === 'planned'} wrap="truncate-end">
-          {step.short}
-        </Text>
-      </Box>
-    </Button>
-  )
+  return <Button key={`step:${step.id}`} plain label={`${MARKS[mark].glyph} ${step.short}`} dimColor={mark === 'planned'} onPress={press} />
 }
 
 function wordTile({ Box, Svg, Text }: Table, scene: Scene, label: string, actions: readonly Action[]): { said: string; face: RenderElement } | null {
@@ -325,7 +313,9 @@ function moveSteps(table: Table, scene: Scene): RenderElement | null {
   const stepRow = (row: StepRow): RenderElement => (
     <Box flexDirection="column" gap={GAP_CELLS / 2}>
       <Box gap={GAP_CELLS} alignItems="center">
-        {stepName(table, scene, row)}
+        <Box width={table.Svg ? STEP_CELLS : undefined} flexShrink={0}>
+          {stepName(table, scene, row)}
+        </Box>
         {ribbon(table, scene, row.step.actions)}
       </Box>
       {row.step.id === openedId && panel}

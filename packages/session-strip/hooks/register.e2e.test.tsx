@@ -31,7 +31,12 @@ async function route(ui: Mounted): Promise<string> {
   const seen: string[] = []
   for (const move of await buttons(ui, 'move:')) {
     await ui.press({ key: move.key! })
-    seen.push(...shownWords(await ui.drawn()), ...(await buttons(ui, 'step:')).map(step => String(step.props['label'])))
+    seen.push(...shownWords(await ui.drawn()))
+    for (const step of await buttons(ui, 'step:')) {
+      await ui.press({ key: step.key! })
+      seen.push(...shownWords(await ui.drawn()))
+      await ui.press({ key: step.key! })
+    }
     await ui.press({ key: move.key! })
   }
   return seen.join(' ').replace(/\s+/g, ' ')

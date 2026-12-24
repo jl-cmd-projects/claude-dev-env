@@ -79,5 +79,6 @@
   { "behaviour": "a long stack and part keep the newest and Earlier brings back the rest", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["a long stack and a long part keep the newest and Earlier brings back the rest"] },
   { "behaviour": "older steps fold into one mark each and planned steps count the rest", "sources": ["key:run", "key:fold"], "file": "e2e/panel.e2e.mjs", "tests": ["older steps fold into one mark each, a mark opens its step, and planned steps count the rest"] },
   { "behaviour": "a move with no work yet says so", "sources": ["hook:session.append", "hook:session.end", "hook:agent.spawn"], "file": "e2e/panel.e2e.mjs", "tests": ["a move with no work yet says Nothing yet"] },
-  { "behaviour": "the terminal draws the route in characters", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["the terminal draws the route in characters and a click opens a move and a step"] }
+  { "behaviour": "the terminal draws the route in characters", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["the terminal draws the route in characters and a click opens a move and a step"] },
+  { "behaviour": "every step row carries its mark as plain words", "sources": [], "file": "e2e/panel.e2e.mjs", "tests": ["every step row carries its mark in the words the desktop draws"] }
 ]

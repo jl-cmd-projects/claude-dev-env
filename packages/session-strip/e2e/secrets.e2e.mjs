@@ -29,7 +29,8 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
     await set.session.readsTop('❔ I stopped. I could not tell whether I am done')
-    const move = await set.session.pressKey('move:', 0)
+    await set.session.pressKey('move:', 0)
+    const move = await set.session.pressKey('step:', 0)
     assert.match(JSON.stringify(move), /log in with password=\[hidden\]/)
     assert.ok(!JSON.stringify(move).includes(CANARY))
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
@@ -99,7 +100,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
       rows.push(...labelsIn(open, 'step:'))
       await fold(set.session, { isWorking: true })
     }
-    assert.deepEqual(rows, ['Rotate password: [hidden]', 'Rotate password: [hidden]'])
+    assert.deepEqual(rows, ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])
     closing.open()
     await set.session.turnEnds(1)
   })

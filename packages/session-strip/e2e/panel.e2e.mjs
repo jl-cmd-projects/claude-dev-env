@@ -48,7 +48,7 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     assert.equal(buttonsIn(closed).length, 3)
     await photograph('panel-closed')
     const open = await session.pressKey('move:', 1)
-    assert.deepEqual(labelsIn(open, 'step:'), ['Rebuild the page'])
+    assert.deepEqual(labelsIn(open, 'step:'), ['○ Rebuild page'])
     await photograph('panel-move-open')
     const again = await session.pressKey('move:', 1)
     assert.equal(buttonsIn(again, 'step:').length, 0)
@@ -179,6 +179,16 @@ describe('live desktop: every press of the route', { concurrency: 4 }, () => {
     assert.equal(buttonsIn(all, 'more:steps').length, 0)
     const planned = await pressLabel(set.session, 'step:', 'Move page P')
     assert.match(textIn(planned), /Nothing yet/)
+  })
+
+  test('every step row carries its mark in the words the desktop draws', async t => {
+    const { session, photograph } = await walked(t)
+    const done = await session.pressKey('move:', 0)
+    assert.deepEqual(labelsIn(done, 'step:'), ['✓ Measure page'])
+    const open = await session.pressKey('move:', 1)
+    assert.deepEqual(labelsIn(open, 'step:'), ['○ Rebuild page'])
+    assert.ok(buttonsIn(open, 'step:').every(button => !button.children?.length))
+    await photograph('panel-step-marks')
   })
 
   test('a move with no work yet says Nothing yet', async t => {
