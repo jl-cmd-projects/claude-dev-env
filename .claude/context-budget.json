@@ -183,7 +183,7 @@
         "transcript_path": "packages/claude-dev-env/hooks/test_files/context_budget/empty_transcript.jsonl",
         "tool_input": {
           "description": "Budget sample",
-          "prompt": "Outcome: the user has a summary of the repository layout. On a blocker: try another route; ask the user nothing, message no session, and write what is left in your last message, which I read."
+          "prompt": "Outcome: the user has a summary of the repository layout. On a blocker: try another route; ask the user nothing. Send me a question only I can settle, with your recommended answer. Keep working on the rest."
         }
       },
       "char_limit": 1500

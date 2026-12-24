@@ -31,12 +31,20 @@ Subagent replies and an unreadable transcript get none::
     recap: PR 12774 is open, the body copy is deleted, checks are not watched
     flag:  I deleted the body copy.
     ok:    [PR 12774](https://github.com/o/r/pull/12774)
+
+In a session that another session started, a turn that ends on a question, in
+the reply or in the ``wrap_up`` ask, carries on once with the note from
+``started_session``. The next stop of that turn always ends it::
+
+    started session, "Keep it, or revert it?", stop_hook_active false -> the note, and the turn carries on
+    the same stop with stop_hook_active true                          -> the turn ends
 """
 
 from __future__ import annotations
 
 import bisect
 import functools
+import json
 import re
 import sys
 from collections.abc import Callable
@@ -48,6 +56,7 @@ if hooks_root_directory not in sys.path:
 
 from open_tasks_transcript import TranscriptReplay, replayed_transcript
 from reply_findings import ReplyFinding, record_reply_findings
+from started_session import question_route_note
 from text_art_detector import text_art_line
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
@@ -99,6 +108,7 @@ from hooks_constants.final_reply_gate_constants import (
     QUOTED_LINE_PATTERN,
     REWRITE_INSTRUCTION,
     STANDING_QUESTION_PATTERN,
+    STOP_HOOK_ACTIVE_KEY,
     TRAILING_MARKUP_CHARACTERS,
     TRANSCRIPT_PATH_KEY,
     UNBRIEFED_QUESTION_MESSAGE,
@@ -394,6 +404,17 @@ def closing_reply_budget_finding(
     )
 
 
+def started_session_note(
+    all_hook_fields: dict[str, object], reply_text: str, replay: TranscriptReplay
+) -> str | None:
+    """Return the note for a started session's turn that ends on a question, or None."""
+    if all_hook_fields.get(STOP_HOOK_ACTIVE_KEY):
+        return None
+    if not any(ends_on_question(each_text) for each_text in (reply_text, *replay.turn_recap_texts)):
+        return None
+    return question_route_note(all_hook_fields)
+
+
 def main() -> int:
     hook_input = read_hook_input_dictionary_from_stdin()
     if hook_input is None:
@@ -403,6 +424,11 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     replay = replayed_transcript(transcript_path)
+    route_note = started_session_note(hook_input, reply_text, replay)
+    if route_note is not None:
+        stop_output = {"hookEventName": HOOK_EVENT_NAME, "additionalContext": route_note}
+        sys.stdout.write(json.dumps({"hookSpecificOutput": stop_output, "suppressOutput": True}))
+        return ALLOW_EXIT_CODE
     gate_rule = Path(__file__).stem
     all_block_reasons: list[str] = []
     path_violation = final_reply_violation(reply_text, transcript_path)

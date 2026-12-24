@@ -11,7 +11,7 @@ The `spawn_oversight_hook` adds this duty to the first spawn of each agent in th
 - While a worker runs, read its progress. Wake a quiet agent with one concrete next step.
 - A fix passes only when its verifier reproduced the issue on the old state and confirmed it gone on the new state; a piece that changes no behaviour passes when the diff shows that and every existing check stays green.
 - Send a FAIL back to the worker with the verifier's evidence, and give the next attempt a new verifier.
-- Tag each piece in-scope or new scope. Ask the user once before building new scope, and keep in-scope work moving. A helper never asks the user: it writes its question in its last message, and the session that started it reads that message.
+- Tag each piece in-scope or new scope. Ask the user once before building new scope, and keep in-scope work moving. A helper never asks the user: it asks the session that started it. Answer from the user's words, the rules, or a sensible default, and take a question to the user only for a password, a cost, or a step that cannot be undone.
 - Keep each brief, prompt, and context file you hand an agent a short map: when to use it, the steps, and pointers to reference files it opens on demand.
 - Report as done only what a verifier passed, and name the verdict and its evidence. Report the rest as waiting on verification.
 

@@ -8,6 +8,12 @@ command hook asks the same two questions of the ``claude`` judge and answers::
     claim with no source -> allow, the reason as additionalContext for the agent
     no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
     ask passes, claim passes or has no verdict -> no output
+
+In a session that another session started, an AskUserQuestion call is answered
+before any judge runs, so no card reaches the user. Each answer holds the note
+from ``started_session``::
+
+    AskUserQuestion in a started session -> allow, with that note as every answer
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ from closing_reply_judge import judge_command, log_no_verdict, model_answer
 from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
+    ANSWERS_KEY,
     ASK_CHECK_NAME,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
@@ -33,12 +40,16 @@ from hooks_constants.ask_judge_constants import (
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
+    QUESTION_TEXT_KEY,
+    QUESTION_TOOL_NAME,
+    QUESTIONS_KEY,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
+from started_session import question_route_note
 
 
 def _verdict(answer_text: str) -> dict[str, object] | None:
@@ -81,10 +92,37 @@ def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, o
     return {"hookSpecificOutput": specific_output, "suppressOutput": True}
 
 
+def started_session_answer(hook_input: str) -> dict[str, object] | None:
+    """Return the answer to a question tool call in a session another session started, else None."""
+    try:
+        all_hook_fields = json.loads(hook_input)
+        if all_hook_fields["tool_name"] != QUESTION_TOOL_NAME:
+            return None
+        question_input = all_hook_fields["tool_input"]
+        all_question_texts = [each_question[QUESTION_TEXT_KEY] for each_question in question_input[QUESTIONS_KEY]]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    note = question_route_note(all_hook_fields)
+    if note is None:
+        return None
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": {**question_input, ANSWERS_KEY: dict.fromkeys(all_question_texts, note)},
+        },
+        "suppressOutput": True,
+    }
+
+
 def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
-    claude_path = judge_executable()
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    routed_answer = started_session_answer(hook_input)
+    if routed_answer is not None:
+        sys.stdout.write(json.dumps(routed_answer))
+        return
+    claude_path = judge_executable()
     if claude_path is None:
         sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
         return

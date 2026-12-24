@@ -5,6 +5,10 @@ from __future__ import annotations
 from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_ASK_EXAMPLES
 
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
+QUESTION_TOOL_NAME = "AskUserQuestion"
+QUESTIONS_KEY = "questions"
+QUESTION_TEXT_KEY = "question"
+ANSWERS_KEY = "answers"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
 MISSING_REASON = "The message check failed it and gave no reason."

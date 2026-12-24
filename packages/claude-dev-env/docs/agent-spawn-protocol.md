@@ -21,7 +21,7 @@ May change: <exact files, or none for read-only work>
 Leave alone: <files and actions out of scope>
 Checked so far: <facts you confirmed, with file:line or commit>
 Suggested route: <a starting point the worker may change>
-On a blocker: Try another permitted route, then finish the rest. Ask the user nothing and message no session. Write the obstacle and its evidence in your last message, which the lead session reads.
+On a blocker: Try another permitted route, then finish the rest. Ask the user nothing. Send the lead session a question only it can settle, with your recommended answer, or put it on a line that starts with `Question for the starting session:` in your last message. Write any obstacle and its evidence there too.
 
 Done when:
 1. <what anyone can observe, and the command that shows it>
@@ -46,5 +46,6 @@ Drop the last line when the worker owns its own branch and pull request.
 
 ## When the report comes back
 
-Fetch the report yourself. A cloud session often has no route back to the PC, so read its last message with `mcp__claude-code-remote__list_events` and never tell it to message you.
+Fetch the report yourself. A cloud session often has no route back to the PC, so read its last message with `mcp__claude-code-remote__list_events`, and answer there any line that starts with `Question for the starting session:`. A cloud thread started with `create_session` can message `@parent`.
+Answer a helper's question yourself, from the user's words, the rules, or a sensible default. Take it to the user only for a password, a cost, or a step that cannot be undone.
 Read the diff, run the named checks again, and match each `Done when` line to its proof before you accept the verdict.

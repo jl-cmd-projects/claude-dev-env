@@ -26,8 +26,9 @@ MISSING_OUTCOME_REASON = (
 )
 MISSING_BLOCKER_CLAUSE_REASON = (
     "The brief has no blocker clause. Add `On a blocker: try other routes that "
-    "reach the outcome; ask the user nothing, message no session, and write "
-    "what is left in your last message, which I read.` "
+    "reach the outcome; ask the user nothing. Send me a question only I can settle, "
+    "with your recommended answer, or put it on a line that starts with Question for "
+    "the starting session: in your last message. Keep working on the rest.` "
     "Name any route as `Suggested route: <route>`, a default the worker may leave."
 )
 REFUSAL_PREFIX = "Spawn refused before the worker starts."
@@ -46,8 +47,9 @@ SPAWN_OVERSIGHT_DIRECTIVE = (
     "end, no unit test that proof covers. Otherwise hand the piece back uncommitted "
     "and say so. Ask the user once before you build new scope the user's words do "
     "not name, and keep in-scope work moving while the question waits. A helper "
-    "never asks the user: it writes its question in its last message, and the "
-    "session that started it reads that message. While the "
+    "never asks the user: it asks you. Answer it from the user's words, the rules, or "
+    "a sensible default, and take it to the user only for a password, a cost, or a "
+    "step that cannot be undone. While the "
     "agent runs, read its progress and wake it with one next step when it goes "
     "quiet. Load the orchestrator skill and follow its oversee delegated work "
     "reference."
