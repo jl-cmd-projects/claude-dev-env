@@ -107,7 +107,9 @@ const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 
 const CLOSED_VALUE = `${GAP}*(?:\\\\"[^"\\\\\\n]*\\\\"|"[^"\\\\\\n]*"|'[^'\\\\\\n]*'|\\[hidden\\])(?:[\\s,;&|<>(){}\\]\`.]|$)`
-const BLOCK_ON_THE_LINE = '(?:[^\\n`~<]*[`~<])+?(?<=`{3}|~{3}|<(?=[A-Za-z]))'
+const FENCE_ON_THE_LINE = '(?<=`)``|(?<=``)`|[^\\n]*?```'
+const TILDES_OR_TAG_ON_THE_LINE = '(?=[^\\n~<]*[~<])(?:[^\\n]*?~~~|[^\\n]*?<[A-Za-z])'
+const BLOCK_ON_THE_LINE = `(?=[^\\n\`~<]*[\`~<])(?:${FENCE_ON_THE_LINE}|${TILDES_OR_TAG_ON_THE_LINE})`
 const OPEN_TICKS = `(?!${TICK_THAT_ENDS_A_NAME}|(?:\`[^\`\\n]+\`|\`\`[^\`\\n]+\`\`)(?!\`))\``
 const EMPTY_OR_MARKED = `${GAP}*(?:(?:[\\d+-]{1,2}${GAP}*)?\\n|[|<>!&#[{(])`
 const QUOTED_OR_ESCAPED = `(?!${PLAIN_PHRASE})[^\\n]*["'\\\\]`
