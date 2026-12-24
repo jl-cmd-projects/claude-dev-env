@@ -5,9 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { gate, startModel } from './model.mjs'
 import { PLUGIN, cleanups, sandbox, startSession, until } from './session.mjs'
 
-export const PLAN_SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plan-server.mjs')
-
-export const NOTES_SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'notes-server.mjs')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 export const bash = (command, description = command, extra = {}) => ({ name: 'Bash', input: { command, description, ...extra } })
 export const read = file => ({ name: 'Read', input: { file_path: file } })
@@ -34,13 +32,13 @@ export async function stage(t, options = {}) {
   if (options.side) model.onSide(options.side)
   if (options.planTool || options.notesTool) {
     const servers = {
-      ...(options.planTool ? { ccd_turn: { command: process.execPath, args: [PLAN_SERVER] } } : {}),
-      ...(options.notesTool ? { team_notes: { command: process.execPath, args: [NOTES_SERVER] } } : {}),
+      ...(options.planTool ? { ccd_turn: { command: process.execPath, args: [path.join(HERE, 'plan-server.mjs')] } } : {}),
+      ...(options.notesTool ? { team_notes: { command: process.execPath, args: [path.join(HERE, 'notes-server.mjs')] } } : {}),
     }
     fs.writeFileSync(path.join(box.work, '.mcp.json'), JSON.stringify({ mcpServers: servers }))
     fs.writeFileSync(path.join(box.home, '.claude', 'settings.json'), JSON.stringify({ enableAllProjectMcpServers: true }))
   }
-  const session = await startSession({ defer, model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)] : (options.plugins ?? [PLUGIN]), ...(options.allow ? { allow: options.allow } : {}), ...(options.surface ? { surface: options.surface } : {}), ...(options.tasks ? { tasks: options.tasks } : {}), ...(options.env ? { env: options.env } : {}) })
+  const session = await startSession({ defer, model, box, plugins: options.pluginCopy ? [options.pluginCopy(box)] : (options.plugins ?? [PLUGIN]), allow: options.allow, surface: options.surface, tasks: options.tasks, env: options.env })
   const gates = []
   defer(() => gates.forEach(each => each.open()))
   const file = name => path.join(box.work, name)
@@ -48,11 +46,6 @@ export async function stage(t, options = {}) {
     model,
     session,
     file,
-    gate() {
-      const made = gate()
-      gates.push(made)
-      return made
-    },
     held(extra = {}) {
       const made = gate()
       gates.push(made)

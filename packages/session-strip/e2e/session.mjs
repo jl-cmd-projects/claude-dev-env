@@ -68,7 +68,7 @@ export const environment = (box, model, tasks = 'todo') => ({
   DISABLE_AUTOUPDATER: '1',
 })
 
-export function wordsOf(node) {
+function wordsOf(node) {
   if (typeof node === 'string') return [node]
   if (!node) return []
   if (Array.isArray(node)) return node.flatMap(wordsOf)
@@ -159,10 +159,8 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
   const results = () => messages.filter(message => message.type === 'result').length
 
   const session = {
-    box,
     messages,
     permissions,
-    control,
     debug: () => fs.readFileSync(debugFile, 'utf8'),
     say: text => write({ type: 'user', message: { role: 'user', content: text } }),
     async turnEnds(count = results() + 1) {

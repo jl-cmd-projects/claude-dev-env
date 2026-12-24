@@ -52,10 +52,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
   const screen = () => tmux('capture-pane', '-p', '-t', 'main')
 
   const terminal = {
-    box,
     screen,
-    colored: () => tmux('capture-pane', '-p', '-e', '-t', 'main'),
-    size: { columns, rows },
     async shows(pattern, timeout) {
       try {
         return await until(`${pattern} on screen`, async () => (pattern.test(screen()) ? screen() : null), timeout)
@@ -71,7 +68,6 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       await sleep(250)
       tmux('send-keys', '-t', 'main', 'Enter')
     },
-    key: name => tmux('send-keys', '-t', 'main', name),
     async click(text, { from = 0, last = false } = {}) {
       await terminal.shows(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
       const lines = screen().split('\n')

@@ -6,8 +6,8 @@ import { agent, bash, calls, says, stage } from './stage.mjs'
 
 const background = (command, description) => calls(bash(command, description, { run_in_background: true }))
 
-async function waitingAfter(t, turns, extra = {}) {
-  const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch', ...extra })
+async function waitingAfter(t, turns) {
+  const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch' })
   set.model.script('#go', [...turns, says('Started.'), says('Noted.')])
   await set.session.ask('rebuild checkout #go')
   return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
