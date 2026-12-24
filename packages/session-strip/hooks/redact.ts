@@ -28,27 +28,31 @@ const PASS_NAME = `(?<!${anyCase('(?:by|com|sur)')})${anyCase('pass')}(?![A-Za-z
 const BARE_AUTH_TITLE = `(?!(?<=(?<![\\w."'-])${anyCase('auth')})[*\`]{0,3}[^\\S\\n]{0,200}:)`
 const AUTH_NAME = `(?:(?<![A-Za-z])(?:${anyCase('auth')})|(?<=[a-z0-9])Auth)(?![A-Za-z])${BARE_AUTH_TITLE}`
 const SECRET_NAME = `(?:${anyCase([...SECRET_WORDS, ...KEY_NAMES].join('|'))}|${PASS_NAME}|${AUTH_NAME}|${SHORT_NAME})`
-const SERVICE_KEY = '(?:account|anthropic|encryption|license|master|openai|service|shared|signing|stripe)[ _-]?key'
+const SERVICES = 'account|anthropic|encryption|license|master|openai|service|shared|signing|stripe'
+const SERVICE_KEY = `(?:${SERVICES})[ _-]?key`
 const SETTING_KEY = '(?<=[A-Z0-9])(?<!PUBLIC|PRIMARY|FOREIGN|CACHE|SORT|PARTITION|GROUP|ROUTING)_KEY(?![A-Za-z])'
 const NAME_BEFORE_A_SIGN = `(?:(?:(?<![A-Za-z])|(?<=[a-z0-9])(?=[A-Z]))${anyCase('(?:jwt|bearer|pw|passkey|creds?|totp|(?:mfa|2fa|tfa)[ _-]?code)')}[sS]?(?![a-z])|${anyCase(SERVICE_KEY)}|${SETTING_KEY})`
 const SAID_WORDS = [...SECRET_WORDS.filter(word => !NAMES_NOT_SAID_IN_PROSE.includes(word)), 'api key']
 const SAID_NAME = `(?:\\b${anyCase(`(?:${SAID_WORDS.join('|')})`)}|${SHORT_NAME})`
 
 const STILL = `(?:${anyCase('(?:now|still|currently)')}|${anyCase('(?:set|changed|reset)')}\\s+${anyCase('to')})`
-const SAYS = `(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
+const TO_USE = `${anyCase('to')}\\s+${anyCase('use')}\\s*[:=]`
+const SAYS = `(?!${TO_USE})(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
 const PROSE = anyCase('(?:a|an|the|and|or|but|so|for|from|of|on|in|at|by|to|as|if|with|when|while|until|before|after|because|then|than|that|this|it|we|you|they|is|was|are|be|not)')
 
 const GAP = '[^\\S\\n]'
 const SAME_LINE = '[^\\S\\r\\n]{0,200}'
 const QUOTED = `\\\\"[^"\\n]*"|"(?:\\\\.|[^"\\\\\\n])*"|'[^'\\n]*'`
 const TICK_THAT_ENDS_A_NAME = `(?<=\`[\\w.-]{1,160}\\*{0,3}${GAP}{0,3}[:=]{1,3}>?\\*{0,3}${GAP}{0,3})\``
-const IN_TICKS = `(?!${TICK_THAT_ENDS_A_NAME})(?<tick>\`{3}|\`{2}(?=[^\\s\`])|\`(?!\`))[\\s\\S]*?(?:\\k<tick>|$)`
+const IN_TICKS = `(?!${TICK_THAT_ENDS_A_NAME})(?:\`{3}[\\s\\S]*?(?:\`{3}|$)|\`{2}(?=[^\\s\`])[\\s\\S]*?(?:\`{2}|$)|\`(?!\`)[\\s\\S]*?(?:\`|$))`
 const IN_TICKS_OR_CURLY_QUOTES = `(?:${IN_TICKS}|[\\u201c-\\u201e][^\\u201c\\u201d]*(?:[\\u201c\\u201d]|$)|\\u2018(?:[^\\u2019]|\\u2019(?=\\w))*(?:\\u2019|$))`
-const SHELL_VALUE = `(?:${IN_TICKS_OR_CURLY_QUOTES}\\S*|(?:${QUOTED}|\\\\[\\s\\S]?|[^\\s"'\\\\])+(?:["'][\\s\\S]*)?|["'][\\s\\S]*)`
+const WORD_FROM_A_SPAN = `${IN_TICKS_OR_CURLY_QUOTES}(?:${IN_TICKS_OR_CURLY_QUOTES}|${QUOTED}|\\\\[\\s\\S]?|[^\\s"'\\\\])*(?:["'][\\s\\S]*)?`
+const SHELL_VALUE = `(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\\\[\\s\\S]?|[^\\s"'\\\\])+(?:["'][\\s\\S]*)?|["'][\\s\\S]*)`
 const NOT_A_LOGIN = `(?!https?://|(?:flag|option|switch|argument)s?:(?:\\s|$))`
-const NAME_THEN_COLON = `(?=(?:\\\\(?:[^:]|(?=:))|"(?:\\\\.|[^"\\\\:])*(?:"|(?=:))|'[^':]*(?:'|(?=:))|[^\\s:"'\\\\])*:)`
+const SPAN_THEN_COLON = `(?![^:\\n]{0,300}?(?:${SECRET_NAME}|${NAME_BEFORE_A_SIGN}))(?:\`[^\`\\n]{1,200}\`|[\\u201c-\\u201e][^\\u201c\\u201d\\n]{1,200}[\\u201c\\u201d]|\\u2018[^\\u2019\\n]{1,200}\\u2019)[^\\s:]{0,100}:(?=\\S)`
+const NAME_THEN_COLON = `(?=${SPAN_THEN_COLON}|(?:\\\\(?:[^:]|(?=:))|"(?:\\\\.|[^"\\\\:])*(?:"|(?=:))|'[^':]*(?:'|(?=:))|[^\\s:"'\\\\])*:)`
 const LOGIN_FLAG = new RegExp(`((?<![\\w-])(?:-[A-Za-z]{0,8}[uU]|--(?:proxy-)?user)(?:[\\s=]|\\\\\\n)+)${NOT_A_LOGIN}${NAME_THEN_COLON}${SHELL_VALUE}`, 'g')
-const ATTACHED_LOGIN_FLAG = new RegExp(`((?<![\\w-])-[sSfLkivgGNIOjJ0-9#]{0,8}[uU])(?=["'][^"'\\n]{0,100}["']?:|:(?=\\S)|(?:\\\\.|[^\\s:"'\\\\-])(?:\\\\.|[^\\s:\\\\]){0,100}:)${SHELL_VALUE}`, 'g')
+const ATTACHED_LOGIN_FLAG = new RegExp(`((?<![\\w-])-[sSfLkivgGNIOjJ0-9#]{0,8}[uU])(?=${SPAN_THEN_COLON}|["'][^"'\\n]{0,100}["']?:|:(?=\\S)|(?:\\\\.|[^\\s:"'\\\\-])(?:\\\\.|[^\\s:\\\\]){0,100}:)${SHELL_VALUE}`, 'g')
 const SAME_COMMAND = `(?:\\\\\\n|[^\\n|;&]){0,200}?`
 const DATABASE_TOOL = '(?:mysql(?:dump|admin|check|import|pump|show|slap|binlog|sh)?|mariadb|mongo(?:sh|dump|restore|export|import)?)'
 const LOGIN_TOOL = '(?:docker|podman|nerdctl|buildah|skopeo|helm|az|oc)'
@@ -57,27 +61,47 @@ const PASSWORD_FLAG = new RegExp(
   'g',
 )
 const NAMED = `(?<![\\w.-])[\\w.-]{0,80}?(?:${SECRET_NAME}|${NAME_BEFORE_A_SIGN})[\\w.-]{0,80}`
+const WORD_ABOUT_IT = '(?:\\[hidden\\]|(?:https?://)?[^\\s:=,;()[\\]{}<>|?!]{1,60})'
+const FIRST_ABOUT_IT = `(?<!s${GAP}{1,3}${anyCase('pass')})[*\`"']{0,3}(?:${GAP}{1,3}${anyCase('(?:for|of|to|on|in|at|from)')}${GAP}{1,3}|(?:${GAP}{0,3}#|${GAP}{1,3})(?=\\d{1,3}(?:[*\`"']{0,3}(?:[\\s:=([]|$))))`
+const ABOUT_IT = `${FIRST_ABOUT_IT}${WORD_ABOUT_IT}(?:${GAP}{1,3}${WORD_ABOUT_IT}){0,4}`
+const NAMED_ABOUT = `${NAMED}(?:${ABOUT_IT})?`
 const NOTE = `${GAP}{1,3}(?!\\[hidden\\])[([{<][^()[\\]{}<>\\r\\n]{0,60}[)\\]}>]`
 const NOTE_BEFORE_EQUALS = `\\([^()\\r\\n]{0,60}\\)(?=${SAME_LINE}=(?![=>]))`
-const CLOSING_BRACKET = `(?:(?:\\\\?["'\`]|(?<=[\\w)\\]]\\[[\\w.-]{1,160}))\\]|%5[Dd])`
+const CLOSING_BRACKET = `(?:(?:\\\\?["'\`]|(?<=[\\w)\\]]\\[:?[\\w.-]{1,160}))\\]|%5[Dd])`
 const BRACKETS = `${CLOSING_BRACKET}?(?:(?!\\[hidden\\])\\[[^\\[\\]\\r\\n]{0,60}\\]){0,3}(?:${NOTE}|${NOTE_BEFORE_EQUALS})?`
 const ASSIGNED_BY = '(?:\\|\\||\\?\\?|[?+])?'
 const EQUALS = `${BRACKETS}[*\`]{0,3}\\\\?["']?${SAME_LINE}${ASSIGNED_BY}={1,3}>?${SAME_LINE}`
 const IN_A_QUERY = `(?:://|(?<!\\S)/)\\S{0,300}[?&]`
 const OWNER_IN_A_QUERY = '(?:[\\w.-]{1,80}(?:\\[|%5[Bb]))?'
 const NAMED_IN_A_QUERY = new RegExp(`((?<=${IN_A_QUERY})${OWNER_IN_A_QUERY}${NAMED}${EQUALS})(?:${QUOTED}|[^\\s&"'])+`, 'g')
-const NAMED_BY_EQUALS = new RegExp(`((?<!${IN_A_QUERY}${OWNER_IN_A_QUERY})${NAMED}${EQUALS})(?:${IN_TICKS_OR_CURLY_QUOTES}(?:${QUOTED}|\\S)*|(?:${QUOTED}|\\S)+)`, 'g')
+const NAMED_BY_EQUALS = new RegExp(`((?<!${IN_A_QUERY}${OWNER_IN_A_QUERY})${NAMED}${EQUALS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
+const NAMED_ABOUT_BY_EQUALS = new RegExp(`(${NAMED}${ABOUT_IT}${EQUALS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const COLON = `[^\\S\\r\\n]{0,200}:(?:\\*|${TICK_THAT_ENDS_A_NAME}){0,3}${SAME_LINE}`
 const NEXT_KEY = `[,}](?=\\s+["']?[\\w.-]+["']?\\s*:)`
 const TO_THE_NEXT_KEY = `(?:(?!${NEXT_KEY})[^\\r\\n])`
-const WEAK_NAME = `(?:${anyCase(`(?:pass|(?:pin|otp|token|secret|cookie|credential|cred|bearer|jwt|passkey|totp|${KEY_NAMES.join('|')}|${SERVICE_KEY})s?)`)}|[A-Z\\d_]{1,80}_KEY)`
-const AFTER_A_WEAK_NAME = `(?<=(?<![\\w.])${WEAK_NAME}(?:[.-][a-z]{1,8}){0,3}(?:${NOTE})?[*\`]{0,3}${GAP}{0,200}:[*\`]{0,3}${GAP}{0,200})`
-const LETTERS = '(?![a-z]*[A-Z]+[a-z]+[A-Z]+[a-z]+[A-Z])[A-Za-z\\u00c0-\\u1fff\\u2c00-\\ud7ff]{1,20}'
+const WEAK_NAME = anyCase(`(?:pass|(?:pin|otp|token|secret|cookie|bearer|jwt|totp|api[ -]?key)s?|(?:${SERVICES})[ -]?keys)`)
+const KEY_LIKE_NAME = `(?:${anyCase(`(?:credential|cred|passkey|${KEY_NAMES.join('|')}|${SERVICE_KEY})s?`)}|[A-Z\\d_]{1,80}_KEY)`
+const NO_NAME = `(?!\\S{0,60}?(?:${SECRET_NAME}|${NAME_BEFORE_A_SIGN}))`
+const WEAKLY_ABOUT_IT = `${FIRST_ABOUT_IT}${NO_NAME}${WORD_ABOUT_IT}(?:${GAP}{1,3}${NO_NAME}${WORD_ABOUT_IT}){0,4}`
+const NAME_ENDS = '(?:[.-][a-z]{1,8}){0,3}'
+const AFTER_THE_COLON = `[*\`]{0,3}${GAP}{0,200}:[*\`]{0,3}${GAP}{0,200}`
+const AFTER_A_WEAK_NAME = `(?<=(?<![\\w.]|${anyCase('client')}[ -]{1,3})(?:${WEAK_NAME}${NAME_ENDS}(?:${WEAKLY_ABOUT_IT})?(?:${NOTE})?|${anyCase('auth')}${WEAKLY_ABOUT_IT})${AFTER_THE_COLON})`
+const AFTER_A_WEAK_OR_KEY_LIKE_NAME = `(?<=(?<![\\w.])(?:${WEAK_NAME}|${KEY_LIKE_NAME})${NAME_ENDS}(?:${NOTE})?${AFTER_THE_COLON})`
+const LETTER = '[A-Za-z\\u00c0-\\u1fff\\u2c00-\\ud7ff]'
+const LETTERS = `(?![a-z]*[A-Z]+[a-z]+[A-Z]+[a-z]+[A-Z])${LETTER}{1,20}`
 const PLAIN_WORD = `\\(?${LETTERS}(?:['\\u2019-]${LETTERS}){0,4}[.,;!?)]{0,3}`
 const CUT_SHORT = "(?:['\\u2019(&\\u2013\\u2014-]?\\u2026)?"
-const PLAIN_PHRASE = `${AFTER_A_WEAK_NAME}(?=[*\`]{0,3}${GAP}{0,200}${PLAIN_WORD}(?:${GAP}{1,3}(?:[&\\u2013\\u2014-]${GAP}{1,3})?${PLAIN_WORD})+${GAP}{0,200}${CUT_SHORT}${GAP}{0,200}(?:\\n|$))`
+const JOINING_WORD = `(?:${PROSE}|${anyCase('(?:all|its|our|out|new|into|your|them|they|each|also|only|have|been)')})(?!${LETTER})`
+const equalGroups = (length: number, more: number): string => `(?:(?!${JOINING_WORD})${LETTER}{${length}}(?:${GAP}|-){1,3}){${more}}(?!${JOINING_WORD})${LETTER}{${length}}(?!${LETTER})`
+const GROUP_LENGTHS = [4, 5, 6, 7, 8]
+const FOUR_EQUAL_GROUPS = `[^\\n]{0,400}?(?<!${LETTER})(?:${[3, ...GROUP_LENGTHS].map(length => equalGroups(length, 3)).join('|')})`
+const ONLY_EQUAL_GROUPS = `[*\`]{0,3}${GAP}{0,200}(?:${GROUP_LENGTHS.map(length => equalGroups(length, 2)).join('|')})[.,;!?)]{0,3}${GAP}{0,200}(?:\\n|$)`
+const PLAIN_WORDS = `(?=[*\`]{0,3}${GAP}{0,200}${PLAIN_WORD}(?:${GAP}{1,3}(?:[&\\u2013\\u2014-]${GAP}{1,3})?${PLAIN_WORD})+${GAP}{0,200}${CUT_SHORT}${GAP}{0,200}(?:\\n|$))`
+const PLAIN_PHRASE = `${AFTER_A_WEAK_NAME}${PLAIN_WORDS}(?!${FOUR_EQUAL_GROUPS}|${ONLY_EQUAL_GROUPS})`
 const QUOTED_NAME_BY_COLON = new RegExp(`(${NAMED}[*\`]{0,3}\\\\?["']${COLON})(?:${IN_TICKS_OR_CURLY_QUOTES}|${QUOTED}|[^\\r\\n"',}]|[,}](?=\\w))+`, 'g')
-const NAMED_BY_COLON = new RegExp(`(${NAMED}${BRACKETS}[*\`]{0,3}${COLON})(?!${PLAIN_PHRASE})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
+const namedByColon = (name: string, kept: string): RegExp => new RegExp(`(${name}${BRACKETS}[*\`]{0,3}${COLON})(?!${kept})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
+const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PLAIN_WORDS}`)
+const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 
@@ -88,15 +112,19 @@ const GOES_ON_BELOW = `${GAP}{2}[^\\n]*\\n|[^\\n]*\\n(?:${GAP}*\\n)*${GAP}+\\S`
 const OPEN_VALUE = `(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|${QUOTED_OR_ESCAPED}|${GOES_ON_BELOW})`
 const MARK = `${BRACKETS}[*\`]{0,3}\\\\?["']?${GAP}{0,200}${ASSIGNED_BY}[:=]{1,3}(?:>|(?!>))[*\`]{0,3}`
 const OPEN_AUTHORIZATION = `${anyCase('authorization')}${MARK}(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED})`
-const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED}${MARK}|${SECRET_FLAG}(?=\\s))${OPEN_VALUE}|${OPEN_AUTHORIZATION})\\s*)\\S[\\s\\S]*`)
+const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED_ABOUT}${MARK}|${SECRET_FLAG}(?=\\s))${OPEN_VALUE}|${OPEN_AUTHORIZATION})\\s*)\\S[\\s\\S]*`)
 const ALL_AFTER_OPEN_WORDS = new RegExp(
   `(${SAID_NAME}[*\`]{0,3}(?:\\s+${SAYS}[^\\S\\n]*\\n\\s*|\\s+(?:${SAYS}\\s+)?(?=\\\\?["'\\u2018\\u201c])))\\S[\\s\\S]*`,
 )
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
-const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${IN_TICKS_OR_CURLY_QUOTES}\\S*|\\S+)`, 'g')
-const NAMED_BEFORE_A_VALUE = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+)(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`, 'g')
+const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
+const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
+const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
+const NAMED_THEN_WORDS = new RegExp(`(${NAMED}[*\`]{0,3}(?:${GAP}{1,3}${WORD_ABOUT_IT}){1,5}${GAP}{0,3}[:=]{1,2}${GAP}{0,3}["'\`]?)${LIKELY_VALUE}`, 'g')
+const NAMED_BEFORE_A_VALUE = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+)${LIKELY_VALUE}${VALUE_AFTER_A_SIGN}`, 'g')
 const KNOWN_TOKEN =
   /\b(?:sk-[\w-]{8,}|[sr]k_(?:live|test)_\w+|whsec_\w+|gh[pousr]_\w{16,}|github_pat_\w{16,}|gl(?:pat|oas|dt|rtr?|cbt|ptt|ft|imt|agent|wt|soat|ffct)-[\w-]{12,}|hf_[A-Za-z0-9]{16,}|xox[a-z]-[\w-]{8,}|xapp-[\w-]{8,}|A(?:KIA|SIA)[A-Z0-9]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|npm_\w{20,}|eyJ[\w-]{8,}(?:\.[\w-]+){1,2})/g
+const VAULT_TOKEN = /\bhv[sbr]\.(?:\[hidden\]|[\w-]{24,})/g
 const CLOUD_KEY = /(?<![\w/+=.-])(?!\/)(?=[A-Za-z/+]*\d)(?=[a-z\d/+]*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+=.-])/g
 const LONG_RUN = /[A-Za-z0-9_+=-]{32,}/g
 const IDENTIFIER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -143,6 +171,12 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [KNOWN_TOKEN, ''],
   [CLOUD_KEY, ''],
 ]
+const RULES_ONCE_THE_REST_IS_HIDDEN: readonly (readonly [RegExp, string])[] = [
+  [VAULT_TOKEN, ''],
+  [NAMED_ABOUT_BY_COLON, ''],
+  [NAMED_THEN_WORDS, ''],
+  [NAMED_ABOUT_BY_EQUALS, ''],
+]
 
 function withoutCodes(text: string): string {
   let held = text
@@ -154,29 +188,29 @@ function withoutCodes(text: string): string {
   return held
 }
 
-function masked(text: string, found: Set<string>): string {
+function masked(text: string, found: Set<string>, hunt: (shown: string) => string = shown => shown): string {
   const hide = (match: string, first: unknown, suffix: string): string => {
     const kept = typeof first === 'string' ? first : ''
     const covered = match.slice(kept.length, match.length - suffix.length).trim().replace(/^\\?["']|\\?["']$/g, '')
     for (const each of [covered, ...covered.split(/\s+/)]) found.add(each)
     return `${kept}${HIDDEN}${suffix}`
   }
-  return RULES.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), text).replace(LONG_RUN, run =>
-    looksGenerated(run) ? hide(run, '', '') : run,
-  )
+  const applied = (rules: typeof RULES, said: string): string => rules.reduce((held, [rule, suffix]) => held.replace(rule, (match: string, first: unknown) => hide(match, first, suffix)), said)
+  const shown = applied(RULES, text).replace(LONG_RUN, run => (looksGenerated(run) ? hide(run, '', '') : run))
+  return applied(RULES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
 }
 
 function hidden(text: string): string {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
   const joined = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
-  const shown = masked(joined, new Set())
   const spaced = uncoded.replace(CONTROL, ' ')
-  if (spaced === joined) return shown
+  if (spaced === joined) return masked(joined, new Set())
   const found = new Set<string>()
   masked(spaced, found)
   const hunted = [...found].filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  if (hunted.length === 0) return shown
-  return shown.replace(new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g'), HIDDEN)
+  if (hunted.length === 0) return masked(joined, new Set())
+  const anyHunted = new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
+  return masked(joined, new Set(), shown => shown.replace(anyHunted, HIDDEN))
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text))
