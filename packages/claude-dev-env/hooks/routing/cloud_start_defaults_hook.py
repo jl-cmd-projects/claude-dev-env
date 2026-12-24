@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: start a repository's cloud session where the repository says.
+
+Registered on ``mcp__ccd_session__start_session``. A repository declares its
+cloud start in ``.claude/cloud-start.json``::
+
+    {"environment": "Work cloud", "source_repository": "octo/bootstrap"}
+
+A cloud start for that repository gets the declared environment and starts from
+the declared source, whose setup prepares the session. The prompt opens with a
+line that names the work repository, and its branch when origin holds it::
+
+    target cloud, from the declaring checkout -> all three filled in
+    target cloud, another environment named   -> no output
+    target cloud, another repository named    -> no output
+    target cloud, no prompt                   -> no output
+    target cloud, no usable declaration       -> no output
+    target local                              -> no output
+
+In auto mode a call whose input changes after its review does not run, so
+there the hook refuses the call and names the values to send.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+hooks_root_directory = str(Path(__file__).resolve().parent.parent)
+if hooks_root_directory not in sys.path:
+    sys.path.insert(0, hooks_root_directory)
+
+from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NAME
+from hooks_constants.cloud_start_defaults_constants import (
+    ADDITIONAL_CONTEXT_KEY,
+    ALL_CHECKOUT_ARGUMENTS,
+    ALL_DECLARATION_PATH_PARTS,
+    ALL_ORIGIN_URL_ARGUMENTS,
+    ALL_PUSHED_BRANCH_ARGUMENTS,
+    AUTO_MODE_REFUSAL_TEMPLATE,
+    AUTO_PERMISSION_MODE,
+    CLOUD_TARGET,
+    CWD_KEY,
+    DECLARED_ENVIRONMENT_KEY,
+    DECLARED_SOURCE_KEY,
+    DEFAULTS_CONTEXT_TEMPLATE,
+    DENY_DECISION,
+    DETACHED_BRANCH_NAME,
+    ENVIRONMENT_INPUT_KEY,
+    GIT_TIMEOUT_SECONDS,
+    GITHUB_ORIGIN_PATTERN,
+    PERMISSION_MODE_KEY,
+    PROMPT_INPUT_KEY,
+    PROMPT_SEPARATOR,
+    PUSHED_BRANCH_REFERENCE_TEMPLATE,
+    REPOSITORY_INPUT_KEY,
+    START_SESSION_TOOL_NAME,
+    TARGET_INPUT_KEY,
+    TOOL_INPUT_KEY,
+    TOOL_NAME_KEY,
+    WORK_BRANCH_LINE_TEMPLATE,
+    WORK_LINE_TEMPLATE,
+)
+from hooks_constants.hook_specific_output_keys import (
+    HOOK_EVENT_NAME_KEY,
+    HOOK_SPECIFIC_OUTPUT_KEY,
+    PERMISSION_DECISION_KEY,
+    PERMISSION_DECISION_REASON_KEY,
+    UPDATED_INPUT_KEY,
+)
+from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+
+
+def git_output(directory: str, *all_arguments: str) -> str:
+    """Return a git command's trimmed output, or an empty string when it fails."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", directory, *all_arguments],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def checkout_repository(directory: str) -> str:
+    """Return ``owner/name`` of a checkout's GitHub origin, or an empty string."""
+    match = re.search(GITHUB_ORIGIN_PATTERN, git_output(directory, *ALL_ORIGIN_URL_ARGUMENTS))
+    return match.group(1) if match else ""
+
+
+def pushed_branch(directory: str, branch: str) -> str:
+    """Return the branch when origin holds it, or an empty string, as for a detached checkout."""
+    if branch == DETACHED_BRANCH_NAME:
+        return ""
+    reference = PUSHED_BRANCH_REFERENCE_TEMPLATE.format(branch=branch)
+    return branch if git_output(directory, *ALL_PUSHED_BRANCH_ARGUMENTS, reference) else ""
+
+
+def declared_start(top_folder: str) -> tuple[str, str] | None:
+    """Return the environment and source repository a checkout declares.
+
+    Args:
+        top_folder: The checkout's top folder.
+
+    Returns:
+        Both names, or None when the checkout has no declaration naming both.
+    """
+    try:
+        declaration = json.loads(Path(top_folder, *ALL_DECLARATION_PATH_PARTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(declaration, dict):
+        return None
+    environment = declaration.get(DECLARED_ENVIRONMENT_KEY)
+    source = declaration.get(DECLARED_SOURCE_KEY)
+    if not (isinstance(environment, str) and environment and isinstance(source, str) and source):
+        return None
+    return environment, source
+
+
+def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, object] | None:
+    """Choose the hook output for one start_session payload.
+
+    Args:
+        all_hook_payload: The PreToolUse payload, or None when stdin held no object.
+
+    Returns:
+        None to pass the call through unchanged, else the hook JSON output.
+    """
+    if all_hook_payload is None or all_hook_payload.get(TOOL_NAME_KEY) != START_SESSION_TOOL_NAME:
+        return None
+    start_input = all_hook_payload.get(TOOL_INPUT_KEY)
+    if not isinstance(start_input, dict) or start_input.get(TARGET_INPUT_KEY) != CLOUD_TARGET:
+        return None
+    prompt = start_input.get(PROMPT_INPUT_KEY)
+    directory = str(all_hook_payload.get(CWD_KEY) or "")
+    top_folder, _, checked_out_branch = git_output(directory, *ALL_CHECKOUT_ARGUMENTS).partition("\n")
+    declared = declared_start(top_folder) if prompt and top_folder else None
+    if declared is None:
+        return None
+    environment, source = declared
+    work_repository = checkout_repository(directory)
+    named_environment = start_input.get(ENVIRONMENT_INPUT_KEY) or environment
+    named_repository = str(start_input.get(REPOSITORY_INPUT_KEY) or work_repository)
+    if not work_repository or named_environment != environment or named_repository.casefold() != work_repository.casefold():
+        return None
+    branch = pushed_branch(directory, checked_out_branch)
+    line_template = WORK_BRANCH_LINE_TEMPLATE if branch else WORK_LINE_TEMPLATE
+    work_line = line_template.format(repository=work_repository, branch=branch)
+    all_names = {
+        "environment": environment,
+        "repository": source,
+        "declaration": "/".join(ALL_DECLARATION_PATH_PARTS),
+    }
+    if all_hook_payload.get(PERMISSION_MODE_KEY) == AUTO_PERMISSION_MODE:
+        decision = {
+            PERMISSION_DECISION_KEY: DENY_DECISION,
+            PERMISSION_DECISION_REASON_KEY: AUTO_MODE_REFUSAL_TEMPLATE.format(work_line=work_line, **all_names),
+        }
+    else:
+        decision = {
+            UPDATED_INPUT_KEY: {
+                **start_input,
+                ENVIRONMENT_INPUT_KEY: environment,
+                REPOSITORY_INPUT_KEY: source,
+                PROMPT_INPUT_KEY: PROMPT_SEPARATOR.join((work_line, str(prompt))),
+            },
+            ADDITIONAL_CONTEXT_KEY: DEFAULTS_CONTEXT_TEMPLATE.format(**all_names),
+        }
+    return {HOOK_SPECIFIC_OUTPUT_KEY: {HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME, **decision}}
+
+
+def main() -> int:
+    """Read the PreToolUse payload and print the start decision.
+
+    Returns:
+        0 in every case.
+    """
+    hook_output = decide_hook_output(read_hook_input_dictionary_from_stdin())
+    if hook_output is not None:
+        sys.stdout.write(json.dumps(hook_output))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
