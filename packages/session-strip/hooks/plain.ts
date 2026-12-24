@@ -1,5 +1,4 @@
-import { CLOSING_READ, boundedHead, closingPart, redact } from './redact.ts'
-import { clip, wordCount } from './text.ts'
+import { clip, closingSentences, sentences, wordCount } from './text.ts'
 
 const FEWEST_WORDS = 4
 const CLOSING_SENTENCES = 6
@@ -19,35 +18,6 @@ const VERBS = new Set([
 ])
 const JOINED_VERB = /\b(and|then) ([a-z]+)\b/g
 const PURPOSE = /\s(?:to|so|because|since|before|after|that)\s/
-const FENCED = /```[\s\S]*?(?:```|$)/g
-const MARKUP = /<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>/gi
-const DECORATION = /[*`#>|]+/g
-const LIST_MARK = /^\s*(?:[-•]|\d+\.)\s+/
-const SPEAKER = /^\s{0,8}(?:(?:me|you|worker)\s{0,8}:\s{0,8})+/i
-
-const undecorated = (said: string): string => said.replace(FENCED, '\n').replace(MARKUP, '\n').replace(DECORATION, '')
-
-function unspoken(said: string): string {
-  const named = said.replace(SPEAKER, '')
-  return named === said ? said : named.charAt(0).toUpperCase() + named.slice(1)
-}
-
-const split = (masked: string): string[] =>
-  masked
-    .replace(/\u2019/g, "'")
-    .split(/\n+|(?<=[.!?])\s+/)
-    .map(sentence => unspoken(sentence.replace(LIST_MARK, '').trim()))
-    .filter(Boolean)
-
-const hiddenSentences = (said: string): string[] => split(redact(undecorated(said)))
-
-function inBoth(one: string[], other: string[]): string[] {
-  const safe = new Set(other)
-  return one.filter(sentence => safe.has(sentence))
-}
-
-const readSentences = (said: string): string[] => inBoth(hiddenSentences(boundedHead(said)), hiddenSentences(redact(said)))
-const lastSentences = (said: string): string[] => inBoth(hiddenSentences(closingPart(said)), split(closingPart(undecorated(said.slice(-CLOSING_READ)))))
 
 const capitalized = (said: string): string => said.charAt(0).toUpperCase() + said.slice(1)
 const ended = (said: string): string => (/[.!?…]$/.test(said) ? said : `${said}.`)
@@ -85,22 +55,22 @@ function intentIn(sentence: string): string {
 }
 
 export function intention(said: string, limit: number): string {
-  const stated = readSentences(said).map(intentIn).findLast(Boolean)
+  const stated = sentences(said).map(intentIn).findLast(Boolean)
   return stated ? clip(ended(stated), limit) : ''
 }
 
 const isStated = (sentence: string): boolean =>
   !intentIn(sentence) && !PLANNED_PART.test(sentence) && !ENDS_OPEN.test(sentence) && wordCount(sentence) >= FEWEST_WORDS
 
-export const finding = (said: string, limit: number): string => clip(readSentences(said).find(isStated) ?? '', limit)
+export const finding = (said: string, limit: number): string => clip(sentences(said).find(isStated) ?? '', limit)
 
 export function firstSentence(said: string, limit: number): string {
-  const all = readSentences(said)
+  const all = sentences(said)
   return clip(all.find(sentence => wordCount(sentence) >= FEWEST_WORDS) ?? all[0] ?? '', limit)
 }
 
 export const closingQuestion = (answer: string, limit: number): string =>
-  clip(lastSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
+  clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
 
 const COMMAND_NAME = /^\s*\/[\w:.-]+\s*/
 
