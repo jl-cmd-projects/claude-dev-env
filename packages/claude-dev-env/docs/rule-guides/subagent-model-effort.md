@@ -28,7 +28,7 @@ Codex spawns follow their own policy in [Automatic child model choices](../subag
 
 - Name both the model and the effort. A spawn that leaves either one out takes the parent's, and the effort route hook then moves an effort outside the file to that model's default. In auto mode the hook refuses the spawn and names the effort; send the same call again with it.
 - A fork always takes its parent's model and effort. Fork only from a parent whose own pair the file allows.
-- For `claude -p`, pass the pair as flags, such as `--model claude-opus-5-6 --effort low` or `--model claude-sonnet-5-6 --effort medium`.
+- For `claude -p`, pass the pair as flags, such as `--model opus --effort low` or `--model sonnet --effort medium`.
 - When a brief, skill, hook, setting or default gives a pair the file does not allow, use an allowed pair for that model and say so in your report.
 
 ## Which model gets which work

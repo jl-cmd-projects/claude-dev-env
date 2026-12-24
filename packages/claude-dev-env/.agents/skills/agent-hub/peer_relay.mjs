@@ -63,7 +63,7 @@ function runClaude(all_args, cwd) {
 }
 
 export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
-  const started = await runClaude(['--bg', '--remote-control', RELAY_NAME, '--name', RELAY_NAME, '--model', 'claude-opus-5-6', '--effort', 'low', '--allowedTools', tools, '--', prompt], cwd);
+  const started = await runClaude(['--bg', '--remote-control', RELAY_NAME, '--name', RELAY_NAME, '--model', 'opus', '--effort', 'low', '--allowedTools', tools, '--', prompt], cwd);
   const id = started.standard_text.match(/backgrounded · (\w+)/)?.[1];
   if (!id) throw new Error(`${started.standard_text}\n${started.error_text}`.trim().split('\n')[0] || 'The relay session did not start.');
   try {
