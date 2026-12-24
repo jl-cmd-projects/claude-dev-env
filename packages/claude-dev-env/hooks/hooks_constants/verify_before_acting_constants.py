@@ -111,10 +111,11 @@ GRAPHQL_QUERY_KEY_PATTERN = re.compile(r"['\"]?(?:-[fF]|--(?:raw-)?field=)?query
 GRAPHQL_QUERY_FIELD_PATTERN = re.compile(r"(?:-[fF]|--(?:raw-)?field=)?query=\s*(?:query\b|\{)")
 SHELL_COMMENT_ESCAPE_OR_QUOTE_PATTERN = re.compile(
     r"""(?<![^\s;&|()])#[^\n]*|\\."""
-    r"""|((?:-[fF] *|field[ =])query=(?=['"]\s*(?:query\b|mutation\b|subscription\b|\{)))?('[^']*'|"(?:\\.|[^"\\])*")""",
+    r"""|((?:-[fF] *|field[ =])(?=(?:query=['"]|['"]query=)\s*(?:query\b|mutation\b|subscription\b|\{))"""
+    r"""(?:query=)?)?('[^']*'|"(?:\\.|[^"\\])*")""",
     re.DOTALL,
 )
-GRAPHQL_UNREAD_PATTERN = re.compile(r"\bmutation\b|`|\$[({]|(?:[{}]|\bquery)\s*\$|\\$")
+GRAPHQL_UNREAD_PATTERN = re.compile(r"\bmutation\b|`|\$[({]|(?:[{}]|\bquery)\s*\$|[\\'\"]$")
 GH_API_INPUT_OPTION = "--input"
 ALL_HTTP_WRITE_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
 PULL_REQUEST_SCRIPT_NAME = "pull_request.py"
