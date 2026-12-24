@@ -69,7 +69,7 @@ test('a finished step of an old plan never names the move under way in the new p
 test('a command, a file, a count or a chat message never names a move or the goal', () => {
   const unsaid = [
     'Run make test', 'Run terraform apply', 'Run "npm test"', 'Run “npm test” twice', 'Run go test ./...', 'Run gh pr create', 'Run docker-compose up', 'Run Git push', 'Run rm -rf build',
-    'Edit Makefile', 'Update Dockerfile', 'README', '42', '3 of 5 done', '12 tests pass', 'Two tests fail', 'No errors found', 'Yes, go ahead', 'Waiting for you', 'Let me check the logs', 'Thanks for waiting', 'Continue where you left off',
+    'Edit Makefile', 'Update Dockerfile', 'README', '42', '#42', '3 of 5 done', '12 tests pass', 'Two tests fail', 'No errors found', 'Yes, go ahead', 'Waiting for you', 'Let me check the logs', 'Thanks for waiting', 'Continue where you left off',
   ]
   for (const said of unsaid) {
     const named = [{ label: said, stepIds: [] }, { label: 'Fix form', stepIds: [] }, { label: 'Test form', stepIds: [] }]
