@@ -118,7 +118,8 @@ const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const PORTS_OR_LONG_FLAG = '(?:[\\d.:-]+(?:/\\w+)?(?!\\S)|[a-z]+=)'
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=["'][^\\s"',;.)]|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const CLOSING_QUOTE = ['"', "'"].map(quote => `(?<=(?<![^\\s([{=:,|/\`\\\\])${quote}[^${quote}\\n]{0,200})${quote}(?=[\\s\\])},;:.|/"'\`\\\\]|$)`).join('|')
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|\\\\?(?:${CLOSING_QUOTE}))(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
 const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
@@ -192,14 +193,18 @@ const ANY_TEXT = /(?:)/
 const STAGES: readonly Stage[] = [
   [ANY_TEXT, [PRIVATE_KEY, ORPHAN_KEY_END]],
   [ANY_NAME, [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
-  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]],
-  [ANY_NAME, [NAMED_TAG, NAMED_CALL, NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
+  [ANY_TEXT, [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
+  [ANY_NAME, [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
   [ANY_TEXT, [KNOWN_TOKEN, CLOUD_KEY]],
 ]
 const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
   [ANY_TEXT, [VAULT_TOKEN]],
   [ANY_NAME, [NAMED_ABOUT_BY_COLON, NAMED_THEN_WORDS, NAMED_ABOUT_BY_EQUALS]],
 ]
+
+type Layer = { stages: readonly Stage[]; run: RegExp; isGenerated: (run: string) => boolean; last: readonly Stage[] }
+const BY_NAME: Layer = { stages: STAGES, run: LONG_RUN, isGenerated: looksGenerated, last: STAGES_ONCE_THE_REST_IS_HIDDEN }
+const BY_SHAPE: Layer = { stages: [[ANY_NAME, [NAMED_TAG]], [ANY_TEXT, [ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], [ANY_NAME, [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
 
 function withoutCodes(text: string): string {
   let held = text
@@ -253,7 +258,7 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
   return { text, wordCuts }
 }
 
-function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
+function masked(read: Masked, layer: Layer, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
   const noted = (covered: string): Covered => {
     const unquoted = covered.trim().replace(/^\\?["']|\\?["']$/g, '')
     for (const each of [unquoted, ...unquoted.split(/\s+/)]) found.add(each)
@@ -269,22 +274,35 @@ function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Maske
     }
     return held
   }
-  const named = hide(applied(STAGES, { text, wordCuts: [] }), LONG_RUN, run => (looksGenerated(run) ? noted(run) : 'plain'))
-  const shown = hide(named, MIXED_RUN, run => (switchesOften(run) ? noted(run) : 'plain'))
-  return applied(STAGES_ONCE_THE_REST_IS_HIDDEN, hunt(shown))
+  const shown = hide(applied(layer.stages, read), layer.run, run => (layer.isGenerated(run) ? noted(run) : 'plain'))
+  return applied(layer.last, hunt(shown))
 }
+
+type Read = { joined: Masked; spaced: Masked }
+
+function layered({ joined, spaced }: Read, layer: Layer): Read {
+  if (spaced.text === joined.text) {
+    const both = masked(joined, layer, new Set())
+    return { joined: both, spaced: both }
+  }
+  const found = new Set<string>()
+  const divided = masked(spaced, layer, found)
+  const hunted = [...found].filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
+  if (hunted.length === 0) return { joined: masked(joined, layer, new Set()), spaced: divided }
+  const anyHunted = new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
+  return { joined: masked(joined, layer, new Set(), shown => hide(shown, anyHunted, () => (divided.wordCuts.length > 0 ? 'words' : 'value'))), spaced: divided }
+}
+
+const unmasked = (text: string): Masked => ({ text, wordCuts: [] })
+const signed = (held: Masked): Masked => ({ ...held, text: withPlainSigns(held.text) })
 
 function hidden(text: string): Masked & { plain: string } {
   const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
-  const joined = withPlainSigns(withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, ''))
-  const spaced = withPlainSigns(uncoded.replace(CONTROL, ' '))
-  if (spaced === joined) return { ...masked(joined, new Set()), plain: joined }
-  const found = new Set<string>()
-  const { wordCuts } = masked(spaced, found)
-  const hunted = [...found].filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  if (hunted.length === 0) return { ...masked(joined, new Set()), plain: joined }
-  const anyHunted = new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g')
-  return { ...masked(joined, new Set(), shown => hide(shown, anyHunted, () => (wordCuts.length > 0 ? 'words' : 'value'))), plain: joined }
+  const plain = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+  const { joined, spaced } = layered({ joined: unmasked(plain), spaced: unmasked(uncoded.replace(CONTROL, ' ')) }, BY_NAME)
+  const next = { joined: signed(joined), spaced: signed(spaced) }
+  const shown = (WIDE_SIGN.test(joined.text) ? [BY_NAME, BY_SHAPE] : [BY_SHAPE]).reduce(layered, next).joined
+  return { ...(shown.text === next.joined.text ? joined : shown), plain }
 }
 
 export const redact = (text: string): string => hidden(boundedHead(text)).text

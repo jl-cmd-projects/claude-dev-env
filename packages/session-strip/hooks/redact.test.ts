@@ -225,9 +225,13 @@ const TAGS_CALLS_AND_KEYS = [
   `setPassword(a(b(c(d(e(f()))))), '${CANARY}')`,
   `setPassword('a\\')b', '${CANARY}')`,
   `tool -p'my ${CANARY}' main`,
+  `7z x backup.7z -o"/tmp/out/" -p"${CANARY}"`,
   `ssh_key=abc,${CANARY}`,
   `password for staging\uff1a${CANARY}`,
   `key\uff1d${CANARY}`,
+  `tool -password2 ${CANARY}`,
+  `tool -pkcs12-password ${CANARY}`,
+  `key=abc123,token: ${CANARY}`,
 ]
 
 const SPAN_THEN_MORE = [
@@ -293,6 +297,10 @@ const KEPT = [
   'Run the app with -p8080:80/udp',
   'Serve it with -port=8080',
   'List them with find -print0',
+  'Pass ["claude", "-p"] to the runner',
+  "Pass ['claude','-p','--model','opus5'] to the runner",
+  'Map {"-p": "print"} in the parser',
+  'Accept "-p"|"--print" and \'claude -p\'/"-m"',
   'Add shouldRetryWhenHttp2Fails first',
   '\u624b\u9806\uff1a\u30d3\u30eb\u30c9',
 ]
