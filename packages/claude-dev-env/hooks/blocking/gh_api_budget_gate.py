@@ -42,7 +42,6 @@ from __future__ import annotations
 import json
 import sys
 import time
-from itertools import pairwise
 from pathlib import Path
 
 try:
@@ -67,7 +66,6 @@ try:
     )
     from hooks_constants.gh_api_budget_gate_constants import (
         ALL_GH_API_BODY_OPTIONS,
-        ALL_GH_API_METHOD_OPTIONS,
         ALL_GH_API_READ_METHODS,
         ALL_GH_API_SHORT_BODY_OPTIONS,
         ALL_GH_API_UNBUDGETED_ENDPOINTS,
@@ -76,7 +74,6 @@ try:
         ALL_GH_READ_SUBCOMMANDS_BY_COMMAND_GROUP,
         ALL_GH_RUN_WATCH_COMMAND_WORDS,
         GATE_HOOK_NAME,
-        GH_API_SHORT_METHOD_OPTION,
         GH_COMMAND_PATH_LENGTH,
         GH_SHORT_OPTION_LENGTH,
         GH_WATCH_OPTION,
@@ -87,8 +84,7 @@ try:
         WATCH_COMMAND_DENY_REASON,
     )
     from hooks_constants.gh_argument_lists import all_gh_call_argument_lists
-    from hooks_constants.gh_command_words import gh_command_words_and_options
-    from hooks_constants.gh_command_words_constants import GH_OPTION_VALUE_SEPARATOR
+    from hooks_constants.gh_command_words import gh_api_method, gh_command_words_and_options
     from hooks_constants.gh_shell_loop_scan import (
         is_tight_gh_loop_text,
         is_tight_gh_watch_segment,
@@ -151,21 +147,6 @@ def runs_tight_gh_polling_loop(command: str) -> bool:
     return any(is_tight_gh_loop_text(each) for each in all_wrapped_command_texts(command))
 
 
-def _gh_api_method(all_gh_arguments: list[str]) -> str | None:
-    """Return the HTTP method a ``gh api`` call names, uppercased, or None when it names none."""
-    all_unquoted_arguments = [unquoted_token(each) for each in all_gh_arguments]
-    for each_previous_argument, each_argument in pairwise(["", *all_unquoted_arguments]):
-        if each_previous_argument in ALL_GH_API_METHOD_OPTIONS:
-            return each_argument.upper()
-        option, separator, attached_method = each_argument.partition(GH_OPTION_VALUE_SEPARATOR)
-        if option in ALL_GH_API_METHOD_OPTIONS and separator:
-            return attached_method.upper()
-        is_glued_short_method = each_argument.startswith(GH_API_SHORT_METHOD_OPTION)
-        if is_glued_short_method and len(each_argument) > GH_SHORT_OPTION_LENGTH:
-            return each_argument[GH_SHORT_OPTION_LENGTH:].upper()
-    return None
-
-
 def _is_budgeted_api_call(
     all_gh_arguments: list[str], all_command_words: list[str], all_option_names: list[str]
 ) -> bool:
@@ -176,7 +157,7 @@ def _is_budgeted_api_call(
     )
     if not endpoint or is_unbudgeted_endpoint:
         return False
-    method = _gh_api_method(all_gh_arguments)
+    method = gh_api_method(all_gh_arguments)
     if method is not None:
         return method in ALL_GH_API_READ_METHODS
     return not any(

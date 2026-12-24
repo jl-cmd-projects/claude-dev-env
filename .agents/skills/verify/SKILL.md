@@ -37,6 +37,8 @@ For a change under `packages/lean-compaction` or `packages/lean-start`, run `ver
 
 For a change to what a mod draws above the message box, run `verify-desktop-app.mjs run --mod packages/<mod>`. It saves the window of the desktop app itself, and it is the one way to claim what a mod looks like there. Follow [desktop app band](features/desktop-app-band.md).
 
+For a change to the babysit gate or its registration, run `verify-babysit-handover.mjs run`. It drives live Opus sessions on the signed-in plan, with and without the gate.
+
 For other changes, use the matching file in [features](features/README.md). Exercise each changed feature before you verify.
 
 ## Policy linter
@@ -59,7 +61,7 @@ Do not run `node packages/claude-dev-env/bin/install.mjs` without an isolated ho
 
 ## Evidence
 
-`verify-session-plugins.mjs run` writes its evidence to a new temporary folder and prints the path. `verify-installer.mjs run` refreshes both tracked files in `tests/audit/data/hook-linter-conversion/evidence/`, so `git status` shows them changed after a run.
+`verify-session-plugins.mjs run` and `verify-babysit-handover.mjs run` each write their evidence to a new temporary folder and print the path. `verify-installer.mjs run` refreshes both tracked files in `tests/audit/data/hook-linter-conversion/evidence/`, so `git status` shows them changed after a run.
 
 - `installer-doctor.json` records tool availability when the run started.
 - `installer-transcript.json` records the command, exit status, actions, and results.
@@ -84,6 +86,8 @@ node .agents/skills/verify/scripts/verify-session-plugins.mjs doctor
 node .agents/skills/verify/scripts/verify-session-plugins.mjs run
 node .agents/skills/verify/scripts/verify-desktop-app.mjs doctor
 node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/session-strip
+node .agents/skills/verify/scripts/verify-babysit-handover.mjs doctor
+node .agents/skills/verify/scripts/verify-babysit-handover.mjs run
 python -m pytest packages/claude-dev-env/scripts/tests/test_policy_lint_selection.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_engine.py packages/claude-dev-env/scripts/tests/test_policy_lint_rules_registry.py packages/claude-dev-env/scripts/tests/test_cde_lint.py -q
 node --test packages/claude-dev-env/bin/cde.test.mjs
 ```
