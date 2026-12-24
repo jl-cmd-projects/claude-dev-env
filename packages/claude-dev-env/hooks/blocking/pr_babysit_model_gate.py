@@ -110,6 +110,7 @@ from hooks_constants.pr_babysit_model_gate_constants import (
     TURN_ID_KEY,
     Babysitter,
 )
+from hooks_constants.piped_pytest_blocker_constants import WRAPPED_COMMAND_TOKEN_JOIN
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_segments import token_basename
@@ -231,7 +232,7 @@ def _is_watch_of_a_pr_read(all_segment_tokens: list[str]) -> bool:
 
 def _is_tight_loop_of_a_pr_read(command_text: str) -> bool:
     return any(
-        _pr_reads(all_gh_call_argument_lists(" ".join(each_segment)))
+        _pr_reads(all_gh_call_argument_lists(WRAPPED_COMMAND_TOKEN_JOIN.join(each_segment)))
         for each_segment in tight_gh_loop_segments(command_text)
     )
 
