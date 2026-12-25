@@ -78,4 +78,9 @@ export function afterCall(held: readonly OtherSession[], call: SessionCall, answ
   return held
 }
 
-export const asWork = (held: readonly OtherSession[]) => held.filter(each => each.isBusy).map(each => ({ type: 'session', description: each.name }))
+const isAway = (task: unknown): boolean => (task as { type?: unknown } | null)?.type === 'session'
+
+export const withSessions = (tasks: readonly unknown[], held: readonly OtherSession[]): unknown[] => [
+  ...tasks.filter(task => !isAway(task)),
+  ...held.filter(each => each.isBusy).map(each => ({ type: 'session', description: each.name })),
+]
