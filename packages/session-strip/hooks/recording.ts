@@ -15,6 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
+type Request = { key: string; label: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
@@ -28,6 +29,8 @@ const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
+let requests: readonly Request[] = []
+let waiting = ''
 
 async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
   await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
@@ -41,21 +44,38 @@ export async function plannedSteps($: EngineInterface): Promise<Listed[]> {
   return planIn(await read($, journal))
 }
 
+const PERMISSION = 'permission prompt'
 const WAITING_WORDS: Record<string, string> = {
-  'permission prompt': 'Permission needed',
+  [PERMISSION]: 'Permission needed',
   'input needed': 'Your answer is needed',
   'sandbox request': 'Permission needed outside the sandbox',
   'worker request': 'A helper needs your permission',
   'goal proposal': 'A goal needs your approval',
 }
 
-export async function heldUpBy($: EngineInterface, waitingFor: string | undefined): Promise<string> {
-  const words = WAITING_WORDS[waitingFor ?? ''] ?? ''
-  if (waitingFor !== 'permission prompt') return words
-  const running = (await read($, journal)).actions.filter(action => action.outcome === 'running')
-  const own = running.filter(action => action.kind !== 'helper')
-  const [only, ...others] = own.length > 0 ? own : running
-  return only && others.length === 0 ? `${words}: ${only.label}` : words
+const requestKey = (call: ToolCall): string => [helperOf(call), String(call.tool), attemptOf(call)].join(' ')
+
+export function noteRequest(call: ToolCall): void {
+  requests = [...requests, { key: requestKey(call), label: labelOf(call) }]
+}
+
+export function endRequest(call: ToolCall): boolean {
+  if (requests.length === 0) return false
+  const key = requestKey(call)
+  const at = requests.findIndex(request => request.key === key)
+  requests = requests.filter((_, index) => index !== at)
+  return at >= 0
+}
+
+export function noteWaiting(waitingFor: string | undefined): void {
+  waiting = waitingFor ?? ''
+  if (!waiting) requests = []
+}
+
+export function heldUpBy(): string {
+  const words = WAITING_WORDS[waiting] ?? ''
+  const [only, ...others] = requests
+  return waiting === PERMISSION && only && others.length === 0 ? `${words}: ${only.label}` : words
 }
 
 export async function failingNow($: EngineInterface): Promise<string> {

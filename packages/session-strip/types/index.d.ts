@@ -52,6 +52,7 @@ export type Journal = {
   waitingFor: string
   ending: Ending
   serial: number
+  actionBefore?: string
 }
 
 declare module 'claude-code' {

@@ -5,7 +5,7 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { endRequest, failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteTurn, noteWaiting, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, asWork, askedToReport, heard, isFromSession } from './sessions.ts'
 import type { OtherSession } from '../types'
@@ -30,6 +30,7 @@ function inTurn(work: () => Promise<unknown>): Promise<unknown> {
 }
 
 const relist = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'listed', items: await plannedSteps($) }))
+const rehold = ($: EngineInterface) => inTurn(() => apply($, { kind: 'heldUp', waitingFor: heldUpBy() }))
 const recheck = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'failing', stuckOn: await failingNow($) }))
 
 let changes = 0
@@ -119,7 +120,7 @@ export const register: Register = on => {
       return answered
     }
     const seen = changes
-    const ran = await noteCall($, call, () => next(e))
+    const ran = await noteCall($, call, () => next(e)).finally(() => (endRequest(call) ? rehold($) : undefined))
     if (!isRefused(ran)) await track($, held => afterCall(held, call, ran.text ?? ''))
     const change = planChange(call, ran)
     if (change) await follow($, change, seen)
@@ -180,7 +181,14 @@ export const register: Register = on => {
   })
 
   on('session.state', async ($, e, next) => {
-    await apply($, { kind: 'heldUp', waitingFor: await heldUpBy($, e.waitingFor) })
+    noteWaiting(e.waitingFor)
+    await rehold($)
+    return next(e)
+  })
+
+  on('classic.PermissionRequest', async ($, e, next) => {
+    noteRequest({ ...(e.tool_input as Record<string, unknown>), tool: e.tool_name, agentId: e.agent_id })
+    await rehold($)
     return next(e)
   })
 

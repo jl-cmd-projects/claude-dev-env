@@ -4,7 +4,7 @@
 
 | Rule | Plain sentence |
 | --- | --- |
-| `QuestionNeverHidden` | While a question or a permission box waits for the person, the strip shows it. |
+| `QuestionNeverHidden` | While a question waits for the person, the strip shows it. A permission box beside a question shows once the question is answered. |
 | `NothingShownTwice` | No line appears twice. |
 | `DoneNeverWithUnfinished` | The strip does not say done while a named step is unfinished. |
 | `DoneOnlyWhenJudged` | The strip says done only after the closing message is judged finished and nothing still runs. |
