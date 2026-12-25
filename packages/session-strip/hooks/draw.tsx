@@ -3,7 +3,7 @@ import type { Elements, RenderElement } from 'claude-code'
 import type { Action, ActionOutcome, Drill, Journal } from '../types'
 import { ROWS_PER_PAGE, foldRun, isOpen, pageSize, pressAction, pressClose, pressMove, pressPart, pressRun, pressStep, showMore, showOlder, shownOf } from './drill.ts'
 import type { Shown } from './drill.ts'
-import { movesOf, stepMarksOf } from './moves.ts'
+import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { DOTS_PER_PAGE, LONG_RUN, newest, paged, partsOf, runsOf } from './ribbon.ts'
 import type { Part } from './ribbon.ts'
@@ -51,8 +51,7 @@ const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
 
 const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBackground' : 'promptBorder')
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)

@@ -1,5 +1,5 @@
 /**
- * Drives the installer the way a person runs it and reads the plugin update switch a Claude home holds.
+ * Drives the installer the way a person runs it and reads the plugin update switch and plugin options a Claude home holds.
  */
 
 import { test } from 'node:test';
@@ -17,7 +17,8 @@ const CURRENT_SOURCE = { source: 'github', repo: 'jl-cmd-projects/claude-dev-env
 const OLD_SPARSE_SOURCE = { ...CURRENT_SOURCE, sparsePaths: ['.claude-plugin', 'packages/deepen-first-prompt'] };
 
 /**
- * A `claude` that refuses to add a store recorded with an older source, and drops the store's entry on remove.
+ * A `claude` that refuses to add a store recorded with an older source, and drops the store's entry and
+ * the saved options of its plugins on remove.
  */
 function rebuildingClaude(settingsPath, canAddAgain) {
     return `
@@ -29,6 +30,9 @@ const stores = settings.extraKnownMarketplaces;
 const save = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 4));
 if (area === 'marketplace' && verb === 'remove') {
     delete stores[target];
+    for (const eachIdentifier of Object.keys(settings.pluginConfigs ?? {})) {
+        if (eachIdentifier.endsWith('@' + target)) delete settings.pluginConfigs[eachIdentifier];
+    }
     save();
 }
 if (area === 'marketplace' && verb === 'add' && target.includes('claude-dev-env')) {
@@ -143,6 +147,26 @@ for (const canAddAgain of [true, false]) {
         const { extraKnownMarketplaces } = home.readSettings();
         assert.deepEqual(extraKnownMarketplaces.other, OTHER_MARKETPLACE);
         assert.deepEqual(extraKnownMarketplaces['claude-dev-env'], { source: CURRENT_SOURCE, autoUpdate: false });
+    });
+}
+
+for (const canAddAgain of [true, false]) {
+    test(`saved plugin options stay when the store is rebuilt and the add ${canAddAgain ? 'succeeds' : 'fails'}`, (context) => {
+        const home = homeWithSettings(context);
+        const pluginConfigs = {
+            'session-strip@claude-dev-env': { options: { theme: 'dark' } },
+            'chosen-by-hand@claude-dev-env': { options: { level: 2 } },
+            'notes@other': { options: { size: 3 } },
+        };
+        home.writeSettings({
+            pluginConfigs,
+            extraKnownMarketplaces: { 'claude-dev-env': { source: OLD_SPARSE_SOURCE } },
+        });
+        home.useClaudeStandIn(rebuildingClaude(join(home.claudeHome, 'settings.json'), canAddAgain));
+
+        home.runInstaller();
+
+        assert.deepEqual(home.readSettings().pluginConfigs, pluginConfigs);
     });
 }
 

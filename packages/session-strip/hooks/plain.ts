@@ -77,6 +77,11 @@ export const closingQuestion = (answer: string, limit: number): string =>
 
 const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
 
+export const isNamedAfterItsWork = (said: string): boolean => {
+  const name = COMMAND_NAME.exec(said)?.[1]?.toLowerCase() ?? ''
+  return VERBS.has(name) || /-mode$/.test(name)
+}
+
 export function requestWords(said: string, isCommand: boolean): string {
   const safe = redact(said)
   if (!isCommand) return safe
@@ -189,6 +194,19 @@ const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^-
 const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
 const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
+const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
+const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
+const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pw|(?:access|api|encryption|license|private|secret) key|secret|token|credential)s?\b`
+const SECRETS = [
+  new RegExp(String.raw`${SECRET}.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)`, 'i'),
+  new RegExp(String.raw`${SECRET} (?!(?:and|as|at|before|box|bug|change|check|email|error|expiry|field|flow|for|form|hint|in|input|is|length|limit|link|manager|of|on|or|page|policy|prompt|refresh|reset|rotation|rules?|screen|settings?|strength|tests?|to|validation|when|with|without)\b)\S`, 'i'),
+  new RegExp(String.raw`^(?:chang(?:e|ing)|mak(?:e|ing)|reset(?:ting)?|rotat(?:e|ing)|set(?:ting)?|updat(?:e|ing)|us(?:e|ing))\b.*${SECRET}.*\b(?:to|as|is|it) \S`, 'i'),
+  new RegExp(String.raw`^(?=.*${SECRET}).*\b(?:use|using|make it|making it|set it) \S`, 'i'),
+  /\b(?:account|card|code|cvv)\b.*\b\d{3,}\b/i,
+]
+const RESIZING = /^(?:chang|cut|decreas|grow|increas|limit|lower|rais|reduc|resiz|shrink)/i
+const HIDDEN_SECRET = new RegExp(String.raw`(${SECRET}):? \[hidden\]`, 'gi')
+const NOT_CHOSEN_BY = /^(?:about|all|almost|and|another|around|first|last|latest|nearly|new|next|old|or|other|remaining|roughly|to|top)$/i
 const TURNING = /\b(?:not|never|no|none|nobody|nothing|cannot|only|unless|until|without|except|excluding|besides|(?:other|apart|less|fewer|more) (?:than|from)|at most|up to|or (?:fewer|less|more)|(?:above|below|over|under) \d+|instead of|keep(?:ing)?\b.* from|zero|0|stop(?:ping)?|avoid(?:ing)?|prevent(?:ing)?)\b|n['\u2019]t\b|^block(?:ing)?\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
@@ -208,7 +226,7 @@ function untechnical(said: string): string[] {
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
-  if (technicalAt !== -1 && SWEEPING.test(said)) return []
+  if (SECRETS.some(rule => rule.test(unopened(said).replace(HIDDEN_SECRET, '$1'))) || (technicalAt !== -1 && SWEEPING.test(said))) return []
   if (technicalAt === -1) return COUNT.test(said) && isHanging(words.at(-1)) ? [] : words
   const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
   while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
@@ -229,6 +247,30 @@ function isTurned(said: string, short: string): boolean {
   const { length } = kept(short)
   const isFaultNamed = /^fix(?:ing)?$/i.test(all[0] ?? '') && /^(?:not|\w+n['\u2019]t)$/i.test(all[length] ?? '') && !TURNING.test(short)
   return TURNING.test(said) && length < all.length && !isFaultNamed
+}
+
+const unopened = (said: string): string => said.trim().replace(PAST_NUDGE, '').replace(OPENING_WORD, '')
+
+const isHarmless = (said: string): boolean => {
+  const [verb = ''] = plainWords(unopened(said)).map(word => word.toLowerCase())
+  return (HARMLESS.has(verb) || HARMLESS_UNDER_WAY.has(verb)) && !/\b(?:all|any|every\w*|each)\b/i.test(said)
+}
+
+function dropsNeededCount(whole: string, short: string): boolean {
+  const words = plainWords(unopened(whole))
+  const kept = new Set(short.toLowerCase().split(/\s+/))
+  return words.some((word, index) => {
+    const before = words[index - 1] ?? ''
+    const isHarmlessThere = isHarmless(whole) && NOT_CHOSEN_BY.test(before) && !RESIZING.test(words[0] ?? '')
+    const isPlain = index === 1 || DETERMINER.test(before) || isAmount(words, index - 1) || isHarmlessThere
+    return !isPlain && isCount(words, index) && !kept.has(word.toLowerCase()) && kept.has((words[index + 1] ?? '').toLowerCase())
+  })
+}
+
+export function losesMeaning(whole: string, short: string): boolean {
+  const kept = (words: string): string[] => plainWords(words).filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !word.includes('[hidden]') && !isSmall(word, index, all) && !isAmount(all, index))
+  const isCut = kept(short).length < kept(unopened(whole)).length
+  return dropsNeededCount(whole, short) || (isCut && (!isHarmless(whole) || isTurned(whole, short) || LIMITED.test(whole) || !/\s/.test(short)))
 }
 
 const isWider = (said: string, short: string): boolean => isTurned(said, short) || (SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short))
@@ -326,7 +368,7 @@ function startsWork(said: string): boolean {
   return thing !== '' && !isNounPair && !CONNECTORS.has(thing) && !CHAT_OBJECTS.has(thing)
 }
 
-const isNudge = (said: string): boolean => NUDGE.test(said.trim())
+export const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
 const SAME_WORK = new Set('a all and another any approach best both change changes closer code commit deeper different done else first fix fixes further idea implementation into it last look main merge more my next on one option our out plan please push second something start started step steps that the them these thing things this those to try two up way why work your'.split(' '))
 
@@ -337,7 +379,18 @@ function isSameWork(said: string): boolean {
 
 export const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
 
+export const isOtherWork = (said: string): boolean => VERBS.has(said.trim().split(/\W/)[0]?.toLowerCase() ?? '') && !isNudge(said) && !/^(?:continue|resume)\b/i.test(said.trim())
+
 export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
+
+const COURTESY = /^(?:cheers|go|good (?:afternoon|evening|morning)|great|hello|hey|hi|many thanks|ok|okay|perfect|sure|thank you|thanks|yep|yes)(?:[ ,]+(?:a lot|again|all|claude|everyone|good|great|in advance|ok|perfect|please|so much|sure|team|thank you|thanks|there|very much|yes))*[.!, ]*$/i
+
+export const isGoAhead = (said: string): boolean => isNudge(said) || COURTESY.test(said.trim())
+
+export function isUnclearAsk(said: string, wanted: string): boolean {
+  const others = sentencesWithCode(said).filter(sentence => !isGoAhead(sentence))
+  return others.length > 1 || (others.length === 1 && !others[0]!.startsWith(wanted.replace(/\u2026$/, '')))
+}
 
 export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
@@ -352,6 +405,7 @@ export function wantedSentence(said: string, limit: number): string {
 
 export function shortRequest(said: string, most: number): string {
   const asked = instruction(said)
-  const short = cutToFit(uncounted(untechnical(asked)), most)
-  return isWider(asked, short) ? '' : short
+  const words = uncounted(untechnical(asked))
+  const whole = words.join(' ')
+  return [cutToFit(words, most), whole].find(short => short && !isWider(asked, short) && !losesMeaning(said, short)) ?? ''
 }

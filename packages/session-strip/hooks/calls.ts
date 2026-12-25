@@ -40,6 +40,7 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
 }
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
+const RUNS_CHECKS = /\b(?:jest|lint|mypy|pytest|tests?|tsc|typecheck|vitest)\b(?![./])/i
 const PLAN_TOOL = '__update_plan'
 const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
@@ -75,7 +76,7 @@ export function labelOf(call: ToolCall): string {
   const description = text(call['description'])
   const name = nameFrom(description, text(call['command']))
   if (shape.kind === 'by answer' && name) return shown(name, LABEL_LIMIT)
-  if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
+  if (shape.target === '') return shown(RUNS_CHECKS.test(text(call['command'])) ? 'Run the checks' : shape.verb, LABEL_LIMIT)
   const target = shape.target === 'description' ? redact(name) || (description && HIDDEN) : redact(text(call[shape.target]))
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)
