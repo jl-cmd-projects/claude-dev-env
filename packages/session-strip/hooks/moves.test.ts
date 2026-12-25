@@ -107,7 +107,8 @@ test('a message that only says to carry on keeps the goal, and small talk never 
     'Continue as planned', 'Continue with that then', 'Pick it back up', 'Proceed with the next step please',
   ]
   for (const nudge of nudges) expect([nudge, goalOf(run([asked('Fix the signup form now'), asked(nudge)]))]).toEqual([nudge, 'Fix the signup form now'])
-  for (const chat of ['Keep me posted please', 'See my last message', 'Take a short break', 'Check back in ten minutes', 'Update me when done']) expect([chat, goalOf(run([asked(chat)]))]).toEqual([chat, ''])
+  for (const chat of ['Keep me posted please', 'See my last message', 'Take a short break', 'Check back in ten minutes', 'Update me when done', 'Review complete, no findings', 'Fix confirmed on staging', 'Build log attached below', 'Close enough for me', 'Close but not quite', 'Clean work, thanks', 'Plan B then', 'Stop asking me questions', 'Use your judgment here', 'Look what you did', 'Drop that idea please']) expect([chat, goalOf(run([asked(chat)]))]).toEqual([chat, ''])
+  for (const said of ['Fix confirmed bugs in checkout', 'Look at the login page', 'Plan a launch party', 'Stop the banner flickering', 'Complete the signup form']) expect(goalOf(run([asked(said)]))).toBe(said)
   expect(goalOf(run([asked('Fix the signup form now'), asked('Try again on the pricing page')]))).not.toBe('Fix the signup form now')
 })
 

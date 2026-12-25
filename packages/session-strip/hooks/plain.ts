@@ -161,7 +161,7 @@ export const specificWords = (label: string): string[] => label.toLowerCase().sp
 
 export const specific = (label: string): string => (isVague(label) ? '' : label)
 
-const SMALL_TALK = /^(?:(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
+const SMALL_TALK = /^(?:\S+ enough|stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|clean work|close (?:call|but)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|plan [b-z]|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
 const ALSO_NOUNS = new Set('build cache change close commit copy deploy design download draft export filter import install link log merge patch plan print process profile push query release report review run search sort speed split start sync test update upload view watch'.split(' '))
@@ -169,13 +169,13 @@ const HAPPENS = /^\S+ (?:\S+ ){0,2}?(?:(?:\S*[^\Wsu]s(?! (?:and|by|for|from|into
 const STILL = /^(?:still|already)$/
 const GOES_ON = /^(?:continue|keep|start|resume)$/
 const HEDGES = new Set(['already', 'is', 'not', 'now', 'still'])
-const FOUND_STATE = new Set('broken failing green red stuck blocked rejected ready merged pending slow missing done finished completed approved working passing offline down live late'.split(' '))
+const FOUND_STATE = new Set('attached broken complete confirmed failing green red stuck blocked rejected ready merged pending slow missing done finished completed approved working passing offline down live late'.split(' '))
 const PROVES = new Set(['make', 'check', 'ensure', 'confirm', 'verify', 'sure', 'see'])
 const SPEAKERS = new Set(['i', 'you', 'we', 'he', 'she', 'they'])
 const STATE_WORDS = new Set(
   "i you we he she they is are am was were isn't aren't wasn't weren't has have had does did doesn't don't didn't fails failed passes passed works worked breaks broke looks looked seems seemed went got will won't can cannot can't would should could".split(' '),
 )
-const CHAT_OBJECTS = new Set('again ahead back going good great here him her me now over please sense there us waiting well them'.split(' '))
+const CHAT_OBJECTS = new Set('above again ahead back below going good great here him her me now over please sense there us waiting well them'.split(' '))
 
 export function isStatement(said: string): boolean {
   const words = said.replace(CURLY_APOSTROPHE, "'").toLowerCase().split(/[\s,]+/).filter(Boolean)
