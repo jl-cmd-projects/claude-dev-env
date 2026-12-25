@@ -455,3 +455,15 @@ test('a one-step plan worked on and then replaced leaves no name behind', () => 
   const journal = renamed(['Read signup code'], [planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Draw price page', 'in_progress'], ['Build price page', 'pending'])])
   expect(labels(journal)).toEqual(['Draw price page', 'Build price page'])
 })
+
+test('the steps of a finished plan never name the moves of the next request', () => {
+  const next = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'completed']), asked('Build the pricing page')])
+  expect(next.steps.length).toBe(2)
+  expect([labels(next), marks(next), doingOf(next), needsMoves(next)]).toEqual([ACTS, ['now', 'planned', 'planned'], 'Building pricing page', true])
+  const added = run([{ kind: 'taskChanged', id: '9', title: 'Draw the prices', status: 'in_progress' }], next)
+  expect([labels(added), doingOf(added)]).toEqual([['Draw prices'], 'Drawing prices'])
+  expect(movesOf(added, true).flatMap(move => move.steps.map(step => step.title))).toEqual(['Draw the prices'])
+  const reopened = run([{ kind: 'moved', isAdvance: false, done: [], start: 2 }], next)
+  expect(labels(reopened)).toEqual(['Fix signup form'])
+  expect(labels(run([{ kind: 'moved', isAdvance: true, done: [], start: 0 }], reopened))).toEqual(['Fix signup form'])
+})
