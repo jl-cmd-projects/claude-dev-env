@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -94,9 +95,10 @@ def test_timestamped_asset_name_should_keep_only_the_basename_for_either_slash(
     source_path: str,
 ) -> None:
     asset_name = mod.timestamped_asset_name(source_path)
-    date_part, time_part, basename = asset_name.split("_", 2)
+    date_part, time_part, fraction_part, basename = asset_name.split("_", 3)
     assert date_part.isdigit()
     assert time_part.isdigit()
+    assert fraction_part.isdigit()
     assert basename == "contact_sheet.png"
 
 
@@ -345,3 +347,10 @@ def test_upload_artifact_raises_when_a_release_with_room_refuses(
 
     with pytest.raises(mod.ArtifactUploadError, match="422"):
         mod.upload_artifact(str(source_file), "owner/repo")
+
+
+def test_names_that_sanitize_alike_stay_distinct_within_one_second() -> None:
+    first_name = mod.timestamped_asset_name("stage/a b.png")
+    time.sleep(0.001)
+    second_name = mod.timestamped_asset_name("stage/a.b.png")
+    assert first_name != second_name

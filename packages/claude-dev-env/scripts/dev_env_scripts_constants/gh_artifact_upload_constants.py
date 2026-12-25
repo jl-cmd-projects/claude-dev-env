@@ -27,7 +27,7 @@ ARTIFACTS_RELEASE_NOTES: str = (
 GH_BINARY_NAME: str = "gh"
 """The GitHub CLI executable name."""
 
-ASSET_NAME_TIMESTAMP_FORMAT: str = "%Y%m%d_%H%M%S"
+ASSET_NAME_TIMESTAMP_FORMAT: str = "%Y%m%d_%H%M%S_%f"
 """strftime format for the timestamp prefix on an uploaded asset name."""
 
 ASSET_NAME_TEMPLATE: str = "{timestamp}_{basename}"

@@ -140,11 +140,11 @@ def ensure_artifacts_release(
 
 
 def timestamped_asset_name(file_path: str) -> str:
-    """Return ``YYYYMMDD_HHMMSS_<basename>`` for a path with either slash direction.
+    """Return ``YYYYMMDD_HHMMSS_ffffff_<basename>`` for a path with either slash direction.
 
     ::
 
-        "stage/My Report.png"  ->  "20260707_140233_My.Report.png"
+        "stage/My Report.png"  ->  "20260707_140233_120000_My.Report.png"
 
     GitHub turns spaces and other special characters in an asset name into
     periods. Doing it before the upload keeps the stored name equal to this one.
