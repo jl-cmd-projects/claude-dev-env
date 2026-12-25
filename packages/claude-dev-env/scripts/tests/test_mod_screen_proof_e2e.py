@@ -153,6 +153,7 @@ _LINES_THAT_LOAD_A_FILE = (
     "import('./later.ts').then(show)",
     "const site = 'https://a.example'; import './linked.ts'",
     "const trim = (row) => row.replace(/\\/*$/, '')\nimport './trimmed.ts'",
+    "const glob = 'src /**'\nimport './globbed.ts'",
     "const all = 'src/**'; import './starred.ts'; const end = '**/'",
 )
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
