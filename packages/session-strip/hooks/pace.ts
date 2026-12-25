@@ -19,7 +19,7 @@ const MOST_MISSES = 4
 
 const isSpent = (pace: LabelPace): boolean => pace.asked >= LABELS_PER_SESSION || pace.misses >= MOST_MISSES
 
-export const queued = (pace: LabelPace, actionId: string): LabelPace => (isSpent(pace) ? { ...pace, batch: [] } : { ...pace, batch: [...pace.batch, actionId] })
+export const queued = (pace: LabelPace, actionId: string): LabelPace => ({ ...pace, batch: isSpent(pace) ? [] : [...pace.batch, actionId] })
 
 export function waitBeforeLabel(pace: LabelPace, now: number): number | null {
   if (isSpent(pace)) return null

@@ -87,12 +87,16 @@
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
   ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
-  { "behaviour": "the small model's words are cut to size, and empty or late words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
+  { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
     "the goal, the current work and the moves take the words given, cut to their limits",
-    "words that name nothing are dropped, and the row keeps its own",
+    "no filler, chat or first person reaches the row",
+    "useful words that open like filler get through",
+    "a step the reply leaves out joins the move before it, so no later reply renames the moves",
+    "without a plan, moves that share a word leave room for a better reply",
+    "a finished plan is left out of the next request, whose moves need no steps",
+    "move names outlive the next update of a plan that replaced another",
     "words once given stay, and moves come whole or not at all",
     "a reply that is no record changes nothing, and wrong types are left out",
-    "words that come back after a new request are dropped",
     "a secret goes neither to the model nor from its reply to the record",
     "only steps with no short words yet are sent to be named"
   ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
