@@ -131,6 +131,7 @@ const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
 const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
 const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:!?)"\'\\u2019]|$)|[*&_~]{1,3}(?=[\\s.,;:!?)"\'\\u2019]|$)(?=(?:[\'\\u2019]s)?[.,;:!?)\\]}"\'\\u2019\\u201d\\u2026`>{*_~]{0,6}(?:\\s|$))|-(?:based|like|style|only|protected|free|related)\\b)'
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
+const ONLY_A_TAG = new RegExp(`^${SECRET_TAG}$`)
 const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
@@ -207,6 +208,8 @@ type Covered = 'plain' | 'value' | 'words'
 
 const tagNames = (name: string): readonly string[] => [name, name.split(' ')[0]!]
 
+const endNames = (name: string): readonly string[] => tagNames(name).filter(each => each === name || ONLY_A_TAG.test(`<${each}>`))
+
 type SecretTag = { name: string; nth: number; at: number; nameStop: number; stop: number; closedBy?: { at: number; nameAt: number; stop: number; around?: SecretTag } }
 
 const lastNamed = (open: readonly SecretTag[], end: string): number => open.findLastIndex(tag => tagNames(tag.name).includes(end))
@@ -243,7 +246,7 @@ function tagEndsIn(text: string): (start: number, end: number) => string {
   return (start, end) => {
     if (!text.slice(start, end).includes('</')) return ''
     const { opened, closed, strays } = (paired ??= pairedTags(text))
-    const isClosedLater = (name: string): boolean => tagNames(name).some(each => (strays.get(each) ?? -1) >= end)
+    const isClosedLater = (name: string): boolean => endNames(name).some(each => (strays.get(each) ?? -1) >= end)
     while (opened[nextOpened] !== undefined && opened[nextOpened]!.at < start) nextOpened += 1
     while (closed[nextClosed] !== undefined && closed[nextClosed]!.closedBy!.at < start) nextClosed += 1
     const kept = new Set<string>()
@@ -328,11 +331,14 @@ function hidden(text: string): Masked {
 }
 
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
-  const opened = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)]
-  if (opened.length === 0) return hidden(text)
-  const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
-  const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const names = new Set(opened.reverse().flatMap(([, name]) => tagNames(name!)))
+  const said = joinedIn(uncodedIn(text))
+  const opened = [...said.matchAll(OPEN_AT_THE_CUT)]
+  const anyOpened = pairedTags(said).opened
+  if (anyOpened.length === 0) return hidden(text)
+  const rest = joinedIn(uncodedIn(whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))))
+  const { strays } = pairedTags(rest)
+  const closedLater = new Set([...strays.keys(), ...Array.from(opened.length > 0 ? rest.matchAll(ANY_TAG_END) : [], ([, name]) => name!.trimEnd())])
+  const names = new Set([...opened.reverse().flatMap(([, name]) => tagNames(name!)), ...anyOpened.reverse().flatMap(({ name }) => endNames(name).filter(each => strays.has(each)))])
   return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `\n</${name}>` : '')).join('')}`)
 }
 

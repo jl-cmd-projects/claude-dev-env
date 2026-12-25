@@ -421,6 +421,14 @@ test('a tag end inside a quoted login value never closes the secret tag around i
       expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>\nThen go\./) })
       expect({ command, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ command, isLeaked: false })
     }
+    const cut = `<password>\nfig\n${command}\nplum orchard\n${'y\n'.repeat(4200)}</password>\n${'All merged.\n'.repeat(700)}`
+    expect({ command, isLeaked: redact(cut).includes('plum') }).toEqual({ command, isLeaked: false })
+  }
+})
+
+test('an end that is no end of a secret tag leaves the tag its own', () => {
+  for (const [name, stray] of [['api key', 'api'], ['license key', 'license']]) {
+    expect(redact(`<${name}>\nplum\ncurl -u admin:pw</${name}>\nThen go.\n</${stray}>`)).toBe(`<${name}>[hidden]</${name}>\nThen go.\n</${stray}>`)
   }
 })
 
