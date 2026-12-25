@@ -83,6 +83,111 @@ holds('every line is one short line and the strip fits its rows', screen, ([even
   }
 })
 
+const extras = fc.record({ columns: fc.integer({ min: 1, max: 120 }), isArchivable: fc.boolean(), told: fc.oneof(fc.constant(''), text, fc.constant('a reason\n'.repeat(200))) })
+
+holds('the strip never draws more rows than it has, whatever Archive answers', fc.tuple(screen, fc.integer({ min: 0, max: 12 }), extras), ([[events, isWorking], maxRows, extra]) => {
+  const lines = view(after(events), isWorking, maxRows, extra)
+  assert.ok(lines.every(line => Number.isInteger(line.rows) && line.rows >= 1))
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= maxRows)
+  if (extra.told && maxRows >= 3) assert.ok(lines.some(line => line.tone === 'told'))
+})
+
+function asciiWrappedLines(line, columns) {
+  const out = ['']
+  for (const word of line.split(' ')) {
+    const cur = out[out.length - 1]
+    if (!cur && word.length <= columns) out[out.length - 1] = word
+    else if (cur && cur.length + 1 + word.length <= columns) out[out.length - 1] = `${cur} ${word}`
+    else {
+      if (cur) out.push('')
+      for (let at = 0; at < word.length; at += columns) {
+        if (at > 0) out.push('')
+        out[out.length - 1] = word.slice(at, at + columns)
+      }
+    }
+  }
+  return out
+}
+
+const askWord = fc.constantFrom('Should', 'we', 'migrate', 'configuration', 'authentication', 'architecture', 'middleware', 'PostgreSQL', 'deployment', 'before', 'shipping', 'now', 'supercalifragilisticexpialidociouslongidentifier')
+const wrappedQuestion = fc.array(askWord, { minLength: 3, maxLength: 10 }).map(parts => `${parts.join(' ')}?`)
+
+holds('a wrapped question is never cut at 35 to 55 columns when rows are available', fc.tuple(wrappedQuestion, fc.integer({ min: 35, max: 55 })), ([question, columns]) => {
+  const steps = [1, 2, 3, 4, 5].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  const state = { ...EMPTY, steps, ask: clean(question) }
+  const needed = asciiWrappedLines(`→ ${state.ask}`, columns).length
+  const maxRows = needed + 4
+  const lines = view(state, false, maxRows, { columns, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.ok(askLine.rows >= needed, `got ${askLine.rows} rows, need ${needed} at ${columns} cols for ${JSON.stringify(askLine.text)}`)
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= maxRows)
+})
+
+test('word-wrapped, wide-character, astral-CJK, and unbroken-word questions keep all rows at 35 to 55 columns', () => {
+  const cases = [
+    ['Which configuration authentication architecture middleware?', 35, 3],
+    ['Should we migrate configuration authentication architecture middleware before deployment now?', 45, 3],
+    ['続けても大丈夫でしょうか？設定ファイルを確認してこのまま進めますか？', 35, 3],
+    [`${'𠀀'.repeat(35)}?`, 35, 3],
+    [`${'⚙️ '.repeat(14)}continue?`, 35, 2],
+    ['Use https://example.com/very-long-unbroken-configuration-endpoint-path now?', 40, 3],
+  ]
+  const steps = [1, 2, 3, 4].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  for (const [question, columns, expectedRows] of cases) {
+    const state = { ...EMPTY, steps, ask: clean(question) }
+    const lines = view(state, false, expectedRows + 2, { columns, isArchivable: false, told: '' })
+    const askLine = lines.find(line => line.tone === 'ask')
+    assert.ok(askLine)
+    assert.ok(askLine.rows >= expectedRows, `got ${askLine.rows} rows, need ${expectedRows} at ${columns} cols for ${question}`)
+    assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= expectedRows + 2)
+  }
+})
+
+test('a single-row strip keeps the question without exceeding maxRows', () => {
+  const state = reduce(EMPTY, { kind: 'asked', question: 'Ship it?' })
+  const lines = view(state, false, 1, { columns: 40, isArchivable: false, told: '' })
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].tone, 'ask')
+  assert.equal(lines[0].rows, 1)
+  assert.equal(lines[0].text, '→ Ship it?')
+})
+
+test('a wrapped question takes priority over the last step row when rows are tight', () => {
+  const state = {
+    ...EMPTY,
+    steps: [{ id: 'plan:1', content: 'Step 1', status: 'in_progress' }],
+    ask: clean('Which configuration authentication architecture middleware?'),
+  }
+  const lines = view(state, false, 4, { columns: 35, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.equal(askLine.rows, 3)
+  assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 4)
+})
+
+test('joined emoji count as one grapheme so the active step stays visible in a 3-row strip', () => {
+  const state = {
+    ...EMPTY,
+    steps: [{ id: 'plan:1', content: 'Ship it', status: 'in_progress' }],
+    ask: clean('👩‍💻 👩‍💻 👩‍💻 👩‍💻 👩‍💻 Can we ship today?'),
+  }
+  const lines = view(state, false, 3, { columns: 35, isArchivable: false, told: '' })
+  assert.equal(lines.find(line => line.tone === 'ask')?.rows, 1)
+  assert.equal(lines.some(line => line.tone === 'current'), true)
+  assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 3)
+})
+
+test('flag emoji count as two columns so wrapped flag questions get enough rows', () => {
+  const steps = [1, 2, 3].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  const state = { ...EMPTY, steps, ask: clean(`${'🇨🇦 '.repeat(10)}Continue?`) }
+  const lines = view(state, false, 5, { columns: 35, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.ok(askLine.rows >= 2, `got ${askLine.rows} rows, need at least 2`)
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= 5)
+})
+
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), needsPerson(state))

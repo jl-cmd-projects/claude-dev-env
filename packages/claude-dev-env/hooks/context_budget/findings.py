@@ -38,6 +38,7 @@ from context_budget.sections import (
 )
 from hooks_constants.context_budget_constants import (
     ALL_PROSE_RULE_FILE_NAMES,
+    DETAIL_LINE_UNIT,
     FILE_FINDING_TEMPLATE,
     FILE_SCOPE,
     GROWN_FINDING_TEMPLATE,
@@ -53,6 +54,7 @@ from hooks_constants.context_budget_constants import (
     RATCHET_REMOVE_TEMPLATE,
     SECTION_FINDING_TEMPLATE,
     SECTIONS_KEY,
+    WORD_UNIT,
 )
 
 
@@ -71,6 +73,8 @@ def _section_finding(relative_path: str, scan: SectionScan, limit: int) -> Budge
             limit=limit,
             kebab=_kebab(scan.heading),
         ),
+        DETAIL_LINE_UNIT,
+        scan.detail_line_count,
     )
 
 
@@ -190,6 +194,7 @@ def _prose_findings(
         )
     for each_line in scan.all_long_unlinked_lines:
         excerpt = each_line.strip()
+        word_count = prose_word_count(each_line)
         all_findings.append(
             BudgetFinding(
                 relative_path,
@@ -197,9 +202,11 @@ def _prose_findings(
                 PROSE_LINE_FINDING_TEMPLATE.format(
                     path=relative_path,
                     excerpt=excerpt,
-                    count=prose_word_count(each_line),
+                    count=word_count,
                     limit=policy.prose_line_word_limit,
                 ),
+                WORD_UNIT,
+                word_count,
             )
         )
     return tuple(all_findings)
@@ -227,7 +234,9 @@ def file_findings(
         text: Current file text.
         ratchet_prior_text: Prior text when the CI ratchet applies, else None.
             A changed file reports only the prose findings its prior text
-            lacked. An unchanged or new file reports every prose finding.
+            lacked. A reworded line that holds no more words than the prior
+            line is not reported. An unchanged or new file reports every
+            prose finding.
 
     Returns:
         Findings in file, section, then prose order. Prose findings apply to
@@ -263,9 +272,51 @@ def _with_prior_as_baseline(
         return policy
     return replace(
         policy,
-        baseline_entry_by_path={**policy.baseline_entry_by_path, relative_path: prior_entry},
+        baseline_entry_by_path={
+            **policy.baseline_entry_by_path,
+            relative_path: replace(prior_entry, all_section_headings=()),
+        },
         is_baseline_the_prior_text=True,
     )
+
+
+def _beyond_matching_scopes(
+    all_findings: Iterable[BudgetFinding], all_other_findings: Iterable[BudgetFinding]
+) -> list[BudgetFinding]:
+    remaining_count_by_scope = Counter(each.scope for each in all_other_findings)
+    all_unmatched: list[BudgetFinding] = []
+    for each_finding in all_findings:
+        if remaining_count_by_scope[each_finding.scope] > 0:
+            remaining_count_by_scope[each_finding.scope] -= 1
+        else:
+            all_unmatched.append(each_finding)
+    return all_unmatched
+
+
+def _beyond_prior_sizes(
+    all_new_findings: list[BudgetFinding], all_replaced_findings: list[BudgetFinding]
+) -> list[BudgetFinding]:
+    """Drop each new finding that a replaced one of the same unit and at least its size covers.
+
+    The largest new finding picks first, so a reordered file pairs fully.
+    """
+    all_uncovered: list[BudgetFinding] = []
+    all_remaining = list(all_replaced_findings)
+    for each_finding in sorted(all_new_findings, key=lambda each: each.count, reverse=True):
+        covering_finding = next(
+            (
+                each_prior
+                for each_prior in all_remaining
+                if each_prior.counted_unit == each_finding.counted_unit
+                and each_prior.count >= each_finding.count
+            ),
+            None,
+        )
+        if covering_finding is None:
+            all_uncovered.append(each_finding)
+        else:
+            all_remaining.remove(covering_finding)
+    return sorted(all_uncovered, key=all_new_findings.index)
 
 
 def _introduced(
@@ -273,17 +324,15 @@ def _introduced(
     all_prior_findings: Iterable[BudgetFinding],
     has_grown: bool,
 ) -> tuple[BudgetFinding, ...]:
-    remaining_count_by_scope = Counter(each.scope for each in all_prior_findings)
-    all_introduced: list[BudgetFinding] = []
-    for each_finding in all_post_findings:
-        if each_finding.scope == FILE_SCOPE:
-            is_new = has_grown
-        else:
-            is_new = remaining_count_by_scope[each_finding.scope] <= 0
-            remaining_count_by_scope[each_finding.scope] -= 1
-        if is_new:
-            all_introduced.append(each_finding)
-    return tuple(all_introduced)
+    all_post = list(all_post_findings)
+    all_file_findings = [each for each in all_post if each.scope == FILE_SCOPE and has_grown]
+    all_post_parts = [each for each in all_post if each.scope != FILE_SCOPE]
+    all_prior_parts = [each for each in all_prior_findings if each.scope != FILE_SCOPE]
+    all_new_parts = _beyond_prior_sizes(
+        _beyond_matching_scopes(all_post_parts, all_prior_parts),
+        _beyond_matching_scopes(all_prior_parts, all_post_parts),
+    )
+    return (*all_file_findings, *all_new_parts)
 
 
 def edit_findings(
@@ -303,7 +352,9 @@ def edit_findings(
         is_prior_the_baseline: Whether the prior text is the baseline entry.
 
     Returns:
-        Findings present after the edit and absent before it.
+        Findings present after the edit and absent before it. A reworded long
+        line or a renamed long section is absent from the result while it is
+        no larger than the prior one.
     """
     if prior_text is None:
         return file_findings(policy, relative_path, post_text, None)

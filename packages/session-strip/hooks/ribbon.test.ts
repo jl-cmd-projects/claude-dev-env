@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Action } from '../types'
-import { CLOSED, drillFrom, foldRun, pressAction, pressMove, pressPart, pressRun, pressStep, showOlder } from './drill.ts'
-import { newest, partsOf, runsOf } from './ribbon.ts'
+import { CLOSED, drillFrom, foldRun, isOpen, pressAction, pressMove, pressPart, pressRun, pressStep, showOlder } from './drill.ts'
+import { DOTS_PER_PAGE, newest, partsOf, runsOf } from './ribbon.ts'
 
 const acted = (id: string, kind: Action['kind'], place = 'Command line', label = `${kind} ${id}`, outcome: Action['outcome'] = 'passed'): Action =>
   ({ id, stepId: 's', kind, place, label, outcome }) as Action
@@ -21,12 +21,20 @@ test('parts gather the actions of one place, keep every command on its own, and 
   expect(parts.map(part => part.label)).toEqual(['Read login', 'change b', 'run d', 'run e'])
 })
 
-test('only the newest actions show, and a pressed one never drops out', () => {
+test('only the newest actions show, and a pressed one never drops out or exceeds the cap', () => {
   const all = [1, 2, 3, 4, 5]
   expect(newest(all, 2, () => false)).toEqual([4, 5])
-  expect(newest(all, 2, each => each === 2)).toEqual([2, 3, 4, 5])
+  expect(newest(all, 2, each => each === 2)).toEqual([2, 5])
   expect(newest(all, 2, each => each === 5)).toEqual([4, 5])
+  expect(newest(all, 1, each => each === 2)).toEqual([2])
+  expect(newest(all, 0, each => each === 2)).toEqual([])
   expect(newest(all, 9, () => false)).toEqual(all)
+  const many = Array.from({ length: 30 }, (_, index) => index)
+  const capped = newest(many, DOTS_PER_PAGE, each => each === 0)
+  expect(capped.length).toBe(DOTS_PER_PAGE)
+  expect(capped[0]).toBe(0)
+  expect(capped[1]).toBe(7)
+  expect(capped.at(-1)).toBe(29)
 })
 
 test('a second press on a dot hides its words, and opening another move starts clean', () => {
@@ -51,4 +59,13 @@ test('a second press hides a step or a part, folding drops only its own pressed 
   const earlier = drillFrom({ moveId: '0', actionId: '', pages: 2 })
   expect(earlier).toEqual({ ...CLOSED, moveId: '0', pages: 2 })
   expect(showOlder(earlier).dotPages).toBe(2)
+})
+
+test('a planned move stays open across label changes, while an unplanned move closes when a plan arrives', () => {
+  const unplanned = pressMove('1', false)(CLOSED)
+  expect(isOpen(unplanned, '1', false)).toBe(true)
+  expect(isOpen(unplanned, '1', true)).toBe(false)
+  const planned = pressMove('0', true)(CLOSED)
+  expect(isOpen(planned, '0', true)).toBe(true)
+  expect(isOpen(planned, '0', false)).toBe(false)
 })

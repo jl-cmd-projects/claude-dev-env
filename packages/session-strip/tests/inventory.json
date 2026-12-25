@@ -112,6 +112,10 @@
     "a refused Archive says why",
     "there is no Archive button without the archive tool"
   ] },
+  { "behaviour": "the strip never draws more rows than it has, even with Archive and its answer", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "a very long Archive answer is cut to the rows the strip has",
+    "with two rows the strip draws the headline and Archive, then the answer"
+  ] },
   { "behaviour": "the next turn clears what Archive answered", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["the next turn clears what Archive answered"] },
   { "behaviour": "another strip in the same place is still drawn", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["another strip in the same place is still drawn under this one"] },
   { "behaviour": "draws on desktop, vscode, mobile and the terminal", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
@@ -297,6 +301,15 @@
     "a step title opens its detail and a part its actions, and no press removes a word on ${surface}",
     "a file name, a command, a count or a key never reaches the words of a dot, a part or a step"
   ] },
+<<<<<<< HEAD
+=======
+  { "behaviour": "an interrupted running command leaves the strip reading stopped", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a turn interrupted during a running command reads stopped and keeps its step"] },
+  { "behaviour": "a broken plan or a failed call leaves the strip drawing", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a broken plan, an unknown task and a missing file leave the strip drawing"] },
+  { "behaviour": "control codes neither take the strip away nor uncover a secret", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["control codes in a step and a description do not take the strip away or uncover a secret"] },
+  { "behaviour": "new code saved in the middle of a turn keeps the steps", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["code saved in the middle of a turn reloads, keeps the steps and goes on following them"] },
+  { "behaviour": "long and unicode words are cut short between whole characters", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["long and unicode words are kept short and drawn whole characters"] },
+  { "behaviour": "secrets in a whole turn reach neither the screen nor the small model", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["secrets in every place a turn has words never reach the screen or the small model"] },
+>>>>>>> origin/main
   { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",
     "the task tools and the desktop plan tool are recorded as steps",

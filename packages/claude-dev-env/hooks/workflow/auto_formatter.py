@@ -15,6 +15,7 @@ _subprocess_window_hooks_directory = str(Path(__file__).resolve().parents[2] / "
 if _subprocess_window_hooks_directory not in sys.path:
     sys.path.append(_subprocess_window_hooks_directory)
 
+from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
 PYTHON_EXTENSIONS = frozenset({".py"})
@@ -25,6 +26,9 @@ HOOKS_DIR = os.path.join(PLUGIN_ROOT, "hooks") + os.sep
 PYTHON_FORMAT_TIMEOUT_SECONDS = 12
 JS_FORMAT_TIMEOUT_SECONDS = 30
 GIT_LS_FILES_TIMEOUT_SECONDS = 5
+GIT_LS_FILES_UNTRACKED_EXIT_CODE = 1
+REPOSITORY_ENTRY_NAME = ".git"
+PRETTIER_IGNORE_NAME = ".prettierignore"
 WRITE_TOOL_NAME = "Write"
 PYTHON_FORMATTER_NAME = "python"
 PRETTIER_FORMATTER_NAME = "prettier"
@@ -32,6 +36,10 @@ NPX_EXECUTABLE = "npx.cmd" if os.name == "nt" else "npx"
 FORMATTER_DIAGNOSTIC_TEMPLATE = "auto-formatter: %s: %s\n"
 FORMATTER_DIAGNOSTIC_SEPARATOR = "\n"
 FORMATTER_TIMEOUT_DIAGNOSTIC_TEMPLATE = "auto-formatter: %s timed out after %d seconds\n"
+REFORMATTED_FILE_NOTE = (
+    "The auto-formatter changed {file} after your Write. Its layout may differ from "
+    "what you wrote, and unused Python imports may be gone. Read the file before you edit it."
+)
 PRETTIER_CONFIG_NAMES = frozenset(
     {
         ".prettierrc",
@@ -49,18 +57,43 @@ PRETTIER_CONFIG_NAMES = frozenset(
 )
 
 
+def _holds_prettier_config(folder: Path) -> bool:
+    return any((folder / each_config_name).exists() for each_config_name in PRETTIER_CONFIG_NAMES)
+
+
 def has_prettier_config(file_path: str) -> bool:
-    each_ancestor = Path(file_path).resolve().parent
-    while True:
-        if any(
-            (each_ancestor / each_config_name).exists()
-            for each_config_name in PRETTIER_CONFIG_NAMES
-        ):
-            return True
-        parent_directory = each_ancestor.parent
-        if parent_directory == each_ancestor:
-            return False
-        each_ancestor = parent_directory
+    return any(map(_holds_prettier_config, Path(file_path).resolve().parents))
+
+
+def prettier_working_directory(file_path: str) -> Path:
+    """Return the folder prettier runs from for one file.
+
+    Prettier reads ``.prettierignore`` from its working folder, and npx looks for
+    the project's own prettier from there upward. The search stops at the
+    repository root::
+
+        repo/.prettierignore, repo/web/.prettierrc  ->  repo
+        repo/web/.prettierrc, no ignore file        ->  repo/web
+        a config above repo, no ignore file         ->  repo
+
+    Args:
+        file_path: The file prettier formats.
+
+    Returns:
+        The nearest folder with an ignore file, else the nearest with a prettier
+        config, else the repository root. Outside a repository with neither, the
+        file's own folder.
+    """
+    all_folders = Path(file_path).resolve().parents
+    config_folder: Path | None = None
+    for each_folder in all_folders:
+        if (each_folder / PRETTIER_IGNORE_NAME).exists():
+            return each_folder
+        if config_folder is None and _holds_prettier_config(each_folder):
+            config_folder = each_folder
+        if (each_folder / REPOSITORY_ENTRY_NAME).exists():
+            return config_folder or each_folder
+    return config_folder or all_folders[0]
 
 
 def budgeted_python_format_seconds() -> int:
@@ -79,7 +112,10 @@ def budgeted_python_format_seconds() -> int:
 
 
 def is_untracked_in_git(file_path: str) -> bool:
-    """Check if file is untracked (brand new) by git."""
+    """Check if file is untracked (brand new) by git.
+
+    A folder outside any repository makes git exit 128, which is not untracked.
+    """
     containing_directory = str(Path(file_path).parent)
     try:
         git_check = subprocess.run(
@@ -92,7 +128,7 @@ def is_untracked_in_git(file_path: str) -> bool:
             env=_build_git_command_environment(),
             creationflags=hidden_window_creation_flags(),
         )
-        return git_check.returncode != 0
+        return git_check.returncode == GIT_LS_FILES_UNTRACKED_EXIT_CODE
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
@@ -162,7 +198,10 @@ def _combine_command_diagnostics(
 
 
 def _run_command(
-    command: list[str], file_path: str, timeout_seconds: int
+    command: list[str],
+    file_path: str,
+    timeout_seconds: int,
+    working_directory: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess[str] | None, bool]:
     try:
         completed_process = subprocess.run(
@@ -171,6 +210,7 @@ def _run_command(
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
+            cwd=working_directory,
             creationflags=hidden_window_creation_flags(),
         )
     except FileNotFoundError:
@@ -226,7 +266,12 @@ def _run_prettier(file_path: str) -> None:
         "--write",
         os.path.realpath(file_path),
     ]
-    _run_command(prettier_command, file_path, JS_FORMAT_TIMEOUT_SECONDS)
+    _run_command(
+        prettier_command,
+        file_path,
+        JS_FORMAT_TIMEOUT_SECONDS,
+        working_directory=prettier_working_directory(file_path),
+    )
 
 
 def run_eligible_formatter(file_path: str) -> None:
@@ -261,6 +306,13 @@ def _read_hook_file_path(hook_input: Mapping[str, object]) -> str:
     return _read_string_field(tool_input, "file_path")
 
 
+def _read_file_bytes(file_path: str) -> bytes | None:
+    try:
+        return Path(file_path).read_bytes()
+    except OSError:
+        return None
+
+
 def main() -> None:
     hook_input = _read_hook_input()
     if hook_input is None:
@@ -270,7 +322,10 @@ def main() -> None:
     file_path = _read_hook_file_path(hook_input)
     if not is_formatter_eligible(tool_name, file_path):
         return
+    written_bytes = _read_file_bytes(file_path)
     run_eligible_formatter(file_path)
+    if _read_file_bytes(file_path) != written_bytes:
+        write_post_tool_use_context_to_stdout(REFORMATTED_FILE_NOTE.format(file=file_path))
 
 
 if __name__ == "__main__":

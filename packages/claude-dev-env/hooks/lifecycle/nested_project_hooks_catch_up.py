@@ -4,8 +4,8 @@ A cloud thread clones a checkout with add_repo after its SessionStart fired, so
 Claude Code never runs that checkout's start hooks. The first later event
 starts them in a detached runner and waits a short while for it::
 
-    SessionStart       startup: alpha's start hooks run, then alpha.done is
-                       written
+    SessionStart       startup: claim alpha.claimed, run alpha's start hooks,
+                       then write alpha.done
     add_repo beta
     PreToolUse Bash    beta has no marker: claim beta.claimed, start the runner,
                        wait for beta.done while the other gates' timeouts still
@@ -16,11 +16,14 @@ starts them in a detached runner and waits a short while for it::
     next event         beta's log is carried as context, then beta.reported
 
 The markers live in ``~/.claude/state/nested-project-hooks/<session id>/``. The
-claim is an exclusive create, so two events that race start one runner. The
+claim is an exclusive create, so two events that race start one runner, and an
+event that arrives while startup still runs waits for it. A startup claim
+holds the word ``startup`` and is dropped when a start hook is cut off. The
 done marker is written only after every start hook exits, so a cut-off event
 leaves the checkout pending. A claim older than its hooks' timeouts plus a
 minute is taken over by the one event that creates the takeover token named
-for that claim's modification time. Only a SessionStart with source
+for that claim's modification time; a startup claim counts every checkout's
+hooks, since they run in turn. Only a SessionStart with source
 ``startup`` marks a checkout done, and only once every start hook of that
 checkout ran; a ``compact``, ``resume`` or ``clear`` start ran none of their
 startup hooks.
@@ -65,6 +68,8 @@ from hooks_constants.nested_project_hooks_constants import (
     SETTINGS_ENCODING,
     SHELL_COMMAND_FLAG,
     SOURCE_KEY,
+    STARTUP_CLAIM_TEXT,
+    STARTUP_RUNNING_NOTE_TEMPLATE,
     TAKEOVER_MARKER_TEMPLATE,
 )
 from hooks_constants.subprocess_window import hidden_window_creation_flags
@@ -193,6 +198,14 @@ def _claim(session_id: str, checkout: Path, all_hooks: list[NestedHook]) -> bool
     return _take_over(claim_path, claim_status.st_mtime_ns)
 
 
+def _is_startup_claim(session_id: str, checkout: Path) -> bool:
+    claim_path = _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX)
+    try:
+        return claim_path.read_text(encoding=SETTINGS_ENCODING) == STARTUP_CLAIM_TEXT
+    except OSError:
+        return False
+
+
 def _spawn_runner(session_directory: Path, session_id: str, checkout: Path) -> None:
     runner_script = Path(__file__).resolve().parent / "nested_project_hooks.py"
     try:
@@ -224,6 +237,8 @@ def _wait_for_done(session_id: str, all_checkouts: list[Path], wait_seconds: flo
 
 
 def _report_line(session_id: str, checkout: Path, is_finished: bool) -> str:
+    if _is_startup_claim(session_id, checkout):
+        return "" if is_finished else STARTUP_RUNNING_NOTE_TEMPLATE.format(checkout=checkout.name)
     log_path = _marker(session_id, checkout, LOG_FILE_SUFFIX)
     if not is_finished:
         return RUNNING_NOTE_TEMPLATE.format(checkout=checkout.name, log=log_path)
@@ -258,7 +273,8 @@ def _start_runners(
     )
     for each_checkout in all_unstarted:
         all_hooks = [each for each in all_start_hooks if each.project_directory == each_checkout]
-        if _claim(session_id, each_checkout, all_hooks):
+        is_startup_claim = _is_startup_claim(session_id, each_checkout)
+        if _claim(session_id, each_checkout, all_start_hooks if is_startup_claim else all_hooks):
             _spawn_runner(session_directory, session_id, each_checkout)
 
 
@@ -281,7 +297,9 @@ def start_late_checkouts(
     Returns:
         The report for the current event: each late checkout whose runner
         finished and was not reported yet, with its output, and each one
-        still running, with its log path. Empty at SessionStart, whose
+        still running, with its log path. A checkout that startup claimed
+        adds a line only while its start hooks run, since the SessionStart
+        forwarder carries their output. Empty at SessionStart, whose
         forwarder marks the checkouts it started with ``mark_started``, and
         for a payload with no usable session id.
     """
@@ -334,12 +352,66 @@ def is_late_attached(all_payload_fields: dict[str, object], checkout: Path) -> b
         checkout: The checkout to look up.
 
     Returns:
-        True when an event claimed the checkout for a catch-up runner.
+        True when an event after SessionStart claimed the checkout for a
+        catch-up runner.
     """
     session_id = _valid_session_id(all_payload_fields)
     if not session_id:
         return False
+    if _is_startup_claim(session_id, checkout):
+        return False
     return _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX).exists()
+
+
+def claim_startup_checkouts(
+    all_payload_fields: dict[str, object], all_checkouts: list[Path]
+) -> list[Path]:
+    """Claim checkouts for a ``startup`` SessionStart before their start hooks run.
+
+    Args:
+        all_payload_fields: The parsed SessionStart payload.
+        all_checkouts: The checkouts found at SessionStart.
+
+    Returns:
+        The checkouts whose start hooks this SessionStart should run: all of
+        them except those another event already claimed. A claim that cannot
+        be written leaves its checkout in the list.
+    """
+    session_id = _valid_session_id(all_payload_fields)
+    if not session_id:
+        return all_checkouts
+    return [
+        each
+        for each in all_checkouts
+        if _create_exclusively(_marker(session_id, each, CLAIMED_MARKER_SUFFIX), STARTUP_CLAIM_TEXT)
+        or not _marker(session_id, each, CLAIMED_MARKER_SUFFIX).exists()
+    ]
+
+
+def _release_startup_claim(session_id: str, checkout: Path) -> None:
+    if not _is_startup_claim(session_id, checkout):
+        return
+    try:
+        _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX).unlink()
+    except OSError:
+        return
+
+
+def release_unfinished_startup_claims(
+    all_payload_fields: dict[str, object], all_checkouts: list[Path]
+) -> None:
+    """Drop the startup claims of checkouts whose start hooks did not all run.
+
+    Args:
+        all_payload_fields: The parsed SessionStart payload.
+        all_checkouts: The checkouts ``claim_startup_checkouts`` returned.
+    """
+    session_id = _valid_session_id(all_payload_fields)
+    if not session_id:
+        return
+    for each_checkout in all_checkouts:
+        if not is_started(all_payload_fields, each_checkout):
+            _release_startup_claim(session_id, each_checkout)
 
 
 def mark_started(

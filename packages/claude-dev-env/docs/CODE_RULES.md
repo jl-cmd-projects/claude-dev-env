@@ -70,7 +70,7 @@ Open [details](code-rules/design-and-structure.md) when extracting a responsibil
 
 For a bug fix or new behavior, run RED with a failing test, GREEN with the smallest change, then REFACTOR when useful. For a live job fix, start with an end-to-end test against a local stand-in. An exploratory prototype outside the incident loop adds tests before review readiness.
 
-**Proof of check.** Each pull request body names a repeatable test, run, screenshot, or measurement. A reviewer flags a body with no proof.
+**Proof of check.** Each pull request body names a repeatable test, run, screenshot, or measurement. A reviewer flags a body with no proof. A screenshot shows the running product where its user sees it. A reviewer flags a drawing or visual mock (a simulated picture of the product) offered as proof.
 
 Open [details](code-rules/tdd-and-proof.md) when adding behavior or proof.
 

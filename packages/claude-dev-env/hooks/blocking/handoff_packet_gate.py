@@ -5,8 +5,8 @@ A handoff is text with the handoff skill's ``Full detail`` fold, or a file
 outside a git checkout whose name or folder says ``handoff``. The gate reads
 the text a tool call is about to send or write:
 
-- ``Write``: the new file content.
-- ``Edit`` and ``MultiEdit``: the file as it reads after the edits.
+- ``Write``: the new content of a Markdown or text file.
+- ``Edit`` and ``MultiEdit``: a Markdown or text file as it reads after the edits.
 - ``SendUserFile``: each Markdown or text file it sends.
 - Any other tool, such as a chat reply, a thread brief or a cross-session
   message: every string in the tool input.
@@ -64,6 +64,10 @@ def _is_outside_checkout(file_path: str) -> bool:
     return not any(
         (each_directory / GIT_DIRECTORY_NAME).exists() for each_directory in location.parents
     )
+
+
+def _is_text_document(file_path: str) -> bool:
+    return Path(file_path).suffix.lower() in ALL_SENT_FILE_SUFFIXES
 
 
 def _is_handoff(text: str, file_path: str | None) -> bool:
@@ -136,7 +140,7 @@ def _sent_handoffs(all_tool_input: dict[str, object]) -> list[str]:
     all_text_paths = [
         each_path
         for each_path in _sent_file_paths(all_tool_input)
-        if Path(each_path).suffix.lower() in ALL_SENT_FILE_SUFFIXES
+        if _is_text_document(each_path)
     ]
     all_sent = [(each_path, _read_text(each_path)) for each_path in all_text_paths]
     return [
@@ -161,9 +165,11 @@ def handoff_texts(tool_name: str, all_tool_input: dict[str, object]) -> list[str
         content = all_tool_input.get(CONTENT_KEY)
         if not isinstance(content, str) or not isinstance(file_path, str):
             return []
+        if not _is_text_document(file_path):
+            return []
         return [content] if _is_handoff(content, file_path) else []
     if tool_name in (EDIT_TOOL_NAME, MULTI_EDIT_TOOL_NAME):
-        if not isinstance(file_path, str):
+        if not isinstance(file_path, str) or not _is_text_document(file_path):
             return []
         edited_text = _text_after_edits(tool_name, all_tool_input, file_path)
         return [edited_text] if edited_text and _is_handoff(edited_text, file_path) else []
