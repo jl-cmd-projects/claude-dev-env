@@ -134,6 +134,8 @@
     "useful words that open like filler get through",
     "a step the reply leaves out joins the move before it, so no later reply renames the moves",
     "a move with no steps is left out, and names already given stay when the plan grows",
+    "a reply names no steps once the plan changed while it was out",
+    "side work done before a plan grows changes no name already given",
     "words the row would refuse leave room for a better reply",
     "without a plan, a move that repeats a word or names nothing takes the plain name of its place",
     "work added to a plan goes under the move the reply names for it",

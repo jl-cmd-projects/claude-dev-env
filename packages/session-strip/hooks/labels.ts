@@ -7,7 +7,7 @@ import { ACTS, MOVES, isEachWordNew, isPlanned, needsMoves } from './moves.ts'
 import { bigPicture, doing, isUnderWay, isVague } from './plain.ts'
 import { isLeftOver } from './steps.ts'
 import { safeLine } from './text.ts'
-import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName } from './view.ts'
+import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName, isPlanStep } from './view.ts'
 
 const MODEL = 'haiku'
 const ANSWER_TOKENS = 600
@@ -110,9 +110,11 @@ function labelIn(said: unknown, words: number): string {
   return FIRST_PERSON.test(label) || isVague(named.replace(FILLER, '')) ? '' : label
 }
 
+const endOf = (said: string): string => said.toLowerCase().split(/[^\p{L}\p{N}]+/u).findLast(Boolean) ?? ''
+
 function wholeLabel(said: unknown, words: number): string {
   const label = labelIn(said, words)
-  return label === labelIn(said, Number.POSITIVE_INFINITY) ? label : ''
+  return label === labelIn(said, Number.POSITIVE_INFINITY) && endOf(label) === endOf(lineOf(said, LABEL_LIMIT)) ? label : ''
 }
 
 function workNow(said: unknown): string {
@@ -150,7 +152,8 @@ function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journ
     return [id, place]
   }))
   const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
-  const givenLike = ({ stepIds }: Move): Move | undefined => given.find(held => held.stepIds.join() === stepIds.join())
+  const known = new Set([...journal.steps.filter(isPlanStep).map(step => step.id), ...given.flatMap(move => move.stepIds)])
+  const givenLike = ({ stepIds }: Move): Move | undefined => given.find(held => held.stepIds.join() === stepIds.filter(id => known.has(id)).join())
   const named = covering.map((move, at) => ({ ...move, label: (givenLike(moves[at] ?? move) ?? givenLike(move) ?? move).label }))
   return named.every(move => move.label !== '' && isHeld(move)) ? named : []
 }
@@ -161,9 +164,12 @@ function movesFrom(said: unknown, journal: Journal): Move[] {
   return isPlanned(journal) ? plannedMoves(listed, journal) : unplannedMoves(listed)
 }
 
-export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion): Labels | null {
+const planWords = (journal: Journal): string => JSON.stringify(journal.steps.filter(isPlanStep).map(step => [step.id, step.title]))
+
+export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion, later: Journal): Labels | null {
   const read = parsed(reply)
   if (!read) return null
+  const isSamePlan = planWords(later) === planWords(journal)
   const learned = lineOf(read['learned'], LEARNED_LIMIT)
   const goal = wholeLabel(lineOf(read['adds'], LABEL_LIMIT).replace(GOAL_OPENING, ''), ADDS_WORDS)
   return {
@@ -172,8 +178,8 @@ export function labelsFrom(reply: string, { journal, batch, finishedStepId }: La
     batch,
     learnedStepId: finishedStepId,
     adds: journal.adds || isUnderWay(goal) ? '' : goal,
-    moves: movesFrom(read['moves'], journal),
-    shortSteps: shortSteps(read['steps'], journal),
+    moves: isSamePlan ? movesFrom(read['moves'], journal) : [],
+    shortSteps: isSamePlan ? shortSteps(read['steps'], journal) : [],
     askedInStepId: journal.currentStepId,
     doing: workNow(read['now']),
     title: labelIn(read['group'], STEP_WORDS),
