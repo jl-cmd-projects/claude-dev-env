@@ -51,15 +51,15 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"|\bcreateCanvas\s*\(|\brenderTo(?:Static|String)"
 )
 PICTURE_FILE_PATTERN = re.compile(r"\.(?:avif|bmp|gif|html?|jpe?g|pdf|png|svg|webp)\b")
-OTHER_FILE_PATTERN = re.compile(r"""[\w}]\.[a-z]\w{0,9}['"`]""")
+PLAIN_TARGET_PATTERN = re.compile(r"""\.(?:json|jsonl|log|md|txt)['"`][\s,)]*$""")
 SAVING_CALL_PATTERN = re.compile(
-    r"(?:\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*)\s*\("
+    r"(?:\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*"
+    r"|\bcopyFile\w*|\brename\w*)\s*\("
 )
 WRITE_TARGET_PATTERN = re.compile(
-    r"\b\w*[wW]rite\w*\s*\(((?:[^(),]|\((?:[^()]|\([^()]*\))*\))*)"
+    r"\b(?=\w*[wW]rite)\w+\s*\("
+    r"((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)"
 )
-ASSIGNMENT_PATTERN = re.compile(r"\b(\w+)\s*=(?![=>])([^;\n]+)")
-WORD_PATTERN = re.compile(r"\w+")
 MARKUP_PATTERN = re.compile(
     r"<[a-z]+\s[^<>]{0,200}?\b(?:class|color|fill|height|stroke|style|width)"
     r"""\s?=\s?["']?[^<>"'`]{0,200}(?:\$\{|['"`]\s?\+)"""
@@ -93,6 +93,8 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/teardown.e2e.mjs",
         "packages/session-strip/e2e/terminal.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",
+        "packages/session-strip/hooks/moves.ts",
+        "packages/session-strip/hooks/view.ts",
     }
 )
 

@@ -37,7 +37,8 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/page/.claude-plugin/plugin.json": '{ "version": "0.1.0", "hooks": { "modules": ["./tests/shots.mjs"] } }',
     "packages/page/hooks/hooks.json": '{ "modules": "all" }',
     "packages/page/tests/page.test.js": "html('<div>a</div>')",
-    "packages/quiet/.claude-plugin/plugin.json": '{ "version": "0.1.0", "hooks": ["./gone.json", "./list.json", "./note.json", 3] }',
+    "packages/quiet/.claude-plugin/plugin.json": '{ "version": "0.1.0", "hooks": ["./gone.json", "./deep.json", "./list.json", "./note.json", 3] }',
+    "packages/quiet/deep.json": "[" * 100_000,
     "packages/quiet/list.json": '{ "modules": ["./list.md", 3] }',
     "packages/quiet/note.json": '{ "modules": ["./draw.ts"] } // a note',
     "packages/quiet/hooks/words.test.ts": "refuse('ui.render')",
@@ -54,9 +55,8 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/strip/src/mark/index.ts": 'export const mark = `<svg width="${SIZE}">`',
     "packages/strip/hooks/label.test.ts": "expect(labelOf({ tool: 'Write', path: '/repo/logo.png' })).toBe(WORD.exec(label))",
     "packages/strip/hooks/manifest.test.ts": (
-        "const target = join(folder, 'manifest.json')\n"
-        "writeFileSync(target, text({ icon: 'logo.png' }))\n"
-        "await writeFile(join(dirname(folder), 'list.json'), '[\"logo.png\"]')"
+        "writeFileSync(join(folder, 'manifest.json'), text({ icon: 'logo.png' }))\n"
+        "await writeFile(\n  join(dirname(fileURLToPath(import.meta.url)), 'list.json'),\n  '[\"logo.png\"]',\n)"
     ),
     "packages/strip/hooks/rows.test.ts": "read<Table, { id: string }>(rows)",
     "packages/strip/types/index.d.ts": "export type Row = string",
@@ -85,6 +85,8 @@ _DRAWINGS = {
     "packages/strip/hooks/bars.test.ts": '`<svg><rect width="${wide}"/></svg>`',
     "packages/strip/hooks/blind.test.mjs": "writeFileSync(process.argv[2], 'strip.png')",
     "packages/strip/hooks/canvas.test.ts": "createCanvas(320, 40)",
+    "packages/strip/hooks/moved.test.mjs": "writeFileSync('a.json', rows); renameSync('a.json', 'strip.png')",
+    "packages/strip/hooks/listed.test.mjs": "for (const [name, rows] of [['strip.png', row]]) writeFileSync(join(find('package.json'), name), rows)",
     "packages/strip/hooks/draw.test.mjs": "await sharp(Buffer.from(strip)).toFile('strip.png')",
     "packages/strip/hooks/installed.test.mjs": "import { chromium } from '/opt/lib/node_modules/playwright/index.mjs'",
     "packages/strip/hooks/loaded.test.cjs": "createRequire(here)('playwright')",

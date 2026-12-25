@@ -110,6 +110,7 @@ def _read_text(file_path: Path) -> str:
 def _modules_by_mod_prefix(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> dict[str, frozenset[str]]:
+    all_tracked = frozenset(all_tracked_paths)
     all_folders = {
         each_path.removesuffix(each_suffix)
         for each_suffix in screen_constants.ALL_PLUGIN_FILE_SUFFIXES
@@ -121,6 +122,7 @@ def _modules_by_mod_prefix(
         f"{each_folder}/": frozenset(
             _joined(each_path, each_module)
             for each_path in _hook_files(repository_root, each_folder)
+            if each_path in all_tracked
             for each_module in _listed_modules(repository_root / each_path)
         )
         for each_folder in sorted(all_folders)
@@ -162,7 +164,7 @@ def _json_field(file_path: Path, key: str) -> object:
         return None
     try:
         settings = json.loads(_read_text(file_path))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return settings.get(key) if isinstance(settings, dict) else None
 
@@ -243,23 +245,15 @@ def _is_saving_a_picture(file_text: str) -> bool:
     ::
 
         writeFileSync('strip.png', rows)                       -> True
-        writeFileSync(target, rows), with no value for target  -> True
+        writeFileSync(target, rows)                            -> True
         writeFileSync('manifest.json', '{"icon": "logo.png"}') -> False
     """
     if not screen_constants.PICTURE_FILE_PATTERN.search(file_text):
         return False
     if screen_constants.SAVING_CALL_PATTERN.search(file_text):
         return True
-    all_assigned = screen_constants.ASSIGNMENT_PATTERN.findall(file_text)
     return any(
-        _may_be_a_picture(each_target, all_assigned)
+        screen_constants.PICTURE_FILE_PATTERN.search(each_target)
+        or not screen_constants.PLAIN_TARGET_PATTERN.search(each_target)
         for each_target in screen_constants.WRITE_TARGET_PATTERN.findall(file_text)
     )
-
-
-def _may_be_a_picture(target: str, all_assigned: Sequence[tuple[str, str]]) -> bool:
-    all_words = set(screen_constants.WORD_PATTERN.findall(target))
-    all_known = [target, *(text for name, text in all_assigned if name in all_words)]
-    if any(map(screen_constants.PICTURE_FILE_PATTERN.search, all_known)):
-        return True
-    return not any(map(screen_constants.OTHER_FILE_PATTERN.search, all_known))
