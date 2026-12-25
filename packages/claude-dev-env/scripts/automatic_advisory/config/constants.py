@@ -40,6 +40,7 @@ POLL_ERROR_KEY = "poll_error"
 POLL_ERROR_LOG_FILE_NAME = "poll-errors.log"
 POLL_ERROR_LOG_LINE_LIMIT = 200
 ALL_TERMINAL_STATUSES = frozenset({STATE_STATUS_PASSED, STATE_STATUS_FAILED})
+ALL_SUCCESSFUL_STATUSES = frozenset({STATE_STATUS_PASSED, STATE_STATUS_CLOSED})
 STATE_REASON_CHECKOUT_MISMATCH = "checkout does not match the open pull request"
 STATE_REASON_DIRTY_CHECKOUT = "checkout has uncommitted changes"
 STATE_REASON_PULL_REQUEST_CLOSED = "pull request is not open"

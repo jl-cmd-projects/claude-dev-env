@@ -169,9 +169,12 @@ function isAmount(words: readonly string[], index: number): boolean {
 
 const uncounted = (words: readonly string[]): string[] => words.filter((_, index) => !isAmount(words, index))
 
+const plainWords = (said: string): string[] => redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
+
+const isSmall = (word: string, index: number, all: readonly string[]): boolean => word === '' || (index < all.length - 1 && DROPPED.has(word.toLowerCase()))
+
 export function fewWords(said: string, most: number): string {
-  const words = uncounted(redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/))
-    .filter((word, index, all) => word && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
+  const words = uncounted(plainWords(said)).filter((word, index, all) => !isSmall(word, index, all))
   return capitalized(cutToFit(words, most))
 }
 
@@ -186,6 +189,7 @@ const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^-
 const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
 const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
+const TURNING = /\b(?:not|never|no|none|nobody|nothing|cannot|only|unless|until|without|except|excluding|besides|(?:other|apart|less|fewer|more) (?:than|from)|at most|up to|zero|0|stop(?:ping)?|avoid(?:ing)?|prevent(?:ing)?)\b|n['\u2019]t\b|^block(?:ing)?\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
 
@@ -212,9 +216,18 @@ function untechnical(said: string): string[] {
 
 export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
 
+function isTurned(said: string, short: string): boolean {
+  const kept = (words: string): string[] => plainWords(words).filter((word, index, all) => !isSmall(word, index, all))
+  const all = kept(said)
+  const { length } = kept(short)
+  const isFaultNamed = /^fix(?:ing)?$/i.test(all[0] ?? '') && /^(?:not|\w+n['\u2019]t)$/i.test(all[length] ?? '') && !TURNING.test(short)
+  return TURNING.test(said) && length < all.length && !isFaultNamed
+}
+
 export function bigPicture(said: string, most: number): string {
-  const short = fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
-  return SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short) ? '' : short
+  const title = said.replace(PLACE_IN_PLAN, '')
+  const short = fewWords(untechnical(title).join(' '), most)
+  return isTurned(title, short) || (SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short)) ? '' : short
 }
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
@@ -328,4 +341,8 @@ export function wantedSentence(said: string, limit: number): string {
   return clip(wanted ?? '', limit)
 }
 
-export const shortRequest = (said: string, most: number): string => cutToFit(uncounted(untechnical(instruction(said))), most)
+export function shortRequest(said: string, most: number): string {
+  const asked = instruction(said)
+  const short = cutToFit(uncounted(untechnical(asked)), most)
+  return isTurned(asked, short) ? '' : short
+}

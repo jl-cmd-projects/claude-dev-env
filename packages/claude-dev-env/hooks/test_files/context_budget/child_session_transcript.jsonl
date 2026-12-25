@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__claude-code-remote__create_session", "input": {"title": "Child"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "{\"ccr\": {\"id\": \"session_013Y7N5FLYFVV5QKdNJi6qii\"}}"}]}]}}
