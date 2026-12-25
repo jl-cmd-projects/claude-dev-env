@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.223.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.1...claude-dev-env-v8.223.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **scripts:** return the link of the file each upload sent ([#3255](https://github.com/jl-cmd-projects/claude-dev-env/issues/3255)) ([3245d03](https://github.com/jl-cmd-projects/claude-dev-env/commit/3245d033966660a6558207e97e4b0c63e4973245))
+
 ## [8.223.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.0...claude-dev-env-v8.223.1) (2026-12-25)
 
 
