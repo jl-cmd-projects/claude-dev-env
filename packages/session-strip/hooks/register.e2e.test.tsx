@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const band = (surface: 'desktop' | 'terminal' | 'mobile' | 'vscode') =>
   ({
@@ -889,4 +889,94 @@ test("two spawned helpers are both named in Waiting and each keeps its calls und
   await ui.press({ key: String(dots[2]?.key) })
   expect(await ui.find({ type: 'Text', text: /Helper: Review the design/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('plain headlines from the small model appear on the strip, stop at the cap, and a failing model still draws', async ($, on) => {
+  const clock = mock.clock(on)
+  const stored = new Map<string, unknown>()
+  let sessionId = 'chat-headlines'
+  let asked = 0
+  let shouldAnswer = true
+  const reply = JSON.stringify({
+    adds: 'New checkout page',
+    moves: [
+      { label: 'Inspect checkout', steps: [1] },
+      { label: 'Build checkout', steps: [2] },
+    ],
+    now: 'Rebuilding checkout page',
+    steps: [
+      { number: 1, label: 'Inspect checkout' },
+      { number: 2, label: 'Build checkout' },
+    ],
+    learned: '',
+    group: '',
+    isNewGroup: false,
+  })
+  on('session.id', () => ({ value: sessionId }) as never)
+  on('store.get', (_, e) => ({ value: stored.get(String((e as { key: string }).key)) }) as never)
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key: string; value: unknown }
+    stored.set(String(key), value)
+    return { value: undefined } as never
+  })
+  on('ui.log', () => ({ value: undefined }) as never)
+  on('model.complete', () => {
+    asked += 1
+    return { value: shouldAnswer ? { isAnswered: true, text: reply } : { isAnswered: false, text: '' } } as never
+  })
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't1' })
+    return { text: e.text }
+  })
+  on('turn.complete', () => ({ text: '' }))
+  on('session.end', () => ({ sessionId }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Rebuild the checkout page', wait: false, origin: { kind: 'composer' } } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Fix the bug', status: 'pending' },
+    ],
+  } as never)
+  await clock.advance(2_000)
+  await clock.settle()
+  const ui = await $.ui.mount(band('desktop'))
+  expect(asked).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /Rebuilding checkout page/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /New checkout page/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Inspect checkout')
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Build checkout')
+  await ui.unmount()
+
+  await $.turn.complete({ answer: 'Done.', reason: 'answer' } as never)
+  await $.session.end({} as never)
+  sessionId = 'chat-capped'
+  stored.set('asked:chat-capped', 60)
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  await clock.advance(2_000)
+  await clock.settle()
+  expect(asked).toBe(1)
+  const capped = await $.ui.mount(band('desktop'))
+  expect(await capped.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+  await capped.unmount()
+
+  await $.turn.complete({ answer: 'Done.', reason: 'answer' } as never)
+  await $.session.end({} as never)
+  sessionId = 'chat-failing'
+  shouldAnswer = false
+  await $.prompt.submit({ text: 'Update billing copy', wait: false, origin: { kind: 'composer' } } as never)
+  await clock.advance(2_000)
+  await clock.settle()
+  expect(asked).toBe(2)
+  const failing = await $.ui.mount(band('desktop'))
+  expect(await failing.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+  await failing.unmount()
 })
