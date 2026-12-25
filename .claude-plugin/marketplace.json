@@ -27,7 +27,7 @@
       "name": "session-strip",
       "source": "./packages/session-strip",
       "description": "A strip above the message box showing this session's steps and whether the agent needs you",
-      "version": "0.5.10",
+      "version": "0.5.11",
       "license": "MIT",
       "category": "productivity"
     },
