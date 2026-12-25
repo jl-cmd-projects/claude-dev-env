@@ -426,6 +426,21 @@ test('a tag end inside a quoted login value never closes the secret tag around i
   }
 })
 
+test('a quoted tag end leaves the secret tag open when its own end is in a later command or the name is said again', () => {
+  for (const [said, shown] of [
+    [`<secret>\n<password>\nmysql -p'x</secret>y'\nplum\n</password>\ncurl -u admin:pw</secret>\nThen go.`, 'Then go.'],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\ncurl -u admin:pw</password>\nThen <password>abc</password>.`, ''],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\nSet <password> here\n</password>\nThen go.`, 'Then go.'],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\ncurl -u admin:pw</password>\n<password>\ncurl -u 'admin:x</password>y'\n</password>\nThen go.`, 'Then go.'],
+  ]) {
+    for (const more of ['', `\n${'All merged.\n'.repeat(1500)}`]) {
+      const all = `${said}${more}`
+      for (const read of [redact(all), redactHead(all, 9000), redactUpTo(all, 4000, 30000), closingRead(all).said]) expect({ said, isLeaked: read.includes('plum') }).toEqual({ said, isLeaked: false })
+      expect(redact(all)).toContain(shown!)
+    }
+  }
+})
+
 test('an end that is no end of a secret tag leaves the tag its own', () => {
   for (const [name, stray] of [['api key', 'api'], ['license key', 'license']]) {
     expect(redact(`<${name}>\nplum\ncurl -u admin:pw</${name}>\nThen go.\n</${stray}>`)).toBe(`<${name}>[hidden]</${name}>\nThen go.\n</${stray}>`)

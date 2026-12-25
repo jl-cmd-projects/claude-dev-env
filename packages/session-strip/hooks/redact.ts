@@ -214,11 +214,12 @@ type SecretTag = { name: string; nth: number; at: number; nameStop: number; stop
 
 const lastNamed = (open: readonly SecretTag[], end: string): number => open.findLastIndex(tag => tagNames(tag.name).includes(end))
 
-function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[]; strays: Map<string, number> } {
+function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[]; strays: Map<string, number>; lastEnds: Map<string, number> } {
   const opened: SecretTag[] = []
   const closed: SecretTag[] = []
   const open: SecretTag[] = []
   const strays = new Map<string, number>()
+  const lastEnds = new Map<string, number>()
   for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
     const stop = at + tag.length
     if (name !== undefined) {
@@ -227,6 +228,7 @@ function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[]; s
       open.push(secret)
     }
     if (end === undefined) continue
+    lastEnds.set(end.trimEnd(), at)
     const its = lastNamed(open, end.trimEnd())
     if (its === -1) {
       strays.set(end.trimEnd(), at)
@@ -236,7 +238,7 @@ function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[]; s
     closing!.closedBy = { at, nameAt: stop - 1 - end.length, stop, around: open[lastNamed(open, end.trimEnd())] }
     closed.push(closing!)
   }
-  return { opened, closed, strays }
+  return { opened, closed, strays, lastEnds }
 }
 
 function tagEndsIn(text: string): (start: number, end: number) => string {
@@ -245,18 +247,19 @@ function tagEndsIn(text: string): (start: number, end: number) => string {
   let nextClosed = 0
   return (start, end) => {
     if (!text.slice(start, end).includes('</')) return ''
-    const { opened, closed, strays } = (paired ??= pairedTags(text))
-    const isClosedLater = (name: string): boolean => endNames(name).some(each => (strays.get(each) ?? -1) >= end)
+    const { opened, closed, strays, lastEnds } = (paired ??= pairedTags(text))
+    const isAfter = (ends: Map<string, number>, name: string): boolean => endNames(name).some(each => (ends.get(each) ?? -1) >= end)
     while (opened[nextOpened] !== undefined && opened[nextOpened]!.at < start) nextOpened += 1
     while (closed[nextClosed] !== undefined && closed[nextClosed]!.closedBy!.at < start) nextClosed += 1
     const kept = new Set<string>()
     for (let next = nextClosed; closed[next] !== undefined && closed[next]!.closedBy!.at < end; next += 1) {
       const { name, nth, at, closedBy } = closed[next]!
-      if (at >= start || isClosedLater(name)) continue
+      if (at >= start || isAfter(closedBy!.stop < end ? lastEnds : strays, name)) continue
       const isAnotherOpen = opened.slice(closedBy!.around?.nth ?? nth, nth).some(tag => tag.closedBy !== undefined && tag.closedBy.at >= end)
       if (isAnotherOpen) return ''
       kept.add(`</${text.slice(closedBy!.nameAt, Math.min(closedBy!.stop, end))}`)
     }
+    for (const [name, at] of strays) if (at >= start && at < end && opened.some(tag => tag.at < start && tagNames(tag.name).includes(name))) kept.add(`</${name}>`)
     if (kept.size === 0) return ''
     for (let next = nextOpened; opened[next] !== undefined && opened[next]!.at < end; next += 1) {
       const { at, nameStop, stop, closedBy } = opened[next]!
