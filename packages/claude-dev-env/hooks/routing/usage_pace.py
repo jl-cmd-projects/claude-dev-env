@@ -18,8 +18,9 @@ over pace when any window is. An account with only a weekly window reports
 window alone. The script reads the OAuth usage endpoint with the session
 ingress bearer token, or, when no ingress token file is named, the Claude Code
 OAuth access token in the credential file under ``CLAUDE_CONFIG_DIR``. With no
-config directory named, it reads the ``.claude*`` home signed in as the account
-``CLAUDE_CODE_ACCOUNT_UUID`` names, else the home directory's ``.claude``. When that probe is unreadable, the
+config directory named, it reads the first ``.claude*`` home that names the account
+in ``CLAUDE_CODE_ACCOUNT_UUID`` and holds a usable token, else, with no account
+named, the home directory's ``.claude``. When that probe is unreadable, the
 account's fresh reading under ``CLAUDE_USAGE_READINGS_DIR`` stands in. It is the same probe the usage-pause skill's
 ``resolve_usage_window.py`` uses. It never prints or stores the token.
 
@@ -34,6 +35,7 @@ import json
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -59,6 +61,8 @@ from hooks_constants.usage_pace_constants import (
     CONTENT_TYPE_HEADER_NAME,
     CONTENT_TYPE_JSON,
     CLI_LOGIN_ACCESS_FIELD_KEY,
+    CLI_LOGIN_EXPIRY_FIELD_KEY,
+    CLI_LOGIN_EXPIRY_UNITS_PER_SECOND,
     CLI_LOGIN_FILE_NAME,
     CLI_LOGIN_SECTION_KEY,
     DEFAULT_CONFIG_DIRECTORY_NAME,
@@ -287,44 +291,54 @@ def _account_uuid_of(config_home: Path) -> str | None:
     return None
 
 
-def _active_session_config_home() -> Path:
-    """Return the Claude config home signed in as the account the active session runs on.
+def _active_session_config_homes() -> list[Path]:
+    """Return every Claude config home that names the account the active session runs on.
 
     ::
 
-        CLAUDE_CONFIG_DIR=/homes/ev                          -> /homes/ev
-        no config dir, no CLAUDE_CODE_ACCOUNT_UUID           -> ~/.claude
-        no config dir, account uuid of ~/.claude-editor      -> ~/.claude-editor
-        no config dir, account uuid no home is signed in as  -> UsageUnreadable
+        CLAUDE_CONFIG_DIR=/homes/ev                             -> [/homes/ev]
+        no config dir, no CLAUDE_CODE_ACCOUNT_UUID              -> [~/.claude]
+        no config dir, account uuid in ~/.claude-ev and -clean  -> [~/.claude-clean, ~/.claude-ev]
+        no config dir, account uuid no home names               -> UsageUnreadable
 
     A desktop session signs in through its host and leaves ``CLAUDE_CONFIG_DIR``
     unset, so the default home can hold a different account's login.
     """
     config_directory = os.environ.get(CONFIG_DIR_ENV_VAR)
     if config_directory:
-        return Path(config_directory)
+        return [Path(config_directory)]
     default_home = Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME
     session_account_uuid = os.environ.get(SESSION_ACCOUNT_UUID_ENV_VAR)
     if not session_account_uuid:
-        return default_home
+        return [default_home]
     all_other_homes = sorted(
         each_home
         for each_home in Path.home().glob(ACCOUNT_HOME_GLOB)
         if each_home.is_dir() and each_home != default_home
     )
-    for each_home in (default_home, *all_other_homes):
-        if (each_home / CLI_LOGIN_FILE_NAME).is_file() and _account_uuid_of(each_home) == session_account_uuid:
-            return each_home
-    raise UsageUnreadable("no Claude config home is signed in as the active session's account")
-
-
-def _credentials_file_path() -> Path:
-    return _active_session_config_home() / CLI_LOGIN_FILE_NAME
+    all_account_homes = [
+        each_home
+        for each_home in (default_home, *all_other_homes)
+        if _account_uuid_of(each_home) == session_account_uuid
+    ]
+    if not all_account_homes:
+        raise UsageUnreadable("no Claude config home is signed in as the active session's account")
+    return all_account_homes
 
 
 def _read_cli_credentials_bearer() -> str:
+    *all_earlier_homes, last_home = _active_session_config_homes()
+    for each_home in all_earlier_homes:
+        try:
+            return _read_home_bearer(each_home)
+        except UsageUnreadable:
+            continue
+    return _read_home_bearer(last_home)
+
+
+def _read_home_bearer(config_home: Path) -> str:
     try:
-        decoded = json.loads(_credentials_file_path().read_text(encoding="utf-8"))
+        decoded = json.loads((config_home / CLI_LOGIN_FILE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError) as read_error:
         raise UsageUnreadable(
             f"{INGRESS_BEARER_FILE_ENV_VAR} is unset and the CLI credential file is unreadable"
@@ -333,6 +347,9 @@ def _read_cli_credentials_bearer() -> str:
     access_token = oauth_section.get(CLI_LOGIN_ACCESS_FIELD_KEY) if isinstance(oauth_section, dict) else None
     if not isinstance(access_token, str) or not access_token.strip():
         raise UsageUnreadable("the CLI credential file holds no OAuth access token")
+    expires_at = oauth_section.get(CLI_LOGIN_EXPIRY_FIELD_KEY)
+    if isinstance(expires_at, (int, float)) and expires_at <= time.time() * CLI_LOGIN_EXPIRY_UNITS_PER_SECOND:
+        raise UsageUnreadable("the CLI credential file holds an expired OAuth access token")
     return access_token.strip()
 
 
@@ -360,13 +377,16 @@ def _published_account_names() -> set[str]:
     if os.environ.get(INGRESS_BEARER_FILE_ENV_VAR):
         return set()
     try:
-        config_home = _active_session_config_home()
+        all_config_homes = _active_session_config_homes()
     except UsageUnreadable:
         return set()
-    folder_name = config_home.name.casefold()
-    if config_home == Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME:
-        return {folder_name, PUBLISHED_MAIN_ACCOUNT_NAME}
-    return {folder_name, folder_name.removeprefix(PUBLISHED_ACCOUNT_HOME_PREFIX)}
+    all_account_names: set[str] = set()
+    for each_home in all_config_homes:
+        folder_name = each_home.name.casefold()
+        all_account_names |= {folder_name, folder_name.removeprefix(PUBLISHED_ACCOUNT_HOME_PREFIX)}
+        if each_home == Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME:
+            all_account_names.add(PUBLISHED_MAIN_ACCOUNT_NAME)
+    return all_account_names
 
 
 def _fresh_published_rows(now: datetime) -> list[tuple[datetime, dict[object, object]]]:
@@ -399,8 +419,9 @@ def _published_usage_payload(now: datetime) -> dict[str, object] | None:
                        "weekly_resets_at": "2026-12-19T20:00:00Z"}}]}
             -> {"five_hour": None, "seven_day": {"utilization": 35.0, "resets_at": "2026-12-19T20:00:00Z"}}
 
-    A row matches on the home's folder name, on that name without ``.claude-``,
-    or on ``main`` for the default home. The newest fresh row wins.
+    A row matches on the folder name of any home that names the account, on that
+    name without ``.claude-``, or on ``main`` for the default home. The newest
+    fresh row wins.
 
     Returns:
         The usage buckets in the usage endpoint's shape, or None when no fresh

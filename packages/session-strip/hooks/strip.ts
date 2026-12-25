@@ -1,15 +1,13 @@
 import type { State, Status, Step } from '../types'
+import type { Listed } from './calls.ts'
 import { HIDDEN, closingPart, redact } from './redact.ts'
-import { clip } from './text.ts'
+import { isFromApp } from './steps.ts'
+import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
-export type Listed = { content: string; status: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
-  | { kind: 'moved'; advance: boolean; done: readonly number[]; start: number }
-  | { kind: 'created'; id: string; content: string }
-  | { kind: 'changed'; id: string; content: string; status: string }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'replied' }
@@ -18,7 +16,7 @@ export type Event =
   | { kind: 'waiting'; count: number; on?: string }
   | { kind: 'judged'; outcome: Verdict }
 
-export type Verdict = 'left' | 'unknown' | 'done'
+export type Verdict = 'left' | 'unknown' | 'done' | 'none'
 export type ToolCall = { tool?: unknown; agentId?: unknown } & Record<string, unknown>
 
 export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean }
@@ -52,87 +50,76 @@ const STRING_START = /\u001b[\]P]|[\u0090\u009d]/g
 const NAME_BREAK = / · | \+\d+ more$/
 const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
-const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
+const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate', session: 'another session' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
 export const clean = (value: unknown): string => (typeof value === 'string' ? clip(redact(value), TEXT_LIMIT) : '')
 
+const asking = (value: unknown): string => (typeof value === 'string' ? clipQuestion(redact(value), TEXT_LIMIT) : '')
+
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
 
-function onlyCurrent(steps: readonly Step[], currentId: string | undefined): Step[] {
-  const kept = currentId ?? steps.find(step => step.status === 'in_progress')?.id
+function onlyCurrent(steps: readonly Step[]): Step[] {
+  const kept = steps.find(step => step.status === 'in_progress')?.id
   return steps.map(step => (step.status === 'in_progress' && step.id !== kept ? { ...step, status: 'pending' } : step))
 }
 
 function listed(items: readonly Listed[]): Step[] {
-  const steps = items.map((item, index): Step => ({ id: String(index + 1), content: clean(item.content), status: isStatus(item.status) ? item.status : 'pending' }))
-  return onlyCurrent(
-    steps.map((step, index) => (items[index]?.status === 'deleted' ? { ...step, content: '' } : step)),
-    undefined,
-  )
-}
-
-function moved(steps: readonly Step[], event: Extract<Event, { kind: 'moved' }>): Step[] {
-  const finished = steps.map((step, index): Step =>
-    event.done.includes(index + 1) || (event.advance && step.status === 'in_progress') ? { ...step, status: 'completed' } : step,
-  )
-  const named = finished[event.start - 1]
-  const chosen = named?.content ? named : event.advance ? finished.find(step => step.content && step.status === 'pending') : undefined
-  if (!chosen) return finished
-  return onlyCurrent(
-    finished.map(step => (step === chosen ? { ...step, status: 'in_progress' } : step)),
-    chosen.id,
-  )
-}
-
-function changed(steps: readonly Step[], event: Extract<Event, { kind: 'changed' }>): Step[] {
-  if (event.status === 'deleted') return steps.filter(step => step.id !== event.id)
-  const next = steps.map(step =>
-    step.id === event.id && (step.content || clean(event.content))
-      ? { ...step, content: clean(event.content) || step.content, status: isStatus(event.status) ? event.status : step.status }
-      : step,
-  )
-  return onlyCurrent(next, event.status === 'in_progress' && next.some(step => step.id === event.id && step.content) ? event.id : undefined)
+  const steps = items.map((item): Step => {
+    const content = item.status === 'deleted' ? '' : clean(item.title)
+    return { id: item.id, content, status: content && isStatus(item.status) ? item.status : 'pending' }
+  })
+  return onlyCurrent(steps)
 }
 
 const unfinished = (steps: readonly Step[]): Step[] => steps.filter(step => step.content && step.status !== 'completed')
 
-function isOnLastStep(steps: readonly Step[]): boolean {
+function isOnLastPlanStep(steps: readonly Step[]): boolean {
   const rest = unfinished(steps)
-  return rest.length === 1 && rest[0]!.status === 'in_progress'
+  return rest.length === 1 && rest[0]!.status === 'in_progress' && isFromApp(rest[0]!)
 }
 
 const checkedOff = (steps: readonly Step[]): readonly Step[] =>
-  isOnLastStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
+  isOnLastPlanStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
+
+export const isAllDone = (state: State): boolean => state.outcome === 'done' && unfinished(state.steps).length === 0
 
 const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
-const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
+const LIST_LINE = /^\s*(?:\||\*\*\S|(?:[-+*•]|\(?(?:\d+|[A-Za-z])[.)])\s)|^\s{2,}\S|:[*\s]*$/
+const HEADING = /^\s*(?:#|[-+*•]\s|\*\*(?:what|when|where|why|do you need)\b.*\*\*\s*$)/i
+const LEADS_TO_CHOICES = /^[^\p{L}\p{N}\p{So}]*(?:(?:(?:(?:here|these|there|the|your|my|i see|we have)\s+(?:\w+\s+){0,3})?(?:options|choices)(?:\s+(?:are|i see|i found|we have|you have))?|(?:please\s+)?(?:pick|choose|you can (?:pick|choose))(?:\s+\w+){0,4})\s*:\W*)?$/iu
+const LEAVES_THE_CHOICE =
+  /^\W*(?:please )?(?:pick|choose) one\b|\b(?:let me know|tell me|your (?:pick|choice|call)|(?:reply|answer|respond) with|my recommendation|i(?:['\u2019]d| would)? (?:recommend|suggest|lean)|i(?:['\u2019]d| would) (?:pick|choose|go with))\b/i
+const ASKS_FOR_A_CHOICE =
+  /\b(?:(?:should|shall|may) (?:i|we)|would you (?:like|prefer|rather)|do you (?:want|prefer|need(?! to\b))|want me|for you\?|(?:could|can) you (?:pick|choose|tell|confirm|decide))\b|^which\b.*\bdo you\b|^which(?: of (?:these|those|them)| \w+)?\?/i
 
-const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]/g, '').trim()).filter(Boolean)
+const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]|^\s*#+\s/g, '').trim()).filter(Boolean)
+
+const endsAsking = (line: string): boolean => LEADS_TO_CHOICES.test(writtenLines(line)[0]!.split(/[?？]/).pop()!)
+const asksIn = (line: string): boolean => ASKS.test(withoutOffers(writtenLines(line)[0]!))
+const headsAList = (line: string, next = ''): boolean => !HEADING.test(line) && endsAsking(line) && ASKS_FOR_A_CHOICE.test(writtenLines(line)[0]!) && LIST_LINE.test(next) && asksIn(line)
 
 export function questionIn(answer: string): string {
-  const asked = writtenLines(answer.replace(FENCED, '')).slice(-CLOSING_LINES).findLast(line => ASKS.test(line))
-  if (!asked) return ''
+  const lines = answer.replace(FENCED, '').split('\n').filter(line => writtenLines(line).length > 0)
+  const isHead = (line: string, index: number): boolean => headsAList(line, lines[index + 1])
+  const above = lines.slice(0, -CLOSING_LINES).findLastIndex((line, index) => !LIST_LINE.test(line) || isHead(line, index))
+  const isLeftOpen = above >= 0 && isHead(lines[above]!, above) && lines.slice(above + 1).every(line => LIST_LINE.test(line) || LEAVES_THE_CHOICE.test(line))
+  const found = lines.slice(-CLOSING_LINES).findLast(asksIn) ?? (isLeftOpen ? lines[above] : '')
+  if (!found) return ''
+  const asked = writtenLines(found)[0]!
   const isShownAsWritten = writtenLines(closingPart(answer)).includes(redact(asked))
-  return isShownAsWritten ? clean(asked) : HIDDEN
+  return isShownAsWritten ? asking(withoutOffers(redact(asked))) : HIDDEN
 }
 
 export function reduce(state: State, event: Event): State {
   switch (event.kind) {
     case 'listed':
       return { ...state, steps: listed(event.items) }
-    case 'moved':
-      return { ...state, steps: moved(state.steps, event) }
-    case 'created':
-      if (state.steps.some(step => step.id === event.id)) return state
-      return { ...state, steps: [...state.steps, { id: event.id, content: clean(event.content), status: 'pending' }] }
-    case 'changed':
-      return { ...state, steps: changed(state.steps, event) }
     case 'asked':
-      return { ...state, ask: clean(event.question) || state.ask }
+      return { ...state, ask: asking(event.question) || state.ask }
     case 'answered':
     case 'replied':
       return { ...state, ask: '' }
@@ -181,7 +168,7 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
   const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
-  if (unfinished(state.steps).length > 0 && !(isUndecided && isOnLastStep(state.steps))) return 'left'
+  if (unfinished(state.steps).length > 0 && !(isUndecided && isOnLastPlanStep(state.steps))) return 'left'
   return state.outcome
 }
 
@@ -197,7 +184,7 @@ const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX,
 const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
 const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(name) !== name
 
-const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : unwrapped(saved))
+export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : unwrapped(saved))
 
 const MOST_REMEMBERED = 500
 
@@ -238,13 +225,12 @@ export function view(saved: State, isWorking: boolean, maxRows: number): Line[] 
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
-export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unknown }): number =>
+export type Work = { background_tasks?: unknown; session_crons?: unknown }
+
+export const waitsIn = (stop: Work): number =>
   listOf(stop.background_tasks).length + listOf(stop.session_crons).length
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
-
-const listedFrom = (value: unknown): Listed[] =>
-  listOf(value).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
@@ -261,59 +247,75 @@ function repeats(whole: string, command: string): boolean {
   return ran !== '' && (isInCommand || isAroundCommand)
 }
 
-function taskName(task: unknown): string {
-  const { description, command, type } = record(task)
-  const said = text(description)
-  const ran = text(command)
-  const ranPlain = plain(ran.replace(STRING_START, ' '))
+export function nameFrom(said: string, command: string): string {
+  const ranPlain = plain(command.replace(STRING_START, ' '))
   const isFromCommand =
     repeats(unwrapped(said), ranPlain) ||
     repeats(plain(said), ranPlain) ||
-    repeats(uncoloured(said), uncoloured(ran.replace(TITLE_START, ' '))) ||
-    repeats(visible(said), visible(ran))
-  const isSafe = !isFromCommand && !readings(said).some(looksSecret)
-  const kind = text(type)
-  return (isSafe ? shortName(unwrapped(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+    repeats(uncoloured(said), uncoloured(command.replace(TITLE_START, ' '))) ||
+    repeats(visible(said), visible(command))
+  return isFromCommand || readings(said).some(looksSecret) ? '' : unwrapped(said)
 }
 
-export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
+  const kind = text(type)
+  return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+}
+
+export function waitingOn(stop: Work): string {
   const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
   const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
   const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
   return `${shown.join(' · ')}${more}`
 }
 
+const STOPPED_TASK = /<task-id>([^<]+)<\/task-id>[^]*?<status>killed<\/status>/
+
+export function withoutStopped(work: Work, notice: { origin?: unknown; message?: unknown }): Work {
+  if (record(notice.origin)['kind'] !== 'engine') return work
+  const said = listOf(record(notice.message)['content']).map(block => text(record(block)['text'])).join('\n')
+  const stopped = STOPPED_TASK.exec(said)?.[1]
+  if (stopped === undefined) return work
+  const tasks = listOf(work.background_tasks)
+  const left = tasks.filter(task => record(task)['id'] !== stopped)
+  return left.length < tasks.length ? { ...work, background_tasks: left } : work
+}
+
 export function questionAsked(call: ToolCall): string {
   if (call.agentId !== undefined || call.tool !== 'AskUserQuestion') return ''
   const questions = call['questions']
-  return clean(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
+  return asking(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
 }
 
 export const isRefused = (answer: { deny?: string; isError?: boolean; result?: unknown }): boolean =>
   answer.deny !== undefined || answer.isError === true || record(answer.result)['success'] === false
 
-export function taskEvent(call: ToolCall, result: unknown): Event | null {
-  const tool = text(call.tool)
-  if (call.agentId !== undefined) return null
-  if (tool.endsWith('__update_plan')) {
-    if (Array.isArray(call['items'])) return { kind: 'listed', items: listedFrom(call['items']) }
-    const done = call['done']
-    return {
-      kind: 'moved',
-      advance: call['advance'] === true,
-      done: Array.isArray(done) ? done.filter((position): position is number => typeof position === 'number') : [],
-      start: typeof call['start'] === 'number' ? call['start'] : 0,
-    }
-  }
-  if (tool === 'TodoWrite') return { kind: 'listed', items: listedFrom(call['todos']) }
-  if (tool === 'TaskUpdate') return { kind: 'changed', id: text(call['taskId']), content: text(call['subject']), status: text(call['status']) }
-  if (tool === 'TaskCreate') {
-    const task = record(record(result)['task'])
-    return typeof task['id'] === 'string' ? { kind: 'created', id: task['id'], content: text(task['subject']) } : null
-  }
-  return null
-}
-
 const AUTOMATED_ORIGINS = ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin']
+
+const LEAD_IN = /^(?:(?:and|but|so|also|wait|hold on|hmm+|hey|hi|first)\b[\s,.:!-]*)+/i
+const SUBJECT = '(?:it|that|this|the|you|i|we|they|there|these|those|your|my|our)'
+const HELPER = '(?:is|are|was|were|do|does|did|can|could|should|would|will|has|have)'
+const ASKING_FORMS = [
+  `(?:what|when|where|who|how|why) ${HELPER} ${SUBJECT}`,
+  `(?:what|which|how) (?!${SUBJECT} )\\w+ (?:\\w+ )?${HELPER} ${SUBJECT}`,
+  "(?:what|when|where|who|how|why)['\\u2019]?s (?:the|that|this|it|up|your|my|wrong|left|going|happening)",
+  'what (?:happened|happens|changed)',
+  `(?:what|which|where|who) ${HELPER}`,
+  'how (?:long|many|much|big|old|far|often)',
+  `(?:is|are|was|were|does|has) ${SUBJECT}`,
+  '(?:did|do|have) (?:i|you|we|they)',
+  '(?:did|will) (?:it|they|the)',
+]
+const ASKING = new RegExp(
+  `^(?:(?:${ASKING_FORMS.join('|')})(?!\\w).*[?？]$|(?:what|which) (?:time|day|date|month|year) (?:is|was) (?:it|that|this)(?!\\w))`,
+  'i',
+)
+const GOES_ON = /[,;，]|\b(?:and|then|so|waiting)\b/i
+
+export function asksBack(reply: string): boolean {
+  const said = reply.split(/(?<=[.!?。！？])\s+|\n+/).map(sentence => sentence.trim().replace(LEAD_IN, '')).filter(Boolean)
+  return said.length > 0 && said.every(sentence => ASKING.test(sentence) && !GOES_ON.test(sentence))
+}
 
 export const isFromPerson = (originKind: unknown): boolean => !AUTOMATED_ORIGINS.includes(text(originKind))

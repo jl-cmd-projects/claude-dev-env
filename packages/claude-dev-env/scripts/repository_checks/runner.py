@@ -15,6 +15,8 @@ from repository_checks.design_kit import collect_design_kit_findings
 from repository_checks.env_var_documentation import (
     collect_env_var_documentation_findings,
 )
+from repository_checks.mod_screen_proof import collect_mod_screen_proof_findings
+from repository_checks.mod_version import collect_mod_version_findings
 from repository_checks.models import RepositoryCheckReport, RepositoryFinding
 from repository_checks.package_inventory import collect_package_inventory_findings
 from repository_checks.pytest_testpaths import collect_pytest_testpath_findings
@@ -92,6 +94,14 @@ def _all_collectors() -> tuple[tuple[str, RepositoryCollector], ...]:
         (
             repository_constants.CHECK_ID_ENV_VAR_DOCUMENTATION,
             collect_env_var_documentation_findings,
+        ),
+        (
+            repository_constants.CHECK_ID_MOD_SCREEN_PROOF,
+            collect_mod_screen_proof_findings,
+        ),
+        (
+            repository_constants.CHECK_ID_MOD_VERSION,
+            collect_mod_version_findings,
         ),
         (
             repository_constants.CHECK_ID_PACKAGE_INVENTORY,

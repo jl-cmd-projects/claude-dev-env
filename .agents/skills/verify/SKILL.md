@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verifies the claude-dev-env command-line installer in a disposable home. Drives the lean-compaction and lean-start session plugins. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
+description: Verifies the claude-dev-env command-line installer in a disposable home. Drives the lean-compaction and lean-start session plugins. Points to the skill that runs the Claude desktop app for a mod. Maps checks for configuration projections, hooks, policy lint, and continuous integration.
 ---
 
 # Verify claude-dev-env
@@ -34,6 +34,8 @@ Continue only when the command prints `Doctor command: ready`. The doctor prints
 `verify-installer.mjs run` covers the installer lifecycle only. It calls `.agents/skills/verify/scripts/driver.mjs`.
 
 For a change under `packages/lean-compaction` or `packages/lean-start`, run `verify-session-plugins.mjs run`. It drives headless Claude Code sessions with and without the plugins against a local stand-in for the API.
+
+For a change to what a mod draws above the message box, follow the [mod-in-desktop-app](../../../packages/claude-dev-env/.agents/skills/mod-in-desktop-app/SKILL.md) skill. It saves the window of the desktop app itself, and it is the one way to claim what a mod looks like there.
 
 For a change to the babysit gate or its registration, run `verify-babysit-handover.mjs run`. It drives live Opus sessions on the signed-in plan, with and without the gate.
 

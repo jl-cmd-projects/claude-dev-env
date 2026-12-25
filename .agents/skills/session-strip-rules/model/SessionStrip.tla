@@ -6,16 +6,14 @@ CONSTANT MaxOpen
 VARIABLES steps, ask, waits, outcome, open, owed
 vars == <<steps, ask, waits, outcome, open, owed>>
 
-Ids == {"1", "2"}
 Texts == {"A", "B"}
 Questions == {"q1?", "q2?"}
 Statuses == {"pending", "in_progress", "completed"}
-EventStatuses == Statuses \cup {"deleted", ""}
-Position == <<"1", "2">>
+ItemStatuses == Statuses \cup {"deleted", "paused"}
+Ids == [plan |-> <<"plan:1", "plan:2">>, task |-> <<"task:1", "task:2">>]
+FromApp(s) == s.id \in {Ids.plan[1], Ids.plan[2]}
 
 Step(i, t, s) == [id |-> i, text |-> t, status |-> s]
-Range(q) == {q[n] : n \in DOMAIN q}
-Has(q, i) == \E s \in Range(q) : s.id = i
 FirstWith(q, P(_)) ==
   IF \E n \in DOMAIN q : P(q[n])
   THEN CHOOSE n \in DOMAIN q : P(q[n]) /\ \A m \in 1..(n-1) : ~P(q[m])
@@ -23,60 +21,25 @@ FirstWith(q, P(_)) ==
 
 InProgress(s) == s.status = "in_progress"
 
-OnlyCurrent(q, current) ==
+OnlyCurrent(q) ==
   LET first == FirstWith(q, InProgress)
-      kept == IF current # "" THEN current ELSE IF first = 0 THEN "" ELSE q[first].id
+      kept == IF first = 0 THEN "" ELSE q[first].id
   IN [n \in DOMAIN q |->
         IF InProgress(q[n]) /\ q[n].id # kept THEN [q[n] EXCEPT !.status = "pending"] ELSE q[n]]
 
-Items == [text : Texts, status : Statuses \cup {"deleted"}]
+Items == [source : {"plan"}, text : Texts \cup {""}, status : ItemStatuses] \cup [source : {"task"}, text : Texts, status : Statuses]
 ItemLists == {<<>>} \cup {<<a>> : a \in Items} \cup {<<a, b>> : a \in Items, b \in Items}
 
 FromItems(items) ==
-  LET raw == [n \in DOMAIN items |->
-                Step(Position[n], items[n].text,
-                     IF items[n].status \in Statuses THEN items[n].status ELSE "pending")]
-      one == OnlyCurrent(raw, "")
-  IN [n \in DOMAIN one |->
-        IF items[n].status = "deleted" THEN [one[n] EXCEPT !.text = ""] ELSE one[n]]
-
-Moved(q, advance, done, start) ==
-  LET finished == [n \in DOMAIN q |->
-                     IF n \in done \/ (advance /\ InProgress(q[n]))
-                     THEN [q[n] EXCEPT !.status = "completed"] ELSE q[n]]
-      Pending(s) == s.text # "" /\ s.status = "pending"
-      chosen == IF start \in DOMAIN finished /\ finished[start].text # "" THEN start
-                ELSE IF advance THEN FirstWith(finished, Pending) ELSE 0
-  IN IF chosen = 0 THEN finished
-     ELSE OnlyCurrent([finished EXCEPT ![chosen].status = "in_progress"], finished[chosen].id)
-
-Changed(q, i, t, st) ==
-  IF st = "deleted"
-  THEN LET Keep(s) == s.id # i IN SelectSeq(q, Keep)
-  ELSE LET next == [n \in DOMAIN q |->
-                      IF q[n].id = i /\ (q[n].text # "" \/ t # "")
-                      THEN Step(i, IF t # "" THEN t ELSE q[n].text,
-                                IF st \in Statuses THEN st ELSE q[n].status)
-                      ELSE q[n]]
-       IN OnlyCurrent(next, IF st = "in_progress" /\ \E s \in Range(next) : s.id = i /\ s.text # "" THEN i ELSE "")
+  LET Words(item) == IF item.status = "deleted" THEN "" ELSE item.text
+      Standing(item) == IF Words(item) # "" /\ item.status \in Statuses THEN item.status ELSE "pending"
+  IN OnlyCurrent([n \in DOMAIN items |-> Step(Ids[items[n].source][n], Words(items[n]), Standing(items[n]))])
 
 Init == steps = <<>> /\ ask = "" /\ waits = 0 /\ outcome = "none" /\ open = {} /\ owed = FALSE
 
 Untouched == UNCHANGED <<ask, waits, outcome, open, owed>>
 
 ListWritten == \E items \in ItemLists : steps' = FromItems(items) /\ Untouched
-
-PlanMoved ==
-  \E advance \in BOOLEAN, done \in SUBSET {1, 2}, start \in {0, 1, 2} :
-    steps' = Moved(steps, advance, done, start) /\ Untouched
-
-TaskCreated ==
-  \E i \in Ids, t \in Texts :
-    steps' = (IF Has(steps, i) THEN steps ELSE Append(steps, Step(i, t, "pending"))) /\ Untouched
-
-TaskChanged ==
-  \E i \in Ids, t \in Texts \cup {""}, st \in EventStatuses :
-    steps' = Changed(steps, i, t, st) /\ Untouched
 
 QuestionAsked ==
   \E q \in Questions \ open :
@@ -111,19 +74,19 @@ WorkCounted ==
   \E n \in {0, 1} : waits' = n /\ UNCHANGED <<steps, ask, outcome, open, owed>>
 
 Unfinished == {n \in DOMAIN steps : steps[n].text # "" /\ steps[n].status # "completed"}
-OnLastStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n])
+OnLastPlanStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n]) /\ FromApp(steps[n])
 CheckedOff ==
   [n \in DOMAIN steps |->
      IF InProgress(steps[n]) THEN [steps[n] EXCEPT !.status = "completed"] ELSE steps[n]]
 
 AnswerJudged ==
-  \E verdict \in {"left", "unknown", "done"} :
+  \E verdict \in {"left", "unknown", "done", "none"} :
     /\ outcome' = (IF outcome = "checking" THEN verdict ELSE outcome)
-    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastStep THEN CheckedOff ELSE steps)
+    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastPlanStep THEN CheckedOff ELSE steps)
     /\ UNCHANGED <<ask, waits, open, owed>>
 
 Next ==
-  \/ ListWritten \/ PlanMoved \/ TaskCreated \/ TaskChanged
+  \/ ListWritten
   \/ QuestionAsked \/ QuestionAnswered \/ PersonReplied \/ TurnStarted \/ TurnFinished
   \/ WorkCounted \/ AnswerJudged
 

@@ -39,7 +39,6 @@ test('every name that carries text from the agent passes through the hider', () 
   const changed = planChange({ tool: 'TaskUpdate', taskId: '1', subject: ASSIGNED }, {})
   const added = planChange({ tool: 'TaskCreate' }, { result: { task: { id: '1', subject: ASSIGNED } } })
   const shown = [
-    labelOf({ tool: 'Bash', description: ASSIGNED }),
     labelOf({ tool: 'Agent', description: ASSIGNED }),
     labelOf({ tool: 'Skill', skill: ASSIGNED }),
     labelOf({ tool: 'Read', file_path: `/repo/${ASSIGNED}` }),
@@ -51,6 +50,27 @@ test('every name that carries text from the agent passes through the hider', () 
     expect(name).toContain(HIDDEN)
     expect(name).not.toContain(FAKE)
   }
+})
+
+const UNSAFE: readonly [string, string, string][] = [
+  ['holds its command', 'Run curl -H Zq7canary example.com now', 'curl -H Zq7canary example.com'],
+  ['is part of its command', 'Zq7canary example', 'deploy Zq7canary example.com'],
+  ['looks like a secret', 'Log in as bob with pin Zq7canary', 'login.sh'],
+]
+
+for (const [what, description, command] of UNSAFE) {
+  test(`a description that ${what} never names the action`, () => {
+    expect(labelOf({ tool: 'Bash', command, description })).toBe('Run a command')
+  })
+}
+
+test('a name leaves out what an unclosed terminal code hides', () => {
+  const description = 'Check it \u001b]0;-H Zq7canary'
+  expect(labelOf({ tool: 'Bash', command: 'curl -H Zq7canary example.com', description })).toBe('Check it')
+})
+
+test('a helper whose description looks like a secret is not named by it', () => {
+  expect(labelOf({ tool: 'Agent', description: 'Log in as bob with pin Zq7canary' })).toBe(`Helper: ${HIDDEN}`)
 })
 
 for (const slash of ['/', '\\']) {
