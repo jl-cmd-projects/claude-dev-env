@@ -2,7 +2,7 @@ import type { State, Status, Step } from '../types'
 import type { Listed } from './calls.ts'
 import { HIDDEN, closingPart, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
-import { clip } from './text.ts'
+import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
 
@@ -57,6 +57,8 @@ const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress:
 
 export const clean = (value: unknown): string => (typeof value === 'string' ? clip(redact(value), TEXT_LIMIT) : '')
 
+const asking = (value: unknown): string => (typeof value === 'string' ? clipQuestion(redact(value), TEXT_LIMIT) : '')
+
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
 
 function onlyCurrent(steps: readonly Step[]): Step[] {
@@ -86,15 +88,30 @@ export const isAllDone = (state: State): boolean => state.outcome === 'done' && 
 
 const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
-const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
+const LIST_LINE = /^\s*(?:\||\*\*\S|(?:[-+*•]|\(?(?:\d+|[A-Za-z])[.)])\s)|^\s{2,}\S|:[*\s]*$/
+const HEADING = /^\s*(?:#|[-+*•]\s|\*\*(?:what|when|where|why|do you need)\b.*\*\*\s*$)/i
+const LEADS_TO_CHOICES = /^[^\p{L}\p{N}\p{So}]*(?:(?:(?:(?:here|these|there|the|your|my|i see|we have)\s+(?:\w+\s+){0,3})?(?:options|choices)(?:\s+(?:are|i see|i found|we have|you have))?|(?:please\s+)?(?:pick|choose|you can (?:pick|choose))(?:\s+\w+){0,4})\s*:\W*)?$/iu
+const LEAVES_THE_CHOICE =
+  /^\W*(?:please )?(?:pick|choose) one\b|\b(?:let me know|tell me|your (?:pick|choice|call)|(?:reply|answer|respond) with|my recommendation|i(?:['\u2019]d| would)? (?:recommend|suggest|lean)|i(?:['\u2019]d| would) (?:pick|choose|go with))\b/i
+const ASKS_FOR_A_CHOICE =
+  /\b(?:(?:should|shall|may) (?:i|we)|would you (?:like|prefer|rather)|do you (?:want|prefer|need(?! to\b))|want me|for you\?|(?:could|can) you (?:pick|choose|tell|confirm|decide))\b|^which\b.*\bdo you\b|^which(?: of (?:these|those|them)| \w+)?\?/i
 
-const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]/g, '').trim()).filter(Boolean)
+const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]|^\s*#+\s/g, '').trim()).filter(Boolean)
+
+const endsAsking = (line: string): boolean => LEADS_TO_CHOICES.test(writtenLines(line)[0]!.split(/[?？]/).pop()!)
+const asksIn = (line: string): boolean => ASKS.test(withoutOffers(writtenLines(line)[0]!))
+const headsAList = (line: string, next = ''): boolean => !HEADING.test(line) && endsAsking(line) && ASKS_FOR_A_CHOICE.test(writtenLines(line)[0]!) && LIST_LINE.test(next) && asksIn(line)
 
 export function questionIn(answer: string): string {
-  const asked = writtenLines(answer.replace(FENCED, '')).slice(-CLOSING_LINES).findLast(line => ASKS.test(line))
-  if (!asked) return ''
+  const lines = answer.replace(FENCED, '').split('\n').filter(line => writtenLines(line).length > 0)
+  const isHead = (line: string, index: number): boolean => headsAList(line, lines[index + 1])
+  const above = lines.slice(0, -CLOSING_LINES).findLastIndex((line, index) => !LIST_LINE.test(line) || isHead(line, index))
+  const isLeftOpen = above >= 0 && isHead(lines[above]!, above) && lines.slice(above + 1).every(line => LIST_LINE.test(line) || LEAVES_THE_CHOICE.test(line))
+  const found = lines.slice(-CLOSING_LINES).findLast(asksIn) ?? (isLeftOpen ? lines[above] : '')
+  if (!found) return ''
+  const asked = writtenLines(found)[0]!
   const isShownAsWritten = writtenLines(closingPart(answer)).includes(redact(asked))
-  return isShownAsWritten ? clean(asked) : HIDDEN
+  return isShownAsWritten ? asking(withoutOffers(redact(asked))) : HIDDEN
 }
 
 export function reduce(state: State, event: Event): State {
@@ -102,7 +119,7 @@ export function reduce(state: State, event: Event): State {
     case 'listed':
       return { ...state, steps: listed(event.items) }
     case 'asked':
-      return { ...state, ask: clean(event.question) || state.ask }
+      return { ...state, ask: asking(event.question) || state.ask }
     case 'answered':
     case 'replied':
       return { ...state, ask: '' }
@@ -254,12 +271,37 @@ export function waitingOn(stop: { background_tasks?: unknown; session_crons?: un
 export function questionAsked(call: ToolCall): string {
   if (call.agentId !== undefined || call.tool !== 'AskUserQuestion') return ''
   const questions = call['questions']
-  return clean(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
+  return asking(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
 }
 
 export const isRefused = (answer: { deny?: string; isError?: boolean; result?: unknown }): boolean =>
   answer.deny !== undefined || answer.isError === true || record(answer.result)['success'] === false
 
 const AUTOMATED_ORIGINS = ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin']
+
+const LEAD_IN = /^(?:(?:and|but|so|also|wait|hold on|hmm+|hey|hi|first)\b[\s,.:!-]*)+/i
+const SUBJECT = '(?:it|that|this|the|you|i|we|they|there|these|those|your|my|our)'
+const HELPER = '(?:is|are|was|were|do|does|did|can|could|should|would|will|has|have)'
+const ASKING_FORMS = [
+  `(?:what|when|where|who|how|why) ${HELPER} ${SUBJECT}`,
+  `(?:what|which|how) (?!${SUBJECT} )\\w+ (?:\\w+ )?${HELPER} ${SUBJECT}`,
+  "(?:what|when|where|who|how|why)['\\u2019]?s (?:the|that|this|it|up|your|my|wrong|left|going|happening)",
+  'what (?:happened|happens|changed)',
+  `(?:what|which|where|who) ${HELPER}`,
+  'how (?:long|many|much|big|old|far|often)',
+  `(?:is|are|was|were|does|has) ${SUBJECT}`,
+  '(?:did|do|have) (?:i|you|we|they)',
+  '(?:did|will) (?:it|they|the)',
+]
+const ASKING = new RegExp(
+  `^(?:(?:${ASKING_FORMS.join('|')})(?!\\w).*[?？]$|(?:what|which) (?:time|day|date|month|year) (?:is|was) (?:it|that|this)(?!\\w))`,
+  'i',
+)
+const GOES_ON = /[,;，]|\b(?:and|then|so|waiting)\b/i
+
+export function asksBack(reply: string): boolean {
+  const said = reply.split(/(?<=[.!?。！？])\s+|\n+/).map(sentence => sentence.trim().replace(LEAD_IN, '')).filter(Boolean)
+  return said.length > 0 && said.every(sentence => ASKING.test(sentence) && !GOES_ON.test(sentence))
+}
 
 export const isFromPerson = (originKind: unknown): boolean => !AUTOMATED_ORIGINS.includes(text(originKind))
