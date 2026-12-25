@@ -93,6 +93,22 @@ def test_gh_pr_create_inline_body_is_denied() -> None:
     assert reason is not None and "pull request #1769" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create -R a/b -R o/r --title t --body 'Follow-up to #7'",
+        "gh -R a/b pr create --repo o/r --title t --body 'Follow-up to #7'",
+    ],
+)
+def test_a_repeated_repository_is_read_in_the_one_gh_opens_in(command: str) -> None:
+    all_asked_repositories: list[tuple[str, str]] = []
+    open_followup = _open_followup(9, 7)
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    reader = _keyed_reader({("o", "r"): [open_followup], ("a", "b"): []}, all_asked_repositories)
+    assert dedupe.duplicate_followup_reason(payload, reader) == _duplicate_reason(open_followup, 7)
+    assert all_asked_repositories == [("o", "r")]
+
+
 def test_powershell_body_file_is_denied(tmp_path: Path) -> None:
     (tmp_path / "body.md").write_text("Follow-up to #1731\n", encoding="utf-8")
     payload = {
