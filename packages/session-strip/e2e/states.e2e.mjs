@@ -176,8 +176,9 @@ describe('live strip', { concurrency: 8 }, () => {
   })
 
   test('the todo list shows each step with its mark', async t => {
-    const set = await turn(t, [calls(todos(['Read it', 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Read it ▶ Build it ○ Ship it`)
+    const long = 'Read the notes on how people sign in and list every page that still links to the old form'
+    const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
+    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
