@@ -41,7 +41,7 @@ def _printed(folder: Path, script: str, payload: dict[str, object]) -> dict[str,
         check=True,
         env={
             **os.environ,
-            "PATH": str(folder),
+            "PATH": sys.base_prefix,
             "HOME": str(folder),
             "USERPROFILE": str(folder),
             "TEMP": str(folder),
