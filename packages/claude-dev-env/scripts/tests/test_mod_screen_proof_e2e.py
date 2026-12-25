@@ -170,6 +170,7 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import { 'a\\\nrow' as cell } from './continued.ts'",
     "import cafe\u0301, { nai\u0308ve } from './marked.ts'",
     "import type\u0301 from './marked-type.ts'",
+    "import './/two-slashes.ts'",
 )
 _FILES_THAT_LOAD_NO_FILE = (
     "export default {}\nfrom\n'./default.ts'",

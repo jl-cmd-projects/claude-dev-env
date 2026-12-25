@@ -64,7 +64,7 @@ LEADING_PIECE_PATTERN = re.compile(
     rf"(?P<quote>['\"])(?P<path>(?:(?!(?P=quote))[^\\\r\n]|{_ESCAPE})++)(?P=quote)"
     rf"(?:{_GAP}with{_KEYWORD_END}{_GAP}{_BRACES})?+"
 )
-PLAIN_PATH_PATTERN = re.compile(r"\.(?:/?[^/\\?#%]++)*+/?+")
+PLAIN_PATH_PATTERN = re.compile(r"\.[^\\?#%]*+")
 
 PICTURE_TOOL_PATTERN = re.compile(
     r"""(?:(?:\b(?:from|import|require|resolve)|\))\s*(?:\(\s*)?['"`]"""
