@@ -126,7 +126,7 @@ const ALL_AFTER_OPEN_WORDS = new RegExp(
 )
 const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
-const SECRET_TAG = `<(?:[\\w-]{1,40}:)?([\\w.-]{0,80}?${anyCase('secret key')}|${NAMED})(?:\\s[^<>]{0,200})?>`
+const SECRET_TAG = `<(?:[\\w-]{1,40}:)?([\\w.-]{0,80}?${anyCase('secret key')}[\\w.-]{0,80}|${NAMED})(?:\\s[^<>]{0,200})?>`
 const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
 const OPENS_AGAIN = '<(?:[\\w-]{1,40}:)?'
 const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)(?:(?:(?!${OPENS_AGAIN}\\2[\\s>])[\\s\\S])+?|[\\s\\S]+)(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
@@ -270,8 +270,8 @@ function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   if (opened.length === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const open = opened.flatMap(([, name]) => [name!, name!.split(' ')[0]!]).find(name => closedLater.has(name))
-  return hidden(open ? `${text}</${open}>` : text)
+  const names = new Set(opened.flatMap(([, name]) => [name!, name!.split(' ')[0]!]))
+  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `</${name}>` : '')).join('')}`)
 }
 
 export function redact(text: string): string {

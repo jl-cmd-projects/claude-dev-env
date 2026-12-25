@@ -382,7 +382,7 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     const farther = `Use <${name}>\n${lines}${inside}${lines}${inside}</${name}>`
     for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect({ name, inside, isLeaked: shown.includes(CANARY) }).toEqual({ name, inside, isLeaked: false })
   }
-  expect(redact(`<secret key>\n${long}</secret>`)).not.toContain(CANARY)
+  for (const [open, close] of [['<secret key>', '</secret>'], ['<secret keys>', '</secret keys>'], ['<secret key-1>', '</secret key-1>'], ['<api key> <password>', '</password></api>']]) expect(redact(`${open}\n${long}${close}`)).not.toContain(CANARY)
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
