@@ -56,7 +56,8 @@ export type Journal = {
   ending: Ending
   serial: number
 }
-export type Drill = { moveId: string; pages: number }
+export type DrillAnchor = { edge: 'start' | 'end'; index: number }
+export type Drill = { moveId: string; isPlan?: boolean; actionId: string; pages: number; anchor?: DrillAnchor }
 
 declare module 'claude-code' {
   interface PluginState {

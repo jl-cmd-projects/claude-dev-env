@@ -248,6 +248,16 @@
     "the current move stays marked while a question waits after the turn",
     "the moves show only when no step makes way for them"
   ] },
+  { "behaviour": "each thing done in a step is one dot that shows its words when pressed, on every surface", "sources": ["key:dot"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "looks, changes, runs and helpers each give one dot that shows its words when pressed",
+    "a refused tool shows as a failed dot",
+    "a call reported twice is one dot",
+    "a step with more dots than fit shows the newest 24",
+    "a press on a dot shows its words and keeps the row on ${surface}",
+    "in the terminal a person can press a dot",
+    "an opened move with dots and a pressed dot keeps every list row in a short window",
+    "a short window keeps one row of the newest dots and drops dots before the step"
+  ] },
   { "behaviour": "an interrupted running command leaves the strip reading stopped", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a turn interrupted during a running command reads stopped and keeps its step"] },
   { "behaviour": "a broken plan or a failed call leaves the strip drawing", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a broken plan, an unknown task and a missing file leave the strip drawing"] },
   { "behaviour": "control codes neither take the strip away nor uncover a secret", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["control codes in a step and a description do not take the strip away or uncover a secret"] },

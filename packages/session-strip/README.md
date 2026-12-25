@@ -4,6 +4,8 @@ A strip above the message box in Claude Code. It shows the steps of the session 
 
 Press a move to open its steps under the list, each marked the same way, and press it again or `✕ Close` to shut it. A long move opens around the current step, and `Earlier` or `Later` brings back the rest. A move with no step yet says `Nothing yet`. An opened move takes only the rows the list leaves free, so in a short window it shows fewer steps, or nothing when no row is free.
 
+Beside each step is one dot for each thing done in it: `⌕` read or searched, `✎` changed a file, `▷` ran something, `⑂` used a helper, and `✕` failed or was refused. Press a dot to read what it was on a line under the step, and press it again to hide it. A step with many dots shows the newest 24. In a short window the dots give way before the steps do: first only the newest row of them shows, then none.
+
 Passwords, keys and tokens in steps, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".
 
 Work you hand to another Claude Code session counts as running too. The strip waits on a session it started, by title, and on a session it sent work to. The wait ends when that session writes back, is archived or interrupted, or a status check says it is over. A message to a session that wrote first, or a report you ask for, is not waited on. An answer that never comes keeps the line up until the next status check.
