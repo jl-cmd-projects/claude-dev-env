@@ -142,7 +142,9 @@ const SET_ASIDE = '\ue001'
 const AFTER_A_COMMAND = `(?<=[!-~]\\s{1,8}["'\`(\\\\]{0,3}[-${SET_ASIDE}]p\\\\?["']?)`
 const PROSE_WITH_NO_SPACES = `(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${AFTER_A_COMMAND}|\\S{0,200}(?:\\d[A-Za-z@$#^+~&=]|[A-Za-z]\\d{3}))`
 const ONLY_WIDE_TO_THE_END = '[\\u2e80-\\ud7ff\\uff01-\\uff0f\\uff1a-\\uff20]*(?=\\s|$)'
-const CONTAINER_PORTS = '(?<=\\b(?:docker|podman|nerdctl)\\b[^\\n]{0,200}[-\ue001]p\\\\?["\']?)(["\']?)\\d{1,5}:\\d{1,5}(?:/(?:tcp|udp|sctp))?\\2(?=[.,;:!?)]*(?:\\s|$))'
+const PORT_RANGE = '\\d{1,5}(?:-\\d{1,5})?'
+const HOST_ADDRESS = '(?:\\d{1,3}(?:\\.\\d{1,3}){3}|\\[[0-9a-fA-F:]+\\])'
+const CONTAINER_PORTS = `(?<=\\b(?:docker|podman|nerdctl)\\b(?:(?!\\blogin\\b)[^\\n|;&]){0,200}[-${SET_ASIDE}]p\\\\?["']?)(["']?)(?:(?:${HOST_ADDRESS}:(?:${PORT_RANGE})?|${PORT_RANGE}):)?${PORT_RANGE}(?:/(?:tcp|udp|sctp))?\\2(?=[.,;:!?)]*(?:\\s|$))`
 const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$)|(?=[\\u3001\\u3002\\uff01\\uff09\\uff0c\\uff1b\\uff1f])${ONLY_WIDE_TO_THE_END})|${CONTAINER_PORTS}|[a-z]+=|[a-z]+[\\uff1a\\uff1d]\\d{1,5}${ONLY_WIDE_TO_THE_END}|${PROSE_WITH_NO_SPACES})`
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2010-\\u2bff${NO_SPACES_BETWEEN_WORDS}])`
@@ -311,13 +313,15 @@ const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{
 const BETWEEN_WORDS = /[\s\u2013\u2014\u2026]+/
 const IN_A_WORD = /[^\p{P}|~<>+=$^`]/u
 const NEVER_IN_A_VALUE = /[^\u0000-\u024f\u2000-\u206f]|^(?:not|no|never)$/i
-const RUNS_INTO_WORDS = /[.!?]["'`)]*\s+["'`(]*\p{L}|^\\?["'][.,;:!?)\]}`*]*\s/u
+const CLOSING_QUOTE = /^\\?["'][.,;:!?)\]}`*]*\s/
+const RUNS_INTO_WORDS = /[.!?]["'`)]*\s+["'`(]*\p{L}/u
 
 function holdsMoreThanAValue(covered: string): boolean {
   const said = covered.trim()
   if (WHOLE_KEY.test(said) || PLAIN_COUNT.test(said)) return false
+  if (CLOSING_QUOTE.test(said)) return true
   const rest = said.replace(LOGIN_SCHEME, '').replace(QUOTED_VALUE, 'x')
-  return RUNS_INTO_WORDS.test(said) || NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
+  return RUNS_INTO_WORDS.test(rest) || NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
 type Span = { from: number; to: number; cutTag?: number }
@@ -482,8 +486,39 @@ function afterWideSigns(original: Readings, first: Readings): Readings {
 
 function withFirstSigns(text: string, first: string): string {
   const written = first.split('\n')
-  const asWritten = new Map(withPlainSigns(first).split('\n').map((line, at) => [line, written[at]!]))
-  return text.split('\n').map(line => asWritten.get(line) ?? line).join('\n')
+  const plain = withPlainSigns(first).split('\n')
+  const shown = text.split('\n')
+  if (shown.length === plain.length) return shown.map((line, at) => (line === plain[at] ? written[at]! : line)).join('\n')
+  const restored = [...shown]
+  let start = 0
+  while (start < shown.length && shown[start] === plain[start]) {
+    restored[start] = written[start]!
+    start += 1
+  }
+  let end = shown.length
+  let plainEnd = plain.length
+  while (end > start && shown[end - 1] === plain[plainEnd - 1]) {
+    restored[end - 1] = written[plainEnd - 1]!
+    end -= 1
+    plainEnd -= 1
+  }
+  const positions = new Map<string, number[]>()
+  for (let at = plainEnd - 1; at >= start; at -= 1) {
+    const list = positions.get(plain[at]!)
+    if (list === undefined) positions.set(plain[at]!, [at])
+    else list.push(at)
+  }
+  let at = start
+  for (let index = start; index < end; index += 1) {
+    const list = positions.get(shown[index]!)
+    if (list === undefined) continue
+    while (list.length > 0 && list.at(-1)! < at) list.pop()
+    const match = list.pop()
+    if (match === undefined) continue
+    restored[index] = written[match]!
+    at = match + 1
+  }
+  return restored.join('\n')
 }
 
 const uncodedIn = (text: string): string => withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))

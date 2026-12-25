@@ -302,7 +302,7 @@ for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBO
 const KEPT = [
   'Second pass: fix the lint errors',
   'Run the app with -p8080:80/udp.',
-  ...['8080:80', '"8080:80"', '53:53/udp'].map(ports => `Run docker run "-p"${ports} alpine`),
+  ...['80', '8080:80', '"8080:80"', '53:53/udp', '127.0.0.1:8080:80', '127.0.0.1::80', '8080-8089:80-89', '127.0.0.1:8080-8089:80-89/tcp', '[::1]:8080:80'].map(ports => `Run docker run "-p"${ports} alpine`),
   'Set key="row 12" in it',
   'Serve with `-p8080:80/udp` first',
   'Use -python3.12, then -project2 now',
@@ -476,11 +476,15 @@ test('a number or a dash that opens a comment in a call is read as one, and a qu
   expect(redact('fixToken(#12, main) the "main" build.')).toBe('fixToken(#12, main) the "main" build.')
   expect(redact(`setPassword(-- the :) note "${CANARY}"`)).not.toContain(CANARY)
   expect(closingRead('All merged. I ran setPassword(", pending').isMissingWords).toBe(true)
+  expect(closingRead('Set password="alpha. bravo" and deployed.').isMissingWords).toBe(false)
+  expect(closingRead('Set password="alpha! bravo" and deployed.').isMissingWords).toBe(false)
 })
 
 test('a port or a long flag before full-width punctuation, and a quoted pair of ports, keep the sentence', () => {
-  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first', "podman run -p'53:53/udp' x"]) expect(redact(said)).toBe(said)
+  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first', "podman run -p'53:53/udp' x", 'docker run -p"80" alpine', 'docker run -p"127.0.0.1:8080:80" alpine', 'docker run -p"8080-8089:80-89" alpine']) expect(redact(said)).toBe(said)
   for (const hiding of [`run tool -p"8080:80" first`, `docker run -p"8080:80/swordfish" x`, `\u4f7f\u7528 -port5\uff0c${CANARY}`, `Run -port\uff1a8080\uff0c${CANARY} now`, `Run -port\uff1a8080${CANARY} now`]) expect({ hiding, shown: redact(hiding) }).toEqual({ hiding, shown: expect.stringMatching(/-p\[hidden\](?: first| x| now)?$/) })
+  for (const login of ['docker login "-p"1234:5678 registry.test', 'podman login "-p"1234:5678 registry.test', 'nerdctl login "-p"1234:5678 registry.test', 'docker login "-p""1234:5678" registry.test', 'docker login -u bob "-p"80 registry.test', 'docker run alpine && mysql "-p"1234:5678'])
+    expect(redact(login)).not.toMatch(/1234:5678|"-p"80/)
   expect(redact(`\u4f7f\u7528 -p${CANARY}\uff0c\u7136\u540e`)).not.toContain(CANARY)
 })
 
@@ -535,6 +539,9 @@ test('a line that hides nothing keeps its wide signs when a newer rule hides ano
     }
   expect(questionIn(`Run tool -phunter22x first.\n\nIs password\uff1ahunter22 right?`)).toBe('Is password:[hidden]')
   expect(redact('Press the key\uff1aEnter\nPress the key:Enter')).toBe('Press the key\uff1aEnter\nPress the key:Enter')
+  expect(redact('password\uff1ahunter2\nPress the key\uff1aEnter\nPress the key:Enter')).toBe('password:[hidden]\nPress the key\uff1aEnter\nPress the key:Enter')
+  expect(redact('password\uff1ahunter2\nPress the key:Enter\nPress the key\uff1aEnter')).toBe('password:[hidden]\nPress the key:Enter\nPress the key\uff1aEnter')
+  expect(redact('setPassword(\n  "hunter2"\n)\nPress the key\uff1aEnter\nPress the key:Enter')).toBe('setPassword([hidden])\nPress the key\uff1aEnter\nPress the key:Enter')
 })
 
 test('the rest of a password joined to -p is hidden when a part of it is hidden first', () => {
