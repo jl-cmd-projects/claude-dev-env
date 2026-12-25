@@ -389,6 +389,9 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
       expect({ open, last, isLeaked: redact(cut).includes('plum') }).toEqual({ open, last, isLeaked: false })
     }
   }
+  for (const said of ['Replace <token>. It returns Promise<Password>.\nsecret: |\n  <token>abc</token>\n  plum orchard\n', 'Replace <token> here: curl -u "admin:<token>abc</token> plum" https://a.test and set <password>.\n']) {
+    expect(redact(`${said}${'All merged.\n'.repeat(1500)}`)).not.toContain('plum')
+  }
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
