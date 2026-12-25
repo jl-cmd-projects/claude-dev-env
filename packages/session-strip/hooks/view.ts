@@ -1,5 +1,6 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
 import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, shortRequest } from './plain.ts'
+import { isLeftOver } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
 export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
@@ -27,14 +28,14 @@ export const actionsOf = (journal: Journal): readonly Action[] => {
 }
 
 export function stepsOf(journal: Journal, actions: readonly Action[] = journal.actions): StepView[] {
-  const isShown = (step: RecordStep): boolean => step.title !== '' || step.origin === 'grouped'
+  const isShown = (step: RecordStep): boolean => !isLeftOver(step) && (step.title !== '' || step.origin === 'grouped')
   return journal.steps.filter(isShown).map(step => {
     const held = actions.filter(action => action.stepId === step.id)
     return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, actions: held }
   })
 }
 
-export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== ''
+export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && !isLeftOver(step)
 
 export function givenName(said: string, most: number): string {
   const words = said.replace(CURLY_APOSTROPHE, "'").replace(PLACE_IN_PLAN, '')

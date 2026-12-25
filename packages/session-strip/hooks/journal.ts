@@ -47,7 +47,7 @@ const statusFrom = (word: string, fallback: RecordStatus): RecordStatus => (isSt
 function pairs(old: readonly RecordStep[], items: readonly PlanItem[]): (RecordStep | undefined)[] {
   const unclaimed = new Set(old)
   const claim = (step: RecordStep | undefined): RecordStep | undefined => (step && unclaimed.delete(step) ? step : undefined)
-  const byWords = items.map(planItem => claim(old.find(step => step.title === planItem.title && unclaimed.has(step))))
+  const byWords = items.map(planItem => claim(old.find(step => step.title !== '' && step.title === planItem.title && unclaimed.has(step))))
   return byWords.map((step, index) => step ?? (old.length === items.length ? claim(old[index]) : undefined))
 }
 
@@ -102,16 +102,16 @@ function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>)
   return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }
 }
 
-function resumePaused(journal: Journal): Journal {
+function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
   const paused = journal.steps.findLast(step => step.status === 'paused')
-  return paused ? enter(journal, paused.id) : journal
+  return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
 }
 
 function taskDeleted(journal: Journal, id: string): Journal {
   const plan = journal.steps.filter(step => step.origin === 'plan' && step.id !== id)
   const left = withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) })
-  return id === journal.currentStepId ? resumePaused(enter(left, '')) : left
+  return id === journal.currentStepId ? backToPaused(enter(left, '')) : left
 }
 
 type TaskChange = { id: string; title: string; status: string }
@@ -127,7 +127,7 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const wording = isRenamed ? { title: change.title, short: '' } : {}
   if (change.status === 'in_progress') return enter(withLiveNames(journal, withStep(listed, id, wording)), id)
   const updated = withLiveNames(journal, withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) }))
-  return id === journal.currentStepId ? resumePaused(updated) : updated
+  return id === journal.currentStepId ? backToPaused(updated) : updated
 }
 
 const learn = (journal: Journal, stepId: string, learned: string): Journal =>
@@ -161,15 +161,17 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   if (!event.goal || (journal.goal && !event.isCommand && isFollowUp(event.goal))) return { ...journal, question: '' }
-  const steps = journal.steps.some(isUnfinishedPlan) ? journal.steps.filter(step => step.origin !== 'grouped') : []
-  const keptIds = new Set(steps.map(step => step.id))
+  const isMidPlan = journal.steps.some(isUnfinishedPlan)
+  const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
+  const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
+  const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
   return {
     ...EMPTY_JOURNAL,
     ask: journal.ask + 1,
     serial: journal.serial,
     request: event.request,
     goal: event.goal,
-    steps,
+    steps: carried,
     actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
     currentStepId: keptIds.has(journal.currentStepId) ? journal.currentStepId : '',
   }
@@ -177,7 +179,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
 
 function turnStarted(journal: Journal): Journal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
-  const isMidPlan = current?.origin === 'plan' && current.status === 'in_progress'
+  const isMidPlan = current?.origin === 'plan' && (current.status === 'in_progress' || current.status === 'paused')
   return { ...journal, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
 }
 

@@ -1,15 +1,12 @@
 import type { State, Status, Step } from '../types'
+import type { PlanItem } from './calls.ts'
 import { HIDDEN, closingPart, redact } from './redact.ts'
 import { clip } from './text.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
-export type Listed = { content: string; status: string }
 
 export type Event =
-  | { kind: 'listed'; items: readonly Listed[] }
-  | { kind: 'moved'; advance: boolean; done: readonly number[]; start: number }
-  | { kind: 'created'; id: string; content: string }
-  | { kind: 'changed'; id: string; content: string; status: string }
+  | { kind: 'listed'; items: readonly PlanItem[] }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'replied' }
@@ -61,40 +58,17 @@ export const clean = (value: unknown): string => (typeof value === 'string' ? cl
 
 const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
 
-function onlyCurrent(steps: readonly Step[], currentId: string | undefined): Step[] {
-  const kept = currentId ?? steps.find(step => step.status === 'in_progress')?.id
+function onlyCurrent(steps: readonly Step[]): Step[] {
+  const kept = steps.find(step => step.status === 'in_progress')?.id
   return steps.map(step => (step.status === 'in_progress' && step.id !== kept ? { ...step, status: 'pending' } : step))
 }
 
-function listed(items: readonly Listed[]): Step[] {
-  const steps = items.map((item, index): Step => ({ id: String(index + 1), content: clean(item.content), status: isStatus(item.status) ? item.status : 'pending' }))
-  return onlyCurrent(
-    steps.map((step, index) => (items[index]?.status === 'deleted' ? { ...step, content: '' } : step)),
-    undefined,
-  )
-}
-
-function moved(steps: readonly Step[], event: Extract<Event, { kind: 'moved' }>): Step[] {
-  const finished = steps.map((step, index): Step =>
-    event.done.includes(index + 1) || (event.advance && step.status === 'in_progress') ? { ...step, status: 'completed' } : step,
-  )
-  const named = finished[event.start - 1]
-  const chosen = named?.content ? named : event.advance ? finished.find(step => step.content && step.status === 'pending') : undefined
-  if (!chosen) return finished
-  return onlyCurrent(
-    finished.map(step => (step === chosen ? { ...step, status: 'in_progress' } : step)),
-    chosen.id,
-  )
-}
-
-function changed(steps: readonly Step[], event: Extract<Event, { kind: 'changed' }>): Step[] {
-  if (event.status === 'deleted') return steps.filter(step => step.id !== event.id)
-  const next = steps.map(step =>
-    step.id === event.id && (step.content || clean(event.content))
-      ? { ...step, content: clean(event.content) || step.content, status: isStatus(event.status) ? event.status : step.status }
-      : step,
-  )
-  return onlyCurrent(next, event.status === 'in_progress' && next.some(step => step.id === event.id && step.content) ? event.id : undefined)
+function listed(items: readonly PlanItem[]): Step[] {
+  const steps = items.map((item, index): Step => {
+    const content = item.status === 'deleted' ? '' : clean(item.title)
+    return { id: String(index + 1), content, status: content && isStatus(item.status) ? item.status : 'pending' }
+  })
+  return onlyCurrent(steps)
 }
 
 const unfinished = (steps: readonly Step[]): Step[] => steps.filter(step => step.content && step.status !== 'completed')
@@ -126,13 +100,6 @@ export function reduce(state: State, event: Event): State {
   switch (event.kind) {
     case 'listed':
       return { ...state, steps: listed(event.items) }
-    case 'moved':
-      return { ...state, steps: moved(state.steps, event) }
-    case 'created':
-      if (state.steps.some(step => step.id === event.id)) return state
-      return { ...state, steps: [...state.steps, { id: event.id, content: clean(event.content), status: 'pending' }] }
-    case 'changed':
-      return { ...state, steps: changed(state.steps, event) }
     case 'asked':
       return { ...state, ask: clean(event.question) || state.ask }
     case 'answered':
@@ -245,9 +212,6 @@ export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unkn
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
 
-const listedFrom = (value: unknown): Listed[] =>
-  listOf(value).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
-
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 function shortName(safe: string): string {
@@ -294,28 +258,6 @@ export function questionAsked(call: ToolCall): string {
 
 export const isRefused = (answer: { deny?: string; isError?: boolean; result?: unknown }): boolean =>
   answer.deny !== undefined || answer.isError === true || record(answer.result)['success'] === false
-
-export function taskEvent(call: ToolCall, result: unknown): Event | null {
-  const tool = text(call.tool)
-  if (call.agentId !== undefined) return null
-  if (tool.endsWith('__update_plan')) {
-    if (Array.isArray(call['items'])) return { kind: 'listed', items: listedFrom(call['items']) }
-    const done = call['done']
-    return {
-      kind: 'moved',
-      advance: call['advance'] === true,
-      done: Array.isArray(done) ? done.filter((position): position is number => typeof position === 'number') : [],
-      start: typeof call['start'] === 'number' ? call['start'] : 0,
-    }
-  }
-  if (tool === 'TodoWrite') return { kind: 'listed', items: listedFrom(call['todos']) }
-  if (tool === 'TaskUpdate') return { kind: 'changed', id: text(call['taskId']), content: text(call['subject']), status: text(call['status']) }
-  if (tool === 'TaskCreate') {
-    const task = record(record(result)['task'])
-    return typeof task['id'] === 'string' ? { kind: 'created', id: task['id'], content: text(task['subject']) } : null
-  }
-  return null
-}
 
 const AUTOMATED_ORIGINS = ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin']
 
