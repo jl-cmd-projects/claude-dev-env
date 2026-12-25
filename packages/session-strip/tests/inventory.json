@@ -219,6 +219,7 @@
   { "behaviour": "a check that failed has no finished bar piece once the change goes on", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a check that failed has no finished bar piece once the change goes on"] },
   { "behaviour": "step titles in wide characters keep every step row on the screen", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["step titles in wide characters keep every step row on the screen"] },
   { "behaviour": "a step the new request adds is current, never an old one", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a step the new request adds is current, never an old one"] },
+  { "behaviour": "an old step in the same move as a new one is never the current one", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["an old step in the same move as a new one is never the current one"] },
   { "behaviour": "with no plan the moves tell looking, changing and checking apart", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["with no plan the moves tell looking, changing and checking apart"] },
   { "behaviour": "a yes to more work starts the moves again", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a yes to more work starts the moves again"] },
   { "behaviour": "the goal never asks for more than the person did", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["the goal never asks for more than the person did"] },
@@ -250,6 +251,8 @@
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
   ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" },
+  { "behaviour": "a request that is not one clear order shows no line of its own", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a request that is not one clear order shows no line of its own"] },
+  { "behaviour": "a message sent while Claude works takes the old request off the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a message sent while Claude works takes the old request off the line"] },
   { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
     "the goal, the current work and the moves take the words given, cut to their limits",
     "no filler, chat or first person reaches the row",

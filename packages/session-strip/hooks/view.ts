@@ -53,7 +53,7 @@ export function givenName(said: string, most: number): string {
 
 const gainOf = ({ adds }: Journal): string => (isUnderWay(adds) ? '' : givenName(adds, ADDS_WORDS))
 
-export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequest(journal.goal || journal.request, GOAL_WORDS)
+export const goalOf = (journal: Journal): string => gainOf(journal) || (journal.isGoalUnclear ? '' : shortRequest(journal.goal || journal.request, GOAL_WORDS))
 
 export const hasWork = (journal: Journal): boolean => journal.request !== '' || journal.steps.length > 0 || journal.actions.length > 0
 
