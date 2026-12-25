@@ -5,10 +5,8 @@ Registered on ``Artifact|Skill|mcp__claude-artifacts__guide``. It adds one parag
 when a session starts a new artifact page. A page someone watches updates
 itself, and a status or progress report, one flow, one comparison or an
 explainer is drawn fresh, both as ``docs/templates/artifact-page/README.md``
-says. Questions for a person use ``decision.html`` beside it. A multi-part
-plan or evidence is an html-plan page from
-``docs/templates/html-plan/README.md``. Every other page picks its template
-from ``docs/templates/artifact-page/README.md``:
+says. Questions for a person use ``decision.html`` beside it. Every other page
+picks its template from ``docs/templates/artifact-page/README.md``:
 
 ::
 
@@ -38,7 +36,6 @@ from hooks_constants.artifact_template_pointer_constants import (
     ARTIFACT_TEMPLATE_PATH,
     ARTIFACT_TOOL_NAME,
     GUIDE_TOOL_NAME,
-    HTML_PLAN_TEMPLATE_README_PATH,
     PACKAGE_ROOT_DIRECTORY,
     POINTER_TEXT_TEMPLATE,
     SKILL_NAME_INPUT_KEY,
@@ -111,7 +108,6 @@ def decide_hook_output(all_hook_fields: dict[str, object]) -> dict[str, object] 
         HOOK_SPECIFIC_OUTPUT_KEY: {
             HOOK_EVENT_NAME_KEY: PRE_TOOL_USE_EVENT_NAME,
             ADDITIONAL_CONTEXT_KEY: POINTER_TEXT_TEMPLATE.format(
-                path_of_plan_readme=installed_template_path(HTML_PLAN_TEMPLATE_README_PATH),
                 path_of_page_readme=installed_template_path(ARTIFACT_TEMPLATE_PATH),
             ),
         }
