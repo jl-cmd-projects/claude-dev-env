@@ -75,13 +75,16 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const givenUpIds = new Set(journal.steps.filter(step => step.origin === 'plan' && !planIds.has(step.id)).map(step => step.id))
   const steps = stepsOf(journal).filter(step => !givenUpIds.has(step.id))
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
-  const inOrder = spans.flatMap(span => span.steps)
+  const oldIds = new Set(journal.steps.filter(step => step.isFromLastAsk).map(step => step.id))
+  const isAllOld = [...planIds].every(id => oldIds.has(id))
+  const isOwn = (step: StepView): boolean => !isAllOld || planIds.has(step.id)
+  const inOrder = spans.flatMap(span => span.steps).filter(step => isOwn(step) && (step.status === 'in_progress' || !oldIds.has(step.id)))
   const current = inOrder.at(currentIn(inOrder))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])
   return spans.map((span, index) => ({
     id: String(index),
     label: labels[index] ?? '',
-    mark: isWorking && span.steps.some(step => step === current) ? 'now' : span.steps.every(step => step.status === 'completed') ? 'done' : 'planned',
+    mark: isWorking && span.steps.some(step => step === current) ? 'now' : span.steps.filter(isOwn).every(step => step.status === 'completed') ? 'done' : 'planned',
     steps: span.steps,
   }))
 }
@@ -105,6 +108,7 @@ function actNames(journal: Journal): readonly string[] {
 
 const isBroken = ({ outcome }: Action): boolean => outcome === 'failed' || outcome === 'stopped'
 
+const allOpen = (steps: readonly StepView[]): StepView[] => steps.map(step => ({ ...step, status: 'pending' }))
 const leftOpen = (steps: readonly StepView[]): StepView[] => steps.map((step, index) => (index === steps.length - 1 ? { ...step, status: 'pending' } : step))
 
 function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
@@ -119,8 +123,9 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   return actNames(journal).map((label, index) => {
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
     if (index === now && isWorking) return { id: String(index), label, mark: 'now', steps }
-    if (index === now || (index === MAKE && held[index]?.every(isBroken))) return { id: String(index), label, mark: 'planned', steps: leftOpen(steps) }
-    return { id: String(index), label, mark: index <= now && steps.length > 0 ? 'done' : 'planned', steps }
+    if (index > now || (index === MAKE && held[index]?.every(isBroken))) return { id: String(index), label, mark: 'planned', steps: allOpen(steps) }
+    if (index === now) return { id: String(index), label, mark: 'planned', steps: leftOpen(steps) }
+    return { id: String(index), label, mark: steps.length > 0 ? 'done' : 'planned', steps }
   })
 }
 
