@@ -140,6 +140,7 @@ _LINES_THAT_LOAD_NO_FILE = (
     "draw() // import './trailing.ts'",
     "import type /* a row */ { Row as Bar } from './described.ts'",
     "function rest() { /* import './inner.ts' */ }",
+    "draw() /*\n import './below.ts'\n*/",
     "const plain = (row) => row.replace(/[*`]/g, '')\n// import './plain.ts'",
     "/*\n * import './blocked.ts'\n */",
 )
@@ -154,6 +155,7 @@ _LINES_THAT_LOAD_A_FILE = (
     "const site = 'https://a.example'; import './linked.ts'",
     "const trim = (row) => row.replace(/\\/*$/, '')\nimport './trimmed.ts'",
     "const glob = 'src /**'\nimport './globbed.ts'",
+    "const open = ' /*'; import './between.ts'; const close = '*/'",
     "const all = 'src/**'; import './starred.ts'; const end = '**/'",
 )
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"

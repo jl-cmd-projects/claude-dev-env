@@ -39,9 +39,16 @@ BUILT_SUFFIX = ".js"
 OWN_IMPORT_PATTERN = re.compile(
     r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
 )
-COMMENT_PATTERN = re.compile(
-    r"(?<![^\s;,{}()])(?://.*|/\*.{0,300}?\*/)|^[ \t]*/\*[\s\S]*?(?:\*/|\Z)",
-    re.MULTILINE,
+STRING_PATTERN = (
+    r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]?|[^`\\])*(?:`|\Z)"""
+)
+SEARCH_LITERAL_PATTERN = (
+    r"(?:(?<=[(,=:\[!&|?;])|(?<=[(,=:\[!&|?;]\s)|(?<==>\s)|(?<=\n\s\s)|(?<=\breturn\s))"
+    r"/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/"
+)
+LITERAL_OR_COMMENT_PATTERN = re.compile(
+    rf"({STRING_PATTERN}|{SEARCH_LITERAL_PATTERN})"
+    r"|(?<![^\s;,{}()])(?://.*|/\*[\s\S]*?(?:\*/|\Z))"
 )
 TYPE_IMPORT_PATTERN = re.compile(
     r"\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
