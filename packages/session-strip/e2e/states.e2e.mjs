@@ -152,7 +152,7 @@ describe('live strip', { concurrency: 8 }, () => {
     set.session.say(REQUEST)
     await set.reaches(1)
     await set.session.interrupt()
-    await set.session.reads(`${ROW.stopped} ▶ Rebuild the login`)
+    await set.session.reads(`${ROW.stopped} ○ Rebuild the login`)
   })
 
   test('a turn that ends on an error reads stopped', async t => {

@@ -21,6 +21,7 @@ operator's desktop comes last, when a person wants to look.
 
 | Goal | Route | Reference |
 | --- | --- | --- |
+| Say how a mod looks in the desktop app | Run the app itself. This is the one way to make that claim | [mod-in-desktop-app](../mod-in-desktop-app/SKILL.md) |
 | Test a mod, or check a fix, with no person | Drive it in a pseudo-terminal and read the captures | [cloud-drive.md](references/cloud-drive.md) |
 | Let the operator watch the mod on their own screen | Open a desktop window from a Remote Control session | [desktop-window.md](references/desktop-window.md) |
 | Prove what the operator's window shows | Capture that window to a PNG | [desktop-capture.md](references/desktop-capture.md) |
@@ -58,6 +59,6 @@ Each row is one thing an agent does to a mod, and the input that does it. The by
 
 ## Limits
 
-- The cloud route proves the mod's screens. It runs a mock model, so it proves nothing about model output.
+- The cloud route proves the mod's screens in a terminal. It runs a mock model, so it proves nothing about model output.
 - Drive input with the mod repository's driver, in the cloud or on the operator's PC. The desktop window is for looking only.
 - A screen that needs the operator's account, files or network stays on the desktop route.

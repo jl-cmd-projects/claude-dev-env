@@ -237,6 +237,7 @@ that carry them.
 | `grok-spawn` | Spawn headless grok worker fleets through preflight and batch spawn |
 | `handoff` | Pause work and write a first-person handoff for a new session in a different environment |
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
+| `mod-in-desktop-app` | Run the Claude desktop app with no sign-in and save the window it draws for a mod |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
 | `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents. `/orchestrator-refresh` routes to its refresh reference |
 | `pr-lifecycle` | Steps to open, split, review, publish, or merge a pull request |
