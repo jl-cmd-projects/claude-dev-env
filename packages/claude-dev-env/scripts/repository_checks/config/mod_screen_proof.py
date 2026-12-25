@@ -39,16 +39,17 @@ BUILT_SUFFIX = ".js"
 OWN_IMPORT_PATTERN = re.compile(
     r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
 )
-UNLOADED_IMPORT_PATTERN = re.compile(
-    r"^[ \t]*//.*|^[ \t]*/\*[\s\S]*?(?:\*/|\Z)"
-    r"|\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
-    r"|\s+(?!from\s*['\"])[\w$]+)"
+COMMENT_PATTERN = re.compile(
+    r"(?<![^\s;,{}()])//.*|^[ \t]*/\*[\s\S]*?(?:\*/|\Z)", re.MULTILINE
+)
+TYPE_IMPORT_PATTERN = re.compile(
+    r"\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
+    r"|\s+[\w$]+)"
     r"|\s*\{\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?"
-    r"(?:\s*,\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?)*\s*,?\s*\})"
+    r"(?:\s*,\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?)*(?:\s*,)?\s*\})"
     r"\s*from\s*['\"][^'\"\n]+['\"]"
     r"|\btypeof\s+import\s*\([^()]*\)"
-    r"|\bimport\s*\([^()]*\)\s*\.\s*(?!catch\b|finally\b|then\b|\s)",
-    re.MULTILINE,
+    r"|\bimport\s*\([^()]*\)\s*\.\s*(?!catch\b|finally\b|then\b|\s)"
 )
 
 PICTURE_TOOL_PATTERN = re.compile(
@@ -123,7 +124,7 @@ FALSE_MATCH_ADVICE = (
     "where a reviewer sees it"
 )
 UNREVIEWED_FILE_MESSAGE = (
-    "defect: this check finds no module of the mod that imports this file; if it shows how the "
+    "defect: this check finds no module of the mod that loads this file; if it shows how the "
     f"mod looks, delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; if it "
     f"does not, or the mod ships it, add its path to ALL_REVIEWED_PATHS in {CONSTANTS_PATH}, "
     "where a reviewer sees it"

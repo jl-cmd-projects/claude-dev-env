@@ -135,7 +135,9 @@ _LINES_THAT_LOAD_NO_FILE = (
     "export type * from './spread.ts'",
     "type Look = typeof import('./queried.ts')",
     "type Tone = import('./reached.ts').Tone",
+    "import {\n  type Row as Cell, // a row, then { a mark }\n  type Mark as Dot,\n} from './explained.ts'",
     "// import './noted.ts'",
+    "draw() // import './trailing.ts'",
     "/*\n * import './blocked.ts'\n */",
 )
 _LINES_THAT_LOAD_A_FILE = (
@@ -146,9 +148,10 @@ _LINES_THAT_LOAD_A_FILE = (
     "export type Row = string",
     "export { rows } from './after-type.ts'",
     "import('./later.ts').then(show)",
+    "const site = 'https://a.example'; import './linked.ts'",
     "const all = 'src/**'; import './starred.ts'; const end = '**/'",
 )
-_UNREVIEWED = "defect: this check finds no module of the mod that imports this file"
+_UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
 _STAND_IN = "defect: this file mocks a call or answers as a server in place of the thing under test"
 _NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
