@@ -1041,6 +1041,31 @@ test('saved options stay when the marketplace copy beside an account-synced plug
     assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { model: 'opus', pluginConfigs });
 });
 
+test('the plugin is installed again when its saved options cannot be put back', (context) => {
+    const claudeRoot = mkdtempSync(join(tmpdir(), 'claude-home-'));
+    context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
+    const warnings = context.mock.method(console, 'warn', () => {});
+    const settingsPath = join(claudeRoot, 'settings.json');
+    writeFileSync(settingsPath, JSON.stringify({ pluginConfigs: { [PSTACK_PLUGIN_IDENTIFIER]: { options: { theme: 'dark' } } } }));
+    let isRemoved = false;
+    const runner = recordingRunner((executable, commandArguments) => {
+        if (commandArguments.includes('remove')) {
+            isRemoved = true;
+            writeFileSync(settingsPath, '[]');
+        }
+        return isRemoved
+            ? { status: 0, stderr: '' }
+            : { status: 1, stderr: 'Source path does not exist: plugins/pstack' };
+    });
+    installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(runner.calls.at(-1).commandArguments[1], 'install');
+    assert.match(warnings.mock.calls[0].arguments[0], /Could not put saved plugin options back/);
+});
+
 test('should leave pstack to the account sync in a cloud session that holds only an orphaned copy', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
     const orphanedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.55');

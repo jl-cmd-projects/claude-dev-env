@@ -698,12 +698,13 @@ function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
  * Run a plugin removal and put back each saved plugin option it dropped.
  *
  * `claude plugin uninstall` and `claude plugin marketplace remove` both delete
- * the `pluginConfigs` entry of every plugin they take out. Each such removal
- * here is followed by the same plugin from another copy, so the options a
- * person saved still apply.
+ * the `pluginConfigs` entry of every plugin they take out. Every dropped entry
+ * comes back, including one for a plugin this run does not install again. When
+ * the entries cannot be put back, a warning names the settings file and the
+ * caller goes on, so the plugin is still installed again.
  *
  * @template Outcome
- * @param {string|undefined} homeDirectory The host's home, which holds its settings file.
+ * @param {string|undefined} homeDirectory The Claude home, which holds the settings file. Without one, only the removal runs.
  * @param {() => Outcome} runRemoval The step that runs the removal commands.
  * @returns {Outcome} What the removal step returned.
  */
@@ -713,16 +714,22 @@ function keepPluginOptions(homeDirectory, runRemoval) {
     const { pluginConfigs: savedConfigs } = loadClaudeSettingsObject(settingsPath);
     const outcome = runRemoval();
     if (!isPlainObject(savedConfigs)) return outcome;
+    try {
+        restorePluginConfigs(settingsPath, savedConfigs);
+    } catch (error) {
+        console.warn(`Could not put saved plugin options back in ${settingsPath}: ${error.message}`);
+    }
+    return outcome;
+}
+
+function restorePluginConfigs(settingsPath, savedConfigs) {
     const settingsText = readClaudeSettingsText(settingsPath);
     const settings = loadClaudeSettingsObject(settingsPath, settingsText);
     const remainingConfigs = settings.pluginConfigs ?? {};
-    if (Object.keys(savedConfigs).every(eachIdentifier => Object.hasOwn(remainingConfigs, eachIdentifier))) {
-        return outcome;
-    }
+    if (Object.keys(savedConfigs).every(eachIdentifier => Object.hasOwn(remainingConfigs, eachIdentifier))) return;
     settings.pluginConfigs = { ...savedConfigs, ...remainingConfigs };
     const indentation = hostConfigurationIndent(settingsText, '    ');
     writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
-    return outcome;
 }
 
 function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, environment, runCommand) {
@@ -804,7 +811,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
             );
         }
     }
-    const isHostAbsent = keepPluginOptions(homeDirectory, () => plan.removalCommands.some(
+    const claudeHomeDirectory = host === 'claude' ? homeDirectory : undefined;
+    const isHostAbsent = keepPluginOptions(claudeHomeDirectory, () => plan.removalCommands.some(
         eachCommand => namesAnAbsentCommand(runCommand(executable, [...eachCommand], {
             environment: commandEnvironment,
         })),
