@@ -35,8 +35,10 @@ export const isFromApp = (step: { id: string }): boolean => step.id.startsWith(A
 
 export const isInHand = (journal: Journal, step: RecordStep): boolean => step.status === 'in_progress' || (step.status === 'paused' && step.id === journal.currentStepId)
 
+export const isSetAside = (step: RecordStep): boolean => Boolean(step.aside)
+
 export const planIn = (journal: Journal): Listed[] =>
-  journal.steps.filter(step => step.origin === 'plan').map(step => ({ id: step.id, title: step.title, status: isInHand(journal, step) ? 'in_progress' : step.status }))
+  journal.steps.filter(step => step.origin === 'plan' && step.aside !== 'before').map(step => ({ id: step.id, title: step.title, status: isInHand(journal, step) && !isSetAside(step) ? 'in_progress' : step.status }))
 
 export const withStep = (journal: Journal, id: string, change: Partial<RecordStep>): Journal => ({
   ...journal,

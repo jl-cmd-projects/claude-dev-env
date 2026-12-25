@@ -5,7 +5,7 @@ import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, q
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { forget, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -25,6 +25,7 @@ function relist($: EngineInterface): Promise<unknown> {
 }
 
 let changes = 0
+let isInterrupted = false
 let reading: Promise<void> = Promise.resolve()
 
 async function follow($: EngineInterface, change: PlanChange, seen: number): Promise<void> {
@@ -52,7 +53,8 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
   const label = said.trim() ? await $.model.classify(said, [FINISHED, LEFT]).catch(() => undefined) : undefined
   await reading
   if (!isCurrent()) return
-  const outcome = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
+  const verdict = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
+  const outcome = verdict === 'done' && (await hasSetAside($)) ? 'none' : verdict
   if (outcome === 'done') {
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
@@ -122,23 +124,33 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      isInterrupted = false
       await apply($, { kind: 'started' })
       await noteTurn($, e.text)
+      await relist($)
       await update($, notice, () => '')
     }
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    await noteEnding($, e)
+    const isStopped = e.agentId === undefined && isInterrupted
+    const reason = isStopped ? 'aborted' : e.reason
+    await noteEnding($, { ...e, reason })
     if (e.agentId === undefined) {
       const turn = ++turns
-      await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
+      await relist($)
+      await apply($, { kind: 'finished', answer: e.answer, reason })
       const isChecking = async () => turn === turns && standing(await read($, state), false) === 'checking'
       const settle = () => judge($, e.answer, () => turn === turns)
       if (await isChecking()) void settle().catch(() => undefined)
       else void reading.then(isChecking).then(isLate => isLate && settle()).catch(() => undefined)
     }
+    return next(e)
+  })
+
+  on('classic.Interrupt', async (_, e, next) => {
+    isInterrupted = true
     return next(e)
   })
 

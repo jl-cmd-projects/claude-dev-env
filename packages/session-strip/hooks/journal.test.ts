@@ -42,7 +42,7 @@ test('a scripted run leaves its steps, actions and helpers in the record', () =>
   expect(actions(journal)).toEqual(['Step A: Read login.ts passed', 'Step A: Helper: survey running', 'Step B: Run the tests failed'])
   expect(journal.actions[1]?.helpers).toEqual([{ id: 'h1', isRunning: true }])
   expect(journal.actions[1]?.helperCalls).toBe(2)
-  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, started('left'), { kind: 'turnEnded', isAnswered: true, question: 'Ship it today?' }], journal)
+  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, started('left'), { kind: 'turnEnded', isAnswered: true, isStopped: false, question: 'Ship it today?' }], journal)
   expect([closed.actions[1]?.outcome, closed.actions.at(-1)?.outcome]).toEqual(['passed', 'stopped'])
   expect([closed.ending, closed.question]).toEqual(['finished', 'Ship it today?'])
 })
@@ -134,13 +134,33 @@ test('an action with two helpers stays running until both have ended', () => {
 })
 
 test('an interrupted turn stops a helper action that never got its helper, and leaves a running helper alone', () => {
-  const cut = run([asked('Make the login test pass today'), started('never', 'helper'), started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'turnEnded', isAnswered: false, question: '' }])
+  const cut = run([asked('Make the login test pass today'), started('never', 'helper'), started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }])
   expect(cut.actions.map(action => [action.id, action.outcome])).toEqual([['never', 'stopped'], ['survey', 'running']])
   expect(run([asked('review the signup page', true)], cut).actions.map(action => action.id)).toEqual(['survey'])
 })
 
+test('a stopped plan shows no running step, leaves with the next request, and comes back when it is picked up', () => {
+  const shown = (journal: Journal): string[] => planIn(journal).map(step => `${step.status} ${step.title}`)
+  const stop: JournalEvent = { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }
+  const cut = run([asked('Rebuild the checkout page'), { kind: 'turnStarted' }, planned('in_progress', 'pending'), stop])
+  expect(shown(cut)).toEqual(['paused Step A', 'pending Step B'])
+  const next = run([asked('What time is it?'), { kind: 'turnStarted' }], cut)
+  expect(shown(next)).toEqual([])
+  expect(shown(run([stop], next))).toEqual([])
+  expect(shown(run([planned('completed', 'in_progress')], next))).toEqual(['completed Step A', 'in_progress Step B'])
+})
+
+test('a helper that finishes its task after a stop leaves the other steps set aside', () => {
+  const tasks: JournalEvent[] = [{ kind: 'taskAdded', id: '1', title: 'Build it' }, { kind: 'taskAdded', id: '2', title: 'Test it' }]
+  const stop: JournalEvent = { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }
+  const cut = run([asked('Rebuild the checkout page'), { kind: 'turnStarted' }, ...tasks, { kind: 'taskChanged', id: '1', title: '', status: 'in_progress', isHelper: false }, stop])
+  const helped = run([{ kind: 'taskChanged', id: '2', title: '', status: 'completed', isHelper: true }], cut)
+  expect(planIn(helped).map(step => `${step.status} ${step.title}`)).toEqual(['paused Build it', 'completed Test it'])
+  expect(planIn(run([{ kind: 'turnStarted' }], helped)).map(step => step.title)).toEqual(['Test it'])
+})
+
 test('the end of a turn leaves a run action running while its helper runs', () => {
-  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, question: '' }])
+  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, isStopped: false, question: '' }])
   expect(closed.actions.map(action => [action.id, action.outcome])).toEqual([['msg', 'running']])
 })
 
@@ -271,7 +291,7 @@ test('the record hides every text it is handed, task ids used as words included'
     { kind: 'said', intention: said, learned: said },
     labels(1, { adds: said, moves: [{ label: said, stepIds: [said] }], shortSteps: [{ stepId: 'plan:1', short: said }], doing: said, learned: said }),
   ])
-  const ended = run([{ kind: 'turnEnded', isAnswered: true, question: said }], journal)
+  const ended = run([{ kind: 'turnEnded', isAnswered: true, isStopped: false, question: said }], journal)
   expect(JSON.stringify([journal, ended])).not.toContain(FAKE)
   expect(journal.steps.map(step => step.id)).toContain(`task:password=${HIDDEN}`)
   expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
