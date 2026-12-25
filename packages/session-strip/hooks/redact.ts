@@ -262,21 +262,22 @@ const BY_NAME: Layer = { stages: STAGES, run: LONG_RUN, isGenerated: looksGenera
 const LABEL_ENDS = '[*_`\\u201d\\u2019]{0,4}'
 const WIDE_NOTE = `${GAP}{0,3}\\uff08[^\\uff08\\uff09\\r\\n]{0,60}\\uff09`
 const SAID_AND_HIDDEN = `\\s+\\[hidden\\](?:${GAP}{1,3}to\\b)?`
-const SIGN_AFTER_A_NOTE = `(?:(?:${SAID_AND_HIDDEN})?${WIDE_NOTE}[*\`]{0,3}${GAP}{0,3}|${SAID_AND_HIDDEN}${GAP}{0,3}(?=[*\`]{0,3}[\\uff1a\\uff1d]))?[*\`]{0,3}[:=\\uff1a\\uff1d]{1,3}[*\`]{0,3}\\s*`
-const STOP_ALONE = '[\\u3001\\u3002\\uff01\\uff0c\\uff1b\\uff1f.,;:=!?]+(?:\\s|$)'
-const SAID_AFTER_A_NOTE = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}(?:${SIGN_AFTER_A_NOTE}|${WIDE_NOTE}\\s*))(?!\\[hidden\\]|${STOP_ALONE})\\S+`, 'g')
+const SIGN_AFTER_A_NOTE = `(?:(?:${SAID_AND_HIDDEN})?${WIDE_NOTE}[*\`]{0,3}${GAP}{0,3}|${SAID_AND_HIDDEN}${GAP}{0,3}(?=[*\`]{0,3}[\\uff1a\\uff1d]))?[*\`]{0,3}[:=\\uff1a\\uff1d]{1,3}\\*{0,3}\\s*`
+const STOP_ALONE = '[\\u3001\\u3002\\uff01\\uff0c\\uff1b\\uff1f\\uff1a\\uff1d.,;:=!?*]+(?:\\s|$)'
+const SAID_AFTER_A_NOTE = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}(?:${SIGN_AFTER_A_NOTE}|${WIDE_NOTE}\\s*))(?!\\[hidden\\]|${STOP_ALONE})${SHELL_VALUE}`, 'g')
 const ANY_NOTE = `(?:[*_\`"'\\\\\\u201d\\u2019]{0,4})(?:${NOTE}|${WIDE_NOTE})`
 const WIDE_FORMS = [
   [NOTE, ANY_NOTE],
+  [EMPTY_OR_MARKED, `(?!${GAP}*\\[hidden\\])${EMPTY_OR_MARKED}`],
   [`${NOTE_BEFORE_EQUALS})?[*\`]{0,3}`, `${NOTE_BEFORE_EQUALS})?${LABEL_ENDS}`],
   [`(${NAMED}[*\`]{0,3}\\\\?["']`, `(${NAMED}(?:${ANY_NOTE})?[*\`]{0,3}\\\\?["']`],
 ] as const
 const inWideForm = (rule: RegExp): RegExp => new RegExp(WIDE_FORMS.reduce((source, [plain, wide]) => source.replaceAll(plain, wide), rule.source), rule.flags)
 const allInWideForm = (stages: readonly Stage[]): readonly Stage[] => stages.map(([reads, rules]) => [reads, rules.map(inWideForm)])
-const BY_WIDE_NAME: Layer = { ...BY_NAME, stages: allInWideForm(STAGES), last: allInWideForm(STAGES_ONCE_THE_REST_IS_HIDDEN) }
-const WIDE_CHARACTER = /[\uff08\uff1a\uff1d]/
-const SIGN_AFTER_A_LABEL = /[)\]_\u201d\u2019][*_`"'\\\u201d\u2019]{0,4}\s{0,3}[:=]/
-const BY_NOTE: Layer = { ...BY_NAME, stages: [['names', [SAID_AFTER_A_NOTE]]], last: [] }
+const BY_WIDE_NAME: Layer = { ...BY_NAME, stages: allInWideForm(STAGES), last: [...allInWideForm(STAGES_ONCE_THE_REST_IS_HIDDEN), ['names', [SAID_AFTER_A_NOTE]]] }
+const isWidened = (rule: RegExp): boolean => inWideForm(rule).source !== rule.source
+const onlyWidened = (stages: readonly Stage[]): readonly Stage[] => allInWideForm(stages.map(([reads, rules]) => [reads, rules.filter(isWidened)]))
+const BY_ADDED_FORMS: Layer = { ...BY_NAME, stages: onlyWidened(STAGES), last: [...onlyWidened(STAGES_ONCE_THE_REST_IS_HIDDEN), ['names', [SAID_AFTER_A_NOTE]]] }
 const BY_SHAPE: Layer = { stages: [['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], ['names', [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
 
 function withoutCodes(text: string): string {
@@ -388,7 +389,7 @@ function afterWideSigns(original: Readings, first: Readings): Readings {
   const found = new Set<string>()
   const read = (isDivided ? [joined, spaced] : [joined]).map(reading => masked(reading, BY_WIDE_NAME, found))
   const isMissingWords = read.some(({ wordCuts }) => wordCuts.length > 0)
-  const signed = reworded(layered(first, BY_NOTE), withPlainSigns)
+  const signed = reworded(first, withPlainSigns)
   const values = [...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), value.replace(/^\S+\s+/, ''), ...(isDivided ? value.split(/\s+/) : [])])
   const huntedIn = (held: Masked): Masked => {
     const seen = new Set<string>()
@@ -406,7 +407,8 @@ function hidden(text: string): Masked {
   const plain = joinedIn(uncoded)
   const original = { joined: { text: plain, wordCuts: [] }, spaced: { text: uncoded.replace(CONTROL, ' '), wordCuts: [] } }
   const first = layered(original, BY_NAME)
-  const named = WIDE_CHARACTER.test(plain) ? afterWideSigns(original, first) : SIGN_AFTER_A_LABEL.test(plain) ? layered(first, BY_WIDE_NAME) : first
+  const more = layered(first, BY_ADDED_FORMS)
+  const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, more) : more
   const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)
   const { joined } = reworded(shaped, said => said.replaceAll(SET_ASIDE, '-'))
   return joined.text === withPlainSigns(first.joined.text) ? first.joined : joined

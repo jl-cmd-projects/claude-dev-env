@@ -470,7 +470,10 @@ test('a value after a full-width note is hidden, also with no digit and after a 
         const said = `${label}${gap}\uff08main\uff09${sign}swordfish`
         expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
       }
-  for (const sign of ['\uff1a', '\uff1d']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
+  for (const sign of ['\uff1a', '\uff1d', ':', '=']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
+  for (const value of ['"my swordfish horse"', "'my swordfish'", '`my swordfish`', '\u201cmy swordfish\u201d', '"my swordfish']) expect(redact(`The password is\uff08main\uff09\uff1a${value}`)).not.toContain('swordfish')
+  for (const said of ['**password** {main}: my swordfish', '"password" (main)     : swordfish', '"password" (main) ?= swordfish', '**token** (main) ||= swordfish', '__token__ (main)+=swordfish', '`password` <main>: swordfish'])
+    expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
   expect(redact('The password to \uff08main\uff09 \uff1a swordfish horse')).not.toContain('swordfish')
   for (const mark of ['!', '?', '.', ',', ';', '\uff01']) expect(redact(`The password is\uff08main\uff09\uff1a${mark}swordfish`)).not.toContain('swordfish')
   for (const gap of ['', ' ']) expect(redact(`The password is${gap}\uff08hunter2\uff09 and it works`)).not.toContain('hunter2')
