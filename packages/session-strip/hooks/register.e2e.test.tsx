@@ -157,7 +157,8 @@ test('a secret in a step and in the closing message reaches neither the strip no
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: step, status: 'in_progress' }] } as never)
   await $.turn.complete({ answer: `${'a line of work\n'.repeat(900)}I ran ${step}\nThe deploy is still open.`, reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
-  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
+  await ui.press({ key: 'move:0' })
+  expect((await ui.find({ key: 'step:plan:1' }))?.props.label).toContain('log in with password=[hidden]')
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
   expect(asked.length).toBe(1)
   expect(asked[0]).toContain('The deploy is still open.')
@@ -229,6 +230,11 @@ const WORDS_CUT = [
   `Cookies:\n- fixed the banner\n\n${OPEN}`,
   `password: Zq7canary. ${OPEN}`,
   `password: Zq7canary\u2014pending`,
+  'password: "***"\u2014pending',
+  'The password is `***`\u2013unmerged',
+  'my\u0007passphrase is Zq7canary deploy pending',
+  'password\uff1apending\nStatus: pending',
+  "Ran tool x'-p'. The deploy is pending for the users' group.",
   `token: "refresh" bug, "deploy" pending`,
   'The token is not refreshed yet.',
   'Tests pass: 3 of 131.',
@@ -243,15 +249,27 @@ const WORDS_CUT = [
   `${WORK.repeat(1200)}password: Zq7canary. ${OPEN}\nThat is all.`,
   `${DASHES}BEGIN PRIVATE KEY-----\nZq7canary\n${OPEN}`,
   pem(OPEN),
+  `<token>${OPEN}</token>`,
+  'rotateToken("Zq7canary", "deploy pending")',
+  `password\uff1aZq7canary. ${OPEN}`,
+  'I ran setPassword("Zq7canary first. The deploy is still pending on "staging".',
+  `password\uff1dZq7canary\u2014pending`,
+  `password\uff1aZq7canary\u0000 pending`,
+  `The password is\uff1a\n\nZq7canary\n\n${OPEN}`,
 ]
 const ONLY_THE_VALUE_CUT = [
   'The new password is "Zq7canary".',
   'The new password is `Zq7canary`.',
   'The new password is:\n\nZq7canary\n',
   'All merged. password: "Zq7 canary"',
+  'All merged. password\uff1a "Zq7 canary".',
+  'All merged. password\uff1dZq7canary',
+  "Renamed getToken(the user's id) to getId. All merged.",
+  'I ran tool "-p"Zq7canary first.\nAll merged.',
   'All merged.\npassword:\n```\nZq7canary\n```',
   'I ran fetch -u "admin:Zq7 canary" https://a.test\nAll merged.',
   'I sent Authorization: Bearer Zq7canary\nAll merged.',
+  'I ran SetPassword("Zq7canary") and tool -pZq7canary\nAll merged.',
   `I made this key:\n${pem(`Proc-Type: 4,ENCRYPTED\n\n${KEY_LINE}\n${KEY_LINE}`)}\nAll merged.`,
   `password: see the notes, then go\n${WORK.repeat(900)}All merged.`,
   `${WORK.repeat(1200)}I ran log in with password=Zq7canary\nAll merged.`,
@@ -314,5 +332,219 @@ test('a refused step call leaves the list as it was', async ($, on) => {
   const ui = await $.ui.mount(band('desktop'))
   expect(await ui.find({ type: 'Text', text: /▶ Build it/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a press opens a move onto its steps, a second press or Close shuts it, and no word on the row goes', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }] } as never)
+  for (const surface of ['desktop', 'terminal', 'mobile', 'vscode'] as const) {
+    const ui = await $.ui.mount(band(surface))
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:0' })
+    expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Build it ▾')
+    expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Ship it')
+    expect((await ui.find({ key: 'step:todo:1' }))?.props.label).toBe('Build it')
+    expect(await ui.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+    await ui.press({ key: 'move:0' })
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:1' })
+    expect((await ui.find({ key: 'step:todo:2' }))?.props.label).toBe('Ship it')
+    await ui.press({ key: 'close' })
+    expect(await ui.find({ key: 'step:todo:2' })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
+test('before any step an opened move says Nothing yet', async ($, on) => {
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't' })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:1' })
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a new request closes the move that was open', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: e.text })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }] } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await $.prompt.submit({ text: 'Rebuild the checkout page', wait: false, origin: { kind: 'composer' } } as never)
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await ui.unmount()
+})
+
+const SURFACES = ['desktop', 'terminal', 'mobile', 'vscode'] as const
+const command = (description: string) => ({ tool: 'Bash', command: 'ls', description }) as never
+const planOf = (...statuses: string[]) => ({ tool: 'TodoWrite', todos: statuses.map((status, index) => ({ content: `Check page ${'abcdefghijklmnopqrstu'[index]}`, status })) }) as never
+
+for (const surface of SURFACES)
+  test(`six like dots stack into one tile that opens and folds, and a step title opens its parts on ${surface}`, async ($, on) => {
+    on('tool.call', () => ({ result: {} }))
+    on('ui.render', ($, e) => {
+      const { Box } = $.ui.resolve(e)
+
+      return <Box />
+    })
+    await $.tool.call(planOf('in_progress'))
+    for (let index = 0; index < 6; index += 1) await $.tool.call(command(`Look at page ${index}`))
+    const ui = await $.ui.mount(band(surface))
+    const dots = async () => (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('dot:'))
+    await ui.press({ key: 'move:0' })
+    expect((await dots()).length).toBe(0)
+    const stacked = (await ui.findAll({ type: 'Button' })).find(each => String(each.key).startsWith('run:'))
+    expect(stacked?.props.label).toBe('▷…')
+    await ui.press({ key: String(stacked?.key) })
+    const opened = await dots()
+    expect(opened.length).toBe(6)
+    await ui.press({ key: String(opened[0]?.key) })
+    expect(await ui.find({ type: 'Text', text: /^Look at page 0$/ })).toBeDefined()
+    const fold = (await ui.findAll({ type: 'Button' })).find(each => String(each.key).startsWith('fold:'))
+    await ui.press({ key: String(fold?.key) })
+    expect((await dots()).length).toBe(0)
+    expect(await ui.find({ type: 'Text', text: /^Look at page 0$/ })).toBe(undefined)
+    await ui.press({ key: 'step:todo:1' })
+    expect((await ui.find({ key: 'step:todo:1' }))?.props.label).toBe('Check page a ▾')
+    const parts = (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('part:'))
+    expect(parts.map(each => each.props.label)).toEqual([0, 1, 2, 3, 4, 5].map(index => `Look at page ${index}`))
+    await ui.press({ key: 'step:todo:1' })
+    expect((await ui.findAll({ type: 'Button' })).some(each => String(each.key).startsWith('part:'))).toBe(false)
+    await ui.unmount()
+  })
+
+test('Earlier brings back an early failure behind a long run, and the whole run opens', async ($, on) => {
+  let isError = false
+  on('tool.call', () => ({ result: {}, isError }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call(planOf('in_progress'))
+  isError = true
+  await $.tool.call(command('Run the first check'))
+  isError = false
+  for (let index = 0; index < 30; index += 1) await $.tool.call(command(`Look at page ${index}`))
+  const ui = await $.ui.mount(band('desktop'))
+  const keys = async (prefix: string) => (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith(prefix))
+  await ui.press({ key: 'move:0' })
+  expect((await keys('dot:')).length).toBe(0)
+  await ui.press({ key: String((await keys('run:'))[0]) })
+  expect((await keys('dot:')).length).toBe(30)
+  await ui.press({ key: String((await keys('fold:'))[0]) })
+  await ui.press({ key: String((await keys('earlier:'))[0]) })
+  expect((await keys('dot:')).length).toBe(1)
+  expect((await keys('earlier:')).length).toBe(0)
+  await ui.press({ key: String((await keys('run:'))[0]) })
+  expect((await keys('dot:')).length).toBe(31)
+  await ui.unmount()
+})
+
+test('the dots stay bright when the step holding the pressed one is out of view', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const statuses = (current: number) => Array.from({ length: 21 }, (_, index) => (index < current ? 'completed' : index === current ? 'in_progress' : 'pending'))
+  await $.tool.call(planOf(...statuses(0)))
+  await $.tool.call(command('Look at the first page'))
+  await $.tool.call(planOf(...statuses(6)))
+  await $.tool.call(command('Look at the later page'))
+  await $.tool.call(planOf(...statuses(0)))
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 60 } })
+  const dots = async () => (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('dot:'))
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: String((await dots())[0]?.key) })
+  expect((await dots()).map(each => each.props.label)).toEqual(['▷'])
+  await $.tool.call(planOf(...statuses(6)))
+  expect((await dots()).map(each => each.props.dimColor)).toEqual([false])
+  expect(await ui.find({ type: 'Text', text: /^Look at the first page$/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a drill saved by an earlier version reads as closed below its move', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  on('state.get', ($, e, next) => ((e as { key: string }).key === 'drill' ? ({ value: { value: { moveId: '0', actionId: '', pages: 1 }, version: 1 } } as never) : next(e)))
+  await $.tool.call(planOf('in_progress'))
+  for (let index = 0; index < 15; index += 1) {
+    await $.tool.call(command(`Look at page ${index}`))
+    await $.tool.call({ tool: 'Read', file_path: `/work/app/page${index}.ts` } as never)
+  }
+  const ui = await $.ui.mount(band('desktop'))
+  const keys = async () => (await ui.findAll({ type: 'Button' })).map(each => String(each.key).split(':')[0])
+  expect(await keys()).toEqual(['move', 'step', 'earlier', ...Array.from({ length: 24 }, () => 'dot'), 'close'])
+  await ui.unmount()
+})
+
+test('a part with many actions shows the newest six, and Earlier brings back the rest', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call(planOf('in_progress'))
+  for (let index = 0; index < 8; index += 1) await $.tool.call({ tool: 'Read', file_path: `/work/app/page${index}.ts` } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  const keys = async (prefix: string) => (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith(prefix))
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'step:todo:1' })
+  await ui.press({ key: String((await keys('part:'))[0]) })
+  expect((await keys('action:')).length).toBe(6)
+  await ui.press({ key: String((await keys('earlier:'))[0]) })
+  expect((await keys('action:')).length).toBe(8)
+  await ui.unmount()
+})
+
+test('a step with many commands shows the newest six parts, and Earlier brings back the rest', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call(planOf('in_progress'))
+  for (let index = 0; index < 8; index += 1) await $.tool.call({ tool: 'Bash', command: `ls ${index}`, description: `Look at page ${index}` } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  const parts = async () => (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('part:')).map(each => each.props.label)
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'step:todo:1' })
+  expect(await parts()).toEqual([2, 3, 4, 5, 6, 7].map(index => `Look at page ${index}`))
+  await ui.press({ key: 'earlier:parts:todo:1' })
+  expect(await parts()).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map(index => `Look at page ${index}`))
   await ui.unmount()
 })

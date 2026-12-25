@@ -31,6 +31,35 @@ async function nextTurnTakes(set) {
 }
 
 describe('live words from the small model', { concurrency: 4 }, () => {
+  test('plain words from the small model appear on the strip', async t => {
+    const reply = JSON.stringify({
+      adds: 'New checkout page',
+      moves: [
+        { label: 'Inspect checkout', steps: [1] },
+        { label: 'Build checkout', steps: [2] },
+      ],
+      now: 'Rebuilding checkout page',
+      steps: [
+        { number: 1, label: 'Inspect checkout' },
+        { number: 2, label: 'Build checkout' },
+      ],
+      learned: '',
+      group: '',
+      isNewGroup: false,
+    })
+    const set = await stage(t, { side: request => ({ text: isForWords(request) ? reply : '{}' }) })
+    const stop = set.held()
+    set.model.script('#go', [calls(todos(['Find the bug', 'in_progress'], ['Fix the bug', 'pending'])), calls(bash('sleep 4', 'Build the page')), stop.reply])
+    set.session.say(FIRST)
+    await set.session.drawn(
+      row => row.includes('Rebuilding checkout page') && row.includes('New checkout page') && row.includes('Inspect checkout') && row.includes('Build checkout'),
+      { isWorking: true },
+      'small model headlines on the strip',
+    )
+    stop.open()
+    await set.session.turnEnds(1)
+  })
+
   test('a question for plain words that is never answered does not hold up the next message', async t => {
     const answers = { held: null }
     const set = await stage(t, { side: request => (isForWords(request) ? answers.held : { text: '{}' }) })

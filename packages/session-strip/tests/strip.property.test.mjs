@@ -30,6 +30,8 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('finished'), answer: text, reason: fc.constantFrom(...REASONS) }),
   fc.record({ kind: fc.constant('started') }),
   fc.record({ kind: fc.constant('waiting'), count: fc.integer({ min: 0, max: 3 }) }),
+  fc.record({ kind: fc.constant('heldUp'), waitingFor: text }),
+  fc.record({ kind: fc.constant('failing'), stuckOn: text }),
   fc.record({ kind: fc.constant('judged'), outcome: fc.constantFrom('left', 'unknown', 'done') }),
 )
 const history = fc.array(event, { maxLength: 25 })
@@ -47,6 +49,7 @@ function next({ strip, journal }, event) {
   return { strip: moved, journal: event.kind === 'judged' && isAllDone(moved) ? record(journal, TICKED) : journal }
 }
 
+const needsPerson = state => state.ask !== '' || Boolean(state.waitingFor)
 const both = events => events.reduce(next, FRESH)
 const after = events => both(events).strip
 const screen = fc.tuple(history, fc.boolean(), fc.integer({ min: 2, max: 30 }))
@@ -62,8 +65,11 @@ holds('exactly one headline, first, and it matches the state', screen, ([events,
   const state = after(events)
   const lines = view(state, isWorking, maxRows)
   assert.equal(lines.filter(line => line.tone === 'headline').length, 1)
-  const isDone = !state.ask && !isWorking && state.waits === 0 && state.outcome === 'done' && state.steps.every(step => !step.content || step.status === 'completed')
-  assert.ok(Object.values(HEADLINES).includes(lines[0].text))
+  const isStuck = isWorking && !needsPerson(state) && Boolean(state.stuckOn)
+  const isDone = !needsPerson(state) && !isWorking && state.waits === 0 && state.outcome === 'done' && state.steps.every(step => !step.content || step.status === 'completed')
+  assert.equal(lines[0].text.startsWith('⚠️ Stuck on: '), isStuck)
+  assert.ok(isStuck || Object.values(HEADLINES).includes(lines[0].text))
+  assert.equal(lines[0].text === HEADLINES.needs, needsPerson(state))
   assert.equal(lines[0].text === HEADLINES.done, isDone)
 })
 
@@ -79,7 +85,7 @@ holds('every line is one short line and the strip fits its rows', screen, ([even
 
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
-  assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')
+  assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), needsPerson(state))
 })
 
 holds('the step in hand is shown whenever there is room for it', screen, ([events, isWorking, maxRows]) => {
@@ -271,6 +277,10 @@ test('a description that repeats its command, or marks a secret in one of these 
     `sshpass -p ${canary}`,
     `use sk-${canary}-x`,
     `set level=${canary}`,
+    `auth: ask ${canary}`,
+    `fetch ${canary}andmoreletters`,
+    `mysql -p with ${canary}`,
+    `use sk_${canary}`,
   ]
   for (const description of held) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
@@ -556,4 +566,20 @@ test('a question longer than the hider reads still waits for an answer', () => {
 test('a question after code that began before the part that is read keeps its words', () => {
   const answer = `\`\`\`\n${'a line of code\n'.repeat(1200)}\`\`\`\nShip it?\n\`\`\`\nx\n\`\`\``
   assert.equal(questionIn(answer), 'Ship it?')
+})
+
+test('a closing message of wide signs, control characters, open calls or a commented table is read at most 14 times as slowly as plain words', () => {
+  const plain = 'The token is refreshed on every login.\n'.repeat(500).slice(0, 16_000)
+  const took = said => {
+    const started = performance.now()
+    closingRead(said)
+    return performance.now() - started
+  }
+  const table = `CREATE TABLE user_tokens(\n${'  name text, -- the column\n'.repeat(20)}  state text DEFAULT 'open' -- open\n);`
+  for (const unit of ['password=a1 key=b2 \u0000\uff1a ', 'password\uff1aabcd1 \u0000', '#pass(a, \n  ', '# auth(user, (a, b\n', table]) {
+    const said = unit === table ? table : unit.repeat(16_000).slice(0, 16_000)
+    const rounds = Array.from({ length: 12 }, () => [took(said), took(plain)])
+    const [wide, words] = [0, 1].map(at => Math.min(...rounds.map(round => round[at])))
+    assert.ok(wide < 14 * words, `${JSON.stringify(unit)} took ${wide} ms and plain words took ${words} ms`)
+  }
 })

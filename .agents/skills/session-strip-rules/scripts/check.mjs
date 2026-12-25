@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, createReadStream, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -15,6 +16,7 @@ if (!existsSync(jar)) {
 }
 const { reduce, view, EMPTY, HEADLINES } = await import(pathToFileURL(stripPath).href)
 
+const MOST_STATES = 100_000
 const maxOpen = values.overlap ? 2 : 1
 const TEXTS = ['A', 'B']
 const QUESTIONS = ['q1?', 'q2?']
@@ -26,6 +28,8 @@ const RULES = [
   'DoneOnlyWhenJudged',
   'OneCurrentStep',
   'CurrentStepShown',
+  'PersonBeforeStuck',
+  'StuckOnlyWhileWorking',
 ]
 
 const made = (source, titles, statuses) => titles.flatMap(title => statuses.map(status => ({ source, title, status })))
@@ -45,6 +49,8 @@ function moves(node) {
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
   for (const outcome of ['left', 'unknown', 'done', 'none']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const waitingFor of ['', 'Permission needed']) out.push({ event: { kind: 'heldUp', waitingFor }, open, owed })
+  for (const stuckOn of ['', 'Run the tests']) out.push({ event: { kind: 'failing', stuckOn }, open, owed })
   for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })
   if (open.length === 0) {
     out.push({ event: { kind: 'replied' }, open, owed: false })
@@ -57,7 +63,18 @@ function moves(node) {
 }
 
 const key = ({ strip, open, owed }) =>
-  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.waits, strip.outcome, open, owed])
+  JSON.stringify([strip.steps.map(s => [s.id, s.content, s.status]), strip.ask, strip.waits, strip.outcome, Boolean(strip.waitingFor), Boolean(strip.stuckOn), open, owed])
+
+const states = []
+const numberOf = new Map()
+
+function numbered(state) {
+  if (!numberOf.has(state)) numberOf.set(state, states.push(state) - 1)
+  return numberOf.get(state)
+}
+
+const edgeOf = (from, to) => from * 2 ** 26 + to
+const edgeWords = edge => `${states[Math.floor(edge / 2 ** 26)]}\n    -> ${states[edge % 2 ** 26]}`
 
 function broken({ strip, owed }) {
   const out = new Set()
@@ -68,7 +85,11 @@ function broken({ strip, owed }) {
     for (const isWorking of [false, true]) {
       const lines = view(strip, isWorking, rows)
       const texts = lines.map(line => line.text)
-      if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+      const isNeeded = owed || Boolean(strip.waitingFor)
+      const isStuck = texts[0].startsWith('⚠️ Stuck on: ')
+      if (isNeeded && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+      if (isNeeded && texts[0] !== HEADLINES.needs) out.add('PersonBeforeStuck')
+      if (isStuck ? !isWorking || !strip.stuckOn : isWorking && strip.stuckOn && !isNeeded) out.add('StuckOnlyWhileWorking')
       if (new Set(texts).size !== texts.length) out.add('NothingShownTwice')
       if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
         out.add('DoneNeverWithUnfinished')
@@ -94,11 +115,11 @@ function walk() {
     for (const rule of broken(node)) if (!found.has(rule)) found.set(rule, from)
     for (const { event, note, next } of moves(node)) {
       const to = key(next)
-      if (to !== from) edges.add(`${from}>${to}`)
+      if (to !== from) edges.add(edgeOf(numbered(from), numbered(to)))
       if (seen.has(to)) continue
       seen.set(to, { from, event, note })
       queue.push(next)
-      if (seen.size > 60000) throw new Error('The reducer reaches far more states than the model allows.')
+      if (seen.size > MOST_STATES) throw new Error('The reducer reaches far more states than the model allows.')
     }
   }
   const trace = last => {
@@ -119,13 +140,13 @@ function fromTla(label) {
     vars[name] = JSON.parse(value.replace(/<<|>>|[[\]{}]|(\w+) \|-> |TRUE|FALSE/g, (token, field) => (field ? `"${field}":` : TOKENS[token])))
   }
   return key({
-    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, waits: vars.waits, outcome: vars.outcome },
+    strip: { steps: vars.steps.map(s => ({ id: s.id, content: s.text, status: s.status })), ask: vars.ask, waits: vars.waits, outcome: vars.outcome, waitingFor: vars.held, stuckOn: vars.stuck },
     open: vars.open.sort(),
     owed: vars.owed,
   })
 }
 
-function model() {
+async function model() {
   const work = mkdtempSync(join(tmpdir(), 'session-strip-tlc-'))
   try {
     copyFileSync(join(here, '../model/SessionStrip.tla'), join(work, 'SessionStrip.tla'))
@@ -142,14 +163,23 @@ function model() {
     }
     const broke = new Set([...out.matchAll(/Invariant (\w+) is violated/g)].map(match => match[1]))
     const nodes = new Map()
-    const links = []
-    for (const line of readFileSync(join(work, 'graph.dot'), 'utf8').split('\n')) {
+    const named = []
+    const nameOf = new Map()
+    const place = name => nameOf.get(name) ?? (nameOf.set(name, named.push(name) - 1), named.length - 1)
+    const links = new Set()
+    for await (const line of createInterface({ input: createReadStream(join(work, 'graph.dot')) })) {
       const link = /^(-?\d+) -> (-?\d+)/.exec(line)
       const node = /^(-?\d+) \[label="((?:\\.|[^"\\])*)"/.exec(line)
-      if (link) links.push([link[1], link[2]])
+      if (link) links.add(edgeOf(place(link[1]), place(link[2])))
       else if (node) nodes.set(node[1], fromTla(node[2]))
     }
-    const edges = new Set(links.filter(([a, b]) => a !== b).map(([a, b]) => `${nodes.get(a)}>${nodes.get(b)}`))
+    const stateAt = named.map(name => numbered(nodes.get(name)))
+    const edges = new Set()
+    for (const link of links) {
+      const from = stateAt[Math.floor(link / 2 ** 26)]
+      const to = stateAt[link % 2 ** 26]
+      if (from !== to) edges.add(edgeOf(from, to))
+    }
     return { broke, states: new Set(nodes.values()), edges }
   } finally {
     rmSync(work, { recursive: true, force: true })
@@ -159,7 +189,7 @@ function model() {
 const describe = ({ event, note }) => `${JSON.stringify(event)}${note ? ` (${note} returns)` : ''}`
 
 const code = walk()
-const spec = model()
+const spec = await model()
 if (!spec) process.exit(2)
 
 console.log(`code   ${stripPath}`)
@@ -181,6 +211,6 @@ const isSame = sameStates && missing.length === 0 && extra.length === 0
 console.log(`\nModelMatchesCode: ${isSame ? 'yes' : 'NO'}`)
 if (!isSame) {
   const [first, source] = missing.length ? [missing[0], 'only in code'] : [extra[0], 'only in model']
-  if (first) console.log(`  ${source}: ${first.replace('>', '\n    -> ')}\n  (${missing.length} only in code, ${extra.length} only in model)`)
+  if (first) console.log(`  ${source}: ${edgeWords(first)}\n  (${missing.length} only in code, ${extra.length} only in model)`)
 }
 process.exit(isSame && spec.broke.size === 0 && code.found.size === 0 ? 0 : 1)

@@ -1,6 +1,6 @@
 import type { State, Status, Step } from '../types'
 import type { Listed } from './calls.ts'
-import { HIDDEN, closingPart, redact } from './redact.ts'
+import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
@@ -14,6 +14,8 @@ export type Event =
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
   | { kind: 'waiting'; count: number; on?: string }
+  | { kind: 'heldUp'; waitingFor: string }
+  | { kind: 'failing'; stuckOn: string }
   | { kind: 'judged'; outcome: Verdict }
 
 export type Verdict = 'left' | 'unknown' | 'done' | 'none'
@@ -24,6 +26,7 @@ export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean
 export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
+  stuck: '⚠️ Stuck on: something that keeps failing',
   working: '⚙️ I am working',
   waiting: '⏳ Waiting on: a background task',
   left: '⏸️ Not done. Work is left',
@@ -37,9 +40,9 @@ export const HEADLINES = {
 const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
+const FAILING_LIMIT = 80
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
-const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
 const STRING_CODE = /(?:\u001bP|\u0090)[^\u001b\u009c]*|\u001b(?:[$-/]+[0-~]?|\\)/g
 const WRAPPED_FOR_TMUX = /(?:\u001bP|\u0090)tmux;(?:[^\u001b\u0090\u009c]|\u001b\u001b)*(?:\u001b\\|\u009c|$)/g
@@ -124,11 +127,15 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, waits: 0, waitingOn: '', outcome: 'none' }
+      return { ...state, waits: 0, waitingOn: '', stuckOn: '', outcome: 'none' }
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
       return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
+    case 'heldUp':
+      return { ...state, waitingFor: clean(event.waitingFor) }
+    case 'failing':
+      return { ...state, stuckOn: clean(event.stuckOn) }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
@@ -162,9 +169,11 @@ function fitted(steps: readonly Step[], room: number): Line[] {
 export const carried = (old: State | OldState): State | null =>
   'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
+const askedOf = (state: State): string => state.ask || (state.waitingFor ?? '')
+
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
-  if (state.ask) return 'needs'
-  if (isWorking) return 'working'
+  if (askedOf(state)) return 'needs'
+  if (isWorking) return state.stuckOn ? 'stuck' : 'working'
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
   const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
@@ -182,9 +191,8 @@ const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE,
 const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
 const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
 const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
-const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(name) !== name
 
-export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : unwrapped(saved))
+export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
 
 const MOST_REMEMBERED = 500
 
@@ -208,19 +216,25 @@ export const hiddenAgain = (state: State): State => ({
   steps: state.steps.map(step => ({ ...step, content: cleanSaved(step.content) })),
   ask: cleanSaved(state.ask),
   waitingOn: nameSaved(state.waitingOn ?? ''),
+  waitingFor: cleanSaved(state.waitingFor ?? ''),
+  stuckOn: cleanSaved(state.stuckOn ?? ''),
 })
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
+  if (now === 'stuck') return `⚠️ Stuck on: ${clip(state.stuckOn ?? '', FAILING_LIMIT)}`
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
+
+export const FEWEST_ROWS = 2
 
 export function view(saved: State, isWorking: boolean, maxRows: number): Line[] {
   const state = hiddenAgain(saved)
   const steps = shownSteps(state.steps)
   const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
-  return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
+  const asked = askedOf(state)
+  if (asked) top.push({ text: `→ ${asked}`, tone: 'ask' })
+  return [...top, ...fitted(steps, Math.max(FEWEST_ROWS, maxRows) - top.length)]
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
@@ -236,7 +250,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function shortName(safe: string): string {
   let limit = NAME_LIMIT
-  while (looksSecret(clip(safe, limit))) limit -= 1
+  while (mayHoldASecret(clip(safe, limit))) limit -= 1
   return clip(safe, limit)
 }
 
@@ -254,7 +268,7 @@ export function nameFrom(said: string, command: string): string {
     repeats(plain(said), ranPlain) ||
     repeats(uncoloured(said), uncoloured(command.replace(TITLE_START, ' '))) ||
     repeats(visible(said), visible(command))
-  return isFromCommand || readings(said).some(looksSecret) ? '' : unwrapped(said)
+  return isFromCommand || readings(said).some(mayHoldASecret) ? '' : unwrapped(said)
 }
 
 function taskName(task: unknown): string {

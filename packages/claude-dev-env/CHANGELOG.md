@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.223.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.1...claude-dev-env-v8.223.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **scripts:** return the link of the file each upload sent ([#3255](https://github.com/jl-cmd-projects/claude-dev-env/issues/3255)) ([3245d03](https://github.com/jl-cmd-projects/claude-dev-env/commit/3245d033966660a6558207e97e4b0c63e4973245))
+
+## [8.223.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.0...claude-dev-env-v8.223.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **installer:** keep saved plugin options when a store is rebuilt ([#3257](https://github.com/jl-cmd-projects/claude-dev-env/issues/3257)) ([94cbbb1](https://github.com/jl-cmd-projects/claude-dev-env/commit/94cbbb1c7666b5a87de4b47ceaf80e024cf14a05))
+
+## [8.223.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.5...claude-dev-env-v8.223.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** name the started sessions to read before answering ([#3290](https://github.com/jl-cmd-projects/claude-dev-env/issues/3290)) ([b1b30a8](https://github.com/jl-cmd-projects/claude-dev-env/commit/b1b30a85cb0de89ab8f8098449dd8f178139f377))
+
+## [8.222.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.4...claude-dev-env-v8.222.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **codex-accounts:** read an account's limits without plugin updates ([#3262](https://github.com/jl-cmd-projects/claude-dev-env/issues/3262)) ([551d988](https://github.com/jl-cmd-projects/claude-dev-env/commit/551d988664b149bacecea83b642c68382e88723a))
+
 ## [8.222.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.3...claude-dev-env-v8.222.4) (2026-12-25)
 
 

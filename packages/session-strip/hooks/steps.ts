@@ -7,6 +7,7 @@ export const EMPTY_JOURNAL: Journal = {
   ask: 0,
   request: '',
   goal: '',
+  asked: '',
   adds: '',
   moves: [],
   now: { sentence: '', age: 0 },
@@ -50,8 +51,10 @@ export const withAction = (journal: Journal, isMeant: (action: Action) => boolea
   actions: journal.actions.map(action => (isMeant(action) ? change(action) : action)),
 })
 
+const withoutLastAsk = (step: RecordStep): RecordStep => (step.isFromLastAsk ? { ...step, isFromLastAsk: false } : step)
+
 function onlyUnderWay(step: RecordStep, stepId: string): RecordStep {
-  if (step.id === stepId) return { ...step, status: 'in_progress' }
+  if (step.id === stepId) return { ...withoutLastAsk(step), status: 'in_progress' }
   if (step.status !== 'in_progress') return step
   return { ...step, status: step.origin === 'grouped' ? 'completed' : 'paused' }
 }
