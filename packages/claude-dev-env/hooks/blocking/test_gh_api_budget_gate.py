@@ -629,6 +629,8 @@ def test_short_search_loop_passes(
         "for q in $(cat queries.txt); do gh search issues $q; sleep 2; done",
         "for q in *.txt; do gh search issues $q; sleep 2; done",
         "for q in {1..500}; do gh search issues $q; sleep 2; done",
+        "for q in x{1..500}; do gh search issues $q; sleep 2; done",
+        "for q in x{a,b,c,d,e,f,g,h,i,j,k}; do gh search issues $q; sleep 2; done",
         "for q; do gh search issues $q; sleep 2; done",
         "for q in a b; do gh search issues $q; gh run view 1; sleep 2; done",
         "for q in a b; do gh search issues $(gh pr view 1); sleep 2; done",
@@ -655,6 +657,9 @@ def test_unbounded_long_or_mixed_search_loop_is_denied(
         "poll() { poll; gh run view 1; }; while :; do poll; sleep 5; done",
         "function Poll { gh run view 1 }; while ($true) { Poll; Start-Sleep 5 }",
         "function Poll($id) { gh run view $id }; while ($true) { $s = Poll 3; Start-Sleep 5 }",
+        "poll() ( gh run view 1 ); while :; do poll; sleep 5; done",
+        "poll() ( gh run view 1; sleep 5 ); while :; do poll; done",
+        "function Poll { param($id) gh run view $id }; while ($true) { Poll 3; Start-Sleep 5 }",
     ],
 )
 def test_poll_inside_a_shell_function_is_denied(
@@ -668,6 +673,7 @@ def test_poll_inside_a_shell_function_is_denied(
     [
         "poll() { gh run view 1; }; while :; do poll; sleep 60; done",
         "poll() { gh run view 1; sleep 60; }; while :; do poll; sleep 5; done",
+        "poll() ( sleep 60; gh run view 1 ); while :; do poll; done",
         "poll() { gh run view 1; }; poll; while :; do date; sleep 5; done",
         "poll() { gh run view 1; }; while :; do echo poll; sleep 5; done",
         "show() { gh pr view $1; }; for n in 1 2 3; do show $n; done",

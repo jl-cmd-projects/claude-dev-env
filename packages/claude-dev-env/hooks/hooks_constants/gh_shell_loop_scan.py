@@ -20,6 +20,7 @@ from itertools import pairwise
 
 from hooks_constants.gh_api_budget_gate_constants import (
     ALL_BASH_LOOP_HEADER_KEYWORDS,
+    ALL_BRACE_EXPANSION_CHARACTERS,
     ALL_CONDITION_LOOP_KEYWORDS,
     ALL_ENDLESS_CONDITIONS_BY_LOOP_KEYWORD,
     ALL_GH_SEARCH_OPTIONS,
@@ -51,7 +52,6 @@ from hooks_constants.gh_api_budget_gate_constants import (
     MINIMUM_START_SLEEP_DURATION_PARAMETER_LENGTH,
     MINIMUM_START_SLEEP_PARAMETER_LENGTH,
     OPTION_PREFIX,
-    PARAMETER_LIST_END_CHARACTER,
     SECONDS_BY_SLEEP_UNIT,
     SLEEP_DURATION_AMOUNT_GROUP,
     SLEEP_DURATION_PATTERN,
@@ -62,6 +62,8 @@ from hooks_constants.gh_api_budget_gate_constants import (
     START_SLEEP_DURATION_PARAMETER,
     START_SLEEP_MILLISECONDS_PARAMETER,
     START_SLEEP_SECONDS_PARAMETER,
+    SUBSHELL_END_CHARACTER,
+    SUBSHELL_START_CHARACTER,
     WATCH_PROGRAM_NAME,
 )
 from hooks_constants.cloud_graphql_gate_constants import (
@@ -106,13 +108,13 @@ def _ordered_segments(command_text: str) -> list[list[str]]:
 
 
 def _block_opened_segments(all_tokens: list[str]) -> list[list[str]]:
-    """Return one tokenization's segments, each segment after a ``{`` starting with that ``{``."""
+    """Return one tokenization's segments, keeping leading ``{`` and ``(`` block openers."""
     all_segments: list[list[str]] = []
     all_block_openers: list[str] = []
     for each_segment, each_operator in segments_with_following_operator(all_tokens):
         all_segments.extend(brace_split_segments([*all_block_openers, *each_segment]))
-        is_block_opener = each_operator == BLOCK_START_CHARACTER
-        all_block_openers = [BLOCK_START_CHARACTER] if is_block_opener else []
+        is_block_opener = each_operator in (BLOCK_START_CHARACTER, SUBSHELL_START_CHARACTER)
+        all_block_openers = [each_operator] if is_block_opener else []
     return all_segments
 
 
@@ -144,9 +146,13 @@ def _leading_keywords(all_segment_tokens: list[str]) -> list[str]:
 
 def _is_endless_loop(all_segments: list[list[str]]) -> bool:
     """Return True when a loop header reads ``while :``, ``while ($true)``, ``until false`` or ``for (;;)``."""
-    all_tokens = _keyword_split_tokens(
-        [each for each_segment in all_segments for each in each_segment]
-    )
+    all_tokens = [
+        each
+        for each in _keyword_split_tokens(
+            [each for each_segment in all_segments for each in each_segment]
+        )
+        if each != SUBSHELL_START_CHARACTER
+    ]
     for each_token, each_next_token in pairwise(all_tokens):
         keyword = each_token.lower()
         all_endless_conditions = ALL_ENDLESS_CONDITIONS_BY_LOOP_KEYWORD.get(keyword, frozenset())
@@ -211,11 +217,12 @@ def _defined_function_name(all_segment_tokens: list[str]) -> str | None:
 
 
 def _function_bodies(all_segments: list[list[str]]) -> dict[str, list[list[str]]]:
-    """Return the segments of each brace body the command defines, keyed by function name.
+    """Return the segments of each brace or subshell body the command defines, keyed by function name.
 
     ::
 
         poll() { gh run view 1; }                    {"poll": [[{ gh run view 1], [}]]}
+        poll() ( gh run view 1 )                     {"poll": [[gh run view 1 )]]}
         function Poll($id) { gh run view $id }       {"poll": [[{ gh run view $id }]]}
 
     The last definition of one name counts, as in the shell.
@@ -226,18 +233,33 @@ def _function_bodies(all_segments: list[list[str]]) -> dict[str, list[list[str]]
         if name is None:
             continue
         all_following_segments = all_segments[each_index + 1 :]
-        if all_following_segments and all_following_segments[0][-1] == PARAMETER_LIST_END_CHARACTER:
-            all_following_segments = all_following_segments[1:]
-        if all_following_segments and all_following_segments[0][0] == BLOCK_START_CHARACTER:
+        if all_following_segments and all_following_segments[0][0] == SUBSHELL_START_CHARACTER:
+            subshell_block = _leading_block(
+                all_following_segments, SUBSHELL_START_CHARACTER, SUBSHELL_END_CHARACTER
+            )
+            after_subshell = all_following_segments[len(subshell_block) :]
+            if after_subshell and after_subshell[0][0] == BLOCK_START_CHARACTER:
+                all_bodies[name] = _leading_block(after_subshell)
+            else:
+                all_bodies[name] = [
+                    each[1:] if each[:1] == [SUBSHELL_START_CHARACTER] else each
+                    for each in subshell_block
+                    if each != [SUBSHELL_START_CHARACTER]
+                ]
+        elif all_following_segments and all_following_segments[0][0] == BLOCK_START_CHARACTER:
             all_bodies[name] = _leading_block(all_following_segments)
     return all_bodies
 
 
-def _leading_block(all_segments: list[list[str]]) -> list[list[str]]:
-    """Return the segments from an opening ``{`` through the ``}`` that closes it."""
+def _leading_block(
+    all_segments: list[list[str]],
+    opener: str = BLOCK_START_CHARACTER,
+    closer: str = BLOCK_END_CHARACTER,
+) -> list[list[str]]:
+    """Return the segments from an opening delimiter through the matching closer."""
     depth = 0
     for each_index, each_segment in enumerate(all_segments):
-        depth += each_segment.count(BLOCK_START_CHARACTER) - each_segment.count(BLOCK_END_CHARACTER)
+        depth += each_segment.count(opener) - each_segment.count(closer)
         if depth <= 0:
             return all_segments[: each_index + 1]
     return all_segments
@@ -297,7 +319,12 @@ def _is_gh_search(all_gh_arguments: list[str]) -> bool:
 def _is_plain_loop_word(word: str) -> bool:
     """Return True when a ``for`` list word stays one word; a word with a space was quoted."""
     return any(each_character.isspace() for each_character in word) or not any(
-        each_marker in word for each_marker in (*ALL_SHELL_EXPANSION_MARKERS, *ALL_GLOB_CHARACTERS)
+        each_marker in word
+        for each_marker in (
+            *ALL_SHELL_EXPANSION_MARKERS,
+            *ALL_GLOB_CHARACTERS,
+            *ALL_BRACE_EXPANSION_CHARACTERS,
+        )
     )
 
 

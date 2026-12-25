@@ -27,6 +27,7 @@ from hooks_constants.gh_api_budget_gate_constants import (
     OPTION_PREFIX,
     POWERSHELL_ASSIGNMENT_PREFIX_LENGTH,
     POWERSHELL_VARIABLE_PATTERN,
+    SUBSHELL_END_CHARACTER,
     WATCH_DEFAULT_INTERVAL_SECONDS,
     WATCH_LONG_INTERVAL_OPTION_PREFIX,
     WATCH_PROGRAM_NAME,
@@ -104,8 +105,26 @@ def _brace_split_tokens(token: str) -> list[str]:
     ]
 
 
+def _split_after_subshell_close(all_tokens: list[str]) -> list[list[str]]:
+    if SUBSHELL_END_CHARACTER not in all_tokens:
+        return [all_tokens]
+    all_segments: list[list[str]] = []
+    start_index = 0
+    index = 0
+    while index < len(all_tokens):
+        if all_tokens[index] == SUBSHELL_END_CHARACTER:
+            while index + 1 < len(all_tokens) and all_tokens[index + 1] == SUBSHELL_END_CHARACTER:
+                index += 1
+            all_segments.append(all_tokens[start_index : index + 1])
+            start_index = index + 1
+        index += 1
+    if start_index < len(all_tokens):
+        all_segments.append(all_tokens[start_index:])
+    return all_segments
+
+
 def brace_split_segments(all_segment_tokens: list[str]) -> list[list[str]]:
-    """Return one segment split at each glued ``{``, so ``{gh run view 1}`` runs gh.
+    """Return one segment split at each glued ``{`` and trailing ``)`` before another command.
 
     Each new segment starts with its ``{``, the way a ``{`` the pipeline
     parser splits at opens the next segment in ``gh_shell_loop_scan``.
@@ -120,7 +139,12 @@ def brace_split_segments(all_segment_tokens: list[str]) -> list[list[str]]:
         if each_part == BLOCK_START_CHARACTER:
             all_segments.append([])
         all_segments[-1].append(each_part)
-    return [each_segment for each_segment in all_segments if each_segment]
+    return [
+        each_split
+        for each_segment in all_segments
+        if each_segment
+        for each_split in _split_after_subshell_close(each_segment)
+    ]
 
 
 def all_gh_call_argument_lists(command: str, is_inside_watch: bool = False) -> list[list[str]]:
