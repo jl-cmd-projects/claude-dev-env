@@ -58,6 +58,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     ALL_CREATED_AT_KEYS,
     ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
     ALL_NOTICE_COMMENT_MARKERS,
+    ALL_NOTICE_COMMENT_OPENINGS,
     ALL_OUTDATED_KEYS,
     ALL_RESOLVED_KEYS,
     ALL_REVIEW_REQUEST_COMMANDS,
@@ -729,6 +730,8 @@ def _is_notice_comment(
         return is_command
     if not _is_bot_author(all_comment_fields):
         return False
+    if body.lstrip().startswith(ALL_NOTICE_COMMENT_OPENINGS):
+        return True
     return any(
         each_marker in body for each_marker in (*ALL_NOTICE_COMMENT_MARKERS, *all_extra_markers)
     ) or (
