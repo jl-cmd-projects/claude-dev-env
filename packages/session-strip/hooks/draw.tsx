@@ -31,8 +31,8 @@ const MARKS: Record<Mark, Sign> = {
   planned: { glyph: '○', ink: 'inactive' },
 }
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone, isUnfinished }: Scene): MoveView[] =>
+  movesOf(journal, isWorking, isUnfinished).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)

@@ -188,6 +188,7 @@
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
   { "behaviour": "the line under working says what is being done, from the step or the request", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "the line under working says what the current step is on ${surface}",
+    "after a side task ends the line goes back to the step in hand",
     "with no plan and no answer from the small model the line comes from the request",
     "with every step finished the line says it is finishing up",
     "in the terminal the line and the moves stay readable, wide and narrow",
@@ -203,7 +204,9 @@
     "a turn that background news starts does not bring the old request back",
     "control characters, a command and a file name never reach the line or the moves",
     "a password in a step and in a request never reaches the moves",
-    "a plan you stopped gives way to the moves of the next request"
+    "a plan you stopped gives way to the moves of the next request",
+    "a finished step of a plan you stopped is no part of the next request (${next})",
+    "with no plan, work that was cut off, failed or still runs is not checked off"
   ] },
   { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },

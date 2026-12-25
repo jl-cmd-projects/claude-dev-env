@@ -7,7 +7,7 @@ import { ACTS, MOVES, isEachWordNew, isPlanned, needsMoves } from './moves.ts'
 import { bigPicture, doing, isUnderWay, isVague } from './plain.ts'
 import { isLeftOver } from './steps.ts'
 import { safeLine } from './text.ts'
-import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName, isPlanStep } from './view.ts'
+import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName, planOf } from './view.ts'
 
 const MODEL = 'haiku'
 const ANSWER_TOKENS = 600
@@ -152,7 +152,7 @@ function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journ
     return [id, place]
   }))
   const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
-  const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
+  const planIds = new Set(planOf(journal).map(step => step.id))
   const givenIds = new Set(given.flatMap(move => move.stepIds))
   const workOf = ({ stepIds }: Move): string => stepIds.filter(id => planIds.has(id)).join() || stepIds.filter(id => givenIds.has(id)).join()
   const givenLike = (move: Move): Move | undefined => given.find(held => workOf(held) === workOf(move))
@@ -166,7 +166,7 @@ function movesFrom(said: unknown, journal: Journal): Move[] {
   return isPlanned(journal) ? plannedMoves(listed, journal) : unplannedMoves(listed)
 }
 
-const planWords = (journal: Journal): string => JSON.stringify(journal.steps.filter(isPlanStep).map(step => [step.id, step.title]))
+const planWords = (journal: Journal): string => JSON.stringify(planOf(journal).map(step => [step.id, step.title]))
 
 export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion, later: Journal): Labels | null {
   const read = parsed(reply)

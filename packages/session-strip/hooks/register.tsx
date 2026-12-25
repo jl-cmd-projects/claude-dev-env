@@ -233,6 +233,7 @@ export const register: Register = on => {
       drill: await read($, drill),
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
+      isUnfinished: stands === 'stopped' || stands === 'waiting' || stands === 'left',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
       press: (change: (current: Drill) => Drill) => () => update($, drill, change),

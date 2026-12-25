@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { FINISHED } from '../hooks/strip.ts'
+import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { gate, startModel } from './model.mjs'
 import { cleanups, movesIn, nodesOf, restIn, sandbox, sleep, textIn } from './session.mjs'
-import { ask, bash, calls, says, stage, todos } from './stage.mjs'
+import { ask, bash, calls, says, stage, todos, write } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
 const WORKING = { isWorking: true }
@@ -85,6 +85,43 @@ describe('live moves', { concurrency: 8 }, () => {
     set.model.script('#next', [set.held().reply])
     set.session.say('Write the release notes. #next')
     await set.session.moves(`${ACTS} ⚑ Write the release notes`, WORKING)
+  })
+
+  for (const next of ['TodoWrite', 'task'])
+    test(`a finished step of a plan you stopped is no part of the next request (${next})`, async t => {
+      const set = await stage(t, next === 'task' ? { tasks: 'task' } : {})
+      const plan = [['Find the bug', 'completed'], ['Rebuild the form', 'in_progress'], ['Test on phones', 'pending']]
+      const tasks = [
+        ...plan.map(([subject]) => calls({ name: 'TaskCreate', input: { subject, description: subject } })),
+        calls({ name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }),
+        calls({ name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } }),
+      ]
+      const replies = next === 'task' ? tasks : [calls(todos(...plan))]
+      set.model.script('#go', [...replies, set.held().reply])
+      set.session.say(REQUEST)
+      await set.reaches(replies.length, '#go')
+      await set.session.drawn(words => words.includes('Rebuilding form'), WORKING)
+      await set.session.interrupt()
+      set.model.script('#next', [set.held().reply])
+      set.session.say('Write the release notes. #next')
+      await set.session.moves(`${ACTS} ⚑ Write the release notes`, WORKING)
+      await set.session.drawn(words => words.includes('Writing release notes') && !words.includes('Finishing up'), WORKING)
+    })
+
+  test('with no plan, work that was cut off, failed or still runs is not checked off', async t => {
+    const change = calls(write('form.txt'))
+    const open = `○ Understand the request ✓ Make the change ○ Check it works ${GOAL}`
+    const cut = await working(t, [change])
+    const failed = await stage(t, { side: () => ({ text: LEFT }) })
+    failed.model.script('#go', [change, calls(bash('exit 1', 'Run the tests')), says('The tests fail.')])
+    await failed.session.ask(REQUEST)
+    await failed.session.moves(open)
+    const waiting = await stage(t)
+    waiting.model.script('#go', [change, calls(bash('npm test; sleep 60', 'Run the tests', { run_in_background: true })), says('The tests run.')])
+    await waiting.session.ask(REQUEST)
+    await waiting.session.moves(open)
+    await cut.session.interrupt()
+    await cut.session.moves(`○ Understand the request ○ Make the change ○ Check it works ${GOAL}`)
   })
 
   test('with no plan and no answer from the small model the line comes from the request', async t => {
@@ -173,6 +210,12 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Delete 3 million rows', 'Deleting rows'],
       ['Make the 3 failing tests pass', 'Making failing tests pass'],
       ['Fix failing tests - 5 left', 'Fixing failing tests'],
+      ['Address 6 review comments', 'Address review comments'],
+      ['Fix three of the failing tests', 'Fixing failing tests'],
+      ['Fix the 3 eslint errors', 'Fixing signup form on phones'],
+      ['Fix all 3 eslint errors', 'Fixing signup form on phones'],
+      ['Fix bugs in 2 docker images', 'Fixing bugs'],
+      ['Remove all but 2 backups', 'Fixing signup form on phones'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
       await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
@@ -212,11 +255,19 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Review PR 412 comments', 'Reviewing PR 412 comments'],
       ['Fix error 404 pages', 'Fixing error 404 pages'],
       ['Fix port 8080 conflicts', 'Fixing port 8080 conflicts'],
+      ['Send invoice 1042 to the shop', 'Sending invoice 1042 to shop'],
       ['Set retries to 3 times', 'Setting retries to 3 times'],
     ]) {
       const named = await working(t, [calls(todos([title, 'in_progress']))])
       await named.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
     }
+  })
+
+  test('after a side task ends the line goes back to the step in hand', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    const set = await working(t, [task('Find the bug'), task('Write the copy'), move('1', 'in_progress'), move('2', 'in_progress'), move('2', 'completed')], { tasks: 'task' })
+    await set.session.reads('⚙️ I am working Finding bug ▶ Find the bug ✓ Write the copy', WORKING)
   })
 
   test('a turn that background news starts does not bring the old request back', async t => {
