@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp, isLong, isNudge, isOtherWork } from './plain.ts'
+import { isFollowUp, isGoAhead, isLong, isNudge, isOtherWork } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isSetAside, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
@@ -316,7 +316,7 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'prompted':
       return prompted(journal, event)
     case 'interjected':
-      return isFollowUp(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true }
+      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true }
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':

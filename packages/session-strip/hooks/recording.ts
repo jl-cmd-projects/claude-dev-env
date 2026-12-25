@@ -6,7 +6,7 @@ import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDr
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
-import { closingQuestion, finding, intention, isUnclearAsk, requestWords, wantedSentence } from './plain.ts'
+import { closingQuestion, finding, intention, isNamedAfterItsWork, isUnclearAsk, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
@@ -72,7 +72,7 @@ function requestIn(prompt: Prompt): Held['request'] {
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
   const goal = wantedSentence(words, SENTENCE_LIMIT)
-  return { kind: 'prompted', goal, request: safeLine(words, REQUEST_LIMIT), isCommand, isUnclear: isUnclearAsk(words, goal) }
+  return { kind: 'prompted', goal, request: safeLine(words, REQUEST_LIMIT), isCommand, isUnclear: isUnclearAsk(words, goal) || (isCommand && !isNamedAfterItsWork(prompt.text)) }
 }
 
 export async function holdPrompt<Entered extends { drop?: string }>($: EngineInterface, prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {

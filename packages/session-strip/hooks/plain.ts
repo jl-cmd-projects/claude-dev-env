@@ -77,6 +77,11 @@ export const closingQuestion = (answer: string, limit: number): string =>
 
 const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
 
+export const isNamedAfterItsWork = (said: string): boolean => {
+  const name = COMMAND_NAME.exec(said)?.[1]?.toLowerCase() ?? ''
+  return VERBS.has(name) || /-mode$/.test(name)
+}
+
 export function requestWords(said: string, isCommand: boolean): string {
   const safe = redact(said)
   if (!isCommand) return safe
@@ -191,11 +196,17 @@ const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|pu
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
 const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
 const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
-const SECRET_VALUE = /\b(?:pass(?:word|code|phrase)|pin|api key|secret|token|credential)s?\b.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)/i
-const SECRET_NAMED = /\b(?:pass(?:word|code|phrase)|pin|api key|secret|token|credential)s? (?!(?:and|as|at|before|box|bug|change|check|email|error|expiry|field|flow|for|form|hint|in|input|is|length|limit|link|manager|of|on|or|page|policy|prompt|refresh|reset|rotation|rules?|screen|settings?|strength|tests?|to|validation|when|with|without)\b)\S/i
-const SECRET_SET = /^(?:chang(?:e|ing)|mak(?:e|ing)|reset(?:ting)?|set(?:ting)?|updat(?:e|ing)|us(?:e|ing))\b.*\b(?:pass(?:word|code|phrase)|pin|api key|secret|token|credential)s?\b.*\b(?:to|as|is) \S/i
-const PICKS_BY_COUNT = /^(?:from|had|has|have|having|over|past|under|with|within)$/i
+const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pw|(?:access|api|encryption|license|private|secret) key|secret|token|credential)s?\b`
+const SECRETS = [
+  new RegExp(String.raw`${SECRET}.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)`, 'i'),
+  new RegExp(String.raw`${SECRET} (?!(?:and|as|at|before|box|bug|change|check|email|error|expiry|field|flow|for|form|hint|in|input|is|length|limit|link|manager|of|on|or|page|policy|prompt|refresh|reset|rotation|rules?|screen|settings?|strength|tests?|to|validation|when|with|without)\b)\S`, 'i'),
+  new RegExp(String.raw`^(?:chang(?:e|ing)|mak(?:e|ing)|reset(?:ting)?|rotat(?:e|ing)|set(?:ting)?|updat(?:e|ing)|us(?:e|ing))\b.*${SECRET}.*\b(?:to|as|is|it) \S`, 'i'),
+  new RegExp(String.raw`^(?=.*${SECRET}).*\b(?:use|using|make it|making it|set it) \S`, 'i'),
+  /\b(?:account|card|code|cvv)\b.*\b\d{3,}\b/i,
+]
 const RESIZING = /^(?:chang|cut|decreas|grow|increas|limit|lower|rais|reduc|resiz|shrink)/i
+const HIDDEN_SECRET = new RegExp(String.raw`(${SECRET}):? \[hidden\]`, 'gi')
+const NOT_CHOSEN_BY = /^(?:about|all|almost|and|another|around|first|last|latest|nearly|new|next|old|or|other|remaining|roughly|to|top)$/i
 const TURNING = /\b(?:not|never|no|none|nobody|nothing|cannot|only|unless|until|without|except|excluding|besides|(?:other|apart|less|fewer|more) (?:than|from)|at most|up to|or (?:fewer|less|more)|(?:above|below|over|under) \d+|instead of|keep(?:ing)?\b.* from|zero|0|stop(?:ping)?|avoid(?:ing)?|prevent(?:ing)?)\b|n['\u2019]t\b|^block(?:ing)?\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
@@ -215,7 +226,7 @@ function untechnical(said: string): string[] {
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
-  if ([SECRET_VALUE, SECRET_NAMED].some(rule => rule.test(said)) || SECRET_SET.test(unopened(said)) || (technicalAt !== -1 && SWEEPING.test(said))) return []
+  if (SECRETS.some(rule => rule.test(unopened(said).replace(HIDDEN_SECRET, '$1'))) || (technicalAt !== -1 && SWEEPING.test(said))) return []
   if (technicalAt === -1) return COUNT.test(said) && isHanging(words.at(-1)) ? [] : words
   const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
   while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
@@ -244,13 +255,14 @@ function dropsNeededCount(whole: string, short: string): boolean {
   const kept = new Set(short.toLowerCase().split(/\s+/))
   return words.some((word, index) => {
     const before = words[index - 1] ?? ''
-    const isNeeded = PICKS_BY_COUNT.test(before) || (/^to$/i.test(before) && RESIZING.test(words[0] ?? '')) || (/^(?:first|last|next)$/i.test(before) && !isHarmless(whole))
-    return isNeeded && isCount(words, index) && !kept.has(word.toLowerCase()) && kept.has((words[index + 1] ?? '').toLowerCase())
+    const isHarmlessThere = isHarmless(whole) && NOT_CHOSEN_BY.test(before) && !RESIZING.test(words[0] ?? '')
+    const isPlain = index === 1 || DETERMINER.test(before) || isAmount(words, index - 1) || isHarmlessThere
+    return !isPlain && isCount(words, index) && !kept.has(word.toLowerCase()) && kept.has((words[index + 1] ?? '').toLowerCase())
   })
 }
 
 export function losesMeaning(whole: string, short: string): boolean {
-  const kept = (words: string): string[] => plainWords(words).filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !isSmall(word, index, all) && !isAmount(all, index))
+  const kept = (words: string): string[] => plainWords(words).filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !word.includes('[hidden]') && !isSmall(word, index, all) && !isAmount(all, index))
   const isCut = kept(short).length < kept(unopened(whole)).length
   return dropsNeededCount(whole, short) || (isCut && (!isHarmless(whole) || isTurned(whole, short) || LIMITED.test(whole) || !/\s/.test(short)))
 }
@@ -365,11 +377,13 @@ export const isOtherWork = (said: string): boolean => VERBS.has(said.trim().spli
 
 export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
+const COURTESY = /^(?:cheers|go|good (?:afternoon|evening|morning)|great|hello|hey|hi|many thanks|ok|okay|perfect|sure|thank you|thanks|yep|yes)(?:[ ,]+(?:a lot|again|all|claude|everyone|good|great|in advance|ok|perfect|please|so much|sure|team|thank you|thanks|there|very much|yes))*[.!, ]*$/i
+
+export const isGoAhead = (said: string): boolean => isNudge(said) || COURTESY.test(said.trim())
+
 export function isUnclearAsk(said: string, wanted: string): boolean {
-  const all = sentencesWithCode(said)
-  const at = all.findIndex(sentence => sentence.startsWith(wanted.replace(/\u2026$/, '')))
-  const isHandedOver = all.slice(0, at).some(sentence => /:$/.test(sentence) || (!isNudge(sentence) && startsWork(sentence)))
-  return isHandedOver || (!isHarmless(wanted) && all.some((sentence, index) => index !== at && wordCount(sentence) > 1))
+  const others = sentencesWithCode(said).filter(sentence => !isGoAhead(sentence))
+  return others.length > 1 || (others.length === 1 && !others[0]!.startsWith(wanted.replace(/\u2026$/, '')))
 }
 
 export function wantedSentence(said: string, limit: number): string {
