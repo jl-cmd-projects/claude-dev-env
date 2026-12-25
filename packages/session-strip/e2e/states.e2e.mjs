@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { PLUGIN, buttonsIn, cleanups, sleep, textIn, until } from './session.mjs'
+import { PLUGIN, buttonsIn, cleanups, nodesOf, sleep, textIn, until } from './session.mjs'
 import { CURRENT, agent, ask, bash, calls, reload, says, stage, todos, watched } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
@@ -429,6 +429,34 @@ describe('live strip', { concurrency: 8 }, () => {
   }
 
   test('a refused Archive says why', refused)
+
+  const rowsDrawn = tree => {
+    const texts = nodesOf(tree).filter(node => node.type === 'Text')
+    assert.ok(texts.every(node => Number.isInteger(node.props?.maxLines) && node.props.maxLines >= 1))
+    return buttonsIn(tree).length + texts.reduce((rows, node) => rows + node.props.maxLines, 0)
+  }
+
+  const finishedSteps = async (t, archiveTool) => {
+    const steps = calls(todos(['Build it', 'completed'], ['Test it', 'completed'], ['Ship it', 'completed']))
+    const set = await turn(t, [steps, says('Merged.')], { allow: 'TodoWrite,mcp__ccd_session_mgmt__archive_session', archiveTool })
+    await set.session.reads(`${ROW.done} ✓ Build it ✓ Test it ✓ Ship it Archive`)
+    return set
+  }
+
+  test('a very long Archive answer is cut to the rows the strip has', async t => {
+    const set = await finishedSteps(t, 'rambles')
+    const tree = await set.session.pressKey('archive', 0, { rows: 6 })
+    assert.match(textIn(tree), /Archive Reason 1 /)
+    assert.ok(rowsDrawn(tree) <= 6, `drew ${rowsDrawn(tree)} rows of 6`)
+  })
+
+  test('with two rows the strip draws the headline and Archive, then the answer', async t => {
+    const set = await finishedSteps(t, 'refuses')
+    assert.equal(await set.session.row({ rows: 2 }), `${ROW.done} Archive`)
+    const tree = await set.session.pressKey('archive', 0, { rows: 2 })
+    assert.equal(textIn(tree), `${ROW.done} This session is pinned`)
+    assert.ok(rowsDrawn(tree) <= 2, `drew ${rowsDrawn(tree)} rows of 2`)
+  })
 
   test('the next turn clears what Archive answered', async t => {
     const set = await refused(t)

@@ -86,6 +86,10 @@
     "a refused Archive says why",
     "there is no Archive button without the archive tool"
   ] },
+  { "behaviour": "the strip never draws more rows than it has, even with Archive and its answer", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "a very long Archive answer is cut to the rows the strip has",
+    "with two rows the strip draws the headline and Archive, then the answer"
+  ] },
   { "behaviour": "the next turn clears what Archive answered", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["the next turn clears what Archive answered"] },
   { "behaviour": "another strip in the same place is still drawn", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["another strip in the same place is still drawn under this one"] },
   { "behaviour": "draws on desktop, vscode, mobile and the terminal", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [

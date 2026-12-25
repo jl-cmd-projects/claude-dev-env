@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FEWEST_ROWS, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
@@ -215,21 +215,21 @@ export const register: Register = on => {
     const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
     const journal = await recorded($)
-    const room = e.props.maxRows - [isArchivable, told].filter(Boolean).length
-    const hasRoom = room > Math.min(FEWEST_ROWS, view(current, e.props.isWorking, room).length)
-    const doing = stands === 'working' && hasRoom && isMidTurn(journal) ? doingOf(journal) : ''
-    const [status, ...lines] = view(current, e.props.isWorking, doing ? room - 1 : room)
+    const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
+    const lines = view(current, e.props.isWorking, e.props.maxRows, { columns: e.props.bodyColumns, isArchivable, told, doing })
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
-        <Text bold>{status?.text}</Text>
-        {doing && <Text wrap="truncate-end">{doing}</Text>}
-        {lines.map(line => (
-          <Text dimColor={line.tone === 'step'}>{line.text}</Text>
-        ))}
-        {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
-        {told && <Text color="warning">{told}</Text>}
+        {lines.map(line =>
+          line.tone === 'archive' ? (
+            <Button key="archive" label={line.text} onPress={() => archive($)} />
+          ) : (
+            <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
+              {line.text}
+            </Text>
+          ),
+        )}
         {below}
       </Box>
     )

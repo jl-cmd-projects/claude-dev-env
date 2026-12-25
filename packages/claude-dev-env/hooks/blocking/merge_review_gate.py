@@ -49,6 +49,7 @@ that gap.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import sys
 from dataclasses import dataclass
@@ -75,6 +76,7 @@ from blocking.merge_review_gate_parts.open_request import (
     open_request_for,
     own_tracking_reference,
 )
+from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
 from blocking.merge_review_gate_parts.receipts import (
     has_clean_open_review,
     has_zero_finding_open_review,
@@ -126,8 +128,10 @@ from hooks_constants.merge_review_gate_constants import (
     GH_PR_MERGE_CALL_PATTERN,
     GH_PR_MERGE_PATTERN,
     ALL_GH_PR_MERGE_SUBCOMMAND_WORDS,
+    GH_PROGRAM_NAME,
     GH_PROGRAM_WORD_PATTERN,
     HOOK_EVENT_NAME,
+    LINE_FEED,
     LOOSE_GH_PROGRAM_PATTERN,
     LOOSE_OPEN_OR_MERGE_WORD_PATTERN,
     LOOSE_PULL_REQUEST_SCRIPT_PATTERN,
@@ -156,9 +160,11 @@ from hooks_constants.merge_review_gate_constants import (
     REVIEW_COMMAND_ENVIRONMENT_VARIABLE,
     SHELL_COMMENT_START_PATTERN,
     SHELL_PUNCTUATION_CHARACTERS,
+    SHELL_QUOTE_CHARACTER_PATTERN,
     SHELL_QUOTED_TEXT_PATTERN,
     SHELL_QUOTED_TEXT_PLACEHOLDER,
     SHELL_WHITESPACE_CHARACTERS,
+    SHELL_WORD_BEFORE_MERGE_PATTERN,
     SHELL_WORD_SEPARATOR,
     SHORT_OPTION_PREFIX,
     ROUND_CAP_NOTE,
@@ -171,6 +177,7 @@ from hooks_constants.merge_review_gate_constants import (
     WITHHELD_CREDIT_REASON_PREFIX,
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
+from hooks_constants.shell_command_wrappers import all_wrapped_command_texts
 
 
 @dataclass(frozen=True)
@@ -459,6 +466,7 @@ def merge_request_from(all_payload_fields: dict[str, object]) -> MergeRequest | 
         mcp__github__enable_pr_auto_merge {owner, repo, pullNumber}
         gh pr merge 12 --repo o/r --match-head-commit abc123
         gh api repos/o/r/pulls/12/merge -X PUT
+        /usr/bin/gh pr merge 12 --repo o/r
 
     Args:
         all_payload_fields: The parsed PreToolUse input.
@@ -491,6 +499,44 @@ def _tool_merge_request(tool_name: str, all_tool_input: dict[object, object]) ->
 
 
 def _shell_merge_request(command: str) -> MergeRequest | None:
+    merge_request = _text_merge_request(command)
+    if merge_request is not None or not LOOSE_GH_PROGRAM_PATTERN.search(command):
+        return merge_request
+    for each_text in _texts_with_plain_gh(command):
+        merge_request = _text_merge_request(each_text)
+        if merge_request is not None:
+            return merge_request
+    return None
+
+
+def _texts_with_plain_gh(command: str) -> list[str]:
+    """Return each shell text the command runs, with a gh called by its path written as plain ``gh``.
+
+    ::
+
+        "/opt/my tools/gh" pr merge 12                    -> gh pr merge 12
+        bash -c "/usr/bin/gh pr merge 12"                 -> the command, then gh pr merge 12
+        gh pr comment 5 --body "/usr/bin/gh pr merge 12"  -> unchanged, a quoted value is one word
+
+    Comments and heredoc bodies are dropped. A command whose quotes do not
+    close, such as a PowerShell folder that ends in a backslash, is read as written.
+    """
+    all_lines = quote_aware_lines(command)
+    all_texts = [command] if all_lines is None else all_wrapped_command_texts(LINE_FEED.join(all_lines))
+    return [
+        SHELL_WORD_BEFORE_MERGE_PATTERN.sub(_word_with_plain_gh, each_text) for each_text in all_texts
+    ]
+
+
+def _word_with_plain_gh(word_match: re.Match[str]) -> str:
+    if word_match["before_merge"] is None:
+        return word_match["word"]
+    unquoted_word = SHELL_QUOTE_CHARACTER_PATTERN.sub("", word_match["word"])
+    is_gh_program = GH_PROGRAM_WORD_PATTERN.search(unquoted_word) is not None
+    return GH_PROGRAM_NAME if is_gh_program else word_match["word"]
+
+
+def _text_merge_request(command: str) -> MergeRequest | None:
     api_match = GH_API_MERGE_PATTERN.search(command)
     if api_match:
         return MergeRequest(
