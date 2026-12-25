@@ -269,8 +269,9 @@ function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   if (opened.length === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const names = new Set(opened.flatMap(([, name]) => [name!, name!.split(' ')[0]!]))
-  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `</${name}>` : '')).join('')}`)
+  const names = new Set(opened.reverse().flatMap(([, name]) => [name!, name!.split(' ')[0]!]))
+  const closings = Array.from(names, name => (closedLater.has(name) ? `</${name}>` : '')).join('')
+  return hidden(`${uncodedIn(text)}${closings}`.replace(INSIDE_A_TAG, `$1${HIDDEN}`))
 }
 
 export function redact(text: string): string {
