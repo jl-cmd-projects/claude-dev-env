@@ -113,7 +113,7 @@ function cutToFit(words: readonly string[], most: number): string {
 }
 
 const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index > 0 && index < words.length - 1 && VERBS.has(words[0]?.toLowerCase() ?? '') && words.slice(1, index).every(word => word === 'all' || DROPPED.has(word.toLowerCase()) || /^\d+$/.test(word) || word === 'of')
+  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[0]?.toLowerCase() ?? '') && (index === 1 || (index === 2 && words[1] === 'all'))
 
 export function fewWords(said: string, most: number): string {
   const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
@@ -150,8 +150,8 @@ export const bigPicture = (said: string, most: number): string => fewWords(untec
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
 const CLAUSE = String.raw`(?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+`
-const NEW_THING = String.raw`[^,;:.!?\n]*\b(?:about|for|on|to|with) (?:a|an|the|my|our) |[^,;:.!?\n]*\bpossible the `
-const LEFT_WORK = String.raw`(?:${REFERRING}(?: ${REFERRING})*|until ${CLAUSE}|(?:after|as soon as|if|once|when) (?!${NEW_THING})${CLAUSE})`
+const READY = String.raw`(?:you(?: can|(?: are|'re) (?:able|done|free|ready))|ready|done|possible|(?:it|that|they|the \w+) (?:(?:are|is) \w+|fails?|finish(?:es)?|lands?|pass(?:es)?|works?))`
+const LEFT_WORK = String.raw`(?:${REFERRING}(?: ${REFERRING})*|until ${CLAUSE}|(?:after|as soon as|if|once|when) ${READY})`
 const CARRY_ON = `^(?:please )?(?:(?:continue|proceed|carry on|go on|keep (?:going|working|at it)|try|pick (?:(?:it|this|that) (?:back )?)?up|start|resume|retry|redo|complete|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)`
 const NUDGE = new RegExp(`${CARRY_ON}[.!]*$`, 'i')
 const PAST_NUDGE = new RegExp(String.raw`${CARRY_ON}(?:[.,;!]+\s+|\s+(?=(?:then|and|also)\b))(?:(?:then|and|also|now)\s+)*`, 'i')
@@ -166,7 +166,7 @@ export const specificWords = (label: string): string[] => label.toLowerCase().sp
 
 export const specific = (label: string): string => (isVague(label) ? '' : label)
 
-const SMALL_TALK = /^(?:\S+ enough|clean work|close (?:call|but)|(?:keep|stop) \w+ing\W*$|(?:keep|take|try) (?:both|either)\b|(?:choose|pick|take|try|use) (?:option|number|the (?:first|second|third|last)(?: one| option)?\W*$)|follow (?:the|your) plan|verify first|take care|keep (?:the|your) (?:answers?|repl(?:y|ies)|summary|response) |stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
+const SMALL_TALK = /^(?:\S+ enough|clean work|close (?:call|but)|plan [b-z]|(?:keep|stop) \w+ing\W*$|(?:keep|take|try) (?:both|either)\b|(?:choose|pick|take|try|use) (?:option|number|the (?:first|second|third|last)(?: one| option)?\W*$)|follow (?:the|your) plan|verify first|take care|keep (?:the|your) (?:answers?|repl(?:y|ies)|summary|response) |stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
 const ALSO_NOUNS = new Set('center install sort audit benchmark build cache capture change check clean clear close commit complete copy debug deploy design diff dispatch document download draft draw export filter fix format guard import increase launch lint link list lock log map merge move open order overhaul override package patch pause pin plan post print process profile publish pull push query read record release reload report research return review run scan search seed send ship spawn speed split squash stage start stash step stop store study swap switch sync tag test time trigger turn update upgrade upload use view watch'.split(' '))

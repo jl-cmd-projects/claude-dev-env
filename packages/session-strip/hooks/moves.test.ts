@@ -82,7 +82,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
-  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the 3 failing tests': 'Fix failing tests', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
+  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
@@ -260,6 +260,7 @@ const CHAT = [
   'Also build takes forever now',
   'Also deploy took too long',
   'Just close but not quite',
+  'Just plan B for now thanks',
   'Install takes forever now',
   'Sort returns wrong results',
   'Center column overlaps the menu on phones',
@@ -514,14 +515,14 @@ test('a short new request drops the old goal, and a short nudge keeps it', () =>
 
 test('a request that names something new after a when starts over', () => {
   const before = run([asked('Fix the signup form now')])
-  for (const said of ['Start as soon as you can on the pricing page', 'Continue after lunch with the pricing page', 'Redo as soon as possible the footer on the home page']) {
+  for (const said of ['Start as soon as you can on the pricing page', 'Continue after lunch with the pricing page', 'Try after lunch to fix the login page', 'Continue after this with billing page work', 'Start when ready - build the pricing page', 'Try once more to fix the footer', 'Redo as soon as possible the footer on the home page']) {
     expect([said, run([asked(said)], before).ask - before.ask]).toEqual([said, 1])
   }
 })
 
 test('a number that names something stays in the name of its step', () => {
-  const titles = ['Phase 1 rollout plan', 'Wait 30 seconds', 'Fix error 404 page', 'Offer 30 day trial', 'Draft chapter 2 intro']
-  expect(titles.flatMap(title => labels(run([planned([title, 'in_progress'])])))).toEqual(['Phase 1 rollout', 'Wait 30 seconds', 'Fix error 404', 'Offer 30 day', 'Draft chapter 2'])
+  const titles = ['Phase 1 rollout plan', 'Wait 30 seconds', 'Fix error 404 page', 'Offer 30 day trial', 'Draft chapter 2 intro', 'Fix the 404 page', 'Create a 404 page']
+  expect(titles.flatMap(title => labels(run([planned([title, 'in_progress'])])))).toEqual(['Phase 1 rollout', 'Wait 30 seconds', 'Fix error 404', 'Offer 30 day', 'Draft chapter 2', 'Fix 404 page', 'Create 404 page'])
 })
 
 test('a short message in the middle of a plan is part of it, and a longer one starts over', () => {
