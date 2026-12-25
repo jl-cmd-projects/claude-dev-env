@@ -310,6 +310,7 @@ const KEPT = [
   ...['"-p"/--print', '"claude -p"\u2192"print"', '"-p"s, then', '"-p"s\u2192"main"'].map(flag => `Use ${flag} on the 5" screen.`),
   'Renamed getToken(id -- the old one) in "main"',
   'Merged fix-token(#main). The "main" build passes.',
+  'The token is\uff08design\uff09\u3002 Still open',
   ...['**Second pass**\uff08lint\uff09\uff1a', '`pass`\uff08lint\uff09\uff1a', '**Tokens** (design): '].map(label => `${label}update the colours`),
   "Second pass: don't break the lint",
   '**Second pass:** fix the lint errors',
@@ -426,7 +427,7 @@ test('words between a name and its sign stay', () => {
   expect(redact(`password to use: ${CANARY}`)).toBe('password to use: [hidden]')
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
-  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
+  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is now\uff1a [hidden]')
   expect(redact(`The keyboard\uff1arun tool -p${CANARY}`)).toBe('The keyboard\uff1arun tool -p[hidden]')
   expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
   expect(redact(`say ${CANARY}, password\uff1a ${CANARY.slice(0, 3)}\u0000${CANARY.slice(3)}`)).toBe('say [hidden], password: [hidden]')
@@ -459,6 +460,19 @@ test('a quoted password with no digit beside a quoted flag is hidden and the wor
   expect(redact('tool "-p"a1b2')).toBe('tool "-p"[hidden]')
   expect(redact(`Run 'tool "-p"a1b2' first`)).toBe(`Run 'tool "-p"[hidden]' first`)
   expect(redact(`\\"-p\\"${CANARY}\`a1 24\\"`)).toBe('\\"-p\\"[hidden]`a1 24\\"')
+})
+
+test('a value after a full-width note is hidden, also with no digit and after a verb', () => {
+  const labels = ['password', '**password**', '`password`', '"password"', 'The password is', 'The **password** was', 'The staging secret is now', 'The token is set to', 'The passphrase is']
+  for (const label of labels)
+    for (const sign of ['\uff1a', ' \uff1a ', '\uff1d', ':', '=', '**\uff1a'])
+      for (const gap of ['', ' ']) {
+        const said = `${label}${gap}\uff08main\uff09${sign}swordfish`
+        expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
+      }
+  for (const sign of ['\uff1a', '\uff1d', ':', '=']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
+  expect(redact('The password to \uff08main\uff09 \uff1a swordfish horse')).not.toContain('swordfish')
+  expect(redact('The password is\uff08main\uff09swordfish')).toBe('The password is\uff08main\uff09[hidden]')
 })
 
 test('a password joined to a quoted flag is hidden when it starts with a symbol or an accented letter', () => {
