@@ -239,7 +239,9 @@ export function view(saved: State, isWorking: boolean, maxRows: number): Line[] 
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
 
-export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unknown }): number =>
+export type Work = { background_tasks?: unknown; session_crons?: unknown }
+
+export const waitsIn = (stop: Work): number =>
   listOf(stop.background_tasks).length + listOf(stop.session_crons).length
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
@@ -275,11 +277,23 @@ function taskName(task: unknown): string {
   return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
-export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {
+export function waitingOn(stop: Work): string {
   const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
   const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
   const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
   return `${shown.join(' · ')}${more}`
+}
+
+const STOPPED_TASK = /<task-id>([^<]+)<\/task-id>[^]*?<status>killed<\/status>/
+
+export function withoutStopped(work: Work, notice: { origin?: unknown; message?: unknown }): Work {
+  if (record(notice.origin)['kind'] !== 'engine') return work
+  const said = listOf(record(notice.message)['content']).map(block => text(record(block)['text'])).join('\n')
+  const stopped = STOPPED_TASK.exec(said)?.[1]
+  if (stopped === undefined) return work
+  const tasks = listOf(work.background_tasks)
+  const left = tasks.filter(task => record(task)['id'] !== stopped)
+  return left.length < tasks.length ? { ...work, background_tasks: left } : work
 }
 
 export function questionAsked(call: ToolCall): string {
