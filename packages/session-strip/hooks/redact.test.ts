@@ -263,7 +263,9 @@ const TAGS_CALLS_AND_KEYS = [
   `setPassword(user# the user :)\n  , "${CANARY}")`,
   `setPassword(\n  "${'x'.repeat(3000)}",\n  ${'user, '.repeat(400)}\n  "${CANARY}"\n)`,
   `say ${CANARY}, password\uff1a${CANARY}\u0000 b`,
-  `password\uff08main\uff09\uff1a${CANARY}`,
+  ...['password\uff08main\uff09', '**password\uff08main\uff09**', '**password**\uff08main\uff09', '`password`\uff08main\uff09', '`password\uff08main\uff09`', '"password\uff08main\uff09"', '"password"\uff08main\uff09', '\u201cpassword\uff08main\uff09\u201d', '\u201cpassword\u201d\uff08main\uff09', 'token \uff08main\uff09     ', '**password** (main)', '`password` (main)', '"password" (main)', '"password (main)"', '__password\uff08main\uff09__']
+    .flatMap(label => ['\uff1a', ':', ' \uff1d ', '='].map(sign => `Set ${label}${sign}my ${CANARY}`.replace('=my ', '=').replace('\uff1d my ', '\uff1d '))),
+  `passphrase\uff08main\uff09\n\uff1amy ${CANARY}`,
   `password\uff1dabc\uff08${CANARY}\uff09`,
   `tool "-p""!my ${CANARY}`,
   `tool '-p''$${CANARY} main`,
@@ -308,6 +310,7 @@ const KEPT = [
   ...['"-p"/--print', '"claude -p"\u2192"print"', '"-p"s, then', '"-p"s\u2192"main"'].map(flag => `Use ${flag} on the 5" screen.`),
   'Renamed getToken(id -- the old one) in "main"',
   'Merged fix-token(#main). The "main" build passes.',
+  ...['**Second pass**\uff08lint\uff09\uff1a', '`pass`\uff08lint\uff09\uff1a', '**Tokens** (design): '].map(label => `${label}update the colours`),
   "Second pass: don't break the lint",
   '**Second pass:** fix the lint errors',
   'First-pass: re-run the tests, then ship',

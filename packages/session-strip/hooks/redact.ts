@@ -70,12 +70,13 @@ const WORD_ABOUT_IT = '(?:\\[hidden\\]|(?:https?://)?[^\\s:=,;()[\\]{}<>|?!]{1,6
 const FIRST_ABOUT_IT = `(?<!s${GAP}{1,3}${anyCase('pass')})[*\`"']{0,3}(?:${GAP}{1,3}${anyCase('(?:for|of|to|on|in|at|from)')}${GAP}{1,3}|(?:${GAP}{0,3}#|${GAP}{1,3})(?=\\d{1,3}(?:[*\`"']{0,3}(?:[\\s:=([]|$))))`
 const ABOUT_IT = `${FIRST_ABOUT_IT}${WORD_ABOUT_IT}(?:${GAP}{1,3}${WORD_ABOUT_IT}){0,4}`
 const NAMED_ABOUT = `${NAMED}(?:${ABOUT_IT})?`
-const NOTE = `${GAP}{1,3}(?!\\[hidden\\])[([{<][^()[\\]{}<>\\r\\n]{0,60}[)\\]}>]`
+const LABEL_ENDS = '[*_`\\u201d\\u2019]{0,4}'
+const NOTE = `(?:[*_\`"'\\\\\\u201d\\u2019]{0,4})(?:${GAP}{1,3}(?!\\[hidden\\])[([{<][^()[\\]{}<>\\r\\n]{0,60}[)\\]}>]|${GAP}{0,3}\\uff08[^\\uff08\\uff09\\r\\n]{0,60}\\uff09)`
 const NOTE_BEFORE_EQUALS = `\\([^()\\r\\n]{0,60}\\)(?=${SAME_LINE}=(?![=>]))`
 const CLOSING_BRACKET = `(?:(?:\\\\?["'\`]|(?<=[\\w)\\]]\\[:?[\\w.-]{1,160}))\\]|%5[Dd])`
 const BRACKETS = `${CLOSING_BRACKET}?(?:(?!\\[hidden\\])\\[[^\\[\\]\\r\\n]{0,60}\\]){0,3}(?:${NOTE}|${NOTE_BEFORE_EQUALS})?`
 const ASSIGNED_BY = '(?:\\|\\||\\?\\?|[?+])?'
-const EQUALS = `${BRACKETS}[*\`]{0,3}\\\\?["']?${SAME_LINE}${ASSIGNED_BY}={1,3}>?${SAME_LINE}`
+const EQUALS = `${BRACKETS}${LABEL_ENDS}\\\\?["']?${SAME_LINE}${ASSIGNED_BY}={1,3}>?${SAME_LINE}`
 const IN_A_QUERY = `(?:://|(?<!\\S)/)\\S{0,300}[?&]`
 const OWNER_IN_A_QUERY = '(?:[\\w.-]{1,80}(?:\\[|%5[Bb]))?'
 const NAMED_IN_A_QUERY = new RegExp(`((?<=${IN_A_QUERY})${OWNER_IN_A_QUERY}${NAMED}${EQUALS})(?:${QUOTED}|[^\\s&"'])+`, 'g')
@@ -103,8 +104,8 @@ const FOUR_EQUAL_GROUPS = `[^\\n]{0,400}?(?<!${LETTER})(?:${[3, ...GROUP_LENGTHS
 const ONLY_EQUAL_GROUPS = `[*\`]{0,3}${GAP}{0,200}(?:${GROUP_LENGTHS.map(length => equalGroups(length, 2)).join('|')})[.,;!?)]{0,3}${GAP}{0,200}(?:\\n|$)`
 const PLAIN_WORDS = `(?=[*\`]{0,3}${GAP}{0,200}${PLAIN_WORD}(?:${GAP}{1,3}(?:[&\\u2013\\u2014-]${GAP}{1,3})?${PLAIN_WORD})+${GAP}{0,200}${CUT_SHORT}${GAP}{0,200}(?:\\n|$))`
 const PLAIN_PHRASE = `${AFTER_A_WEAK_NAME}${PLAIN_WORDS}(?!${FOUR_EQUAL_GROUPS}|${ONLY_EQUAL_GROUPS})`
-const QUOTED_NAME_BY_COLON = new RegExp(`(${NAMED}[*\`]{0,3}\\\\?["']${COLON})(?:${IN_TICKS_OR_CURLY_QUOTES}|${QUOTED}|[^\\r\\n"',}]|[,}](?=\\w))+`, 'g')
-const namedByColon = (name: string, kept: string): RegExp => new RegExp(`(${name}${BRACKETS}[*\`]{0,3}${COLON})(?!${kept})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
+const QUOTED_NAME_BY_COLON = new RegExp(`(${NAMED}(?:${NOTE})?[*\`]{0,3}\\\\?["']${COLON})(?:${IN_TICKS_OR_CURLY_QUOTES}|${QUOTED}|[^\\r\\n"',}]|[,}](?=\\w))+`, 'g')
+const namedByColon = (name: string, kept: string): RegExp => new RegExp(`(${name}${BRACKETS}${LABEL_ENDS}${COLON})(?!${kept})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
 const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PLAIN_WORDS}`)
 const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
@@ -132,8 +133,7 @@ const SET_ASIDE = '\ue001'
 const AFTER_A_COMMAND = `(?<=[!-~]\\s{1,8}["'\`(\\\\]{0,3}[-${SET_ASIDE}]p\\\\?["']?)`
 const PROSE_WITH_NO_SPACES = `(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${AFTER_A_COMMAND}|\\S{0,200}(?:\\d[A-Za-z@$#^+~&=]|[A-Za-z]\\d{3}))`
 const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|${PROSE_WITH_NO_SPACES})`
-const CLOSED_BEFORE_A_HIDDEN_VALUE = '(?:(?<="-p)\\\\?"|(?<=\'-p)\')\\[hidden\\](?=[\\s`]|$)'
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2010-\\u2bff${NO_SPACES_BETWEEN_WORDS}])`
 const OPENS_A_STRING = `(?:${AFTER_A_GAP}|(?<=(?<![\\w-])-[A-Za-z]{1,8}))`
 const STRINGS_AND_STRAYS = [
@@ -150,7 +150,7 @@ const IN_A_VALUE = '[A-Za-z\\d\\u00c0-\\u024f\\u0370-\\u052f]'
 const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?:[\\u2010-\\u2bff]|[.,;:!?)\\]}*/|-]*(?:[\\s"'\`]|$)))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[_@$%#^+~!][^\\s"'\`]{0,200}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
 const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:[-\ue001][A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
 const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:[/|.:=+]{0,3}${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:@%#^~!\\\\-]{0,20}${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${PROSE_WITH_NO_SPACES})(?=${LETTERS_AND_DIGITS})|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
-const QUOTED_PASSWORD_FLAG = new RegExp(`((?:${SET_ASIDE}p\\\\?["']|${AFTER_A_GAP}(\\\\?["'])-p\\2))${JOINED_VALUE}`, 'g')
+const QUOTED_PASSWORD_FLAG = new RegExp(`(${SET_ASIDE}p\\\\?["'])${JOINED_VALUE}`, 'g')
 const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}(\\\\?["']))-(?=p\\2)`, 'g')
 const AFTER_A_CLOSING_QUOTE = /^(?:[.,;:!?)\]}*]*(?:\s|$)|[,)\]}`|\u2010-\u2bff]|\/-)/
 const asideInALine = (line: string): string =>
@@ -159,9 +159,9 @@ const asideInALine = (line: string): string =>
     return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray && !AFTER_A_CLOSING_QUOTE.test(text.slice(at + part.length)) ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
   }, line)
 const withQuotedFlagsAside = (said: string): string => (said.includes('-p') ? said.replace(PLAINLY_QUOTED_FLAG, `$1${SET_ASIDE}`).replace(/[^\n]+/g, asideInALine) : said)
-const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY}|(?<![\\w-])-(?:u|-user)\\b)[^\\n]*`, 'g')
+const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY}|(?<![\\w-])-(?:u|-user)\\b)[^\\n]*(?:\\n${GAP}*[\\uff1a\\uff1d][^\\n]*)?`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
-const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=').replace(/\s?\uff08([^\uff08\uff09]*)\uff09(?=\s{0,3}[:=])/, ' ($1)')) : said)
+const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
 const MAY_HOLD_A_SECRET = new RegExp(
   [
     '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
@@ -189,7 +189,7 @@ const GOES_ON_BELOW = `${GAP}{2}[^\\n]*\\n|[^\\n]*\\n(?:${GAP}*\\n)*${GAP}+\\S`
 const PLAIN_RUN = '[^\\n"\'\\\\`~<]*'
 const REST_IS_PLAIN = `(?!${GAP}{2}|(?<=\`)\`)${PLAIN_RUN}(?:(?:\`(?!\`\`)|~(?!~~)|<(?![A-Za-z]))${PLAIN_RUN})*(?:$|\\n(?!(?:${GAP}*\\n)*${GAP}+\\S))`
 const OPEN_VALUE = `(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|(?!${REST_IS_PLAIN})(?:${QUOTED_OR_ESCAPED}|${GOES_ON_BELOW}|${BLOCK_ON_THE_LINE}))`
-const MARK = `${BRACKETS}[*\`]{0,3}\\\\?["']?${GAP}{0,200}${ASSIGNED_BY}[:=]{1,3}(?:>|(?!>))[*\`]{0,3}`
+const MARK = `${BRACKETS}${LABEL_ENDS}\\\\?["']?${GAP}{0,200}${ASSIGNED_BY}[:=]{1,3}(?:>|(?!>))[*\`]{0,3}`
 const OPEN_AUTHORIZATION = `${anyCase('authorization')}${MARK}(?!${CLOSED_VALUE})(?=${EMPTY_OR_MARKED}|${BLOCK_ON_THE_LINE}|${GAP}*${OPEN_TICKS})`
 const WRAP = `(?<![.!?]${GAP}{0,3})\\n(?!${GAP}*\\n)`
 const ALL_AFTER_AN_OPEN_VALUE = new RegExp(`((?:(?:${NAMED_ABOUT}${MARK}|${SECRET_FLAG}(?=\\s))${OPEN_VALUE}|${OPEN_AUTHORIZATION})\\s*)\\S[\\s\\S]*`)
