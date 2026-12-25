@@ -1,7 +1,7 @@
 {
   "name": "session-strip",
   "description": "A strip above the message box showing the work as a few plain moves toward your goal, each opening to its steps with a dot for each thing done (long runs stack into one tile), where pressing a step opens its title and its parts, and whether the agent needs you or is stuck",
-  "version": "0.15.1",
+  "version": "0.16.1",
   "license": "MIT",
   "author": { "name": "jl-cmd" },
   "types": "./types/index.d.ts"

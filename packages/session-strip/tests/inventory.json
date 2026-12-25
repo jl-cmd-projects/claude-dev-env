@@ -340,7 +340,10 @@
     "a reply that is no record changes nothing, and wrong types are left out",
     "a secret goes neither to the model nor from its reply to the record",
     "only steps with no short words yet are sent to be named"
-  ], "kitOnlyBecause": "the row does not draw these words yet, so a live session shows none to check" },
+  ], "kitOnlyBecause": "visible model wording on the strip is covered by e2e/labels.e2e.mjs (plain words from the small model appear on the strip); these tests cover malformed replies, truncation and filtering rules directly" },
+  { "behaviour": "plain words from the small model appear on the strip", "sources": [], "file": "e2e/labels.e2e.mjs", "tests": [
+    "plain words from the small model appear on the strip"
+  ] },
   { "behaviour": "the small model is asked at most once a minute between changes and 60 times a chat", "sources": [], "file": "hooks/pace.test.ts", "tests": [
     "a day of steady work asks at most once a minute and at most 60 times",
     "a model that keeps failing is asked less and less, then never again",
@@ -349,7 +352,6 @@
     "actions wait for words only while the model is still asked"
   ], "kitOnlyBecause": "a chat reaches these limits only after hours" },
   { "behaviour": "asking for plain words never holds up the next message, and a change is worded soon", "sources": [], "file": "e2e/labels.e2e.mjs", "tests": [
-    "plain words from the small model appear on the strip",
     "a question for plain words that is never answered does not hold up the next message",
     "a failed question for plain words leaves the turn and the row alone",
     "a finished step is worded soon even while a slower question waits",

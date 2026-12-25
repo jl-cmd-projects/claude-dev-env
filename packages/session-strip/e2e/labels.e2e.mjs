@@ -85,13 +85,35 @@ describe('live words from the small model', { concurrency: 4 }, () => {
   })
 
   test('a finished step is worded soon even while a slower question waits', async t => {
-    const set = await stage(t, { side: request => ({ text: isForWords(request) ? '{"adds":"","moves":[],"now":"","steps":[],"learned":"","group":"","isNewGroup":false}' : '{}' }) })
-    const plan = done => calls(todos(['Find the bug', done ? 'completed' : 'in_progress'], ['Fix the bug', done ? 'in_progress' : 'pending']))
-    const looks = [1, 2, 3, 4, 5].map(at => bash(`echo ${at}`, `Look at part ${at}`))
+    const empty = '{"adds":"","moves":[],"now":"","steps":[],"learned":"","group":"","isNewGroup":false}'
+    const gates = { first: null }
+    let wordCalls = 0
+    const set = await stage(t, {
+      side: request => {
+        if (!isForWords(request)) return { text: '{}' }
+        wordCalls += 1
+        return wordCalls === 1 ? gates.first.reply : { text: empty }
+      },
+    })
+    gates.first = set.held({ text: empty })
+    const beforeFinish = set.held(calls(todos(['Find the bug', 'completed'], ['Fix the bug', 'in_progress'])))
     const stop = set.held()
-    set.model.script('#go', [plan(false), calls(bash('sleep 4', 'Open the page')), calls(...looks), calls(bash('sleep 2', 'Wait for the page')), plan(true), stop.reply])
+    set.model.script('#go', [
+      calls(todos(['Find the bug', 'in_progress'], ['Fix the bug', 'pending'])),
+      calls(bash('sleep 4', 'Open the page')),
+      beforeFinish.reply,
+      stop.reply,
+    ])
     set.session.say(FIRST)
-    await until('the question about the finished step', () => wordQuestions(set).some(request => JSON.stringify(request).includes('Just finished: Find the bug')), 40_000)
+    await until('the first wording question', () => wordQuestions(set).length === 1)
+    const firstAskedAt = Date.now()
+    beforeFinish.open()
+    await set.session.drawn(row => row.includes('✓ Find the bug'), { isWorking: true }, 'finished step drawn')
+    assert.equal(wordQuestions(set).length, 1)
+    gates.first.open()
+    await until('the question about the finished step', () => wordQuestions(set).some(request => JSON.stringify(request).includes('Just finished: Find the bug')), 20_000)
+    const elapsed = Date.now() - firstAskedAt
+    assert.ok(elapsed < 18_000, `finished step wording took ${elapsed} ms after the first question`)
     stop.open()
     await set.session.turnEnds(1)
   })

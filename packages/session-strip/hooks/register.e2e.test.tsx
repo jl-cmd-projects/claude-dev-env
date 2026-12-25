@@ -891,28 +891,11 @@ test("two spawned helpers are both named in Waiting and each keeps its calls und
   await ui.unmount()
 })
 
-test('plain headlines from the small model appear on the strip, stop at the cap, and a failing model still draws', async ($, on) => {
+test('a chat at the 60-question cap makes no more small-model calls and still draws', async ($, on) => {
   const clock = mock.clock(on)
-  const stored = new Map<string, unknown>()
-  let sessionId = 'chat-headlines'
+  const stored = new Map<string, unknown>([['asked:chat-capped', 60]])
   let asked = 0
-  let shouldAnswer = true
-  const reply = JSON.stringify({
-    adds: 'New checkout page',
-    moves: [
-      { label: 'Inspect checkout', steps: [1] },
-      { label: 'Build checkout', steps: [2] },
-    ],
-    now: 'Rebuilding checkout page',
-    steps: [
-      { number: 1, label: 'Inspect checkout' },
-      { number: 2, label: 'Build checkout' },
-    ],
-    learned: '',
-    group: '',
-    isNewGroup: false,
-  })
-  on('session.id', () => ({ value: sessionId }) as never)
+  on('session.id', () => ({ value: 'chat-capped' }) as never)
   on('store.get', (_, e) => ({ value: stored.get(String((e as { key: string }).key)) }) as never)
   on('store.set', (_, e) => {
     const { key, value } = e as { key: string; value: unknown }
@@ -922,7 +905,7 @@ test('plain headlines from the small model appear on the strip, stop at the cap,
   on('ui.log', () => ({ value: undefined }) as never)
   on('model.complete', () => {
     asked += 1
-    return { value: shouldAnswer ? { isAnswered: true, text: reply } : { isAnswered: false, text: '' } } as never
+    return { value: { isAnswered: false, text: '' } } as never
   })
   on('tool.call', () => ({ result: {} }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -930,53 +913,121 @@ test('plain headlines from the small model appear on the strip, stop at the cap,
     await $.turn.start({ text: e.text, turnId: 't1' })
     return { text: e.text }
   })
-  on('turn.complete', () => ({ text: '' }))
-  on('session.end', () => ({ sessionId }) as never)
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
 
     return <Box />
   })
 
-  await $.prompt.submit({ text: 'Rebuild the checkout page', wait: false, origin: { kind: 'composer' } } as never)
-  await $.tool.call({
-    tool: 'TodoWrite',
-    todos: [
-      { content: 'Find the bug', status: 'in_progress' },
-      { content: 'Fix the bug', status: 'pending' },
-    ],
-  } as never)
-  await clock.advance(2_000)
-  await clock.settle()
-  const ui = await $.ui.mount(band('desktop'))
-  expect(asked).toBe(1)
-  expect(await ui.find({ type: 'Text', text: /Rebuilding checkout page/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /New checkout page/ })).toBeDefined()
-  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Inspect checkout')
-  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Build checkout')
-  await ui.unmount()
-
-  await $.turn.complete({ answer: 'Done.', reason: 'answer' } as never)
-  await $.session.end({} as never)
-  sessionId = 'chat-capped'
-  stored.set('asked:chat-capped', 60)
   await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
   await clock.advance(2_000)
   await clock.settle()
-  expect(asked).toBe(1)
+  expect(asked).toBe(0)
   const capped = await $.ui.mount(band('desktop'))
   expect(await capped.find({ type: 'Text', text: /I am working/ })).toBeDefined()
   await capped.unmount()
+})
 
-  await $.turn.complete({ answer: 'Done.', reason: 'answer' } as never)
-  await $.session.end({} as never)
-  sessionId = 'chat-failing'
-  shouldAnswer = false
-  await $.prompt.submit({ text: 'Update billing copy', wait: false, origin: { kind: 'composer' } } as never)
-  await clock.advance(2_000)
-  await clock.settle()
-  expect(asked).toBe(2)
-  const failing = await $.ui.mount(band('desktop'))
-  expect(await failing.find({ type: 'Text', text: /I am working/ })).toBeDefined()
-  await failing.unmount()
+test('pressing I need you keeps the question instead of a trailing offer of help', async ($, on) => {
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.turn.complete({ answer: 'Which color do you want? Is there anything else I can help you with?', reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Which color do you want\?/ })).toBeDefined()
+  await ui.press({ key: 'needs' })
+  expect(await ui.find({ type: 'Text', text: /Which color do you want\?/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /anything else/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('40 long steps at 46 columns fit within maxRows without overflowing', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = Array.from({ length: 40 }, (_, index) => ({
+    content: `Step ${index + 1}: read the notes on how people sign in and check the old form links`,
+    status: index === 0 ? 'in_progress' : 'pending',
+    activeForm: `Step ${index + 1}`,
+  }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const ui = await $.ui.mount({ ...band('terminal'), props: { ...band('terminal').props, bodyColumns: 46, maxRows: 12 } })
+  const rows = (await ui.findAll({ type: 'Text' })).reduce((sum, each) => sum + Number(each.props.maxLines ?? 1), 0)
+  expect(rows).toBeLessThanOrEqual(12)
+  expect(await ui.find({ type: 'Text', text: /Step 1:/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\+\d+ more/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('every button press keeps status, moves and goal words at 46, 80 and 120 columns on desktop and terminal', async ($, on) => {
+  let isError = false
+  const archive = 'mcp__ccd_session_mgmt__archive_session'
+  on('tool.call', (_, e) => (e.tool === archive ? ({ result: {}, text: 'Pinned' } as never) : ({ result: {}, isError } as never)))
+  on('tool.list' as never, (() => ({ value: [{ name: archive }] })) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.log' as never, (() => ({ value: undefined })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.', origin: { kind: 'user' } } as never)
+  await $.turn.start({ text: 'Fix the signup form on phones.', turnId: 't1' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Read the notes on how people sign in and list every page that still links to the old form', status: 'in_progress', activeForm: 'Read notes' },
+      { content: 'Rebuild the form', status: 'pending', activeForm: 'Rebuild form' },
+      { content: 'Test on phones', status: 'pending', activeForm: 'Test on phones' },
+    ],
+  } as never)
+  for (let index = 0; index < 6; index += 1) await $.tool.call({ tool: 'Read', file_path: `/work/app/page${index}.ts` } as never)
+  isError = true
+  await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run the tests' } as never)
+  isError = false
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    for (const bodyColumns of [46, 80, 120]) {
+      const ui = await $.ui.mount({ ...band(surface), props: { ...band(surface).props, bodyColumns, maxRows: 30 } })
+      const snapshot = async () => {
+        const texts = (await ui.findAll({ type: 'Text' })).map(each => String(each.text ?? ''))
+        const labels = (await ui.findAll({ type: 'Button' })).map(each => String(each.props.label ?? ''))
+        return [...texts, ...labels].join(' ')
+      }
+      const keepsCore = async () => {
+        const words = await snapshot()
+        expect(words).toContain('Stuck on: Run the tests')
+        expect(words).toContain('Fix the signup form on phones')
+        expect(words).toContain('Rebuild form')
+      }
+      await keepsCore()
+      await ui.press({ key: 'stuck' })
+      await keepsCore()
+      await ui.press({ key: 'stuck' })
+      await keepsCore()
+      await ui.press({ key: 'move:0' })
+      await keepsCore()
+      const keys = async (prefix: string) => (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith(prefix))
+      for (const prefix of ['run:', 'dot:', 'step:', 'part:']) {
+        const found = (await keys(prefix))[0]
+        if (found) {
+          await ui.press({ key: found })
+          await keepsCore()
+        }
+      }
+      await ui.press({ key: 'close' })
+      await keepsCore()
+      await ui.unmount()
+    }
+  }
 })

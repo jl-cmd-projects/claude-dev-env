@@ -1,5 +1,5 @@
 import { redact } from './redact.ts'
-import { CURLY_APOSTROPHE, clip, closingSentences, sentences, sentencesWithCode, wordCount } from './text.ts'
+import { CURLY_APOSTROPHE, clip, closingSentences, sentences, sentencesWithCode, withoutOffers, wordCount } from './text.ts'
 
 const FEWEST_WORDS = 4
 const CLOSING_SENTENCES = 6
@@ -84,7 +84,7 @@ const isStated = (sentence: string): boolean =>
 export const finding = (said: string, limit: number): string => clip(sentences(said).find(isStated) ?? '', limit)
 
 export const closingQuestion = (answer: string, limit: number): string =>
-  clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
+  clip(closingSentences(answer).slice(-CLOSING_SENTENCES).map(withoutOffers).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
 
 const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
 
@@ -308,7 +308,7 @@ export const specificWords = (label: string): string[] => label.toLowerCase().sp
 
 export const specific = (label: string): string => (isVague(label) ? '' : label)
 
-const SMALL_TALK = /^(?:\S+ enough|clean work|close (?:call|but)|plan [b-z]|(?:keep|stop) \w+ing\W*$|(?:keep|take|try) (?:both|either)\b|(?:choose|pick|take|try|use) (?:option|number|the (?:first|second|third|last)(?: one| option)?\W*$)|follow (?:the|your) plan|verify first|take care|keep (?:the|your) (?:answers?|repl(?:y|ies)|summary|response) |stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
+const SMALL_TALK = /^(?:\S+ enough|clean work|close (?:call|but)|plan [b-z]|(?:keep|stop) \w+ing\W*$|(?:keep|take|try) (?:both|either)\b|(?:choose|pick|take|try|use|check) (?:option|number|(?:a|the) (?:first|second|third|last|other|next|better|same)(?: one| option| way| approach)?|another (?:one|option|way|approach))\W*$|follow (?:the|your) plan|verify first|take care|keep (?:the|your) (?:answers?|repl(?:y|ies)|summary|response) |stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) (?:my (?:last|previous|earlier|instructions|message|note)|the (?:last|previous|earlier) (?:message|note)|the message above)|(?:look|read) (?:at (?:it|that|this)$|what )|take (?:a )?(?:quick |closer )?look(?: at (?:it|that|this))?\W*$|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
 const ALSO_NOUNS = new Set('center install sort audit benchmark build cache capture change check clean clear close commit complete copy debug deploy design diff dispatch document download draft draw export filter fix format guard import increase launch lint link list lock log map merge move open order overhaul override package patch pause pin plan post print process profile publish pull push query read record release reload report research return review run scan search seed send ship spawn speed split squash stage start stash step stop store study swap switch sync tag test time trigger turn update upgrade upload use view watch'.split(' '))
