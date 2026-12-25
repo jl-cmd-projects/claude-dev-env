@@ -53,7 +53,11 @@ from hooks_constants.post_tool_use_dispatcher_constants import (
     DECISION_KEY,
     REASON_KEY,
 )
-from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
+from hooks_constants.post_tool_use_context import (
+    additional_context_from_hook_output,
+    hook_output_object,
+    write_post_tool_use_context_to_stdout,
+)
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import BashHostedHookEntry
 from hooks_constants.hosted_hook_runner import (
     HostedHookRun,
@@ -73,17 +77,6 @@ def select_applicable_entries(tool_name: str) -> list[BashHostedHookEntry]:
     ]
 
 
-def _hook_output_object(captured_stdout: str) -> dict[str, object] | None:
-    """Return the JSON object a hosted hook printed, or None for anything else."""
-    if not captured_stdout.strip():
-        return None
-    try:
-        hook_output = json.loads(captured_stdout)
-    except json.JSONDecodeError:
-        return None
-    return hook_output if isinstance(hook_output, dict) else None
-
-
 def block_reason_from_hook_output(captured_stdout: str) -> str | None:
     """Return the reason of a ``decision: block`` payload a hosted hook printed, or None.
 
@@ -91,29 +84,11 @@ def block_reason_from_hook_output(captured_stdout: str) -> str | None:
     None. A block with no string reason returns an empty string, so it still
     blocks.
     """
-    hook_output = _hook_output_object(captured_stdout)
+    hook_output = hook_output_object(captured_stdout)
     if hook_output is None or hook_output.get(DECISION_KEY) != BLOCK_DECISION:
         return None
     block_reason = hook_output.get(REASON_KEY)
     return block_reason if isinstance(block_reason, str) else ""
-
-
-def additional_context_from_hook_output(captured_stdout: str) -> str | None:
-    """Return the additionalContext string a hosted hook printed, or None.
-
-    Empty output, non-JSON output, and JSON without a non-empty
-    ``hookSpecificOutput.additionalContext`` string all return None.
-    """
-    hook_output = _hook_output_object(captured_stdout)
-    if hook_output is None:
-        return None
-    hook_specific_output = hook_output.get(HOOK_SPECIFIC_OUTPUT_KEY)
-    if not isinstance(hook_specific_output, dict):
-        return None
-    additional_context = hook_specific_output.get(ADDITIONAL_CONTEXT_KEY)
-    if not isinstance(additional_context, str) or not additional_context.strip():
-        return None
-    return additional_context
 
 
 def _write_block_to_stdout(all_block_reasons: list[str], all_additional_context: list[str]) -> None:

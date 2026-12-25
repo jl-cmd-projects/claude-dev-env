@@ -51,13 +51,15 @@ The installer reads only flags. A bare path argument such as `npx claude-dev-env
 carries no meaning: the run lands in `~/.claude` the same way. Select another root
 with `--target DIR`, `--profile ID`, or the `CLAUDE_CONFIG_DIR` environment variable.
 
+An installer older than the installed version stops before it changes anything. Add `--allow-downgrade` to go back to an older version on purpose.
+
 ### Verify
 
 Start a new Claude Code session. You should see hook activity on your first prompt (code-rules-reminder, hook-structure-context). Run `/sr-loop` to confirm commands loaded.
 
 In native Codex, start a session after installing the core package. In `/hooks` (desktop Settings → Hooks), inspect `open_tasks_stop_gate.py` under both `Stop` and `SubagentStop`. Review each definition the client marks for trust. For work already in progress, save the session, then resume it in a freshly started client to load the installed registrations.
 
-When closing prose reports unfinished work, the hook asks once for a check against the user's assignment. A worker can take an authorized next action, report the specific decision it needs, or close a completed task. The [phrase list](packages/claude-dev-env/hooks/hooks_constants/codex_continuation_constants.py) and [completion receipts](tests/behavior/codex_stop_continuation/README.md) cover both events. To roll back, install the previous package version with `npx claude-dev-env@<previous-version> --only core` and resume in a fresh client. [Codex hook events and trust](https://learn.chatgpt.com/docs/hooks)
+When closing prose reports unfinished work, the hook asks once for a check against the user's assignment. A worker can take an authorized next action, report the specific decision it needs, or close a completed task. The [phrase list](packages/claude-dev-env/hooks/hooks_constants/codex_continuation_constants.py) and [completion receipts](tests/behavior/codex_stop_continuation/README.md) cover both events. To roll back, install the previous package version with `npx claude-dev-env@<previous-version> --only core --allow-downgrade` and resume in a fresh client. [Codex hook events and trust](https://learn.chatgpt.com/docs/hooks)
 
 For ChatGPT Work Cloud, use the [cloud pstack startup verification](docs/references/cloud-pstack-startup.md).
 The local installer does not register skills with the cloud catalog or enable
@@ -304,7 +306,6 @@ Start a prompt in a Claude cloud chat with `--ignore-usage` to skip usage-based 
 | Stop | `hedging-language-blocker` | Blocks responses with hedging language (anti-hallucination) |
 | SessionEnd | `session-end-cleanup` | Cleans temporary state on session end |
 | ConfigChange | `config-change-guard` | Guards against accidental settings changes |
-| PostToolUse (Write\|Edit) | `mypy_validator` | Runs mypy type checking after file writes |
 | PostToolUse (Write\|Edit) | `auto-formatter` | Auto-formats Python (ruff/black) and JS (prettier) on write |
 | Notification | `claude-notification-handler` | Routes Claude Code notifications to desktop |
 

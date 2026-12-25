@@ -32,6 +32,13 @@ _hooks_directory = str(Path(__file__).resolve().parent.parent)
 if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
+from hooks_constants.bash_post_call_dispatcher_constants import (
+    ADDITIONAL_CONTEXT_JOIN_SEPARATOR,
+)
+from hooks_constants.post_tool_use_context import (
+    additional_context_from_hook_output,
+    write_post_tool_use_context_to_stdout,
+)
 from hooks_constants.post_tool_use_dispatcher_constants import (  # noqa: E402
     ALL_POST_HOSTED_HOOK_ENTRIES,
     BLOCK_DECISION,
@@ -259,6 +266,29 @@ def _emit_non_block_stdout(all_non_block_stdout: list[str], output_stream: TextI
         output_stream.flush()
 
 
+def _emit_allow_output(all_non_block_stdout: list[str]) -> None:
+    """Write the hosted hooks' output to stdout, joining context notes into one payload.
+
+    The host parses the whole stdout as one JSON object, so two notes printed as
+    two objects would reach the agent as neither.
+
+    Args:
+        all_non_block_stdout: The stdout of each hook that printed something, in
+            run order.
+    """
+    all_context_notes = [
+        each_note
+        for each_note in map(additional_context_from_hook_output, all_non_block_stdout)
+        if each_note is not None
+    ]
+    if all_context_notes and len(all_context_notes) == len(all_non_block_stdout):
+        write_post_tool_use_context_to_stdout(
+            ADDITIONAL_CONTEXT_JOIN_SEPARATOR.join(all_context_notes)
+        )
+        return
+    _emit_non_block_stdout(all_non_block_stdout, sys.stdout)
+
+
 def _emit_block_decision(decision: PostDispatcherDecision) -> None:
     """Write one PostToolUse block JSON object as the only stdout content.
 
@@ -331,8 +361,8 @@ def dispatch(payload_text: str, plugin_root: str) -> int:
 
     Runs each hosted hook in-process via run_hosted_hook in the fixed order,
     aggregates the results, and emits a block JSON object when any hook blocked.
-    A clean run with no block emits nothing. Returns 2 when a hosted hook exited
-    2 and 0 otherwise, and the caller exits with that code.
+    A run with no block emits the hooks' own output. Returns 2 when a hosted
+    hook exited 2 and 0 otherwise, and the caller exits with that code.
 
     Args:
         payload_text: The raw JSON payload text to replay to each hook.
@@ -347,7 +377,7 @@ def dispatch(payload_text: str, plugin_root: str) -> int:
     if aggregated_decision.should_block:
         _emit_block_decision(aggregated_decision)
     else:
-        _emit_non_block_stdout(aggregated_decision.all_non_block_stdout, sys.stdout)
+        _emit_allow_output(aggregated_decision.all_non_block_stdout)
     if any(each_result.exit_code == BLOCKING_EXIT_CODE for each_result in all_results):
         return BLOCKING_EXIT_CODE
     return 0

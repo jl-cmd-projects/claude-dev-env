@@ -18,6 +18,7 @@ if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking.gate_run_reads import ReadSlice, answer_once, answer_within_allowance, child_stdout
+from blocking.merge_review_gate_parts.create_options import last_option_value
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
     ALL_BODY_OPTIONS,
@@ -58,6 +59,7 @@ from hooks_constants.followup_pr_dedupe_constants import (
     WINDOWS_EXECUTABLE_SUFFIX,
     WORKFLOW_DISPATCH_TOOL_SUFFIX,
 )
+from hooks_constants.merge_review_gate_constants import REPOSITORY_SHORT_LETTER
 from hooks_constants.pr_lifecycle_skill_gate_constants import SHELL_TOOL_NAMES
 from hooks_constants.pull_request_command_constants import (
     ALL_GH_CREATE_WORDS,
@@ -309,6 +311,11 @@ def _script_word_arguments(program: str, all_arguments: list[str], word: str) ->
     return all_script_arguments[1:]
 
 
+def _names_repository(all_arguments: list[str]) -> bool:
+    """Return whether an argument list names a repository, a joined ``-Ro/r`` included."""
+    return bool(last_option_value(all_arguments, REPOSITORY_OPTION, REPOSITORY_SHORT_LETTER))
+
+
 def _gh_action_arguments(all_arguments: list[str], all_gh_words: list[str]) -> list[str] | None:
     index = 0
     while index < len(all_arguments) and unquoted_token(all_arguments[index]).startswith(OPTION_PREFIX):
@@ -319,7 +326,10 @@ def _gh_action_arguments(all_arguments: list[str], all_gh_words: list[str]) -> l
     ]
     if all_action_words != all_gh_words:
         return None
-    return [*all_arguments[index + len(all_gh_words) :], *all_arguments[:index]]
+    all_own_arguments = all_arguments[index + len(all_gh_words) :]
+    if _names_repository(all_own_arguments):
+        return all_own_arguments
+    return [*all_arguments[:index], *all_own_arguments]
 
 
 def prefix_repository(all_segment_tokens: list[str]) -> str | None:
@@ -355,8 +365,8 @@ def _gh_arguments(all_segment_tokens: list[str], all_arguments: list[str], all_g
     if all_action_arguments is None:
         return None
     environment_repository = prefix_repository(all_segment_tokens)
-    if environment_repository and option_value(all_action_arguments, ALL_REPOSITORY_OPTIONS) is None:
-        return [*all_action_arguments, REPOSITORY_OPTION, environment_repository]
+    if environment_repository and not _names_repository(all_action_arguments):
+        return [REPOSITORY_OPTION, environment_repository, *all_action_arguments]
     return all_action_arguments
 
 
@@ -381,7 +391,9 @@ def create_arguments(all_segment_tokens: list[str]) -> list[str] | None:
         ["git", "commit", "-m", "gh pr create"]           -> None
 
     A repository a root ``-R``/``--repo`` or a ``GH_REPO=`` prefix names
-    comes after the create's own options, so the create's own ``--repo`` wins.
+    comes before the create's own options, and only when those name no repository,
+    so any ``--`` end-of-options marker never hides it and the last repository
+    in the list is the one gh opens in.
     A shell variable, alias or function that holds the program name is not followed.
 
     Args:
@@ -474,7 +486,7 @@ def _arguments_draft(
     body = body_from_arguments(all_arguments, working_directory)
     if body is None or followup_parent_number(body) is None:
         return None
-    repository_value = option_value(all_arguments, ALL_REPOSITORY_OPTIONS)
+    repository_value = last_option_value(all_arguments, REPOSITORY_OPTION, REPOSITORY_SHORT_LETTER) or None
     if repository_value is None and is_gh_repository_set:
         return UnreadOriginDraft(body, GH_REPO_SET_FOLLOWUP_REASON_TEMPLATE)
     if repository_value is None:
@@ -496,7 +508,7 @@ def _is_prefix_named_create(all_segment_tokens: list[str]) -> bool:
     if program != GH_PROGRAM_NAME or prefix_repository(all_segment_tokens) is None:
         return False
     all_action_arguments = _gh_action_arguments(all_arguments, ALL_GH_CREATE_WORDS)
-    return all_action_arguments is not None and option_value(all_action_arguments, ALL_REPOSITORY_OPTIONS) is None
+    return all_action_arguments is not None and not _names_repository(all_action_arguments)
 
 
 def sets_gh_repository(command: str) -> bool:

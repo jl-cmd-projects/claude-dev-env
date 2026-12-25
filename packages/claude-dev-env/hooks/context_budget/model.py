@@ -149,8 +149,12 @@ class BudgetFinding:
         path: Repository-relative path the finding names.
         scope: A section heading, or ``file`` for a whole-file finding.
         message: The full message with its fix.
+        counted_unit: What ``count`` counts, or empty when nothing is counted.
+        count: Detail lines of a section finding, words of a prose line finding.
     """
 
     path: str
     scope: str
     message: str
+    counted_unit: str = ""
+    count: int = 0

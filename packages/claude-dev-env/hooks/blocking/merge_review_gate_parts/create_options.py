@@ -63,6 +63,22 @@ def all_option_values(all_words: list[str], long_option: str, short_letter: str)
     ]
 
 
+def last_option_value(all_words: list[str], long_option: str, short_letter: str) -> str:
+    """Return the value gh keeps for one option, the last one given, or empty when none is.
+
+    ::
+
+        ["-R", "a/b", "-R", "c/d"], "--repo", "R"  -> "c/d"
+        ["--fill"], "--repo", "R"                  -> ""
+
+    Args:
+        all_words: The create's words after the program.
+        long_option: The long spelling, such as ``--repo``.
+        short_letter: The short letter, such as ``R``.
+    """
+    return next(reversed(all_option_values(all_words, long_option, short_letter)), "")
+
+
 def text_value_indexes(all_words: list[str]) -> frozenset[int]:
     """Return the index of each word gh reads as the value of a title, body, label or other text option.
 

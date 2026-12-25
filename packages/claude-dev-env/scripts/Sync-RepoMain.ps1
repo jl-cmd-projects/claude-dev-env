@@ -84,6 +84,14 @@
   the realign. When a step fails, HEAD goes back to the old tip and the run
   exits 1.
 
+  A return or a realign records the tip it leaves under
+  refs/mirror-move/unfinished until it ends. When a run is cut short in
+  between, the next -Mirror run on the named branch finds that ref, stashes
+  every tracked file that differs from HEAD as "mirror resume <yyyy-MM-dd>:
+  tree of a move from <tip> that was cut short", which puts the missing and
+  stale files back, and then syncs as usual. This stash runs with or without
+  -StashDirty.
+
 .PARAMETER LogPath
   Absolute path to the run log (default: $HOME\.claude\logs\sync-repo-main.log).
 #>
@@ -100,6 +108,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:maxKeptSyncStashes = 5
+$script:unfinishedMoveRef = 'refs/mirror-move/unfinished'
 
 $logDirectory = Split-Path -Parent $LogPath
 if (-not (Test-Path -LiteralPath $logDirectory)) {
@@ -181,6 +190,31 @@ function Invoke-GitOrExit {
     return $result.Output
 }
 
+function Complete-MirrorMove {
+    $null = Invoke-GitOrExit -Arguments @('update-ref', '-d', $script:unfinishedMoveRef) `
+        -FailureMessage "cannot remove $($script:unfinishedMoveRef)" -FailureExitCode 1
+}
+
+function Resume-MirrorMove {
+    <#
+      Finishes a return or a realign that an earlier run started and never
+      ended. HEAD may already sit on its new tip while tracked files are
+      missing or still hold the old checkout's content. A stash keeps what the
+      tree holds and puts every tracked file back to HEAD. When the stash
+      fails, the ref stays, so the next run tries again.
+    #>
+    $unfinishedResult = Invoke-Git -Arguments @('rev-parse', '--verify', '-q', $script:unfinishedMoveRef)
+    if ($unfinishedResult.ExitCode -ne 0) {
+        return
+    }
+    $leftTip = $unfinishedResult.Output
+    $resumeStashMessage = 'mirror resume {0}: tree of a move from {1} that was cut short' -f (Get-Date -Format 'yyyy-MM-dd'), $leftTip
+    $null = Invoke-GitOrExit -Arguments @('stash', 'push', '-m', $resumeStashMessage) `
+        -FailureMessage "an earlier move from $leftTip was cut short and restoring the tree failed" -FailureExitCode 1
+    Complete-MirrorMove
+    Write-SyncLog -Level 'MIRROR' -Message "an earlier move from $leftTip was cut short; every tracked file is back at HEAD and any that differed are stashed as '$resumeStashMessage'"
+}
+
 function Invoke-MirrorReturn {
     <#
       Moves a mirror found on another branch or a detached HEAD back to the
@@ -209,6 +243,8 @@ function Invoke-MirrorReturn {
         Write-SyncLog -Level 'ERROR' -Message "mirror return skipped: cannot list files only $leftCheckoutName tracks: $($leftOnlyResult.Output)"
         exit 1
     }
+    $null = Invoke-GitOrExit -Arguments @('update-ref', $script:unfinishedMoveRef, $leftTip) `
+        -FailureMessage 'cannot record the mirror return' -FailureExitCode 1
     $null = Invoke-GitOrExit -Arguments @('symbolic-ref', 'HEAD', "refs/heads/$Branch") `
         -FailureMessage "cannot point HEAD at $Branch" -FailureExitCode 1
 
@@ -254,8 +290,12 @@ function Invoke-MirrorReturn {
         $indexResult = if ($resetResult.ExitCode -eq 0) { Invoke-Git -Arguments @('reset', '-q') } else { $restoreResult }
         $restoreNote = if ($restoreResult.ExitCode -eq 0 -and $indexResult.ExitCode -eq 0) { "HEAD and index are back on $leftCheckoutName at $leftTip" } else { "putting HEAD back on $leftCheckoutName at $leftTip also failed: $($restoreResult.Output) $($indexResult.Output)" }
         Write-SyncLog -Level 'ERROR' -Message "mirror return failed, $failure; $restoreNote"
+        if ($restoreResult.ExitCode -eq 0 -and $indexResult.ExitCode -eq 0) {
+            Complete-MirrorMove
+        }
         exit 1
     }
+    Complete-MirrorMove
     Write-SyncLog -Level 'MIRROR' -Message "left $leftCheckoutName at $leftTip; HEAD is on $Branch and $leftTreeNote"
 }
 
@@ -366,9 +406,12 @@ function Invoke-MirrorRealign {
         Write-SyncLog -Level 'ERROR' -Message "realign skipped: cannot keep the old tip under ${backupRef}: $($backupResult.Output)"
         return $false
     }
+    $null = Invoke-GitOrExit -Arguments @('update-ref', $script:unfinishedMoveRef, $LocalTip) `
+        -FailureMessage 'cannot record the mirror realign' -FailureExitCode 1
     $resetResult = Invoke-Git -Arguments @('reset', '-q', $RemoteRef)
     if ($resetResult.ExitCode -ne 0) {
         Write-SyncLog -Level 'ERROR' -Message "realign skipped: mixed reset failed: $($resetResult.Output)"
+        Complete-MirrorMove
         return $false
     }
     $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
@@ -391,8 +434,12 @@ function Invoke-MirrorRealign {
         $revertResult = Invoke-Git -Arguments @('reset', '-q', $LocalTip)
         $revertNote = if ($revertResult.ExitCode -eq 0) { "HEAD is back at $LocalTip" } else { "putting HEAD back at $LocalTip also failed: $($revertResult.Output)" }
         Write-SyncLog -Level 'ERROR' -Message "realign failed, $failure; $revertNote"
+        if ($revertResult.ExitCode -eq 0) {
+            Complete-MirrorMove
+        }
         return $false
     }
+    Complete-MirrorMove
     Write-SyncLog -Level 'MIRROR' -Message "realigned onto ${RemoteRef}: old tip $LocalTip is kept as $backupRef; $stashNote"
     return $true
 }
@@ -548,6 +595,9 @@ try {
             exit 3
         }
         Invoke-MirrorReturn -LeftBranch $currentBranch
+    }
+    elseif ($Mirror) {
+        Resume-MirrorMove
     }
 
     $statusOutput = Invoke-GitOrExit -Arguments @('status', '--porcelain') `

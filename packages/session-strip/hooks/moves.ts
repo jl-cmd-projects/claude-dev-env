@@ -3,7 +3,7 @@ import { specificWords } from './plain.ts'
 import { STEP_WORDS, actionsOf, givenName, planOf, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
-export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[]; currentId: string; isFailed: boolean }
+export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[]; currentId: string; isFailed: boolean; isPlan: boolean }
 type Span = { label: string; steps: readonly StepView[] }
 
 export const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as const
@@ -90,6 +90,7 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
     steps: span.steps,
     currentId: current?.id ?? '',
     isFailed: false,
+    isPlan: true,
   }))
 }
 
@@ -140,7 +141,7 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   return actNames(journal).map((label, index) => {
     const isFailed = failed[index] ?? false
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
-    const move = { id: String(index), label, steps, currentId: steps.at(currentIn(steps))?.id ?? '', isFailed }
+    const move = { id: String(index), label, steps, currentId: steps.at(currentIn(steps))?.id ?? '', isFailed, isPlan: false }
     if (index === now && isWorking) return { ...move, mark: 'now' }
     if (index > now || isFailed) return { ...move, mark: 'planned', steps: allOpen(steps) }
     if (index === now) return { ...move, mark: 'planned', steps: leftOpen(steps) }

@@ -345,6 +345,62 @@ def test_should_ignore_commands_that_merge_nothing() -> None:
     assert gate.decision_for(_bash("git merge origin/main")) is None
 
 
+MERGE_TARGET = "12 --repo acme/tools"
+MERGE_ROUTE = "repos/acme/tools/pulls/12/merge"
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "command"),
+    [
+        ("Bash", f"/usr/bin/gh pr merge {MERGE_TARGET}"),
+        ("Bash", f'"C:\\Program Files\\GitHub CLI\\gh.exe" pr merge {MERGE_TARGET}'),
+        ("Bash", f"'/opt/my tools/gh' pr merge {MERGE_TARGET}"),
+        ("Bash", f'"$HOME"/bin/gh pr merge {MERGE_TARGET}'),
+        ("Bash", f'"gh" pr merge {MERGE_TARGET}'),
+        ("Bash", f"cd sub && GH_DEBUG=1 ./gh pr merge {MERGE_TARGET} # now"),
+        ("Bash", f"/usr/bin/gh pr merge \\\n  {MERGE_TARGET}"),
+        ("Bash", "/usr/bin/gh pr merge 12 --repo acme/gh"),
+        ("Bash", f"(/usr/bin/gh pr merge {MERGE_TARGET})"),
+        ("Bash", f'echo "$(/usr/bin/gh pr merge {MERGE_TARGET})"'),
+        ("Bash", f'bash -c "cd sub && /usr/bin/gh pr merge {MERGE_TARGET}"'),
+        ("Bash", f"/usr/bin/gh pr merge {MERGE_TARGET} --disable-auto; /usr/bin/gh pr merge {MERGE_TARGET}"),
+        ("Bash", f"/usr/bin/gh api -X PUT {MERGE_ROUTE}"),
+        ("PowerShell", f'& "C:\\Program Files\\GitHub CLI\\gh.exe" pr merge {MERGE_TARGET}'),
+        ("PowerShell", f'Set-Location "C:\\work\\"; C:\\tools\\gh.exe pr merge {MERGE_TARGET}'),
+        ("PowerShell", f"& 'C:\\tools\\gh.exe' api -X PUT {MERGE_ROUTE}"),
+    ],
+)
+def test_should_check_a_merge_that_calls_gh_by_a_path(tool_name: str, command: str) -> None:
+    decision, _ = _run_gate({"tool_name": tool_name, "tool_input": {"command": command}})
+    assert "#12 has no clean review" in decision
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"/usr/bin/gh pr view {MERGE_TARGET}",
+        f'"/usr/bin/gh" pr merge {MERGE_TARGET} --disable-auto',
+        f'gh pr comment 5 --body "/usr/bin/gh pr merge {MERGE_TARGET}"',
+        f'gh pr comment 5 --body "run /usr/bin/gh pr merge {MERGE_TARGET}"',
+        f"gh pr comment 5 --body 'run \"/usr/bin/gh\" pr merge {MERGE_TARGET}'",
+        f"gh pr comment 5 --body 'run `gh pr merge {MERGE_TARGET}`'",
+        f'gh pr comment 5 --body "call /usr/bin/gh api {MERGE_ROUTE}"',
+        f'git commit -m "fix: a\n\n/usr/bin/gh pr merge {MERGE_TARGET}"',
+        f"cat > notes.md <<'EOF'\n`gh pr merge {MERGE_TARGET}`\n/usr/bin/gh pr merge {MERGE_TARGET}\nEOF",
+        f"/usr/bin/gh pr view 12 # /usr/bin/gh pr merge {MERGE_TARGET}",
+    ],
+)
+def test_should_allow_text_that_only_mentions_a_merge_by_path(command: str) -> None:
+    decision, _ = _run_gate(_bash(command))
+    assert decision == ""
+
+
+def test_should_allow_a_merge_by_path_pinned_to_the_clean_head() -> None:
+    merge_review_receipt.record_review("acme/tools", 12, CLEAN_HEAD, 0)
+    decision, _ = _run_gate(_bash(f"/usr/bin/gh pr merge {MERGE_TARGET} --match-head-commit {CLEAN_HEAD}"))
+    assert decision == ""
+
+
 def test_should_name_the_configured_review_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_MERGE_REVIEW_COMMAND", "/team-review")
     assert "`/team-review`" in _deny_reason(_merge_tool(CLEAN_HEAD))

@@ -1,14 +1,15 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import type { Action, ActionOutcome, Drill, Journal } from '../types'
-import { ROWS_PER_PAGE, foldRun, isOpen, pageSize, pressAction, pressClose, pressMove, pressPart, pressRun, pressStep, showMore, showOlder, shownOf } from './drill.ts'
+import { ROWS_PER_PAGE, anchorAt, foldRun, isOpen, pageSize, pressAction, pressClose, pressMove, pressPart, pressRun, pressStep, showMore, showOlder, shownOf } from './drill.ts'
 import type { Shown } from './drill.ts'
 import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { DOTS_PER_PAGE, LONG_RUN, newest, paged, partsOf, runsOf } from './ribbon.ts'
 import type { Part } from './ribbon.ts'
 import { plainOnly } from './plain.ts'
-import { cellsOf, clipCells, rowsTaken } from './text.ts'
+import { rowsWanted } from './strip.ts'
+import { cellsOf, clipCells } from './text.ts'
 import { actionWords, doingOf, glyphOf, goalOf, partWords } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -101,29 +102,36 @@ const nameOf = (words: string, width: number, isShown: boolean): string => `${cl
 function moveButton(table: Table, scene: Scene, move: MoveView, width: number): RenderElement {
   const { Button } = table
   const { drill, isTerminal, press, openRows } = scene
-  const label = nameOf(move.label, width, openRows !== 0 && isOpen(drill, move.id))
-  return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
+  const label = nameOf(move.label, width, openRows !== 0 && isOpen(drill, move.id, move.isPlan))
+  return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id, move.isPlan))} />)
 }
 
 const withOutcome = (words: string, outcome: ActionOutcome): string => [words, OUTCOMES[outcome].word].filter(Boolean).join(' ')
 const inWords = (action: Action): string => withOutcome(actionWords(action), action.outcome)
 const outcomeOfAll = (actions: readonly Action[]): ActionOutcome => (actions.some(action => action.outcome === 'running') ? 'running' : (actions.at(-1)?.outcome ?? 'passed'))
-const titleRows = (step: StepView, width: number): number => rowsTaken(`${step.title} ${OPEN_GLYPH}`, width)
+const titleRows = (step: StepView, width: number): number => rowsWanted({ text: `${step.title} ${OPEN_GLYPH}`, tone: 'step' }, width)
 
 const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + titleRows(step, width), 0)
 
-type Fitting = Shown & { isCut: boolean }
+type Fitting = Shown & { isCut: boolean; isConstrained: boolean }
 
-function fitting(steps: readonly StepView[], pages: number, rows: number, width: number): Fitting {
-  const all = shownOf(steps, pages)
+function fitting(steps: readonly StepView[], drill: Drill, rows: number, width: number): Fitting {
+  const { pages, anchor } = drill
+  const all = shownOf(steps, pages, pageSize(pages), anchor)
   const around = Number(all.hasEarlier) + Number(all.hasLater) + 1
-  if (heightOf(all.steps, width) + around <= rows) return { ...all, isCut: false }
-  const bare = { hasEarlier: false, hasLater: false }
-  for (let most = Math.min(pageSize(pages), steps.length); most > 0; most -= 1) {
-    const fewer = shownOf(steps, pages, most)
-    if (heightOf(fewer.steps, width) + 1 <= rows) return { ...fewer, ...bare, isCut: false }
+  if (heightOf(all.steps, width) + around <= rows) return { ...all, isCut: false, isConstrained: false }
+  const limit = Math.min(pageSize(pages), steps.length)
+  for (let most = limit; most > 0; most -= 1) {
+    const fewer = shownOf(steps, pages, most, anchor)
+    const nav = Number(fewer.hasEarlier) + Number(fewer.hasLater) + 1
+    if (heightOf(fewer.steps, width) + nav <= rows) return { ...fewer, isCut: false, isConstrained: true }
   }
-  return { ...shownOf(steps, pages, 1), ...bare, isCut: steps.length > 0 }
+  const bare = { hasEarlier: false, hasLater: false }
+  for (let most = limit; most > 0; most -= 1) {
+    const fewer = shownOf(steps, pages, most, anchor)
+    if (heightOf(fewer.steps, width) + 1 <= rows) return { ...fewer, ...bare, isCut: false, isConstrained: true }
+  }
+  return { ...shownOf(steps, pages, 1, anchor), ...bare, isCut: steps.length > 0, isConstrained: true }
 }
 
 type Tile = { kind: 'dot'; action: Action } | { kind: 'stack'; first: Action; held: readonly Action[] } | { kind: 'fold'; first: Action; held: readonly Action[] }
@@ -323,7 +331,7 @@ function stepDetail(table: Table, scene: Scene, step: StepView, room: number): R
   const width = scene.columns - INDENT - INDENT
   const said = (words: string, isBold: boolean, { words: held, left }: Lines): Lines => {
     if (words === '' || left < 1) return { words: held, left }
-    const rows = rowsTaken(words, width)
+    const rows = rowsWanted({ text: words, tone: 'step' }, width)
     const isWhole = rows <= left
     const line = (
       <Text bold={isBold} wrap={isWhole ? 'wrap' : 'truncate-end'}>
@@ -346,11 +354,11 @@ function stepDetail(table: Table, scene: Scene, step: StepView, room: number): R
 export function openMove(table: Table, scene: Scene): RenderElement | null {
   const { Box, Button, Text } = table
   const { columns, drill, isTerminal, press, openRows = Infinity } = scene
-  const move = movesIn(scene).find(each => isOpen(drill, each.id))
+  const move = movesIn(scene).find(each => isOpen(drill, each.id, each.isPlan))
   if (!move || openRows < 1) return null
   const marks = stepMarksOf(move)
-  const shown = fitting(move.steps, drill.pages, openRows, columns - INDENT - MARK_CELLS)
-  const { steps, hasEarlier, hasLater, isCut } = shown
+  const shown = fitting(move.steps, drill, openRows, columns - INDENT - MARK_CELLS)
+  const { steps, from, hasEarlier, hasLater, isCut, isConstrained } = shown
   const isOneRow = openRows === 1
   const layout = layoutOf(scene, shown)
   const isLitDrawn = steps.some(step => step.actions.some(action => action.id === drill.actionId))
@@ -365,13 +373,13 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
     spare -= rowHeight(drawn, step, wider, layout!) - rowHeight(drawn, step, folded, layout!)
     ribbons.set(step.id, wider)
   }
-  const wordRows = pressed ? rowsTaken(inWords(pressed), columns - INDENT - INDENT - MARK_CELLS) : 0
+  const wordRows = pressed ? rowsWanted({ text: inWords(pressed), tone: 'step' }, columns - INDENT - INDENT - MARK_CELLS) : 0
   const isWordsWhole = wordRows <= spare
   spare -= pressed ? (isWordsWhole ? wordRows : 1) : 0
   const cutCells = columns - INDENT - MARK_CELLS - LABEL_ROOM - (isOneRow ? cellsOf(CLOSE) + GAP : 0)
   return (
     <Box flexDirection={isOneRow ? 'row' : 'column'} gap={isOneRow ? GAP : 0} paddingLeft={INDENT}>
-      {hasEarlier && <Button key="earlier:steps" plain dimColor label={EARLIER} onPress={press(showMore)} />}
+      {hasEarlier && <Button key="earlier:steps" plain dimColor label={EARLIER} onPress={press(isConstrained ? anchorAt('end', from - 1) : showMore)} />}
       {steps.map(step => {
         const mark = marks[move.steps.indexOf(step)]!
         const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare) : null
@@ -400,7 +408,7 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
         )
       })}
       {steps.length === 0 && <Text dimColor>Nothing yet</Text>}
-      {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(showMore)} />}
+      {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(isConstrained ? anchorAt('start', from + steps.length) : showMore)} />}
       <Button key="close" plain dimColor label={CLOSE} onPress={press(pressClose)} />
     </Box>
   )
@@ -430,12 +438,15 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
   return (
     <Box key="moves" flexDirection="column">
       <Box gap={GAP} alignItems="flex-end">
-        {moves.map(move => (
-          <Box flexDirection="column" width={cellsFor(move.label)}>
-            {bar(table, scene, stepMarksOf(move), cellsFor(move.label))}
-            {moveButton(table, scene, move, cellsFor(move.label))}
-          </Box>
-        ))}
+        {moves.map(move => {
+          const width = cellsFor(move.label)
+          return (
+            <Box flexDirection="column" width={width}>
+              {bar(table, scene, stepMarksOf(move), width)}
+              {moveButton(table, scene, move, width)}
+            </Box>
+          )
+        })}
         {isGoalBeside && goalWords}
       </Box>
       {!isGoalBeside && goalWords}
