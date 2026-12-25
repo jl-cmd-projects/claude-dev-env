@@ -18,9 +18,10 @@ async function askedOfTheSmallModel(set) {
 
 describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
   test('a password in a step and in the closing message reaches neither the row nor the small model', async t => {
-    const set = await stage(t, { allow: 'TodoWrite' })
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    const plan = { name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: STEP, status: 'in_progress' }] } }
     const closing = set.held({ say: `I ran ${STEP}\nThe deploy is still open.` })
-    set.model.script('#go', [calls(todos([STEP, 'in_progress'])), closing.reply])
+    set.model.script('#go', [calls(plan), closing.reply])
     set.session.say('sign in #go')
     await set.session.reads('⚙️ I am working ▶ log in with password=[hidden]', { isWorking: true })
     closing.open()
@@ -46,10 +47,10 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
   })
 
   test('a password held by its own tag is hidden on the row and from the small model', async t => {
-    const set = await stage(t, { allow: 'TodoWrite' })
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     const step = `sign in with <password>${CANARY}</password> and restart`
     const closing = set.held({ say: `I ran ${step}\nThe deploy is still open.` })
-    set.model.script('#go', [calls(todos([step, 'in_progress'])), closing.reply])
+    set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
     await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
     closing.open()
