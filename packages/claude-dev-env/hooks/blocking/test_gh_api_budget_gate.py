@@ -600,3 +600,103 @@ def test_other_tool_payload_emits_nothing(
         _stdout_from_main({"tool_name": "Write", "tool_input": {"command": "gh run watch 1"}}) == ""
     )
     assert rate_queries.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'for q in cards pacing usage; do gh search issues "$q"; sleep 2; done',
+        'for q in "is:open card gate" "repo:$R pacing"; do gh search prs "$q" | cat; sleep 2; done',
+        'for q in a b c; do gh api "search/issues?q=$q" --jq .total_count; sleep 2; done',
+        'for q in a b c\ndo\n  gh issue list --search "$q"\n  sleep 2\ndone',
+        "for q in a b c d e; do gh search prs $q; gh search issues $q; sleep 2; done",
+        "for q in a b c d e f g h i j; do gh search issues $q; sleep 2; done",
+        "find_it() { gh search issues $1; sleep 2; }; for q in a b c; do find_it $q; done",
+    ],
+)
+def test_short_search_loop_passes(
+    config_root: Path, rate_queries: _RateLimitQueries, command: str
+) -> None:
+    assert _bash_reason(command) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "for q in a b c d e f g h i j k; do gh search issues $q; sleep 2; done",
+        "for q in a b c d e f; do gh search prs $q; gh search issues $q; sleep 2; done",
+        "for q in $ALL_QUERIES; do gh search issues $q; sleep 2; done",
+        "for q in $(cat queries.txt); do gh search issues $q; sleep 2; done",
+        "for q in *.txt; do gh search issues $q; sleep 2; done",
+        "for q in {1..500}; do gh search issues $q; sleep 2; done",
+        "for q; do gh search issues $q; sleep 2; done",
+        "for q in a b; do gh search issues $q; gh run view 1; sleep 2; done",
+        "for q in a b; do gh search issues $(gh pr view 1); sleep 2; done",
+        "for q in a b; do while :; do gh search issues $q; sleep 2; done; done",
+        "while :; do for q in a b; do gh search issues $q; done; sleep 2; done",
+        "for i in 1 2 3; do gh issue list; sleep 2; done",
+    ],
+)
+def test_unbounded_long_or_mixed_search_loop_is_denied(
+    config_root: Path, rate_queries: _RateLimitQueries, command: str
+) -> None:
+    assert "less than 60 seconds of sleep" in _bash_reason(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "poll(){ gh run view 1; }; while true; do poll; sleep 5; done",
+        "poll() { gh run view 1; sleep 5; }; while :; do poll; done",
+        "poll ()\n{\n  gh run view 1\n}\nwhile :; do state=$(poll); sleep 5; done",
+        "function poll { gh run view 1; }; until poll; do :; done",
+        'poll() { gh run view $1; }; until [ "$(poll 3)" = done ]; do sleep 5; done',
+        "read_run() { gh run view 1; }; poll() { read_run; }; while :; do poll; sleep 5; done",
+        "poll() { poll; gh run view 1; }; while :; do poll; sleep 5; done",
+        "function Poll { gh run view 1 }; while ($true) { Poll; Start-Sleep 5 }",
+        "function Poll($id) { gh run view $id }; while ($true) { $s = Poll 3; Start-Sleep 5 }",
+    ],
+)
+def test_poll_inside_a_shell_function_is_denied(
+    config_root: Path, rate_queries: _RateLimitQueries, command: str
+) -> None:
+    assert "less than 60 seconds of sleep" in _bash_reason(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "poll() { gh run view 1; }; while :; do poll; sleep 60; done",
+        "poll() { gh run view 1; sleep 60; }; while :; do poll; sleep 5; done",
+        "poll() { gh run view 1; }; poll; while :; do date; sleep 5; done",
+        "poll() { gh run view 1; }; while :; do echo poll; sleep 5; done",
+        "show() { gh pr view $1; }; for n in 1 2 3; do show $n; done",
+        "tick() { date; }; gh run view 1; while :; do tick; sleep 5; done",
+    ],
+)
+def test_slow_or_uncalled_gh_function_passes(
+    config_root: Path, rate_queries: _RateLimitQueries, command: str
+) -> None:
+    assert _bash_reason(command) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh api -X POST repos/o/r/pulls -X GET",
+        "gh api --method POST repos/o/r/pulls --method=GET",
+        "gh api -XPOST repos/o/r/pulls -XGET",
+    ],
+)
+def test_repeated_method_that_ends_in_a_read_is_denied_on_a_spent_budget(
+    config_root: Path, rate_queries: _RateLimitQueries, command: str
+) -> None:
+    _write_cache(config_root, time.time(), limit=5000, used=4000)
+    assert "4000 of 5000" in _bash_reason(command)
+
+
+def test_repeated_method_that_ends_in_a_write_passes_on_a_spent_budget(
+    config_root: Path, rate_queries: _RateLimitQueries
+) -> None:
+    _write_cache(config_root, time.time(), limit=5000, used=4000)
+    assert _bash_reason("gh api -X GET repos/o/r/pulls -X POST") == ""

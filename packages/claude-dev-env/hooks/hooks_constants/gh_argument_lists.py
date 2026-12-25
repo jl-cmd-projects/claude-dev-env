@@ -133,7 +133,7 @@ def all_gh_call_argument_lists(command: str, is_inside_watch: bool = False) -> l
     ]
 
 
-def _tokens_past_assignment(all_segment_tokens: list[str]) -> list[str]:
+def tokens_past_assignment(all_segment_tokens: list[str]) -> list[str]:
     """Return a segment's tokens past a leading PowerShell ``$name =`` prefix.
 
     ::
@@ -158,7 +158,7 @@ def _segment_gh_argument_lists(
 ) -> list[list[str]]:
     """Return the arguments of the gh call one segment runs, directly, as an assigned value, or through ``watch``."""
     program_name, all_arguments = segment_program_and_arguments(
-        _tokens_past_assignment(all_segment_tokens)
+        tokens_past_assignment(all_segment_tokens)
     )
     normalized_program_name = program_name.lower()
     if normalized_program_name == GH_PROGRAM_NAME:
