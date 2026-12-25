@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp } from './plain.ts'
+import { isFollowUp, isLong } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps.ts'
 
@@ -161,8 +161,9 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 }
 
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
-  if (!event.goal || (journal.goal && !event.isCommand && isFollowUp(event.goal))) return { ...journal, question: '' }
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
+  const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request))
+  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, question: '' }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])

@@ -216,7 +216,7 @@ function orderIn(said: string): Order | null {
 export function instruction(said: string): string {
   const order = orderIn(said)
   const isNamed = !isVague((order?.object ?? []).filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
-  return order?.isClear && isNamed ? order.asked : ''
+  return order?.isClear && isNamed && order.object[0] !== 'again' ? order.asked : ''
 }
 
 function startsWork(said: string): boolean {
@@ -230,14 +230,14 @@ function startsWork(said: string): boolean {
 
 const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
-const SAME_WORK = new Set('a all another any approach change changes closer code deeper different else further idea more my our plan something started the thing things this way why work your'.split(' '))
+const SAME_WORK = new Set('a all and another any approach best both change changes closer code commit deeper different done else first fix fixes further idea implementation into it last look main merge more my next on one option our out plan please push second something start started step steps that the them these thing things this those to try two up way why work your'.split(' '))
 
 function isSameWork(said: string): boolean {
   const [verb = '', ...object] = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-  return /^(?:continue|resume)$/.test(verb) || object.every(word => SAME_WORK.has(word))
+  return /^(?:continue|resume)$/.test(verb) || object.every(word => SAME_WORK.has(word) || /^\d+$/.test(word))
 }
 
-const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
+export const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
 
 export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
@@ -245,7 +245,10 @@ export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
   const questionAt = all.findIndex(sentence => isLong(sentence) && ASKS.test(sentence))
   const own = questionAt === -1 ? all : all.slice(0, questionAt + 1)
-  const wanted = own.find(instruction) ?? own.find(startsWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
+  const longAt = own.findIndex(sentence => isLong(sentence) && !isNudge(sentence))
+  const opening = longAt === -1 ? own : own.slice(0, longAt)
+  const isNewWork = (sentence: string): boolean => startsWork(sentence) && !isFollowUp(sentence)
+  const wanted = own.find(sentence => isLong(sentence) && instruction(sentence)) ?? opening.find(sentence => isNewWork(sentence) && instruction(sentence)) ?? opening.find(isNewWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
   return clip(wanted ?? '', limit)
 }
 

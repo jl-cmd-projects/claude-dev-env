@@ -500,10 +500,19 @@ test('a short new request drops the old goal, and a short nudge keeps it', () =>
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, '', 1])
   }
-  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.', 'Get started', 'Implement the plan', 'Execute the plan.', 'Try something else', 'Try another way', 'Dig deeper', 'Look closer', 'Explain why', 'Explain more', 'Check your work', 'Commit the changes', 'Push changes', 'Continue the refactor']) {
+  for (const said of ['Take a look', 'Look into it', 'Dig into it', 'Skip this step', 'Get this done', 'Implement the fix', 'Implement option 2', 'Finish the implementation', 'Implement both', 'Implement those changes', 'Begin implementation', 'Pick one', 'Find out why', 'Rebase and push', 'Push to main', 'Expand on that', 'Get to work', 'Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.', 'Get started', 'Implement the plan', 'Execute the plan.', 'Try something else', 'Try another way', 'Dig deeper', 'Look closer', 'Explain why', 'Explain more', 'Check your work', 'Commit the changes', 'Push changes', 'Continue the refactor']) {
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, 'Fix the signup form now', 0])
   }
+})
+
+test('a short message in the middle of a plan is part of it, and a longer one starts over', () => {
+  const during = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'in_progress'])])
+  for (const said of ['Check the logs', 'Find the bug', 'Push the branch', 'Open a PR', 'Read the docs', 'Add dark mode']) {
+    const after = run([asked(said)], during)
+    expect([said, goalOf(after), after.ask - during.ask]).toEqual([said, 'Fix the signup form now', 0])
+  }
+  for (const said of ['Add dark mode. The toggle should sit in the header.', 'Add a login page']) expect(run([asked(said)], during).ask - during.ask).toBe(1)
 })
 
 test('the goal is the sentence that asks for work, wherever it stands in the message', () => {
@@ -525,6 +534,15 @@ test('the goal is the sentence that asks for work, wherever it stands in the mes
     ['How does the login work? Keep your answer short.', ''],
     ['Can you help? Add a login page to my shop.', 'Add a login page to my shop'],
     ['Hi! How are you? Please add a login page to my shop.', 'add a login page to my shop'],
+    ['Commit the changes. Then add a login page to the shop.', 'add a login page to the shop'],
+    ['Make a plan. Then add a login page to the shop.', 'add a login page to the shop'],
+    ['The pricing page needs a yearly plan option. Make the changes.', ''],
+    ['The checkout page crashes when I press pay. Explain why.', ''],
+    ['My shop needs a login page. Use Google sign in. Keep the styles.', ''],
+    ['Login page is broken on phones. Check the console. Fix the layout.', ''],
+    ['Check the logs. Then fix the crash in checkout.', 'fix the crash in checkout'],
+    ['Restart the server. Then fix the crash in checkout.', 'fix the crash in checkout'],
+    ['Add dark mode. The toggle should sit in the header.', 'Add dark mode'],
     ['Did it work? Please open a pull request for the login page.', 'open a pull request for the login page'],
     ['All done? Now add a login page to my shop.', 'add a login page to my shop'],
   ]
