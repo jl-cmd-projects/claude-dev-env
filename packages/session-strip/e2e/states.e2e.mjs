@@ -69,7 +69,7 @@ export const register: Register = on => {
 const oldRecord = (...steps) => {
   const planned = record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(([title, status]) => ({ title, status })), isTodoList: false })
   return oldSteps(...steps)
-    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-1' })\nconst steps`)
+    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-2' })\nconst steps`)
     .replace('    return next(e)', `    await update($, journal, () => (${JSON.stringify(planned)}))\n    return next(e)`)
 }
 
@@ -91,7 +91,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const stop = set.held()
     set.model.script('#go', [stop.reply])
     set.session.say(REQUEST)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
     stop.open()
     await set.session.turnEnds(1)
   })
@@ -119,7 +119,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('an interrupted turn reads stopped', async t => {
@@ -178,7 +178,7 @@ describe('live strip', { concurrency: 8 }, () => {
   test('the todo list shows each step with its mark', async t => {
     const long = 'Read the notes on how people sign in and list every page that still links to the old form'
     const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`)
+    await set.session.reads(`${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`, WORKING)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
@@ -186,7 +186,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the task tools fill and move the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Ship it`)
+    await set.session.reads(`${ROW.working} ✓ Build it ▶ Ship it`, WORKING)
   })
 
   test('the task tools rename and delete steps and keep one under way', async t => {
@@ -360,7 +360,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ advance: true })], { side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Test it`)
+    await set.session.reads(`${ROW.working} ✓ Build it ▶ Test it`, WORKING)
   })
 
   const refusals = set => set.session.messages.flatMap(message => (message.type === 'user' && Array.isArray(message.message.content) ? message.message.content : [])).filter(block => block.is_error).length
@@ -396,7 +396,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a long list keeps the current step and counts the rest', async t => {
     const set = await turn(t, [calls(todos(...[1, 2, 3, 4, 5, 6].map(n => [`Step ${n}`, n === 4 ? 'in_progress' : 'pending'])))])
-    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} ▶ Step 4 ○ Step 5 +4 more`)
+    await set.session.reads(`${ROW.working} ▶ Step 4 ○ Step 5 +4 more`, { ...WORKING, rows: 4 })
   })
 
   test("a helper's steps stay off the list", async t => {
@@ -405,7 +405,7 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('SUB1', [calls(todos(['A step of the helper', 'in_progress'])), says('Traced.')])
     await set.session.ask(REQUEST)
     assert.ok(set.model.asked.some(request => /SUB1.*Todos have been modified/.test(JSON.stringify(request.messages))), 'the helper wrote its own list')
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ▶ Build it`)
+    await set.session.reads(`${ROW.working} ▶ Build it`, WORKING)
   })
 
   const done = async (t, options = {}) => {
@@ -462,7 +462,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await refused(t)
     set.model.script('#again', [set.held().reply])
     set.session.say('one more thing #again')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('there is no Archive button without the archive tool', async t => {

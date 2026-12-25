@@ -24,7 +24,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('#go', [calls(todos(['Rebuild the page', 'in_progress'])), calls(bash('touch started; sleep 30', 'Wait a long time'))])
     set.session.say(REQUEST)
     await until('the command to start', () => fs.existsSync(set.file('started')))
-    await set.session.reads(`${HEADLINES.working} ▶ Rebuild the page`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Rebuilding page ▶ Rebuild the page`, WORKING)
     await set.session.interrupt()
     await set.session.reads(`${HEADLINES.stopped} ○ Rebuild the page`)
   })
@@ -43,10 +43,10 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('#go', [calls(plan({ items: [{ content: 'Rebuild the page', status: 'in_progress' }] })), ...broken.map(each => calls(each)), { ...afterBroken.reply, ...calls(plan({ items: [null, {}, { content: 7 }, { content: 'Ship it' }] })) }, afterEmpty.reply])
     set.session.say(REQUEST)
     await set.reaches(broken.length + 1)
-    await set.session.reads(`${HEADLINES.working} ▶ Rebuild the page`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Working on your request ▶ Rebuild the page`, WORKING)
     afterBroken.open()
     await set.reaches(broken.length + 2)
-    await set.session.reads(`${HEADLINES.working} ○ Ship it`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Working on your request ○ Ship it`, WORKING)
     afterEmpty.open()
     await set.session.turnEnds(1)
     await set.session.reads(`${HEADLINES.left} ○ Ship it`)
@@ -72,7 +72,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await set.reaches(1)
     try {
       fs.writeFileSync(set.file(path.join('session-strip', 'hooks', 'register.tsx')), `${CURRENT}\n`)
-      await set.session.reads(`${HEADLINES.working} ▶ Read it ○ Build it ○ Ship it`, WORKING)
+      await set.session.reads(`${HEADLINES.working} Reading it ▶ Read it ○ Build it ○ Ship it`, WORKING)
     } finally {
       middle.open()
     }

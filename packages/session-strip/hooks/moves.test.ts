@@ -82,7 +82,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
-  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
+  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the last 20 commits': 'Fix last commits', 'Fix 2 bugs and 3 typos': 'Fix bugs', 'Fix the 3 failing tests': 'Fix failing tests', 'Read the 2 notes on pricing': 'Read notes', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
@@ -380,8 +380,8 @@ test('what it is doing comes from the small model, else the current step, else t
   const working = run([planned(['Me: rebuild the form in src/form.ts', 'in_progress'], ['Tests for phones', 'pending'])], start)
   expect(doingOf(working)).toBe('Rebuilding form')
   expect(doingOf({ ...working, doing: 'Making the form shorter' })).toBe('Making form shorter')
-  expect(doingOf({ ...working, doing: 'Me: making big red login buttons load faster' })).toBe('Making big red login buttons load')
-  expect(doingOf(run([asked('Add a page where users can log in')]))).toBe('Adding page')
+  expect(doingOf({ ...working, doing: 'Me: making big red login buttons load faster' })).toBe('Making big red login buttons load faster')
+  expect(doingOf(run([asked('Add a page where users can log in')]))).toBe('Adding page where users can log in')
   expect(doingOf({ ...working, doing: 'src/form.ts' })).toBe('Rebuilding form')
   const titled = (title: string): string => doingOf(run([planned([title, 'in_progress'])], start))
   expect(titled('Step 2: Fix the form')).toBe('Fixing form')
@@ -586,4 +586,18 @@ test('the steps of a finished plan never name the moves of the next request', ()
   const tasks: Journal = { ...next, steps: next.steps.map((step, index) => ({ ...step, id: `task:${index}` })) }
   const again = run([{ kind: 'taskChanged', id: '1', title: '', status: 'pending' }, { kind: 'taskChanged', id: '1', title: '', status: 'completed' }], tasks)
   expect([labels(again), doingOf(again)]).toEqual([['Fix signup form'], 'Finishing up'])
+})
+
+test('a request that was cut short ends with the mark that says so', () => {
+  const said = `Remove the accounts from the customer list on the old website ${'that belong to people who left '.repeat(4)}but keep the staff ones`
+  const line = doingOf(run([{ kind: 'prompted', request: said, goal: `${said.slice(0, 129)}…`, isCommand: false }]))
+  expect(line.startsWith('Removing accounts')).toBe(true)
+  expect(line.endsWith('…')).toBe(true)
+})
+
+test('conditional step shortening falls back and spelled-out one is stripped', () => {
+  const conditional = run([asked('Fix the signup form on phones.'), planned(['Fix the login button if api.test.ts passes', 'in_progress'])])
+  expect(doingOf(conditional)).toBe('Fixing signup form on phones')
+  const oneBug = run([asked('Fix the signup form on phones.'), planned(['Fix one bug', 'in_progress'])])
+  expect(doingOf(oneBug)).toBe('Fixing bug')
 })

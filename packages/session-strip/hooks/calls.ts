@@ -122,6 +122,10 @@ export function outcomeOf(answer: ToolAnswer): ActionOutcome {
   return answer.deny !== undefined || answer.isError ? 'failed' : 'passed'
 }
 
+const RAN_AND_FAILED = /^\s*(?:Exit code|<tool_use_error>)/
+
+export const isTurnedDown = (answer: ToolAnswer): boolean => answer.deny !== undefined || (answer.isError === true && !RAN_AND_FAILED.test(text(answer.text)))
+
 export function helperStarted(answer: ToolAnswer): string {
   const launched = record(answer.result)
   return launched['status'] === 'async_launched' ? text(launched['agentId']) : ''

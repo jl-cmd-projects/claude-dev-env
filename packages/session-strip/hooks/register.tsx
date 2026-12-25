@@ -5,10 +5,11 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
+import { doingOf, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
@@ -141,7 +142,7 @@ export const register: Register = on => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
       await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
     } else await track($, held => heard(held, e.text))
-    return holdPrompt(e, () => next(e))
+    return holdPrompt($, e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
@@ -210,9 +211,12 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const current = await read($, state)
-    const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
+    const stands = standing(current, e.props.isWorking)
+    const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
-    const lines = view(current, e.props.isWorking, e.props.maxRows, { columns: e.props.bodyColumns, isArchivable, told })
+    const journal = await recorded($)
+    const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
+    const lines = view(current, e.props.isWorking, e.props.maxRows, { columns: e.props.bodyColumns, isArchivable, told, doing })
     const below = await next(e)
 
     return (
@@ -221,7 +225,7 @@ export const register: Register = on => {
           line.tone === 'archive' ? (
             <Button key="archive" label={line.text} onPress={() => archive($)} />
           ) : (
-            <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} maxLines={line.rows}>
+            <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
               {line.text}
             </Text>
           ),

@@ -32,6 +32,7 @@ export type RecordStep = {
   learned: string
   isFromBefore?: boolean
   isInterrupted?: boolean
+  isFromLastAsk?: boolean
   aside?: '' | 'now' | 'before'
 }
 export type Now = { sentence: string; age: number }
@@ -40,6 +41,7 @@ export type Journal = {
   ask: number
   request: string
   goal: string
+  asked: string
   adds: string
   moves: readonly Move[]
   now: Now

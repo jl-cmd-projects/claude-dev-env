@@ -4,10 +4,10 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-type Tone = 'headline' | 'ask' | 'current' | 'step' | 'archive' | 'told'
+type Tone = 'headline' | 'doing' | 'ask' | 'current' | 'step' | 'archive' | 'told'
 type Words = { text: string; tone: Tone }
 export type Line = Words & { rows: number }
-export type Extras = { columns: number; isArchivable: boolean; told: string }
+export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
@@ -217,7 +217,7 @@ function headline(state: State, isWorking: boolean): string {
 }
 
 const MOST_TOLD_ROWS = 3
-const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive']
+const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive', 'doing']
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
@@ -271,6 +271,7 @@ function wrappedRows(line: string, columns: number): number {
 }
 
 function rowsWanted({ text, tone }: Words, columns: number): number {
+  if (tone === 'doing') return 1
   const cap = tone === 'told' ? MOST_TOLD_ROWS : Infinity
   let rows = 0
   for (const line of text.split('\n')) {
@@ -289,11 +290,12 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
     spare -= more
   }
   const share = Math.floor(spare / lines.length)
-  return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' ? 0 : share) }))
+  return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' || line.tone === 'doing' ? 0 : share) }))
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
+export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
   const state = hiddenAgain(saved)
+  const steps = shownSteps(state.steps)
   const top: Words[] = maxRows === 1 && state.ask ? [{ text: `→ ${state.ask}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
   if (state.ask && maxRows !== 1) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
   const bottom: Words[] = []
@@ -301,11 +303,15 @@ export function view(saved: State, isWorking: boolean, maxRows: number, { column
   if (told) bottom.push({ text: told, tone: 'told' })
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
-  const room = maxRows - top.length - bottom.length
+  let room = maxRows - top.length - bottom.length
+  if (doing && !state.ask && room > Math.min(1, steps.length)) {
+    top.push({ text: doing, tone: 'doing' })
+    room -= 1
+  }
   const extraOf = (lines: readonly Words[], wanted: Tone): number => lines.filter(({ tone }) => tone === wanted).reduce((sum, line) => sum + rowsWanted(line, columns) - 1, 0)
   const keptForAsk = Math.min(extraOf(top, 'ask'), Math.max(0, room))
   const kept = keptForAsk + Math.min(extraOf(bottom, 'told'), Math.max(0, room - keptForAsk - 1))
-  return widened([...top, ...fitted(shownSteps(state.steps), room - kept), ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
+  return widened([...top, ...fitted(steps, room - kept), ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])

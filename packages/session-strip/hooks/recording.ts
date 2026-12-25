@@ -2,22 +2,22 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isTurnedDown, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
-import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
+import { closingQuestion, finding, intention, isNamedAfterItsWork, isUnclearAsk, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
 type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: { args: string }; turnId?: string }
-type Held = { text: string; args?: string; request: JournalEvent | null }
+type Held = { text: string; args?: string; request: Extract<JournalEvent, { kind: 'prompted' }> | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
-const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
+const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-2' })
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
@@ -28,6 +28,10 @@ const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
+
+export async function recorded($: EngineInterface): Promise<Journal> {
+  return read($, journal)
+}
 
 async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
   await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
@@ -62,15 +66,16 @@ export async function forget($: EngineInterface): Promise<void> {
   await save($, () => EMPTY_JOURNAL)
 }
 
-function requestIn(prompt: Prompt): JournalEvent | null {
+function requestIn(prompt: Prompt): Held['request'] {
   const origin = prompt.origin?.kind
   if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return null
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
-  return { kind: 'prompted', goal: wantedSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
+  const goal = wantedSentence(words, SENTENCE_LIMIT)
+  return { kind: 'prompted', goal, request: safeLine(words, REQUEST_LIMIT), isCommand, isUnclear: isUnclearAsk(words, goal) || (isCommand && !isNamedAfterItsWork(prompt.text)) }
 }
 
-export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
+export async function holdPrompt<Entered extends { drop?: string }>($: EngineInterface, prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
   const held = { text: prompt.text, args: prompt.command?.args, request: requestIn(prompt) }
   if (prompt.turnId === undefined) entering = held
   else queued = [...queued, held]
@@ -80,6 +85,7 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
     queued = [...queued, held]
   }
   if (entered.drop !== undefined) queued = queued.filter(waiting => waiting !== held)
+  else if (prompt.turnId !== undefined && held.request) await note($, { kind: 'interjected', goal: held.request.goal })
   return entered
 }
 
@@ -142,5 +148,6 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     throw error
   })
   await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
+  if (isTurnedDown(answer) && call.agentId === undefined && outcomeOf(answer) === 'failed') await note($, { kind: 'refused' })
   return answer
 }

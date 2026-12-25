@@ -195,13 +195,43 @@
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
+  { "behaviour": "the line under working says what is being done, from the step or the request", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "the line under working says what the current step is on ${surface}",
+    "after a side task ends the line goes back to the step in hand",
+    "with no plan and no answer from the small model the line comes from the request",
+    "with every step finished the line says it is finishing up",
+    "in the terminal the line stays readable, wide and narrow",
+    "a long line is cut to one row"
+  ] },
+  { "behaviour": "an old request, a chat message, a control character, a command or a file name never reaches the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "after a slash command nothing shows the old request",
+    "until the turn of \"${next}\" starts no row shows the old request",
+    "a command that starts no turn shows no old request",
+    "a count never reaches the line",
+    "a chat message is never the line",
+    "\"${said}\" after a request does not bring the old request back",
+    "a turn that background news starts does not bring the old request back",
+    "control characters, a command and a file name never reach the line"
+  ] },
+  { "behaviour": "the line never says the opposite of the step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["the line never says the opposite of the step"] },
+  { "behaviour": "a reply after a finished plan does not say it is finishing up", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a reply after a finished plan does not say it is finishing up"] },
+  { "behaviour": "listing the tasks, or finishing the new one, does not bring the old request back", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["listing the tasks, or finishing the new one, does not bring the old request back"] },
+  { "behaviour": "a new request of three words or fewer is named while an old step is still open", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a new request of three words or fewer is named while an old step is still open"] },
+  { "behaviour": "a slash command names the new work while an old step is still open", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a slash command names the new work while an old step is still open"] },
+  { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
+  { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
+  { "behaviour": "clearing the chat takes the line away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line away"] },
+  { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "while a question waits the strip does not say it is working on something",
+    "nothing is drawn under a survey while the line is there"
+  ] },
   { "behaviour": "an interrupted running command leaves the strip reading stopped", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a turn interrupted during a running command reads stopped and keeps its step"] },
   { "behaviour": "a broken plan or a failed call leaves the strip drawing", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a broken plan, an unknown task and a missing file leave the strip drawing"] },
   { "behaviour": "control codes neither take the strip away nor uncover a secret", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["control codes in a step and a description do not take the strip away or uncover a secret"] },
   { "behaviour": "new code saved in the middle of a turn keeps the steps", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["code saved in the middle of a turn reloads, keeps the steps and goes on following them"] },
   { "behaviour": "long and unicode words are cut short between whole characters", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["long and unicode words are kept short and drawn whole characters"] },
   { "behaviour": "secrets in a whole turn reach neither the screen nor the small model", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["secrets in every place a turn has words never reach the screen or the small model"] },
-  { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append", "hook:session.end"], "file": "hooks/recording.test.ts", "tests": [
+  { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",
     "the task tools and the desktop plan tool are recorded as steps",
     "a refused step call leaves the recorded steps as they were",
@@ -213,7 +243,10 @@
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
-  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
+  ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" },
+  { "behaviour": "a request that is not one clear order shows no line of its own", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a request that is not one clear order shows no line of its own"] },
+  { "behaviour": "a step you refuse is off the line until the plan moves", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a step you refuse is off the line until the plan moves"] },
+  { "behaviour": "a message sent while Claude works takes the old request off the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a message sent while Claude works takes the old request off the line"] },
   { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
     "the goal, the current work and the moves take the words given, cut to their limits",
     "no filler, chat or first person reaches the row",
