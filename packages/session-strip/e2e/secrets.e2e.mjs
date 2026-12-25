@@ -83,6 +83,14 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.reads('✋ I need you → Is password=[hidden] right?')
   })
 
+  test('a closing question with a wide colon still asks when a password above it is hidden', async t => {
+    const asked = 'Should I rotate the token next, or pick\uff1akeep or drop?'
+    const set = await stage(t)
+    set.model.script('#go', [says(`password\uff1a${CANARY}\n\n${asked}`)])
+    await set.session.ask('sign in #go')
+    await set.session.reads(`✋ I need you → ${asked}`)
+  })
+
   test('a password held by its own tag is hidden on the row and from the small model', async t => {
     const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     const step = `sign in with <password>${CANARY}</password> and restart`

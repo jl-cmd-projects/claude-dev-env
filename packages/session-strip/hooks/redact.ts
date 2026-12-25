@@ -470,6 +470,12 @@ function afterWideSigns(original: Readings, first: Readings): Readings {
   return isDivided || hunted.joined.text !== read[0]!.text ? layered(hunted, BY_WIDE_NAME) : { joined: hunted.joined, spaced: hunted.joined }
 }
 
+function withFirstSigns(text: string, first: string): string {
+  const written = first.split('\n')
+  const asWritten = new Map(withPlainSigns(first).split('\n').map((line, at) => [line, written[at]!]))
+  return text.split('\n').map(line => asWritten.get(line) ?? line).join('\n')
+}
+
 const uncodedIn = (text: string): string => withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
 const joinedIn = (uncoded: string): string => withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
 
@@ -482,7 +488,7 @@ function hidden(text: string, addedEnds = ''): Masked {
   const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, more) : more
   const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)
   const { joined } = reworded(shaped, said => said.replaceAll(SET_ASIDE, '-'))
-  return joined.text === withPlainSigns(first.joined.text) ? first.joined : joined
+  return joined.text === withPlainSigns(first.joined.text) ? first.joined : { ...joined, text: withFirstSigns(joined.text, first.joined.text) }
 }
 
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {

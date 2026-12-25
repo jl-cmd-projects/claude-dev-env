@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { closingPart, closingRead, mayHoldASecret, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
-import { clip } from './text.ts'
+import { clip, closingSentences } from './text.ts'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -509,6 +509,27 @@ test('a password joined to a quoted flag is hidden when it starts with a symbol 
 test('a word that is also a value after a wide sign stays in the rest of the message', () => {
   expect(redact('All merged. password\uff1a open\nThe deploy is still open.')).toBe('All merged. password: [hidden]\nThe deploy is still open.')
   expect(redact('password\uff1atest\nFixed the latest tests.')).toBe('password:[hidden]\nFixed the latest tests.')
+})
+
+test('a line that hides nothing keeps its wide signs when a newer rule hides another line', () => {
+  const asked = [
+    'Should I rotate the token next, or pick\uff1akeep or drop?',
+    '\u8981\u66f4\u6362\u8fd9\u4e2a token \u5417\uff1a\u73b0\u5728\u8fd8\u662f\u4ee5\u540e\uff1f',
+    '\u8981\u5220\u9664\u65e7\u7684 token \u5417\uff1f\u9009\u9879\uff1a\u662f\u6216\u5426\uff1f',
+    '\u8981\u6309 key\uff1aEnter \u5417\uff1f',
+    'Did the token change, and is mode\uff1ddark fine?',
+  ]
+  const above = ['password\uff1ahunter22', '\u5bc6\u7801\u5df2\u5199\u5165 password\uff1ahunter22\u3002', 'Run tool -phunter22x first.', 'The build id is Zip7Kq3Rat9Xw5Tub2Vm8Fog4.', 'password\uff1ahunter22\nThe build passes.\npassword:hunter22x', 'Run tool -phunter22x first.\nShould I pick the token:keep or drop?']
+  for (const question of asked)
+    for (const first of above) {
+      const said = `${first}\n\n${question}`
+      expect({ said, shown: questionIn(said) }).toEqual({ said, shown: question })
+      expect(redact(said).split('\n').at(-1)).toBe(question)
+      expect(redact(said)).not.toMatch(/hunter22|Zip7Kq3/)
+      expect(closingSentences(said).join(' ')).toContain(question)
+    }
+  expect(questionIn(`Run tool -phunter22x first.\n\nIs password\uff1ahunter22 right?`)).toBe('Is password:[hidden]')
+  expect(redact('Press the key\uff1aEnter\nPress the key:Enter')).toBe('Press the key\uff1aEnter\nPress the key:Enter')
 })
 
 test('the rest of a password joined to -p is hidden when a part of it is hidden first', () => {
