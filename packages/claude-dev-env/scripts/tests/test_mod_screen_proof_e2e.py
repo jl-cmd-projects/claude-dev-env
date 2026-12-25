@@ -18,6 +18,7 @@ from repository_policy_test_support import (
 )
 
 _NAMES_A_MODULE = '{ "modules": ["./register.tsx"] }'
+_DRIVER_SCRIPTS = "packages/claude-dev-env/.agents/skills/mod-in-desktop-app/scripts"
 _MOD_FILES = {
     "packages/strip/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/strip/hooks/register.tsx": (
@@ -29,8 +30,8 @@ _MOD_FILES = {
     "packages/strip/e2e/desktop-app.json": "[]",
 }
 _FILES_TO_LEAVE_ALONE = {
-    ".agents/skills/verify/scripts/desktop-app/observer/hooks/hooks.json": _NAMES_A_MODULE,
-    ".agents/skills/verify/scripts/desktop-app/observer/hooks/register.tsx": "on('ui.render', save)",
+    f"{_DRIVER_SCRIPTS}/desktop-app/observer/hooks/hooks.json": _NAMES_A_MODULE,
+    f"{_DRIVER_SCRIPTS}/desktop-app/observer/hooks/register.tsx": "on('ui.render', save)",
     ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer('strip'))",
     ".agents/skills/verify/scripts/verify-registry.mjs": "createServer(answer)",
     ".agents/skills/verify/scripts/verify-status-page.mjs": "import { chromium } from 'playwright'",
