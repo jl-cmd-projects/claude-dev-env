@@ -223,9 +223,10 @@ function secretsIn(text: string, saidTo: number): readonly Span[] {
     const its = open.findLastIndex(({ names }) => names.includes(closes))
     if (its === -1) continue
     const opened = open.splice(its, 1)[0]!
+    const isCut = at >= saidTo
     VALUE_STARTS.lastIndex = opened.from
     const holdsAValue = (VALUE_STARTS.test(text) && !text.slice(opened.from, at).includes('\n')) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
-    spans.push({ from: opened.from, to: at, tag: holdsAValue ? undefined : opened.tag, isCut: at >= saidTo })
+    spans.push({ from: opened.from, to: at, tag: holdsAValue && !isCut ? undefined : opened.tag, isCut })
   }
   return spans
 }
