@@ -211,7 +211,13 @@ CODEX_LAUNCHER_PROGRAM: LauncherProgram = LauncherProgram(
 )
 """Launcher that runs Codex with ``CODEX_HOME`` set to the account's home."""
 
-ALL_APP_SERVER_ARGUMENTS: tuple[str, ...] = ("app-server", "--listen", "stdio://")
+ALL_APP_SERVER_ARGUMENTS: tuple[str, ...] = (
+    "app-server",
+    "--listen",
+    "stdio://",
+    "--disable",
+    "plugins",
+)
 """Arguments that start Codex as a JSON-RPC server on standard input and output."""
 
 APP_SERVER_TIMEOUT_SECONDS: float = 30.0
