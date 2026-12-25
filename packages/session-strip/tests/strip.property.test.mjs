@@ -172,6 +172,16 @@ test('joined emoji count as one grapheme so the active step stays visible in a 3
   assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 3)
 })
 
+test('flag emoji count as two columns so wrapped flag questions get enough rows', () => {
+  const steps = [1, 2, 3].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  const state = { ...EMPTY, steps, ask: clean(`${'🇨🇦 '.repeat(10)}Continue?`) }
+  const lines = view(state, false, 5, { columns: 35, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.ok(askLine.rows >= 2, `got ${askLine.rows} rows, need at least 2`)
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= 5)
+})
+
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')

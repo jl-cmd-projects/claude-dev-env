@@ -218,7 +218,7 @@ function headline(state: State, isWorking: boolean): string {
 
 const MOST_TOLD_ROWS = 3
 const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive']
-const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}/u
+const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
