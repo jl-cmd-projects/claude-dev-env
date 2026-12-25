@@ -203,7 +203,8 @@ function holdsMoreThanAValue(covered: string): boolean {
   return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
-type Masked = { text: string; wordCuts: readonly number[] }
+type LeftOut = { name: string; tagEnd: string; at: number }
+type Masked = { text: string; wordCuts: readonly number[]; leftOut?: readonly LeftOut[] }
 type Covered = 'plain' | 'value' | 'words'
 
 const tagNames = (name: string): readonly string[] => [name, name.split(' ')[0]!]
@@ -241,7 +242,7 @@ function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[]; s
   return { opened, closed, strays, lastEnds }
 }
 
-function tagEndsIn(text: string): (start: number, end: number) => string {
+function tagEndsIn(text: string, leaveOut: (name: string, tagEnd: string) => void): (start: number, end: number) => string {
   let paired: ReturnType<typeof pairedTags> | undefined
   let nextOpened = 0
   let nextClosed = 0
@@ -254,10 +255,15 @@ function tagEndsIn(text: string): (start: number, end: number) => string {
     const kept = new Set<string>()
     for (let next = nextClosed; closed[next] !== undefined && closed[next]!.closedBy!.at < end; next += 1) {
       const { name, nth, at, closedBy } = closed[next]!
-      if (at >= start || isAfter(closedBy!.stop < end ? lastEnds : strays, name)) continue
+      if (at >= start) continue
+      const tagEnd = `</${text.slice(closedBy!.nameAt, Math.min(closedBy!.stop, end))}`
+      if (isAfter(closedBy!.stop < end ? lastEnds : strays, name)) {
+        leaveOut(name, tagEnd)
+        continue
+      }
       const isAnotherOpen = opened.slice(closedBy!.around?.nth ?? nth, nth).some(tag => tag.closedBy !== undefined && tag.closedBy.at >= end)
       if (isAnotherOpen) return ''
-      kept.add(`</${text.slice(closedBy!.nameAt, Math.min(closedBy!.stop, end))}`)
+      kept.add(tagEnd)
     }
     for (const [name, at] of strays) if (at >= start && at < end && opened.some(tag => tag.at < start && tagNames(tag.name).includes(name))) kept.add(`</${name}>`)
     if (kept.size === 0) return ''
@@ -271,13 +277,32 @@ function tagEndsIn(text: string): (start: number, end: number) => string {
   }
 }
 
+function withMissingEnds(held: Masked, leftOut: readonly LeftOut[]): Masked {
+  return [...leftOut].reverse().sort((one, other) => other.at - one.at).reduce<Masked>((shown, left) => {
+    const { name, tagEnd, at } = left
+    const isStillThere = Array.from(shown.text.slice(at).matchAll(ANY_TAG_END), ([, end]) => end!.trimEnd()).some(end => endNames(name).includes(end))
+    if (isStillThere) return { ...shown, leftOut: [left, ...shown.leftOut!] }
+    const moved = (cut: number): number => (cut >= at ? cut + tagEnd.length : cut)
+    return { text: `${shown.text.slice(0, at)}${tagEnd}${shown.text.slice(at)}`, wordCuts: shown.wordCuts.map(moved), leftOut: shown.leftOut!.map(each => ({ ...each, at: moved(each.at) })) }
+  }, { ...held, leftOut: [] })
+}
+
 function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): Masked {
-  const tagEnds = tagEndsIn(held.text)
+  const leftOut = new Map<string, LeftOut>()
+  const waiting = [...(held.leftOut ?? [])]
+  let shownEnd = 0
+  const tagEnds = tagEndsIn(held.text, (name, tagEnd) => leftOut.set(name, { name, tagEnd, at: shownEnd }))
   const wordCuts: number[] = []
   let next = 0
   let grown = 0
   const keepCutsBefore = (end: number): void => {
     for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
+  }
+  const keepEndsUpTo = (end: number, at?: number): void => {
+    while (waiting[0] !== undefined && waiting[0].at <= end) {
+      const left = waiting.shift()!
+      leftOut.set(left.name, { ...left, at: at ?? left.at + grown })
+    }
   }
   const text = held.text.replace(rule, (match: string, ...groups: unknown[]) => {
     const kept = typeof groups[0] === 'string' ? groups[0] : ''
@@ -286,15 +311,19 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     const end = (groups.at(-2) as number) + match.length
     const start = end - match.length + kept.length
     keepCutsBefore(start)
+    keepEndsUpTo(start)
     const isOverACut = held.wordCuts[next]! < end
     while (held.wordCuts[next]! < end) next += 1
     if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
+    shownEnd = start + grown + HIDDEN.length
+    keepEndsUpTo(end, shownEnd)
     const shown = `${HIDDEN}${tagEnds(start, end)}`
     grown += shown.length - (end - start)
     return `${kept}${shown}`
   })
   keepCutsBefore(Infinity)
-  return { text, wordCuts }
+  keepEndsUpTo(Infinity)
+  return withMissingEnds({ text, wordCuts }, [...leftOut.values()])
 }
 
 function masked(text: string, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {

@@ -441,6 +441,15 @@ test('a quoted tag end leaves the secret tag open when its own end is in a later
   }
 })
 
+test('a secret tag keeps an end when one rule hides its own end and a whole tag of the same name below it', () => {
+  for (const [first, second] of [['curl -u admin:pw', 'mysql -p'], ['curl -u admin:pw', 'curl -u admin:'], ['mysql -ppw', 'mysql -p']]) {
+    for (const more of ['', '\n'.concat('All merged.\n'.repeat(1500))]) {
+      const said = `<password>\nplum\n${first}</password>;\n${second}<password>abc</password>\nThen go.${more}`
+      expect({ first, second, shown: redact(said) }).toEqual({ first, second, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>[\s\S]*\nThen go\./) })
+    }
+  }
+})
+
 test('an end that is no end of a secret tag leaves the tag its own', () => {
   for (const [name, stray] of [['api key', 'api'], ['license key', 'license']]) {
     expect(redact(`<${name}>\nplum\ncurl -u admin:pw</${name}>\nThen go.\n</${stray}>`)).toBe(`<${name}>[hidden]</${name}>\nThen go.\n</${stray}>`)
