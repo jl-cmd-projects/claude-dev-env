@@ -21,6 +21,7 @@ type Shape = { kind: ActionKind | 'by answer'; verb: string; target: string }
 export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
+export const LEARNED_LIMIT = 140
 const QUESTION_LIMIT = 200
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {

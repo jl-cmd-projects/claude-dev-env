@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
@@ -21,7 +21,6 @@ const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
-const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
