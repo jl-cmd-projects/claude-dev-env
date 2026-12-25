@@ -3081,7 +3081,7 @@ function runFullInstallPrunes(
  * available to a later prune and to uninstall.
  *
  * @param {string[]|null} selectedGroups The `--only` group names, or null for a full install.
- * @param {{isUpdateRefresh?: boolean, isDowngradeAllowed?: boolean}} [options] Run options; `isUpdateRefresh` labels the run as an update in the log, and `isDowngradeAllowed` lets an older package replace a newer install.
+ * @param {{isUpdateRefresh?: boolean, isDowngradeAllowed?: boolean}} [options] Run options; `isUpdateRefresh` labels the run as an update in the log, and `isDowngradeAllowed` lets a lower version replace a newer install.
  * @returns {void}
  */
 function install(selectedGroups, options = {}) {

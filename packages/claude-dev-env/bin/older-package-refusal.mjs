@@ -15,7 +15,7 @@ function installedVersion(manifestFilePath) {
 /**
  * Say why a package older than the installed one must stop, or return null when it may run.
  *
- * An older package treats every file that only the newer version ships as
+ * A lower version treats every file that only the newer version ships as
  * stale and moves it away. A manifest that is missing, does not parse, or
  * names no usable version gives nothing to compare, so the run goes ahead.
  *
