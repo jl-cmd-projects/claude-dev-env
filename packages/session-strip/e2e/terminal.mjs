@@ -90,6 +90,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       tmux('send-keys', '-t', 'main', '-l', `\u001b[<0;${column};${at.row + 1}M\u001b[<0;${column};${at.row + 1}m`)
       await sleep(600)
     },
+    press: key => tmux('send-keys', '-t', 'main', key),
     resize: width => tmux('resize-window', '-t', 'main', '-x', String(width)),
   }
   await terminal.shows(/❯/)

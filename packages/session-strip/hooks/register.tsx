@@ -5,7 +5,7 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteSpawn, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
@@ -199,6 +199,12 @@ export const register: Register = on => {
       await count($)
     }
     return next(e)
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    await noteSpawn($, e, spawned.agentId)
+    return spawned
   })
 
   on('session.append', { door: 'response' }, async ($, e, next) => {
