@@ -112,22 +112,25 @@ const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 const CALL_DEPTH = 4
 const LONGEST_CALL = 1000
 const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\)){0,${LONGEST_CALL}}`, `(?:${piece}){0,${LONGEST_CALL}}`)
-const LINE_COMMENT = '(?:(?<!:)//|(?<![\\w.])#|#(?=\\s))'
+const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?![\\w-]{1,80}[),])|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s))'
+const APOSTROPHE = "(?<=\\w)(?<!(?<!\\w)[bfruBFRU]{1,2})'(?=[a-z])"
+const PLAIN_IN_A_CALL = `\\\\[()]|${APOSTROPHE}`
 const STARTS_A_COMMENT = `(?:${LINE_COMMENT}|/\\*)`
 const comment = (character: string): string => `${LINE_COMMENT}${character}{0,${LONGEST_CALL}}(?=\\n)|/\\*(?:(?!\\*/)(?:${character}|\\n)){0,${LONGEST_CALL}}\\*/`
-const NO_QUOTE = `${comment('[^\\n"\'`]')}|(?!${STARTS_A_COMMENT})[^()"'\`]`
-const CALL_STRING = [...['"', "'"].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`), '`(?:\\\\.|[^`\\\\])*`'].join('|')
-const CALL_PIECE = `\\\\"[^"\\n]*"|${CALL_STRING}|${comment('[^\\n]')}|(?!\\\\"|${STARTS_A_COMMENT})[^()"'\`]`
+const NO_QUOTE = `${PLAIN_IN_A_CALL}|${comment('[^\\n"\'`\\u2018\\u201c]')}|(?!\\\\[()]|${STARTS_A_COMMENT})[^()"'\`\\u2018\\u201c]`
+const CALL_STRING = [...['"', "'"].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`), '`(?:\\\\.|[^`\\\\])*`', '\\u201c[^\\u201d]*\\u201d', '\\u2018[^\\u2019\\n]*\\u2019'].join('|')
+const CALL_PIECE = `${PLAIN_IN_A_CALL}|\\\\"[^"\\n]*"|(?!${APOSTROPHE})(?:${CALL_STRING})|${comment('[^\\n]')}|(?!\\\\[()"]|${STARTS_A_COMMENT})[^()"'\`\\u2018\\u201c]`
 const CLOSES_WITH_NO_QUOTE = `${withNestedCalls(NO_QUOTE)}\\)`
-const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?:${withNestedCalls(CALL_PIECE)}(?=\\))|(?=[^"'\`]*["'\`])[\\s\\S]*)`, 'g')
+const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?:${withNestedCalls(CALL_PIECE)}(?=\\))|(?=[^"'\`\\u2018\\u201c]*["'\`\\u2018\\u201c])[\\s\\S]*)`, 'g')
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[_-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
-const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
-const PORTS_OR_LONG_FLAG = '(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|ort|reset|rofile|thread|ython)[\\d.]*)(?!\\S)|[a-z]+=)'
+const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD}|\\{[^{}"'\\n]{0,80}\\})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
+const NO_SPACES_BETWEEN_WORDS = '\\u2e80-\\ud7ff\\uff00-\\uffef'
+const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|[${NO_SPACES_BETWEEN_WORDS}])`
 const CLOSED_BEFORE_A_HIDDEN_VALUE = '(?:(?<="-p)\\\\?"|(?<=\'-p)\')\\[hidden\\](?=[\\s`]|$)'
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
-const AFTER_A_GAP = '(?<![^\\s([{=:,|/`*_~>\\u2013\\u2014])'
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2013\\u2014${NO_SPACES_BETWEEN_WORDS}])`
 const OPENS_A_STRING = `(?:${AFTER_A_GAP}|(?<=(?<![\\w-])-[A-Za-z]{1,8}))`
 const STRINGS_AND_STRAYS = [
   { quote: '\\\\"', inside: '(?!\\\\")[^\\n]', stray: '\\\\"' },
@@ -136,13 +139,14 @@ const STRINGS_AND_STRAYS = [
 ].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
 const FLAG_AT_THE_END = /(?<![\w-])-(?=p\\?["']$)/
 const SET_ASIDE = '\ue001'
-const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|--?[a-z][a-z-]*["\'])'
-const VALUE_IN_QUOTES = `(?:"${NOT_A_VALUE}(?=[^"\\n]*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
-const VALUE_LEFT_OPEN = '(?:"(?=[A-Za-z\\d])(?![^\\n]*")|\'(?!s\\s)(?=[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
+const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|--?[a-z][a-z-]*\\\\?["\'])'
+const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*[A-Za-z\\d])(?:(?!\\\\")[^\\n])+\\\\"|"${NOT_A_VALUE}(?=[^"\\n]*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
+const VALUE_LEFT_OPEN = '(?:"(?=[A-Za-z\\d])(?![^\\n]*")|\\\\"(?=[A-Za-z\\d])(?![^\\n]*\\\\")|\'(?!s\\s)(?=[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
 const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*(?:["'](?=[A-Za-z\\d])(?!s\\s)[\\s\\S]*)?`
-const WORD_OR_HIDDEN_VALUE = '(?!(?:s|ed|ing)(?![A-Za-z\\d]))(?=[A-Za-z\\d]|[^\\s"\'`]{0,200}\\[hidden\\])'
+const IN_A_VALUE = '[A-Za-z\\d\\u00c0-\\u024f\\u0370-\\u052f]'
+const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?!${IN_A_VALUE}))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
 const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:-[A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
-const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
+const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}(?<!\\\\)${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
 const QUOTED_PASSWORD_FLAG = new RegExp(`((?:${SET_ASIDE}p\\\\?["']|${AFTER_A_GAP}(\\\\?["'])-p\\2))${JOINED_VALUE}`, 'g')
 const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}\\\\?(["']))-(?=p\\\\?\\2[.,;:!?)\\]}*]*(?:\\s|$))`, 'g')
 const asideInALine = (line: string): string =>
@@ -151,9 +155,9 @@ const asideInALine = (line: string): string =>
     return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
   }, line)
 const withQuotedFlagsAside = (said: string): string => (said.includes('-p') ? said.replace(PLAINLY_QUOTED_FLAG, `$1${SET_ASIDE}`).replace(/[^\n]+/g, asideInALine) : said)
-const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY})[^\\n]*`, 'g')
+const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY}|(?<![\\w-])-(?:u|-user)\\b)[^\\n]*`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
-const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
+const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=').replace(/\s?\uff08([^\uff08\uff09]*)\uff09/g, ' ($1)')) : said)
 const MAY_HOLD_A_SECRET = new RegExp(
   [
     '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
@@ -310,10 +314,8 @@ const FURTHEST_BEFORE_A_NAME = 1000
 const MAY_NAME = /p(?:ass|swd|wd?|in)|secret|token|cred|cookie|key|otp|auth|jwt|bearer|[m2t]fa/i
 
 function whereNamesStart(text: string): number {
-  return [MAY_NAME, ANY_NAME].reduce((from, name) => {
-    const at = text.slice(from).search(name)
-    return at === -1 ? text.length : Math.max(0, from + at - FURTHEST_BEFORE_A_NAME)
-  }, 0)
+  const from = Math.max(0, text.search(MAY_NAME) - FURTHEST_BEFORE_A_NAME)
+  return ANY_NAME.test(text.slice(from)) ? from : text.length
 }
 
 function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (shown: Masked) => Masked = shown => shown): Masked {
@@ -336,9 +338,9 @@ function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (sh
   return applied(layer.last, hunt(shown))
 }
 
-function withoutFound(held: Masked, values: readonly string[], covered: Covered): Masked {
+function withoutFound(held: Masked, values: readonly string[], read: (value: string) => Covered, before = ''): Masked {
   const hunted = values.filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  return hunted.length === 0 ? held : hide(held, new RegExp(hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g'), () => covered)
+  return hunted.length === 0 ? held : hide(held, new RegExp(`${before}(?:${hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})`, 'g'), read)
 }
 
 type Readings = { joined: Masked; spaced: Masked }
@@ -351,20 +353,26 @@ function layered({ joined, spaced }: Readings, layer: Layer): Readings {
   const found = new Set<string>()
   const divided = masked(spaced, layer, found)
   const words = [...found].flatMap(value => [value, ...value.split(/\s+/)])
-  return { joined: masked(joined, layer, new Set(), shown => withoutFound(shown, words, divided.wordCuts.length > 0 ? 'words' : 'value')), spaced: divided }
+  return { joined: masked(joined, layer, new Set(), shown => withoutFound(shown, words, () => (divided.wordCuts.length > 0 ? 'words' : 'value'))), spaced: divided }
 }
 
 const reworded = ({ joined, spaced }: Readings, change: (said: string) => string): Readings => ({ joined: { ...joined, text: change(joined.text) }, spaced: { ...spaced, text: change(spaced.text) } })
+
+const AFTER_A_SIGN_OR_HIDDEN = '(?<=(?:[:=]|\\[hidden\\])[\\s"\'`*]{0,20})'
 
 function afterWideSigns(original: Readings, first: Readings): Readings {
   const { joined, spaced } = reworded(original, withPlainSigns)
   const isDivided = spaced.text !== joined.text
   const found = new Set<string>()
   const read = (isDivided ? [joined, spaced] : [joined]).map(reading => masked(reading, BY_NAME, found))
-  const covered = read.some(({ wordCuts }) => wordCuts.length > 0) ? 'words' : 'value'
+  const isMissingWords = read.some(({ wordCuts }) => wordCuts.length > 0)
   const signed = reworded(first, withPlainSigns)
   const values = [...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), ...(isDivided ? value.split(/\s+/) : [])])
-  const hunted = { joined: withoutFound(signed.joined, values, covered), spaced: withoutFound(signed.spaced, values, covered) }
+  const huntedIn = (held: Masked): Masked => {
+    const seen = new Set<string>()
+    return withoutFound(held, values, value => (isMissingWords || seen.size === seen.add(value).size ? 'words' : 'value'), isDivided ? '' : AFTER_A_SIGN_OR_HIDDEN)
+  }
+  const hunted = { joined: huntedIn(signed.joined), spaced: huntedIn(signed.spaced) }
   return isDivided || hunted.joined.text !== read[0]!.text ? layered(hunted, BY_NAME) : { joined: hunted.joined, spaced: hunted.joined }
 }
 
