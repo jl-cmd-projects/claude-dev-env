@@ -135,6 +135,14 @@ test('the sentence that asks for work is kept as the goal, and a nudge after it 
   expect(now().goal).toBe('Add dark mode')
 })
 
+test('a clear request after a credential line starts over, also in the middle of a plan', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Fix the signup form now')
+  await plan($, ['Read signup code', 'completed'], ['Fix signup form', 'in_progress'])
+  await prompt($, 'token: abc\nAdd the key to the deploy settings')
+  expect([now().ask, now().goal, now().request]).toEqual([2, 'Add the key to the deploy settings', 'token: [hidden]'])
+})
+
 test('only what a person sends is recorded as a request', async ($, on) => {
   const now = kept(on)
   await prompt($, 'Make the login test pass today')
