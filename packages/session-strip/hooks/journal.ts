@@ -113,7 +113,7 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
 function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {
   const plan = listOf(journal).filter(isFromApp)
   const isTaskCurrent = isTask({ id: journal.currentStepId })
-  const isCurrent = (step: RecordStep): boolean => isInHand(journal, step) || (isTaskCurrent && step.status === 'paused')
+  const isCurrent = (step: RecordStep): boolean => isInHand(journal, step) || (isTaskCurrent && step.status === 'paused' && step.isInterrupted === true)
   const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && isCurrent(step))).map(step => step.id))
   const steps = journal.steps.map((step): RecordStep => (doneIds.has(step.id) ? { ...step, status: 'completed' } : step))
   const following = change.isAdvance ? steps.find(step => isUnfinishedPlan(step) && isFromApp(step)) : undefined
@@ -124,7 +124,7 @@ function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>)
 
 function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
-  const paused = journal.steps.findLast(step => step.status === 'paused')
+  const paused = journal.steps.findLast(step => step.status === 'paused' && (isTask(step) || step.isInterrupted === true))
   return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
 }
 
