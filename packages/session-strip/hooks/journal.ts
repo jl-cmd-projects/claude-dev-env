@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp, isGoAhead, isLong, isNudge, isOtherWork } from './plain.ts'
+import { isFollowUp, isGoAhead, isLong, isNudge } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isSetAside, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
@@ -205,12 +205,13 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   )
 }
 
+const heldBack = (steps: readonly RecordStep[]): RecordStep[] => steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step))
+
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
   if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) {
-    const isOther = isOtherWork(event.goal)
-    const steps = isOther || !isMidPlan ? journal.steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step)) : journal.steps
+    const steps = isGoAhead(event.goal) && isMidPlan ? journal.steps : heldBack(journal.steps)
     const isNextTurn = !isMidPlan && journal.ending !== 'none' && !isNudge(event.goal)
     return { ...journal, ask: journal.ask + Number(isNextTurn), asked: event.isUnclear || isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
   }
@@ -316,7 +317,7 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'prompted':
       return prompted(journal, event)
     case 'interjected':
-      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true }
+      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true, steps: heldBack(journal.steps) }
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':
