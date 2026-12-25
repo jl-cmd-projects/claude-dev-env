@@ -254,3 +254,13 @@ test('work in another session is still waited on in the turns after /clear', asy
   await turn(from(CHILD, 'The docs are merged.'), [])
   await shows(DONE)
 })
+
+test('work in another session is not waited on in a different chat opened with /resume', async (...kit) => {
+  const { turn, shows } = strip(kit)
+  const [$] = kit
+  await turn('fix it all', [create('Fix the docs')], [{ id: 'b1', type: 'shell', status: 'running', description: 'Run the slow build' }])
+  await shows('Waiting on: Run the slow build · Fix the docs')
+  await $.session.end({ reason: 'resume', sessionId: 's' } as never)
+  await $.classic.SessionStart({ source: 'resume' } as never)
+  await shows('Waiting on: Run the slow build$')
+})

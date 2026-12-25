@@ -7,7 +7,7 @@ import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
-import { afterCall, asWork, askedToReport, heard, isFromSession } from './sessions.ts'
+import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -176,8 +176,7 @@ export const register: Register = on => {
   })
 
   on('classic.Stop', async ($, e, next) => {
-    const away = asWork(await read($, sessions))
-    work = { ...e, background_tasks: [...(e.background_tasks ?? []), ...away] }
+    work = { ...e, background_tasks: withSessions(e.background_tasks ?? [], await read($, sessions)) }
     await count($)
     await noteHelpers($, e.background_tasks)
     return next(e)
@@ -194,9 +193,9 @@ export const register: Register = on => {
   })
 
   on('classic.SessionStart', async ($, e, next) => {
-    if (e.source === 'clear') {
-      work = { background_tasks: work.background_tasks }
-      await track($, () => beforeClear)
+    if (e.source === 'clear') await track($, () => beforeClear)
+    if (e.source !== 'compact') {
+      work = { background_tasks: withSessions(work.background_tasks ?? [], await read($, sessions)) }
       await count($)
     }
     return next(e)
