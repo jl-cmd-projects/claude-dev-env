@@ -269,13 +269,17 @@ function closedAfter(opened: readonly string[], whole: string, end: number): str
   const isInATag = cut >= end - LONGEST_CLOSING_TAG && !whole.slice(cut, end).includes('>')
   const rest = joinedIn(uncodedIn(whole.slice(isInATag ? Math.max(0, cut) : end)))
   const closed = new Set<string>()
-  const openAgain = new Map<string, number>()
-  for (const { 1: ending, 2: opening, index } of rest.matchAll(SECRET_TAG_OR_ANY_END)) {
+  const openedAt = new Map<string, number[]>()
+  for (const { 0: tag, 1: ending, 2: opening, index } of rest.matchAll(SECRET_TAG_OR_ANY_END)) {
     const name = opening ?? ending!.trimEnd()
-    const depth = openAgain.get(name) ?? 0
-    if (opening) openAgain.set(name, depth + 1)
-    else if (depth === 0 || index < LONGEST_READ) closed.add(name)
-    else openAgain.set(name, depth - 1)
+    const starts = openedAt.get(name) ?? []
+    if (!opening) {
+      const start = starts.pop() ?? -Infinity
+      if (index < LONGEST_READ || index - start > LONGEST_CUT_SECRET) closed.add(name)
+    } else if (!tag.endsWith('/>')) {
+      starts.push(index)
+      openedAt.set(name, starts)
+    }
     if (closed.has(opened[0]!)) break
   }
   return opened.find(name => closed.has(name))
