@@ -35,11 +35,12 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
   Write: { kind: 'change', verb: 'Write', target: 'file_path' },
   NotebookEdit: { kind: 'change', verb: 'Edit', target: 'notebook_path' },
   Bash: { kind: 'by answer', verb: 'Run a command', target: '' },
+  ExitPlanMode: { kind: 'look', verb: 'Approve the plan', target: '' },
   Agent: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Task: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
 }
-const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
+const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMode'])
 const PLAN_TOOL = '__update_plan'
 const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])

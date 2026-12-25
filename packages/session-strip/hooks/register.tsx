@@ -5,7 +5,7 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { endRequest, failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteTurn, noteWaiting, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteTurn, noteWaiting, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, asWork, askedToReport, heard, isFromSession } from './sessions.ts'
 import type { OtherSession } from '../types'
@@ -126,20 +126,26 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall
+    const finish = () => noteCall($, call, () => next(e)).finally(() => (noteReturn(call) ? rehold($) : undefined))
     const question = questionAsked(call)
     if (question) {
       await apply($, { kind: 'asked', question })
-      const answered = await noteCall($, call, () => next(e))
+      const answered = await finish()
       await apply($, { kind: 'answered' })
       return answered
     }
     const seen = changes
-    const ran = await noteCall($, call, () => next(e)).finally(() => (endRequest(call) ? rehold($) : undefined))
+    const ran = await finish()
     if (!isRefused(ran)) await track($, held => afterCall(held, call, ran.text ?? ''))
     const change = planChange(call, ran)
     if (change) await follow($, change, seen)
     await recheck($)
     return ran
+  })
+
+  on('tool.run', async ($, e, next) => {
+    if (noteRun(e as unknown as ToolCall)) await rehold($)
+    return next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {

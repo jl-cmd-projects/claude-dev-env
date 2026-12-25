@@ -30,7 +30,7 @@ export type JournalEvent =
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'waited'; on: string }
@@ -173,6 +173,7 @@ function taskChanged(held: Journal, change: TaskChange): Journal {
 const learn = (journal: Journal, stepId: string, learned: string): Journal =>
   learned ? { ...withStep(journal, stepId, { learned }), learned } : journal
 
+const weightOf = ({ kind, isRefused }: Action): number => (isRefused && kind === 'run' ? WEIGHT.look : WEIGHT[kind])
 const isSettled = (action: Action): boolean => action.outcome === 'passed' || action.outcome === 'failed'
 
 function failuresAtEnd(actions: readonly Action[]): number {
@@ -182,8 +183,8 @@ function failuresAtEnd(actions: readonly Action[]): number {
 export function stuckOn(journal: Journal): Action | null {
   const thisTurn = journal.actions.slice(journal.actions.findIndex(action => action.id === journal.actionBefore) + 1)
   const settled = thisTurn.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
-  const isPast = (failed: Action, at: number): boolean => settled.slice(at + 1).some(later => later.outcome === 'passed' && WEIGHT[later.kind] >= WEIGHT[failed.kind])
-  const times = ({ attempt, kind }: Action): number => failuresAtEnd(settled.filter(action => action.attempt === attempt && action.kind === kind))
+  const isPast = (failed: Action, at: number): boolean => settled.slice(at + 1).some(later => later.outcome === 'passed' && weightOf(later) >= weightOf(failed))
+  const times = ({ attempt }: Action): number => failuresAtEnd(settled.filter(action => action.attempt === attempt))
   return settled.findLast((action, at) => action.outcome === 'failed' && !isPast(action, at) && times(action) >= STUCK_AT) ?? null
 }
 
@@ -194,7 +195,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape }),
+    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape, ...(event.isRefused ? { isRefused: true } : {}) }),
   )
 }
 

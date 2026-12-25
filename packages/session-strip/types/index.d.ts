@@ -22,6 +22,7 @@ export type Action = {
   helpers: readonly RecordHelper[]
   helperCalls: number
   setbacks: readonly Setback[]
+  isRefused?: boolean
 }
 export type RecordStep = {
   id: string

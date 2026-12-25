@@ -15,7 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
-type Request = { key: string; label: string }
+type Request = { asker: string; tool: string; label: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
@@ -27,6 +27,7 @@ const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
+const begun = new Set<string>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
 let requests: readonly Request[] = []
@@ -45,27 +46,35 @@ export async function plannedSteps($: EngineInterface): Promise<Listed[]> {
 }
 
 const PERMISSION = 'permission prompt'
+const QUESTION = 'input needed'
 const WAITING_WORDS: Record<string, string> = {
   [PERMISSION]: 'Permission needed',
-  'input needed': 'Your answer is needed',
+  [QUESTION]: 'Your answer is needed',
   'sandbox request': 'Permission needed outside the sandbox',
   'worker request': 'A helper needs your permission',
   'goal proposal': 'A goal needs your approval',
 }
 
-const requestKey = (call: ToolCall): string => [helperOf(call), String(call.tool), attemptOf(call)].join(' ')
+const boxFor = (call: ToolCall): Request => ({ asker: helperOf(call), tool: String(call.tool), label: labelOf(call) })
 
 export function noteRequest(call: ToolCall): void {
-  requests = [...requests, { key: requestKey(call), label: labelOf(call) }]
+  if (call.tool !== 'AskUserQuestion') requests = [...requests, boxFor(call)]
 }
 
-export function endRequest(call: ToolCall): boolean {
+export function noteRun(call: ToolCall): boolean {
+  begun.add(String(call.tool_use_id))
+  return endRequest(call)
+}
+
+function endRequest(call: ToolCall): boolean {
   if (requests.length === 0) return false
-  const key = requestKey(call)
-  const at = requests.findIndex(request => request.key === key)
+  const ended = boxFor(call)
+  const at = requests.findIndex(({ asker, tool, label }) => asker === ended.asker && tool === ended.tool && label === ended.label)
   requests = requests.filter((_, index) => index !== at)
   return at >= 0
 }
+
+export const noteReturn = (call: ToolCall): boolean => !begun.delete(String(call.tool_use_id)) && endRequest(call)
 
 export function noteWaiting(waitingFor: string | undefined): void {
   waiting = waitingFor ?? ''
@@ -73,9 +82,10 @@ export function noteWaiting(waitingFor: string | undefined): void {
 }
 
 export function heldUpBy(): string {
-  const words = WAITING_WORDS[waiting] ?? ''
   const [only, ...others] = requests
-  return waiting === PERMISSION && only && others.length === 0 ? `${words}: ${only.label}` : words
+  const open = waiting === QUESTION && only ? PERMISSION : waiting
+  const words = WAITING_WORDS[open] ?? ''
+  return open === PERMISSION && only && others.length === 0 ? `${words}: ${only.label}` : words
 }
 
 export async function failingNow($: EngineInterface): Promise<string> {
@@ -182,6 +192,6 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
     throw error
   })
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer), isRefused: answer.deny !== undefined })
   return answer
 }

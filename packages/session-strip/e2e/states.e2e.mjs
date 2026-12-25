@@ -7,7 +7,7 @@ import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { PLUGIN, buttonsIn, cleanups, sleep, textIn, until } from './session.mjs'
-import { agent, ask, bash, calls, read, says, stage, todos } from './stage.mjs'
+import { agent, ask, bash, calls, read, says, write, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
 
@@ -185,6 +185,56 @@ describe('live strip', { concurrency: 8 }, () => {
     const [answered, left] = set.session.permissions
     set.session.respond(answered, { behavior: 'allow', updatedInput: answered.request.input })
     await set.session.reads(`${ROW.needs} → Permission needed: ${left.request.input.description}`, WORKING)
+  })
+
+  const boxesAtOnce = async (t, first, second) => {
+    const set = await stage(t, { allow: 'Agent' })
+    const helper = (name, prompt) => agent(name, prompt, { run_in_background: true })
+    set.model.script('#go', [calls(helper('One', 'SUB1 go'), helper('Two', 'SUB2 go')), set.held().reply])
+    set.model.script('SUB1', [calls(first), set.held().reply])
+    set.model.script('SUB2', [calls(second), set.held().reply])
+    set.session.say(REQUEST)
+    await until('both boxes', () => set.session.permissions.length === 2)
+    return set
+  }
+  const boxOn = (set, tool) => set.session.permissions.find(({ request }) => request.tool_name === tool)
+  const accept = (set, permission, extra = {}) => set.session.respond(permission, { behavior: 'allow', updatedInput: { ...permission.request.input, ...extra } })
+
+  test('the box left open is named while the accepted command still runs', async t => {
+    const set = await boxesAtOnce(t, bash('sleep 60; touch first', 'Make the first'), write('made.txt'))
+    accept(set, boxOn(set, 'Bash'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Write made.txt`, WORKING)
+  })
+
+  test('the box left open is named once a file given by a short path is written', async t => {
+    const set = await boxesAtOnce(t, write('made.txt'), bash('touch second', 'Make the second'))
+    accept(set, boxOn(set, 'Write'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the second`, WORKING)
+  })
+
+  test("a helper's box is named once the agent's question is answered", async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    const question = 'Which color do you want?'
+    set.model.script('#go', [calls(agent('One', 'SUB1 go', { run_in_background: true })), calls(ask(question)), set.held().reply])
+    set.model.script('SUB1', [calls(bash('touch made', 'Make the marker')), set.held().reply])
+    set.session.say(REQUEST)
+    await until('both boxes', () => set.session.permissions.length === 2)
+    accept(set, boxOn(set, 'AskUserQuestion'), { answers: { [question]: 'Red' } })
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the marker`, WORKING)
+  })
+
+  test('a command refused twice reads working again once it is allowed and passes', async t => {
+    const set = await stage(t, { allow: 'Edit' })
+    const look = bash('cat /etc/hostname', 'Look at the host name')
+    set.model.script('#go', [calls(look), calls(look), calls(look), set.held().reply])
+    set.session.say(REQUEST)
+    for (const [at, answer] of ['deny', 'deny', 'allow'].entries()) {
+      const permission = await until(`box ${at + 1}`, () => set.session.permissions[at])
+      if (answer === 'allow') await set.session.reads(`${ROW.needs} → Permission needed: Look at the host name`, WORKING)
+      set.session.respond(permission, answer === 'allow' ? { behavior: 'allow', updatedInput: permission.request.input } : { behavior: 'deny', message: 'Not now' })
+    }
+    await set.reaches(3)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   const failing = bash('ls /no/such/place', 'Run the tests')

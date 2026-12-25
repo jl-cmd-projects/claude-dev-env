@@ -9,10 +9,13 @@
     "an interrupted turn reads stopped",
     "a turn that ends on an error reads stopped"
   ] },
-  { "behaviour": "a permission box reads needs you and names its action", "sources": ["hook:session.state", "hook:classic.PermissionRequest"], "file": "e2e/states.e2e.mjs", "tests": [
+  { "behaviour": "a permission box reads needs you and names its action", "sources": ["hook:session.state", "hook:classic.PermissionRequest", "hook:tool.run"], "file": "e2e/states.e2e.mjs", "tests": [
     "a permission box reads I need you and names the action until it is answered",
     "a helper's box names the helper's action while the agent runs its own",
-    "two boxes at once name neither, and the one left is named once the other is answered"
+    "two boxes at once name neither, and the one left is named once the other is answered",
+    "the box left open is named while the accepted command still runs",
+    "the box left open is named once a file given by a short path is written",
+    "a helper's box is named once the agent's question is answered"
   ] },
   { "behaviour": "the same thing failing twice while working reads stuck on it", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "one failure still reads working",
@@ -21,6 +24,7 @@
     "two different things failing once each reads working",
     "a file that could not be read reads working again once another is read",
     "a failure from the last turn never reads stuck in the next",
+    "a command refused twice reads working again once it is allowed and passes",
     "a run that passes after two failures reads working again"
   ] },
   { "behaviour": "steps left or unfinished work reads not done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
