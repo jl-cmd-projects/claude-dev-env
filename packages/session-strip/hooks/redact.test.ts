@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, redact, redactHead, redactUpTo } from './redact.ts'
+import { closingPart, closingRead, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
 import { clip } from './text.ts'
 
@@ -369,6 +369,58 @@ test('a value after a secret flag is hidden when it starts like the word key', (
   expect(redact('deploy --secret keyboardcat --port 80')).toBe('deploy --secret [hidden] --port 80')
 })
 
+test('a secret tag keeps its end when a command inside it is hidden', () => {
+  for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc', 'token=abc', '"password": abc']) {
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      expect({ last, shown: redact(`<password>\nplum orchard\n${last}</password>\nThen go.\n${more}`) }).toEqual({ last, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>\nThen go\./) })
+    }
+  }
+})
+
+test('a tag that opens and closes inside a hidden command closes no tag before it', () => {
+  for (const command of ['curl -u admin:<token>abc</token> https://a.test', 'mysql -u root -p<token>abc</token>', 'git clone https://bot:<token>abc</token>@a.test/o/r.git', 'DB_PASSWORD=<token>abc</token>']) {
+    const said = `The <token> field is empty.\nShould I merge the cart fix now?\nTo retry, run: ${command}`
+    expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringContaining('The <token> field is empty.\nShould I merge the cart fix now?\n') })
+    expect(redact(`<token>\nplum\n${command}\ngrape\n</token>\nAll done.`)).toMatch(/^<token>\[hidden\]<\/token>(?:\nAll done\.)?$/)
+  }
+  expect(redact('<secret>\nplum\n<secret key>abc</secret key>\ncurl -u admin:pw</secret>\nAll done.')).not.toContain('plum')
+})
+
+test('a login command that ends in a nested tag leaves no line of the outer tag in view', () => {
+  for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc']) {
+    for (const outerEnd of ['</password>', 'curl -u admin:pw</password>']) {
+      const said = `<password>\na\n<password>\nb\n${last}</password>\nplum orchard\n${outerEnd}\nThen go.`
+      expect({ last, shown: redact(said) }).toEqual({ last, shown: '<password>[hidden]</password>\nThen go.' })
+    }
+  }
+})
+
+test('a tag end that a hidden command covers in part is shown once', () => {
+  for (const [name, end] of [['password', '</password  >'], ['api key', '</api key>'], ['x:password', '</x:password>']]) {
+    expect(redact(`<${name}>\nplum\ncurl -u admin:pw${end}\nThen go.`)).toMatch(/^<[^<>]+>\[hidden\]<\/(?:password|api key) *>\nThen go\.$/)
+  }
+})
+
+test('a secret tag that starts where a hidden command ends stays hidden', () => {
+  for (const command of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc']) {
+    for (const [open, close] of [['<password>\n', '\n</password>'], ['<token type="x">', '</token>'], ['<api key>', '</api key>']]) {
+      const shown = redact(`<password>${command}</password>${open}plum orchard${close}\nThen go.`)
+      expect({ command, open, isLeaked: shown.includes('plum') }).toEqual({ command, open, isLeaked: false })
+    }
+  }
+})
+
+test('a tag that a hidden command covers comes back with its name alone', () => {
+  expect(redact(`<password>\nfig\nmysql -p"a</password><token v='plum it'>x" orchard</token>\nThen go.`)).toBe('<password>[hidden]</password><token>[hidden]</token>\nThen go.')
+})
+
+test('a tag name said earlier never opens the secret tag around a hidden command', () => {
+  for (const name of ['token', 'password', 'x:password']) {
+    const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`
+    expect(redact(said)).toBe(`Replace <${name}> in the file:\n<secret>[hidden]</secret>\nThen go.`)
+  }
+})
+
 test('a value in a secret tag that a cut runs through is hidden', () => {
   const long = `${CANARY} line\n`.repeat(2500)
   for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {
@@ -382,6 +434,33 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect({ name, inside, isLeaked: shown.includes(CANARY) }).toEqual({ name, inside, isLeaked: false })
   }
   for (const [open, close] of [['<secret key>', '</secret>'], ['<secret keys>', '</secret keys>'], ['<secret key-1>', '</secret key-1>'], ['<aws_secret_access key>', '</aws_secret_access key>'], ['<token_signing key>', '</token_signing key>'], ['<api key> <password>', '</password></api>']]) expect(redact(`${open}\n${long}${close}`)).not.toContain(CANARY)
+  expect(redact(`<password>\n<api-key>\n${long}</api-key></password>`)).toBe('<password>[hidden]</password>')
+  for (const [open, close] of [['<api key>', '<password>'], ['<password>', '<api key>']].map(([outer, inner]) => [`${outer}\n${inner}\nplum orchard\n`, `${inner}${outer}`.replaceAll('<', '</')])) {
+    for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc', 'x\u001b[']) {
+      const cut = `${open}${'y'.repeat(7999 - open!.length - last.length)}\n${last} https://a.test\n${close}`
+      expect({ open, last, isLeaked: redact(cut).includes('plum') }).toEqual({ open, last, isLeaked: false })
+    }
+  }
+  for (const said of ['Replace <token>. It returns Promise<Password>.\nsecret: |\n  <token>abc</token>\n  plum orchard\n', 'Replace <token> here: mysql -p"<token>abc</token> plum" and set <password>.\n']) {
+    expect(redact(`${said}${'All merged.\n'.repeat(1500)}`)).not.toContain('plum')
+  }
+  for (const command of ['mysql -u root -p<password>', 'docker login -u me -p <token>', 'curl -u admin:<password> https://a.test', 'git clone https://bot:<token>@a.test/o/r.git']) {
+    const said = `Run ${command} first.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}<password>abc</password> <token>abc</token>\n`
+    expect(redact(said)).toContain('Then fix the cart test.\nAll merged.')
+  }
+  const answer = `${'All merged.\n'.repeat(300)}Run mysql -u root -p<password> first.\n${'All merged.\n'.repeat(1500)}<password>abc</password>\nWhich store is next?`
+  expect(closingRead(answer)).toMatchObject({ isMissingWords: false, said: expect.stringContaining('Which store is next?') })
+  for (const held of ['curl -u admin:pw', 'Authorization: Bearer abc', 'mysql -pabc', 'abc']) {
+    for (const later of ['', 'Run docker login -u me -p <token> first.\n']) {
+      const closed = `The old file had <password>${held}</password> in it.\nThen fix the cart test.\n${later}${'All merged.\n'.repeat(1500)}<password>abc</password> <token>abc</token>\nWhich store is next?`
+      expect({ held, later, shown: redact(closed) }).toMatchObject({ shown: expect.stringContaining('Then fix the cart test.\n') })
+      expect({ held, later, said: closingRead(closed).said }).toMatchObject({ said: expect.stringContaining('Which store is next?') })
+    }
+  }
+  for (const [placeholder, later] of [['<license key>', '<license>MIT</license>'], ['<api key>', '<api>v2</api>'], ['<secret key>abc</secret key>', '<secret>abc</secret>']]) {
+    const said = `Replace ${placeholder} in the file.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}${later}\n`
+    expect(redact(said)).toContain('Then fix the cart test.\nAll merged.')
+  }
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)

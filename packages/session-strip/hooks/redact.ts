@@ -133,6 +133,7 @@ const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
 const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
+const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -204,7 +205,62 @@ function holdsMoreThanAValue(covered: string): boolean {
 type Masked = { text: string; wordCuts: readonly number[] }
 type Covered = 'plain' | 'value' | 'words'
 
+const tagNames = (name: string): readonly string[] => [name, name.split(' ')[0]!]
+
+type SecretTag = { name: string; nth: number; at: number; nameStop: number; stop: number; closedBy?: { at: number; nameAt: number; stop: number; around?: SecretTag } }
+
+const lastNamed = (open: readonly SecretTag[], end: string): number => open.findLastIndex(tag => tagNames(tag.name).includes(end))
+
+function pairedTags(text: string): { opened: SecretTag[]; closed: SecretTag[] } {
+  const opened: SecretTag[] = []
+  const closed: SecretTag[] = []
+  const open: SecretTag[] = []
+  for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
+    const stop = at + tag.length
+    if (name !== undefined) {
+      const secret = { name, nth: opened.length, at, nameStop: at + tag.indexOf(name) + name.length, stop }
+      opened.push(secret)
+      open.push(secret)
+    }
+    const its = end === undefined ? -1 : lastNamed(open, end.trimEnd())
+    if (its === -1) continue
+    const [closing] = open.splice(its, 1)
+    closing!.closedBy = { at, nameAt: stop - 1 - end!.length, stop, around: open[lastNamed(open, end!.trimEnd())] }
+    closed.push(closing!)
+  }
+  return { opened, closed }
+}
+
+function tagEndsIn(text: string): (start: number, end: number) => string {
+  let paired: ReturnType<typeof pairedTags> | undefined
+  let nextOpened = 0
+  let nextClosed = 0
+  return (start, end) => {
+    if (!text.slice(start, end).includes('</')) return ''
+    const { opened, closed } = (paired ??= pairedTags(text))
+    while (opened[nextOpened] !== undefined && opened[nextOpened]!.at < start) nextOpened += 1
+    while (closed[nextClosed] !== undefined && closed[nextClosed]!.closedBy!.at < start) nextClosed += 1
+    const kept = new Set<string>()
+    for (let next = nextClosed; closed[next] !== undefined && closed[next]!.closedBy!.at < end; next += 1) {
+      const { nth, at, closedBy } = closed[next]!
+      if (at >= start) continue
+      const isAnotherOpen = opened.slice(closedBy!.around?.nth ?? nth, nth).some(tag => tag.closedBy !== undefined && tag.closedBy.at >= end)
+      if (isAnotherOpen) return ''
+      kept.add(`</${text.slice(closedBy!.nameAt, Math.min(closedBy!.stop, end))}`)
+    }
+    if (kept.size === 0) return ''
+    for (let next = nextOpened; opened[next] !== undefined && opened[next]!.at < end; next += 1) {
+      const { at, nameStop, stop, closedBy } = opened[next]!
+      if (closedBy === undefined || closedBy.at < end) continue
+      const isCutInItsName = end <= nameStop
+      kept.add(`${text.slice(at, Math.min(nameStop, end))}${isCutInItsName ? '' : stop <= end ? '>' : ' '}`)
+    }
+    return [...kept].join('')
+  }
+}
+
 function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): Masked {
+  const tagEnds = tagEndsIn(held.text)
   const wordCuts: number[] = []
   let next = 0
   let grown = 0
@@ -221,8 +277,9 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     const isOverACut = held.wordCuts[next]! < end
     while (held.wordCuts[next]! < end) next += 1
     if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
-    grown += HIDDEN.length - (end - start)
-    return `${kept}${HIDDEN}`
+    const shown = `${HIDDEN}${tagEnds(start, end)}`
+    grown += shown.length - (end - start)
+    return `${kept}${shown}`
   })
   keepCutsBefore(Infinity)
   return { text, wordCuts }
@@ -269,8 +326,8 @@ function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   if (opened.length === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const names = new Set(opened.flatMap(([, name]) => [name!, name!.split(' ')[0]!]))
-  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `</${name}>` : '')).join('')}`)
+  const names = new Set(opened.reverse().flatMap(([, name]) => tagNames(name!)))
+  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `\n</${name}>` : '')).join('')}`)
 }
 
 export function redact(text: string): string {
