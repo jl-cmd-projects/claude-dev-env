@@ -269,7 +269,7 @@ describe('live now line', { concurrency: 8 }, () => {
     set.model.script('#yes', [calls(bash('ls', 'List the pages')), set.held().reply])
     await set.session.ask(REQUEST)
     set.session.say('yes #yes')
-    await set.reaches(1, '#yes')
+    await set.reaches(3, '#yes')
     await set.session.reads('⚙️ I am working Working on your request ✓ Fix the bug', WORKING)
   })
 
@@ -296,7 +296,7 @@ describe('live now line', { concurrency: 8 }, () => {
       set.model.script('#go', [...replies, set.held().reply])
       await set.session.ask('Rebuild the shop. #old')
       set.session.say(REQUEST)
-      await set.reaches(replies.length)
+      await set.reaches(3 + replies.length)
       await set.session.reads(`⚙️ I am working Fixing signup form on phones ${rows}`, WORKING)
     }
   })
@@ -308,7 +308,7 @@ describe('live now line', { concurrency: 8 }, () => {
       set.model.script(say, [calls(bash('ls', 'List the pages')), set.held().reply])
       await set.session.ask('Rebuild the shop. #old')
       set.session.say(say)
-      await set.reaches(1, say)
+      await set.reaches(3, say)
       await set.session.reads(`⚙️ I am working ${line} ▶ Rebuild the checkout page`, WORKING)
     }
   })
