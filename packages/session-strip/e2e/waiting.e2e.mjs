@@ -69,6 +69,17 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     assert.equal(row, '⏳ Waiting on: a scheduled check')
   })
 
+  test('a message from another session leaves an open question up', async t => {
+    const set = await stage(t)
+    set.model.script('#go', [says('Which color should I use?')])
+    await set.session.ask('paint the button #go')
+    await set.session.reads('✋ I need you → Which color should I use?')
+    set.model.script('#again', [says('Everything is finished.')])
+    set.session.say('<cross-session-message from-session="session_0lead">\nThe docs are merged.\n</cross-session-message> #again')
+    await set.session.turnEnds(2)
+    await set.session.reads('✋ I need you → Which color should I use?')
+  })
+
   test('the next turn clears the line', async t => {
     const { set } = await waitingAfter(t, [background('sleep 60', 'Run the slow build')])
     const stop = set.held()

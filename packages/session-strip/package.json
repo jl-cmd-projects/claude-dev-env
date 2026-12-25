@@ -1,6 +1,6 @@
 {
   "name": "session-strip",
-  "version": "0.5.46",
+  "version": "0.5.50",
   "private": true,
   "type": "module",
   "scripts": { "test": "node --experimental-strip-types --test tests/*.test.mjs" },
