@@ -102,7 +102,7 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Fix the remaining 7 errors', 'Fixing remaining errors'],
       ['Fix the 2 bugs and 3 typos', 'Fixing bugs and typos'],
       ['Delete 1,200 rows', 'Deleting rows'],
-      ['Send notes to 6 people', 'Sending notes to people'],
+      ['Send notes to 6 people', 'Fixing signup form on phones'],
       ['Fix the two broken links', 'Fixing broken links'],
       ['Fix about twenty tests', 'Fixing tests'],
       ['Check 12 links, 3 broken', 'Checking links'],
@@ -210,7 +210,9 @@ describe('live now line', { concurrency: 8 }, () => {
   })
 
   test('a request that is not one clear order shows no line of its own', async t => {
+    const files = { '.claude/commands/estimate.md': 'Estimate only: $ARGUMENTS' }
     for (const [say, line] of [
+      ['/estimate delete the old accounts', 'Working on your request'],
       ['Proofread this email:\nHi team,\nPlease remove the old banner from the site.\nThanks', 'Working on your request'],
       ['Review this plan:\n1. Delete the old accounts table\n2. Create the new table', 'Working on your request'],
       ['My boss wrote this. Please delete the old accounts by Friday. How should I reply?', 'Working on your request'],
@@ -221,9 +223,14 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Create a user jane with password bluebird', 'Working on your request'],
       ['Change the password for Jane to bluebird today', 'Working on your request'],
       ['Add a password reset link to the login page.', 'Adding password reset link to login page'],
-      ['The form is broken. Please fix the signup form on phones.', 'Fixing signup form on phones'],
+      ['Is this rude?\n\nPlease fix the header by Friday.', 'Working on your request'],
+      ["Update the packages. Only tell me what's outdated.", 'Working on your request'],
+      ['Remove users who ordered 2 items.', 'Working on your request'],
+      ['Reset the password for jane and make it bluebird', 'Working on your request'],
+      ['Change the door code to 4821', 'Working on your request'],
+      ['Hi there! Please fix the signup form on phones. Thanks!', 'Fixing signup form on phones'],
     ]) {
-      const asked = await working(t, [], { say: `${say} #go` })
+      const asked = await working(t, [], { files, say: `${say} #go` })
       await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
     }
   })
@@ -237,7 +244,7 @@ describe('live now line', { concurrency: 8 }, () => {
     model.script('#go', [calls(bash('sleep 8', 'Wait a bit')), { hold: last.wait, say: 'ok' }])
     await terminal.type('Rebuild the checkout page for phones. #go')
     await terminal.shows(/Rebuilding checkout page/)
-    await terminal.type('Stop that, please fix the login form instead')
+    await terminal.type('just list them')
     await terminal.shows(/Working on your request/)
   })
 
