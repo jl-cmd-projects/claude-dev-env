@@ -2,11 +2,11 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
 import type { PlanItem, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
-import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
+import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, planIn } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
@@ -21,7 +21,6 @@ const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
-export const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
@@ -58,7 +57,7 @@ function requestIn(prompt: Prompt): JournalEvent | null {
   if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return null
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
-  return { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
+  return { kind: 'prompted', goal: wantedSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
 }
 
 export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {

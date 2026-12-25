@@ -4,16 +4,17 @@ import type { ActionKind, Journal } from '../types'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { movesOf, needsMoves, stepMarksOf } from './moves.ts'
-import { requestWords } from './plain.ts'
+import { requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { doingOf, goalOf } from './view.ts'
 
 const ACTS = ['Understand the request', 'Make the change', 'Check it works']
 
 const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
+const LONGEST_GOAL = 200
 const asked = (said: string, isCommand = false): JournalEvent => {
   const words = requestWords(said, isCommand)
-  return { kind: 'prompted', goal: words, request: words, isCommand }
+  return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
 const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })) })
 const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
@@ -81,7 +82,8 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
-  expect(labels(run([planned(['Fix 3 failing tests', 'in_progress'])]))).toEqual(['Fix failing tests'])
+  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
+  for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
 
@@ -98,7 +100,7 @@ test('a cut never leaves a name that says nothing', () => {
 test('a noun with news about it never becomes the goal', () => {
   for (const news of ['Build takes forever now', 'Profile page crashes on load', 'Search returns nothing at all', 'Deploy took too long', 'Query takes ten seconds', 'Review came back clean'])
     expect([news, goalOf(run([asked(news)]))]).toEqual([news, ''])
-  for (const said of ['Update dependencies to latest versions', 'Build signup pages for shops', 'Search for cheap flights']) expect(goalOf(run([asked(said)]))).toBe(said)
+  for (const said of ['Update the dependencies to latest versions', 'Build the signup pages for shops']) expect(goalOf(run([asked(said)]))).toBe(said)
 })
 
 test('a message that only says to carry on keeps the goal, and small talk never becomes one', () => {
@@ -108,7 +110,7 @@ test('a message that only says to carry on keeps the goal, and small talk never 
   ]
   for (const nudge of nudges) expect([nudge, goalOf(run([asked('Fix the signup form now'), asked(nudge)]))]).toEqual([nudge, 'Fix the signup form now'])
   for (const chat of ['Keep me posted please', 'See my last message', 'Take a short break', 'Check back in ten minutes', 'Update me when done', 'Review complete, no findings', 'Fix confirmed on staging', 'Build log attached below', 'Close enough for me', 'Close but not quite', 'Clean work, thanks', 'Plan B then', 'Stop asking me questions', 'Use your judgment here', 'Look what you did', 'Drop that idea please']) expect([chat, goalOf(run([asked(chat)]))]).toEqual([chat, ''])
-  for (const said of ['Fix confirmed bugs in checkout', 'Look at the login page', 'Plan a launch party', 'Stop the banner flickering', 'Complete the signup form']) expect(goalOf(run([asked(said)]))).toBe(said)
+  for (const said of ['Fix the confirmed bugs in checkout', 'Look at the login page', 'Plan a launch party', 'Stop the banner flickering', 'Complete the signup form']) expect(goalOf(run([asked(said)]))).toBe(said)
   expect(goalOf(run([asked('Fix the signup form now'), asked('Try again on the pricing page')]))).not.toBe('Fix the signup form now')
 })
 
@@ -187,6 +189,7 @@ test('names from the small model replace the three actions only when they share 
   const withNames = (...names: string[]): string[] => labels({ ...run([asked('Fix the signup form')]), moves: names.map(label => ({ label, stepIds: [] })) })
   expect(withNames('Find the bug', 'Fix the form', 'Try on phone')).toEqual(['Find bug', 'Fix form', 'Try on phone'])
   expect(withNames('Read signup form', 'Fix signup form', 'Test signup form')).toEqual(ACTS)
+  expect(withNames('Read the forms', 'Fix the form', 'Try it out')).toEqual(ACTS)
   expect(withNames('Fix login page', 'Fix signup form', 'Fix home screen')).toEqual(ACTS)
   expect(withNames('Fix it', 'Fix it', 'Fix it')).toEqual(ACTS)
   expect(withNames('Find bug', 'Fix form', 'Try on phone', 'Ship page')).toEqual(ACTS)
@@ -222,7 +225,7 @@ const GOALS: Record<string, string> = {
   'I\u2019d like to add dark mode': 'add dark mode',
   'Fix the page and check it works': 'Fix the page and check it works',
   'Fix the login on GitHub. Thanks': 'Fix the login on GitHub',
-  'Build login page': 'Build login page',
+  'Build login page': '',
   'Fix café.ts': '',
   'Run npm test and fix what fails': '',
   'Update the docs for `make build` users': 'Update the docs',
@@ -231,15 +234,18 @@ const GOALS: Record<string, string> = {
   'Fix GitHub-form.ts': '',
   'Edit .env values': '',
   'Fix the page I made': 'Fix the page I made',
-  'Fix broken links on main': 'Fix broken links on main',
-  'Merge pending pull requests': 'Merge pending pull requests',
+  'Fix broken links on main': '',
+  'Merge pending pull requests': '',
   'Continue the move to the new host': 'Continue the move to the new host',
   'Fix the button broken on phones': 'Fix the button broken on phones',
-  'Close stuck support tickets': 'Close stuck support tickets',
-  'Fix images missing on phones': 'Fix images missing on phones',
-  'Merge completed branches': 'Merge completed branches',
-  'Build error page': 'Build error page',
-  'Push errors to the log': 'Push errors to the log',
+  'Close stuck support tickets': '',
+  'Fix images missing on phones': '',
+  'Merge completed branches': '',
+  'Please build an error page': 'build an error page',
+  'Can you fix broken links on main': 'fix broken links on main',
+  'Search for cheap flights': 'Search for cheap flights',
+  'Remove unused pages from the shop': 'Remove unused pages from the shop',
+  'Push errors to the log': '',
   'Close the tickets stuck in review': 'Close the tickets stuck in review',
 }
 
@@ -250,6 +256,33 @@ for (const [said, goal] of Object.entries(GOALS)) {
 }
 
 const CHAT = [
+  'Add button missing on phones',
+  'Also build takes forever now',
+  'Also deploy took too long',
+  'Just close but not quite',
+  'Just plan B for now thanks',
+  'Install takes forever now',
+  'Sort returns wrong results',
+  'Center column overlaps the menu on phones',
+  'Install finished fine',
+  'Restart fixed it',
+  'Handle that later',
+  'Undo that last change',
+  'Explain yourself',
+  'Increase in errors this week',
+  'Deploy succeeded on staging',
+  'Fix deployed to staging',
+  'Build successful on main',
+  'Pull request approved by Anna',
+  'Test flaky on windows',
+  'Download link expired',
+  'Search page blank on phones',
+  'Sync stopped working yesterday',
+  'Fix landed this morning',
+  'Keep that in mind',
+  'Save it for later',
+  'Continue when you are ready',
+  'Continue once the tests pass',
   'Continue where you left off',
   'Continue from where you left off.',
   'Keep going until you are done',
@@ -328,6 +361,7 @@ test('after a slash command the goal is the new request, and a verb in its name 
   expect(goalAfter('/review the signup page for bugs')).toBe('review the signup page for bugs')
   expect(goalAfter('/Fix the signup form')).toBe('fix the signup form')
   expect(goalAfter('/careful-mode fix login')).toBe('fix login')
+  expect(goalAfter('/fix signup form')).toBe('fix signup form')
   expect(goalAfter('/compact')).toBe('')
   expect(doingOf(run([asked('/compact', true)], before))).toBe('Working on your request')
 })
@@ -349,6 +383,10 @@ test('what it is doing comes from the small model, else the current step, else t
   expect(doingOf({ ...working, doing: 'Me: making big red login buttons load faster' })).toBe('Making big red login buttons load')
   expect(doingOf(run([asked('Add a page where users can log in')]))).toBe('Adding page')
   expect(doingOf({ ...working, doing: 'src/form.ts' })).toBe('Rebuilding form')
+  const titled = (title: string): string => doingOf(run([planned([title, 'in_progress'])], start))
+  expect(titled('Step 2: Fix the form')).toBe('Fixing form')
+  expect(titled('1. Fix the form')).toBe('Fixing form')
+  expect(titled('Step 4')).toBe('Fixing signup form')
   const after = (first: string, second: string): string => doingOf(run([planned(['Rebuild the form', first], ['Tests for phones', second])], working))
   expect(after('completed', 'pending')).toBe('Fixing signup form')
   expect(after('completed', 'in_progress')).toBe('Tests for phones')
@@ -388,7 +426,14 @@ test('a nudge to carry on keeps the goal', () => {
 
 for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page', 'Keep going until the tests pass, build the pricing page', 'Continue until it works. Add a dark mode switch', 'Continue until the tests pass then build the pricing page', 'Try again until it works and rename the footer', 'Keep going until done also add a pricing page'])
   test(`a new request after a nudge starts over: ${said}`, () => {
-    expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
+    expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).ask).toBe(2)
+  })
+
+for (const said of ['Add dark mode', 'Fix the footer', 'Create a page'])
+  test(`a short new request starts over: ${said}`, () => {
+    const journal = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'completed']), asked(said)])
+    expect(goalOf(journal)).toBe(said)
+    expect(labels(journal)).toEqual(ACTS)
   })
 
 for (const [said, goal] of [['Keep going until the tests pass, then build the pricing page', 'build the pricing page'], ['Continue until it works. Add dark mode', 'Add dark mode'], ['Continue and add dark mode', 'add dark mode'], ['Copy that, now build the pricing page', 'build the pricing page']] as const)
@@ -454,6 +499,74 @@ test('two moves given one name do not both show it', () => {
 test('a one-step plan worked on and then replaced leaves no name behind', () => {
   const journal = renamed(['Read signup code'], [planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Draw price page', 'in_progress'], ['Build price page', 'pending'])])
   expect(labels(journal)).toEqual(['Draw price page', 'Build price page'])
+})
+
+test('a short new request drops the old goal, and a short nudge keeps it', () => {
+  const before = run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed'])])
+  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.', 'Deploy to staging', 'Export to CSV', 'Why is the login page this slow?', 'Continue where you left off. Also the footer is broken.']) {
+    const after = run([asked(said)], before)
+    expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, '', 1])
+  }
+  for (const said of ['Take a look', 'Look into it', 'Dig into it', 'Skip this step', 'Get this done', 'Implement the fix', 'Implement option 2', 'Finish the implementation', 'Implement both', 'Implement those changes', 'Begin implementation', 'Pick one', 'Find out why', 'Rebase and push', 'Push to main', 'Expand on that', 'Get to work', 'Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.', 'Get started', 'Implement the plan', 'Execute the plan.', 'Try something else', 'Try another way', 'Dig deeper', 'Look closer', 'Explain why', 'Explain more', 'Check your work', 'Commit the changes', 'Push changes', 'Continue the refactor']) {
+    const after = run([asked(said)], before)
+    expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, 'Fix the signup form now', 0])
+  }
+})
+
+test('a request that names something new after a when starts over', () => {
+  const before = run([asked('Fix the signup form now')])
+  for (const said of ['Start as soon as you can on the pricing page', 'Continue after lunch with the pricing page', 'Try after lunch to fix the login page', 'Continue after this with billing page work', 'Start when ready - build the pricing page', 'Try once more to fix the footer', 'Redo as soon as possible the footer on the home page']) {
+    expect([said, run([asked(said)], before).ask - before.ask]).toEqual([said, 1])
+  }
+})
+
+test('a number that names something stays in the name of its step', () => {
+  const titles = ['Phase 1 rollout plan', 'Wait 30 seconds', 'Fix error 404 page', 'Offer 30 day trial', 'Draft chapter 2 intro', 'Fix the 404 page', 'Create a 404 page']
+  expect(titles.flatMap(title => labels(run([planned([title, 'in_progress'])])))).toEqual(['Phase 1 rollout', 'Wait 30 seconds', 'Fix error 404', 'Offer 30 day', 'Draft chapter 2', 'Fix 404 page', 'Create 404 page'])
+})
+
+test('a short message in the middle of a plan is part of it, and a longer one starts over', () => {
+  const during = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'in_progress'])])
+  for (const said of ['Check the logs', 'Find the bug', 'Push the branch', 'Open a PR', 'Read the docs', 'Add dark mode']) {
+    const after = run([asked(said)], during)
+    expect([said, goalOf(after), after.ask - during.ask]).toEqual([said, 'Fix the signup form now', 0])
+  }
+  for (const said of ['Add dark mode. The toggle should sit in the header.', 'Add a login page']) expect(run([asked(said)], during).ask - during.ask).toBe(1)
+})
+
+test('the goal is the sentence that asks for work, wherever it stands in the message', () => {
+  const before = run([asked('Fix the signup form now')])
+  const cases: [string, string][] = [
+    ['Continue until it works. Add dark mode', 'Add dark mode'],
+    ['Add dark mode. Keep going until the tests pass.', 'Add dark mode'],
+    ['Fix the footer. Try again if it fails.', 'Fix the footer'],
+    ['Fix the footer. The links overlap on phones.', 'Fix the footer'],
+    ['The page is slow on phones. Make the images smaller.', 'Make the images smaller'],
+    ['Migrate to Postgres', 'Migrate to Postgres'],
+    ['Run the tests. Add dark mode', 'Add dark mode'],
+    ['Shrink the logo', 'Shrink the logo'],
+    ['Search for flights', 'Search for flights'],
+    ['Create a 30 day trial', 'Create a 30 day trial'],
+    ['Can you fix the footer? The links overlap.', 'fix the footer'],
+    ['Why am I seeing this error?\n\nCheck the network connection and try again.', ''],
+    ['What do you think of this plan?\n1. Add a login page\n2. Add a pricing page', ''],
+    ['How does the login work? Keep your answer short.', ''],
+    ['Can you help? Add a login page to my shop.', 'Add a login page to my shop'],
+    ['Hi! How are you? Please add a login page to my shop.', 'add a login page to my shop'],
+    ['Commit the changes. Then add a login page to the shop.', 'add a login page to the shop'],
+    ['Make a plan. Then add a login page to the shop.', 'add a login page to the shop'],
+    ['The pricing page needs a yearly plan option. Make the changes.', ''],
+    ['The checkout page crashes when I press pay. Explain why.', ''],
+    ['My shop needs a login page. Use Google sign in. Keep the styles.', ''],
+    ['Login page is broken on phones. Check the console. Fix the layout.', ''],
+    ['Make the changes. Add dark mode', 'Add dark mode'],
+    ['Check the logs. Then fix the crash in checkout.', 'fix the crash in checkout'],
+    ['Restart the server. Then fix the crash in checkout.', 'fix the crash in checkout'],
+    ['Add dark mode. The toggle should sit in the header.', 'Add dark mode'],
+    ['Did it work? Please open a pull request for the login page.', 'open a pull request for the login page'],
+    ['All done? Now add a login page to my shop.', 'add a login page to my shop'],
+  ]
+  for (const [said, goal] of cases) expect([said, goalOf(run([asked(said)], before))]).toEqual([said, goal])
 })
 
 test('the steps of a finished plan never name the moves of the next request', () => {
