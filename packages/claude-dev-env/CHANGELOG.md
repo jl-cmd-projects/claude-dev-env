@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.221.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.1...claude-dev-env-v8.221.2) (2026-12-25)
+
+
+### Refactoring
+
+* **session-strip:** word the question for the small model and pace it ([#3271](https://github.com/jl-cmd-projects/claude-dev-env/issues/3271)) ([3d6eda1](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d6eda1206b902e328e417effdb3e11f752d6654))
+
+## [8.221.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.0...claude-dev-env-v8.221.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** never say done while a task is open ([#3264](https://github.com/jl-cmd-projects/claude-dev-env/issues/3264)) ([5bc9503](https://github.com/jl-cmd-projects/claude-dev-env/commit/5bc950353b1529b535a8474316a2e0108f616acf))
+
+## [8.221.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.220.0...claude-dev-env-v8.221.0) (2026-12-25)
+
+
+### Features
+
+* **repository-policy:** refuse a mod's look that the desktop app did not prove ([#3247](https://github.com/jl-cmd-projects/claude-dev-env/issues/3247)) ([2861f0f](https://github.com/jl-cmd-projects/claude-dev-env/commit/2861f0f10faca5ebe711b630e482f20106b34fe4))
+
 ## [8.220.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.3...claude-dev-env-v8.220.0) (2026-12-25)
 
 

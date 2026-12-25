@@ -1,10 +1,10 @@
 import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, RecordStep } from '../types'
-import type { PlanChange, PlanItem } from './calls.ts'
+import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
 import { isFollowUp, isLong } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
-import { EMPTY_JOURNAL, addAction, enter, isUnfinishedPlan, openGrouped, withAction, withStep } from './steps.ts'
+import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
 export type ShortStep = { stepId: string; short: string }
 export type Labels = {
@@ -47,7 +47,7 @@ const statusFrom = (word: string, fallback: RecordStatus): RecordStatus => (isSt
 function pairs(old: readonly RecordStep[], items: readonly PlanItem[]): (RecordStep | undefined)[] {
   const unclaimed = new Set(old)
   const claim = (step: RecordStep | undefined): RecordStep | undefined => (step && unclaimed.delete(step) ? step : undefined)
-  const byWords = items.map(planItem => claim(old.find(step => step.title !== '' && step.title === planItem.title && unclaimed.has(step))))
+  const byWords = items.map(planItem => claim(old.find(step => planItem.status !== 'deleted' && step.title !== '' && step.title === planItem.title && unclaimed.has(step))))
   return byWords.map((step, index) => step ?? (old.length === items.length ? claim(old[index]) : undefined))
 }
 
@@ -67,37 +67,57 @@ function besideHistory(journal: Journal, plan: readonly RecordStep[]): RecordSte
 }
 
 function withLiveNames(before: Journal, after: Journal): Journal {
-  const titles = new Map(before.steps.map(step => [step.id, step.title]))
-  const sameIds = new Set(after.steps.filter(step => step.origin !== 'past' && titles.get(step.id) === step.title).map(step => step.id))
+  const earlier = new Map(before.steps.map(step => [step.id, step]))
+  const isSame = ({ id, title, origin }: RecordStep): boolean => earlier.get(id)?.title === title && earlier.get(id)?.origin === origin
+  const sameIds = new Set(after.steps.filter(isSame).map(step => step.id))
   return after.moves.every(move => move.stepIds.every(id => sameIds.has(id))) ? after : { ...after, moves: [] }
 }
 
-function planned(journal: Journal, items: readonly PlanItem[]): Journal {
-  const paired = pairs(journal.steps.filter(step => step.origin === 'plan'), items)
-  const plan = items.map((planItem, index): RecordStep => {
-    const before = paired[index]
-    const isSame = before?.title === planItem.title
-    return {
-      id: before?.id ?? `plan:${journal.serial + index + 1}`,
-      title: planItem.status === 'deleted' ? '' : planItem.title,
-      short: isSame ? before.short : '',
-      status: statusFrom(planItem.status, 'pending'),
-      origin: 'plan',
-      learned: before?.learned ?? '',
-      ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
-    }
-  })
-  const listed = withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, plan) })
-  const underWay = plan.filter(step => step.status === 'in_progress')
+const tasksOf = (journal: Journal): RecordStep[] => journal.steps.filter(step => step.origin === 'plan' && isTask(step))
+const listOf = (journal: Journal): RecordStep[] => journal.steps.filter(step => step.origin === 'plan' && !isTask(step))
+
+function enterUnderWay(journal: Journal, among: readonly RecordStep[]): Journal {
+  const underWay = among.filter(step => step.status === 'in_progress')
   const active = underWay.find(step => step.id === journal.currentStepId) ?? underWay[0]
-  return active ? enter(listed, active.id) : listed
+  return active ? enter(journal, active.id) : journal
+}
+
+function planStep(id: string, { title, status }: PlanItem, before: RecordStep | undefined): RecordStep {
+  const isSame = before?.title === title
+  return {
+    id,
+    title: status === 'deleted' ? '' : title,
+    short: isSame ? before.short : '',
+    status: statusFrom(status, 'pending'),
+    origin: 'plan',
+    learned: before?.learned ?? '',
+    ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
+  }
+}
+
+function planned(journal: Journal, { items, isTodoList }: Extract<PlanChange, { kind: 'planned' }>): Journal {
+  const paired = pairs(listOf(journal).filter(step => isFromApp(step) !== isTodoList), items)
+  const plan = items.map((planItem, index) => planStep(paired[index]?.id ?? `${isTodoList ? TODO_LIST : APP_PLAN}${journal.serial + index + 1}`, planItem, paired[index]))
+  return enterUnderWay(withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, [...plan, ...tasksOf(journal)]) }), plan)
+}
+
+function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
+  const tasks = [...new Map(found.map(task => [task.id, task])).values()].map(task => {
+    const id = taskStepId(task.id)
+    return planStep(id, task, journal.steps.find(step => step.id === id))
+  })
+  const plan = [...listOf(journal), ...tasks]
+  const listed = enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan)
+  return isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed
 }
 
 function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {
-  const plan = journal.steps.filter(step => step.origin === 'plan')
-  const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && step.status === 'in_progress')).map(step => step.id))
+  const plan = listOf(journal).filter(isFromApp)
+  const isTaskCurrent = isTask({ id: journal.currentStepId })
+  const isCurrent = (step: RecordStep): boolean => isInHand(journal, step) || (isTaskCurrent && step.status === 'paused' && step.isInterrupted === true)
+  const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && isCurrent(step))).map(step => step.id))
   const steps = journal.steps.map((step): RecordStep => (doneIds.has(step.id) ? { ...step, status: 'completed' } : step))
-  const following = change.isAdvance ? steps.find(isUnfinishedPlan) : undefined
+  const following = change.isAdvance ? steps.find(step => isUnfinishedPlan(step) && isFromApp(step)) : undefined
   const named = plan[change.start - 1]
   const nextId = (named?.title ? named : following)?.id
   return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }
@@ -105,7 +125,7 @@ function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>)
 
 function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
-  const paused = journal.steps.findLast(step => step.status === 'paused')
+  const paused = journal.steps.findLast(step => step.status === 'paused' && (isTask(step) || step.isInterrupted === true))
   return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
 }
 
@@ -115,10 +135,10 @@ function taskDeleted(journal: Journal, id: string): Journal {
   return id === journal.currentStepId ? backToPaused(enter(left, '')) : left
 }
 
-type TaskChange = { id: string; title: string; status: string }
+type TaskChange = { id: string; title: string; status: string; isHelper: boolean }
 
 function taskChanged(journal: Journal, change: TaskChange): Journal {
-  const id = `task:${change.id}`
+  const id = taskStepId(change.id)
   if (change.status === 'deleted') return taskDeleted(journal, id)
   const before = journal.steps.find(step => step.id === id && step.origin === 'plan')
   if (!before && !change.title) return journal
@@ -126,6 +146,8 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const listed = before ? journal : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const isRenamed = change.title !== '' && change.title !== task.title
   const wording = isRenamed ? { title: change.title, short: '' } : {}
+  const isBesideCurrent = change.isHelper && journal.steps.some(step => step.status === 'in_progress' && step.id !== id)
+  if (change.status === 'in_progress' && isBesideCurrent) return withLiveNames(journal, withStep(listed, id, { ...wording, status: 'paused' }))
   if (change.status === 'in_progress') return enter(withLiveNames(journal, withStep(listed, id, wording)), id)
   const updated = withLiveNames(journal, withStep(listed, id, { ...wording, status: statusFrom(change.status, task.status) }))
   return id === journal.currentStepId ? backToPaused(updated) : updated
@@ -242,6 +264,7 @@ function hiddenIn(held: unknown, field = ''): unknown {
 
 function withWordsHidden(event: JournalEvent): JournalEvent {
   const safe = hiddenIn(event) as JournalEvent
+  if (safe.kind === 'tasksFound') return { ...safe, tasks: safe.tasks.map(task => ({ ...task, id: stepIdHidden(task.id) })) }
   return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: stepIdHidden(safe.id) } : safe
 }
 
@@ -249,11 +272,13 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
   const event = withWordsHidden(handed)
   switch (event.kind) {
     case 'planned':
-      return planned(journal, event.items)
+      return planned(journal, event)
     case 'moved':
       return moved(journal, event)
     case 'taskAdded':
-      return taskChanged(journal, { ...event, status: '' })
+      return taskChanged(journal, { ...event, status: '', isHelper: false })
+    case 'tasksFound':
+      return tasksFound(journal, event.tasks)
     case 'taskChanged':
       return taskChanged(journal, event)
     case 'prompted':

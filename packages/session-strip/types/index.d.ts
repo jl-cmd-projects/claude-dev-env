@@ -22,7 +22,7 @@ export type Action = {
   helperCalls: number
   setbacks: readonly Setback[]
 }
-export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string; isFromBefore?: boolean }
+export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string; isFromBefore?: boolean; isInterrupted?: boolean }
 export type Now = { sentence: string; age: number }
 export type Move = { label: string; stepIds: readonly string[] }
 export type Journal = {
