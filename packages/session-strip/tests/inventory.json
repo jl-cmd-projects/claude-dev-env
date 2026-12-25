@@ -18,6 +18,7 @@
     "a task still in progress keeps the strip off green when the closing message reads finished",
     "a todo still in progress keeps the strip off green when the closing message reads finished",
     "a todo with the words of a plan step stays open when the closing message reads finished",
+    "reading the task list leaves a plan step the agent left open unmarked",
     "moving the plan on leaves a todo that came after it open"
   ] },
   { "behaviour": "a plan and tasks are listed together, and neither replaces the other", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [

@@ -254,6 +254,13 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.left} ▶ Report`)
   })
 
+  test('reading the task list leaves a plan step the agent left open unmarked', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), calls({ name: 'TaskList', input: {} }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskList' })
+    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it`)
+  })
+
   test('moving the plan on leaves a todo that came after it open', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]

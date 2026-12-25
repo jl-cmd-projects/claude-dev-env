@@ -106,7 +106,8 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
     return planStep(id, task, journal.steps.find(step => step.id === id))
   })
   const plan = [...listOf(journal), ...tasks]
-  return backToPaused(enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan))
+  const listed = enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan)
+  return isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed
 }
 
 function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {

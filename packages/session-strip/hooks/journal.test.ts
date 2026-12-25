@@ -5,7 +5,7 @@ import { attemptOf } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent, Labels } from './journal.ts'
 import { HIDDEN } from './redact.ts'
-import { EMPTY_JOURNAL } from './steps.ts'
+import { EMPTY_JOURNAL, planIn } from './steps.ts'
 
 const FAKE = 'FAKE-not-a-secret-0000'
 
@@ -380,5 +380,13 @@ test('two long requests of different lengths keep different marks when they diff
   for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))
     expect(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'one'] })).not.toBe(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'three'] }))
+  }
+})
+
+test('a task that ended out of sight hands the mark back to the plan step it interrupted', () => {
+  const interrupted = run([planned('completed', 'in_progress'), { kind: 'taskAdded', id: '1', title: 'Fix it' }, { ...task('1', 'in_progress'), isHelper: false } as JournalEvent])
+  for (const tasks of [[], [{ id: '1', title: 'Fix it', status: 'completed' }]]) {
+    const found = run([{ kind: 'tasksFound', tasks }], interrupted)
+    expect(planIn(found).find(step => step.title === 'Step B')?.status).toBe('in_progress')
   }
 })
