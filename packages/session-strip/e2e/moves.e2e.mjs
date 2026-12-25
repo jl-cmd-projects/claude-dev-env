@@ -101,6 +101,14 @@ describe('live moves', { concurrency: 8 }, () => {
   test('with no plan, work that was cut off, failed or still runs is not checked off', async t => {
     const change = calls(write('form.txt'))
     const open = `○ Understand the request ✓ Make the change ○ Check it works ${GOAL}`
+    const asking = await stage(t)
+    asking.model.script('#go', [change, calls(bash('exit 1', 'Run the tests')), calls(bash('ls', 'List the pages')), says('The tests fail. Should I fix the old test too?')])
+    await asking.session.ask(REQUEST)
+    await asking.session.moves(open)
+    const running = await stage(t)
+    running.model.script('#go', [change, calls(bash('npm test; sleep 60', 'Run the tests', { run_in_background: true })), says('The tests are running. Should I also update the docs?')])
+    await running.session.ask(REQUEST)
+    await running.session.moves(open)
     const cut = await working(t, [change])
     const failed = await stage(t, { side: () => ({ text: LEFT }) })
     failed.model.script('#go', [change, calls(bash('exit 1', 'Run the tests')), says('The tests fail.')])
@@ -112,6 +120,57 @@ describe('live moves', { concurrency: 8 }, () => {
     await waiting.session.moves(open)
     await cut.session.interrupt()
     await cut.session.moves(`○ Understand the request ○ Make the change ○ Check it works ${GOAL}`)
+  })
+
+  test('a commit is no check, and a deploy is the change', async t => {
+    for (const [replies, moves] of [
+      [[calls(write('form.txt')), calls(bash('touch sent', 'Commit the change'))], `✓ Make the change ${GOAL}`],
+      [[calls(bash('touch sent', 'Deploy the shop'))], `✓ Make the change ${GOAL}`],
+    ]) {
+      const set = await stage(t, { side: () => ({ text: FINISHED }) })
+      set.model.script('#go', [...replies, says('Merged.')])
+      await set.session.ask(REQUEST)
+      await set.session.moves(moves)
+    }
+  })
+
+  test('after a stopped plan, going on starts the moves again and a new list leaves the old steps out', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    const plan = [task('Find the bug'), task('Rebuild the form'), move('1', 'completed'), move('2', 'in_progress'), calls(write('form.txt'))]
+    const stopped = async () => {
+      const set = await working(t, plan, { tasks: 'task' })
+      await set.session.drawn(words => words.includes('Rebuilding form'), WORKING)
+      await set.session.interrupt()
+      return set
+    }
+    const again = await stopped()
+    again.model.script('#more', [calls(bash('ls', 'List the pages')), again.held().reply])
+    again.session.say('continue #more')
+    await again.reaches(1, '#more')
+    await again.session.moves(`${ACTS} ${GOAL}`, WORKING)
+    const next = await stopped()
+    next.model.script('#next', [task('Collect the changes'), task('Draft the notes'), move('3', 'in_progress'), next.held().reply])
+    next.session.say('Write the release notes for the shop. #next')
+    await next.reaches(3, '#next')
+    await next.session.moves('▶ Collect changes ○ Draft notes ⚑ Write the release notes for the shop', WORKING)
+  })
+
+  test('the moves make way for steps that wrap', async t => {
+    const long = 'the signup form on phones, tablets and laptops so that every person can join the shop'
+    const steps = ['Find', 'Rebuild', 'Test', 'Check', 'Polish', 'Publish'].map((verb, index) => [`${verb} ${long}`, index === 0 ? 'in_progress' : 'pending'])
+    const set = await working(t, [calls(todos(...steps))])
+    await set.session.drawn((_, tree) => movesIn(tree) !== '', { ...WORKING, columns: 140, rows: 18 })
+    assert.equal(movesIn(await set.session.render({ ...WORKING, columns: 80, rows: 16 })), '')
+    assert.notEqual(movesIn(await set.session.render({ ...WORKING, columns: 80, rows: 18 })), '')
+  })
+
+  test('how to talk to the person never becomes the work or the goal', async t => {
+    for (const said of ['Ask me a question before you change anything. #go', 'Update me the moment the tests pass. #go']) {
+      const set = await working(t, [], { say: said })
+      await set.session.moves(ACTS, WORKING)
+      await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    }
   })
 
   test('with no plan and no answer from the small model the line comes from the request', async t => {
@@ -258,6 +317,40 @@ describe('live moves', { concurrency: 8 }, () => {
     const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
     const set = await working(t, [task('Find the bug'), task('Write the copy'), move('1', 'in_progress'), move('2', 'in_progress'), move('2', 'completed')], { tasks: 'task' })
     await set.session.reads('⚙️ I am working Finding bug ▶ Find the bug ✓ Write the copy', WORKING)
+  })
+
+  test('a line cut short never says the opposite of the step', async t => {
+    for (const [title, line] of [
+      ['Delete all users in the database except admins', 'Fixing signup form on phones'],
+      ['Remove old accounts from the shop but keep the admins', 'Fixing signup form on phones'],
+      ['Migrate from Python 3.11 to 3.12', 'Migrating from Python 3.11 to 3.12'],
+      ['Upgrade Node from 18 to 20', 'Upgrading Node from 18 to 20'],
+      ['Change the price from 20 to 25 dollars', 'Changing price'],
+    ]) {
+      const step = await working(t, [calls(todos([title, 'in_progress']))])
+      await step.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
+    const asked = await working(t, [], { say: 'Delete all my photos from 2019 except the wedding. #go' })
+    await asked.session.reads('⚙️ I am working Working on your request', WORKING)
+  })
+
+  test('a reply after a finished plan does not say it is finishing up', async t => {
+    const set = await stage(t)
+    set.model.script('#go', [calls(todos(['Fix the bug', 'completed'])), says('The bug is fixed. Shall I also rebuild the checkout page?')])
+    set.model.script('#yes', [calls(bash('ls', 'List the pages')), set.held().reply])
+    await set.session.ask(REQUEST)
+    set.session.say('yes #yes')
+    await set.reaches(1, '#yes')
+    await set.session.reads('⚙️ I am working Working on your request ✓ Fix the bug', WORKING)
+  })
+
+  test('a slash command names the new work while an old step is still open', async t => {
+    const set = await stage(t, { files: { '.claude/commands/fix.md': 'Fix this: $ARGUMENTS' } })
+    set.model.script('#old', [calls(todos(['Rebuild the checkout page', 'in_progress'])), says('I got half way.')])
+    set.model.script('#go', [set.held().reply])
+    await set.session.ask('Rebuild the shop. #old')
+    set.session.say('/fix the signup form. #go')
+    await set.session.reads('⚙️ I am working Fixing signup form ▶ Rebuild the checkout page', WORKING)
   })
 
   test('a turn that background news starts does not bring the old request back', async t => {

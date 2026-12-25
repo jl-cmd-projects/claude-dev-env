@@ -10,6 +10,7 @@ import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnd
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
+import { rowsTaken } from './text.ts'
 import { doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -225,11 +226,11 @@ export const register: Register = on => {
       journal,
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
-      isUnfinished: stands === 'stopped' || stands === 'waiting' || stands === 'left',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
     }
-    const free = room - [status, doing, ...lines].filter(Boolean).length
+    const rowsHeld = [status, ...lines].reduce((sum, line) => sum + rowsTaken(line?.text ?? '', e.props.bodyColumns), doing ? 1 : 0)
+    const free = room - rowsHeld
     const hasMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) && rowsOf(scene) <= free
     const below = await next(e)
 
