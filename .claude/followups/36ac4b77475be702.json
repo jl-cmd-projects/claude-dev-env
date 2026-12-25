@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/scripts/repository_checks/runner.py",
+  "message": "packages/claude-dev-env/scripts/repository_checks/runner.py:79: Function '_all_collectors' is 39 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "47137abc7aa5a12836c5c5d06d4c742caf8d5405"
+}
