@@ -448,7 +448,7 @@ jobs:
       - name: Refuse a mod that the desktop app did not prove
         if: needs.desktop-app.result != 'success' && needs.desktop-app.result != 'skipped'
         run: |
-          echo "::error::The desktop app did not show what a mod asked for. Open the desktop-app-windows artifact."
+          echo "::error::The desktop-app job did not pass. Read its log. If the app ran, open the desktop-app-windows artifact."
           exit 1
 
       - uses: actions/checkout@v5

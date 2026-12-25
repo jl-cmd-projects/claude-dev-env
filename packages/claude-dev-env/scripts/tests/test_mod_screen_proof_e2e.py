@@ -47,9 +47,9 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/session-strip/e2e/session.mjs": "import { createServer } from 'node:http'; knock(); jest.fnord; '<divider> tools/list'; i<body.length",
     "packages/strip/hooks/redact.test.ts": "redact('<body><div>key</div></body>', `<pre>key: ${KEY}</pre>`)",
     "packages/strip/hooks/places.test.ts": "expect(kindOf(['jest', 'playwright'])).toBe('Tests')",
-    "packages/strip/src/dot.ts": "export const dot = `<svg r=\"${SIZE}\">`",
+    "packages/strip/src/dot.ts": 'export const dot = `<svg r="${SIZE}">`',
     "packages/strip/src/icon.tsx": "import './mark'\nexport const icon = <svg><circle/></svg>",
-    "packages/strip/src/mark/index.ts": "export const mark = `<svg width=\"${SIZE}\">`",
+    "packages/strip/src/mark/index.ts": 'export const mark = `<svg width="${SIZE}">`',
     "packages/strip/hooks/label.test.ts": "expect(labelOf({ tool: 'Write', path: '/repo/logo.png' })).toBe(WORD.exec(label))",
     "packages/strip/hooks/rows.test.ts": "read<Table, { id: string }>(rows)",
     "packages/strip/types/index.d.ts": "export type Row = string",
@@ -75,7 +75,7 @@ _DRAWINGS = {
     ".agents/skills/verify/scripts/stub-claude-api.mjs": "createServer(answer(`<div class=${look}>`, 'strip'))",
     "packages/session-strip/e2e/stage.mjs": "import puppeteer from 'puppeteer'",
     "packages/strip/hooks/annotate.test.mjs": "execFileSync('convert', ['xc:white', '-annotate', '0', '4 done', 'strip.png'])",
-    "packages/strip/hooks/bars.test.ts": "`<svg><rect width=\"${wide}\"/></svg>`",
+    "packages/strip/hooks/bars.test.ts": '`<svg><rect width="${wide}"/></svg>`',
     "packages/strip/hooks/canvas.test.ts": "createCanvas(320, 40)",
     "packages/strip/hooks/draw.test.mjs": "await sharp(Buffer.from(strip)).toFile('strip.png')",
     "packages/strip/hooks/installed.test.mjs": "import { chromium } from '/opt/lib/node_modules/playwright/index.mjs'",
@@ -112,9 +112,11 @@ _STAND_INS = {
     "packages/strip/hooks/spy.test.mjs": "sinon.stub(api)",
     "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
-_UNREVIEWED = "defect: no module of the mod imports this file"
-_OWN_PICTURE = "defect: this file draws its own picture of a mod"
-_STAND_IN = "defect: this file answers in place of the thing under test"
+_UNREVIEWED = "defect: this check finds no module of the mod that imports this file"
+_OWN_PICTURE = "defect: this file draws or saves a picture or a page"
+_STAND_IN = (
+    "defect: this file mocks a call or answers as a server in place of the thing under test"
+)
 _NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
 
 
@@ -142,7 +144,9 @@ def test_should_pass_a_mod_whose_look_the_app_proves(tmp_path: Path) -> None:
     assert run_policy(repository_root)[:2] == (0, "")
 
 
-def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(tmp_path: Path) -> None:
+def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(
+    tmp_path: Path,
+) -> None:
     _assert_refused(
         _commit_files(
             tmp_path,

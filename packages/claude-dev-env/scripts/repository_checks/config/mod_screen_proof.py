@@ -95,19 +95,28 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
 SCREEN_COMMAND = (
     "node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>"
 )
+CONSTANTS_PATH = (
+    "packages/claude-dev-env/scripts/repository_checks/config/mod_screen_proof.py"
+)
+FALSE_MATCH_ADVICE = (
+    f"if it does neither, narrow the pattern it matched in {CONSTANTS_PATH}, "
+    "where a reviewer sees it"
+)
 UNREVIEWED_FILE_MESSAGE = (
-    "defect: no module of the mod imports this file; if it shows how the mod looks, delete it "
-    f"and run `{SCREEN_COMMAND}`, which saves the app's own window; if it does not, or the mod "
-    "ships it, add its path to ALL_REVIEWED_PATHS in packages/claude-dev-env/scripts/"
-    "repository_checks/config/mod_screen_proof.py, where a reviewer sees it"
+    "defect: this check finds no module of the mod that imports this file; if it shows how the "
+    f"mod looks, delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; if it "
+    f"does not, or the mod ships it, add its path to ALL_REVIEWED_PATHS in {CONSTANTS_PATH}, "
+    "where a reviewer sees it"
 )
 DRAWING_HELPER_MESSAGE = (
-    "defect: this file draws its own picture of a mod, which says nothing about the desktop app; "
-    f"delete it and run `{SCREEN_COMMAND}`, which saves the app's own window"
+    "defect: this file draws or saves a picture or a page, which says nothing about how the "
+    f"desktop app shows a mod; delete it and run `{SCREEN_COMMAND}`, which saves the app's own "
+    f"window; {FALSE_MATCH_ADVICE}"
 )
 STAND_IN_MESSAGE = (
-    "defect: this file answers in place of the thing under test; delete it and drive the shipped app "
-    f"and Claude Code with `{SCREEN_COMMAND}`"
+    "defect: this file mocks a call or answers as a server in place of the thing under test; "
+    f"delete it and drive the shipped app and Claude Code with `{SCREEN_COMMAND}`; "
+    f"{FALSE_MATCH_ADVICE}"
 )
 MISSING_SCREEN_CALLS_MESSAGE = (
     "defect: the mod draws on screen and has no e2e/desktop-app.json, so CI never runs the "
