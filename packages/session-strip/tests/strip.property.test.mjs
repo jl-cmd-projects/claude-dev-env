@@ -147,6 +147,19 @@ test('a single-row strip keeps the question without exceeding maxRows', () => {
   assert.equal(lines[0].text, '→ Ship it?')
 })
 
+test('a wrapped question takes priority over the last step row when rows are tight', () => {
+  const state = {
+    ...EMPTY,
+    steps: [{ id: 'plan:1', content: 'Step 1', status: 'in_progress' }],
+    ask: clean('Which configuration authentication architecture middleware?'),
+  }
+  const lines = view(state, false, 4, { columns: 35, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.equal(askLine.rows, 3)
+  assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 4)
+})
+
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')

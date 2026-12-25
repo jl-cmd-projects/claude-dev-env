@@ -293,8 +293,9 @@ export function view(saved: State, isWorking: boolean, maxRows: number, { column
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
   const room = maxRows - top.length - bottom.length
-  const spoken = [...top, ...bottom].filter(({ tone }) => tone === 'ask' || tone === 'told')
-  const kept = Math.min(spoken.reduce((sum, line) => sum + rowsWanted(line, columns) - 1, 0), Math.max(0, room - 1))
+  const extraOf = (lines: readonly Words[], wanted: Tone): number => lines.filter(({ tone }) => tone === wanted).reduce((sum, line) => sum + rowsWanted(line, columns) - 1, 0)
+  const keptForAsk = Math.min(extraOf(top, 'ask'), Math.max(0, room))
+  const kept = keptForAsk + Math.min(extraOf(bottom, 'told'), Math.max(0, room - keptForAsk - 1))
   return widened([...top, ...fitted(shownSteps(state.steps), room - kept), ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
 }
 
