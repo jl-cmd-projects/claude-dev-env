@@ -14,7 +14,7 @@ const TRAILING_MARK = /[\s.:;,…!\u2013\u2014-]+$/
 const DOUBLED = new Set(['run', 'get', 'set', 'put', 'cut', 'stop', 'drop', 'plan', 'map', 'scan', 'strip', 'swap', 'trim', 'wrap', 'split', 'commit', 'submit', 'begin', 'ship', 'tag', 'log', 'grep', 'dig', 'debug', 'format', 'rerun', 'reset', 'skip', 'pin', 'grab', 'stub', 'step', 'spin', 'scrub', 'unwrap', 'flag'])
 const VERBS = new Set([
   ...DOUBLED,
-  ...'add adjust align analyze append apply ask assign attach audit automate benchmark bisect bring build bump cache call cancel capture change check clean clear clone close collect combine compare compile complete configure confirm connect consolidate continue convert copy correct count cover create define delete deploy describe design detect determine diagnose diff disable dispatch document download draft draw dump duplicate edit enable ensure evaluate examine execute expand explain explore expose extend extract fetch fill filter find finish fix flatten follow gather generate group guard handle hide identify implement import improve include increase initialize inline insert inspect install integrate introduce investigate invoke isolate join keep kill launch learn link lint list load locate lock look make mark measure merge migrate mock modify monitor move open optimize organize outline override package parse patch pause pick polish port post prepare print process profile propose prove publish pull push query read rebase rebuild record redesign redo reduce refactor release reload remove rename render reorder repair replace report reproduce research resize resolve restart restore restructure retry return reuse revert review revise rework rewrite save scaffold search see seed send shorten show simplify solve sort spawn speed squash stage start stash store study summarize switch sync tackle take test tighten time trace translate trigger try tune turn undo uninstall update upgrade upload use validate verify view watch wire write'.split(' '),
+  ...'add adjust align analyze append apply ask assign attach audit automate benchmark bisect bring build bump cache call cancel capture center change check choose clean clear clone close collect combine compare compile complete configure confirm connect consolidate continue convert copy correct count cover create define delete deploy describe design detect determine diagnose diff disable dispatch document download draft draw dump duplicate edit enable ensure evaluate examine execute expand explain explore export expose extend extract fetch fill filter find finish fix flatten follow gather generate group guard handle hide identify implement import improve include increase initialize inline insert inspect install integrate introduce investigate invoke isolate join keep kill launch learn link lint list load locate lock look make mark measure merge migrate mock modify monitor move open optimize organize outline override package parse patch pause pick polish port post prepare print process profile propose prove publish pull push query read rebase rebuild record redesign redo reduce refactor release reload remove rename render reorder repair replace report reproduce research resize resolve restart restore restructure retry return reuse revert review revise rework rewrite save scaffold search see seed send shorten show shrink simplify solve sort spawn speed squash stage start stash store study summarize switch sync tackle take test tighten time trace translate trigger try tune turn undo uninstall update upgrade upload use validate verify view watch wire write'.split(' '),
 ])
 const OBJECT = '(?:a|an|the|my|our|your|its|this|these|those|it|them|all|each|every|any)\\b'
 const DETERMINER = new RegExp(`^${OBJECT}`, 'i')
@@ -93,6 +93,8 @@ const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 
 const DROPPED = new Set([...ARTICLES, 'just', 'please'])
 const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
+const PREPOSITIONS = new Set(['at', 'by', 'for', 'from', 'in', 'into', 'on', 'to', 'with'])
+
 const FEWEST_KEPT = 2
 const HALF_SAID = /^(?:all|any|every|never|no|none|not|nothing|\w+n't)$/i
 
@@ -109,17 +111,12 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
-const COUNTS_NOTHING = /^(?:and|or|to|in|on|for|with|by|at|from|as)$/i
-
 const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index > 0 && index < words.length - 1 && !COUNTS_NOTHING.test(words[index + 1] ?? '') && (index === 1 || !/^\p{Lu}/u.test(words[index - 1] ?? ''))
-
-const uncounted = (words: readonly string[]): string[] =>
-  words.filter((word, index) => word && !isCount(words, index) && !(word === 'of' && isCount(words, index - 1)))
+  /^\d+$/.test(words[index] ?? '') && index > 0 && index < words.length - 1 && (index === 1 || !/^\p{Lu}/u.test(words[index - 1] ?? ''))
 
 export function fewWords(said: string, most: number): string {
-  const words = uncounted(redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/))
-    .filter((word, index, all) => index === all.length - 1 || !DROPPED.has(word.toLowerCase()))
+  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
+    .filter((word, index, all) => word && !isCount(all, index) && !(word === 'of' && isCount(all, index - 1)) && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
   return capitalized(cutToFit(words, most))
 }
 
@@ -150,7 +147,7 @@ export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(
 
 export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
 
-const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
+const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
 const LEFT_WORK = String.raw`(?:${REFERRING}(?: ${REFERRING})*|(?:after|as soon as|if|once|until|when) (?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+)`
 const CARRY_ON = `^(?:please )?(?:(?:continue|proceed|carry on|go on|keep (?:going|working|at it)|try|pick (?:(?:it|this|that) (?:back )?)?up|start|resume|retry|redo|complete|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)`
 const NUDGE = new RegExp(`${CARRY_ON}[.!]*$`, 'i')
@@ -166,7 +163,7 @@ export const specificWords = (label: string): string[] => label.toLowerCase().sp
 
 export const specific = (label: string): string => (isVague(label) ? '' : label)
 
-const SMALL_TALK = /^(?:\S+ enough|stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
+const SMALL_TALK = /^(?:\S+ enough|(?:keep|stop) \w+ing\W*$|(?:keep|take|try) (?:both|either)\b|(?:choose|pick|take|try|use) (?:option|number|the (?:first|second|third|last)(?: one| option)?\W*$)|follow (?:the|your) plan|verify first|take care|keep (?:the|your) (?:answers?|repl(?:y|ies)|summary|response) |stop (?:asking|doing|saying|talking|telling|what)|pause (?:for|here|now)|check in|drop (?:it|that|this)|get some (?:rest|sleep)|make it so|save your|use your|(?:follow|read) my (?:last|instructions|message|note)|(?:look|read) (?:at (?:it|that|this)$|what )|(?:keep|call|ask|update) (?:me|us)|(?:check|get|report) back|see|call it|take it easy|take (?:a|your|some)(?: \w+)? ?(?:break|rest|moment|minute|second|time))\b/i
 const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs))[;:.!?\u2013\u2014]+(?:\s|$)|\s-\s|\n/
 const SUBCLAUSE = new Set('that which who if whether how why what when where while because so until'.split(' '))
 const ALSO_NOUNS = new Set('audit benchmark build cache capture change check clean clear close commit complete copy debug deploy design diff dispatch document download draft draw export filter fix format guard import increase launch lint link list lock log map merge move open order overhaul override package patch pause pin plan post print process profile publish pull push query read record release reload report research return review run scan search seed send ship spawn speed split squash stage start stash step stop store study swap switch sync tag test time trigger turn update upgrade upload use view watch'.split(' '))
@@ -223,16 +220,33 @@ export function instruction(said: string): string {
 }
 
 function startsWork(said: string): boolean {
-  const next = orderIn(said)?.object[0]?.toLowerCase().replace(/\W+$/, '') ?? ''
-  return next !== '' && !CONNECTORS.has(next) && !CHAT_OBJECTS.has(next)
+  if (instruction(said)) return true
+  const { asked, object } = orderIn(said) ?? { asked: '', object: [] }
+  const [next = '', ...others] = object.map(word => word.toLowerCase().replace(/\W+$/, ''))
+  const thing = PREPOSITIONS.has(next) ? (others[0] ?? '') : next
+  const isNounPair = object.length === 1 && ALSO_NOUNS.has(asked.split(/\s/)[0]?.toLowerCase() ?? '') && !/[^s]s$/.test(next)
+  return thing !== '' && !isNounPair && !CONNECTORS.has(thing) && !CHAT_OBJECTS.has(thing)
 }
 
-export const isFollowUp = (said: string): boolean => NUDGE.test(said.trim()) || (wordCount(said) < FEWEST_WORDS && !startsWork(said))
+const isNudge = (said: string): boolean => NUDGE.test(said.trim())
+
+const SAME_WORK = new Set('a all another any approach change changes closer code deeper different else further idea more my our plan something started the thing things this way why work your'.split(' '))
+
+function isSameWork(said: string): boolean {
+  const [verb = '', ...object] = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return /^(?:continue|resume)$/.test(verb) || object.every(word => SAME_WORK.has(word))
+}
+
+const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
+
+export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
 export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
-  const wanted = all.find(instruction) ?? all.find(startsWork) ?? all.find(sentence => wordCount(sentence) >= FEWEST_WORDS) ?? all[0]
+  const questionAt = all.findIndex(sentence => isLong(sentence) && ASKS.test(sentence))
+  const own = questionAt === -1 ? all : all.slice(0, questionAt + 1)
+  const wanted = own.find(instruction) ?? own.find(startsWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
   return clip(wanted ?? '', limit)
 }
 
-export const shortRequest = (said: string, most: number): string => cutToFit(uncounted(untechnical(instruction(said))), most)
+export const shortRequest = (said: string, most: number): string => cutToFit(untechnical(instruction(said)), most)

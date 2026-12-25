@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import fc from 'fast-check'
 import { closingQuestion } from '../hooks/plain.ts'
 import { closingRead } from '../hooks/redact.ts'
-import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view, waitingOn } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, view, waitingOn } from '../hooks/strip.ts'
+import { planChange } from '../hooks/calls.ts'
+import { record } from '../hooks/journal.ts'
+import { EMPTY_JOURNAL, planIn } from '../hooks/steps.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -13,11 +16,13 @@ const text = fc.oneof(fc.array(word, { maxLength: 6 }).map(parts => parts.join('
 const status = fc.oneof(fc.constantFrom('pending', 'in_progress', 'completed'), fc.constantFrom('deleted', '', 'nonsense', '__proto__', 'constructor'))
 const id = fc.oneof(fc.constantFrom('1', '2', '3'), fc.string({ maxLength: 3 }))
 const position = fc.integer({ min: -2, max: 8 })
+const items = fc.array(fc.record({ title: text, status }), { maxLength: 8 })
 const event = fc.oneof(
-  fc.record({ kind: fc.constant('listed'), items: fc.array(fc.record({ content: text, status }), { maxLength: 8 }) }),
-  fc.record({ kind: fc.constant('moved'), advance: fc.boolean(), done: fc.array(position, { maxLength: 3 }), start: position }),
-  fc.record({ kind: fc.constant('created'), id, content: text }),
-  fc.record({ kind: fc.constant('changed'), id, content: text, status }),
+  fc.record({ kind: fc.constant('planned'), items }),
+  fc.record({ kind: fc.constant('moved'), isAdvance: fc.boolean(), done: fc.array(position, { maxLength: 3 }), start: position }),
+  fc.record({ kind: fc.constant('taskAdded'), id, title: text }),
+  fc.record({ kind: fc.constant('taskChanged'), id, title: text, status }),
+  fc.record({ kind: fc.constant('actionStarted'), id, shape: fc.constant('run'), label: text, place: text, attempt: id }),
   fc.record({ kind: fc.constant('asked'), question: text }),
   fc.record({ kind: fc.constant('answered') }),
   fc.record({ kind: fc.constant('replied') }),
@@ -27,7 +32,22 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('judged'), outcome: fc.constantFrom('left', 'unknown', 'done') }),
 )
 const history = fc.array(event, { maxLength: 25 })
-const after = events => events.reduce(reduce, EMPTY)
+const ON_PLAN = new Set(['planned', 'moved', 'taskAdded', 'taskChanged'])
+const FRESH = { strip: EMPTY, journal: EMPTY_JOURNAL }
+const TICKED = { kind: 'moved', isAdvance: true, done: [], start: 0 }
+
+function next({ strip, journal }, event) {
+  if (event.kind === 'actionStarted') return { strip, journal: record(journal, event) }
+  if (ON_PLAN.has(event.kind)) {
+    const planned = record(journal, event)
+    return { strip: reduce(strip, { kind: 'listed', items: planIn(planned) }), journal: planned }
+  }
+  const moved = reduce(strip, event)
+  return { strip: moved, journal: event.kind === 'judged' && isAllDone(moved) ? record(journal, TICKED) : journal }
+}
+
+const both = events => events.reduce(next, FRESH)
+const after = events => both(events).strip
 const screen = fc.tuple(history, fc.boolean())
 
 const holds = (name, arbitrary, check) => test(name, () => fc.assert(fc.property(arbitrary, check), RUNS))
@@ -61,31 +81,38 @@ holds('a question is never hidden', screen, ([events, isWorking]) => {
   assert.equal(view(state, isWorking).some(line => line.tone === 'ask'), state.ask !== '')
 })
 
-holds('steps stay well formed after any history', history, events => {
-  const { steps } = after(events)
+holds('steps stay well formed after any history and any list', fc.tuple(history, items), ([events, listed]) => {
+  for (const { steps } of [after(events), reduce(after(events), { kind: 'listed', items: listed })]) wellFormed(steps)
+})
+
+function wellFormed(steps) {
   assert.equal(new Set(steps.map(step => step.id)).size, steps.length)
   assert.ok(steps.every(step => step.content === clean(step.content) && ['pending', 'in_progress', 'completed'].includes(step.status)))
   assert.ok(steps.filter(step => step.status === 'in_progress').length <= 1)
+}
+
+holds('a list sent whole shows only its own steps', fc.tuple(history, items), ([events, listed]) => {
+  assert.equal(after([...events, { kind: 'planned', items: listed }]).steps.length, listed.length)
 })
 
-holds('a question stays until the person replies or a new one replaces it', fc.tuple(history, event), ([events, next]) => {
+holds('a question stays until the person replies or a new one replaces it', fc.tuple(history, event), ([events, last]) => {
   const before = after(events)
-  const then = reduce(before, next)
-  const mayClear = next.kind === 'replied' || next.kind === 'answered'
+  const then = after([...events, last])
+  const mayClear = last.kind === 'replied' || last.kind === 'answered'
   if (before.ask && !mayClear) assert.notEqual(then.ask, '')
 })
 
 holds('advancing never undoes finished work', history, events => {
   const before = after(events)
-  const then = reduce(before, { kind: 'moved', advance: true, done: [], start: 0 })
+  const then = after([...events, TICKED])
   const finished = new Set(then.steps.filter(step => step.status === 'completed').map(step => step.id))
   assert.ok(before.steps.filter(step => step.status === 'completed').every(step => finished.has(step.id)))
 })
 
-holds('the same event twice changes nothing more', fc.tuple(history, event), ([events, next]) => {
-  fc.pre(next.kind !== 'moved')
-  const once = reduce(after(events), next)
-  assert.deepEqual(reduce(once, next), once)
+holds('the same event twice changes nothing more', fc.tuple(history, event), ([events, last]) => {
+  fc.pre(last.kind !== 'moved')
+  const once = after([...events, last])
+  assert.deepEqual(after([...events, last, last]), once)
 })
 
 test('a reply that ends in a question asks it, however it is wrapped', () => {
@@ -107,14 +134,14 @@ const call = fc.record(
 )
 
 holds('no tool call, however malformed, can break the strip', fc.tuple(history, call, anything), ([events, raw, result]) => {
-  const event = taskEvent(raw, result)
-  const state = event ? reduce(after(events), event) : after(events)
+  const change = planChange(raw, { result })
+  const state = after(change ? [...events, change] : events)
   const question = questionAsked(raw)
   view(question ? reduce(state, { kind: 'asked', question }) : state, true)
 })
 
 holds("a helper agent's tool calls never touch the strip", fc.tuple(call, anything, fc.string()), ([raw, result, agentId]) => {
-  assert.equal(taskEvent({ ...raw, agentId }, result), null)
+  assert.equal(planChange({ ...raw, agentId }, { result }), null)
   assert.equal(questionAsked({ ...raw, agentId }), '')
 })
 
@@ -142,7 +169,7 @@ test('a question near the end of a reply is never reported as done', () => {
 test('done needs every step finished but the one the agent ended on', () => {
   fc.assert(
     fc.property(fc.array(fc.constantFrom('pending', 'in_progress', 'completed'), { minLength: 1 }), statuses => {
-      const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ content: `step ${index}`, status })) })
+      const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ title: `step ${index}`, status })) })
       const ended = [{ kind: 'finished', answer: 'Merged.', reason: 'answer' }, { kind: 'judged', outcome: 'done' }].reduce(reduce, state)
       const isDone = view(ended, false)[0].text === HEADLINES.done
       const rest = statuses.filter(status => status !== 'completed')
@@ -152,9 +179,16 @@ test('done needs every step finished but the one the agent ended on', () => {
   )
 })
 
+holds('a step ticked off when the turn reads done stays ticked when the plan changes', fc.tuple(history, id, text), ([events, taskId, title]) => {
+  const closed = both([...events, { kind: 'finished', answer: 'Merged.', reason: 'answer' }, { kind: 'judged', outcome: 'done' }])
+  fc.pre(isAllDone(closed.strip))
+  fc.pre(!closed.journal.steps.some(step => step.id === `task:${taskId}`))
+  const { strip } = next(closed, { kind: 'taskAdded', id: taskId, title })
+  assert.ok(strip.steps.slice(0, closed.strip.steps.length).every(step => !step.content || step.status === 'completed'))
+})
+
 test('advancing skips a deleted step', () => {
-  const listed = reduce(EMPTY, { kind: 'listed', items: [{ content: 'A', status: 'deleted' }, { content: 'B', status: 'pending' }] })
-  const state = reduce(listed, { kind: 'moved', advance: true, done: [], start: 0 })
+  const state = after([{ kind: 'planned', items: [{ title: 'A', status: 'deleted' }, { title: 'B', status: 'pending' }] }, TICKED])
   assert.equal(state.steps[1].status, 'in_progress')
 })
 
@@ -379,9 +413,9 @@ const carrying = fc.constantFrom(
 )
 const secretEvent = fc.oneof(
   event.filter(made => made.kind !== 'waiting'),
-  fc.record({ kind: fc.constant('listed'), items: fc.array(fc.record({ content: carrying, status }), { maxLength: 4 }) }),
-  fc.record({ kind: fc.constant('created'), id, content: carrying }),
-  fc.record({ kind: fc.constant('changed'), id, content: carrying, status }),
+  fc.record({ kind: fc.constant('planned'), items: fc.array(fc.record({ title: carrying, status }), { maxLength: 4 }) }),
+  fc.record({ kind: fc.constant('taskAdded'), id, title: carrying }),
+  fc.record({ kind: fc.constant('taskChanged'), id, title: carrying, status }),
   fc.record({ kind: fc.constant('asked'), question: carrying }),
   fc.record({ kind: fc.constant('finished'), answer: carrying, reason: fc.constantFrom(...REASONS) }),
 )

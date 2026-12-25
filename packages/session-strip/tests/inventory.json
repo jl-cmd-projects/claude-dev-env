@@ -21,11 +21,14 @@
   { "behaviour": "a verdict that arrives after a new turn began is dropped", "sources": [], "file": "tests/strip.property.test.mjs", "tests": ["a verdict that lands after a new turn began is dropped"], "kitOnlyBecause": "a headless session holds the next prompt until the check answers, so no late verdict can be produced live" },
   { "behaviour": "a reload or new code keeps questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
     "code saved during the check reloads and reads could not tell",
-    "a question kept by an earlier copy is carried over"
+    "a question kept by an earlier copy is carried over",
+    "a step kept by an earlier copy can still be finished"
   ] },
   { "behaviour": "the moves follow every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
-    "the todo list fills the moves with their marks",
+    "the todo list fills the moves with their marks, and an opened move shows a long step whole",
     "the task tools fill and move the list",
+    "the task tools rename and delete steps and keep one under way",
+    "steps ticked off when it read done stay ticked through thanks and new work",
     "the desktop plan tool fills and advances the list"
   ] },
   { "behaviour": "a refused step call changes no step, so it cannot read done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
@@ -95,7 +98,8 @@
   ] },
   { "behaviour": "a press opens a move onto its steps and closes it, and no word on the row is lost", "sources": ["key:move", "key:close"], "file": "e2e/moves.e2e.mjs", "tests": [
     "every move opens and closes at every width and the row keeps its words on ${surface}",
-    "before any step exists an opened move says Nothing yet"
+    "before any step exists an opened move says Nothing yet",
+    "a new request closes the move that was open"
   ] },
   { "behaviour": "a long plan opens around the current step, and Earlier and Later bring back the rest", "sources": ["key:earlier", "key:later"], "file": "e2e/moves.e2e.mjs", "tests": [
     "a long plan opens around the current step and Earlier and Later bring back the rest"

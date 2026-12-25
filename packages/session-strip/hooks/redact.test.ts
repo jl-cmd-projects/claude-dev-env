@@ -402,7 +402,7 @@ for (const seed of [7, 88, 4096])
     for (let run = 0; run < 1500; run += 1) {
       let said = ''
       for (let left = 1 + below(4); left > 0; left -= 1) said += `${pieces[below(pieces.length)]!()}${pick(COMPOSED_JOINS)}`
-      const shown = [redact(said), closingPart(said), ...view({ ...EMPTY, ask: said, waits: 1, waitingOn: said }, false, 9).map(line => line.text)]
+      const shown = [redact(said), closingPart(said), ...view({ ...EMPTY, ask: said, waits: 1, waitingOn: said }, false).map(line => line.text)]
       expect({ seed, run, said, shown, isLeaked: shown.join(' ').includes(CANARY) }).toEqual({ seed, run, said, shown, isLeaked: false })
     }
   })

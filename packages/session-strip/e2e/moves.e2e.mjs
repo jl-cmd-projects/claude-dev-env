@@ -122,6 +122,16 @@ describe('live moves', { concurrency: 8 }, () => {
     assert.ok(!JSON.stringify(tree).includes('Zq7'), textIn(tree))
   })
 
+  test('a new request closes the move that was open', async t => {
+    const set = await working(t, [calls(todos(...PLAN))])
+    await opened(set, 0)
+    await set.session.interrupt()
+    set.model.script('#next', [set.held().reply])
+    set.session.say('Rebuild the checkout page. #next')
+    const tree = await set.session.drawn(words => words.includes('⚑ Rebuild the checkout page'), WORKING)
+    assert.ok(!textIn(tree).includes('Close'), textIn(tree))
+  })
+
   test('nothing is drawn under a survey while the moves are there', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
     await opened(set, 0)

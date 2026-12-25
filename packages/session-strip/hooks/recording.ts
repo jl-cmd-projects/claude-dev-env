@@ -1,13 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Journal } from '../types'
+import type { Journal, Step } from '../types'
 import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
-import type { ToolAnswer, ToolCall } from './calls.ts'
+import type { PlanItem, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
-import { EMPTY_JOURNAL } from './steps.ts'
+import { EMPTY_JOURNAL, planIn } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
@@ -40,6 +40,15 @@ async function save($: EngineInterface, next: (current: Journal) => Journal): Pr
 
 export async function note($: EngineInterface, event: JournalEvent): Promise<void> {
   await save($, current => record(current, event))
+}
+
+export async function plannedSteps($: EngineInterface): Promise<PlanItem[]> {
+  return planIn(await read($, journal))
+}
+
+export async function restorePlan($: EngineInterface, steps: readonly Step[]): Promise<void> {
+  if ((await plannedSteps($)).length > 0) return
+  for (const { id, content, status } of steps) await note($, { kind: 'taskChanged', id, title: content, status })
 }
 
 export async function forget($: EngineInterface): Promise<void> {

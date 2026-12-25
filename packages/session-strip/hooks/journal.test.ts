@@ -68,6 +68,12 @@ test('work done after a step completes and before the next starts gets a group o
   expect(steps(tasked)).toEqual(['completed Build it', 'in_progress '])
 })
 
+test('the same plan sent twice keeps the same step under way, steps without words included', () => {
+  const items = [{ title: 'Drop it', status: 'deleted' }, { title: '', status: 'in_progress' }, { title: '', status: 'in_progress' }]
+  const once = run([{ kind: 'planned', items }])
+  expect(steps(run([{ kind: 'planned', items }], once))).toEqual(steps(once))
+})
+
 test('bug 6: one task at a time is under way', () => {
   const two = run([
     { kind: 'taskAdded', id: '1', title: 'Build it' },
@@ -76,15 +82,16 @@ test('bug 6: one task at a time is under way', () => {
     task('2', 'in_progress'),
   ])
   expect(steps(two)).toEqual(['paused Build it', 'in_progress Test it'])
-  expect(steps(run([task('2', 'completed')], two))).toEqual(['in_progress Build it', 'completed Test it'])
-  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['in_progress Build it'])
+  expect(steps(run([task('2', 'completed')], two))).toEqual(['paused Build it', 'completed Test it'])
+  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['paused Build it'])
 })
 
-test('deleting the current task keeps the work done in it, and new work goes to the task that resumes', () => {
+test('deleting the current task keeps the work done in it, and new work goes to the paused task', () => {
   const add = (id: string, title: string): JournalEvent => ({ kind: 'taskAdded', id, title })
   const only = run([add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
   const two = run([add('1', 'Build it'), task('1', 'in_progress'), add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
   expect(actions(run([task('2', 'deleted'), started('b', 'look', 'b')], two))).toEqual(['Test it: a passed', 'Build it: b running'])
+  expect(actions(run([task('2', 'deleted'), { kind: 'turnStarted' }, started('b', 'look', 'b')], two)).at(-1)).toBe('Build it: b running')
   const cleared = run([task('2', 'deleted')], only)
   expect([steps(cleared), cleared.currentStepId]).toEqual([['completed Test it'], ''])
   expect(steps(run([task('2', 'in_progress')], cleared))).toEqual(['completed Test it'])
@@ -92,7 +99,7 @@ test('deleting the current task keeps the work done in it, and new work goes to 
   expect(run([add('3', 'Unstarted'), task('3', 'deleted')], only).steps).toEqual(only.steps)
 })
 
-test('a new request starts over, a short follow-up keeps the goal, and unfinished steps stay', () => {
+test('a new request starts over, a short follow-up keeps the goal, and the steps of a plan stay', () => {
   const first = run([asked('Make the login test pass today'), planned('completed', 'in_progress'), started('read'), ended('read')])
   const followed = run([asked('yes')], first)
   expect([followed.ask, followed.goal]).toEqual([1, 'Make the login test pass today'])
@@ -101,7 +108,7 @@ test('a new request starts over, a short follow-up keeps the goal, and unfinishe
   expect(steps(next)).toEqual(['completed Step A', 'in_progress Step B'])
   expect(actions(next)).toEqual(['Step B: read passed'])
   const fresh = run([planned('completed'), asked('Write the release notes for Friday')], first)
-  expect([fresh.steps, fresh.actions, fresh.learned]).toEqual([[], [], ''])
+  expect([steps(fresh), fresh.actions, fresh.learned]).toEqual([['completed Step A'], [], ''])
 })
 
 test('two helpers started together each keep their own calls, whichever reports first', () => {

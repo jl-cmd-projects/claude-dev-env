@@ -1,4 +1,5 @@
 import type { Action, Journal, RecordStep } from '../types'
+import type { PlanItem } from './calls.ts'
 
 export type FreshAction = Omit<Action, 'ask' | 'stepId' | 'outcome' | 'helperCalls' | 'setbacks'>
 
@@ -22,6 +23,10 @@ export const EMPTY_JOURNAL: Journal = {
 
 const ACTIONS_KEPT = 400
 export const isUnfinishedPlan = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && step.status !== 'completed'
+
+export const isLeftOver = (step: RecordStep): boolean => step.isFromBefore === true && step.status === 'completed'
+
+export const planIn = (journal: Journal): PlanItem[] => journal.steps.filter(step => step.origin === 'plan').map(({ title, status }) => ({ title, status }))
 
 export const withStep = (journal: Journal, id: string, change: Partial<RecordStep>): Journal => ({
   ...journal,

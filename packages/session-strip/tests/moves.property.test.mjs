@@ -41,6 +41,12 @@ holds('there are one to three moves, each with its own id, words, and a bar piec
   assert.ok(doingOf(journal).trim() !== '')
 })
 
+test('steps of one name, or that differ only in what is hidden, each keep a row', () => {
+  const rows = (...items) => movesOf(record(EMPTY_JOURNAL, { kind: 'planned', items }), true).flatMap(move => move.steps.map(step => `${step.status} ${step.title}`))
+  assert.deepEqual(rows({ title: 'A', status: 'completed' }, { title: 'A', status: 'pending' }), ['completed A', 'pending A'])
+  assert.deepEqual(rows({ title: 'Rotate password: A', status: 'in_progress' }, { title: 'Rotate password: B', status: 'pending' }), ['in_progress Rotate password: [hidden]', 'pending Rotate password: [hidden]'])
+})
+
 test('an open move shows its current step, and presses for more bring back every step', () => {
   const steps = fc.array(fc.constantFrom('pending', 'completed'), { minLength: 1, maxLength: 40 })
   fc.assert(
