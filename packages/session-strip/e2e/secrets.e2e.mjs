@@ -19,9 +19,11 @@ const WRITTEN = [
   [`Find id ${CANARY}A1b2C3d4E5f6`, 'Find id [hidden]'],
   [`Run docker login -p ${CANARY}`, 'Run docker login -p [hidden]'],
   [`Check password\uff1a${CANARY}`, 'Check password:[hidden]'],
+  [`Set key="my ${CANARY}"`, 'Set key=[hidden]'],
+  [`Run curl -ubob\uff1a${CANARY} https://a.test`, 'Run curl -u[hidden] https://a.test'],
   [`Check passphrase\uff1a${CANARY}`, 'Check passphrase:[hidden]'],
 ]
-const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Add shouldRetryWhenHttp2Fails']
+const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Run docker run "-p"8080:80 alpine', 'Add shouldRetryWhenHttp2Fails']
 const finished = titles => calls(todos(...titles.map(title => [title, 'completed'])))
 const drawn = titles => ['⚙️ I am working', ...titles.map(title => `✓ ${title}`)].join(' ')
 const sent = request => JSON.stringify(request)
@@ -159,7 +161,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
   test('a secret joined to a quoted flag, in a call over many lines or after a wide sign is hidden', async t => {
     const set = await stage(t, { allow: 'TodoWrite', side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
     const step = `Run tool '-p'"my ${CANARY}"`
-    const closing = set.held({ say: `I ran setPassword(user, // don't log\n  "${CANARY}"\n) first.\nCheck password\uff1a${CANARY}. The deploy is still open.` })
+    const closing = set.held({ say: `I ran setPassword(user, // don't log\n  "${CANARY}"\n) first.\nCheck password\uff1a${CANARY}. The deploy is still open.\nThen setPassword(/* ${'x'.repeat(1020)} */ "${CANARY}")` })
     set.model.script('#go', [calls(todos([step, 'completed'])), closing.reply])
     set.session.say('sign in #go')
     await set.session.reads(drawn(["Run tool '-p'[hidden]"]), { isWorking: true })

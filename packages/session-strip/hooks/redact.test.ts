@@ -237,6 +237,9 @@ const TAGS_CALLS_AND_KEYS = [
   `key=value1${CANARY}`,
   `key="abc123 ${CANARY}"`,
   `key = \`abc123 ${CANARY}\``,
+  ...[`"my ${CANARY}"`, `'my ${CANARY}'`, `\`my ${CANARY}\``, `\u201cmy ${CANARY}\u201d`, `\u2018my ${CANARY}\u2019`, `\\"my ${CANARY}\\"`, `"my \\"${CANARY}\\""`].map(value => `key=${value}`),
+  ...['-ubob', '-sSubob', '-su bob', '--proxy-user bob', '--proxy-user=bob'].map(login => `fetch ${login}\uff1a${CANARY} a.test`),
+  ...[`/* ${'x'.repeat(1020)} */`, `// ${'x'.repeat(1020)}\n`, 'user, '.repeat(200)].map(first => `setPassword(${first} "${CANARY}")`),
   `token:  see\n${CANARY}`,
   `token: a\n\n  ${CANARY}`,
   `24"-p"/a1b2c3 ${CANARY}`,
@@ -299,6 +302,8 @@ for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBO
 const KEPT = [
   'Second pass: fix the lint errors',
   'Run the app with -p8080:80/udp.',
+  ...['8080:80', '"8080:80"', '53:53/udp'].map(ports => `Run docker run "-p"${ports} alpine`),
+  'Set key="row 12" in it',
   'Serve with `-p8080:80/udp` first',
   'Use -python3.12, then -project2 now',
   '\u4f7f\u7528"-p"\u53c2\u6570\uff0c\u7528-p\u53c2\u6570\u65f6\u7528Node18',
