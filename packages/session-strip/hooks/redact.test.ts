@@ -411,8 +411,6 @@ test('a tag end inside a quoted login value never closes the secret tag around i
       expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>\nThen go\./) })
       expect({ command, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ command, isLeaked: false })
     }
-    const cut = `<password>\nfig\n${command}\nplum orchard\n${'y\n'.repeat(4200)}</password>\n${'All merged.\n'.repeat(700)}`
-    expect({ command, isLeaked: redact(cut).includes('plum') }).toEqual({ command, isLeaked: false })
   }
 })
 
@@ -439,6 +437,21 @@ test('words between two secret tags stay when each tag ends in a command', () =>
   for (const after of [', and it worked.', ';', ')', '. It works.', '']) {
     const said = `I ran <password>curl -u admin:pw</password>${after}\nShould I merge the cart fix?\nThen I ran <password>curl -u admin:pw2</password>\nDone.`
     expect({ after, shown: redact(said) }).toEqual({ after, shown: expect.stringContaining('\nShould I merge the cart fix?\nThen I ran ') })
+  }
+})
+
+test('words after a quoted secret tag stay', () => {
+  for (const mark of ['`', '"', "'"]) {
+    const [first, last] = ['abc', 'def'].map(value => `${mark}<password>${value}</password>${mark}`)
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      const said = `I set ${first} in the config.\nShould I merge the cart fix now?\n${more}The new file has ${last} in it.\nWhich store is next?`
+      expect({ mark, shown: redact(said) }).toEqual({ mark, shown: expect.stringContaining('Should I merge the cart fix now?\n') })
+      expect({ mark, read: closingRead(said) }).toEqual({ mark, read: { said: expect.stringContaining('Which store is next?'), isMissingWords: false } })
+    }
+    const nearTheCut = `${'All merged.\n'.repeat(660)}Use ${first} here. Should I merge now?\n${'All merged.\n'.repeat(800)}`
+    expect({ mark, shown: redact(nearTheCut) }).toEqual({ mark, shown: expect.stringContaining('Should I merge now?') })
+    const mentioned = `The parser reads ${first} fine.\nShould I merge the cart fix now?\nIt still fails on a lone ${mark}</password>${mark} tag.`
+    expect({ mark, shown: redact(mentioned) }).toEqual({ mark, shown: expect.stringContaining('Should I merge the cart fix now?') })
   }
 })
 

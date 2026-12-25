@@ -135,7 +135,6 @@ const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const ONLY_A_TAG = new RegExp(`^${SECRET_TAG}$`)
 const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
-const VALUE_GOES_ON = /^[\w'"`]/
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -211,23 +210,17 @@ type Covered = 'plain' | 'value' | 'words'
 
 const endNames = (name: string): readonly string[] => [name, name.split(' ')[0]!].filter(each => each === name || ONLY_A_TAG.test(`<${each}>`))
 
-function secretsIn(text: string, saidTo = text.length): { spans: readonly Span[]; goingOn: readonly string[] } {
+function secretsIn(text: string, saidTo: number): readonly Span[] {
   const spans: Span[] = []
   const open: { names: readonly string[]; from: number }[] = []
-  const goingOn = new Map<string, Span>()
   for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
     if (name !== undefined) open.push({ names: endNames(name), from: at + tag.length })
     if (end === undefined) continue
     const closes = end.trimEnd()
     const its = open.findLastIndex(({ names }) => names.includes(closes))
-    const span = its === -1 ? goingOn.get(closes) : { from: open.splice(its, 1)[0]!.from, to: at, isCut: at >= saidTo }
-    goingOn.delete(closes)
-    if (span === undefined) continue
-    span.to = at
-    if (its !== -1) spans.push(span)
-    if (VALUE_GOES_ON.test(text.slice(at + tag.length))) goingOn.set(closes, span)
+    if (its !== -1) spans.push({ from: open.splice(its, 1)[0]!.from, to: at, isCut: at >= saidTo })
   }
-  return { spans, goingOn: [...goingOn.keys()] }
+  return spans
 }
 
 function partBefore(parts: readonly Part[], at: number): Part | undefined {
@@ -325,7 +318,7 @@ const joinedIn = (uncoded: string): string => withoutCodes(uncoded.replace(CONTR
 function hidden(text: string, addedEnds = ''): Masked {
   const uncoded = uncodedIn(`${text}${addedEnds}`)
   const joined = joinedIn(uncoded)
-  const said = { text: joined, wordCuts: [], secrets: secretsIn(joined, joined.length - addedEnds.length).spans }
+  const said = { text: joined, wordCuts: [], secrets: secretsIn(joined, joined.length - addedEnds.length) }
   const spaced = uncoded.replace(CONTROL, ' ')
   if (spaced === joined) return masked(said, new Set())
   const found = new Set<string>()
@@ -337,8 +330,7 @@ function hidden(text: string, addedEnds = ''): Masked {
 }
 
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
-  const said = joinedIn(uncodedIn(text))
-  const names = new Set([...Array.from(said.matchAll(OPEN_AT_THE_CUT), ([, name]) => [name!, name!.split(' ')[0]!]).reverse().flat(), ...secretsIn(said).goingOn])
+  const names = new Set(Array.from(joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT), ([, name]) => [name!, name!.split(' ')[0]!]).reverse().flat())
   if (names.size === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
