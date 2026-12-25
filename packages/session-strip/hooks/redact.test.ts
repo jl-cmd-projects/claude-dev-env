@@ -477,20 +477,13 @@ test('a secret tag with a hidden attribute stays hidden when a cut runs through 
 
 test('a placeholder in a login command opens no secret tag for a tag end named later', () => {
   for (const name of ['password', 'token', 'api key']) {
-    for (const command of ['mysql -u root -p', 'curl -u admin:', 'docker login -u me -p ']) {
-      for (const [before, after] of [['Run ', ' first.\n'], ['Run `', '` first.\n'], ['Run `', '`. '], ['Run ', ', please. '], ['Run:\n', '\n']]) {
-        const said = `${before}${command}<${name}>${after}Should I merge now?\nThe parser fails on a lone </${name}> tag.`
-        expect({ said, shown: redact(said) }).toEqual({ said, shown: expect.stringContaining('Should I merge now?\nThe parser fails on a lone ') })
+    for (const command of ['mysql -u root -p', 'curl -uadmin:', 'docker login -u me -p ']) {
+      for (const [before, after] of [['Run ', ' first.\n'], ['Run `', '` first.\n'], ['Run `', '`. '], ['<b>Run:</b>\n', '\n'], ...[' ', '@a.test ', '/main ', '|sh ', '.,;:!?)]}*_`""\'\' '].map(mark => ['Run ', `${mark}first. `])]) {
+        const said = `${before}${command}<${name}>${after}Should I merge now? The parser fails on a lone </${name}> tag.`
+        expect({ said, shown: redact(said) }).toEqual({ said, shown: expect.stringContaining('Should I merge now? The parser fails on a lone ') })
         expect({ said, read: closingRead(said) }).toEqual({ said, read: { said: expect.stringContaining('Should I merge now?'), isMissingWords: false } })
       }
     }
-  }
-})
-
-test('words between a login placeholder and a tag end on the same line stay', () => {
-  for (const command of ['mysql -u root -p', 'curl -u admin:']) {
-    const said = `Run ${command}<password> first. Should I merge now? The parser fails on a lone </password> tag.`
-    expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringContaining('Should I merge now? The parser fails on a lone ') })
   }
 })
 
@@ -499,6 +492,8 @@ test('words between a login placeholder and a tag end on a later line stay, what
     ['token', '`curl -u <token>:x-oauth-basic https://api.a.test/user`'],
     ['access-key', '`curl -u <access-key>:<secret-key> https://s3.a.test/x`'],
     ['token', 'git clone https://<token>:x-oauth-basic@a.test/a/b'],
+    ['token', 'git clone https://<token>@a.test/a/b'],
+    ['token', '{"authorization":"<token>"}'],
     ...['\u201d first', '\u2019 first', '\u2014it works', '\u2026', '`\u2019s dump', '`](docs/a.md)', '</code>', '<br>', '>dump.sql', '&& ls', ';ls'].map(after => ['password', `mysql -u root -p<password>${after}`]),
   ]) {
     const said = `Run ${login}.\nShould I merge now?\nThe parser fails on a lone </${name}> tag.`
@@ -513,6 +508,11 @@ test('a secret tag after a finished login command stays hidden when the secret h
     expect({ command, isLeaked: /plum|orchard/.test(redact(said)) }).toEqual({ command, isLeaked: false })
     expect({ command, isLeaked: /plum|orchard/.test(closingRead(said).said) }).toEqual({ command, isLeaked: false })
   }
+})
+
+test('a secret tag beside a finished login value stays hidden when its end is in a later command', () => {
+  const said = '{"authorization":"abc"}<secrets>\nplum orchard\ncurl -u admin:pw</secrets>'
+  expect(redact(said)).not.toContain('plum')
 })
 
 test('a tag named in a sentence never opens the secret tag that holds one of the same name', () => {

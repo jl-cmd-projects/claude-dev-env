@@ -136,7 +136,7 @@ const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const ONLY_A_TAG = new RegExp(`^${SECRET_TAG}$`)
 const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const AFTER_A_TAG_END = new RegExp(`${CLOSES_A_TAG}[^<>]*>$`)
-const VALUE_STARTS = /(?![@/|]|[.,;:!?)\]}"'`*_]+(?:\s|$))\S/y
+const VALUE_ON_ONE_LINE = /^(?![\s@/|]|[.,;:!?)\]}"'`*_]+\s)[^\n]*$/
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -224,8 +224,7 @@ function secretsIn(text: string, saidTo: number): readonly Span[] {
     if (its === -1) continue
     const opened = open.splice(its, 1)[0]!
     const isCut = at >= saidTo
-    VALUE_STARTS.lastIndex = opened.from
-    const holdsAValue = (VALUE_STARTS.test(text) && !text.slice(opened.from, at).includes('\n')) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
+    const holdsAValue = VALUE_ON_ONE_LINE.test(text.slice(opened.from, at)) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
     spans.push({ from: opened.from, to: at, tag: holdsAValue && !isCut ? undefined : opened.tag, isCut })
   }
   return spans
