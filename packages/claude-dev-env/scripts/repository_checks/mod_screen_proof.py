@@ -19,9 +19,9 @@ def collect_mod_screen_proof_findings(
 ) -> list[RepositoryFinding]:
     """Report unreviewed files, drawings, stand-ins, and drawing mods the app never runs.
 
-    A mod is the plugin folder around a JSON file under ``packages/`` that lists hook
-    ``modules``. The files those modules import are left alone. Any other file is a
-    test, plain text such as JSON, or a path that ALL_REVIEWED_PATHS names.
+    A mod is a plugin folder under ``packages/`` whose hook file lists ``modules``. The
+    files those modules import are left alone. Any other file is a test, plain text
+    such as JSON, or a path that ALL_REVIEWED_PATHS names.
     A script of the verify skill counts as a helper when it names a mod.
 
     ::
@@ -110,29 +110,45 @@ def _read_text(file_path: Path) -> str:
 def _modules_by_mod_prefix(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> dict[str, frozenset[str]]:
-    all_plugin_folders = {
-        each_path.removesuffix(screen_constants.PLUGIN_MANIFEST_SUFFIX)
+    all_folders = {
+        each_path.removesuffix(each_suffix)
+        for each_suffix in screen_constants.ALL_PLUGIN_FILE_SUFFIXES
         for each_path in all_tracked_paths
-        if each_path.endswith(screen_constants.PLUGIN_MANIFEST_SUFFIX)
+        if each_path.startswith(screen_constants.PACKAGES_PREFIX)
+        and each_path.endswith(each_suffix)
     }
-    modules_by_prefix: dict[str, frozenset[str]] = {}
-    for each_path in all_tracked_paths:
-        if (
-            not each_path.startswith(screen_constants.PACKAGES_PREFIX)
-            or not each_path.endswith(screen_constants.JSON_SUFFIX)
-            or not (repository_root / each_path).is_file()
-        ):
-            continue
-        modules = frozenset(
-            _joined(each_path, each)
-            for each in _listed_modules(_read_text(repository_root / each_path))
+    modules_by_prefix = {
+        f"{each_folder}/": frozenset(
+            _joined(each_path, each_module)
+            for each_path in _hook_files(repository_root, each_folder)
+            for each_module in _listed_modules(repository_root / each_path)
         )
-        if modules:
-            prefix = f"{_mod_folder(each_path, all_plugin_folders)}/"
-            modules_by_prefix[prefix] = (
-                modules_by_prefix.get(prefix, frozenset()) | modules
-            )
-    return modules_by_prefix
+        for each_folder in sorted(all_folders)
+    }
+    return {each: modules for each, modules in modules_by_prefix.items() if modules}
+
+
+def _hook_files(repository_root: Path, plugin_folder: str) -> list[str]:
+    """Name the files Claude Code reads a plugin's hook modules from.
+
+    ::
+
+        <plugin>/hooks/hooks.json                     -> read
+        a path under "hooks" in the plugin's manifest -> read
+        <plugin>/tests/fixture.json                   -> not read
+    """
+    named = _json_field(
+        repository_root / f"{plugin_folder}{screen_constants.PLUGIN_MANIFEST_SUFFIX}",
+        screen_constants.HOOKS_KEY,
+    )
+    return [
+        f"{plugin_folder}{screen_constants.HOOK_FILE_SUFFIX}",
+        *(
+            posixpath.normpath(f"{plugin_folder}/{each}")
+            for each in (named if isinstance(named, list) else [named])
+            if isinstance(each, str)
+        ),
+    ]
 
 
 def _joined(from_path: str, relative_path: str) -> str:
@@ -141,30 +157,21 @@ def _joined(from_path: str, relative_path: str) -> str:
     )
 
 
-def _mod_folder(settings_path: str, all_plugin_folders: set[str]) -> str:
-    folder = PurePosixPath(settings_path).parent
-    for each_folder in (folder, *folder.parents):
-        if str(each_folder) in all_plugin_folders:
-            return str(each_folder)
-    is_package = f"{folder.parent}/" == screen_constants.PACKAGES_PREFIX
-    return str(folder if is_package else folder.parent)
-
-
-def _listed_modules(json_text: str) -> list[str]:
+def _json_field(file_path: Path, key: str) -> object:
+    if not file_path.is_file():
+        return None
     try:
-        settings = json.loads(json_text)
-    except (ValueError, RecursionError):
-        return []
-    listed = (
-        settings.get(screen_constants.MODULES_KEY)
-        if isinstance(settings, dict)
-        else None
-    )
-    if not isinstance(listed, list):
-        return []
+        settings = json.loads(_read_text(file_path))
+    except ValueError:
+        return None
+    return settings.get(key) if isinstance(settings, dict) else None
+
+
+def _listed_modules(hook_file: Path) -> list[str]:
+    listed = _json_field(hook_file, screen_constants.MODULES_KEY)
     return [
         each
-        for each in listed
+        for each in (listed if isinstance(listed, list) else [])
         if isinstance(each, str)
         and PurePosixPath(each).suffix in screen_constants.ALL_MODULE_SUFFIXES
     ]
@@ -216,11 +223,8 @@ def _helper_message(relative_path: str, file_text: str) -> str | None:
         and not screen_constants.TEST_FILE_PATTERN.search(relative_path)
     ):
         return screen_constants.UNREVIEWED_FILE_MESSAGE
-    is_saving_a_picture = screen_constants.PICTURE_FILE_PATTERN.search(
-        file_text
-    ) and screen_constants.SAVING_CALL_PATTERN.search(file_text)
     if (
-        is_saving_a_picture
+        _is_saving_a_picture(file_text)
         or screen_constants.PICTURE_TOOL_PATTERN.search(file_text)
         or screen_constants.MARKUP_PATTERN.search(file_text)
     ):
@@ -231,3 +235,31 @@ def _helper_message(relative_path: str, file_text: str) -> str | None:
     ):
         return screen_constants.STAND_IN_MESSAGE
     return None
+
+
+def _is_saving_a_picture(file_text: str) -> bool:
+    """Tell whether a call in a file that names a picture may save it.
+
+    ::
+
+        writeFileSync('strip.png', rows)                       -> True
+        writeFileSync(target, rows), with no value for target  -> True
+        writeFileSync('manifest.json', '{"icon": "logo.png"}') -> False
+    """
+    if not screen_constants.PICTURE_FILE_PATTERN.search(file_text):
+        return False
+    if screen_constants.SAVING_CALL_PATTERN.search(file_text):
+        return True
+    all_assigned = screen_constants.ASSIGNMENT_PATTERN.findall(file_text)
+    return any(
+        _may_be_a_picture(each_target, all_assigned)
+        for each_target in screen_constants.WRITE_TARGET_PATTERN.findall(file_text)
+    )
+
+
+def _may_be_a_picture(target: str, all_assigned: Sequence[tuple[str, str]]) -> bool:
+    all_words = set(screen_constants.WORD_PATTERN.findall(target))
+    all_known = [target, *(text for name, text in all_assigned if name in all_words)]
+    if any(map(screen_constants.PICTURE_FILE_PATTERN.search, all_known)):
+        return True
+    return not any(map(screen_constants.OTHER_FILE_PATTERN.search, all_known))

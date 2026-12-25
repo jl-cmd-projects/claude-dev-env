@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 
 PACKAGES_PREFIX = "packages/"
-JSON_SUFFIX = ".json"
 MODULES_KEY = "modules"
+HOOKS_KEY = "hooks"
+HOOK_FILE_SUFFIX = "/hooks/hooks.json"
 PLUGIN_MANIFEST_SUFFIX = "/.claude-plugin/plugin.json"
+ALL_PLUGIN_FILE_SUFFIXES = (HOOK_FILE_SUFFIX, PLUGIN_MANIFEST_SUFFIX)
 TEST_FILE_PATTERN = re.compile(r"\.test\.[cm]?[jt]sx?$")
 PLAIN_FILE_PATTERN = re.compile(r"(?:\.(?:json|md)|\.d\.ts|/(?:LICENSE|\.gitignore))$")
 VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
@@ -49,9 +51,15 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"|\bcreateCanvas\s*\(|\brenderTo(?:Static|String)"
 )
 PICTURE_FILE_PATTERN = re.compile(r"\.(?:avif|bmp|gif|html?|jpe?g|pdf|png|svg|webp)\b")
+OTHER_FILE_PATTERN = re.compile(r"""[\w}]\.[a-z]\w{0,9}['"`]""")
 SAVING_CALL_PATTERN = re.compile(
-    r"(?:\b\w*[wW]rite\w*|\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*)\s*\("
+    r"(?:\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*)\s*\("
 )
+WRITE_TARGET_PATTERN = re.compile(
+    r"\b\w*[wW]rite\w*\s*\(((?:[^(),]|\((?:[^()]|\([^()]*\))*\))*)"
+)
+ASSIGNMENT_PATTERN = re.compile(r"\b(\w+)\s*=(?![=>])([^;\n]+)")
+WORD_PATTERN = re.compile(r"\w+")
 MARKUP_PATTERN = re.compile(
     r"<[a-z]+\s[^<>]{0,200}?\b(?:class|color|fill|height|stroke|style|width)"
     r"""\s?=\s?["']?[^<>"'`]{0,200}(?:\$\{|['"`]\s?\+)"""
