@@ -20,8 +20,9 @@ def collect_mod_screen_proof_findings(
     """Report unreviewed files, drawings, stand-ins, and drawing mods the app never runs.
 
     A mod is a plugin folder under ``packages/`` whose hook file lists ``modules``. The
-    files those modules import are left alone. Any other file is a test, plain text
-    such as JSON, or a path that ALL_REVIEWED_PATHS names.
+    files those modules load are left alone, except a test; an import of types alone
+    loads nothing. Any other file is a test, plain text such as JSON, or a path that
+    ALL_REVIEWED_PATHS names.
     A script of the verify skill counts as a helper when it names a mod.
 
     ::
@@ -185,7 +186,10 @@ def _find_helpers(
     return [
         RepositoryFinding(CHECK_ID_MOD_SCREEN_PROOF, each_path, message)
         for each_path, each_text in text_by_path.items()
-        if each_path not in all_shipped_paths
+        if (
+            each_path not in all_shipped_paths
+            or screen_constants.TEST_FILE_PATTERN.search(each_path)
+        )
         and (message := _helper_message(each_path, each_text))
     ]
 
@@ -200,9 +204,12 @@ def _shipped_paths(
         if path is None or path in shipped_paths:
             continue
         shipped_paths.add(path)
+        loading_text = screen_constants.UNLOADED_IMPORT_PATTERN.sub(
+            "", text_by_path[path]
+        )
         waiting_paths.extend(
             _joined(path, each)
-            for each in screen_constants.OWN_IMPORT_PATTERN.findall(text_by_path[path])
+            for each in screen_constants.OWN_IMPORT_PATTERN.findall(loading_text)
         )
     return shipped_paths
 

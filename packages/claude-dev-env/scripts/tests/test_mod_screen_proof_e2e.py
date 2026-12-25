@@ -126,6 +126,28 @@ _STAND_INS = {
     "packages/strip/hooks/spy.test.mjs": "sinon.stub(api)",
     "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
+_LINES_THAT_LOAD_NO_FILE = (
+    "import type { Row } from './braces.ts'",
+    "import type Rows from './single.ts'",
+    "import type * as shapes from './star.ts'",
+    "import { type Row as Line, type Mark, } from './inline.ts'",
+    "export type { Row }\n  from './passed.ts'",
+    "export type * from './spread.ts'",
+    "type Look = typeof import('./queried.ts')",
+    "type Tone = import('./reached.ts').Tone",
+    "// import './noted.ts'",
+    "/*\n * import './blocked.ts'\n */",
+)
+_LINES_THAT_LOAD_A_FILE = (
+    "import type from './named-type.ts'",
+    "import type, { size } from './paired.ts'",
+    "import { type as kind } from './renamed.ts'",
+    "import { type Row, draw } from './mixed.ts'",
+    "export type Row = string",
+    "export { rows } from './after-type.ts'",
+    "import('./later.ts').then(show)",
+    "const all = 'src/**'; import './starred.ts'; const end = '**/'",
+)
 _UNREVIEWED = "defect: this check finds no module of the mod that imports this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
 _STAND_IN = "defect: this file mocks a call or answers as a server in place of the thing under test"
@@ -176,6 +198,45 @@ def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(
         dict.fromkeys(_UNREVIEWED_FILES, _UNREVIEWED)
         | dict.fromkeys(_DRAWINGS, _OWN_PICTURE)
         | dict.fromkeys(_STAND_INS, _STAND_IN),
+    )
+
+
+def _files_named_in(all_lines: tuple[str, ...]) -> dict[str, str]:
+    all_names = re.findall(r"'\./([\w-]+\.ts)'", "\n".join(all_lines))
+    return {
+        f"packages/strip/hooks/{each}": "createCanvas(320, 40)" for each in all_names
+    }
+
+
+def test_should_clear_only_a_file_that_the_mod_loads(tmp_path: Path) -> None:
+    unloaded_files = _files_named_in(_LINES_THAT_LOAD_NO_FILE)
+    test_files = {
+        "packages/strip/hooks/kit.test.ts": "createCanvas(320, 40)",
+        "packages/strip/hooks/look.test.ts": "createCanvas(320, 40)",
+    }
+    register_path = "packages/strip/hooks/register.tsx"
+    register_text = "\n".join(
+        (
+            _MOD_FILES[register_path],
+            *_LINES_THAT_LOAD_NO_FILE,
+            *_LINES_THAT_LOAD_A_FILE,
+            "import type { Kit } from './kit.test.ts'",
+            "import { look } from './look.test.ts'",
+        )
+    )
+    _assert_refused(
+        _commit_files(
+            tmp_path,
+            {
+                **_MOD_FILES,
+                **unloaded_files,
+                **_files_named_in(_LINES_THAT_LOAD_A_FILE),
+                **test_files,
+                register_path: register_text,
+            },
+        ),
+        dict.fromkeys(unloaded_files, _UNREVIEWED)
+        | dict.fromkeys(test_files, _OWN_PICTURE),
     )
 
 

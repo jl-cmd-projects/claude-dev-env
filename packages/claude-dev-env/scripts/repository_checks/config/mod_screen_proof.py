@@ -39,6 +39,17 @@ BUILT_SUFFIX = ".js"
 OWN_IMPORT_PATTERN = re.compile(
     r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
 )
+UNLOADED_IMPORT_PATTERN = re.compile(
+    r"^[ \t]*//.*|^[ \t]*/\*[\s\S]*?(?:\*/|\Z)"
+    r"|\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
+    r"|\s+(?!from\s*['\"])[\w$]+)"
+    r"|\s*\{\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?"
+    r"(?:\s*,\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?)*\s*,?\s*\})"
+    r"\s*from\s*['\"][^'\"\n]+['\"]"
+    r"|\btypeof\s+import\s*\([^()]*\)"
+    r"|\bimport\s*\([^()]*\)\s*\.\s*(?!catch\b|finally\b|then\b|\s)",
+    re.MULTILINE,
+)
 
 PICTURE_TOOL_PATTERN = re.compile(
     r"""(?:(?:\b(?:from|import|require|resolve)|\))\s*(?:\(\s*)?['"`]"""
