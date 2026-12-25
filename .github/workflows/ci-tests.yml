@@ -440,15 +440,15 @@ jobs:
 
   committed-tree:
     name: Check the committed tree from the event merge base
-    needs: desktop-app
+    needs: [changes, desktop-app]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Refuse a mod that the desktop app did not prove
-        if: needs.desktop-app.result != 'success' && needs.desktop-app.result != 'skipped'
+        if: needs.desktop-app.result != 'success' && (needs.desktop-app.result != 'skipped' || needs.changes.outputs.desktop_app != 'false')
         run: |
-          echo "::error::The desktop-app job did not pass. Read its log. If the app ran, open the desktop-app-windows artifact."
+          echo "::error::The desktop-app job did not pass, or the changes job failed and it never ran. Read the log of each. If the app ran, open the desktop-app-windows artifact."
           exit 1
 
       - uses: actions/checkout@v5

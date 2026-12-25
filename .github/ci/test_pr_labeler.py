@@ -1294,14 +1294,17 @@ class TestCommittedTreeContinuousIntegration:
         )
         assert committed_tree_job.get("if") == "always()"
 
-    def should_fail_the_required_job_when_the_desktop_app_job_fails(self) -> None:
+    def should_fail_the_required_job_unless_the_desktop_app_job_passed_or_was_not_needed(
+        self,
+    ) -> None:
         _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
         committed_tree_job = _workflow_job(parsed_workflow, "committed-tree")
         first_step = committed_tree_job["steps"][0]
-        assert committed_tree_job["needs"] == "desktop-app"
+        assert committed_tree_job["needs"] == ["changes", "desktop-app"]
         assert first_step["if"] == (
             "needs.desktop-app.result != 'success'"
-            " && needs.desktop-app.result != 'skipped'"
+            " && (needs.desktop-app.result != 'skipped'"
+            " || needs.changes.outputs.desktop_app != 'false')"
         )
         assert "exit 1" in first_step["run"]
 

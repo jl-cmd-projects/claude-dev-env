@@ -41,6 +41,7 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
     "packages/session-strip/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/session-strip/hooks/register.tsx": "on('tool.call', keep)",
+    ".agents/skills/verify/scripts/striped.mjs": "createServer(answer('pin-strip'))",
     "packages/strip/.vscode/settings.json": '{ "modules": "all" } // a note',
     "packages/strip/deep.json": "[" * 200_000,
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
@@ -114,10 +115,10 @@ _STAND_INS = {
 }
 _UNREVIEWED = "defect: this check finds no module of the mod that imports this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
-_STAND_IN = (
-    "defect: this file mocks a call or answers as a server in place of the thing under test"
-)
+_STAND_IN = "defect: this file mocks a call or answers as a server in place of the thing under test"
 _NO_APP_RUN = "defect: the mod draws on screen and has no e2e/desktop-app.json"
+_NO_READ_PLACE = "defect: the mod draws on screen and never names AbovePrompt"
+_OUTSIDE_APP_JOB = "defect: the mod draws on screen from a folder that the desktop-app CI job does not run"
 
 
 def _commit_files(tmp_path: Path, all_files: dict[str, str]) -> Path:
@@ -183,26 +184,27 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         "packages/kit/samples/tock/.claude-plugin/plugin.json": "{}",
         "packages/kit/samples/tock/a/b/hooks.json": _NAMES_A_MODULE,
         "packages/kit/samples/tock/a/b/register.tsx": "on('ui.render', draw)",
+        "packages/kit/samples/tock/e2e/desktop-app.json": "[]",
+        "packages/claude-dev-env/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/claude-dev-env/hooks/register.tsx": "$.ui.toast('done')",
         "packages/lone/hooks.json": _NAMES_A_MODULE,
         "packages/lone/register.tsx": "on('ui.render', draw)",
     }
     del all_files["packages/strip/e2e/desktop-app.json"]
     _assert_refused(
         _commit_files(tmp_path, all_files),
-        dict.fromkeys(
-            (
-                "packages/dusk",
-                "packages/kit/samples/tock",
-                "packages/light",
-                "packages/lone",
-                "packages/strip",
-                "packages/tail",
-                "packages/tick",
-                "packages/tray",
-                "packages/whole",
-            ),
-            _NO_APP_RUN,
-        ),
+        {
+            "packages/claude-dev-env": _OUTSIDE_APP_JOB,
+            "packages/dusk": _NO_READ_PLACE,
+            "packages/kit/samples/tock": _OUTSIDE_APP_JOB,
+            "packages/light": _NO_READ_PLACE,
+            "packages/lone": _NO_READ_PLACE,
+            "packages/strip": _NO_APP_RUN,
+            "packages/tail": _NO_READ_PLACE,
+            "packages/tick": _NO_READ_PLACE,
+            "packages/tray": _NO_READ_PLACE,
+            "packages/whole": _NO_READ_PLACE,
+        },
     )
 
 

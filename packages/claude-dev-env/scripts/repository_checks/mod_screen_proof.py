@@ -51,19 +51,32 @@ def collect_mod_screen_proof_findings(
             text_by_path = _naming_a_mod(text_by_path, modules_by_prefix)
         shipped_paths = _shipped_paths(text_by_path, each_modules)
         all_findings.extend(_find_helpers(text_by_path, shipped_paths))
+        all_shipped_texts = [text_by_path[each] for each in shipped_paths]
         calls_path = f"{each_prefix}{screen_constants.SCREEN_CALLS_RELATIVE_PATH}"
-        if calls_path not in all_tracked_paths and any(
-            screen_constants.DRAWING_PATTERN.search(text_by_path[each_path])
-            for each_path in shipped_paths
-        ):
+        message = _app_run_message(
+            each_prefix, all_shipped_texts, calls_path in all_tracked_paths
+        )
+        if message:
             all_findings.append(
                 RepositoryFinding(
-                    CHECK_ID_MOD_SCREEN_PROOF,
-                    each_prefix.rstrip("/"),
-                    screen_constants.MISSING_SCREEN_CALLS_MESSAGE,
+                    CHECK_ID_MOD_SCREEN_PROOF, each_prefix.rstrip("/"), message
                 )
             )
     return all_findings
+
+
+def _app_run_message(
+    prefix: str, all_shipped_texts: Sequence[str], has_screen_calls: bool
+) -> str | None:
+    if not any(map(screen_constants.DRAWING_PATTERN.search, all_shipped_texts)):
+        return None
+    if not screen_constants.APP_JOB_FOLDER_PATTERN.fullmatch(prefix):
+        return screen_constants.OUTSIDE_APP_JOB_MESSAGE
+    if has_screen_calls:
+        return None
+    if any(map(screen_constants.READ_PLACE_PATTERN.search, all_shipped_texts)):
+        return screen_constants.MISSING_SCREEN_CALLS_MESSAGE
+    return screen_constants.UNREAD_PLACE_MESSAGE
 
 
 def _text_by_path(
@@ -81,12 +94,12 @@ def _text_by_path(
 def _naming_a_mod(
     text_by_path: dict[str, str], all_mod_prefixes: Iterable[str]
 ) -> dict[str, str]:
-    all_names = [PurePosixPath(each_prefix).name for each_prefix in all_mod_prefixes]
+    all_names = {PurePosixPath(each_prefix).name for each_prefix in all_mod_prefixes}
     return {
         each_path: each_text
         for each_path, each_text in text_by_path.items()
         if screen_constants.MOD_MENTION_PATTERN.search(each_text)
-        or any(each_name in each_text for each_name in all_names)
+        or not all_names.isdisjoint(screen_constants.NAME_PATTERN.findall(each_text))
     }
 
 

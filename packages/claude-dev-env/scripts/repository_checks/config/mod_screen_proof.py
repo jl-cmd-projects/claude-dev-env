@@ -16,7 +16,10 @@ DRAWING_PATTERN = re.compile(
     r"""['"`]ui\.(?:render|\*)['"`]"""
     r"|\bui\.(?:open|resolve|status|toast)\s*\(|\btheme\.set\s*\("
 )
+READ_PLACE_PATTERN = re.compile(r"\bAbovePrompt")
+APP_JOB_FOLDER_PATTERN = re.compile(r"packages/(?!claude-dev-env/)[^/]+/")
 MOD_MENTION_PATTERN = re.compile(r"\bAbovePrompt|\bui\.render\b|--plugin-dir\b")
+NAME_PATTERN = re.compile(r"[\w-]+")
 ALL_MODULE_SUFFIXES: frozenset[str] = frozenset(
     {".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
 )
@@ -83,12 +86,6 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/teardown.e2e.mjs",
         "packages/session-strip/e2e/terminal.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",
-        "packages/session-strip/hooks/calls.ts",
-        "packages/session-strip/hooks/helpers.ts",
-        "packages/session-strip/hooks/journal.ts",
-        "packages/session-strip/hooks/places.ts",
-        "packages/session-strip/hooks/plain.ts",
-        "packages/session-strip/hooks/steps.ts",
     }
 )
 
@@ -117,6 +114,17 @@ STAND_IN_MESSAGE = (
     "defect: this file mocks a call or answers as a server in place of the thing under test; "
     f"delete it and drive the shipped app and Claude Code with `{SCREEN_COMMAND}`; "
     f"{FALSE_MATCH_ADVICE}"
+)
+OUTSIDE_APP_JOB_MESSAGE = (
+    "defect: the mod draws on screen from a folder that the desktop-app CI job does not "
+    "run; move the mod to its own folder directly in packages/, then run "
+    f"`{SCREEN_COMMAND}`"
+)
+UNREAD_PLACE_MESSAGE = (
+    "defect: the mod draws on screen and never names AbovePrompt, the one place that "
+    "verify-desktop-app.mjs reads; teach that command to read the place this mod draws in, "
+    f"add the place to READ_PLACE_PATTERN in {CONSTANTS_PATH}, then add "
+    f"e2e/desktop-app.json and run `{SCREEN_COMMAND}`"
 )
 MISSING_SCREEN_CALLS_MESSAGE = (
     "defect: the mod draws on screen and has no e2e/desktop-app.json, so CI never runs the "
