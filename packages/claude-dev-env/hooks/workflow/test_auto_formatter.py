@@ -13,7 +13,6 @@ import functools
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -175,8 +174,6 @@ def test_file_the_formatter_leaves_alone_adds_no_note(git_repository: Path) -> N
     assert _run_hook("Write", clean_file).stdout == ""
 
 
-@pytest.mark.skipif(shutil.which("npx") is None, reason="npx is not installed")
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in prettier is a shell script")
 @pytest.mark.parametrize("session_folder", [".", "web"])
 @pytest.mark.parametrize("config_folder", [".", "web", "web/source"])
 def test_prettier_runs_from_the_project_that_holds_the_ignore_file(
@@ -187,11 +184,15 @@ def test_prettier_runs_from_the_project_that_holds_the_ignore_file(
     source_file.parent.mkdir(parents=True)
     source_file.write_text("const a = 1\n", encoding="utf-8")
     (project_folder / ".prettierignore").write_text("generated/\n", encoding="utf-8")
+    (project_folder / "package.json").write_text("{}", encoding="utf-8")
     (git_repository / config_folder / ".prettierrc").write_text("{}", encoding="utf-8")
-    project_prettier = project_folder / "node_modules" / ".bin" / "prettier"
-    project_prettier.parent.mkdir(parents=True)
+    bin_folder = project_folder / "node_modules" / ".bin"
+    bin_folder.mkdir(parents=True)
+    project_prettier = bin_folder / "prettier"
     project_prettier.write_text('#!/bin/sh\npwd -P > "$2"\n', encoding="utf-8")
     project_prettier.chmod(0o755)
+    if os.name == "nt":
+        (bin_folder / "prettier.cmd").write_text('@echo off\r\ncd > "%~2"\r\n', encoding="utf-8")
 
     _run_hook("Write", source_file, session_directory=git_repository / session_folder)
 
