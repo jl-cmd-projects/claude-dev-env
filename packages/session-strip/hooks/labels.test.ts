@@ -49,7 +49,7 @@ test('the goal, the current work and the moves take the words given, cut to thei
 
 test('no filler, chat or first person reaches the row', () => {
   const chat = ["I'll need more information first", 'Thanks, that looks good', 'We should look again']
-  const filler = 'Making changes|Running checks|Checking results|Writing code|Editing files|Fixing it|Planning steps|Finishing up|Preparing|Unknown|Not known|Nothing yet|None|Continuing work|Working on request|Understanding the request|Working on it|Setup|Checking|Checking it works'.split('|')
+  const filler = 'Making changes|Running checks|Checking results|Writing code|Editing files|Fixing it|Planning steps|Finishing up|Preparing|Unknown|Not known|Nothing yet|None|Continuing work|Working on request|Understanding the request|Working on it|Setup|Checking|Checking it works|Explore codebase|Verify solution|Not specified|TBD|Next steps'.split('|')
   for (const said of ['', ...chat, ...filler]) {
     const journal = worded(PLAN, { ...WORDS, adds: said, now: said, moves: WORDS.moves.map(move => ({ ...move, label: said })), steps: [{ number: 2, label: said }], group: said })
     expect([said, goalOf(journal), doingOf(journal), movesOf(journal, true), journal.steps]).toEqual([said, goalOf(PLAN), doingOf(PLAN), movesOf(PLAN, true), PLAN.steps])
@@ -76,22 +76,33 @@ test('a move with no steps is left out, and names already given stay when the pl
   const regrown = (...cited: number[][]) => worded(grown, { ...WORDS, moves: cited.map((steps, at) => ({ label: ['Study old names', 'Swap the names', 'Tell the team'][at], steps })) }).moves
   const [first, second] = spare.moves
   for (const cited of [[[1], [2], [3]], [[2], [1], [3]], [[], [], [3]]]) expect(regrown(...cited)).toEqual([first, second, { label: 'Tell team', stepIds: [grown.steps[2]?.id] }])
-  expect(regrown([3]).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed'])
+  expect(regrown([3])).toEqual([first, second, { label: 'Study old names', stepIds: [grown.steps[2]?.id] }])
+  expect(regrown([1, 2], [3]).map(move => move.label)).toEqual(['Study old names', 'Swap names'])
+})
+
+test('work added to a plan goes under the move the reply names for it', () => {
+  const start = worded(PLAN, WORDS)
+  const grown = record(start, planned(...PLAN.steps.map(step => step.title), 'Write the release note', 'Tell the support team'))
+  const reply = (...moves: [string, number[]][]) => worded(grown, { ...WORDS, moves: moves.map(([label, steps]) => ({ label, steps })) }).moves
+  const joined = reply(['Find the lost visits', [1]], ['Keep people signed in', [2, 3]], ['Announce longer visits', [4, 5, 5, 9]])
+  expect(joined.map(move => [move.label, move.stepIds.length])).toEqual([['Find lost visits', 1], ['Keep people signed', 2], ['Announce longer visits', 2]])
+  expect(reply(['Announce longer visits', [4, 5]])).toEqual(start.moves)
 })
 
 test('words the row would refuse leave room for a better reply', () => {
   const refused = worded(PLAN, { ...WORDS, adds: 'Clear reason the nightly backup runs slow', learned: '""' })
   expect([refused.adds, refused.learned]).toEqual(['', ''])
-  expect(goalOf(worded(refused, { ...WORDS, adds: 'Working menu buttons on phones' }))).toBe('Menu buttons on phones')
+  for (const said of ['Working menu buttons on phones', 'Adds menu buttons on phones']) expect(goalOf(worded(refused, { ...WORDS, adds: said }))).toBe('Menu buttons on phones')
 })
 
-test('without a plan, moves that share a word leave room for a better reply', () => {
-  const start = run(asked())
-  const shared = ['Read export code', 'Fix export button', 'Test spreadsheets'].map(label => ({ label, steps: [] }))
-  const waiting = worded(start, { ...WORDS, moves: shared })
-  expect([waiting.moves, worded(start, { ...WORDS, moves: WORDS.moves.slice(0, 2) }).moves]).toEqual([[], []])
-  const named = ['Find lost visits', 'Keep people signed', 'Try the page']
-  expect(movesOf(worded(waiting, { ...WORDS, moves: named.map(label => ({ label, steps: [] })) }), true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try page'])
+test('without a plan, a move that repeats a word or names nothing takes the plain name of its place', () => {
+  const named = (...labels: string[]) => worded(run(asked()), { ...WORDS, moves: labels.map(label => ({ label, steps: [] })) })
+  const shown = (...labels: string[]) => movesOf(named(...labels), true).map(move => move.label)
+  const plain = shown()
+  expect(shown('Find lost visits', 'Keep people signed', 'Try the page')).toEqual(['Find lost visits', 'Keep people signed', 'Try page'])
+  expect(shown('Read export code', 'Fix button', 'Test export')).toEqual(['Read export code', 'Fix button', plain[2]])
+  expect(shown('Read the notes', 'Making changes', 'Try the page')).toEqual(['Read notes', plain[1], 'Try page'])
+  for (const few of [['Read export code', 'Fix button'], ['Read export code', 'Fix export', 'Test export'], ['Check the login page', 'Fix button', 'Making changes']]) expect(named(...few).moves).toEqual([])
 })
 
 test('a finished plan is left out of the next request, whose moves need no steps', () => {
@@ -113,7 +124,10 @@ test('move names outlive the next update of a plan that replaced another', () =>
   expect(worded(replaced, { ...WORDS, moves: WORDS.moves.map(move => ({ ...move, steps: [1] })) }).moves).toEqual([])
   const steps = [[1], [2, 3], [4, 5]]
   const journal = worded(replaced, { ...WORDS, moves: WORDS.moves.map((move, at) => ({ ...move, steps: steps[at] })) })
-  for (const held of [journal, record(journal, plan)]) expect(movesOf(held, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try signing in'])
+  const grown = record(journal, planned('Extend the session cookie', 'Rewrite the login form', 'Run the login tests', 'Publish the page', 'Tell the team'))
+  const regrown = worded(grown, { ...WORDS, moves: WORDS.moves.map((move, at) => ({ ...move, steps: [...(steps[at] ?? []), 6] })) })
+  expect(regrown.moves.map(move => move.stepIds.length)).toEqual([1, 2, 2])
+  for (const held of [journal, record(journal, plan), regrown]) expect(movesOf(held, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try signing in'])
 })
 
 test('words once given stay, and moves come whole or not at all', () => {
