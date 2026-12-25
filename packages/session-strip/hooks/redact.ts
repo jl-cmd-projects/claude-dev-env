@@ -237,7 +237,7 @@ function partBefore(parts: readonly Part[], at: number): Part | undefined {
 }
 
 function carried(parts: readonly Part[], { from, to, cutTag }: Span): readonly Span[] {
-  if (cutTag !== undefined && (partBefore(parts, from)?.end ?? cutTag) > cutTag) return []
+  if (cutTag !== undefined && (partBefore(parts, cutTag + 1)?.end ?? cutTag) > cutTag) return []
   return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), cutTag: cutTag === undefined ? undefined : moved(parts, cutTag, 'from') }]
 }
 

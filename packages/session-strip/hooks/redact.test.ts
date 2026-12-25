@@ -465,6 +465,16 @@ test('a placeholder with a space in a login command takes no words of a long mes
   }
 })
 
+test('a secret tag with a hidden attribute stays hidden when a cut runs through its last command', () => {
+  for (const open of ['<password key="abc123xyz">', '<token secret="abc123xyz">']) {
+    for (const last of ['mysql -p"abc', 'Authorization: abc']) {
+      const name = open.slice(1, open.indexOf(' '))
+      const cut = `${open}\nplum orchard\n${'y'.repeat(7998 - open.length - 14 - last.length)}\n${last} https://a.test\n</${name}>`
+      expect({ open, last, isLeaked: redact(cut).includes('plum') }).toEqual({ open, last, isLeaked: false })
+    }
+  }
+})
+
 test('a tag name said earlier never opens the secret tag around a hidden command', () => {
   for (const name of ['token', 'password', 'x:password']) {
     const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`
