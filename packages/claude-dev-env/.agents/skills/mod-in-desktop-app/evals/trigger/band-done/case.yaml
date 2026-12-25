@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: band-done
+tags: [should-load]
+context:
+  scaffold_script: workspace.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: >-
+    Is the band in packages/session-strip done? It is a Claude Code mod that draws a row above the message box. I want to tell the team that it looks right.
+graders:
+  - name: loads-the-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?mod-in-desktop-app"'
+    min: 1
+    arm: both

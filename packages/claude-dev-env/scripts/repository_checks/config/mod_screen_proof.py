@@ -12,7 +12,10 @@ PLUGIN_MANIFEST_SUFFIX = "/.claude-plugin/plugin.json"
 ALL_PLUGIN_FILE_SUFFIXES = (HOOK_FILE_SUFFIX, PLUGIN_MANIFEST_SUFFIX)
 TEST_FILE_PATTERN = re.compile(r"\.test\.[cm]?[jt]sx?$")
 PLAIN_FILE_PATTERN = re.compile(r"(?:\.(?:json|md)|\.d\.ts|/(?:LICENSE|\.gitignore))$")
-VERIFY_SCRIPTS_PREFIX = ".agents/skills/verify/scripts/"
+DRIVER_SCRIPTS_PREFIX = (
+    "packages/claude-dev-env/.agents/skills/mod-in-desktop-app/scripts/"
+)
+ALL_DRIVER_PREFIXES = (".agents/skills/verify/scripts/", DRIVER_SCRIPTS_PREFIX)
 SCREEN_CALLS_RELATIVE_PATH = "e2e/desktop-app.json"
 DRAWING_PATTERN = re.compile(
     r"""['"`]ui\.(?:render|\*)['"`]"""
@@ -96,7 +99,7 @@ ALL_EARLIER_STAND_IN_PATHS: frozenset[str] = frozenset(
 )
 ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
     {
-        ".agents/skills/verify/scripts/desktop-app/observer/hooks/register.tsx",
+        f"{DRIVER_SCRIPTS_PREFIX}desktop-app/observer/hooks/register.tsx",
         ".agents/skills/verify/scripts/verify-session-plugins.mjs",
         "packages/session-strip/e2e/before-after.mjs",
         "packages/session-strip/e2e/processes.mjs",
@@ -108,14 +111,17 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/tasks.e2e.mjs",
         "packages/session-strip/e2e/teardown.e2e.mjs",
         "packages/session-strip/e2e/terminal.mjs",
+        "packages/session-strip/e2e/user.e2e.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",
+        "packages/session-strip/hooks/labels.ts",
         "packages/session-strip/hooks/moves.ts",
+        "packages/session-strip/hooks/pace.ts",
         "packages/session-strip/hooks/view.ts",
     }
 )
 
 SCREEN_COMMAND = (
-    "node .agents/skills/verify/scripts/verify-desktop-app.mjs run --mod packages/<mod>"
+    f"node {DRIVER_SCRIPTS_PREFIX}verify-desktop-app.mjs run --mod packages/<mod>"
 )
 CONSTANTS_PATH = (
     "packages/claude-dev-env/scripts/repository_checks/config/mod_screen_proof.py"

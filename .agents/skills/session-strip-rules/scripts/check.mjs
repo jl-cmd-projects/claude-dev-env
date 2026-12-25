@@ -48,7 +48,7 @@ function moves(node) {
     const rest = open.filter(q => q !== question)
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
-  for (const outcome of ['left', 'unknown', 'done']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const outcome of ['left', 'unknown', 'done', 'none']) out.push({ event: { kind: 'judged', outcome }, open, owed })
   for (const waitingFor of ['', 'Permission needed']) out.push({ event: { kind: 'heldUp', waitingFor }, open, owed })
   for (const stuckOn of ['', 'Run the tests']) out.push({ event: { kind: 'failing', stuckOn }, open, owed })
   for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })

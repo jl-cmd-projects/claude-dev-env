@@ -2,12 +2,12 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
-import { EMPTY_JOURNAL, isTask, planIn, taskStepId } from './steps.ts'
+import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
@@ -21,7 +21,6 @@ const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
-const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
@@ -71,7 +70,11 @@ export async function restorePlan($: EngineInterface, steps: readonly Step[]): P
 
 export async function isUnknownTask($: EngineInterface, change: PlanChange): Promise<boolean> {
   if (change.kind !== 'taskChanged' || change.status === 'deleted') return false
-  return !(await plannedSteps($)).some(({ id }) => id === taskStepId(change.id))
+  return !(await read($, journal)).steps.some(({ id }) => id === taskStepId(change.id))
+}
+
+export async function hasSetAside($: EngineInterface): Promise<boolean> {
+  return (await read($, journal)).steps.some(isSetAside)
 }
 
 export async function forget($: EngineInterface): Promise<void> {
@@ -116,7 +119,7 @@ export async function noteTurn($: EngineInterface, text: string): Promise<void> 
 export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
   const isAnswered = reason === 'answer'
   if (agentId !== undefined) await note($, { kind: 'helperEnded', helperId: agentId, outcome: isAnswered ? 'passed' : 'stopped' })
-  else await note($, { kind: 'turnEnded', isAnswered, question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
+  else await note($, { kind: 'turnEnded', isAnswered, isStopped: reason === 'aborted', question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
 }
 
 function withLostHelpersEnded(current: Journal): Journal {

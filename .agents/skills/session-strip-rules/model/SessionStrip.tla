@@ -86,7 +86,7 @@ CheckedOff ==
      IF InProgress(steps[n]) THEN [steps[n] EXCEPT !.status = "completed"] ELSE steps[n]]
 
 AnswerJudged ==
-  \E verdict \in {"left", "unknown", "done"} :
+  \E verdict \in {"left", "unknown", "done", "none"} :
     /\ outcome' = (IF outcome = "checking" THEN verdict ELSE outcome)
     /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastPlanStep THEN CheckedOff ELSE steps)
     /\ UNCHANGED <<ask, waits, held, stuck, open, owed>>

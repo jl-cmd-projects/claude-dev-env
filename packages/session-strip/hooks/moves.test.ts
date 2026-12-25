@@ -178,7 +178,7 @@ test('with no plan the moves are three different actions that follow the work', 
 
 test('with no plan each move holds only its own steps, named by their most common work, and a new turn or request starts clean', () => {
   const start = run([asked('Fix the signup form'), acted('look', 'a')])
-  const nextTurn = run([{ kind: 'turnEnded', isAnswered: true, question: '' }, { kind: 'turnStarted' }], start)
+  const nextTurn = run([{ kind: 'turnEnded', isAnswered: true, isStopped: false, question: '' }, { kind: 'turnStarted' }], start)
   expect(movesOf(nextTurn, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])
   const changed = run([acted('change', 'b'), acted('change', 'c'), acted('look', 'd')], nextTurn)
   expect(movesOf(changed, true).map(move => move.steps.map(step => step.title))).toEqual([['Reading'], ['Making changes'], []])

@@ -108,7 +108,20 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
-  { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
+  { "behaviour": "a stopped turn shows no step as running, and its plan leaves the row until the agent picks it up", "sources": ["hook:classic.Interrupt"], "file": "e2e/user.e2e.mjs", "tests": [
+    "Escape in the middle of a plan leaves no step marked as running",
+    "a question answered after a stopped plan reads ready without the old plan",
+    "stopping the next request does not bring the old plan back",
+    "Escape on a permission dialog reads stopped",
+    "a stopped plan comes back when the agent picks it up again",
+    "a stopped desktop plan moves on from the step it stopped at",
+    "moving a stopped plan on leaves a step the agent had left open",
+    "a new task after a stopped plan leaves the old steps off the row and never reads fully done",
+    "a new list after a stopped one reads fully done when it is finished",
+    "a plan stays on the row after a failed request",
+    "a plan stopped while a task held it finishes when the agent goes on",
+    "a stopped plan finishes when the agent checks off its last step first"
+  ] },  { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",
@@ -136,5 +149,29 @@
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
-  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" }
+  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
+  { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
+    "the goal, the current work and the moves take the words given, cut to their limits",
+    "no filler, chat or first person reaches the row",
+    "useful words that open like filler get through",
+    "a step the reply leaves out joins the move before it, so no later reply renames the moves",
+    "a move with no steps is left out, and names already given stay when the plan grows",
+    "a reply names no steps once the plan changed while it was out",
+    "side work done before a plan grows changes no name already given",
+    "words the row would refuse leave room for a better reply",
+    "without a plan, a move that repeats a word or names nothing takes the plain name of its place",
+    "work added to a plan goes under the move the reply names for it",
+    "a finished plan is left out of the next request, whose moves need no steps",
+    "move names outlive the next update of a plan that replaced another",
+    "words once given stay, and moves come whole or not at all",
+    "a reply that is no record changes nothing, and wrong types are left out",
+    "a secret goes neither to the model nor from its reply to the record",
+    "only steps with no short words yet are sent to be named"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  { "behaviour": "the small model is asked at most once a minute between changes and 60 times a chat", "sources": [], "file": "hooks/pace.test.ts", "tests": [
+    "a day of steady work asks at most once a minute and at most 60 times",
+    "a model that keeps failing is asked less and less, then never again",
+    "a change waits for its words to settle, and for ten seconds since the last question",
+    "actions wait for words only while the model is still asked"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" }
 ]
