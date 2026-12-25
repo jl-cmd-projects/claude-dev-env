@@ -1,8 +1,4 @@
-"""Constants for the cloud start route hook.
-
-Groups: the file a repository declares its cloud start in and that file's keys,
-the start_session input keys, the git lookups, and the note's text.
-"""
+"""Constants for the cloud start route hook."""
 
 from __future__ import annotations
 
@@ -21,16 +17,9 @@ ENVIRONMENT_INPUT_KEY = "environment"
 REPOSITORY_INPUT_KEY = "repository"
 PROMPT_INPUT_KEY = "prompt"
 
-TOOL_NAME_KEY = "tool_name"
-TOOL_INPUT_KEY = "tool_input"
-CWD_KEY = "cwd"
-PROJECT_DIRECTORY_VARIABLE = "CLAUDE_PROJECT_DIR"
-ADDITIONAL_CONTEXT_KEY = "additionalContext"
-
 GIT_TIMEOUT_SECONDS = 5
 GIT_OUTPUT_ENCODING = "utf-8"
-ALL_TOP_FOLDER_ARGUMENTS = ("rev-parse", "--show-toplevel")
-ALL_SHARED_FOLDER_ARGUMENTS = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+ALL_FOLDER_LOOKUP_ARGUMENTS = ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
 
 ROUTE_NOTE_TEMPLATE = (
     "This cloud start names no environment, so it opens in the app's default one, which may have no setup. "

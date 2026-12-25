@@ -7,8 +7,8 @@ cloud start in ``.claude/cloud-start.json``::
     {"environment": "Work cloud", "command": "python -m tools.start_cloud"}
 
 A cloud start that names no environment opens in the app's default one. The hook
-lets it go ahead and adds a note with the declared command, which starts the same work with
-setup finished. The checkout is the folder the session works in when that belongs
+lets it go ahead and adds a note with the declared command, which starts the
+same work with setup finished. The checkout is the folder the session works in when that belongs
 to its project, as a worktree does, else the project folder::
 
     target cloud, no environment named     -> goes ahead, with the note
@@ -28,20 +28,15 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import NamedTuple
 
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
-from hooks_constants.bash_pre_tool_use_dispatcher_constants import HOOK_EVENT_NAME
 from hooks_constants.cloud_start_route_constants import (
-    ADDITIONAL_CONTEXT_KEY,
-    ALL_SHARED_FOLDER_ARGUMENTS,
-    ALL_TOP_FOLDER_ARGUMENTS,
+    ALL_FOLDER_LOOKUP_ARGUMENTS,
     CLOUD_TARGET,
     COMMAND_PATTERN,
-    CWD_KEY,
     DECLARATION_PATH,
     DECLARED_COMMAND_KEY,
     DECLARED_ENVIRONMENT_KEY,
@@ -50,35 +45,24 @@ from hooks_constants.cloud_start_route_constants import (
     GIT_OUTPUT_ENCODING,
     GIT_TIMEOUT_SECONDS,
     INITIATION_INPUT_KEY,
-    PROJECT_DIRECTORY_VARIABLE,
     PROMPT_INPUT_KEY,
     PROPOSAL_INITIATION,
     REPOSITORY_INPUT_KEY,
     ROUTE_NOTE_TEMPLATE,
     START_SESSION_TOOL_NAME,
     TARGET_INPUT_KEY,
-    TOOL_INPUT_KEY,
-    TOOL_NAME_KEY,
 )
-from hooks_constants.hook_specific_output_keys import (
-    HOOK_EVENT_NAME_KEY,
-    HOOK_SPECIFIC_OUTPUT_KEY,
-)
+from hooks_constants.context_budget_constants import ADDITIONAL_CONTEXT_KEY, CWD_KEY, TOOL_INPUT_KEY, TOOL_NAME_KEY
+from hooks_constants.hook_specific_output_keys import HOOK_EVENT_NAME_KEY, HOOK_SPECIFIC_OUTPUT_KEY
+from hooks_constants.nested_project_hooks_constants import PRE_TOOL_USE_EVENT, PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 
 
-class CloudStart(NamedTuple):
-    """Where a repository declares its cloud work starts."""
-
-    environment: str
-    command: str
-
-
-def git_output(directory: str, *all_arguments: str) -> str:
-    """Return a git command's trimmed output, or an empty string when it fails."""
+def git_folders(directory: str) -> tuple[str, str]:
+    """Return a directory's shared git folder and its checkout's top folder, each empty when git finds none."""
     try:
         completed = subprocess.run(
-            ["git", "-C", directory, *all_arguments],
+            ["git", "-C", directory, *ALL_FOLDER_LOOKUP_ARGUMENTS],
             capture_output=True,
             encoding=GIT_OUTPUT_ENCODING,
             errors="replace",
@@ -86,25 +70,19 @@ def git_output(directory: str, *all_arguments: str) -> str:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return ""
-    return completed.stdout.strip() if completed.returncode == 0 else ""
+        return "", ""
+    shared_folder, _, top_folder = completed.stdout.strip().partition("\n")
+    return shared_folder, top_folder
 
 
-def session_checkout(working_directory: str) -> str:
-    """Return the working folder when it shares the project's git folder, else the project folder.
-
-    Args:
-        working_directory: The folder the session's shell is in.
-
-    Returns:
-        The working folder for a worktree of the project or when no project is set.
-    """
-    project_directory = os.environ.get(PROJECT_DIRECTORY_VARIABLE, "")
-    if not project_directory:
-        return working_directory
-    project_git_folder = git_output(project_directory, *ALL_SHARED_FOLDER_ARGUMENTS)
-    is_same_project = project_git_folder == git_output(working_directory, *ALL_SHARED_FOLDER_ARGUMENTS)
-    return working_directory if is_same_project else project_directory
+def session_top_folder(working_directory: str) -> str:
+    """Return the working checkout's top folder when it shares the project's git folder, else the project's."""
+    shared_folder, top_folder = git_folders(working_directory)
+    project_directory = os.environ.get(PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE, "")
+    if project_directory in ("", working_directory):
+        return top_folder
+    project_shared_folder, project_top_folder = git_folders(project_directory)
+    return top_folder if shared_folder == project_shared_folder else project_top_folder
 
 
 def is_plain_value(value: object, pattern: str) -> bool:
@@ -112,15 +90,8 @@ def is_plain_value(value: object, pattern: str) -> bool:
     return isinstance(value, str) and re.fullmatch(pattern, value) is not None
 
 
-def declared_start(top_folder: str) -> CloudStart | None:
-    """Return the cloud start a checkout declares.
-
-    Args:
-        top_folder: The checkout's top folder.
-
-    Returns:
-        The declared start, or None when any part is missing or holds other text.
-    """
+def declared_note(top_folder: str) -> str | None:
+    """Return the note for the cloud start a checkout declares, or None when a part is missing or holds other text."""
     try:
         declaration = json.loads(Path(top_folder, DECLARATION_PATH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -131,7 +102,7 @@ def declared_start(top_folder: str) -> CloudStart | None:
     command = declaration.get(DECLARED_COMMAND_KEY)
     if not is_plain_value(environment, ENVIRONMENT_NAME_PATTERN) or not is_plain_value(command, COMMAND_PATTERN):
         return None
-    return CloudStart(environment, command)
+    return ROUTE_NOTE_TEMPLATE.format(declaration=DECLARATION_PATH, command=command, environment=environment)
 
 
 def is_bare_cloud_start(all_start_inputs: dict[str, object]) -> bool:
@@ -144,35 +115,21 @@ def is_bare_cloud_start(all_start_inputs: dict[str, object]) -> bool:
 
 
 def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, object] | None:
-    """Choose the hook output for one start_session payload.
-
-    Args:
-        all_hook_payload: The PreToolUse payload, or None when stdin held no object.
-
-    Returns:
-        None to add nothing, else the note. The call goes ahead either way.
-    """
+    """Return the note for one start_session payload, or None to add nothing."""
     if all_hook_payload is None or all_hook_payload.get(TOOL_NAME_KEY) != START_SESSION_TOOL_NAME:
         return None
     start_input = all_hook_payload.get(TOOL_INPUT_KEY)
     if not isinstance(start_input, dict) or not is_bare_cloud_start(start_input):
         return None
-    top_folder = git_output(session_checkout(str(all_hook_payload.get(CWD_KEY) or "")), *ALL_TOP_FOLDER_ARGUMENTS)
-    start = declared_start(top_folder) if top_folder else None
-    if start is None:
+    top_folder = session_top_folder(str(all_hook_payload.get(CWD_KEY) or ""))
+    note = declared_note(top_folder) if top_folder else None
+    if note is None:
         return None
-    note = ROUTE_NOTE_TEMPLATE.format(
-        declaration=DECLARATION_PATH, command=start.command, environment=start.environment
-    )
-    return {HOOK_SPECIFIC_OUTPUT_KEY: {HOOK_EVENT_NAME_KEY: HOOK_EVENT_NAME, ADDITIONAL_CONTEXT_KEY: note}}
+    return {HOOK_SPECIFIC_OUTPUT_KEY: {HOOK_EVENT_NAME_KEY: PRE_TOOL_USE_EVENT, ADDITIONAL_CONTEXT_KEY: note}}
 
 
 def main() -> int:
-    """Read the PreToolUse payload and print the note, if there is one.
-
-    Returns:
-        0 in every case.
-    """
+    """Read the PreToolUse payload, print the note, if there is one, and return 0."""
     hook_output = decide_hook_output(read_hook_input_dictionary_from_stdin())
     if hook_output is not None:
         sys.stdout.write(json.dumps(hook_output))
