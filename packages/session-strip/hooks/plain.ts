@@ -230,13 +230,21 @@ function startsWork(said: string): boolean {
 
 const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
-export const isFollowUp = (said: string): boolean => isNudge(said) || (wordCount(said) < FEWEST_WORDS && !startsWork(said))
+const SAME_WORK = new Set('a all another any approach change changes closer code deeper different else further idea more my our plan something started the thing things this way why work your'.split(' '))
+
+function isSameWork(said: string): boolean {
+  const [verb = '', ...object] = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return /^(?:continue|resume)$/.test(verb) || object.every(word => SAME_WORK.has(word))
+}
+
+const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
+
+export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
 export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
-  const questionAt = all.findIndex(sentence => ASKS.test(sentence))
+  const questionAt = all.findIndex(sentence => isLong(sentence) && ASKS.test(sentence))
   const own = questionAt === -1 ? all : all.slice(0, questionAt + 1)
-  const isLong = (sentence: string): boolean => wordCount(sentence) >= FEWEST_WORDS
   const wanted = own.find(instruction) ?? own.find(startsWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
   return clip(wanted ?? '', limit)
 }

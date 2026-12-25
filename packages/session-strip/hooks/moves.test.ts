@@ -500,7 +500,7 @@ test('a short new request drops the old goal, and a short nudge keeps it', () =>
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, '', 1])
   }
-  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.']) {
+  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.', 'Get started', 'Implement the plan', 'Execute the plan.', 'Try something else', 'Try another way', 'Dig deeper', 'Look closer', 'Explain why', 'Explain more', 'Check your work', 'Commit the changes', 'Push changes', 'Continue the refactor']) {
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, 'Fix the signup form now', 0])
   }
@@ -523,6 +523,10 @@ test('the goal is the sentence that asks for work, wherever it stands in the mes
     ['Why am I seeing this error?\n\nCheck the network connection and try again.', ''],
     ['What do you think of this plan?\n1. Add a login page\n2. Add a pricing page', ''],
     ['How does the login work? Keep your answer short.', ''],
+    ['Can you help? Add a login page to my shop.', 'Add a login page to my shop'],
+    ['Hi! How are you? Please add a login page to my shop.', 'add a login page to my shop'],
+    ['Did it work? Please open a pull request for the login page.', 'open a pull request for the login page'],
+    ['All done? Now add a login page to my shop.', 'add a login page to my shop'],
   ]
   for (const [said, goal] of cases) expect([said, goalOf(run([asked(said)], before))]).toEqual([said, goal])
 })
@@ -537,4 +541,11 @@ test('the steps of a finished plan never name the moves of the next request', ()
   const reopened = run([{ kind: 'moved', isAdvance: false, done: [], start: 2 }], next)
   expect(labels(reopened)).toEqual(['Fix signup form'])
   expect(labels(run([{ kind: 'moved', isAdvance: true, done: [], start: 0 }], reopened))).toEqual(['Fix signup form'])
+  const done: [string, string][] = [['Read signup code', 'completed'], ['Fix signup form', 'completed']]
+  expect(labels(run([planned(...done, ['Draw the prices', 'in_progress'])], next))).toEqual(['Draw prices'])
+  expect(doingOf(run([planned(...done)], next))).toBe('Building pricing page')
+  expect(labels(run([planned(['Draw the prices', 'completed'], ['Fix signup form', 'in_progress'])], next))).toEqual(['Draw prices', 'Fix signup form'])
+  const tasks: Journal = { ...next, steps: next.steps.map((step, index) => ({ ...step, id: `task:${index}` })) }
+  const again = run([{ kind: 'taskChanged', id: '1', title: '', status: 'pending' }, { kind: 'taskChanged', id: '1', title: '', status: 'completed' }], tasks)
+  expect([labels(again), doingOf(again)]).toEqual([['Fix signup form'], 'Finishing up'])
 })
