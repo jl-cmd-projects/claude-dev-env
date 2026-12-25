@@ -361,6 +361,19 @@ class TestExchangeWithAppServer:
 
         assert [each.used_percent for each in meters.all_windows] == [12.0]
 
+    @pytest.mark.skipif(os.name == "nt", reason="the fake server runs through a shebang")
+    def should_let_the_server_end_by_itself_with_plugins_off(self, tmp_path: Path) -> None:
+        record = tmp_path / "ended.json"
+        fake_codex = tmp_path / "codex"
+        fake_codex.write_text(
+            f"{FAKE_APP_SERVER}open({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+        )
+        fake_codex.chmod(0o755)
+
+        read_codex_meters(fake_codex, tmp_path / "codex-2", exchange_with_app_server)
+
+        assert json.loads(record.read_text())[-2:] == ["--disable", "plugins"]
+
 
 class TestRequestMessages:
     def should_ask_for_rate_limits_after_the_handshake(self) -> None:
