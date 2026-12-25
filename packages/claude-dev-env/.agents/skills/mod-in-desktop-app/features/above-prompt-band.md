@@ -4,7 +4,7 @@ A mod that hooks `AbovePrompt` draws a row above the message box.
 
 ## Sub-features
 
-- `app-releases` runs the three releases that the skill names.
+- `app-releases` runs the [three default releases](../reference/driver.md#app-releases).
 - `app-words` counts the words, marks and filled bars that the mod asks for in each color, and the ones on screen. Each pair of counts must match, and a color nobody asked for fails.
 - `app-steps` makes tool calls, such as `TaskCreate`, through Claude Code's own tools, so a mod that draws steps has steps to draw.
 
@@ -20,6 +20,16 @@ Preconditions: the doctor prints `Doctor command: ready`.
 - **Read the counts.** `text` holds the uncolored words and `inactive` the dim ones, so a lost color shows there too, as words the mod did not ask for. A line that starts with `bar` counts filled bars.
 - **Read a mod with a running clock with care.** The output says that the mod kept changing. The counts still match the picture, and a word in the tree can be a moment older or newer than the one on screen.
 - **Proof.** Keep the [evidence folder](../reference/evidence.md). When one release cannot run, `proof.json` holds its error, and the others still run. When the package index cannot be read, the run stops with that error and writes no `proof.json`.
+
+## What the count misses
+
+Look for each of these in the picture, because the driver passes them:
+
+- two marks with swapped colors, or a word cut short
+- a last word that the app turns into `…`
+- bold or larger text drawn plain
+- a wrong layout
+- an emoji of two parts such as `🚬`, or two touching marks in colors that the driver does not know, in place of a lost emoji
 
 ## Gotchas
 

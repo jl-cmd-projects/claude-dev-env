@@ -16,7 +16,7 @@
 
 ## App releases
 
-The app has drawn a `Button` three ways. Each run uses the last release of each earlier way, and the newest release in Anthropic's package index, because a person can still have an older one.
+The app has drawn a `Button` three ways. By default a run uses the last release of each earlier way, and the newest release in Anthropic's package index, because a person can still have an older one.
 
 | Release | What it draws inside a `Button` |
 | --- | --- |

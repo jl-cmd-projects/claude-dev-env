@@ -20,7 +20,7 @@ sudo apt-get update
 sudo apt-get install -y xvfb openbox xdotool imagemagick dbus libgtk-3-0t64 libnotify4 libnss3 libxtst6 libsecret-1-0 libpipewire-0.3-0t64 fonts-noto-color-emoji
 ```
 
-The driver starts the app for you on each run. The first run downloads three app releases of about 200 MB each and keeps about 2.3 GB in `~/.cache/claude-desktop-app`.
+The driver starts the app for you on each run. The first default run downloads three app releases of about 200 MB each and keeps about 2.3 GB in `~/.cache/claude-desktop-app`.
 
 ## Doctor
 
@@ -42,13 +42,13 @@ evidence=/tmp/mod-evidence
 node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" run --mod "$mod" --out "$evidence"
 ```
 
-A run takes about two minutes once the releases are downloaded. On a pass, the exit code is `0` and the output ends its count with `3/3 app releases show the words, marks and bars asked for in each color`.
+By default a run covers three app releases, because a person can still have an older one. It takes about two minutes once they are downloaded. On a pass, the exit code is `0` and the output ends its count with `3/3 app releases show the words, marks and bars asked for in each color`.
 
 - **Give the mod something to draw.** When a mod draws only after a tool call, list the calls in the mod's own `e2e/desktop-app.json`. Each entry has `tool` and that tool's inputs, such as `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. Claude Code runs them with its own tools, and the picture follows the last one.
-- **Run one release.** Add `--app <version>`. You can repeat it.
+- **Run one release.** Add `--app <version>`, once for each release you want. The run then covers those alone, and a pass on one says `1/1`. Claim nothing about the others from it.
 - **Run every mod of a repository.** Leave out `--mod` and start from the repository root. Each `packages/<mod>` with an `e2e/desktop-app.json` runs.
 
-Each run covers three app releases, because a person can still have an older one. [App releases](reference/driver.md#app-releases) says what each one drops. The [feature map](features/README.md) says which places in the window the driver reads.
+[App releases](reference/driver.md#app-releases) says what each of the three drops. The [feature map](features/README.md) says which places in the window the driver reads.
 
 ## Evidence
 
@@ -58,15 +58,7 @@ Open every picture before you say how the mod looks. [The evidence folder](refer
 
 The two pink lines are the driver's own. They mark where the mod's row begins and ends. Compare what stands between them with what the mod should show.
 
-The driver counts words, marks and bars by color. It cannot read them, so it passes each of these:
-
-- two marks with swapped colors, or a word cut short
-- a last word that the app turns into `…`
-- bold or larger text drawn plain
-- a wrong layout
-- an emoji of two parts such as `🚬`, or two touching marks in colors that the driver does not know, in place of a lost emoji
-
-Some correct drawings fail the count. The [gotchas](features/above-prompt-band.md#gotchas) list them.
+The driver counts words, marks and bars by color, and it cannot read them. [What the count misses](features/above-prompt-band.md#what-the-count-misses) lists the wrong drawings that pass, and the [gotchas](features/above-prompt-band.md#gotchas) list the correct ones that fail.
 
 ## Cleanup
 
