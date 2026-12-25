@@ -111,6 +111,11 @@ function planned(journal: Journal, { items, isTodoList }: Extract<PlanChange, { 
   return enterUnderWay(withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, [...plan, ...tasksOf(journal)]) }), plan)
 }
 
+function stillFromLastAsk(journal: Journal, before: Journal): Journal {
+  const oldIds = new Set(before.steps.filter(step => step.isFromLastAsk).map(step => step.id))
+  return { ...journal, steps: journal.steps.map(step => (oldIds.has(step.id) ? { ...step, isFromLastAsk: true } : step)) }
+}
+
 function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
   const tasks = [...new Map(found.map(task => [task.id, task])).values()].map(task => {
     const id = taskStepId(task.id)
@@ -120,7 +125,7 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
   })
   const plan = [...listOf(journal), ...tasks]
   const listed = enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan)
-  return isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed
+  return stillFromLastAsk(isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed, journal)
 }
 
 function moved(held: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {
@@ -141,7 +146,7 @@ function moved(held: Journal, change: Extract<PlanChange, { kind: 'moved' }>): J
 function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
   const paused = journal.steps.findLast(step => step.status === 'paused' && !isSetAside(step) && (isTask(step) || step.isInterrupted === true))
-  return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
+  return paused ? stillFromLastAsk(withStep(enter(journal, paused.id), paused.id, { status: 'paused' }), journal) : journal
 }
 
 function taskDeleted(journal: Journal, id: string): Journal {
