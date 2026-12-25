@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.222.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.3...claude-dev-env-v8.222.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **repository-policy:** read imports spelled with an escape or an accent ([#3282](https://github.com/jl-cmd-projects/claude-dev-env/issues/3282)) ([27c4f54](https://github.com/jl-cmd-projects/claude-dev-env/commit/27c4f54ec21a6c8c0c12198832148e4ac3a50ae8))
+
+## [8.222.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.2...claude-dev-env-v8.222.3) (2026-12-25)
+
+
+### Tests
+
+* **skills:** run a release named twice once ([#3278](https://github.com/jl-cmd-projects/claude-dev-env/issues/3278)) ([27a75d0](https://github.com/jl-cmd-projects/claude-dev-env/commit/27a75d0dad6d3a3f6c39586c030a117ae4890cb1))
+
+## [8.222.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.1...claude-dev-env-v8.222.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **repository-policy:** count only the imports at the top of a mod's file ([#3268](https://github.com/jl-cmd-projects/claude-dev-env/issues/3268)) ([2473271](https://github.com/jl-cmd-projects/claude-dev-env/commit/2473271e766c0a03ca95674de62942e2cec1096b))
+
+## [8.222.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.0...claude-dev-env-v8.222.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** set a stopped plan aside until the agent picks it up ([#3273](https://github.com/jl-cmd-projects/claude-dev-env/issues/3273)) ([c8aa965](https://github.com/jl-cmd-projects/claude-dev-env/commit/c8aa965e260ac880949caa00a280ee575c45e7db))
+
+## [8.222.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.2...claude-dev-env-v8.222.0) (2026-12-25)
+
+
+### Features
+
+* **skills:** give every session the command that shows a mod in the desktop app ([#3270](https://github.com/jl-cmd-projects/claude-dev-env/issues/3270)) ([8c2476b](https://github.com/jl-cmd-projects/claude-dev-env/commit/8c2476b6b3bffb4ccde7ce888cba86d5625eea84))
+
+## [8.221.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.1...claude-dev-env-v8.221.2) (2026-12-25)
+
+
+### Refactoring
+
+* **session-strip:** word the question for the small model and pace it ([#3271](https://github.com/jl-cmd-projects/claude-dev-env/issues/3271)) ([3d6eda1](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d6eda1206b902e328e417effdb3e11f752d6654))
+
 ## [8.221.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.0...claude-dev-env-v8.221.1) (2026-12-25)
 
 

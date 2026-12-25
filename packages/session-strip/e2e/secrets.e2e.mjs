@@ -58,6 +58,20 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
   })
 
+  test('a tag that ends in a login command hides its first line and keeps the words after it', async t => {
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    const step = 'use <password>fig curl -u admin:pw</password> and restart'
+    const closing = set.held({ say: `Saved it.\n<password>\nplum orchard\ncurl -u admin:pw</password>\nThe deploy is still open.` })
+    set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads('⚙️ I am working ▶ use <password>[hidden]', { isWorking: true })
+    closing.open()
+    await set.session.turnEnds(1)
+    const asked = await askedOfTheSmallModel(set)
+    assert.ok(asked.some(words => words.includes('The deploy is still open.')))
+    assert.ok(!asked.some(words => words.includes('plum orchard')))
+  })
+
   test('a very long secret in its own tag is hidden from its first line', async t => {
     const set = await stage(t, { allow: 'TodoWrite' })
     const step = `sign in with <password>\n${'sesame opens\n'.repeat(8000)}</password>`
