@@ -22,7 +22,8 @@
   { "behaviour": "a reload or new code keeps steps and questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
     "code saved during the check reloads and reads could not tell",
     "steps and a question kept by an earlier copy are carried over",
-    "a step kept by an earlier copy can still be finished"
+    "a step kept by an earlier copy can still be finished",
+    "a step deleted in an earlier copy keeps its number in the plan"
   ] },
   { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the todo list shows each step with its mark",

@@ -61,18 +61,19 @@ async function reload(set, content) {
   })
 }
 
-const OLD_STRIP = `import { atom, update } from 'claude-code'
+const oldStrip = ({ steps, ask }) => `import { atom, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, { steps: [], ask: '', isStopped: false }, { shape: 'state-1' })
 
 export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
-    await update($, state, () => ({ steps: [{ id: '1', content: 'Kept from before', status: 'pending' }], ask: 'Keep the old colors?', isStopped: false }))
+    await update($, state, () => ({ ...${JSON.stringify({ steps, ask })}, isStopped: false }))
     return next(e)
   })
 }
 `
+const OLD_STRIP = oldStrip({ steps: [{ id: '1', content: 'Kept from before', status: 'pending' }], ask: 'Keep the old colors?' })
 
 describe('live strip', { concurrency: 8 }, () => {
   test('the terminal draws the headline above the prompt', { skip: !hasTmux() }, async t => {
@@ -212,6 +213,15 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('#finish', [calls(updateTask('1', 'completed')), says('Merged.')])
     await set.session.ask('finish it #finish')
     await set.session.reads(`${ROW.done} ✓ Kept from before`)
+  })
+
+  test('a step deleted in an earlier copy keeps its number in the plan', async t => {
+    const steps = ['', 'Build it', 'Ship it'].map((content, index) => ({ id: String(index + 1), content, status: 'pending' }))
+    const set = await turn(t, [says('Saved.')], { ...watched(oldStrip({ steps, ask: '' })), side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    await reload(set, CURRENT)
+    set.model.script('#second', [calls({ name: 'mcp__ccd_turn__update_plan', input: { done: [2] } })])
+    await set.session.ask('finish the second step #second')
+    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ○ Ship it`)
   })
 
   test('the desktop plan tool fills and advances the list', async t => {
