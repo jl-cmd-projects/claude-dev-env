@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.223.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.4...claude-dev-env-v8.223.5) (2026-12-25)
+
+
+### Tests
+
+* **session-strip:** port random property walks and live chaos tests ([#3296](https://github.com/jl-cmd-projects/claude-dev-env/issues/3296)) ([61ef3ae](https://github.com/jl-cmd-projects/claude-dev-env/commit/61ef3aec1c9efec190055d8543c159efa9cdfc61))
+
 ## [8.223.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.3...claude-dev-env-v8.223.4) (2026-12-25)
 
 
