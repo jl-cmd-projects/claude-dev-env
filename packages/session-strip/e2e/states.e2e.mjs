@@ -267,6 +267,15 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.needs} → Permission needed: Read package.json`, WORKING)
   })
 
+  test('a box keeps its name while an allowed call on a home file of the same name runs', async t => {
+    const set = await stage(t, { allow: 'Agent,Read(~/**)' })
+    set.model.script('#go', [calls(read('/other/package.json'), read('~/package.json')), set.held().reply])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await sleep(2_000)
+    await set.session.reads(`${ROW.needs} → Permission needed: Read package.json`, WORKING)
+  })
+
   const failing = bash('ls /no/such/place', 'Run the tests')
   const stuckAfter = async (t, ...before) => {
     const set = await stage(t)

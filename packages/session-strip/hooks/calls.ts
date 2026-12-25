@@ -85,22 +85,23 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
-function fullPath(path: string, folder: string): string {
+export type Folders = { working: string; home: string }
+
+function fullPath(said: string, { working, home }: Folders): string {
   const parts: string[] = []
+  const path = home && /^~[\\/]/.test(said) ? `${home}${said.slice(1)}` : said
   const isFull = /^(?:~?[\\/]|[A-Za-z]:)/.test(path)
-  for (const part of (isFull ? path : `${folder}/${path}`).replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).split(/[\\/]/)) {
+  for (const part of (isFull ? path : `${working}/${path}`).replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).split(/[\\/]/)) {
     if (part === '..') parts.pop()
     else if (part && part !== '.') parts.push(part)
   }
   return parts.join('/')
 }
 
-export function targetOf(call: ToolCall, folder: string): string {
+export function targetOf(call: ToolCall, folders: Folders): string {
   const path = (text(call['file_path']) || text(call['notebook_path']) || text(call['path'])).trim()
-  return path ? fullPath(path, folder) : text(call['url']) || text(call['command'])
+  return path ? fullPath(path, folders) : text(call['url']) || text(call['command'])
 }
-
-export const isSameTarget = (asked: string, called: string): boolean => asked === called || (called.startsWith('~/') && asked.endsWith(called.slice(1)))
 
 function hashOf(words: string): string {
   let hash = HASH_SEED

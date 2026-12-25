@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, isSameTarget, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, targetOf } from './calls.ts'
-import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, targetOf } from './calls.ts'
+import type { Folders, Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
@@ -15,7 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
-type Request = { asker: string; tool: string; label: string; target: string; folder: string }
+type Request = { asker: string; tool: string; label: string; target: string; folders: Folders }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
@@ -55,9 +55,9 @@ const WAITING_WORDS: Record<string, string> = {
   'goal proposal': 'A goal needs your approval',
 }
 
-export function noteRequest(call: ToolCall, folder: string): void {
+export function noteRequest(call: ToolCall, folders: Folders): void {
   if (call.tool === 'AskUserQuestion') return
-  requests = [...requests, { asker: helperOf(call), tool: String(call.tool), label: labelOf(call), target: targetOf(call, folder), folder }]
+  requests = [...requests, { asker: helperOf(call), tool: String(call.tool), label: labelOf(call), target: targetOf(call, folders), folders }]
 }
 
 export function noteRun(call: ToolCall): boolean {
@@ -67,8 +67,8 @@ export function noteRun(call: ToolCall): boolean {
 }
 
 function endRequest(call: ToolCall): boolean {
-  const isBoxOf = ({ asker, tool, label, target, folder }: Request): boolean =>
-    asker === helperOf(call) && tool === call.tool && label === labelOf(call) && isSameTarget(target, targetOf(call, folder))
+  const isBoxOf = ({ asker, tool, label, target, folders }: Request): boolean =>
+    asker === helperOf(call) && tool === call.tool && label === labelOf(call) && target === targetOf(call, folders)
   const at = requests.findIndex(isBoxOf)
   requests = requests.filter((_, index) => index !== at)
   return at >= 0

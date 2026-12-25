@@ -14,6 +14,7 @@
     "a helper's box names the helper's action while the agent runs its own",
     "two boxes at once name neither, and the one left is named once the other is answered",
     "a box keeps its name while an allowed call on a file of the same name runs",
+    "a box keeps its name while an allowed call on a home file of the same name runs",
     "the box left open is named while the accepted command still runs",
     "the box left open is named once a file given by a short path is written",
     "the box left open is named once a file in the home folder is written",
