@@ -204,9 +204,10 @@ def _shipped_paths(
         if path is None or path in shipped_paths:
             continue
         shipped_paths.add(path)
-        waiting_paths.extend(
-            _joined(path, each) for each in _leading_imports(text_by_path[path])
-        )
+        if PurePosixPath(path).suffix in screen_constants.ALL_MODULE_SUFFIXES:
+            waiting_paths.extend(
+                _joined(path, each) for each in _leading_imports(text_by_path[path])
+            )
     return shipped_paths
 
 

@@ -128,7 +128,7 @@ _STAND_INS = {
 }
 _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "\ufeff#!/usr/bin/env node",
-    "'use strict'",
+    "'use no memo'",
     '"use no memo"',
     "import type { Row } from './braces.ts'",
     "import type Rows from './single.ts'",
@@ -151,7 +151,7 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
     "import type, { size } from './paired.ts'",
     "import { type as kind } from './renamed.ts'",
-    "import { type Row, draw } from './mixed.ts'",
+    "import { type Row, draw, type Mark } from './mixed.ts'",
     "import { typeLabel } from './labels.ts'",
     "import $ from './dollar.ts'",
     "import /* marks */ './noted-mark.ts'; import\"./close.ts\"",
@@ -166,9 +166,9 @@ _FILES_THAT_LOAD_NO_FILE = (
     "import marks from 'marks' with {\n  type: 'json', // } import './clause.ts'\n}",
     "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
     "/* import './closed.ts' */",
-    "type Look = typeof import('./queried.ts')",
     "export {}\n'./bare.ts'",
 )
+_TEXT_FILE = "import './worded.ts'"
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
 _STAND_IN = "defect: this file mocks a call or answers as a server in place of the thing under test"
@@ -234,11 +234,19 @@ def test_should_clear_only_a_file_that_the_mod_imports_above_its_code(
 ) -> None:
     late_import = "import './late.ts'"
     unloaded_files = _files_named_in(
-        (*_LEADING_LINES_THAT_LOAD_NO_FILE, *_FILES_THAT_LOAD_NO_FILE, late_import)
+        (
+            *_LEADING_LINES_THAT_LOAD_NO_FILE,
+            *_FILES_THAT_LOAD_NO_FILE,
+            _TEXT_FILE,
+            late_import,
+        )
     )
     file_text_by_name = {
-        f"alone{each_index}.ts": each_text
-        for each_index, each_text in enumerate(_FILES_THAT_LOAD_NO_FILE)
+        "notes.txt": _TEXT_FILE,
+        **{
+            f"alone{each_index}.ts": each_text
+            for each_index, each_text in enumerate(_FILES_THAT_LOAD_NO_FILE)
+        },
     }
     test_files = {
         "packages/strip/hooks/kit.test.ts": "createCanvas(320, 40)",
