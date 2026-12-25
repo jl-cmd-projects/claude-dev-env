@@ -2,9 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isTurnedDown, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
-import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
-import { record } from './journal.ts'
+import { LEARNED_LIMIT, QUESTION_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, isTurnedDown, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, targetOf } from './calls.ts'
+import type { Folders, Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
+import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { closingQuestion, finding, intention, isNamedAfterItsWork, isUnclearAsk, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
@@ -15,6 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: Extract<JournalEvent, { kind: 'prompted' }> | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
+type Request = { asker: string; tool: string; label: string; target: string; folders: Folders }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-2' })
@@ -26,8 +27,15 @@ const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
+const begun = new Map<string, boolean>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
+let requests: readonly Request[] = []
+let waiting = ''
+
+export async function recorded($: EngineInterface): Promise<Journal> {
+  return read($, journal)
+}
 
 export async function recorded($: EngineInterface): Promise<Journal> {
   return read($, journal)
@@ -43,6 +51,58 @@ export async function note($: EngineInterface, event: JournalEvent): Promise<voi
 
 export async function plannedSteps($: EngineInterface): Promise<Listed[]> {
   return planIn(await read($, journal))
+}
+
+const PERMISSION = 'permission prompt'
+const QUESTION = 'input needed'
+const WAITING_WORDS: Record<string, string> = {
+  [PERMISSION]: 'Permission needed',
+  [QUESTION]: 'Your answer is needed',
+  'sandbox request': 'Permission needed outside the sandbox',
+  'worker request': 'A helper needs your permission',
+  'goal proposal': 'A goal needs your approval',
+}
+
+export function noteRequest(call: ToolCall, folders: Folders): void {
+  if (call.tool === 'AskUserQuestion') return
+  requests = [...requests, { asker: helperOf(call), tool: String(call.tool), label: labelOf(call), target: targetOf(call, folders), folders }]
+}
+
+export function noteRun(call: ToolCall): boolean {
+  const isEnded = endRequest(call)
+  begun.set(String(call.tool_use_id), isEnded)
+  return isEnded
+}
+
+function endRequest(call: ToolCall): boolean {
+  const isBoxOf = ({ asker, tool, label, target, folders }: Request): boolean =>
+    asker === helperOf(call) && tool === call.tool && label === labelOf(call) && target === targetOf(call, folders)
+  const at = requests.findIndex(isBoxOf)
+  requests = requests.filter((_, index) => index !== at)
+  return at >= 0
+}
+
+export function noteReturn(call: ToolCall): boolean {
+  const id = String(call.tool_use_id)
+  const isEnded = begun.get(id) === true
+  begun.delete(id)
+  return !isEnded && endRequest(call)
+}
+
+export function noteWaiting(waitingFor: string | undefined): void {
+  waiting = waitingFor ?? ''
+  if (!waiting) requests = []
+}
+
+export function heldUpBy(): string {
+  const [only, ...others] = requests
+  const open = waiting === QUESTION && only ? PERMISSION : waiting
+  const words = WAITING_WORDS[open] ?? ''
+  return open === PERMISSION && only && others.length === 0 ? `${words}: ${only.label}` : words
+}
+
+export async function failingNow($: EngineInterface): Promise<string> {
+  return stuckOn(await read($, journal))?.label ?? ''
 }
 
 export async function restorePlan($: EngineInterface, steps: readonly Step[]): Promise<void> {
@@ -104,7 +164,7 @@ export async function noteTurn($: EngineInterface, text: string): Promise<void> 
 export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
   const isAnswered = reason === 'answer'
   if (agentId !== undefined) await note($, { kind: 'helperEnded', helperId: agentId, outcome: isAnswered ? 'passed' : 'stopped' })
-  else await note($, { kind: 'turnEnded', isAnswered, isStopped: reason === 'aborted', question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
+  else await note($, { kind: 'turnEnded', isAnswered, isStopped: reason === 'aborted', question: isAnswered ? closingQuestion(answer, QUESTION_LIMIT) : '' })
 }
 
 function withLostHelpersEnded(current: Journal): Journal {
@@ -147,7 +207,8 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
     throw error
   })
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
-  if (isTurnedDown(answer) && call.agentId === undefined && outcomeOf(answer) === 'failed') await note($, { kind: 'refused' })
+  const outcome = outcomeOf(answer)
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome, helperId: helperStarted(answer), isRefused: outcome === 'failed' && !begun.has(id) })
+  if (isTurnedDown(answer) && call.agentId === undefined && outcome === 'failed') await note($, { kind: 'refused' })
   return answer
 }

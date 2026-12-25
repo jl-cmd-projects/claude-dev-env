@@ -1,13 +1,38 @@
 [
   { "behaviour": "reads ready before any work, and draws nothing under a survey", "sources": ["hook:ui.render:AbovePrompt"], "file": "e2e/states.e2e.mjs", "tests": ["before any work it reads ready, and a survey hides it"] },
   { "behaviour": "a running turn reads working", "sources": ["hook:turn.start"], "file": "e2e/states.e2e.mjs", "tests": ["a running turn reads working"] },
-  { "behaviour": "a question stays on screen until answered", "sources": ["hook:tool.call", "hook:prompt.submit"], "file": "e2e/states.e2e.mjs", "tests": [
+  { "behaviour": "a question stays on screen until answered, and pressing I need you shows the whole question", "sources": ["hook:tool.call", "hook:prompt.submit", "key:needs"], "file": "e2e/states.e2e.mjs", "tests": [
     "a question from the agent reads I need you until it is answered",
+    "pressing I need you shows the whole question and pressing it again folds it back",
     "a closing question stays through background news and clears on a reply"
   ] },
   { "behaviour": "an interrupted or failed turn reads stopped", "sources": ["hook:turn.complete"], "file": "e2e/states.e2e.mjs", "tests": [
     "an interrupted turn reads stopped",
     "a turn that ends on an error reads stopped"
+  ] },
+  { "behaviour": "a permission box reads needs you and names its action", "sources": ["hook:session.state", "hook:classic.PermissionRequest", "hook:tool.run"], "file": "e2e/states.e2e.mjs", "tests": [
+    "a permission box reads I need you and names the action until it is answered",
+    "a helper's box names the helper's action while the agent runs its own",
+    "two boxes at once name neither, and the one left is named once the other is answered",
+    "a box keeps its name while an allowed call on a file of the same name runs",
+    "a box keeps its name while an allowed call on a home file of the same name runs",
+    "the box left open is named while the accepted command still runs",
+    "the box left open is named once a file given by a short path is written",
+    "the box left open is named once a file in the home folder is written",
+    "a helper's box is named once the agent's question is answered"
+  ] },
+  { "behaviour": "the same thing failing twice while working reads stuck on it, and pressing Stuck opens the failing action", "sources": ["key:stuck"], "file": "e2e/states.e2e.mjs", "tests": [
+    "one failure still reads working",
+    "the same command failing twice reads stuck on it until the turn ends",
+    "pressing Stuck opens the failing action and pressing it again closes it",
+    "the same command failing again after another run passed reads stuck",
+    "two different things failing once each reads working",
+    "a file that could not be read reads working again once another is read",
+    "a failure from the last turn never reads stuck in the next",
+    "a command refused twice reads working again once it is allowed and passes",
+    "a look refused twice reads working again once another look passes",
+    "two tools failing once each on the same thing reads working",
+    "a run that passes after two failures reads working again"
   ] },
   { "behaviour": "steps left or unfinished work reads not done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "steps left read not done even under a finished verdict",

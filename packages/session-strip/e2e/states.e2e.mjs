@@ -7,7 +7,7 @@ import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { PLUGIN, buttonsIn, cleanups, movesIn, nodesOf, restIn, sleep, textIn, until } from './session.mjs'
-import { CURRENT, agent, ask, bash, calls, reload, says, stage, todos, watched } from './stage.mjs'
+import { CURRENT, agent, ask, bash, calls, read, reload, says, stage, todos, watched, write } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
 
@@ -21,6 +21,7 @@ const ROW = {
   unknown: '❔ I stopped. I could not tell whether I am done',
   done: '✅ Fully done. Nothing is left',
 }
+const STUCK = '⚠️ Stuck on:'
 const WORKING = { isWorking: true }
 const REQUEST = 'rebuild checkout #go'
 const judged = label => () => ({ text: label })
@@ -109,6 +110,20 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(ROW.unknown)
   })
 
+  test('pressing I need you shows the whole question and pressing it again folds it back', async t => {
+    const set = await stage(t)
+    const question = 'Before we ship the updated checkout flow to everyone, should I keep the older summary banner visible for people who still use the saved draft link?'
+    set.model.script('#go', [calls(ask(question))])
+    set.session.say(REQUEST)
+    await until('the question', () => set.session.permissions[0])
+    const clipped = restIn(await set.session.drawn((_, tree) => restIn(tree).startsWith(`${ROW.needs} → `), WORKING))
+    assert.ok(!clipped.includes(question), clipped)
+    const opened = restIn(await set.session.pressKey('needs', 0, WORKING))
+    assert.equal(opened, `${ROW.needs} → ${question}`)
+    const closed = restIn(await set.session.pressKey('needs', 0, WORKING))
+    assert.equal(closed, clipped)
+  })
+
   test('a closing question stays through background news and clears on a reply', async t => {
     const set = await stage(t)
     const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done'
@@ -120,6 +135,210 @@ describe('live strip', { concurrency: 8 }, () => {
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
     await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('a permission box reads I need you and names the action until it is answered', async t => {
+    const set = await stage(t, { allow: 'Read' })
+    set.model.script('#go', [calls(bash('touch made', 'Make the marker')), says('Made it.')])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the marker`, WORKING)
+    const [permission] = set.session.permissions
+    set.session.respond(permission, { behavior: 'allow', updatedInput: permission.request.input })
+    await set.session.turnEnds(1)
+    await set.session.reads(ROW.unknown)
+  })
+
+  test("a helper's box names the helper's action while the agent runs its own", async t => {
+    const set = await stage(t, { allow: 'Agent,Bash(sleep *)' })
+    const helper = agent('Trace the triggers', 'SUB1 trace', { run_in_background: true })
+    set.model.script('#go', [calls(helper), calls(bash('sleep 20', 'Run the long build'))])
+    const asks = set.held(calls(bash('touch made', 'Make the marker')))
+    set.model.script('SUB1', [asks.reply])
+    set.session.say(REQUEST)
+    await set.reaches(1)
+    await sleep(1_000)
+    asks.open()
+    await until('the box', () => set.session.permissions[0])
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the marker`, WORKING)
+  })
+
+  test('two boxes at once name neither, and the one left is named once the other is answered', async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    const helper = (name, prompt) => agent(name, prompt, { run_in_background: true })
+    set.model.script('#go', [calls(helper('One', 'SUB1 go'), helper('Two', 'SUB2 go')), set.held().reply])
+    set.model.script('SUB1', [calls(bash('touch first', 'Make the first')), set.held().reply])
+    set.model.script('SUB2', [calls(bash('touch second', 'Make the second')), set.held().reply])
+    set.session.say(REQUEST)
+    await until('both boxes', () => set.session.permissions.length === 2)
+    await set.session.reads(`${ROW.needs} → Permission needed`, WORKING)
+    const [answered, left] = set.session.permissions
+    set.session.respond(answered, { behavior: 'allow', updatedInput: answered.request.input })
+    await set.session.reads(`${ROW.needs} → Permission needed: ${left.request.input.description}`, WORKING)
+  })
+
+  const boxesAtOnce = async (t, first, second) => {
+    const set = await stage(t, { allow: 'Agent' })
+    const helper = (name, prompt) => agent(name, prompt, { run_in_background: true })
+    set.model.script('#go', [calls(helper('One', 'SUB1 go'), helper('Two', 'SUB2 go')), set.held().reply])
+    set.model.script('SUB1', [calls(first), set.held().reply])
+    set.model.script('SUB2', [calls(second), set.held().reply])
+    set.session.say(REQUEST)
+    await until('both boxes', () => set.session.permissions.length === 2)
+    return set
+  }
+  const boxOn = (set, tool) => set.session.permissions.find(({ request }) => request.tool_name === tool)
+  const accept = (set, permission, extra = {}) => set.session.respond(permission, { behavior: 'allow', updatedInput: { ...permission.request.input, ...extra } })
+
+  test('the box left open is named while the accepted command still runs', async t => {
+    const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done; touch first'
+    const set = await boxesAtOnce(t, bash(untilReleased, 'Make the first'), write('made.txt'))
+    accept(set, boxOn(set, 'Bash'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Write made.txt`, WORKING)
+    fs.writeFileSync(set.file('release'), '')
+  })
+
+  test('the box left open is named once a file given by a short path is written', async t => {
+    const set = await boxesAtOnce(t, write('made.txt'), bash('touch second', 'Make the second'))
+    accept(set, boxOn(set, 'Write'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the second`, WORKING)
+  })
+
+  test('the box left open is named once a file in the home folder is written', async t => {
+    const set = await boxesAtOnce(t, write('~/made.txt'), bash('touch second', 'Make the second'))
+    accept(set, boxOn(set, 'Write'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the second`, WORKING)
+  })
+
+  test("a helper's box is named once the agent's question is answered", async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    const question = 'Which color do you want?'
+    set.model.script('#go', [calls(agent('One', 'SUB1 go', { run_in_background: true })), calls(ask(question)), set.held().reply])
+    set.model.script('SUB1', [calls(bash('touch made', 'Make the marker')), set.held().reply])
+    set.session.say(REQUEST)
+    await until('both boxes', () => set.session.permissions.length === 2)
+    accept(set, boxOn(set, 'AskUserQuestion'), { answers: { [question]: 'Red' } })
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the marker`, WORKING)
+  })
+
+  test('a command refused twice reads working again once it is allowed and passes', async t => {
+    const set = await stage(t, { allow: 'Edit' })
+    fs.writeFileSync(set.file('../home/notes.txt'), 'notes')
+    const look = bash('cat ../home/notes.txt', 'Look at the host name')
+    set.model.script('#go', [calls(look), calls(look), calls(look), set.held().reply])
+    set.session.say(REQUEST)
+    for (const [at, answer] of ['deny', 'deny', 'allow'].entries()) {
+      const permission = await until(`box ${at + 1}`, () => set.session.permissions[at])
+      if (answer === 'allow') await set.session.reads(`${ROW.needs} → Permission needed: Look at the host name`, WORKING)
+      set.session.respond(permission, answer === 'allow' ? { behavior: 'allow', updatedInput: permission.request.input } : { behavior: 'deny', message: 'Not now' })
+    }
+    await set.reaches(3)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('a look refused twice reads working again once another look passes', async t => {
+    const set = await stage(t, { allow: 'Read' })
+    const look = bash('cat /etc/hostname', 'Look at the host name')
+    fs.writeFileSync(set.file('notes.txt'), 'notes')
+    set.model.script('#go', [calls(look), calls(look), calls(read(set.file('notes.txt'))), set.held().reply])
+    set.session.say(REQUEST)
+    for (const at of [0, 1]) {
+      const permission = await until(`box ${at + 1}`, () => set.session.permissions[at])
+      set.session.respond(permission, { behavior: 'deny', message: 'Not now' })
+    }
+    await set.reaches(3)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('a box keeps its name while an allowed call on a file of the same name runs', async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    fs.writeFileSync(set.file('package.json'), '{}')
+    set.model.script('#go', [calls(read('/other/package.json'), read(set.file('package.json'))), set.held().reply])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await sleep(2_000)
+    await set.session.reads(`${ROW.needs} → Permission needed: Read package.json`, WORKING)
+  })
+
+  test('a box keeps its name while an allowed call on a home file of the same name runs', async t => {
+    const set = await stage(t, { allow: 'Agent,Read(~/**)' })
+    set.model.script('#go', [calls(read('/other/package.json'), read('~/package.json')), set.held().reply])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await sleep(2_000)
+    await set.session.reads(`${ROW.needs} → Permission needed: Read package.json`, WORKING)
+  })
+
+  const failing = bash('ls /no/such/place', 'Run the tests')
+  const stuckAfter = async (t, ...before) => {
+    const set = await stage(t)
+    const stop = set.held()
+    set.model.script('#go', [...before.map(step => calls(step)), stop.reply])
+    set.session.say(REQUEST)
+    await set.reaches(before.length)
+    return { set, stop }
+  }
+
+  test('one failure still reads working', async t => {
+    const { set } = await stuckAfter(t, failing)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('the same command failing twice reads stuck on it until the turn ends', async t => {
+    const { set, stop } = await stuckAfter(t, failing, failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    stop.open()
+    await set.session.turnEnds(1)
+    await set.session.reads(ROW.unknown)
+  })
+
+  test('pressing Stuck opens the failing action and pressing it again closes it', async t => {
+    const { set } = await stuckAfter(t, failing, failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    const opened = restIn(await set.session.pressKey('stuck', 0, WORKING))
+    assert.ok(opened.includes('✕ Run the tests failed'), opened)
+    assert.ok(opened.includes('✕ Close'), opened)
+    const closed = restIn(await set.session.pressKey('stuck', 0, WORKING))
+    assert.equal(closed, `${STUCK} Run the tests`)
+  })
+
+  test('the same command failing again after another run passed reads stuck', async t => {
+    const { set } = await stuckAfter(t, failing, bash('touch made', 'Make the marker'), failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+  })
+
+  test('a run that passes after two failures reads working again', async t => {
+    const { set } = await stuckAfter(t, failing, failing, bash('touch made', 'Make the marker'))
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('two different things failing once each reads working', async t => {
+    const { set } = await stuckAfter(t, failing, bash('ls /no/other/place', 'Run the build'))
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('two tools failing once each on the same thing reads working', async t => {
+    const { set } = await stuckAfter(t, { name: 'Grep', input: { pattern: 'x', path: '/no/such/folder' } }, { name: 'Glob', input: { pattern: 'x', path: '/no/such/folder' } })
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('a file that could not be read reads working again once another is read', async t => {
+    const missing = read('/no/such/file')
+    const { set } = await stuckAfter(t, missing, missing, bash('echo found', 'Look elsewhere'))
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+  })
+
+  test('a failure from the last turn never reads stuck in the next', async t => {
+    const set = await stage(t)
+    set.model.script('#go', [calls(failing), calls(failing), says('It keeps failing.')])
+    await set.session.ask(REQUEST)
+    const stop = set.held()
+    set.model.script('#again', [calls(todos(['Try another way', 'in_progress'])), stop.reply])
+    set.session.say('go on #again')
+    await set.reaches(1, '#again')
+    await sleep(500)
+    const row = await set.session.row(WORKING)
+    assert.ok(row.startsWith(ROW.working), row)
   })
 
   test('an interrupted turn reads stopped', async t => {

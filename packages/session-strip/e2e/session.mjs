@@ -63,6 +63,7 @@ export const environment = (box, model, tasks = 'todo') => ({
   CLAUDE_CODE_ENABLE_TASKS: tasks === 'todo' ? 'false' : 'true',
   PATH: process.env.PATH,
   HOME: box.home,
+  USERPROFILE: box.home,
   CLAUDE_CONFIG_DIR: path.join(box.home, '.claude'),
   CLAUDE_CODE_TMPDIR: box.root,
   ANTHROPIC_BASE_URL: model.url,

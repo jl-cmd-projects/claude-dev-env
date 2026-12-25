@@ -31,7 +31,7 @@ export type JournalEvent =
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'refused' }
@@ -42,6 +42,7 @@ const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batc
 const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
 const STUCK_WINDOW = 40
+const WEIGHT: Record<ActionKind, number> = { helper: 0, look: 0, change: 1, run: 2 }
 
 const isStatus = (word: string): word is RecordStatus => word === 'pending' || word === 'in_progress' || word === 'completed'
 const statusFrom = (word: string, fallback: RecordStatus): RecordStatus => (isStatus(word) ? word : fallback)
@@ -180,6 +181,7 @@ function taskChanged(held: Journal, change: TaskChange): Journal {
 const learn = (journal: Journal, stepId: string, learned: string): Journal =>
   learned ? { ...withStep(journal, stepId, { learned }), learned } : journal
 
+const weightOf = ({ kind, isRefused }: Action): number => (isRefused && kind === 'run' ? WEIGHT.look : WEIGHT[kind])
 const isSettled = (action: Action): boolean => action.outcome === 'passed' || action.outcome === 'failed'
 
 function failuresAtEnd(actions: readonly Action[]): number {
@@ -187,12 +189,11 @@ function failuresAtEnd(actions: readonly Action[]): number {
 }
 
 export function stuckOn(journal: Journal): Action | null {
-  const settled = journal.actions.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
-  const last = settled.findLast(action => action.outcome === 'failed' || action.kind === 'run')
-  if (last?.outcome !== 'failed') return null
-  const sameAttempt = settled.filter(action => action.attempt === last.attempt && action.kind === last.kind)
-  const times = Math.max(failuresAtEnd(sameAttempt), failuresAtEnd(settled))
-  return times >= STUCK_AT ? last : null
+  const thisTurn = journal.actions.slice(journal.actions.findIndex(action => action.id === journal.actionBefore) + 1)
+  const settled = thisTurn.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
+  const isPast = (failed: Action, at: number): boolean => settled.slice(at + 1).some(later => later.outcome === 'passed' && weightOf(later) >= weightOf(failed))
+  const times = ({ attempt }: Action): number => failuresAtEnd(settled.filter(action => action.attempt === attempt))
+  return settled.findLast((action, at) => action.outcome === 'failed' && !isPast(action, at) && times(action) >= STUCK_AT) ?? null
 }
 
 function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'actionEnded' }>): Journal {
@@ -202,7 +203,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape }),
+    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape, ...(event.isRefused ? { isRefused: true } : {}) }),
   )
 }
 
@@ -237,7 +238,7 @@ function turnStarted(journal: Journal): Journal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
   const isMidPlan = current?.origin === 'plan' && !isSetAside(current) && (current.status === 'in_progress' || current.status === 'paused')
   const steps = journal.steps.map((step): RecordStep => (isSetAside(step) ? { ...step, aside: 'before' } : step))
-  return { ...journal, steps, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
+  return { ...journal, steps, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '', actionBefore: journal.actions.at(-1)?.id ?? '' }
 }
 
 function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): Journal {

@@ -812,3 +812,41 @@ test('completing a step in an open plan move keeps the panel open when the move 
   expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
   await ui.unmount()
 })
+
+test('pressing I need you shows the whole question and pressing Stuck opens the failing action', async ($, on) => {
+  on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't2' })
+    return { text: e.text }
+  })
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const longQuestion =
+    'Before we ship the updated checkout flow to everyone, should I keep the older summary banner visible for people who still use the saved draft link?'
+  await $.turn.complete({ answer: longQuestion, reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Button', key: 'needs' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: new RegExp(longQuestion.replace(/[?]/g, '\\?')) })).toBe(undefined)
+  await ui.press({ key: 'needs' })
+  expect(await ui.find({ type: 'Text', text: new RegExp(longQuestion.replace(/[?]/g, '\\?')) })).toBeDefined()
+  await ui.press({ key: 'needs' })
+  expect(await ui.find({ type: 'Text', text: new RegExp(longQuestion.replace(/[?]/g, '\\?')) })).toBe(undefined)
+  await ui.unmount()
+
+  await $.prompt.submit({ text: 'Run the suite', wait: false, origin: { kind: 'composer' } } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'f1', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'f2', command: 'npm test', description: 'Run the tests' } as never)
+  const working = await $.ui.mount(band('desktop'))
+  expect(await working.find({ type: 'Button', key: 'stuck' })).toBeDefined()
+  await working.press({ key: 'stuck' })
+  expect(await working.find({ type: 'Text', text: /Run the tests failed/ })).toBeDefined()
+  expect(await working.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await working.press({ key: 'stuck' })
+  expect(await working.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await working.unmount()
+})

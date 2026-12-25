@@ -7,7 +7,7 @@ import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 type Tone = 'headline' | 'doing' | 'ask' | 'current' | 'step' | 'archive' | 'told'
 type Words = { text: string; tone: Tone }
 export type Line = Words & { rows: number }
-export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string }
+export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string; wholeAsk?: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
@@ -17,6 +17,8 @@ export type Event =
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
   | { kind: 'waiting'; count: number; on?: string }
+  | { kind: 'heldUp'; waitingFor: string }
+  | { kind: 'failing'; stuckOn: string }
   | { kind: 'judged'; outcome: Verdict }
 
 export type Verdict = 'left' | 'unknown' | 'done' | 'none'
@@ -27,6 +29,7 @@ export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean
 export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
+  stuck: '⚠️ Stuck on: something that keeps failing',
   working: '⚙️ I am working',
   waiting: '⏳ Waiting on: a background task',
   left: '⏸️ Not done. Work is left',
@@ -40,6 +43,7 @@ export const HEADLINES = {
 const TEXT_LIMIT = 100
 const NAME_LIMIT = 36
 const NAMES_SHOWN = 2
+const FAILING_LIMIT = 80
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
@@ -126,11 +130,15 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, waits: 0, waitingOn: '', outcome: 'none' }
+      return { ...state, waits: 0, waitingOn: '', stuckOn: '', outcome: 'none' }
     case 'finished':
       return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
     case 'waiting':
       return { ...state, waits: event.count, waitingOn: event.on ?? '', outcome: state.outcome }
+    case 'heldUp':
+      return { ...state, waitingFor: clean(event.waitingFor) }
+    case 'failing':
+      return { ...state, stuckOn: clean(event.stuckOn) }
     case 'judged':
       if (state.outcome !== 'checking') return state
       return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
@@ -164,9 +172,11 @@ function fitted(steps: readonly Step[], room: number): Words[] {
 export const carried = (old: State | OldState): State | null =>
   'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
+const askedOf = (state: State): string => state.ask || (state.waitingFor ?? '')
+
 export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
-  if (state.ask) return 'needs'
-  if (isWorking) return 'working'
+  if (askedOf(state)) return 'needs'
+  if (isWorking) return state.stuckOn ? 'stuck' : 'working'
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
   const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
@@ -209,10 +219,13 @@ export const hiddenAgain = (state: State): State => ({
   steps: state.steps.map(step => ({ ...step, content: cleanSaved(step.content) })),
   ask: cleanSaved(state.ask),
   waitingOn: nameSaved(state.waitingOn ?? ''),
+  waitingFor: cleanSaved(state.waitingFor ?? ''),
+  stuckOn: cleanSaved(state.stuckOn ?? ''),
 })
 
 function headline(state: State, isWorking: boolean): string {
   const now = standing(state, isWorking)
+  if (now === 'stuck') return `⚠️ Stuck on: ${clip(state.stuckOn ?? '', FAILING_LIMIT)}`
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
@@ -293,18 +306,19 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
   return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' || line.tone === 'doing' ? 0 : share) }))
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
+export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
   const state = hiddenAgain(saved)
   const steps = shownSteps(state.steps)
-  const top: Words[] = maxRows === 1 && state.ask ? [{ text: `→ ${state.ask}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask && maxRows !== 1) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  const asked = wholeAsk ? redact(wholeAsk) : askedOf(state)
+  const top: Words[] = maxRows === 1 && asked ? [{ text: `→ ${asked}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
+  if (asked && maxRows !== 1) top.push({ text: `→ ${asked}`, tone: 'ask' })
   const bottom: Words[] = []
   if (isArchivable) bottom.push({ text: 'Archive', tone: 'archive' })
   if (told) bottom.push({ text: told, tone: 'told' })
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
   let room = maxRows - top.length - bottom.length
-  if (doing && !state.ask && room > Math.min(1, steps.length)) {
+  if (doing && !asked && room > Math.min(1, steps.length)) {
     top.push({ text: doing, tone: 'doing' })
     room -= 1
   }

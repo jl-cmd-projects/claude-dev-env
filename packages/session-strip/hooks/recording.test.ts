@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { Journal } from '../types'
 import { stuckOn } from './journal.ts'
+import { heldUpBy, noteWaiting } from './recording.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 
 type Reply = Record<string, unknown> | Error
@@ -353,4 +354,19 @@ test('a secret never reaches the kept record', async ($, on) => {
   expect(now().request).toBe('Use password=[hidden] to log in please')
   expect(now().steps.length).toBeGreaterThan(0)
   expect(JSON.stringify(all)).not.toContain('Zq7')
+})
+
+test('each thing a session can wait on is said in plain words', () => {
+  const words = (waitingFor: string): string => {
+    noteWaiting(waitingFor)
+    return heldUpBy()
+  }
+  expect(['input needed', 'sandbox request', 'worker request', 'goal proposal', 'something new', ''].map(words)).toEqual([
+    'Your answer is needed',
+    'Permission needed outside the sandbox',
+    'A helper needs your permission',
+    'A goal needs your approval',
+    '',
+    '',
+  ])
 })

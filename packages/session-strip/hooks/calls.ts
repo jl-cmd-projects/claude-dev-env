@@ -22,7 +22,7 @@ export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
 export const LEARNED_LIMIT = 140
-const QUESTION_LIMIT = 200
+export const QUESTION_LIMIT = 500
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
   Read: { kind: 'look', verb: 'Read', target: 'file_path' },
@@ -35,11 +35,12 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
   Write: { kind: 'change', verb: 'Write', target: 'file_path' },
   NotebookEdit: { kind: 'change', verb: 'Edit', target: 'notebook_path' },
   Bash: { kind: 'by answer', verb: 'Run a command', target: '' },
+  ExitPlanMode: { kind: 'look', verb: 'Approve the plan', target: '' },
   Agent: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Task: { kind: 'helper', verb: 'Helper:', target: 'description' },
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
 }
-const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
+const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMode'])
 const RUNS_CHECKS = /\b(?:jest|lint|mypy|pytest|tests?|tsc|typecheck|vitest)\b(?![./])/i
 const PLAN_TOOL = '__update_plan'
 const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
@@ -85,6 +86,24 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
+export type Folders = { working: string; home: string }
+
+function fullPath(said: string, { working, home }: Folders): string {
+  const parts: string[] = []
+  const path = home && /^~[\\/]/.test(said) ? `${home}${said.slice(1)}` : said
+  const isFull = /^(?:~?[\\/]|[A-Za-z]:)/.test(path)
+  for (const part of (isFull ? path : `${working}/${path}`).replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).split(/[\\/]/)) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  return parts.join('/')
+}
+
+export function targetOf(call: ToolCall, folders: Folders): string {
+  const path = (text(call['file_path']) || text(call['notebook_path']) || text(call['path'])).trim()
+  return path ? fullPath(path, folders) : text(call['url']) || text(call['command'])
+}
+
 function hashOf(words: string): string {
   let hash = HASH_SEED
   for (let index = 0; index < words.length; index += 1) hash = Math.imul(hash ^ words.charCodeAt(index), HASH_PRIME)
@@ -115,7 +134,7 @@ export function attemptOf(call: ToolCall): string {
     }
     return boundedReader(share)(JSON.stringify({ [field]: value }, safe))
   })
-  return hashOf(request.sort().join('\n'))
+  return hashOf([text(call.tool), ...request.sort()].join('\n'))
 }
 
 export function outcomeOf(answer: ToolAnswer): ActionOutcome {

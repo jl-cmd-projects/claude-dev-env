@@ -10,6 +10,9 @@ export const pageSize = (pages: number): number => ROWS_PER_PAGE * pages
 export const isOpen = (drill: Drill, moveId: string, isPlan: boolean): boolean => drill.moveId === moveId && (drill.isPlan === undefined || drill.isPlan === isPlan)
 
 export const pressClose = (): Drill => CLOSED
+export const pressNeeds = (drill: Drill): Drill => (drill.isAskOpen ? CLOSED : { ...CLOSED, isAskOpen: true })
+export const pressStuck = (moveId: string, actionId: string, isPlan?: boolean) => (drill: Drill): Drill =>
+  isOpen(drill, moveId, isPlan ?? false) && drill.actionId === actionId ? CLOSED : { ...CLOSED, moveId, actionId, ...(isPlan === undefined ? {} : { isPlan }) }
 export const pressMove = (moveId: string, isPlan?: boolean) => (drill: Drill): Drill =>
   isOpen(drill, moveId, isPlan ?? false) ? CLOSED : { ...CLOSED, moveId, ...(isPlan === undefined ? {} : { isPlan }) }
 export const pressStep = (stepId: string) => (drill: Drill): Drill => ({ ...drill, partId: '', stepId: drill.stepId === stepId ? '' : stepId })

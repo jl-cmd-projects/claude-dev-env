@@ -54,6 +54,9 @@ const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBac
 
 const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
 
+export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean } | undefined =>
+  movesIn(scene).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))
+
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)
   return goal === doingOf(journal) ? '' : goal

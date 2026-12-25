@@ -3,7 +3,7 @@ export type ActionKind = 'look' | 'change' | 'run' | 'helper'
 export type ActionOutcome = 'running' | 'passed' | 'failed' | 'stopped'
 export type Step = { id: string; content: string; status: Status }
 export type Outcome = 'none' | 'stopped' | 'checking' | 'left' | 'unknown' | 'done'
-export type State = { steps: readonly Step[]; ask: string; waits: number; waitingOn?: string; outcome: Outcome }
+export type State = { steps: readonly Step[]; ask: string; waits: number; waitingOn?: string; waitingFor?: string; stuckOn?: string; outcome: Outcome }
 export type OtherSession = { id: string; name: string; isBusy: boolean; isAsker: boolean; isToldOnly?: boolean }
 export type RecordStatus = Status | 'paused'
 export type StepOrigin = 'plan' | 'past' | 'grouped'
@@ -22,6 +22,7 @@ export type Action = {
   helpers: readonly RecordHelper[]
   helperCalls: number
   setbacks: readonly Setback[]
+  isRefused?: boolean
 }
 export type RecordStep = {
   id: string
@@ -55,9 +56,10 @@ export type Journal = {
   waitingFor: string
   ending: Ending
   serial: number
+  actionBefore?: string
 }
 export type DrillAnchor = { edge: 'start' | 'end'; index: number }
-export type Drill = { moveId: string; isPlan?: boolean; stepId: string; partId: string; runId: string; actionId: string; pages: number; dotPages: number; anchor?: DrillAnchor }
+export type Drill = { moveId: string; isPlan?: boolean; stepId: string; partId: string; runId: string; actionId: string; pages: number; dotPages: number; anchor?: DrillAnchor; isAskOpen?: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
