@@ -199,10 +199,12 @@
     "a count never reaches the line or the goal",
     "a chat message is never the goal or the line",
     "\"${said}\" after a request does not bring the old request back",
+    "a turn that background news starts does not bring the old request back",
     "control characters, a command and a file name never reach the line or the moves",
     "a password in a step and in a request never reaches the moves",
     "a plan you stopped gives way to the moves of the next request"
   ] },
+  { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
   { "behaviour": "clearing the chat takes the line, the moves and the goal away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line, the moves and the goal away"] },
   { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [

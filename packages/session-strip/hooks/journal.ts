@@ -233,7 +233,7 @@ function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnE
   )
   const ended = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
   const steps = event.isStopped ? setAside({ ...settled, steps: ended }) : ended
-  return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
+  return { ...settled, steps, asked: '', ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
 }
 
 function said(journal: Journal, event: Extract<JournalEvent, { kind: 'said' }>): Journal {
