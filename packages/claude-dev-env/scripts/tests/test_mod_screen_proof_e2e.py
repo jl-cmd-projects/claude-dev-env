@@ -41,7 +41,6 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/quiet/hooks/register.tsx": "on('tool.call', keep)",
     "packages/session-strip/hooks/hooks.json": _NAMES_A_MODULE,
     "packages/session-strip/hooks/register.tsx": "on('tool.call', keep)",
-    ".agents/skills/verify/scripts/striped.mjs": "createServer(answer('pin-strip'))",
     "packages/strip/.vscode/settings.json": '{ "modules": "all" } // a note',
     "packages/strip/deep.json": "[" * 200_000,
     "packages/strip/e2e/README.md": "This mod has no playwright script.",
@@ -60,7 +59,7 @@ _FILES_TO_LEAVE_ALONE = {
     "packages/strip/tests/list.json": '{ "modules": ["./list.md", 3] }',
 }
 _UNREVIEWED_FILES = {
-    ".agents/skills/verify/scripts/draw-strip.mjs": "execFileSync('convert', ['4 done', 'strip.png'])",
+    ".agents/skills/verify/scripts/draw-strip.mjs": "execFileSync('convert', ['4 done', 'strip-look.png'])",
     ".agents/skills/verify/scripts/look.mjs": "show('AbovePrompt')",
     "packages/strip/draw": "#!/bin/sh",
     "packages/strip/e2e/draw-page.ps1": "$row | Out-File strip.html",
@@ -187,6 +186,9 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
         "packages/kit/samples/tock/e2e/desktop-app.json": "[]",
         "packages/claude-dev-env/hooks/hooks.json": _NAMES_A_MODULE,
         "packages/claude-dev-env/hooks/register.tsx": "$.ui.toast('done')",
+        "packages/.hid/hooks/hooks.json": _NAMES_A_MODULE,
+        "packages/.hid/hooks/register.tsx": "on('ui.render', draw)",
+        "packages/.hid/e2e/desktop-app.json": "[]",
         "packages/lone/hooks.json": _NAMES_A_MODULE,
         "packages/lone/register.tsx": "on('ui.render', draw)",
     }
@@ -194,6 +196,7 @@ def test_should_refuse_a_drawing_mod_that_the_app_never_runs(tmp_path: Path) -> 
     _assert_refused(
         _commit_files(tmp_path, all_files),
         {
+            "packages/.hid": _OUTSIDE_APP_JOB,
             "packages/claude-dev-env": _OUTSIDE_APP_JOB,
             "packages/dusk": _NO_READ_PLACE,
             "packages/kit/samples/tock": _OUTSIDE_APP_JOB,

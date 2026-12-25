@@ -17,9 +17,8 @@ DRAWING_PATTERN = re.compile(
     r"|\bui\.(?:open|resolve|status|toast)\s*\(|\btheme\.set\s*\("
 )
 READ_PLACE_PATTERN = re.compile(r"\bAbovePrompt")
-APP_JOB_FOLDER_PATTERN = re.compile(r"packages/(?!claude-dev-env/)[^/]+/")
+APP_JOB_FOLDER_PATTERN = re.compile(r"packages/(?!claude-dev-env/|\.)[^/]+/")
 MOD_MENTION_PATTERN = re.compile(r"\bAbovePrompt|\bui\.render\b|--plugin-dir\b")
-NAME_PATTERN = re.compile(r"[\w-]+")
 ALL_MODULE_SUFFIXES: frozenset[str] = frozenset(
     {".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
 )
@@ -122,7 +121,8 @@ OUTSIDE_APP_JOB_MESSAGE = (
 )
 UNREAD_PLACE_MESSAGE = (
     "defect: the mod draws on screen and never names AbovePrompt, the one place that "
-    "verify-desktop-app.mjs reads; teach that command to read the place this mod draws in, "
+    "verify-desktop-app.mjs reads; if it draws there too, name AbovePrompt in its hook; if "
+    "it does not, teach that command to read the place this mod draws in, "
     f"add the place to READ_PLACE_PATTERN in {CONSTANTS_PATH}, then add "
     f"e2e/desktop-app.json and run `{SCREEN_COMMAND}`"
 )

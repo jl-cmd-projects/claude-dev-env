@@ -94,12 +94,12 @@ def _text_by_path(
 def _naming_a_mod(
     text_by_path: dict[str, str], all_mod_prefixes: Iterable[str]
 ) -> dict[str, str]:
-    all_names = {PurePosixPath(each_prefix).name for each_prefix in all_mod_prefixes}
+    all_names = [PurePosixPath(each_prefix).name for each_prefix in all_mod_prefixes]
     return {
         each_path: each_text
         for each_path, each_text in text_by_path.items()
         if screen_constants.MOD_MENTION_PATTERN.search(each_text)
-        or not all_names.isdisjoint(screen_constants.NAME_PATTERN.findall(each_text))
+        or any(each_name in each_text for each_name in all_names)
     }
 
 
