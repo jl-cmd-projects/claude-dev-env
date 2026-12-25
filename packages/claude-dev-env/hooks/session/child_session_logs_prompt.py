@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
@@ -32,23 +32,13 @@ if hooks_root_directory not in sys.path:
 
 from hooks_constants.child_session_logs_prompt_constants import (
     ADDITIONAL_CONTEXT_KEY,
-    ARCHIVE_SESSION_TOOL_SUFFIX,
+    ALL_SESSION_TOOL_SUFFIXES,
     CHILD_SESSION_LOGS_NOTE,
-    CONTENT_KEY,
     CREATE_SESSION_TOOL_SUFFIX,
     CREATED_SESSION_ID_PATTERN,
-    ID_KEY,
-    INPUT_KEY,
-    IS_ERROR_KEY,
-    MESSAGE_KEY,
-    NAME_KEY,
     SESSION_ID_INPUT_KEY,
     SESSION_ID_SEPARATOR,
-    TEXT_KEY,
-    TOOL_RESULT_BLOCK_TYPE,
-    TOOL_USE_BLOCK_TYPE,
-    TOOL_USE_ID_KEY,
-    TYPE_KEY,
+    SESSION_TOOL_MARKER,
     UNARCHIVE_SESSION_TOOL_SUFFIX,
 )
 from hooks_constants.hook_specific_output_keys import (
@@ -57,80 +47,102 @@ from hooks_constants.hook_specific_output_keys import (
 )
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALLOW_EXIT_CODE,
+    CONTENT_KEY,
+    MESSAGE_KEY,
     PROMPT_KEY,
     PROMPT_SUBMIT_EVENT_NAME,
+    RECORD_TYPE_KEY,
+    TASK_ID_KEY,
+    TEXT_KEY,
+    TOOL_INPUT_KEY,
+    TOOL_NAME_KEY,
+    TOOL_RESULT_BLOCK_TYPE,
+    TOOL_RESULT_IS_ERROR_KEY,
+    TOOL_USE_BLOCK_TYPE,
+    TOOL_USE_ID_KEY,
     TRANSCRIPT_PATH_KEY,
+    UTF8_ENCODING,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from session_title_transcript import read_transcript_entries
+from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from tracking_nudge import is_event_wake
 
 
-def _content_blocks(all_entries: list[dict[str, object]]) -> Iterator[dict[str, object]]:
-    for each_entry in all_entries:
-        message = each_entry.get(MESSAGE_KEY)
-        content = message.get(CONTENT_KEY) if isinstance(message, dict) else None
-        if isinstance(content, list):
-            yield from (each_block for each_block in content if isinstance(each_block, dict))
+def _session_blocks(all_lines: Iterator[str]) -> Iterator[tuple[dict, dict]]:
+    """Yield each successful session tool call as its call block and result block."""
+    all_pending_calls: dict[str, dict] = {}
+    for each_line in all_lines:
+        if SESSION_TOOL_MARKER not in each_line and not any(
+            each_id in each_line for each_id in all_pending_calls
+        ):
+            continue
+        try:
+            content = json.loads(each_line)[MESSAGE_KEY][CONTENT_KEY]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        for each_block in content if isinstance(content, list) else []:
+            if not isinstance(each_block, dict):
+                continue
+            block_type = each_block.get(RECORD_TYPE_KEY)
+            if block_type == TOOL_USE_BLOCK_TYPE:
+                if str(each_block.get(TOOL_NAME_KEY)).endswith(ALL_SESSION_TOOL_SUFFIXES):
+                    all_pending_calls[str(each_block.get(TASK_ID_KEY))] = each_block
+            elif block_type == TOOL_RESULT_BLOCK_TYPE:
+                call = all_pending_calls.pop(str(each_block.get(TOOL_USE_ID_KEY)), None)
+                if call is not None and not each_block.get(TOOL_RESULT_IS_ERROR_KEY):
+                    yield call, each_block
 
 
-def _result_text(all_block_fields: Mapping[str, object]) -> str:
-    content = all_block_fields.get(CONTENT_KEY)
-    if isinstance(content, str):
-        return content
+def _result_text(result_block: dict) -> str:
+    content = result_block.get(CONTENT_KEY)
     if not isinstance(content, list):
-        return ""
-    return "".join(
-        str(each_part.get(TEXT_KEY, "")) for each_part in content if isinstance(each_part, dict)
-    )
+        return str(content)
+    return "".join(str(each.get(TEXT_KEY, "")) for each in content if isinstance(each, dict))
 
 
-def open_child_session_ids(all_entries: list[dict[str, object]]) -> list[str]:
-    """Return the sessions this transcript created and has not archived, oldest first.
+def open_child_session_ids(all_lines: Iterator[str]) -> list[str]:
+    """Return the sessions a transcript created and has not archived, oldest first.
 
     Only a call whose result is no error counts, so a denied create adds no
-    session and a failed archive drops none.
+    session and a failed archive drops none. A line is parsed only when it
+    names a session tool or answers a pending call.
 
     Args:
-        all_entries: The transcript entries, oldest first.
+        all_lines: The transcript lines, oldest first.
 
     Returns:
         The ``session_`` ids.
     """
-    all_calls_by_id: dict[object, dict[str, object]] = {}
     all_open_ids: dict[str, None] = {}
-    for each_block in _content_blocks(all_entries):
-        if each_block.get(TYPE_KEY) == TOOL_USE_BLOCK_TYPE:
-            all_calls_by_id[each_block.get(ID_KEY)] = each_block
-            continue
-        if each_block.get(TYPE_KEY) != TOOL_RESULT_BLOCK_TYPE or each_block.get(IS_ERROR_KEY):
-            continue
-        call = all_calls_by_id.get(each_block.get(TOOL_USE_ID_KEY))
-        if call is None:
-            continue
-        tool_name = str(call.get(NAME_KEY))
-        call_input = call.get(INPUT_KEY)
-        target_id = call_input.get(SESSION_ID_INPUT_KEY) if isinstance(call_input, dict) else None
+    for each_call, each_result in _session_blocks(all_lines):
+        tool_name = str(each_call.get(TOOL_NAME_KEY))
+        call_input = each_call.get(TOOL_INPUT_KEY)
+        target_id = str((call_input or {}).get(SESSION_ID_INPUT_KEY))
         if tool_name.endswith(CREATE_SESSION_TOOL_SUFFIX):
-            created = CREATED_SESSION_ID_PATTERN.search(_result_text(each_block))
+            created = CREATED_SESSION_ID_PATTERN.search(_result_text(each_result))
             if created:
                 all_open_ids[created.group(1)] = None
-        elif tool_name.endswith(UNARCHIVE_SESSION_TOOL_SUFFIX) and isinstance(target_id, str):
+        elif tool_name.endswith(UNARCHIVE_SESSION_TOOL_SUFFIX):
             all_open_ids[target_id] = None
-        elif tool_name.endswith(ARCHIVE_SESSION_TOOL_SUFFIX) and isinstance(target_id, str):
+        else:
             all_open_ids.pop(target_id, None)
     return list(all_open_ids)
 
 
 def main() -> int:
     """Write the note for a typed prompt when a started session is still open."""
-    hook_input = read_hook_input_dictionary_from_stdin()
-    prompt_value = hook_input.get(PROMPT_KEY) if hook_input is not None else None
-    if hook_input is None or not isinstance(prompt_value, str) or is_event_wake(prompt_value):
+    hook_input = read_hook_input_dictionary_from_stdin() or {}
+    prompt_value = hook_input.get(PROMPT_KEY)
+    if not isinstance(prompt_value, str) or is_event_wake(prompt_value):
         return ALLOW_EXIT_CODE
-    all_open_ids = open_child_session_ids(
-        read_transcript_entries(hook_input.get(TRANSCRIPT_PATH_KEY))
-    )
+    try:
+        transcript_path = Path(str(hook_input.get(TRANSCRIPT_PATH_KEY)))
+        with transcript_path.open(
+            encoding=UTF8_ENCODING, errors=DECODE_ERRORS_POLICY
+        ) as transcript:
+            all_open_ids = open_child_session_ids(transcript)
+    except OSError:
+        return ALLOW_EXIT_CODE
     if all_open_ids:
         note = CHILD_SESSION_LOGS_NOTE.format(session_ids=SESSION_ID_SEPARATOR.join(all_open_ids))
         hook_event_output = {
