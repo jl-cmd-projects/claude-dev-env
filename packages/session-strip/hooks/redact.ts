@@ -111,19 +111,11 @@ const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PL
 const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
-const CALL_DEPTH = 4
-const LONGEST_CALL = 1000
-const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\)){0,${LONGEST_CALL}}`, `(?:${piece}){0,${LONGEST_CALL}}`)
-const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?!\\d{1,9}[),]|(?<=\\(#)[\\w-]{1,80}\\)(?!\\n))|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s)|(?<=\\s)(?<![,(]\\s{0,20})--(?=\\s[^\\n]*\\n))'
-const APOSTROPHE = "(?<=\\w)(?<!(?<!\\w)[bfruBFRU]{1,2})'(?=[a-z])"
-const PLAIN_IN_A_CALL = `\\\\[()]|${APOSTROPHE}`
-const STARTS_A_COMMENT = `(?:${LINE_COMMENT}|/\\*)`
-const comment = (character: string): string => `${LINE_COMMENT}${character}{0,${LONGEST_CALL}}(?=\\n)|/\\*(?:(?!\\*/)(?:${character}|\\n)){0,${LONGEST_CALL}}\\*/`
-const NO_QUOTE = `${PLAIN_IN_A_CALL}|${comment('[^\\n"\'`\\u2018\\u201c]')}|(?!\\\\[()]|${STARTS_A_COMMENT})[^()"'\`\\u2018\\u201c]`
-const CALL_STRING = [...['"', "'"].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`), '`(?:\\\\.|[^`\\\\])*`', '\\u201c[^\\u201d]*\\u201d', '\\u2018[^\\u2019\\n]*\\u2019'].join('|')
-const CALL_PIECE = `${PLAIN_IN_A_CALL}|\\\\"[^"\\n]*"|(?!${APOSTROPHE})(?:${CALL_STRING})|${comment('[^\\n]')}|(?!\\\\[()"]|${STARTS_A_COMMENT})[^()"'\`\\u2018\\u201c]`
-const CLOSES_WITH_NO_QUOTE = `${withNestedCalls(NO_QUOTE)}\\)`
-const NAMED_CALL = new RegExp(`(${NAMED}\\()(?=[^"'\`\\u2018\\u201c]*["'\`\\u2018\\u201c])(?!${CLOSES_WITH_NO_QUOTE})(?:${withNestedCalls(CALL_PIECE)}(?=\\))|[\\s\\S]*)`, 'g')
+const NAMED_CALL_START = new RegExp(`${NAMED}\\(`, 'g')
+const LINE_COMMENT_AT = new RegExp(`(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?!\\d{1,9}[),]|(?<=\\(#)[\\w-]{1,80}\\)(?!\\n))|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s)|(?<=\\s)(?<![,(]\\s{0,20})--(?=\\s[^\\n]*\\n)`, 'y')
+const APOSTROPHE_AT = /(?<=\w)(?<!(?<!\w)[bfruBFRU]{1,2})'(?=[a-z])/y
+const CALL_STRING_AT = new RegExp([...['"', "'"].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`), '`(?:\\\\.|[^`\\\\])*`', '\\u201c[^\\u201d]*\\u201d', '\\u2018[^\\u2019\\n]*\\u2019'].join('|'), 'y')
+const ESCAPED_QUOTE_AT = /\\"[^"\n]*\\"/y
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[ _-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
@@ -156,8 +148,8 @@ const STRINGS_AND_STRAYS = [
 ].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
 const FLAG_AT_THE_END = /(?<![\w-])-(?=p\\?["']$)/
 const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|[-\ue001]-?[a-z][a-z-]*\\\\?["\'])'
-const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*[A-Za-z\\d])(?:(?!\\\\")[^\\n])+\\\\"|(?<!\\\\)"${NOT_A_VALUE}(?=(?:\\\\.|[^"\\\\\\n])*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
-const VALUE_LEFT_OPEN = '(?:"(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*")|\\\\"(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*\\\\")|\'(?!s\\s)(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
+const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*(?:[A-Za-z\\d]|[^\\s"'\\\\]{2}))(?:(?!\\\\")[^\\n])+\\\\"|(?<!\\\\)"${NOT_A_VALUE}(?=(?:\\\\.|[^"\\\\\\n])*(?:[A-Za-z\\d]|[^\\s"'\\\\]{2}))(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*(?:[A-Za-z\\d]|[^\\s'\\\\]{2}))[^'\\n]+')`
+const VALUE_LEFT_OPEN = `(?:"${NOT_A_VALUE}(?=[A-Za-z\\d]|[^\\s"'\\\\]{2})(?![^\\n]*")|\\\\"${NOT_A_VALUE}(?=[A-Za-z\\d]|[^\\s"'\\\\]{2})(?![^\\n]*\\\\")|'${NOT_A_VALUE}(?=[A-Za-z\\d]|[^\\s'\\\\]{2})(?![^\\n]*'))[\\s\\S]*`
 const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*(?:["'](?=[A-Za-z\\d])(?!s\\s)[\\s\\S]*)?`
 const IN_A_VALUE = '[A-Za-z\\d\\u00c0-\\u024f\\u0370-\\u052f]'
 const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?:[\\u2010-\\u2bff]|[.,;:!?)\\]}*/|-]*(?:[\\s"'\`]|$)))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[_@$%#^+~!][^\\s"'\`]{0,200}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
@@ -273,7 +265,7 @@ const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
   ['names', [NAMED_ABOUT_BY_COLON, NAMED_THEN_WORDS, NAMED_ABOUT_BY_EQUALS]],
 ]
 
-type Layer = { stages: readonly Stage[]; run: RegExp; isGenerated: (run: string) => boolean; last: readonly Stage[] }
+type Layer = { stages: readonly Stage[]; run: RegExp; isGenerated: (run: string) => boolean; last: readonly Stage[]; hidesCalls?: boolean }
 const BY_NAME: Layer = { stages: STAGES, run: LONG_RUN, isGenerated: looksGenerated, last: STAGES_ONCE_THE_REST_IS_HIDDEN }
 const LABEL_ENDS = '[*_`\\u201d\\u2019]{0,4}'
 const WIDE_NOTE = `${GAP}{0,3}\\uff08[^\\uff08\\uff09\\r\\n]{0,60}\\uff09`
@@ -294,7 +286,7 @@ const BY_WIDE_NAME: Layer = { ...BY_NAME, stages: allInWideForm(STAGES), last: [
 const isWidened = (rule: RegExp): boolean => inWideForm(rule).source !== rule.source
 const onlyWidened = (stages: readonly Stage[]): readonly Stage[] => allInWideForm(stages.map(([reads, rules]) => [reads, rules.filter(isWidened)]))
 const BY_ADDED_FORMS: Layer = { ...BY_NAME, stages: onlyWidened(STAGES), last: [...onlyWidened(STAGES_ONCE_THE_REST_IS_HIDDEN), ['names', [SAID_AFTER_A_NOTE]]] }
-const BY_SHAPE: Layer = { stages: [['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], ['names', [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
+const BY_SHAPE: Layer = { stages: [['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]]], run: MIXED_RUN, isGenerated: switchesOften, last: [], hidesCalls: true }
 
 function withoutCodes(text: string): string {
   let held = text
@@ -426,6 +418,109 @@ function whereNamesStart(text: string): number {
   return ANY_NAME.test(text.slice(from)) ? from : text.length
 }
 
+const QUOTE_IN_COMMENT = /["'`\u2018\u201c]/
+
+function scanCall(text: string, start: number): { end: number; hasQuote: boolean } {
+  let depth = 1
+  let hasQuote = false
+  let i = start
+  while (i < text.length && depth > 0) {
+    const ch = text[i]!
+    if (ch === '\\') {
+      ESCAPED_QUOTE_AT.lastIndex = i
+      const escaped = ESCAPED_QUOTE_AT.exec(text)
+      if (escaped) {
+        hasQuote = true
+        i = ESCAPED_QUOTE_AT.lastIndex
+        continue
+      }
+      if (text[i + 1] === '"') return { end: text.length, hasQuote: true }
+      i += 2
+      continue
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const closed = text.indexOf('*/', i + 2)
+      if (closed !== -1) {
+        if (QUOTE_IN_COMMENT.test(text.slice(i + 2, closed))) hasQuote = true
+        i = closed + 2
+        continue
+      }
+    }
+    if (ch === '/' || ch === '#' || ch === '-') {
+      LINE_COMMENT_AT.lastIndex = i
+      if (LINE_COMMENT_AT.exec(text)) {
+        const lineEnd = text.indexOf('\n', i)
+        if (lineEnd !== -1) {
+          if (QUOTE_IN_COMMENT.test(text.slice(i, lineEnd))) hasQuote = true
+          i = lineEnd + 1
+          continue
+        }
+        if (QUOTE_IN_COMMENT.test(text.slice(i))) return { end: text.length, hasQuote: true }
+      }
+    }
+    if (ch === '"' || ch === "'" || ch === '`' || ch === '\u201c' || ch === '\u2018') {
+      if (ch === "'") {
+        APOSTROPHE_AT.lastIndex = i
+        if (APOSTROPHE_AT.exec(text)) {
+          i += 1
+          continue
+        }
+      }
+      CALL_STRING_AT.lastIndex = i
+      if (CALL_STRING_AT.exec(text)) {
+        hasQuote = true
+        i = CALL_STRING_AT.lastIndex
+        continue
+      }
+      return { end: text.length, hasQuote: true }
+    }
+    if (ch === '(') depth += 1
+    else if (ch === ')') depth -= 1
+    if (depth === 0) return { end: i, hasQuote }
+    i += 1
+  }
+  return { end: text.length, hasQuote }
+}
+
+function hideNamedCalls(held: Masked, read: (covered: string) => Covered, from: number): Masked {
+  const { text } = held
+  NAMED_CALL_START.lastIndex = from
+  const wordCuts: number[] = []
+  const parts: Part[] = []
+  let next = 0
+  let grown = 0
+  let cursor = 0
+  let out = ''
+  const keepCutsBefore = (end: number): void => {
+    for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
+  }
+  for (let match = NAMED_CALL_START.exec(text); match !== null; match = NAMED_CALL_START.exec(text)) {
+    const start = match.index + match[0].length
+    const { end, hasQuote } = scanCall(text, start)
+    if (!hasQuote) {
+      NAMED_CALL_START.lastIndex = Math.min(text.length, end + 1)
+      continue
+    }
+    const covered = read(text.slice(start, end))
+    if (covered === 'plain') {
+      NAMED_CALL_START.lastIndex = Math.min(text.length, end + 1)
+      continue
+    }
+    keepCutsBefore(start)
+    const isOverACut = held.wordCuts[next]! < end
+    while (held.wordCuts[next]! < end) next += 1
+    if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
+    parts.push({ start, end, shownFrom: start + grown, shownTo: start + grown + HIDDEN.length })
+    out += text.slice(cursor, start) + HIDDEN
+    grown += HIDDEN.length - (end - start)
+    cursor = end
+    NAMED_CALL_START.lastIndex = Math.min(text.length, end + 1)
+  }
+  if (parts.length === 0) return held
+  keepCutsBefore(Infinity)
+  return { text: out + text.slice(cursor), wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span)) }
+}
+
 function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (shown: Masked) => Masked = shown => shown): Masked {
   const noted = (covered: string): Covered => {
     found.add(covered.trim().replace(/^\\?["']|\\?["']$/g, ''))
@@ -442,7 +537,9 @@ function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (sh
       const from = reads === 'names' ? namesFrom : 0
       return from < held.text.length ? rules.reduce((shown, rule) => hide(shown, rule, noted, from), held) : held
     }, said)
-  const shown = hide(applied(layer.stages, read), layer.run, run => (layer.isGenerated(run) ? noted(run) : 'plain'))
+  const staged = applied(layer.stages, read)
+  const called = layer.hidesCalls ? hideNamedCalls(staged, noted, whereNamesStart(staged.text)) : staged
+  const shown = hide(called, layer.run, run => (layer.isGenerated(run) ? noted(run) : 'plain'))
   return withSecretsHidden(applied(layer.last, hunt(shown)))
 }
 

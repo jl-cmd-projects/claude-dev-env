@@ -25,7 +25,7 @@ const WRITTEN = [
 ]
 const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Run docker run "-p"8080:80 alpine', 'Add shouldRetryWhenHttp2Fails']
 const finished = titles => calls(todos(...titles.map(title => [title, 'completed'])))
-const drawn = titles => ['⚙️ I am working', ...titles.map(title => `✓ ${title}`)].join(' ')
+const drawn = titles => ['⚙️ I am working Working on your request', ...titles.map(title => `✓ ${title}`)].join(' ')
 const sent = request => JSON.stringify(request)
 const isSmall = request => (request.tools?.length ?? 0) <= 1
 const isJudging = request => isSmall(request) && sent(request).includes(LEFT)

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bigPicture, closingQuestion, doing, fewWords, finding, intention, requestWords } from './plain.ts'
+import { bigPicture, closingQuestion, doing, fewWords, finding, intention, requestWords, shortRequest } from './plain.ts'
 
 const LIMIT = 130
 
@@ -119,4 +119,24 @@ test('a secret is hidden before the words around it are cut away', () => {
   const said = 'log in with password FAKE-not-a-secret-0000 now'
   expect(requestWords('/set-password FAKE-not-a-secret-0000 for the site now', true)).toBe('[hidden] for the site now')
   for (const read of [requestWords(said, false), doing(said), fewWords(said, 5), bigPicture(said, 5)]) expect(read).not.toContain('FAKE')
+})
+
+test('a closing question skips an offer of help at the end', () => {
+  expect(closingQuestion('Which color do you want? Is there anything else I can help you with?', LIMIT)).toBe('Which color do you want?')
+  expect(closingQuestion('All done. Would you like me to help with anything else?', LIMIT)).toBe('')
+})
+
+test('verb-led chat never becomes a request headline', () => {
+  for (const chat of [
+    'Take a look at that.',
+    'Take a quick look at this.',
+    'Try the other way.',
+    'Try another approach.',
+    'Pick a better one.',
+    'Check the second one.',
+    'Read my previous message.',
+    'Read the message above.',
+  ]) {
+    expect(shortRequest(chat, 8)).toBe('')
+  }
 })

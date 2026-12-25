@@ -123,6 +123,10 @@ export async function hasSetAside($: EngineInterface): Promise<boolean> {
 export async function forget($: EngineInterface): Promise<void> {
   entering = null
   queued = []
+  requests = []
+  waiting = ''
+  begun.clear()
+  wordsRead.clear()
   await save($, () => EMPTY_JOURNAL)
   forgetPace()
 }

@@ -1131,3 +1131,18 @@ test('a zero-width character inside a bare token does not uncover it', () => {
 test('a joined emoji keeps its joiner', () => {
   expect(redact('done \u{1f469}\u200d\u{1f4bb} now')).toBe('done \u{1f469}\u200d\u{1f4bb} now')
 })
+
+test('a quoted password with only symbols or non-ASCII beside a quoted flag is hidden', () => {
+  for (const secret of ['!!@@##$$', 'パスワード']) {
+    expect(redact(`tool "-p""${secret}" main`)).toBe('tool "-p"[hidden] main')
+    expect(redact(`tool "-p"'${secret}' main`)).toBe('tool "-p"[hidden] main')
+    expect(redact(`tool "-p""${secret}`)).toBe('tool "-p"[hidden]')
+  }
+})
+
+test('quotes outside a deeply nested or long quote-free call never trigger redaction', () => {
+  const nested = 'setPassword(a(b(c(d(e()))))) "hello"'
+  expect(redact(nested)).toBe(nested)
+  const wide = `setPassword(${'x,'.repeat(501)}y) "outside"`
+  expect(redact(wide)).toBe(wide)
+})
