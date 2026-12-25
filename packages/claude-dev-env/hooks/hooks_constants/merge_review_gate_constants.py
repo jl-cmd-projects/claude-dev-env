@@ -438,6 +438,12 @@ END_OF_OPTIONS_WORD = "--"
 SHORT_OPTION_PREFIX = "-"
 GH_PR_MERGE_CALL_PATTERN = re.compile(r"\bgh(?:\.exe)?\s+pr\s+merge\b")
 GH_PROGRAM_WORD_PATTERN = re.compile(r"(?:^|[/\\])gh(?:\.exe)?$")
+SHELL_WORD_BEFORE_MERGE_PATTERN = re.compile(
+    r"(?P<word>(?:\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()<>`'\"\\])+)"
+    r"(?P<before_merge>(?=\s+(?:pr\s+merge|api)\b))?",
+    re.DOTALL,
+)
+SHELL_QUOTE_CHARACTER_PATTERN = re.compile(r"[\"']")
 ALL_GH_PR_MERGE_SUBCOMMAND_WORDS = ("pr", "merge")
 SHELL_PUNCTUATION_CHARACTERS = "();<>|&`\n"
 SHELL_WHITESPACE_CHARACTERS = " \t\r"
