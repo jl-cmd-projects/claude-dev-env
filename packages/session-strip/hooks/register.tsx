@@ -125,9 +125,13 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {lines.map(line => (
-          <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'}>
-            {line.text}
-          </Text>
+          <Button key={line.text} label={line.text} onPress={() => undefined}>
+            <Box>
+              <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'}>
+                {line.text}
+              </Text>
+            </Box>
+          </Button>
         ))}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
         {told && <Text color="warning">{told}</Text>}
