@@ -589,6 +589,8 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("routing/spawn_readiness_hook.py"),
 				r.py("routing/spawn_oversight_hook.py"),
 			)
+		case "mcp__ccd_session__start_session":
+			calls = append(calls, r.py("routing/cloud_start_route_hook.py"))
 		case "mcp__hearthbot__start_rc_session", "mcp__hearthbot__start_remote_control":
 			calls = append(calls, r.py("routing/spawn_oversight_hook.py"))
 		default:
