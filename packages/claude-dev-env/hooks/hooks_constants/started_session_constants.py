@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import re
 
+from hooks_constants.compaction_user_messages_constants import QUEUED_COMMAND_ATTACHMENT_TYPE
+
 TURN_ORIGIN_KEY = "turnOrigin"
-TURN_ORIGIN_FIELD_TEXT = f'"{TURN_ORIGIN_KEY}":'
+ALL_ORIGIN_RECORD_TEXTS = (f'"{TURN_ORIGIN_KEY}":', f'"{QUEUED_COMMAND_ATTACHMENT_TYPE}"')
+ATTACHMENT_KEY = "attachment"
+ORIGIN_KEY = "origin"
+ORIGIN_KIND_KEY = "kind"
 PERSON_TURN_ORIGIN = "human"
 STARTED_TURN_ORIGIN = "host_synthetic"
 STARTED_BRIEF_OPENING = "Background (from the session that started this one)"

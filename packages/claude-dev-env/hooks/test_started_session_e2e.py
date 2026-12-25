@@ -125,6 +125,16 @@ def test_a_person_typing_in_a_started_session_keeps_the_question_for_that_turn(t
     assert "updatedInput" in _ask(tmp_path, later)
 
 
+@pytest.mark.parametrize(("kind", "is_routed"), [("human", False), ("peer", True)])
+def test_a_message_queued_while_a_started_session_works_keeps_the_question_when_a_person_typed_it(
+    tmp_path: Path, kind: str, is_routed: bool
+) -> None:
+    queued = {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": kind}}}
+    transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, all_later_records=(queued,))
+    assert ("updatedInput" in _ask(tmp_path, transcript)) is is_routed
+    assert bool(_stop(tmp_path, transcript, QUESTION)) is is_routed
+
+
 def test_a_session_with_no_id_keeps_its_question(tmp_path: Path) -> None:
     transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, session_id=None)
     assert "updatedInput" not in _ask(tmp_path, transcript, session_id=None)
