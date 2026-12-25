@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.223.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.2...claude-dev-env-v8.223.3) (2026-12-25)
+
+
+### Documentation
+
+* **proof:** refuse a drawing or visual mock of the product as proof ([#3295](https://github.com/jl-cmd-projects/claude-dev-env/issues/3295)) ([92cbe18](https://github.com/jl-cmd-projects/claude-dev-env/commit/92cbe18ee0048ccb93b527b87bfd8c52d5077c02))
+
 ## [8.223.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.1...claude-dev-env-v8.223.2) (2026-12-25)
 
 
