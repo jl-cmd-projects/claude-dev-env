@@ -21,6 +21,7 @@ runs.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from collections.abc import Iterator
@@ -30,6 +31,7 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
+from background_silence_prompt import is_background_event
 from hooks_constants.child_session_logs_prompt_constants import (
     ADDITIONAL_CONTEXT_KEY,
     ALL_SESSION_TOOL_SUFFIXES,
@@ -68,29 +70,35 @@ from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from tracking_nudge import is_event_wake
 
 
+def _blocks_of_line(line: str) -> list[dict]:
+    try:
+        content = json.loads(line)[MESSAGE_KEY][CONTENT_KEY]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return []
+    if not isinstance(content, list):
+        return []
+    return [each_block for each_block in content if isinstance(each_block, dict)]
+
+
 def _session_blocks(all_lines: Iterator[str]) -> Iterator[tuple[dict, dict]]:
     """Yield each successful session tool call as its call block and result block."""
     all_pending_calls: dict[str, dict] = {}
-    for each_line in all_lines:
-        if SESSION_TOOL_MARKER not in each_line and not any(
-            each_id in each_line for each_id in all_pending_calls
-        ):
+    all_relevant_lines = (
+        each_line
+        for each_line in all_lines
+        if SESSION_TOOL_MARKER in each_line
+        or any(each_id in each_line for each_id in all_pending_calls)
+    )
+    for each_block in itertools.chain.from_iterable(map(_blocks_of_line, all_relevant_lines)):
+        block_type = each_block.get(RECORD_TYPE_KEY)
+        tool_name = str(each_block.get(TOOL_NAME_KEY))
+        if block_type == TOOL_USE_BLOCK_TYPE and tool_name.endswith(ALL_SESSION_TOOL_SUFFIXES):
+            all_pending_calls[str(each_block.get(TASK_ID_KEY))] = each_block
+        if block_type != TOOL_RESULT_BLOCK_TYPE:
             continue
-        try:
-            content = json.loads(each_line)[MESSAGE_KEY][CONTENT_KEY]
-        except (ValueError, KeyError, TypeError, RecursionError):
-            continue
-        for each_block in content if isinstance(content, list) else []:
-            if not isinstance(each_block, dict):
-                continue
-            block_type = each_block.get(RECORD_TYPE_KEY)
-            if block_type == TOOL_USE_BLOCK_TYPE:
-                if str(each_block.get(TOOL_NAME_KEY)).endswith(ALL_SESSION_TOOL_SUFFIXES):
-                    all_pending_calls[str(each_block.get(TASK_ID_KEY))] = each_block
-            elif block_type == TOOL_RESULT_BLOCK_TYPE:
-                call = all_pending_calls.pop(str(each_block.get(TOOL_USE_ID_KEY)), None)
-                if call is not None and not each_block.get(TOOL_RESULT_IS_ERROR_KEY):
-                    yield call, each_block
+        call = all_pending_calls.pop(str(each_block.get(TOOL_USE_ID_KEY)), None)
+        if call is not None and not each_block.get(TOOL_RESULT_IS_ERROR_KEY):
+            yield call, each_block
 
 
 def _result_text(result_block: dict) -> str:
@@ -98,6 +106,11 @@ def _result_text(result_block: dict) -> str:
     if not isinstance(content, list):
         return str(content)
     return "".join(str(each.get(TEXT_KEY, "")) for each in content if isinstance(each, dict))
+
+
+def _created_ids(result_block: dict) -> dict[str, bool]:
+    created = CREATED_SESSION_ID_PATTERN.search(_result_text(result_block))
+    return {created.group(1): True} if created else {}
 
 
 def open_child_session_ids(all_lines: Iterator[str]) -> list[str]:
@@ -116,13 +129,12 @@ def open_child_session_ids(all_lines: Iterator[str]) -> list[str]:
     all_started_ids: dict[str, bool] = {}
     for each_call, each_result in _session_blocks(all_lines):
         tool_name = str(each_call.get(TOOL_NAME_KEY))
+        if tool_name.endswith(CREATE_SESSION_TOOL_SUFFIX):
+            all_started_ids.update(_created_ids(each_result))
+            continue
         call_input = each_call.get(TOOL_INPUT_KEY)
         target_id = str((call_input or {}).get(SESSION_ID_INPUT_KEY))
-        if tool_name.endswith(CREATE_SESSION_TOOL_SUFFIX):
-            created = CREATED_SESSION_ID_PATTERN.search(_result_text(each_result))
-            if created:
-                all_started_ids[created.group(1)] = True
-        elif target_id in all_started_ids:
+        if target_id in all_started_ids:
             all_started_ids[target_id] = tool_name.endswith(UNARCHIVE_SESSION_TOOL_SUFFIX)
     return [each_id for each_id, is_open in all_started_ids.items() if is_open]
 
@@ -131,7 +143,7 @@ def main() -> int:
     """Write the note for a typed prompt when a started session is still open."""
     hook_input = read_hook_input_dictionary_from_stdin() or {}
     prompt_value = hook_input.get(PROMPT_KEY)
-    if not isinstance(prompt_value, str) or is_event_wake(prompt_value):
+    if not isinstance(prompt_value, str) or is_event_wake(prompt_value) or is_background_event(prompt_value):
         return ALLOW_EXIT_CODE
     try:
         transcript_path = Path(str(hook_input.get(TRANSCRIPT_PATH_KEY)))

@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 HOOK_PATH = Path(__file__).resolve().parent / "child_session_logs_prompt.py"
 FIRST_CHILD = "session_013Y7N5FLYFVV5QKdNJi6qii"
 SECOND_CHILD = "session_013Y7N5DnwgnoMNaJzWdBt8d"
@@ -119,9 +121,17 @@ def test_reading_another_sessions_record_adds_no_child(tmp_path: Path) -> None:
     assert run_hook(tmp_path, "Where are we?", looked) == ""
 
 
-def test_a_background_event_gets_no_note(tmp_path: Path) -> None:
-    wake = "<task-notification>\n<task-id>a1</task-id>\n</task-notification>"
-
+@pytest.mark.parametrize(
+    "wake",
+    [
+        "<task-notification>\n<task-id>a1</task-id>\n</task-notification>",
+        '<agent-message from="a1">Report</agent-message>',
+        "[SYSTEM NOTIFICATION - NOT USER INPUT]\nA task finished.",
+        "<system-reminder>[SYSTEM NOTIFICATION - NOT USER INPUT]</system-reminder>"
+        "<task-notification><task-id>a1</task-id></task-notification>",
+    ],
+)
+def test_a_background_event_gets_no_note(tmp_path: Path, wake: str) -> None:
     assert run_hook(tmp_path, wake, created("t1", FIRST_CHILD)) == ""
 
 
