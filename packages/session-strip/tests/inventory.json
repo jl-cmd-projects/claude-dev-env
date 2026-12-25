@@ -86,5 +86,20 @@
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
-  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" }
+  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
+  { "behaviour": "the small model's words are cut to size, and empty or late words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
+    "the goal, the current work and the moves take the words given, cut to their limits",
+    "words that name nothing are dropped, and the row keeps its own",
+    "words once given stay, and moves come whole or not at all",
+    "a reply that is no record changes nothing, and wrong types are left out",
+    "words that come back after a new request are dropped",
+    "a secret goes neither to the model nor from its reply to the record",
+    "only steps with no short words yet are sent to be named"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  { "behaviour": "the small model is asked at most once a minute between changes and 60 times a chat", "sources": [], "file": "hooks/pace.test.ts", "tests": [
+    "a day of steady work asks at most once a minute and at most 60 times",
+    "a model that keeps failing is asked less and less, then never again",
+    "a change waits for its words to settle, and for ten seconds since the last question",
+    "actions wait for words only while the model is still asked"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" }
 ]
