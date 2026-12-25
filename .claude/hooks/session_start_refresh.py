@@ -70,6 +70,7 @@ try:
     from config.session_start_refresh_constants import (
         ALLOW_DOWNGRADE_FLAG,
         CLAUDE_HOME_DIRECTORY_NAME,
+        COMMAND_ARGUMENT_SEPARATOR,
         CONFIG_DIR_OVERRIDE_VARIABLE_NAME,
         FAILED_INSTALL_RECORD_FILE_NAME,
         IN_PROGRESS_INSTALL_RECORD_FILE_NAME,
@@ -95,6 +96,7 @@ except ImportError:
     from config.session_start_refresh_constants import (
         ALLOW_DOWNGRADE_FLAG,
         CLAUDE_HOME_DIRECTORY_NAME,
+        COMMAND_ARGUMENT_SEPARATOR,
         CONFIG_DIR_OVERRIDE_VARIABLE_NAME,
         FAILED_INSTALL_RECORD_FILE_NAME,
         IN_PROGRESS_INSTALL_RECORD_FILE_NAME,
@@ -231,7 +233,7 @@ def _install_arguments(version: str) -> list[str]:
 
 
 def _install_command(version: str) -> str:
-    return " ".join(["npx", *_install_arguments(version)])
+    return COMMAND_ARGUMENT_SEPARATOR.join(["npx", *_install_arguments(version)])
 
 
 def _record_path(record_file_name: str) -> Path:

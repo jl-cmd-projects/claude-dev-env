@@ -28,6 +28,7 @@ PROCESS_STATUS_PATH_TEMPLATE = "/proc/{process_id}/stat"
 LATEST_INSTALL_COMMAND = "npx -y claude-dev-env@latest"
 ALLOW_DOWNGRADE_FLAG = "--allow-downgrade"
 NO_INSTALLED_VERSION_TEXT = "no version"
+COMMAND_ARGUMENT_SEPARATOR = " "
 MESSAGE_LINE_SEPARATOR = "\n"
 
 
