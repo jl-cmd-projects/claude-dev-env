@@ -366,6 +366,10 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
   for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Are the <token>s\u2019 names right?', 'Should I fill in the <password>s now?', 'Should I replace \u2018**<token>**\u2019 in the file?', 'The *<token>*\u2019s value is yours', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
 })
 
+test('a value after a secret flag is hidden when it starts like the word key', () => {
+  expect(redact('deploy --secret keyboardcat --port 80')).toBe('deploy --secret [hidden] --port 80')
+})
+
 test('a value in a secret tag that a cut runs through is hidden', () => {
   const long = `${CANARY} line\n`.repeat(2500)
   for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {
@@ -378,6 +382,7 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     const farther = `Use <${name}>\n${lines}${inside}${lines}${inside}</${name}>`
     for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect({ name, inside, isLeaked: shown.includes(CANARY) }).toEqual({ name, inside, isLeaked: false })
   }
+  expect(redact(`<secret key>\n${long}</secret>`)).not.toContain(CANARY)
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
