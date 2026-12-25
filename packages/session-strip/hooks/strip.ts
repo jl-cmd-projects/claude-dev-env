@@ -270,7 +270,7 @@ function wrappedRows(line: string, columns: number): number {
   return rows
 }
 
-function rowsWanted({ text, tone }: Words, columns: number): number {
+export function rowsWanted({ text, tone }: Words, columns: number): number {
   if (tone === 'doing') return 1
   const cap = tone === 'told' ? MOST_TOLD_ROWS : Infinity
   let rows = 0

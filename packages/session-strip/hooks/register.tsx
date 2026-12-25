@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, Line, ToolCall, Work } from './strip'
 import { movesRow, rowsOf } from './draw.tsx'
 import { planChange } from './calls.ts'
@@ -10,7 +10,6 @@ import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnd
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
-import { rowsTaken } from './text.ts'
 import { doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -228,7 +227,7 @@ export const register: Register = on => {
       isTerminal: e.surface === 'terminal',
     }
     const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
-    const rowsHeld = full.reduce((sum, line) => sum + (line.tone === 'doing' || line.tone === 'archive' ? 1 : rowsTaken(line.text, e.props.bodyColumns)), 0)
+    const rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'

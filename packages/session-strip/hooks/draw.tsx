@@ -90,12 +90,15 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
   return (
     <Box key="moves" flexDirection="column">
       <Box gap={GAP} alignItems="flex-end">
-        {moves.map(move => (
-          <Box flexDirection="column" width={cellsFor(move.label)}>
-            {bar(table, scene, stepMarksOf(move), cellsFor(move.label))}
-            {moveName(table, move, cellsFor(move.label))}
-          </Box>
-        ))}
+        {moves.map(move => {
+          const width = cellsFor(move.label)
+          return (
+            <Box flexDirection="column" width={width}>
+              {bar(table, scene, stepMarksOf(move), width)}
+              {moveName(table, move, width)}
+            </Box>
+          )
+        })}
         {isGoalBeside && goalWords}
       </Box>
       {!isGoalBeside && goalWords}
