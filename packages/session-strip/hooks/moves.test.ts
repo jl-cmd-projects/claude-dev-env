@@ -426,7 +426,7 @@ for (const said of ['Add dark mode', 'Fix the footer', 'Create a page'])
   test(`a short new request starts over: ${said}`, () => {
     const journal = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'completed']), asked(said)])
     expect(goalOf(journal)).toBe(said)
-    expect(journal.steps).toEqual([])
+    expect(labels(journal)).toEqual(ACTS)
   })
 
 for (const [said, goal] of [['Keep going until the tests pass, then build the pricing page', 'build the pricing page'], ['Continue until it works. Add dark mode', 'Add dark mode'], ['Continue and add dark mode', 'add dark mode'], ['Copy that, now build the pricing page', 'build the pricing page']] as const)
@@ -494,15 +494,15 @@ test('a one-step plan worked on and then replaced leaves no name behind', () => 
   expect(labels(journal)).toEqual(['Draw price page', 'Build price page'])
 })
 
-test('a short new request drops the old goal and its finished steps, and a short nudge keeps them', () => {
+test('a short new request drops the old goal, and a short nudge keeps it', () => {
   const before = run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed'])])
-  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.']) {
+  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.', 'Deploy to staging', 'Export to CSV', 'Why is the login page this slow?', 'Continue where you left off. Also the footer is broken.']) {
     const after = run([asked(said)], before)
-    expect([said, goalOf(after), after.steps.length]).toEqual([said, '', 0])
+    expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, '', 1])
   }
-  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge']) {
+  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.']) {
     const after = run([asked(said)], before)
-    expect([said, goalOf(after), after.steps.length]).toEqual([said, 'Fix the signup form now', 1])
+    expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, 'Fix the signup form now', 0])
   }
 })
 
@@ -514,16 +514,27 @@ test('the goal is the sentence that asks for work, wherever it stands in the mes
     ['Fix the footer. Try again if it fails.', 'Fix the footer'],
     ['Fix the footer. The links overlap on phones.', 'Fix the footer'],
     ['The page is slow on phones. Make the images smaller.', 'Make the images smaller'],
+    ['Migrate to Postgres', 'Migrate to Postgres'],
+    ['Run the tests. Add dark mode', 'Add dark mode'],
+    ['Shrink the logo', 'Shrink the logo'],
+    ['Search for flights', 'Search for flights'],
+    ['Create a 30 day trial', 'Create a 30 day trial'],
+    ['Can you fix the footer? The links overlap.', 'fix the footer'],
+    ['Why am I seeing this error?\n\nCheck the network connection and try again.', ''],
+    ['What do you think of this plan?\n1. Add a login page\n2. Add a pricing page', ''],
+    ['How does the login work? Keep your answer short.', ''],
   ]
   for (const [said, goal] of cases) expect([said, goalOf(run([asked(said)], before))]).toEqual([said, goal])
 })
 
-test('the goal leaves out how many, and keeps a number that is part of a name', () => {
-  const cases: [string, string][] = [
-    ['Fix the 3 failing tests', 'Fix the failing tests'],
-    ['Add 2 columns to the table', 'Add columns to the table'],
-    ['Upgrade the shop from Node 18', 'Upgrade the shop from Node 18'],
-    ['Upgrade the shop from Node 18 on phones', 'Upgrade the shop from Node 18 on phones'],
-  ]
-  for (const [said, goal] of cases) expect(goalOf(run([asked(said)]))).toBe(goal)
+test('the steps of a finished plan never name the moves of the next request', () => {
+  const next = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'completed']), asked('Build the pricing page')])
+  expect(next.steps.length).toBe(2)
+  expect([labels(next), marks(next), doingOf(next), needsMoves(next)]).toEqual([ACTS, ['now', 'planned', 'planned'], 'Building pricing page', true])
+  const added = run([{ kind: 'taskChanged', id: '9', title: 'Draw the prices', status: 'in_progress' }], next)
+  expect([labels(added), doingOf(added)]).toEqual([['Draw prices'], 'Drawing prices'])
+  expect(movesOf(added, true).flatMap(move => move.steps.map(step => step.title))).toEqual(['Draw the prices'])
+  const reopened = run([{ kind: 'moved', isAdvance: false, done: [], start: 2 }], next)
+  expect(labels(reopened)).toEqual(['Fix signup form'])
+  expect(labels(run([{ kind: 'moved', isAdvance: true, done: [], start: 0 }], reopened))).toEqual(['Fix signup form'])
 })

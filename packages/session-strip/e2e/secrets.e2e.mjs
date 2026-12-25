@@ -62,7 +62,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const step = `sign in with <password>\n${'sesame opens\n'.repeat(8000)}</password>`
     set.model.script('#go', [calls(todos([step, 'in_progress']))])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password>', { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request ▶ sign in with <password>[hidden]</password>', { isWorking: true })
   })
 
   test('a description only the hider knows as secret gives way to the task type', async t => {

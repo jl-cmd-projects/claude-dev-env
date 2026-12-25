@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, unwrapped, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, unwrapped, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { movesRow, rowsOf } from './draw.tsx'
-import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, recorded } from './recording.ts'
+import { planChange } from './calls.ts'
+import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { doingOf, hasWork } from './view.ts'
 
@@ -18,6 +19,13 @@ const FEWEST_OTHER_ROWS = 3
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
+
+let relisted: Promise<unknown> = Promise.resolve()
+
+function relist($: EngineInterface): Promise<unknown> {
+  relisted = relisted.catch(() => undefined).then(async () => apply($, { kind: 'listed', items: await plannedSteps($) }))
+  return relisted
+}
 
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const { said, isMissingWords } = closingRead(answer)
@@ -49,6 +57,7 @@ export const register: Register = on => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
+    await restorePlan($, (await read($, state)).steps)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })
     return next(e)
@@ -69,8 +78,7 @@ export const register: Register = on => {
       return answered
     }
     const ran = await noteCall($, call, () => next(e))
-    const event = isRefused(ran) ? null : taskEvent(call, ran.result)
-    if (event) await apply($, event)
+    if (planChange(call, ran)) await relist($)
     return ran
   })
 
