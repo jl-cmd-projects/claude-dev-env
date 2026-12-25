@@ -68,6 +68,23 @@ test('a step the reply leaves out joins the move before it, so no later reply re
   expect(worded(journal, WORDS).moves).toEqual(journal.moves)
 })
 
+test('a move with no steps is left out, and names already given stay when the plan grows', () => {
+  const pair = run(asked(), planned('Find every use of the old name', 'Replace it'))
+  const spare = worded(pair, { ...WORDS, moves: WORDS.moves.map((move, at) => ({ ...move, steps: [[1], [2], []][at] })) })
+  expect(spare.moves.map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed'])
+  const grown = record(spare, planned('Find every use of the old name', 'Replace it', 'Tell the team'))
+  const regrown = (...cited: number[][]) => worded(grown, { ...WORDS, moves: cited.map((steps, at) => ({ label: ['Study old names', 'Swap the names', 'Tell the team'][at], steps })) }).moves
+  const [first, second] = spare.moves
+  for (const cited of [[[1], [2], [3]], [[2], [1], [3]], [[], [], [3]]]) expect(regrown(...cited)).toEqual([first, second, { label: 'Tell team', stepIds: [grown.steps[2]?.id] }])
+  expect(regrown([3]).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed'])
+})
+
+test('words the row would refuse leave room for a better reply', () => {
+  const refused = worded(PLAN, { ...WORDS, adds: 'Clear reason the nightly backup runs slow', learned: '""' })
+  expect([refused.adds, refused.learned]).toEqual(['', ''])
+  expect(goalOf(worded(refused, { ...WORDS, adds: 'Working menu buttons on phones' }))).toBe('Menu buttons on phones')
+})
+
 test('without a plan, moves that share a word leave room for a better reply', () => {
   const start = run(asked())
   const shared = ['Read export code', 'Fix export button', 'Test spreadsheets'].map(label => ({ label, steps: [] }))

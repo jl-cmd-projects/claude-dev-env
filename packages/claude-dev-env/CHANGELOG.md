@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.220.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.3...claude-dev-env-v8.220.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** send a helper's question to the session that started it ([#3237](https://github.com/jl-cmd-projects/claude-dev-env/issues/3237)) ([97cdf99](https://github.com/jl-cmd-projects/claude-dev-env/commit/97cdf99b49cb3dff0f522e4ecdccd61773438edf))
+
 ## [8.219.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.2...claude-dev-env-v8.219.3) (2026-12-25)
 
 
