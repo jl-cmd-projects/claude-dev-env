@@ -57,6 +57,14 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
   })
 
+  test('a very long secret in its own tag is hidden from its first line', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    const step = `sign in with <password>\n${'sesame opens\n'.repeat(8000)}</password>`
+    set.model.script('#go', [calls(todos([step, 'in_progress']))])
+    set.session.say('sign in #go')
+    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password>', { isWorking: true })
+  })
+
   test('a description only the hider knows as secret gives way to the task type', async t => {
     const set = await stage(t, { allow: 'Bash' })
     set.model.script('#go', [calls(bash('sleep 60', `Unlock with otp ${CANARY}`, { run_in_background: true })), says('Started.'), says('Noted.')])
