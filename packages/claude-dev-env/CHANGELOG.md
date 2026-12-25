@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.222.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.4...claude-dev-env-v8.222.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **codex-accounts:** read an account's limits without plugin updates ([#3262](https://github.com/jl-cmd-projects/claude-dev-env/issues/3262)) ([551d988](https://github.com/jl-cmd-projects/claude-dev-env/commit/551d988664b149bacecea83b642c68382e88723a))
+
 ## [8.222.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.3...claude-dev-env-v8.222.4) (2026-12-25)
 
 
