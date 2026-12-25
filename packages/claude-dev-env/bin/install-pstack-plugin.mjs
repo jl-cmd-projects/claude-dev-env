@@ -712,14 +712,17 @@ function keepPluginOptions(homeDirectory, runRemoval) {
     if (!homeDirectory) return runRemoval();
     const settingsPath = join(homeDirectory, SETTINGS_FILE_NAME);
     const { pluginConfigs: savedConfigs } = loadClaudeSettingsObject(settingsPath);
-    const outcome = runRemoval();
-    if (!isPlainObject(savedConfigs)) return outcome;
     try {
-        restorePluginConfigs(settingsPath, savedConfigs);
-    } catch (error) {
-        console.warn(`Could not put saved plugin options back in ${settingsPath}: ${error.message}`);
+        return runRemoval();
+    } finally {
+        if (isPlainObject(savedConfigs)) {
+            try {
+                restorePluginConfigs(settingsPath, savedConfigs);
+            } catch (error) {
+                console.warn(`Could not put saved plugin options back in ${settingsPath}: ${error.message}`);
+            }
+        }
     }
-    return outcome;
 }
 
 function restorePluginConfigs(settingsPath, savedConfigs) {
