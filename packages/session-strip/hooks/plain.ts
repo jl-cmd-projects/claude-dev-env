@@ -119,36 +119,48 @@ const COUNT_NAMES = `two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|
 const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
 const ROUGHLY = /^(?:about|around|almost|nearly|roughly|approximately|exactly|over|only)$/i
 const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first)$/i
+const LINK = /^(?:and|or|to|&)$/i
+const NEAR = 4
 const YEAR = /^20[2-4]\d$/
-const WEB_ERROR = /^[45]\d\d (?:error|page|response)s?\W*$/i
-const NUMBERED = /^(?:iphone|ipad|ios|macos|android|bug|build|case|chapter|day|error|issue|java|level|milestone|node|option|page|part|phase|port|python|release|request|round|section|slide|sprint|stage|status|step|task|ticket|version|week|windows)$/i
-const ACRONYM = /^\p{Lu}[\p{Lu}\d]+s?$/u
+const WEB_ERROR = /^[45]\d\d (?:(?:and|or) [45]\d\d )?(?:error|page|response)s?\b/i
+const NUMBERED = /^(?:iphone|ipad|ios|macos|android|bug|build|case|chapter|day|error|issue|java|level|milestone|node|option|page|part|phase|port|python|release|request|round|section|slide|sprint|stage|status|step|task|ticket|version|week|windows)s?$/i
+const PROPER_NAME = /^\p{Lu}[\p{L}\d]+$/u
 
 const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
 
+const isNumber = (word = ''): boolean => COUNTED.test(word) || COUNT_WORD.test(word)
+
 function countsMany(words: readonly string[]): boolean {
   const end = words.findIndex(isJoining)
-  return /(?:[^su]s|people|children)\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
+  return words.slice(0, end === -1 ? NEAR : Math.min(end, NEAR)).some(word => /(?:[^su]s|people|children)\W*$/i.test(word))
 }
 
-function isIdentity(words: readonly string[], index: number): boolean {
-  const [before = '', word = '', next = ''] = [words[index - 1], words[index], words[index + 1]]
-  return MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(`${word} ${next}`) || NUMBERED.test(before) || ACRONYM.test(before)
+function isNamed(words: readonly string[], index: number): boolean {
+  const before = words[index - 1] ?? ''
+  if (LINK.test(before) && isNumber(words[index - 2])) return isNamed(words, index - 2)
+  return NUMBERED.test(before) || (PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before))
+}
+
+function isValue(words: readonly string[], index: number): boolean {
+  const [word = '', next = ''] = words.slice(index)
+  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && (next === '' || isJoining(next))
+  return isSetting || MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(words.slice(index, index + 4).join(' ')) || isNamed(words, index)
 }
 
 function isCount(words: readonly string[], index: number): boolean {
   const word = words[index] ?? ''
   const before = words[index - 1] ?? ''
-  if (!(COUNTED.test(word) || COUNT_WORD.test(word)) || isIdentity(words, index)) return false
+  if (/^(?:1|one)$/i.test(word) && DETERMINER.test(before)) return index < words.length - 1
+  if (!isNumber(word) || isValue(words, index)) return false
   if (index === words.length - 1) return AMOUNT_LEFT.test(before)
-  const isAfterVerb = COUNTED.test(word) && isVerb(before === 'all' ? words[index - 2] : before)
-  const isOnlyOne = word === '1' && DETERMINER.test(before)
-  return isAfterVerb || isOnlyOne || countsMany(words.slice(index + 1))
+  return COUNTED.test(word) || countsMany(words.slice(index + 1))
 }
 
 function isAmount(words: readonly string[], index: number): boolean {
   const word = words[index] ?? ''
-  return isCount(words, index) || (word === 'of' && isCount(words, index - 1)) || (ROUGHLY.test(word) && isCount(words, index + 1))
+  const isAfter = isCount(words, index - 1)
+  const isBefore = isCount(words, index + 1)
+  return isCount(words, index) || (word === 'of' && isAfter) || (ROUGHLY.test(word) && isBefore) || (LINK.test(word) && isAfter && isBefore)
 }
 
 const uncounted = (words: readonly string[]): string[] => words.filter((_, index) => !isAmount(words, index))
@@ -160,22 +172,31 @@ export function fewWords(said: string, most: number): string {
 }
 
 const BRAND = /^(?:i(?:Phone|Pad|OS|Cloud|Message)|macOS|GitHub|GitLab|YouTube|LinkedIn|PayPal|WhatsApp|TikTok|OpenAI|JavaScript|TypeScript|PowerPoint)s?(?![\w/\\-]|\.\w)/
-const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|docker|docker-compose|eslint|gcloud|gh|git|gradle|grep|helm|kubectl|mvn|mypy|npm|npx|pip3?|pnpm|poetry|pytest|python3?|rm|rsync|ruff|sed|ssh|sudo|terraform|tsc|uv|yarn)["'”).,;:!]*)$/
+const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|docker|docker-compose|eslint|gcloud|gh|git|gradle|grep|helm|jest|kubectl|mkdir|mvn|mypy|npm|npx|pip3?|pnpm|poetry|pytest|python3?|rm|rsync|ruff|sed|ssh|sudo|terraform|tsc|uv|vitest|yarn)["'”).,;:!]*)$/
 const NAMED_FILE = /^["'“(]*(?:(?:[Bb]rew|[Cc]addy|[Dd]ocker|[Gg]em|[Jj]enkins|[Mm]ake|[Pp]ip|[Pp]roc|[Rr]ake|[Vv]agrant)file|README|CHANGELOG|LICENSE)["'”).,;:!]*$/
 const RUNS = /^(?:run|rerun|execute|invoke|running|executing|invoking)$/i
 const RUNNABLE = /^(?:audits?|benchmarks?|campaigns?|checks?|demos?|evals?|experiments?|jobs?|migrations?|models?|payroll|reports?|reviews?|scripts?|suites?|surveys?|tests)\W*$/i
-const COUNT = new RegExp(`(?:[,;:(]|\\bout of)\\s+~?(?:\\d[\\d,]*|${COUNT_NAMES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:(?:out )?of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
+const COUNT = new RegExp(`(?:[,;:(]|\\bout of|\\s[-\\u2013\\u2014]{1,2})\\s+~?(?:\\d[\\d,]*|${COUNT_NAMES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:(?:out )?of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
+
+const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
+const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
+
+function isToolCall(words: readonly string[], index: number): boolean {
+  const [word = '', next = ''] = words.slice(index)
+  if (/^(?:go|make|node)$/.test(word) && TOOL_USE.test(words[index - 1] ?? '')) return true
+  return (/^go$/i.test(word) && /^(?:build|fmt|generate|mod|run|test|vet)\b/.test(next)) || (index === 0 && /^mak(?:e|ing) (?:all|build|check|clean|install|lint|test)$/i.test(words.join(' ')))
+}
 
 function isBareCommand([verb = '', next = '', ...others]: readonly string[]): boolean {
   return RUNS.test(verb) && next !== '' && !DETERMINER.test(next) && ![next, ...others].some(word => RUNNABLE.test(word))
 }
 
 function untechnical(said: string): string[] {
-  const words = (redact(said).split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
+  const words = (redact(said).replace(AT_LEAST, '').split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
-  const technicalAt = words.findIndex(word => COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
+  const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
   if (technicalAt === -1) return words
   const opening = words.slice(0, technicalAt)
   while (isHanging(opening.at(-1))) opening.pop()
