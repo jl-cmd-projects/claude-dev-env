@@ -18,7 +18,7 @@ Read each TLC violation with the pstack `/statechart` skill. It shows the shorte
 | `listed()`, `onlyCurrent()` | `FromItems`, `OnlyCurrent` | `items`, `itemLists` |
 | `planIn()` in `steps.ts` | The item lists in `ItemLists` | `itemLists` |
 | The other `reduce()` cases | `QuestionAsked` to `AnswerJudged` | `moves` |
-| `view()`, `movesOf()` in `moves.ts` | `Moves`, `Marked`, `Done`, the invariants | `broken` |
+| `view()`, `shownSteps()`, `fitted()` | `Shown`, `Done`, the invariants | `broken` |
 | `State` in `types/index.d.ts` | `vars` | `key`, `fromTla` |
 | Event order in `register.tsx` | The guards on `open` | `moves` |
 

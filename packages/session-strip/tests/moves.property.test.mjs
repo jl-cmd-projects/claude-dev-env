@@ -5,7 +5,7 @@ import { CLOSED, showMore, shownOf } from '../hooks/drill.ts'
 import { record } from '../hooks/journal.ts'
 import { isPlanned, movesOf, stepMarksOf } from '../hooks/moves.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
-import { doingOf, stepsOf } from '../hooks/view.ts'
+import { doingOf, planOf, stepsOf } from '../hooks/view.ts'
 import { event } from './record-events.mjs'
 
 const RUNS = { numRuns: 3000 }
@@ -16,7 +16,10 @@ holds('while working, only the move that holds the current step is marked', jour
   const marked = movesOf(journal, true).filter(move => move.mark === 'now')
   const current = stepsOf(journal).find(step => step.status === 'in_progress')
   assert.ok(marked.length <= 1)
-  if (isPlanned(journal) && current) assert.ok(marked[0]?.steps.some(step => step.id === current.id))
+  const plan = planOf(journal)
+  const isBesideOldPlan = plan.length > 0 && plan.every(step => step.isFromLastAsk) && !plan.some(step => step.id === current?.id)
+  if (isBesideOldPlan) assert.equal(marked.length, 0)
+  else if (isPlanned(journal) && current) assert.ok(marked[0]?.steps.some(step => step.id === current.id))
   if (!isPlanned(journal)) assert.equal(marked.length, 1)
 })
 
@@ -25,9 +28,13 @@ holds('once work stops no move is marked as under way', journal => {
   assert.ok(moves.every(move => move.mark !== 'now' && !stepMarksOf(move).includes('now')))
 })
 
-holds('every step of a plan is in one move', journal => {
+holds('every step of a plan is in one move, but for finished steps of a plan that was given up', journal => {
   if (!isPlanned(journal)) return
-  assert.deepEqual(movesOf(journal, true).flatMap(move => move.steps.map(step => step.id)).sort(), stepsOf(journal).map(step => step.id).sort())
+  const inMoves = movesOf(journal, true).flatMap(move => move.steps.map(step => step.id))
+  const givenUpAt = journal.steps.findLastIndex(step => step.aside === 'before')
+  const isLeftOut = id => journal.steps.some((step, index) => step.id === id && step.origin === 'plan' && (step.aside === 'before' || (step.status === 'completed' && index < givenUpAt)))
+  assert.equal(new Set(inMoves).size, inMoves.length)
+  assert.deepEqual(stepsOf(journal).map(step => step.id).filter(id => !inMoves.includes(id) && !isLeftOut(id)), [])
 })
 
 holds('there are one to three moves, each with its own id, words, and a bar piece for each step', journal => {

@@ -5,6 +5,7 @@ import re
 HOOK_EVENT_NAME = "Stop"
 LAST_ASSISTANT_MESSAGE_KEY = "last_assistant_message"
 TRANSCRIPT_PATH_KEY = "transcript_path"
+STOP_HOOK_ACTIVE_KEY = "stop_hook_active"
 ALLOW_EXIT_CODE = 0
 REWRITE_INSTRUCTION = " The user has read that reply, so leave it as it is and follow this rule from your next reply on."
 NON_SPACE_TOKEN_PATTERN = re.compile(r"\S+")

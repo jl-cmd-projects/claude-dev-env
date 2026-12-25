@@ -15,16 +15,19 @@ scripts_directory = Path(__file__).resolve().parents[1]
 if str(scripts_directory) not in sys.path:
     sys.path.insert(0, str(scripts_directory))
 
+from local_verification.config.constants import CHECK_FAILED_EXIT_CODE
 from pr_verification.config.constants import INCOMPLETE_EXIT_CODE, SUCCESS_EXIT_CODE
 from pr_verification.github import GitHubAppAuthenticator
 from pr_verification.lock import SupervisorLock, SupervisorLockError
 from pr_verification.model import RepositorySettings
 
 from automatic_advisory.config.constants import (
+    ALL_SUCCESSFUL_STATUSES,
     POLL_ERROR_KEY,
     POLL_ERROR_LOG_LINE_LIMIT,
     REPORT_NEWLINE,
     STATE_FILE_SUFFIX,
+    STATE_STATUS_FAILED,
     STATE_STATUS_KEY,
     STATE_STATUS_NEVER_RUN,
     UTF8_ENCODING,
@@ -81,7 +84,8 @@ def main(
         sleeper: Delay function used by polling mode.
 
     Returns:
-        Zero for a completed command or three for an incomplete run.
+        Zero for a completed command, one when a one-shot run has a failed
+        check, or three for an incomplete run.
     """
     return _run_main_command(all_arguments, stdout, stderr, sleeper)
 
@@ -120,8 +124,9 @@ def _run_selected_mode(
         return start_polling(parsed_arguments.settings)
     advisory_runner = _build_runner(settings)
     if parsed_arguments.once:
-        write_states(advisory_runner.run_once(parsed_arguments.rerun), stdout)
-        return SUCCESS_EXIT_CODE
+        all_states = advisory_runner.run_once(parsed_arguments.rerun)
+        write_states(all_states, stdout)
+        return _exit_code_for_states(all_states)
     with SupervisorLock(settings.poll_lock_root):
         return run_polling(
             advisory_runner,
@@ -130,6 +135,15 @@ def _run_selected_mode(
             settings.poll_error_log_path,
             sleeper,
         )
+
+
+def _exit_code_for_states(all_states: tuple[AdvisoryState, ...]) -> int:
+    all_statuses = {each_state.status for each_state in all_states}
+    if STATE_STATUS_FAILED in all_statuses:
+        return CHECK_FAILED_EXIT_CODE
+    if all_statuses <= ALL_SUCCESSFUL_STATUSES:
+        return SUCCESS_EXIT_CODE
+    return INCOMPLETE_EXIT_CODE
 
 
 def start_polling(settings_path: Path) -> int:

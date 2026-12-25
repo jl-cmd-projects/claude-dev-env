@@ -140,6 +140,19 @@
       "char_limit": 700
     },
     {
+      "name": "child session logs prompt",
+      "command": [
+        "python3",
+        "packages/claude-dev-env/hooks/session/child_session_logs_prompt.py"
+      ],
+      "stdin": {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Where are we?",
+        "transcript_path": "packages/claude-dev-env/hooks/test_files/context_budget/child_session_transcript.jsonl"
+      },
+      "char_limit": 700
+    },
+    {
       "name": "closing question gate bypass",
       "command": [
         "python3",
@@ -183,7 +196,7 @@
         "transcript_path": "packages/claude-dev-env/hooks/test_files/context_budget/empty_transcript.jsonl",
         "tool_input": {
           "description": "Budget sample",
-          "prompt": "Outcome: the user has a summary of the repository layout. On a blocker: try another route; hand the user a step only when it needs their hands."
+          "prompt": "Outcome: the user has a summary of the repository layout. On a blocker: try another route; ask the user nothing. Send me a question only I can settle, with your recommended answer. Keep working on the rest."
         }
       },
       "char_limit": 1500

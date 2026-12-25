@@ -1,18 +1,20 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import type { Action, ActionOutcome, Drill, Journal } from '../types'
-import { ROWS_PER_PAGE, foldRun, isOpen, pressAction, pressClose, pressMove, pressPart, pressRun, pressStep, showMore, showOlder, shownOf } from './drill.ts'
+import { ROWS_PER_PAGE, foldRun, isOpen, pageSize, pressAction, pressClose, pressMove, pressPart, pressRun, pressStep, showMore, showOlder, shownOf } from './drill.ts'
+import type { Shown } from './drill.ts'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
-import { DOTS_PER_PAGE, LONG_RUN, newest, partsOf, runsOf } from './ribbon.ts'
-import { unwrapped } from './strip.ts'
-import { clip } from './text.ts'
-import { doingOf, glyphOf, goalOf } from './view.ts'
+import { DOTS_PER_PAGE, LONG_RUN, newest, paged, partsOf, runsOf } from './ribbon.ts'
+import type { Part } from './ribbon.ts'
+import { plainOnly } from './plain.ts'
+import { cellsOf, clipCells, rowsTaken } from './text.ts'
+import { actionWords, doingOf, glyphOf, goalOf, partWords } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
-export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press }
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number }
 type Sign = { glyph: string; ink: string }
 type Focus = 'none' | 'lit' | 'faded'
 
@@ -20,10 +22,14 @@ const GAP = 1
 const GOAL_GLYPH = '⚑'
 const OPEN_GLYPH = '▾'
 const INDENT = 2
+const MARK_CELLS = 2
 const WIDEST_TITLE = 0.5
 const TITLE_GAP = 2
 const DOT_WIDTH = 5
 const EARLIER = 'Earlier'
+const FOLD = 'Fold'
+const CLOSE = '✕ Close'
+const LEARNED = 'Learned: '
 const SHORT_TITLE_CELLS = 20
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
@@ -46,14 +52,14 @@ const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
 const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBackground' : 'promptBorder')
 
 const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).map(move => (isDone ? { ...move, mark: 'done' } : move))
+  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
 
 function goalIn({ journal }: Scene): string {
-  const goal = unwrapped(goalOf(journal))
-  return goal === unwrapped(doingOf(journal)) ? '' : goal
+  const goal = goalOf(journal)
+  return goal === doingOf(journal) ? '' : goal
 }
 
-const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
+const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, cellsOf(words)) + LABEL_ROOM
 const cellsNeeded = (moves: readonly MoveView[]): number => moves.reduce((sum, move) => sum + roomFor(move.label) + GAP, 0)
 const isBeside = (goal: string, moves: readonly MoveView[], columns: number): boolean => cellsNeeded(moves) + roomFor(goal) <= columns
 
@@ -91,25 +97,124 @@ function marked({ Box, Text }: Table, gap: number, { glyph, ink }: Sign, name: R
   )
 }
 
-const nameOf = (words: string, width: number, isShown: boolean): string => `${clip(unwrapped(words), width - LABEL_ROOM)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
+const nameOf = (words: string, width: number, isShown: boolean): string => `${clipCells(words, width - LABEL_ROOM)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
 
 function moveButton(table: Table, scene: Scene, move: MoveView, width: number): RenderElement {
   const { Button } = table
-  const { drill, isTerminal, press } = scene
-  const label = nameOf(move.label, width, isOpen(drill, move.id))
+  const { drill, isTerminal, press, openRows } = scene
+  const label = nameOf(move.label, width, openRows !== 0 && isOpen(drill, move.id))
   return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
 }
 
-function stepName(table: Table, scene: Scene, step: StepView, mark: Mark): RenderElement {
-  const { Button } = table
-  const { drill, isTerminal, press } = scene
-  const label = `${unwrapped(step.title)}${drill.stepId === step.id ? ` ${OPEN_GLYPH}` : ''}`
-  return marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id))} />)
+const withOutcome = (words: string, outcome: ActionOutcome): string => [words, OUTCOMES[outcome].word].filter(Boolean).join(' ')
+const inWords = (action: Action): string => withOutcome(actionWords(action), action.outcome)
+const outcomeOfAll = (actions: readonly Action[]): ActionOutcome => (actions.some(action => action.outcome === 'running') ? 'running' : (actions.at(-1)?.outcome ?? 'passed'))
+const titleRows = (step: StepView, width: number): number => rowsTaken(`${step.title} ${OPEN_GLYPH}`, width)
+
+const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + titleRows(step, width), 0)
+
+type Fitting = Shown & { isCut: boolean }
+
+function fitting(steps: readonly StepView[], pages: number, rows: number, width: number): Fitting {
+  const all = shownOf(steps, pages)
+  const around = Number(all.hasEarlier) + Number(all.hasLater) + 1
+  if (heightOf(all.steps, width) + around <= rows) return { ...all, isCut: false }
+  const bare = { hasEarlier: false, hasLater: false }
+  for (let most = Math.min(pageSize(pages), steps.length); most > 0; most -= 1) {
+    const fewer = shownOf(steps, pages, most)
+    if (heightOf(fewer.steps, width) + 1 <= rows) return { ...fewer, ...bare, isCut: false }
+  }
+  return { ...shownOf(steps, pages, 1), ...bare, isCut: steps.length > 0 }
 }
 
-const withOutcome = (words: string, outcome: ActionOutcome): string => [unwrapped(words), OUTCOMES[outcome].word].filter(Boolean).join(' ')
-const inWords = (action: Action): string => withOutcome(action.label, action.outcome)
-const outcomeOfAll = (actions: readonly Action[]): ActionOutcome => (actions.some(action => action.outcome === 'running') ? 'running' : (actions.at(-1)?.outcome ?? 'passed'))
+type Tile = { kind: 'dot'; action: Action } | { kind: 'stack'; first: Action; held: readonly Action[] } | { kind: 'fold'; first: Action; held: readonly Action[] }
+type Ribbon = { tiles: readonly Tile[]; hasEarlier: boolean }
+type Columns = { titleCells: number; dotCells: number }
+type Layout = Columns & { ribbons: ReadonlyMap<string, Ribbon>; taken: number }
+
+const dotsOf = (actions: readonly Action[]): Tile[] => actions.map(action => ({ kind: 'dot', action }))
+
+function tilesOf(actions: readonly Action[], recent: readonly Action[], isUnfolded: (held: readonly Action[]) => boolean): Ribbon {
+  const runs = runsOf(actions).filter(held => held.some(action => recent.includes(action)))
+  const tiles = runs.flatMap((held): Tile[] => {
+    const [first] = held
+    if (!first) return []
+    if (held.length < LONG_RUN) return dotsOf(held)
+    return isUnfolded(held) ? [...dotsOf(held), { kind: 'fold', first, held }] : [{ kind: 'stack', first, held }]
+  })
+  return { tiles, hasEarlier: runs[0]?.[0] !== actions[0] }
+}
+
+const grown = (actions: readonly Action[], pages: number, isUnfolded: (held: readonly Action[]) => boolean): Ribbon =>
+  tilesOf(actions, newest(actions, DOTS_PER_PAGE * pages, () => false), isUnfolded)
+
+const cellsOfTile = (tile: Tile, isTerminal: boolean): number => (tile.kind === 'fold' ? FOLD.length : !isTerminal ? DOT_WIDTH : tile.kind === 'stack' ? 2 : 1)
+
+function ribbonHeight({ isTerminal }: Scene, { tiles, hasEarlier }: Ribbon, cells: number): number {
+  let rows = 0
+  let filled = 0
+  for (const width of [...(hasEarlier ? [EARLIER.length] : []), ...tiles.map(tile => cellsOfTile(tile, isTerminal))]) {
+    if (rows === 0 || filled + GAP + width > cells) {
+      rows += 1
+      filled = width
+    } else filled += GAP + width
+  }
+  return rows * (isTerminal ? 1 : 1 + BAR_HEIGHT)
+}
+
+const rowHeight = (scene: Scene, step: StepView, ribbon: Ribbon, { titleCells, dotCells }: Columns): number =>
+  Math.max(titleRows(step, titleCells - MARK_CELLS), ribbonHeight(scene, ribbon, dotCells))
+
+function newestRow(scene: Scene, step: StepView, cells: number): Ribbon {
+  const { drill } = scene
+  const { tiles } = tilesOf(step.actions, newest(step.actions, DOTS_PER_PAGE, () => false), () => false)
+  const isPressed = (tile: Tile): boolean => (tile.kind === 'dot' ? tile.action.id === drill.actionId : tile.held.some(action => action.id === drill.actionId))
+  let most = tiles.length
+  while (most > 1 && ribbonHeight(scene, { tiles: tiles.slice(-most), hasEarlier: false }, cells) > ribbonHeight(scene, { tiles: tiles.slice(-1), hasEarlier: false }, cells)) most -= 1
+  return { tiles: newest(tiles, most, isPressed), hasEarlier: false }
+}
+
+function layoutOf(scene: Scene, { steps, hasEarlier, hasLater }: Shown): Layout | null {
+  const { columns, drill, openRows = Infinity } = scene
+  const longest = Math.max(0, ...steps.map(step => cellsOf(step.title))) + LABEL_ROOM
+  const around = Number(hasEarlier) + Number(hasLater) + 1
+  if (!steps.some(step => step.actions.length > 0)) {
+    return { titleCells: longest, dotCells: 0, ribbons: new Map(), taken: around + heightOf(steps, columns - INDENT - MARK_CELLS) }
+  }
+  const besideOneDot = columns - INDENT - TITLE_GAP - DOT_WIDTH
+  const widest = Math.max(Math.floor(columns * WIDEST_TITLE), Math.min(SHORT_TITLE_CELLS, besideOneDot))
+  const titleCells = Math.min(longest, widest)
+  const shape = { titleCells, dotCells: columns - INDENT - titleCells - TITLE_GAP }
+  const laid = (ribbonOf: (step: StepView) => Ribbon): Layout => {
+    const ribbons = new Map(steps.map(step => [step.id, ribbonOf(step)]))
+    return { ...shape, ribbons, taken: steps.reduce((sum, step) => sum + rowHeight(scene, step, ribbons.get(step.id)!, shape), around) }
+  }
+  const fits = ({ taken }: Layout): boolean => taken + 1 <= openRows
+  for (let pages = drill.dotPages; pages > 0; pages -= 1) {
+    const full = laid(step => grown(step.actions, pages, () => false))
+    if (!fits(full)) continue
+    const canGrow = pages === drill.dotPages && fits(laid(step => grown(step.actions, pages + 1, () => false)))
+    return canGrow ? full : laid(step => ({ ...grown(step.actions, pages, () => false), hasEarlier: false }))
+  }
+  const short = laid(step => newestRow(scene, step, shape.dotCells))
+  return fits(short) ? short : null
+}
+
+function unfolded(scene: Scene, step: StepView, folded: Ribbon, shape: Columns, spare: number): Ribbon | null {
+  const { drill } = scene
+  const isMeant = (held: readonly Action[]): boolean => held.some(action => action.id === drill.runId || action.id === drill.actionId)
+  const run = runsOf(step.actions).find(held => held.length >= LONG_RUN && isMeant(held))
+  const [first] = run ?? []
+  if (!run || !first) return null
+  const room = rowHeight(scene, step, folded, shape) + spare
+  const all = { ...grown(step.actions, drill.dotPages, isMeant), hasEarlier: folded.hasEarlier }
+  if (rowHeight(scene, step, all, shape) <= room) return all
+  for (let size = run.length - 1; size > 0; size -= 1) {
+    const page: Ribbon = { tiles: [...dotsOf(paged(run, size, drill.dotPages)), { kind: 'fold', first, held: run }], hasEarlier: true }
+    if (rowHeight(scene, step, page, shape) <= room) return page
+  }
+  return null
+}
 
 const focusOf = ({ drill }: Scene, actions: readonly Action[]): Focus =>
   drill.actionId === '' ? 'none' : actions.some(action => action.id === drill.actionId) ? 'lit' : 'faded'
@@ -134,132 +239,170 @@ function underlined({ Box }: Table, scene: Scene, actions: readonly Action[], bu
   )
 }
 
-function dot(table: Table, scene: Scene, action: Action): RenderElement {
+function tileOf(table: Table, scene: Scene, tile: Tile): RenderElement {
   const { Button } = table
-  const glyph = glyphOf(action)
-  return underlined(
-    table,
-    scene,
-    [action],
-    <Button key={`dot:${action.id}`} plain label={glyph} dimColor={focusOf(scene, [action]) === 'faded'} onPress={scene.press(pressAction(action.id))}>
-      {face(table, scene, glyph, [action])}
-    </Button>,
-  )
+  const { press } = scene
+  if (tile.kind === 'fold') return <Button key={`fold:${tile.first.id}`} plain dimColor label={FOLD} onPress={press(foldRun(tile.held.map(action => action.id)))} />
+  const held = tile.kind === 'dot' ? [tile.action] : tile.held
+  const glyph = tile.kind === 'dot' ? glyphOf(tile.action) : `${glyphOf(tile.first)}…`
+  const isFaded = focusOf(scene, held) === 'faded'
+  const button =
+    tile.kind === 'dot' ? (
+      <Button key={`dot:${tile.action.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressAction(tile.action.id))}>
+        {face(table, scene, glyph, held)}
+      </Button>
+    ) : (
+      <Button key={`run:${tile.first.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressRun(tile.first.id))}>
+        {face(table, scene, glyph, held)}
+      </Button>
+    )
+  return underlined(table, scene, held, button)
 }
 
-function stack(table: Table, scene: Scene, first: Action, held: readonly Action[]): RenderElement {
-  const { Button } = table
-  const glyph = `${glyphOf(first)}…`
-  return underlined(
-    table,
-    scene,
-    held,
-    <Button key={`run:${first.id}`} plain label={glyph} dimColor={focusOf(scene, held) === 'faded'} onPress={scene.press(pressRun(first.id))}>
-      {face(table, scene, glyph, held)}
-    </Button>,
-  )
-}
-
-function ribbon(table: Table, scene: Scene, step: StepView): RenderElement {
+function ribbonRow(table: Table, scene: Scene, step: StepView, { tiles, hasEarlier }: Ribbon): RenderElement {
   const { Box, Button } = table
-  const { drill, press } = scene
-  const recent = newest(step.actions, DOTS_PER_PAGE * drill.dotPages, action => action.id === drill.actionId)
-  const runs = runsOf(step.actions).filter(held => held.some(action => recent.includes(action)))
   return (
     <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" columnGap={GAP}>
-      {runs[0]?.[0] !== step.actions[0] && <Button key={`earlier:${step.id}`} plain dimColor label={EARLIER} onPress={press(showOlder)} />}
-      {runs.flatMap(held => {
-        const [first] = held
-        if (!first) return []
-        const dots = held.map(action => dot(table, scene, action))
-        if (held.length < LONG_RUN) return dots
-        const ids = held.map(action => action.id)
-        const isUnfolded = ids.includes(drill.runId) || ids.includes(drill.actionId)
-        if (!isUnfolded) return [stack(table, scene, first, held)]
-        return [...dots, <Button key={`fold:${first.id}`} plain dimColor label="Fold" onPress={press(foldRun(ids))} />]
-      })}
+      {hasEarlier && <Button key={`earlier:${step.id}`} plain dimColor label={EARLIER} onPress={scene.press(showOlder)} />}
+      {tiles.map(tile => tileOf(table, scene, tile))}
     </Box>
   )
 }
 
-function stepDetail(table: Table, scene: Scene, step: StepView): RenderElement {
-  const { Box, Button, Text } = table
-  const { drill, isTerminal, press } = scene
-  const gap = isTerminal ? GAP : 0
+type Lines = { words: RenderElement[]; left: number }
+
+function partRow(table: Table, scene: Scene, part: Part, isShown: boolean, width: number): RenderElement {
+  const { Button } = table
+  const { isTerminal, press } = scene
+  const [first] = part.actions
+  const outcome = outcomeOfAll(part.actions)
+  const words = clipCells(partWords(part.label, part.actions), width - MARK_CELLS - LABEL_ROOM)
+  const label = `${withOutcome(words, outcome)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
+  const next = part.actions.length === 1 ? pressAction(first!.id) : pressPart(part.id)
+  return marked(table, isTerminal ? GAP : 0, OUTCOMES[outcome], <Button key={`part:${part.id}`} plain label={label} onPress={press(next)} />)
+}
+
+function actionRow(table: Table, scene: Scene, action: Action, width: number): RenderElement {
+  const { Box, Button } = table
+  const { isTerminal, press } = scene
+  const label = withOutcome(clipCells(actionWords(action), width - INDENT - MARK_CELLS - LABEL_ROOM), action.outcome)
+  return (
+    <Box paddingLeft={INDENT}>
+      {marked(table, isTerminal ? GAP : 0, OUTCOMES[action.outcome], <Button key={`action:${action.id}`} plain label={label} onPress={press(pressAction(action.id))} />)}
+    </Box>
+  )
+}
+
+function partLines(table: Table, scene: Scene, step: StepView, room: number, width: number): RenderElement[] {
+  const { Box, Button } = table
+  const { drill, press } = scene
   const parts = partsOf(step.actions)
-  const shown = newest(parts, ROWS_PER_PAGE * drill.dotPages, part => part.id === drill.partId)
-  const learned = unwrapped(step.learned)
+  const open = parts.find(part => part.id === drill.partId && part.actions.length > 1)
+  const earlier = (key: string): RenderElement => <Button key={`earlier:${key}`} plain dimColor label={EARLIER} onPress={press(showOlder)} />
+  const size = ROWS_PER_PAGE * drill.dotPages
+  const shown = newest(parts, size, part => part === open)
+  const recent = open ? newest(open.actions, size, action => action.id === drill.actionId) : []
+  const isPartCut = shown.length < parts.length
+  const isActionCut = open !== undefined && recent.length < open.actions.length
+  if (shown.length + recent.length + Number(isPartCut) + Number(isActionCut) <= room) {
+    const actionsUnder = (part: Part): RenderElement[] =>
+      part === open ? [...(isActionCut ? [<Box paddingLeft={INDENT}>{earlier(part.id)}</Box>] : []), ...recent.map(action => actionRow(table, scene, action, width))] : []
+    return [...(isPartCut ? [earlier(`parts:${step.id}`)] : []), ...shown.flatMap(part => [partRow(table, scene, part, part === open, width), ...actionsUnder(part)])]
+  }
+  if (open) {
+    const left = room - 1
+    const page = left > 0 ? paged(open.actions, Math.max(1, left - 1), drill.dotPages) : []
+    return [partRow(table, scene, open, true, width), ...(left > 1 ? [earlier(open.id)] : []), ...page.map(action => actionRow(table, scene, action, width))]
+  }
+  const page = paged(parts, Math.max(1, room - 1), drill.dotPages)
+  return [...(room > 1 ? [earlier(`parts:${step.id}`)] : []), ...page.map(part => partRow(table, scene, part, false, width))]
+}
+
+function stepDetail(table: Table, scene: Scene, step: StepView, room: number): RenderElement | null {
+  const { Box, Text } = table
+  if (room < 1) return null
+  const width = scene.columns - INDENT - INDENT
+  const said = (words: string, isBold: boolean, { words: held, left }: Lines): Lines => {
+    if (words === '' || left < 1) return { words: held, left }
+    const rows = rowsTaken(words, width)
+    const isWhole = rows <= left
+    const line = (
+      <Text bold={isBold} wrap={isWhole ? 'wrap' : 'truncate-end'}>
+        {words}
+      </Text>
+    )
+    return { words: [...held, line], left: left - (isWhole ? rows : 1) }
+  }
+  const learned = plainOnly(step.learned)
+  const head = said(learned && `${LEARNED}${learned}`, false, said(step.title, true, { words: [], left: room }))
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
-      <Text bold wrap="wrap">
-        {unwrapped(step.title)}
-      </Text>
-      {learned !== '' && <Text wrap="wrap">{`Learned: ${learned}`}</Text>}
-      {parts.length === 0 && <Text dimColor>Nothing yet</Text>}
-      {shown.length < parts.length && <Button key={`earlier:parts:${step.id}`} plain dimColor label={EARLIER} onPress={press(showOlder)} />}
-      {shown.map(part => {
-        const [first] = part.actions
-        if (!first) return null
-        const isAlone = part.actions.length === 1
-        const isShown = !isAlone && drill.partId === part.id
-        const outcome = outcomeOfAll(part.actions)
-        const label = `${withOutcome(isAlone ? first.label : part.label, outcome)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
-        const recent = newest(part.actions, ROWS_PER_PAGE * drill.dotPages, action => action.id === drill.actionId)
-        return (
-          <Box flexDirection="column">
-            {marked(table, gap, OUTCOMES[outcome], <Button key={`part:${part.id}`} plain label={label} onPress={press(isAlone ? pressAction(first.id) : pressPart(part.id))} />)}
-            {isShown && (
-              <Box flexDirection="column" paddingLeft={INDENT}>
-                {recent.length < part.actions.length && <Button key={`earlier:${part.id}`} plain dimColor label={EARLIER} onPress={press(showOlder)} />}
-                {recent.map(action => marked(table, gap, OUTCOMES[action.outcome], <Button key={`action:${action.id}`} plain label={inWords(action)} onPress={press(pressAction(action.id))} />))}
-              </Box>
-            )}
-          </Box>
-        )
-      })}
-    </Box>
-  )
-}
-
-function stepRow(table: Table, scene: Scene, step: StepView, mark: Mark, titleCells: number): RenderElement {
-  const { Box, Text } = table
-  const pressed = step.actions.find(action => action.id === scene.drill.actionId)
-  return (
-    <Box flexDirection="column">
-      <Box gap={TITLE_GAP}>
-        <Box width={titleCells} flexShrink={0}>
-          {stepName(table, scene, step, mark)}
-        </Box>
-        {ribbon(table, scene, step)}
-      </Box>
-      {pressed && (
-        <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[pressed.outcome], <Text wrap="wrap">{inWords(pressed)}</Text>)}</Box>
-      )}
-      {scene.drill.stepId === step.id && stepDetail(table, scene, step)}
+      {head.words}
+      {head.left >= 1 && step.actions.length === 0 && <Text dimColor>Nothing yet</Text>}
+      {head.left >= 1 && step.actions.length > 0 && partLines(table, scene, step, Math.floor(head.left), width)}
     </Box>
   )
 }
 
 export function openMove(table: Table, scene: Scene): RenderElement | null {
   const { Box, Button, Text } = table
-  const { drill, isWorking, isDone, press } = scene
+  const { columns, drill, isTerminal, press, openRows = Infinity } = scene
   const move = movesIn(scene).find(each => isOpen(drill, each.id))
-  if (!move) return null
-  const markOf = (step: StepView): Mark => (isDone || step.status === 'completed' ? 'done' : isWorking && step.status === 'in_progress' ? 'now' : 'planned')
-  const { steps, hasEarlier, hasLater } = shownOf(move.steps, drill.pages)
-  const longest = Math.max(0, ...steps.map(step => unwrapped(step.title).length)) + LABEL_ROOM
-  const besideOneDot = scene.columns - INDENT - TITLE_GAP - EARLIER.length
-  const widest = Math.max(Math.floor(scene.columns * WIDEST_TITLE), Math.min(SHORT_TITLE_CELLS, besideOneDot))
-  const titleCells = steps.some(step => step.actions.length > 0) ? Math.min(longest, widest) : longest
+  if (!move || openRows < 1) return null
+  const marks = stepMarksOf(move)
+  const shown = fitting(move.steps, drill.pages, openRows, columns - INDENT - MARK_CELLS)
+  const { steps, hasEarlier, hasLater, isCut } = shown
+  const isOneRow = openRows === 1
+  const layout = layoutOf(scene, shown)
   const isLitDrawn = steps.some(step => step.actions.some(action => action.id === drill.actionId))
-  const drawn = { ...scene, drill: { ...drill, actionId: isLitDrawn ? drill.actionId : '' } }
+  const drawn: Scene = { ...scene, drill: { ...drill, actionId: isLitDrawn ? drill.actionId : '' } }
+  const pressed = layout ? steps.flatMap(step => step.actions).find(action => action.id === drill.actionId) : undefined
+  let spare = layout ? openRows - layout.taken : 0
+  const ribbons = new Map(layout?.ribbons)
+  for (const step of layout ? steps : []) {
+    const folded = ribbons.get(step.id)
+    const wider = folded && unfolded(drawn, step, folded, layout!, spare - Number(pressed !== undefined))
+    if (!folded || !wider) continue
+    spare -= rowHeight(drawn, step, wider, layout!) - rowHeight(drawn, step, folded, layout!)
+    ribbons.set(step.id, wider)
+  }
+  const wordRows = pressed ? rowsTaken(inWords(pressed), columns - INDENT - INDENT - MARK_CELLS) : 0
+  const isWordsWhole = wordRows <= spare
+  spare -= pressed ? (isWordsWhole ? wordRows : 1) : 0
+  const cutCells = columns - INDENT - MARK_CELLS - LABEL_ROOM - (isOneRow ? cellsOf(CLOSE) + GAP : 0)
   return (
-    <Box flexDirection="column" paddingLeft={INDENT}>
+    <Box flexDirection={isOneRow ? 'row' : 'column'} gap={isOneRow ? GAP : 0} paddingLeft={INDENT}>
       {hasEarlier && <Button key="earlier:steps" plain dimColor label={EARLIER} onPress={press(showMore)} />}
-      {steps.map(step => stepRow(table, drawn, step, markOf(step), titleCells))}
+      {steps.map(step => {
+        const mark = marks[move.steps.indexOf(step)]!
+        const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare) : null
+        const words = isCut || isOneRow ? clipCells(step.title, cutCells) : step.title
+        const label = `${words}${detail ? ` ${OPEN_GLYPH}` : ''}`
+        const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id))} />)
+        const ribbon = ribbons.get(step.id)
+        const lit = pressed && step.actions.includes(pressed) ? pressed : undefined
+        return (
+          <Box flexDirection="column">
+            {ribbon ? (
+              <Box gap={TITLE_GAP}>
+                <Box width={layout!.titleCells} flexShrink={0}>
+                  {name}
+                </Box>
+                {ribbonRow(table, drawn, step, ribbon)}
+              </Box>
+            ) : (
+              name
+            )}
+            {lit && (
+              <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
+            )}
+            {detail}
+          </Box>
+        )
+      })}
       {steps.length === 0 && <Text dimColor>Nothing yet</Text>}
       {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(showMore)} />}
-      <Button key="close" plain dimColor label="✕ Close" onPress={press(pressClose)} />
+      <Button key="close" plain dimColor label={CLOSE} onPress={press(pressClose)} />
     </Box>
   )
 }

@@ -38,6 +38,11 @@ export function runsOf(actions: readonly Action[]): Action[][] {
   return runs
 }
 
+export function paged<Item>(items: readonly Item[], size: number, page: number): readonly Item[] {
+  const end = items.length - ((page - 1) % Math.max(1, Math.ceil(items.length / size))) * size
+  return items.slice(Math.max(0, end - size), end)
+}
+
 export function newest<Item>(items: readonly Item[], room: number, isKept: (item: Item) => boolean): readonly Item[] {
   const start = Math.max(0, items.length - room)
   const kept = items.findIndex(isKept)

@@ -4,6 +4,7 @@ export type ActionOutcome = 'running' | 'passed' | 'failed' | 'stopped'
 export type Step = { id: string; content: string; status: Status }
 export type Outcome = 'none' | 'stopped' | 'checking' | 'left' | 'unknown' | 'done'
 export type State = { steps: readonly Step[]; ask: string; waits: number; waitingOn?: string; outcome: Outcome }
+export type OtherSession = { id: string; name: string; isBusy: boolean; isAsker: boolean; isToldOnly?: boolean }
 export type RecordStatus = Status | 'paused'
 export type StepOrigin = 'plan' | 'past' | 'grouped'
 export type Ending = 'none' | 'finished' | 'interrupted'
@@ -22,13 +23,25 @@ export type Action = {
   helperCalls: number
   setbacks: readonly Setback[]
 }
-export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string; isFromBefore?: boolean }
+export type RecordStep = {
+  id: string
+  title: string
+  short: string
+  status: RecordStatus
+  origin: StepOrigin
+  learned: string
+  isFromBefore?: boolean
+  isInterrupted?: boolean
+  isFromLastAsk?: boolean
+  aside?: '' | 'now' | 'before'
+}
 export type Now = { sentence: string; age: number }
 export type Move = { label: string; stepIds: readonly string[] }
 export type Journal = {
   ask: number
   request: string
   goal: string
+  asked: string
   adds: string
   moves: readonly Move[]
   now: Now
@@ -46,6 +59,6 @@ export type Drill = { moveId: string; stepId: string; partId: string; runId: str
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; drill: Drill; canArchive: boolean; notice: string }
+    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; drill: Drill; canArchive: boolean; notice: string; sessions: Shaped<readonly OtherSession[]> }
   }
 }
