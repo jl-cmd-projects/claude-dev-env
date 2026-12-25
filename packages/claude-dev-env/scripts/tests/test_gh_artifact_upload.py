@@ -17,7 +17,9 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 import gh_artifact_upload as mod
 
-_DEFAULT_READBACK_ASSET = {
+_DOWNLOAD_ROOT = "https://github.com/owner/repo/releases/download"
+
+_OTHER_UPLOAD_ASSET = {
     "name": "20260707_140233_contact_sheet.png",
     "url": (
         "https://github.com/owner/repo/releases/download/artifacts/"
@@ -41,9 +43,18 @@ def _make_gh_stub(
     view_return_code: int,
     all_readback_assets: list[dict[str, str]] | None = None,
 ) -> object:
-    readback_assets = (
-        [_DEFAULT_READBACK_ASSET] if all_readback_assets is None else all_readback_assets
-    )
+    def readback_assets() -> list[dict[str, str]]:
+        if all_readback_assets is not None:
+            return all_readback_assets
+        all_uploaded_names = [
+            Path(each_call[4]).name
+            for each_call in recorded_calls
+            if "upload" in each_call
+        ]
+        return [
+            {"name": each_name, "url": f"{_DOWNLOAD_ROOT}/artifacts/{each_name}"}
+            for each_name in all_uploaded_names
+        ]
 
     def fake_run(
         all_command_arguments: list[str],
@@ -56,7 +67,7 @@ def _make_gh_stub(
         if is_asset_read_back and (view_return_code == 0 or is_created):
             return types.SimpleNamespace(
                 returncode=0,
-                stdout=json.dumps({"assets": readback_assets}),
+                stdout=json.dumps({"assets": readback_assets()}),
                 stderr="",
             )
         return_code = view_return_code if is_release_view else 0
@@ -101,73 +112,42 @@ def test_upload_artifact_returns_the_readback_url(
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")
 
-    assert asset_url == _DEFAULT_READBACK_ASSET["url"]
+    upload_call = next(call for call in recorded_calls if "upload" in call)
+    assert asset_url == f"{_DOWNLOAD_ROOT}/artifacts/{Path(upload_call[4]).name}"
     assert any("assets" in call for call in recorded_calls)
 
 
 def test_upload_artifact_prints_the_sanitized_url_github_serves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source_file = tmp_path / "My Report.png"
+    source_file = tmp_path / "My Report (v2)...png"
     source_file.write_bytes(b"binary")
-    sanitized_asset = {
-        "name": "20260707_140233_My.Report.png",
-        "url": (
-            "https://github.com/owner/repo/releases/download/artifacts/"
-            "20260707_140233_My.Report.png"
-        ),
-        "createdAt": "2026-07-07T14:02:33Z",
-    }
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        _make_gh_stub([], view_return_code=0, all_readback_assets=[sanitized_asset]),
-    )
+    monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")
 
-    assert asset_url == sanitized_asset["url"]
-    assert " " not in asset_url
+    assert asset_url.endswith("_My.Report.v2.png")
 
 
-def test_upload_artifact_returns_the_newest_asset_url(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source_file = tmp_path / "out.png"
-    source_file.write_bytes(b"binary")
-    older_asset = {
-        "name": "20260707_140000_out.png",
-        "url": "https://github.com/owner/repo/releases/download/artifacts/old.png",
-        "createdAt": "2026-07-07T14:00:00Z",
-    }
-    newest_asset = {
-        "name": "20260707_140233_out.png",
-        "url": "https://github.com/owner/repo/releases/download/artifacts/new.png",
-        "createdAt": "2026-07-07T14:02:33Z",
-    }
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        _make_gh_stub(
-            [], view_return_code=0, all_readback_assets=[older_asset, newest_asset]
-        ),
-    )
-
-    asset_url = mod.upload_artifact(str(source_file), "owner/repo")
-
-    assert asset_url == newest_asset["url"]
-
-
+@pytest.mark.parametrize(
+    "all_readback_assets",
+    [[], [_OTHER_UPLOAD_ASSET]],
+    ids=["empty", "only-another-upload"],
+)
 def test_upload_artifact_raises_when_asset_missing_on_readback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    all_readback_assets: list[dict[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source_file = tmp_path / "out.png"
     source_file.write_bytes(b"binary")
     monkeypatch.setattr(
-        subprocess, "run", _make_gh_stub([], view_return_code=0, all_readback_assets=[])
+        subprocess,
+        "run",
+        _make_gh_stub([], view_return_code=0, all_readback_assets=all_readback_assets),
     )
 
-    with pytest.raises(mod.ArtifactUploadError):
+    with pytest.raises(mod.ArtifactUploadError, match="found 0"):
         mod.upload_artifact(str(source_file), "owner/repo")
 
 
@@ -305,6 +285,8 @@ def _stub_releases(
     rival_tag: str = "",
     is_upload_refused: bool = False,
 ) -> None:
+    all_uploaded_assets: list[dict[str, str]] = []
+
     def fake_run(
         all_command_arguments: list[str], **_keyword_arguments: object
     ) -> types.SimpleNamespace:
@@ -315,12 +297,13 @@ def _stub_releases(
             file_count_by_tag[tag] = 0
         elif action == "upload":
             is_done = not is_upload_refused
-            file_count_by_tag[tag] += 1
-        asset_url = f"https://github.com/owner/repo/releases/download/{tag}/out.zip"
-        asset = {"url": asset_url, "createdAt": "2026-12-22T20:38:28Z"}
+            asset_name = Path(all_command_arguments[4]).name
+            asset_url = f"{_DOWNLOAD_ROOT}/{tag}/{asset_name}"
+            all_uploaded_assets.append({"name": asset_name, "url": asset_url})
+        all_earlier_assets = [_OTHER_UPLOAD_ASSET] * file_count_by_tag.get(tag, 0)
         return types.SimpleNamespace(
             returncode=0 if is_done else 1,
-            stdout=json.dumps({"assets": [asset] * file_count_by_tag.get(tag, 0)}),
+            stdout=json.dumps({"assets": all_earlier_assets + all_uploaded_assets}),
             stderr="" if is_done else "HTTP 422: Validation Failed",
         )
 

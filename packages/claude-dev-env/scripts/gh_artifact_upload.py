@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,9 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ARTIFACTS_RELEASE_TAG,
     ARTIFACTS_RELEASE_TITLE,
     ARTIFACTS_ROLLOVER_TAG_TEMPLATE,
-    ASSET_CREATED_AT_JSON_KEY,
+    ASSET_NAME_JSON_KEY,
+    ASSET_NAME_REPLACED_CHARACTERS_PATTERN,
+    ASSET_NAME_SEPARATOR,
     ASSET_NAME_TEMPLATE,
     ASSET_NAME_TIMESTAMP_FORMAT,
     ASSET_URL_JSON_KEY,
@@ -139,6 +142,13 @@ def ensure_artifacts_release(
 def timestamped_asset_name(file_path: str) -> str:
     """Return ``YYYYMMDD_HHMMSS_<basename>`` for a path with either slash direction.
 
+    ::
+
+        "stage/My Report.png"  ->  "20260707_140233_My.Report.png"
+
+    GitHub turns spaces and other special characters in an asset name into
+    periods. Doing it before the upload keeps the stored name equal to this one.
+
     Args:
         file_path: The source file to be uploaded.
 
@@ -146,9 +156,12 @@ def timestamped_asset_name(file_path: str) -> str:
         The asset name that prefixes the basename with the current timestamp.
     """
     current_timestamp = datetime.datetime.now().strftime(ASSET_NAME_TIMESTAMP_FORMAT)
-    return ASSET_NAME_TEMPLATE.format(
+    asset_name = ASSET_NAME_TEMPLATE.format(
         timestamp=current_timestamp, basename=PureWindowsPath(file_path).name
     )
+    return re.sub(
+        ASSET_NAME_REPLACED_CHARACTERS_PATTERN, ASSET_NAME_SEPARATOR, asset_name
+    ).rstrip(ASSET_NAME_SEPARATOR)
 
 
 def _run_oxipng(oxipng_path: str, staged_path: Path) -> None:
@@ -258,43 +271,44 @@ def _release_tag_with_room(repository: str) -> str:
     return release_tag
 
 
-def _uploaded_asset_download_url(repository: str, release_tag: str) -> str:
-    """Read the just-uploaded asset's real download URL back from GitHub.
+def _uploaded_asset_download_url(
+    repository: str, release_tag: str, asset_name: str
+) -> str:
+    """Read the download URL of one named asset back from GitHub.
 
     ::
 
-        upload "My Report.png" -> GitHub stores "..._My.Report.png"
-        read-back -> the URL GitHub serves for that sanitized name
+        asked for "..._sheet.02.png", release also holds "..._sheet.03.png"
+        read-back -> the URL of "..._sheet.02.png"
 
-    GitHub sanitizes an asset filename on upload: spaces and other characters
-    become periods. The stored name, and so the download URL, can differ from
-    the local name. Reading the release back returns the URL GitHub actually
-    serves for the most recently created asset, which is the one just uploaded.
+    Uploads that run at the same time share a release, so the newest asset can
+    belong to another run. The name picks out this upload.
 
     Args:
         repository: The ``owner/repo`` slug.
         release_tag: The release that took the upload.
+        asset_name: The name the file was uploaded under.
 
     Returns:
-        The browser download URL of that release's newest asset.
+        The browser download URL of that asset.
 
     Raises:
         ArtifactUploadError: When the read-back fails, the response cannot be
-            parsed, or no asset carries a download URL.
+            parsed, the release does not hold exactly one asset of that name,
+            or the asset carries no download URL.
     """
-    all_assets = _release_assets(repository, release_tag)
-    all_dated_assets = [
+    all_matching_assets = [
         each_asset
-        for each_asset in all_assets
-        if isinstance(each_asset, dict) and each_asset.get(ASSET_CREATED_AT_JSON_KEY)
+        for each_asset in _release_assets(repository, release_tag)
+        if isinstance(each_asset, dict)
+        and each_asset.get(ASSET_NAME_JSON_KEY) == asset_name
     ]
-    if not all_dated_assets:
-        raise ArtifactUploadError("uploaded asset not found on read-back")
-    newest_asset = max(
-        all_dated_assets,
-        key=lambda each_asset: each_asset[ASSET_CREATED_AT_JSON_KEY],
-    )
-    asset_url = newest_asset.get(ASSET_URL_JSON_KEY)
+    if len(all_matching_assets) != 1:
+        raise ArtifactUploadError(
+            f"expected one uploaded asset named {asset_name} on read-back, "
+            f"found {len(all_matching_assets)}"
+        )
+    asset_url = all_matching_assets[0].get(ASSET_URL_JSON_KEY)
     if not isinstance(asset_url, str) or not asset_url:
         raise ArtifactUploadError("uploaded asset carries no download URL on read-back")
     return asset_url
@@ -338,7 +352,7 @@ def upload_artifact(file_path: str, repository: str) -> str:
         )
     if completion.returncode != 0:
         raise ArtifactUploadError(completion.stderr.strip())
-    return _uploaded_asset_download_url(repository, release_tag)
+    return _uploaded_asset_download_url(repository, release_tag, asset_name)
 
 
 def main() -> int:
