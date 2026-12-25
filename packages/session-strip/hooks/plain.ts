@@ -194,7 +194,7 @@ const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|pu
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
 const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
 const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
-const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pw|(?:access|api|encryption|license|private|secret) key|secret|token|credential)s?\b`
+const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pwd?|ssn|(?:recovery|seed) phrase|api ?key|(?:access|encryption|license|private|secret) key|secret|token|credential)s?\b`
 const SECRETS = [
   new RegExp(String.raw`${SECRET}.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)`, 'i'),
   new RegExp(String.raw`${SECRET} (?!(?:and|as|at|before|box|bug|change|check|email|error|expiry|field|flow|for|form|hint|in|input|is|length|limit|link|manager|of|on|or|page|policy|prompt|refresh|reset|rotation|rules?|screen|settings?|strength|tests?|to|validation|when|with|without)\b)\S`, 'i'),
@@ -369,8 +369,6 @@ function isSameWork(said: string): boolean {
 
 export const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
 
-export const isOtherWork = (said: string): boolean => VERBS.has(said.trim().split(/\W/)[0]?.toLowerCase() ?? '') && !isNudge(said) && !/^(?:continue|resume)\b/i.test(said.trim())
-
 export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
 const COURTESY = /^(?:cheers|go|good (?:afternoon|evening|morning)|great|hello|hey|hi|many thanks|ok|okay|perfect|sure|thank you|thanks|yep|yes)(?:[ ,]+(?:a lot|again|all|claude|everyone|good|great|in advance|ok|perfect|please|so much|sure|team|thank you|thanks|there|very much|yes))*[.!, ]*$/i
@@ -379,7 +377,36 @@ export const isGoAhead = (said: string): boolean => isNudge(said) || COURTESY.te
 
 export function isUnclearAsk(said: string, wanted: string): boolean {
   const others = sentencesWithCode(said).filter(sentence => !isGoAhead(sentence))
-  return others.length > 1 || (others.length === 1 && !others[0]!.startsWith(wanted.replace(/\u2026$/, '')))
+  return !isPlainOrder(wanted) || others.length > 1 || (others.length === 1 && !others[0]!.startsWith(wanted.replace(/\u2026$/, '')))
+}
+
+const POLITE = /^(?:please|(?:can|could) you|i(?:'d like| want| need) you to|let's|go ahead and|now)\s+/i
+const ASKS_WHETHER = /^(?:please\s+)?(?:can|could) you\b/i
+const DEFINITE = /^(?:the|this|these|those|my|our)$/i
+const BREAKS_OFF = /[,;:()[\]"\u201c\u201d\u2013\u2014\u2026?]|\s-+\s|\.{2}/
+const HOLDS_BACK = /\b(?:after|before|called|first|if|just|later|named|never|next|not|once|only|or|someday|till|tomorrow|unless|until|wait|when|two|three|four|five|six|seven|eight|nine|ten|without|worth|\w+n't)\b/i
+const TALKS = new Set('ask be call cut explain get give keep let remember say show skip talk tell use'.split(' '))
+const ABOUT_SECRETS = new RegExp(String.raw`${SECRET}|\b(?:codes?|keys?|pass|phrases?|social security)\b`, 'i')
+const SECRET_PART = /\bpassword (?:field|form|page|policy|reset|rules)\b/i
+const NOT_A_VALUE = /\b(?:as|to|with)\b.*\d|\d.*\bas\b/i
+
+function isPlainOrder(goal: string): boolean {
+  const said = goal.replace(CURLY_APOSTROPHE, "'").trim()
+  const isQuestion = ASKS_WHETHER.test(said)
+  let order = said.replace(isQuestion ? /[?.!\s]+$/ : /[.!\s]+$/, '')
+  while (POLITE.test(order)) order = order.replace(POLITE, '')
+  const words = order.split(/\s+/)
+  const [verb = '', object = ''] = words
+  const isKnown = VERBS.has(verb.toLowerCase()) && !TALKS.has(verb.toLowerCase()) && (!isQuestion || DEFINITE.test(object))
+  const isWhole = !BREAKS_OFF.test(order) && !HOLDS_BACK.test(order)
+  const isSafe = !ABOUT_SECRETS.test(order) || (SECRET_PART.test(order) && !NOT_A_VALUE.test(order))
+  const isJoinSound = words.every((word, index) => {
+    const after = (words[index + 1] ?? '').toLowerCase()
+    const then = (words[index + 2] ?? '').toLowerCase()
+    return !/^and$/i.test(word) || VERBS.has(after) || then === '' || PREPOSITIONS.has(then)
+  })
+  const isCountSound = words.every((word, index) => !/\d/.test(word) || YEAR.test(word) || (DEFINITE.test(words[index - 1] ?? '') && index + 1 < words.length && !PREPOSITIONS.has(words[index + 1]!.toLowerCase())))
+  return isKnown && isWhole && isSafe && isJoinSound && isCountSound
 }
 
 export function wantedSentence(said: string, limit: number): string {
