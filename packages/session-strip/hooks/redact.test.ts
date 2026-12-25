@@ -526,6 +526,13 @@ test('a value with a space in a tag inside a login command is hidden', () => {
   }
 })
 
+test('a secret tag beside the end of another stays hidden when a login command runs into it', () => {
+  for (const command of ['curl -u admin:pw', 'mysql -pabc']) {
+    const said = `<password>${command}</password><token>\nplum orchard\n</token>\nThen go.`
+    expect({ command, isLeaked: redact(said).includes('plum') }).toEqual({ command, isLeaked: false })
+  }
+})
+
 test('a tag name said earlier never opens the secret tag around a hidden command', () => {
   for (const name of ['token', 'password', 'x:password']) {
     const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`
