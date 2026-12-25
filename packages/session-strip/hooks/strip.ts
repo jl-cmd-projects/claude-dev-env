@@ -4,7 +4,10 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
+type Tone = 'headline' | 'ask' | 'current' | 'step' | 'archive' | 'told'
+type Words = { text: string; tone: Tone }
+export type Line = Words & { rows: number }
+export type Extras = { columns: number; isArchivable: boolean; told: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
@@ -146,9 +149,9 @@ function shownSteps(steps: readonly Step[]): Step[] {
   return [...byName.values()]
 }
 
-const stepLine = (step: Step): Line => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })
+const stepLine = (step: Step): Words => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })
 
-function fitted(steps: readonly Step[], room: number): Line[] {
+function fitted(steps: readonly Step[], room: number): Words[] {
   if (steps.length <= room) return steps.map(stepLine)
   if (room <= 0) return []
   const current = Math.max(0, steps.findIndex(step => step.status === 'in_progress'))
@@ -213,12 +216,96 @@ function headline(state: State, isWorking: boolean): string {
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number): Line[] {
+const MOST_TOLD_ROWS = 3
+const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive']
+const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
+const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
+const ASCII = /^[\x00-\x7f]*$/
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+const graphemeWidth = (cluster: string): number => (cluster.length === 1 && cluster.charCodeAt(0) < 0x300 ? 1 : WIDE.test(cluster) ? 2 : ZERO.test(cluster) ? 0 : 1)
+
+function wrappedRows(line: string, columns: number): number {
+  if (!Number.isFinite(columns)) return 1
+  const width = Math.max(1, Math.floor(columns))
+  if (line.length <= width && !WIDE.test(line)) return 1
+  let rows = 1
+  let col = 0
+  let space = 0
+  for (const token of line.match(/\S+|\s+/g) ?? []) {
+    if (/^\s/.test(token)) {
+      space += token.length
+      continue
+    }
+    const isAscii = ASCII.test(token)
+    const clusters = isAscii ? null : Array.from(GRAPHEMES.segment(token), ({ segment }) => segment)
+    const wordWidth = clusters ? clusters.reduce((sum, cluster) => sum + graphemeWidth(cluster), 0) : token.length
+    if (col === 0 && space > 0) {
+      rows += Math.floor(space / width)
+      col = space % width
+    }
+    if (col > 0 && col + space + wordWidth <= width) {
+      col += space + wordWidth
+    } else {
+      if (col > 0) {
+        rows += 1
+        col = 0
+      }
+      if (clusters) {
+        for (const cluster of clusters) {
+          const w = graphemeWidth(cluster)
+          if (col > 0 && col + w > width) {
+            rows += 1
+            col = w
+          } else col += w
+        }
+      } else {
+        const extra = Math.floor((token.length - 1) / width)
+        rows += extra
+        col = token.length - extra * width
+      }
+    }
+    space = 0
+  }
+  return rows
+}
+
+function rowsWanted({ text, tone }: Words, columns: number): number {
+  const cap = tone === 'told' ? MOST_TOLD_ROWS : Infinity
+  let rows = 0
+  for (const line of text.split('\n')) {
+    rows += wrappedRows(line, columns)
+    if (rows >= cap) return cap
+  }
+  return rows
+}
+
+function widened(lines: readonly Words[], maxRows: number, columns: number): Line[] {
+  let spare = maxRows - lines.length
+  const rows = new Map<Words, number>()
+  for (const line of lines.toSorted((one, other) => FIRST_TO_WIDEN.indexOf(one.tone) - FIRST_TO_WIDEN.indexOf(other.tone))) {
+    const more = Math.min(rowsWanted(line, columns) - 1, spare)
+    rows.set(line, 1 + more)
+    spare -= more
+  }
+  const share = Math.floor(spare / lines.length)
+  return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' ? 0 : share) }))
+}
+
+export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
   const state = hiddenAgain(saved)
-  const steps = shownSteps(state.steps)
-  const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
-  return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
+  const top: Words[] = maxRows === 1 && state.ask ? [{ text: `→ ${state.ask}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
+  if (state.ask && maxRows !== 1) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  const bottom: Words[] = []
+  if (isArchivable) bottom.push({ text: 'Archive', tone: 'archive' })
+  if (told) bottom.push({ text: told, tone: 'told' })
+  while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
+
+  const room = maxRows - top.length - bottom.length
+  const extraOf = (lines: readonly Words[], wanted: Tone): number => lines.filter(({ tone }) => tone === wanted).reduce((sum, line) => sum + rowsWanted(line, columns) - 1, 0)
+  const keptForAsk = Math.min(extraOf(top, 'ask'), Math.max(0, room))
+  const kept = keptForAsk + Math.min(extraOf(bottom, 'told'), Math.max(0, room - keptForAsk - 1))
+  return widened([...top, ...fitted(shownSteps(state.steps), room - kept), ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])

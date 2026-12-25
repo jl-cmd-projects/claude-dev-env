@@ -333,3 +333,27 @@ test('a refused step call leaves the list as it was', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('a wrapped question gets enough maxLines at 35 and 45 columns', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = [1, 2, 3, 4].map(n => ({ content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending', activeForm: `Step ${n}` }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const cases = [
+    [35, 'Which configuration authentication architecture middleware?', /Which configuration/],
+    [45, 'Should we migrate configuration authentication architecture middleware deployment?', /Should we migrate/],
+  ] as const
+  for (const [bodyColumns, answer, pattern] of cases) {
+    await $.turn.complete({ answer, reason: 'answer' } as never)
+    const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 5, bodyColumns } })
+    const askNode = await ui.find({ type: 'Text', text: pattern })
+    expect(askNode).toBeDefined()
+    expect(Number(askNode?.props?.maxLines)).toBeGreaterThanOrEqual(3)
+    await ui.unmount()
+  }
+})
