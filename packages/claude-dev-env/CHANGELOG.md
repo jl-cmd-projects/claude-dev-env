@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.222.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.3...claude-dev-env-v8.222.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **repository-policy:** read imports spelled with an escape or an accent ([#3282](https://github.com/jl-cmd-projects/claude-dev-env/issues/3282)) ([27c4f54](https://github.com/jl-cmd-projects/claude-dev-env/commit/27c4f54ec21a6c8c0c12198832148e4ac3a50ae8))
+
 ## [8.222.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.2...claude-dev-env-v8.222.3) (2026-12-25)
 
 

@@ -62,6 +62,34 @@ describe('live terminal: a person at the keyboard', { concurrency: 4, skip: !has
     await terminal.shows(/⏳ Waiting on: Run the slow build/)
   })
 
+  test('background work that outlives /resume stays on the waiting line until it is stopped', async t => {
+    const { model, terminal } = await atTheKeyboard(t, [says('The first chat is finished.')])
+    await terminal.shows(/✅ Fully done/)
+    await terminal.type('/clear')
+    await terminal.shows(/💬 Ready for your message/)
+    model.script('#second', [slowBuild, says('The build is on its way.')])
+    await terminal.type('start the build #second')
+    await terminal.shows(/⏳ Waiting on: Run the slow build/)
+    await terminal.type('/resume')
+    await terminal.shows(/enter to resume/)
+    terminal.press('Enter')
+    await terminal.shows(/The first chat is finished/)
+    await terminal.shows(/⏳ Waiting on: Run the slow build/)
+    await terminal.type('/tasks')
+    await terminal.shows(/x to stop/)
+    terminal.press('x')
+    await terminal.shows(/💬 Ready for your message/)
+  })
+
+  test('background work that outlives /branch stays on the waiting line', async t => {
+    const { terminal } = await atTheKeyboard(t, [slowBuild, says('The build is on its way.')])
+    await terminal.shows(/⏳ Waiting on: Run the slow build/)
+    await terminal.type('/branch')
+    await terminal.shows(/Branched session/)
+    await sleep(1500)
+    await terminal.shows(/⏳ Waiting on: Run the slow build/)
+  })
+
   test('a scheduled check the person cancelled does not come back after /clear', async t => {
     const load = calls({ name: 'ToolSearch', input: { query: 'select:ScheduleWakeup', max_results: 1 } })
     const wake = calls({ name: 'ScheduleWakeup', input: { delaySeconds: 600, reason: 'watch the deploy', prompt: '/loop check the deploy #go', noop: true } })
