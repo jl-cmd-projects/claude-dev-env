@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.223.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.5...claude-dev-env-v8.223.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hooks:** bound folder walk, skip relative checkout paths, and check text files ([#3309](https://github.com/jl-cmd-projects/claude-dev-env/issues/3309)) ([1b53886](https://github.com/jl-cmd-projects/claude-dev-env/commit/1b538864e6577e536a7168b55c73f3f883e04e0c))
+* **hooks:** check merge commands when the GitHub tool is called by path ([#3308](https://github.com/jl-cmd-projects/claude-dev-env/issues/3308)) ([a1ae93d](https://github.com/jl-cmd-projects/claude-dev-env/commit/a1ae93d19586f7f05cb35ab74cd5aa5992b1e43d))
+* **hooks:** claim checkouts at startup so start hooks run once ([#3307](https://github.com/jl-cmd-projects/claude-dev-env/issues/3307)) ([507b37a](https://github.com/jl-cmd-projects/claude-dev-env/commit/507b37a04363c65e37c04f6a742258248604c981))
+
 ## [8.223.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.4...claude-dev-env-v8.223.5) (2026-12-25)
 
 
