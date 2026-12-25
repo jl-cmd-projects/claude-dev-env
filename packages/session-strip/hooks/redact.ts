@@ -125,9 +125,13 @@ const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?:${with
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[_-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
-const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD}|\\{[^{}"'\\n]{0,80}\\})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
+const MEMBER_IN_BRACES = '\\{[A-Za-z_$][\\w$]*(?:\\??\\.[A-Za-z_$][\\w$]*)+\\}(?=[\\s>/]|$)'
+const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD}|${MEMBER_IN_BRACES})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const NO_SPACES_BETWEEN_WORDS = '\\u2e80-\\ud7ff\\uff00-\\uffef'
-const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|[${NO_SPACES_BETWEEN_WORDS}])`
+const SET_ASIDE = '\ue001'
+const AFTER_A_COMMAND = `(?<=[!-~]\\s{1,8}["'\`(\\\\]{0,3}[-${SET_ASIDE}]p\\\\?["']?)`
+const PROSE_WITH_NO_SPACES = `(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${AFTER_A_COMMAND}|\\S{0,200}(?:\\d[A-Za-z@$#^+~&=]|[A-Za-z]\\d{3}))`
+const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|${PROSE_WITH_NO_SPACES})`
 const CLOSED_BEFORE_A_HIDDEN_VALUE = '(?:(?<="-p)\\\\?"|(?<=\'-p)\')\\[hidden\\](?=[\\s`]|$)'
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2013\\u2014${NO_SPACES_BETWEEN_WORDS}])`
@@ -138,7 +142,6 @@ const STRINGS_AND_STRAYS = [
   { quote: "'", inside: "[^'\\n]", stray: "(?<!\\w)'|'(?!\\w)" },
 ].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
 const FLAG_AT_THE_END = /(?<![\w-])-(?=p\\?["']$)/
-const SET_ASIDE = '\ue001'
 const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|--?[a-z][a-z-]*\\\\?["\'])'
 const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*[A-Za-z\\d])(?:(?!\\\\")[^\\n])+\\\\"|"${NOT_A_VALUE}(?=[^"\\n]*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
 const VALUE_LEFT_OPEN = '(?:"(?=[A-Za-z\\d])(?![^\\n]*")|\\\\"(?=[A-Za-z\\d])(?![^\\n]*\\\\")|\'(?!s\\s)(?=[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
@@ -146,7 +149,7 @@ const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*(?:["'](?=[A-Z
 const IN_A_VALUE = '[A-Za-z\\d\\u00c0-\\u024f\\u0370-\\u052f]'
 const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?!${IN_A_VALUE}))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
 const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:-[A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
-const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}(?<!\\\\)${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
+const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}(?<!\\\\)${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${PROSE_WITH_NO_SPACES})(?=${LETTERS_AND_DIGITS})|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
 const QUOTED_PASSWORD_FLAG = new RegExp(`((?:${SET_ASIDE}p\\\\?["']|${AFTER_A_GAP}(\\\\?["'])-p\\2))${JOINED_VALUE}`, 'g')
 const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}\\\\?(["']))-(?=p\\\\?\\2[.,;:!?)\\]}*]*(?:\\s|$))`, 'g')
 const asideInALine = (line: string): string =>
