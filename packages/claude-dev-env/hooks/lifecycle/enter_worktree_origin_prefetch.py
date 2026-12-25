@@ -173,9 +173,28 @@ def _first_cached_default_branch(repo_directory: str) -> str | None:
     if completed_process is None:
         return None
     all_cached_refs = completed_process.stdout.splitlines()
-    for each_candidate_ref in all_candidate_refs:
-        if each_candidate_ref in all_cached_refs:
-            return each_candidate_ref.removeprefix(ORIGIN_REMOTE_REF_PREFIX)
+    all_cached_names = [
+        each_candidate_ref.removeprefix(ORIGIN_REMOTE_REF_PREFIX)
+        for each_candidate_ref in all_candidate_refs
+        if each_candidate_ref in all_cached_refs
+    ]
+    if len(all_cached_names) > 1:
+        return _remote_default_branch(repo_directory) or all_cached_names[0]
+    return all_cached_names[0] if all_cached_names else None
+
+
+def _remote_default_branch(repo_directory: str) -> str | None:
+    """Return the branch origin itself names as HEAD, or None."""
+    completed_process = _run_git_quietly(
+        repo_directory,
+        ["ls-remote", "--symref", ORIGIN_REMOTE_NAME, "HEAD"],
+        GIT_FETCH_TIMEOUT_SECONDS,
+    )
+    if completed_process is None:
+        return None
+    for each_line in completed_process.stdout.splitlines():
+        if each_line.startswith("ref: refs/heads/"):
+            return each_line.removeprefix("ref: refs/heads/").split()[0]
     return None
 
 

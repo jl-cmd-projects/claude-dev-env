@@ -185,6 +185,20 @@ def test_main_fetches_stale_ref_when_origin_head_is_unset(
     assert local_cached_sha_after == remote_head_sha
 
 
+def test_two_cached_usual_names_follow_the_remote_default(
+    tmp_path: pathlib.Path,
+) -> None:
+    remote_directory = tmp_path / "remote"
+    local_directory = tmp_path / "local"
+    _init_repo_with_commit(remote_directory)
+    _run_git(remote_directory, "branch", "-m", "master")
+    _run_git(remote_directory, "branch", "main")
+    _clone_as_local(remote_directory, local_directory)
+    _run_git(local_directory, "remote", "set-head", "origin", "--delete")
+
+    assert hook_module.resolve_origin_default_branch(str(local_directory)) == "master"
+
+
 def test_main_exits_zero_for_non_enter_worktree_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
