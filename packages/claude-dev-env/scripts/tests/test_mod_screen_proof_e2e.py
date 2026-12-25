@@ -129,6 +129,7 @@ _STAND_INS = {
 _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "\ufeff#!/usr/bin/env node",
     "'use strict'",
+    '"use no memo"',
     "import type { Row } from './braces.ts'",
     "import type Rows from './single.ts'",
     "import type * as shapes from './star.ts'",
@@ -151,6 +152,8 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type, { size } from './paired.ts'",
     "import { type as kind } from './renamed.ts'",
     "import { type Row, draw } from './mixed.ts'",
+    "import { typeLabel } from './labels.ts'",
+    "import $ from './dollar.ts'",
     "import /* marks */ './noted-mark.ts'; import\"./close.ts\"",
     "export { rows } from './passed-on.ts'",
     "export * from './spread-on.ts'",
@@ -158,13 +161,13 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import { 'draw-row' as row, default as line, } from './quoted-name.ts'",
     "import bar, * as bars from './starred.ts'",
 )
-_LINES_BELOW_CODE = (
+_FILES_THAT_LOAD_NO_FILE = (
     "export default {}\nfrom\n'./default.ts'",
     "import marks from 'marks' with {\n  type: 'json', // } import './clause.ts'\n}",
     "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
     "/* import './closed.ts' */",
     "type Look = typeof import('./queried.ts')",
-    "import './late.ts'",
+    "export {}\n'./bare.ts'",
 )
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
@@ -229,9 +232,14 @@ def _files_named_in(all_lines: tuple[str, ...]) -> dict[str, str]:
 def test_should_clear_only_a_file_that_the_mod_imports_above_its_code(
     tmp_path: Path,
 ) -> None:
+    late_import = "import './late.ts'"
     unloaded_files = _files_named_in(
-        _LEADING_LINES_THAT_LOAD_NO_FILE + _LINES_BELOW_CODE
+        (*_LEADING_LINES_THAT_LOAD_NO_FILE, *_FILES_THAT_LOAD_NO_FILE, late_import)
     )
+    file_text_by_name = {
+        f"alone{each_index}.ts": each_text
+        for each_index, each_text in enumerate(_FILES_THAT_LOAD_NO_FILE)
+    }
     test_files = {
         "packages/strip/hooks/kit.test.ts": "createCanvas(320, 40)",
         "packages/strip/hooks/look.test.ts": "createCanvas(320, 40)",
@@ -241,10 +249,11 @@ def test_should_clear_only_a_file_that_the_mod_imports_above_its_code(
         (
             *_LEADING_LINES_THAT_LOAD_NO_FILE,
             *_LEADING_LINES_THAT_LOAD_A_FILE,
+            *(f"import './{each_name}'" for each_name in file_text_by_name),
             "import type { Kit } from './kit.test.ts'",
             "import { look } from './look.test.ts'",
             _MOD_FILES[register_path],
-            *_LINES_BELOW_CODE,
+            late_import,
         )
     )
     _assert_refused(
@@ -255,6 +264,10 @@ def test_should_clear_only_a_file_that_the_mod_imports_above_its_code(
                 **unloaded_files,
                 **_files_named_in(_LEADING_LINES_THAT_LOAD_A_FILE),
                 **test_files,
+                **{
+                    f"packages/strip/hooks/{each_name}": each_text
+                    for each_name, each_text in file_text_by_name.items()
+                },
                 register_path: register_text,
             },
         ),

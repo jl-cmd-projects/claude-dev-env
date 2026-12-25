@@ -53,7 +53,7 @@ _TYPES = (
 )
 _FROM = rf"{_GAP}from{_KEYWORD_END}{_GAP}"
 LEADING_PIECE_PATTERN = re.compile(
-    rf"\A\ufeff?#!{_REST_OF_LINE}|[\s;\ufeff]++|{_COMMENT}|'use \w+'|\"use \w+\""
+    rf"\A\ufeff?#!{_REST_OF_LINE}|[\s;\ufeff]++|{_COMMENT}|'use [\w ]+'|\"use [\w ]+\""
     rf"|(?:(?:import|export){_KEYWORD_END}{_GAP}(?:(?P<types>{_TYPES})|{_ALL_OR_BRACES}){_FROM}"
     rf"|import{_KEYWORD_END}{_GAP}(?:{_WORD}{_GAP}(?:,{_GAP})?+{_ALL_OR_BRACES}?+{_FROM})?+)"
     rf"(?P<quote>['\"])(?P<path>[^'\"\\\r\n]++)(?P=quote)"
