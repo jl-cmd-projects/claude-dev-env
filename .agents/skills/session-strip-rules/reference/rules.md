@@ -19,4 +19,4 @@ The default run has none, so any broken rule is new. Remove an entry below in th
 
 ### QuestionNeverHidden with --overlap
 
-`q1?` is asked, `q2?` is asked, the `q1?` call returns, and the `answered` event clears `q2?`. Whether Claude Code runs two `AskUserQuestion` calls at once is not verified, so this is conditional until a live session shows it.
+`q1?` is asked, `q2?` is asked, the `q1?` call returns, and the `answered` event clears `q2?`. Whether Claude Code runs two `AskUserQuestion` calls at once is not verified, so this is conditional until a live session shows it. `PersonBeforeStuck` breaks in the same run for the same reason. The report says the model holds it because TLC names only the first rule that a state breaks.
