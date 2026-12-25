@@ -1,7 +1,7 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import type { Journal } from '../types'
-import { movesOf, stepMarksOf } from './moves.ts'
+import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { cellsOf, clipCells } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
@@ -23,8 +23,7 @@ const MARKS: Record<Mark, { glyph: string; ink: string }> = {
   planned: { glyph: '○', ink: 'inactive' },
 }
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)

@@ -85,6 +85,54 @@ describe('live moves', { concurrency: 8 }, () => {
     }
   })
 
+  test('a step the new request adds is current, never an old one', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    const set = await stage(t, { tasks: 'task' })
+    set.model.script('#go', [task('Find the bug'), task('Rebuild the form'), move('1', 'completed'), says('Shall I tell the team too?')])
+    set.model.script('#next', [task('Collect the changes'), move('3', 'in_progress'), move('3', 'completed'), calls(bash('ls', 'List the pages')), set.held().reply])
+    await set.session.ask(REQUEST)
+    set.session.say('Write the release notes for the shop. #next')
+    await set.reaches(4, '#next')
+    await set.session.moves('✓ Find bug ○ Rebuild form ▶ Collect changes ⚑ Write the release notes for the shop', WORKING)
+  })
+
+  test('with no plan the moves tell looking, changing and checking apart', async t => {
+    const change = calls(write('form.txt'))
+    for (const [replies, moves] of [
+      [[change, calls(bash('exit 1', 'Run the tests'))], `✓ Make the change ${GOAL}`],
+      [[change, calls(bash('exit 1', 'Run the tests')), calls(write('page.txt'))], `✓ Make the change ${GOAL}`],
+      [[calls(bash('touch seen', 'Read the server log'))], `✓ Understand the request ${GOAL}`],
+      [[change, calls(bash('npm test || true', 'Run npm test'))], `✓ Make the change ✓ Check it works ${GOAL}`],
+    ]) {
+      const set = await stage(t, { side: () => ({ text: FINISHED }) })
+      set.model.script('#go', [...replies, says('The signup form is done.')])
+      await set.session.ask(REQUEST)
+      await set.session.moves(moves)
+    }
+  })
+
+  test('a yes to more work starts the moves again', async t => {
+    const set = await stage(t)
+    set.model.script('#go', [calls(write('form.txt')), calls(bash('true', 'Run the tests')), says('The form is fixed. Shall I also rebuild the checkout page?')])
+    set.model.script('#yes', [calls(bash('ls', 'List the pages')), set.held().reply])
+    await set.session.ask(REQUEST)
+    set.session.say('yes #yes')
+    await set.reaches(1, '#yes')
+    await set.session.moves(`${ACTS} ${GOAL}`, WORKING)
+  })
+
+  test('the goal never asks for more than the person did', async t => {
+    for (const [say, goal] of [
+      ['Delete all photos in the folder called Holiday 2019 on my phone.', ' ⚑ Delete all photos in the folder called Holiday 2019 on my phone'],
+      ["Delete the old accounts, but don't touch the admins.", ''],
+      ['Remove all the old users but keep the admins.', ' ⚑ Remove all the old users but keep the admins'],
+    ]) {
+      const set = await working(t, [], { say: `${say} #go` })
+      await set.session.moves(`${ACTS}${goal}`, WORKING)
+    }
+  })
+
   test('a check that failed has no finished bar piece once the change goes on', async t => {
     const set = await working(t, [calls(write('form.txt')), calls(bash('exit 1', 'Run the tests')), calls(write('page.txt'))])
     await set.reaches(3)
@@ -362,6 +410,9 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Delete customers with fewer than 2 orders', 'Fixing signup form on phones'],
       ['Delete all files in dist/', 'Fixing signup form on phones'],
       ['Drop all tables in the shop_test database', 'Fixing signup form on phones'],
+      ['Publish the drafts and skip unfinished ones', 'Fixing signup form on phones'],
+      ['Disable the tests in form.test.ts', 'Fixing signup form on phones'],
+      ['Fix the login button in form.ts', 'Fixing login button'],
       ["Make sure users can't log in without a password", "Making sure users can't log in without password"],
       ['Stop the server from deleting old uploads by mistake', 'Stopping server from deleting old uploads by mistake'],
       ['Keep duplicate rows from being added to the sheet', 'Keeping duplicate rows from being added to sheet'],
@@ -378,6 +429,13 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Delete all my photos from 2019 except the wedding.', 'Deleting all photos from 2019 except wedding'],
       ['Delete the customers with 0 orders.', 'Working on your request'],
       ['Delete all files in dist/.', 'Working on your request'],
+      ['Delete all the old photos - except the wedding ones.', 'Working on your request'],
+      ['Write the email; do not send it.', 'Working on your request'],
+      ['Send the newsletter: only to testers.', 'Working on your request'],
+      ['Delete all photos and keep wedding ones.', 'Working on your request'],
+      ['Deploy the site if api.test.ts passes.', 'Working on your request'],
+      ['Set the password for admin to hunter22x', 'Working on your request'],
+      ['Now deploy the shop for me.', 'Deploying shop for me'],
       ["Please make sure the form can't be submitted without an email.", "Making sure form can't be submitted without email"],
     ]) {
       const asked = await working(t, [], { say: `${say} #go` })
@@ -411,6 +469,7 @@ describe('live moves', { concurrency: 8 }, () => {
       [[calls({ name: 'TaskList', input: {} })], '▶ Rebuild the checkout page'],
       [[task('Fix the signup form'), move('2', 'in_progress'), move('2', 'completed')], '▶ Rebuild the checkout page ✓ Fix the signup form'],
       [[move('1', 'completed'), calls(bash('ls', 'List the pages')), calls({ name: 'TaskList', input: {} })], '✓ Rebuild the checkout page'],
+      [[move('1', 'pending'), move('1', 'in_progress'), move('1', 'completed'), calls(bash('ls', 'List the pages'))], '✓ Rebuild the checkout page'],
     ]) {
       const set = await stage(t, { tasks: 'task', allow: 'TaskCreate,TaskUpdate,TaskList' })
       set.model.script('#old', [task('Rebuild the checkout page'), move('1', 'in_progress'), says('I got half way.')])
@@ -423,7 +482,7 @@ describe('live moves', { concurrency: 8 }, () => {
   })
 
   test('a new request of three words or fewer is named while an old step is still open', async t => {
-    for (const [say, line] of [['Fix the header', 'Fixing header'], ['Rename the shop', 'Renaming shop']]) {
+    for (const [say, line] of [['Fix the header', 'Fixing header'], ['Rename the shop', 'Renaming shop'], ['commit and push', 'Working on your request'], ['Fix header', 'Working on your request'], ['continue', 'Rebuilding checkout page']]) {
       const set = await stage(t)
       set.model.script('#old', [calls(todos(['Rebuild the checkout page', 'in_progress'])), says('I got half way.')])
       set.model.script(say, [calls(bash('ls', 'List the pages')), set.held().reply])

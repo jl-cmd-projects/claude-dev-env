@@ -51,7 +51,7 @@ export const withAction = (journal: Journal, isMeant: (action: Action) => boolea
   actions: journal.actions.map(action => (isMeant(action) ? change(action) : action)),
 })
 
-const withoutLastAsk = ({ isFromLastAsk: _, ...step }: RecordStep): RecordStep => step
+const withoutLastAsk = (step: RecordStep): RecordStep => (step.isFromLastAsk ? { ...step, isFromLastAsk: false } : step)
 
 function onlyUnderWay(step: RecordStep, stepId: string): RecordStep {
   if (step.id === stepId) return { ...withoutLastAsk(step), status: 'in_progress' }
