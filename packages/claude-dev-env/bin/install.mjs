@@ -180,6 +180,7 @@ import {
     runWithInstallTransaction,
 } from './install-transaction.mjs';
 import { findShadowingGlobalInstall, shadowingGlobalAdvice } from './global-install-shadow.mjs';
+import { ALLOW_DOWNGRADE_FLAG, olderPackageRefusal } from './older-package-refusal.mjs';
 import {
     addReviewRecorderToProfiles,
     addStopGatesToProfiles,
@@ -3080,10 +3081,21 @@ function runFullInstallPrunes(
  * available to a later prune and to uninstall.
  *
  * @param {string[]|null} selectedGroups The `--only` group names, or null for a full install.
- * @param {{isUpdateRefresh?: boolean}} [options] Run options; `isUpdateRefresh` labels the run as an update in the log.
+ * @param {{isUpdateRefresh?: boolean, isDowngradeAllowed?: boolean}} [options] Run options; `isUpdateRefresh` labels the run as an update in the log, and `isDowngradeAllowed` lets an older package replace a newer install.
  * @returns {void}
  */
 function install(selectedGroups, options = {}) {
+    const refusal = options.isDowngradeAllowed
+        ? null
+        : olderPackageRefusal({
+            packageName: PACKAGE_NAME,
+            packageVersion: PACKAGE_VERSION,
+            manifestFilePath: MANIFEST_FILE,
+        });
+    if (refusal) {
+        console.error(refusal);
+        process.exit(1);
+    }
     let plan;
     try {
         plan = buildInstallPlan({
@@ -4374,6 +4386,7 @@ Usage:
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
   npx ${PACKAGE_NAME} --no-ibelick-skills  Full install without the curated ibelick-skills plugin (also CDE_INSTALL_IBELICK_SKILLS=0)
   npx ${PACKAGE_NAME} --no-git-hooks  Install without the git hook shims and without setting the global core.hooksPath; unset it when it points at this install's git-hooks folder
+  npx ${PACKAGE_NAME}@<version> ${ALLOW_DOWNGRADE_FLAG}  Install a version older than the installed one; without the flag that run stops before it changes anything
   npx ${PACKAGE_NAME} --uninstall  Remove installed files from the selected root
   npx ${PACKAGE_NAME} --help       Show this help
 
@@ -4609,7 +4622,7 @@ if (invokedAsEntryPoint(import.meta.url, process.argv[1])) {
                     process.exit(1);
                 }
             }
-            install(selectedGroups, { isUpdateRefresh });
+            install(selectedGroups, { isUpdateRefresh, isDowngradeAllowed: args.includes(ALLOW_DOWNGRADE_FLAG) });
         }
     }
 }
