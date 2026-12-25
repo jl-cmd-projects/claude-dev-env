@@ -113,7 +113,7 @@ function cutToFit(words: readonly string[], most: number): string {
 }
 
 const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[0]?.toLowerCase() ?? '') && (index === 1 || (index === 2 && words[1] === 'all'))
+  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[words[index - 1] === 'all' ? index - 2 : index - 1]?.toLowerCase() ?? '')
 
 export function fewWords(said: string, most: number): string {
   const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)

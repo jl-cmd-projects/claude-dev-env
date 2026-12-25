@@ -162,7 +162,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
-  const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request))
+  const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
   if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, question: '' }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
