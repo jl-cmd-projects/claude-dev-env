@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, test } from 'node:test'
 
 import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { gate, startModel } from './model.mjs'
-import { buttonsIn, cleanups, movesIn, nodesOf, restIn, sandbox, sleep, textIn } from './session.mjs'
+import { buttonsIn, cleanups, movesIn, nodesOf, restIn, sandbox, sleep, textIn, until } from './session.mjs'
 import { agent, ask, bash, calls, edit, read, says, stage, todos, write } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
@@ -244,23 +245,26 @@ describe('live moves', { concurrency: 8 }, () => {
   test('with no plan, work that was cut off, failed or still runs is not checked off', async t => {
     const change = calls(write('form.txt'))
     const open = `○ Understand the request ✓ Make the change ○ Check it works ${GOAL}`
+    const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done'
     const asking = await stage(t)
     asking.model.script('#go', [change, calls(bash('exit 1', 'Run the tests')), calls(bash('ls', 'List the pages')), says('The tests fail. Should I fix the old test too?')])
     await asking.session.ask(REQUEST)
     await asking.session.moves(open)
     const running = await stage(t)
-    running.model.script('#go', [change, calls(bash('npm test; sleep 60', 'Run the tests', { run_in_background: true })), says('The tests are running. Should I also update the docs?')])
+    running.model.script('#go', [change, calls(bash(untilReleased, 'Run the tests', { run_in_background: true })), says('The tests are running. Should I also update the docs?')])
     await running.session.ask(REQUEST)
     await running.session.moves(open)
+    fs.writeFileSync(running.file('release'), '')
     const cut = await working(t, [change])
     const failed = await stage(t, { side: () => ({ text: LEFT }) })
     failed.model.script('#go', [change, calls(bash('exit 1', 'Run the tests')), says('The tests fail.')])
     await failed.session.ask(REQUEST)
     await failed.session.moves(open)
     const waiting = await stage(t)
-    waiting.model.script('#go', [change, calls(bash('npm test; sleep 60', 'Run the tests', { run_in_background: true })), says('The tests run.')])
+    waiting.model.script('#go', [change, calls(bash(untilReleased, 'Run the tests', { run_in_background: true })), says('The tests run.')])
     await waiting.session.ask(REQUEST)
     await waiting.session.moves(open)
+    fs.writeFileSync(waiting.file('release'), '')
     await cut.session.interrupt()
     await cut.session.moves(`○ Understand the request ○ Make the change ○ Check it works ${GOAL}`)
   })
@@ -474,6 +478,8 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Disable the tests in form.test.ts', 'Fixing signup form on phones'],
       ['Fix the login button in form.ts', 'Fixing login button'],
       ["Make sure users can't log in without a password", "Making sure users can't log in without password"],
+      ['Delete button in the header', 'Delete button in header'],
+      ['Test create and delete', 'Testing create and delete'],
       ['Stop the server from deleting old uploads by mistake', 'Stopping server from deleting old uploads by mistake'],
       ['Keep duplicate rows from being added to the sheet', 'Keeping duplicate rows from being added to sheet'],
       ['Hide products with 3 reviews or fewer on the home page', 'Fixing signup form on phones'],
@@ -527,6 +533,11 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Would you delete the old table?', 'Working on your request'],
       ['Can you merge a PR without approval?', 'Working on your request'],
       ['I want to open a bakery', 'Working on your request'],
+      ['Delete button removes the wrong row', 'Working on your request'],
+      ['Open the app then it crashes', 'Working on your request'],
+      ['Add edit and delete', 'Working on your request'],
+      ['Set the passkey to bluebird', 'Working on your request'],
+      ['Can you search the web?', 'Working on your request'],
       ['Delete a user and their posts stay', 'Working on your request'],
       ['Update the live prices - ask me first', 'Working on your request'],
       ['Can you fix the header on phones?', 'Fixing header on phones'],
@@ -556,7 +567,7 @@ describe('live moves', { concurrency: 8 }, () => {
     set.model.script('#yes', [calls(bash('ls', 'List the pages')), set.held().reply])
     await set.session.ask(REQUEST)
     set.session.say('yes #yes')
-    await set.reaches(1, '#yes')
+    await set.reaches(3, '#yes')
     await set.session.reads('⚙️ I am working Working on your request ✓ Fix the bug', WORKING)
   })
 
@@ -583,7 +594,7 @@ describe('live moves', { concurrency: 8 }, () => {
       set.model.script('#go', [...replies, set.held().reply])
       await set.session.ask('Rebuild the shop. #old')
       set.session.say(REQUEST)
-      await set.reaches(replies.length)
+      await set.reaches(3 + replies.length)
       await set.session.reads(`⚙️ I am working Fixing signup form on phones ${rows}`, WORKING)
     }
   })
@@ -595,7 +606,7 @@ describe('live moves', { concurrency: 8 }, () => {
       set.model.script(say, [calls(bash('ls', 'List the pages')), set.held().reply])
       await set.session.ask('Rebuild the shop. #old')
       set.session.say(say)
-      await set.reaches(1, say)
+      await set.reaches(3, say)
       await set.session.reads(`⚙️ I am working ${line} ▶ Rebuild the checkout page`, WORKING)
     }
   })
@@ -624,6 +635,24 @@ describe('live moves', { concurrency: 8 }, () => {
     const other = await working(t, [calls(todos(['Edit src/form.ts', 'in_progress']))])
     await other.session.drawn(words => words.startsWith('⚙️ I am working Fixing signup form on phones ▶'), WORKING)
     await other.session.moves(`▶ The whole job ${GOAL}`, WORKING)
+  })
+
+  test('a step you refuse is off the line until the plan moves', async t => {
+    const plan = calls(todos(['Delete the old accounts', 'in_progress']))
+    const question = 'Delete the old accounts?'
+    const chosen = await stage(t)
+    chosen.model.script('#go', [plan, calls(ask(question)), chosen.held().reply])
+    chosen.session.say(REQUEST)
+    await until('the question', () => chosen.session.permissions[0])
+    const asked = chosen.session.permissions[0]
+    chosen.session.respond(asked, { behavior: 'allow', updatedInput: { ...asked.request.input, answers: { [question]: 'Red' } } })
+    await chosen.session.reads('⚙️ I am working Fixing signup form on phones ▶ Delete the old accounts', WORKING)
+    const denied = await stage(t, { allow: 'TodoWrite' })
+    denied.model.script('#go', [plan, calls(bash('rm -r old', 'Delete them')), denied.held().reply])
+    denied.session.say(REQUEST)
+    await until('the permission', () => denied.session.permissions[0])
+    denied.session.respond(denied.session.permissions[0], { behavior: 'deny', message: 'no' })
+    await denied.session.reads('⚙️ I am working Fixing signup form on phones ▶ Delete the old accounts', WORKING)
   })
 
   test('while a question waits the strip does not say it is working on something', async t => {

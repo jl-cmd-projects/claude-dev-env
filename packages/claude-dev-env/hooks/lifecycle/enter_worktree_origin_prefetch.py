@@ -42,7 +42,14 @@ from pathlib import Path
 _hooks_dir = str(Path(__file__).resolve().parent.parent)
 if _hooks_dir not in sys.path:
     sys.path.insert(0, _hooks_dir)
+_git_hooks_dir = str(Path(_hooks_dir) / "git-hooks")
+if _git_hooks_dir not in sys.path:
+    sys.path.append(_git_hooks_dir)
 
+from git_hooks_constants import (
+    ALL_FALLBACK_REMOTE_DEFAULT_BRANCH_NAMES,
+    GIT_FOR_EACH_REF_SUBCOMMAND,
+)
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
     DENY_DECISION,
     HOOK_EVENT_NAME,
@@ -52,6 +59,7 @@ from hooks_constants.enter_worktree_prefetch_constants import (
     ENTER_WORKTREE_PATH_INPUT_KEY,
     ENTER_WORKTREE_TOOL_NAME,
     GIT_FETCH_TIMEOUT_SECONDS,
+    GIT_FULL_REF_NAME_FORMAT_ARGUMENT,
     GIT_SYMBOLIC_REF_TIMEOUT_SECONDS,
     MANAGED_WORKTREES_FOLDER,
     ORIGIN_HEAD_SYMBOLIC_REF,
@@ -151,16 +159,62 @@ def _run_git_quietly(
         return None
 
 
+def _first_cached_default_branch(repo_directory: str) -> str | None:
+    """Return the first usual default branch name cached under origin, or None."""
+    all_candidate_refs = [
+        ORIGIN_REMOTE_REF_PREFIX + each_name
+        for each_name in ALL_FALLBACK_REMOTE_DEFAULT_BRANCH_NAMES
+    ]
+    completed_process = _run_git_quietly(
+        repo_directory,
+        [GIT_FOR_EACH_REF_SUBCOMMAND, GIT_FULL_REF_NAME_FORMAT_ARGUMENT, *all_candidate_refs],
+        GIT_SYMBOLIC_REF_TIMEOUT_SECONDS,
+    )
+    if completed_process is None:
+        return None
+    all_cached_refs = completed_process.stdout.splitlines()
+    all_cached_names = [
+        each_candidate_ref.removeprefix(ORIGIN_REMOTE_REF_PREFIX)
+        for each_candidate_ref in all_candidate_refs
+        if each_candidate_ref in all_cached_refs
+    ]
+    if len(all_cached_names) > 1:
+        return _remote_default_branch(repo_directory) or all_cached_names[0]
+    return all_cached_names[0] if all_cached_names else None
+
+
+def _remote_default_branch(repo_directory: str) -> str | None:
+    """Return the branch origin itself names as HEAD, or None."""
+    completed_process = _run_git_quietly(
+        repo_directory,
+        ["ls-remote", "--symref", ORIGIN_REMOTE_NAME, "HEAD"],
+        GIT_FETCH_TIMEOUT_SECONDS,
+    )
+    if completed_process is None:
+        return None
+    for each_line in completed_process.stdout.splitlines():
+        if each_line.startswith("ref: refs/heads/"):
+            return each_line.removeprefix("ref: refs/heads/").split()[0]
+    return None
+
+
 def resolve_origin_default_branch(repo_directory: str) -> str | None:
-    """Return the branch name origin's HEAD points at, or None if unresolved.
+    """Return origin's default branch name, or None if unresolved.
+
+    ::
+
+        origin/HEAD -> origin/main            -> "main"
+        no origin/HEAD, origin/master exists  -> "master"
+        no origin/HEAD, no usual branch name  -> None
 
     Args:
         repo_directory: Working directory to run ``git`` in.
 
     Returns:
         The branch name (for example ``"main"``) parsed from
-        ``refs/remotes/origin/HEAD``, or None when the symbolic ref is
-        unset, git is unavailable, or the command times out.
+        ``refs/remotes/origin/HEAD``. When that ref is unset, as in a cloud
+        clone, the first usual default branch name cached under origin. None
+        when neither is found, git is unavailable, or the command times out.
     """
     completed_process = _run_git_quietly(
         repo_directory,
@@ -170,7 +224,7 @@ def resolve_origin_default_branch(repo_directory: str) -> str | None:
     if completed_process is None:
         return None
     if completed_process.returncode != 0:
-        return None
+        return _first_cached_default_branch(repo_directory)
     resolved_ref = completed_process.stdout.strip()
     if not resolved_ref.startswith(ORIGIN_REMOTE_REF_PREFIX):
         return None
