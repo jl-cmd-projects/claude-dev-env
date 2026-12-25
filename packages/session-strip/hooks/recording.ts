@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, targetOf } from './calls.ts'
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
@@ -15,7 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
-type Request = { asker: string; tool: string; label: string }
+type Request = { asker: string; tool: string; label: string; target: string; folder: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
 const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
@@ -27,7 +27,7 @@ const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
-const begun = new Set<string>()
+const begun = new Map<string, boolean>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
 let requests: readonly Request[] = []
@@ -55,26 +55,31 @@ const WAITING_WORDS: Record<string, string> = {
   'goal proposal': 'A goal needs your approval',
 }
 
-const boxFor = (call: ToolCall): Request => ({ asker: helperOf(call), tool: String(call.tool), label: labelOf(call) })
-
-export function noteRequest(call: ToolCall): void {
-  if (call.tool !== 'AskUserQuestion') requests = [...requests, boxFor(call)]
+export function noteRequest(call: ToolCall, folder: string): void {
+  if (call.tool === 'AskUserQuestion') return
+  requests = [...requests, { asker: helperOf(call), tool: String(call.tool), label: labelOf(call), target: targetOf(call, folder), folder }]
 }
 
 export function noteRun(call: ToolCall): boolean {
-  begun.add(String(call.tool_use_id))
-  return endRequest(call)
+  const isEnded = endRequest(call)
+  begun.set(String(call.tool_use_id), isEnded)
+  return isEnded
 }
 
 function endRequest(call: ToolCall): boolean {
-  if (requests.length === 0) return false
-  const ended = boxFor(call)
-  const at = requests.findIndex(({ asker, tool, label }) => asker === ended.asker && tool === ended.tool && label === ended.label)
+  const isBoxOf = ({ asker, tool, label, target, folder }: Request): boolean =>
+    asker === helperOf(call) && tool === call.tool && label === labelOf(call) && target === targetOf(call, folder)
+  const at = requests.findIndex(isBoxOf)
   requests = requests.filter((_, index) => index !== at)
   return at >= 0
 }
 
-export const noteReturn = (call: ToolCall): boolean => !begun.delete(String(call.tool_use_id)) && endRequest(call)
+export function noteReturn(call: ToolCall): boolean {
+  const id = String(call.tool_use_id)
+  const isEnded = begun.get(id) === true
+  begun.delete(id)
+  return !isEnded && endRequest(call)
+}
 
 export function noteWaiting(waitingFor: string | undefined): void {
   waiting = waitingFor ?? ''
@@ -192,6 +197,7 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
     throw error
   })
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer), isRefused: answer.deny !== undefined })
+  const outcome = outcomeOf(answer)
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome, helperId: helperStarted(answer), isRefused: outcome === 'failed' && !begun.has(id) })
   return answer
 }

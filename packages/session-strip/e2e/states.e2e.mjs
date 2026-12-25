@@ -237,6 +237,30 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(ROW.working, WORKING)
   })
 
+  test('a look refused twice reads working again once another look passes', async t => {
+    const set = await stage(t, { allow: 'Read' })
+    const look = bash('cat /etc/hostname', 'Look at the host name')
+    fs.writeFileSync(set.file('notes.txt'), 'notes')
+    set.model.script('#go', [calls(look), calls(look), calls(read(set.file('notes.txt'))), set.held().reply])
+    set.session.say(REQUEST)
+    for (const at of [0, 1]) {
+      const permission = await until(`box ${at + 1}`, () => set.session.permissions[at])
+      set.session.respond(permission, { behavior: 'deny', message: 'Not now' })
+    }
+    await set.reaches(3)
+    await set.session.reads(ROW.working, WORKING)
+  })
+
+  test('a box keeps its name while an allowed call on a file of the same name runs', async t => {
+    const set = await stage(t, { allow: 'Agent' })
+    fs.writeFileSync(set.file('package.json'), '{}')
+    set.model.script('#go', [calls(read('/other/package.json'), read(set.file('package.json'))), set.held().reply])
+    set.session.say(REQUEST)
+    await until('the box', () => set.session.permissions[0])
+    await sleep(2_000)
+    await set.session.reads(`${ROW.needs} → Permission needed: Read package.json`, WORKING)
+  })
+
   const failing = bash('ls /no/such/place', 'Run the tests')
   const stuckAfter = async (t, ...before) => {
     const set = await stage(t)
@@ -272,6 +296,11 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('two different things failing once each reads working', async t => {
     const { set } = await stuckAfter(t, failing, bash('ls /no/other/place', 'Run the build'))
+    await set.session.reads(ROW.working, WORKING)
+  })
+
+  test('two tools failing once each on the same thing reads working', async t => {
+    const { set } = await stuckAfter(t, { name: 'Grep', input: { pattern: 'x', path: '/no/such/folder' } }, { name: 'Glob', input: { pattern: 'x', path: '/no/such/folder' } })
     await set.session.reads(ROW.working, WORKING)
   })
 

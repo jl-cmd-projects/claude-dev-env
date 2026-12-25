@@ -85,6 +85,20 @@ export function labelOf(call: ToolCall): string {
 export const placeOf = (call: ToolCall): string =>
   placeFor(text(call.tool), boundedHead(text(call['file_path']) || text(call['notebook_path']) || text(call['path'])), boundedHead(text(call['command'])))
 
+function fullPath(path: string, folder: string): string {
+  const parts: string[] = []
+  for (const part of (/^([\\/]|[A-Za-z]:)/.test(path) ? path : `${folder}/${path}`).split(/[\\/]/)) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  return parts.join('/')
+}
+
+export function targetOf(call: ToolCall, folder: string): string {
+  const path = text(call['file_path']) || text(call['notebook_path']) || text(call['path'])
+  return path ? fullPath(path, folder) : text(call['url']) || text(call['command'])
+}
+
 function hashOf(words: string): string {
   let hash = HASH_SEED
   for (let index = 0; index < words.length; index += 1) hash = Math.imul(hash ^ words.charCodeAt(index), HASH_PRIME)
@@ -115,7 +129,7 @@ export function attemptOf(call: ToolCall): string {
     }
     return boundedReader(share)(JSON.stringify({ [field]: value }, safe))
   })
-  return hashOf(request.sort().join('\n'))
+  return hashOf([text(call.tool), ...request.sort()].join('\n'))
 }
 
 export function outcomeOf(answer: ToolAnswer): ActionOutcome {

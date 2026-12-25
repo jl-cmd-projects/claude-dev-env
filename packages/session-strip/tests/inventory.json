@@ -13,6 +13,7 @@
     "a permission box reads I need you and names the action until it is answered",
     "a helper's box names the helper's action while the agent runs its own",
     "two boxes at once name neither, and the one left is named once the other is answered",
+    "a box keeps its name while an allowed call on a file of the same name runs",
     "the box left open is named while the accepted command still runs",
     "the box left open is named once a file given by a short path is written",
     "a helper's box is named once the agent's question is answered"
@@ -25,6 +26,8 @@
     "a file that could not be read reads working again once another is read",
     "a failure from the last turn never reads stuck in the next",
     "a command refused twice reads working again once it is allowed and passes",
+    "a look refused twice reads working again once another look passes",
+    "two tools failing once each on the same thing reads working",
     "a run that passes after two failures reads working again"
   ] },
   { "behaviour": "steps left or unfinished work reads not done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
