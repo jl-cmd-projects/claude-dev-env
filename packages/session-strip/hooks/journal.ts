@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp, isLong } from './plain.ts'
+import { isFollowUp, isLong, isOtherWork } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isSetAside, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
@@ -102,7 +102,7 @@ function planStep(id: string, { title, status }: PlanItem, before: RecordStep | 
     origin: 'plan',
     learned: before?.learned ?? '',
     ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
-    ...(isSame && before.isFromLastAsk ? { isFromLastAsk: true } : {}),
+    ...(isSame && before.isFromLastAsk !== undefined ? { isFromLastAsk: before.isFromLastAsk } : {}),
   }
 }
 
@@ -207,7 +207,10 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
-  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return isFollowUp(event.goal) ? { ...journal, asked: '', question: '' } : { ...journal, asked: event.goal, question: '', steps: journal.steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step)) }
+  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) {
+    const steps = isOtherWork(event.goal) ? journal.steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step)) : journal.steps
+    return { ...journal, asked: isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
+  }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
