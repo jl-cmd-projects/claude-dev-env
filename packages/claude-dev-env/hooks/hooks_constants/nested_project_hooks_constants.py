@@ -51,6 +51,7 @@ CWD_KEY: str = "cwd"
 CATCH_UP_SESSION_START_SOURCE: str = "startup"
 ALL_STARTED_STATE_PATH_PARTS: tuple[str, ...] = (".claude", "state", "nested-project-hooks")
 CLAIMED_MARKER_SUFFIX: str = ".claimed"
+STARTUP_CLAIM_TEXT: str = "startup"
 DONE_MARKER_SUFFIX: str = ".done"
 LOG_FILE_SUFFIX: str = ".log"
 REPORTED_MARKER_SUFFIX: str = ".reported"
@@ -60,6 +61,7 @@ CATCH_UP_ARGUMENT_COUNT: int = 4
 CATCH_UP_WAIT_SECONDS: float = 60.0
 CATCH_UP_POLL_SECONDS: float = 0.25
 CATCH_UP_STALE_SLACK_SECONDS: float = 60.0
+STARTUP_RUNNING_NOTE_TEMPLATE: str = "nested_project_hooks: {checkout}: its start hooks are still running."
 RUNNING_NOTE_TEMPLATE: str = (
     "nested_project_hooks: {checkout} was attached after SessionStart; its start hooks are still running. Log: {log}"
 )

@@ -90,12 +90,14 @@ from hooks_constants.nested_project_hooks_constants import (
     GATE_CUT_OFF_CALL_TEMPLATE,
 )
 from lifecycle.nested_project_hooks_catch_up import (
+    claim_startup_checkouts,
     hook_output_context,
     is_late_attached,
     is_started,
     json_additional_context,
     mark_reported,
     mark_started,
+    release_unfinished_startup_claims,
     run_catch_up,
     start_late_checkouts,
 )
@@ -357,6 +359,24 @@ def _late_attached_first_outcomes(
     return all_late_outcomes + _hook_outcomes(all_other_hooks, payload_text)
 
 
+def _startup_outcomes(
+    all_nested_hooks: list[NestedHook],
+    payload_text: str,
+    all_payload_fields: dict[str, object],
+    all_checkouts: list[Path],
+) -> list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]]:
+    all_claimed_checkouts = claim_startup_checkouts(all_payload_fields, all_checkouts)
+    try:
+        all_outcomes = _hook_outcomes(
+            [each for each in all_nested_hooks if each.project_directory in all_claimed_checkouts],
+            payload_text,
+        )
+        _mark_startup_checkouts(all_payload_fields, all_claimed_checkouts, all_outcomes)
+    finally:
+        release_unfinished_startup_claims(all_payload_fields, all_claimed_checkouts)
+    return all_outcomes
+
+
 def _mark_startup_checkouts(
     all_payload_fields: dict[str, object],
     all_checkouts: list[Path],
@@ -490,13 +510,12 @@ def forward_nested_hooks(
             all_waiting_checkouts, catch_up_report.context, DEFERRED_CALL_TEMPLATE
         )
     with time_budget(run_budget - (time.monotonic() - started_at)):
-        all_outcomes = (
-            _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
-            if event_name == PRE_TOOL_USE_EVENT
-            else _hook_outcomes(all_nested_hooks, payload_text)
-        )
-    if is_startup:
-        _mark_startup_checkouts(payload, all_checkouts, all_outcomes)
+        if is_startup:
+            all_outcomes = _startup_outcomes(all_nested_hooks, payload_text, payload, all_checkouts)
+        elif event_name == PRE_TOOL_USE_EVENT:
+            all_outcomes = _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
+        else:
+            all_outcomes = _hook_outcomes(all_nested_hooks, payload_text)
     all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
     if event_name == PRE_TOOL_USE_EVENT and all_cut_off_late_checkouts:
         return _deferred_call_verdict(
