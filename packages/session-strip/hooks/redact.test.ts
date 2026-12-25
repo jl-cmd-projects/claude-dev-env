@@ -526,7 +526,7 @@ test('a tag named in a sentence never opens the secret tag that holds one of the
 })
 
 test('words after a login placeholder stay when a long message is cut', () => {
-  for (const login of ['mysql -u root -p<password>', '<code>mysql -u root -p</code><password>', 'curl -u <b>admin:</b><password>']) {
+  for (const login of ['mysql -u root -p<password>', '<code>mysql -u root -p</code><password>', 'curl -u <b>admin:</b><password>', 'curl -u "My User:<password>"']) {
     const said = `Run ${login} first.\nShould I merge now?\n${'The build is green.\n'.repeat(600)}The parser fails on a lone </password> tag.`
     expect({ login, isShown: redact(said).includes('Should I merge now?') }).toEqual({ login, isShown: true })
   }
