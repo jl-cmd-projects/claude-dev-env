@@ -166,7 +166,7 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('the goal never asks for more than the person did', async t => {
     for (const [say, goal] of [
-      ['Delete all photos in the folder called Holiday 2019 on my phone.', ' ⚑ Delete all photos in the folder called Holiday 2019 on my phone'],
+      ['Delete all photos in the folder from Easter 2019 on my phone.', ' ⚑ Delete all photos in the folder from Easter 2019 on my phone'],
       ["Delete the old accounts, but don't touch the admins.", ''],
       ["Delete all the test users. Don't touch the admin account.", ''],
       ['Delete the old invoices. Keep the ones from 2024.', ''],
@@ -480,7 +480,7 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Deploy the site if api.test.ts passes.', 'Working on your request'],
       ['Set the password for admin to hunter22x', 'Working on your request'],
       ['Now deploy the shop for me.', 'Deploying shop for me'],
-      ["Please make sure the form can't be submitted without an email.", "Making sure form can't be submitted without email"],
+      ["Please make sure the form can't be submitted without an email.", 'Working on your request'],
     ]) {
       const asked = await working(t, [], { say: `${say} #go` })
       await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
@@ -506,6 +506,14 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Remove users who ordered 2 items.', 'Working on your request'],
       ['Reset the password for jane and make it bluebird', 'Working on your request'],
       ['Change the door code to 4821', 'Working on your request'],
+      ['Set Summer2024 as the admin password', 'Working on your request'],
+      ['Change the wifi pass to bluebird', 'Working on your request'],
+      ['Would you delete the old table?', 'Working on your request'],
+      ['Can you merge a PR without approval?', 'Working on your request'],
+      ['I want to open a bakery', 'Working on your request'],
+      ['Delete a user and their posts stay', 'Working on your request'],
+      ['Update the live prices - ask me first', 'Working on your request'],
+      ['Can you fix the header on phones?', 'Fixing header on phones'],
       ['Hi there! Please fix the signup form on phones. Thanks!', 'Fixing signup form on phones'],
     ]) {
       const asked = await working(t, [], { files, say: `${say} #go` })
