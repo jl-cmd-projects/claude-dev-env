@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Shows what the Claude desktop app itself draws above the message box for one mod.
- *
- * Runs Anthropic's own Linux releases of the app in a throwaway home with no account and no model
- * that answers, loads the mod, and saves the app's window. Then it counts every word, mark and
- * filled bar the mod asks for in each color, and the ones on screen.
- *
- * The tool calls a mod needs before it has something to draw are in its own e2e/desktop-app.json.
- * With no --mod, every mod in packages/ under the current folder that has that file runs.
- *
- * Usage: node verify-desktop-app.mjs doctor
- *        node verify-desktop-app.mjs run [--mod <folder>] [--app <version>]... [--out <folder>]
- */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

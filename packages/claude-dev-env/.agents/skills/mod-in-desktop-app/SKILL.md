@@ -32,11 +32,15 @@ Continue when it prints `Doctor command: ready`. It changes nothing, and it name
 
 ## Drive
 
+Set `mod` to the folder that holds the mod's `.claude-plugin/plugin.json`, and `evidence` to a folder for the pictures:
+
 ```bash
-node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" run --mod <mod folder> --out <evidence folder>
+mod=packages/session-strip
+evidence=/tmp/mod-evidence
+node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" run --mod "$mod" --out "$evidence"
 ```
 
-`<mod folder>` holds the mod's `.claude-plugin/plugin.json`. A run takes about two minutes once the releases are downloaded. On a pass, the exit code is `0` and the output holds `<mod>: 3/3 app releases show the words, marks and bars asked for in each color`.
+A run takes about two minutes once the releases are downloaded. On a pass, the exit code is `0` and the output ends its count with `3/3 app releases show the words, marks and bars asked for in each color`.
 
 - **Give the mod something to draw.** When a mod draws only after a tool call, list the calls in the mod's own `e2e/desktop-app.json`. Each entry has `tool` and that tool's inputs, such as `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. Claude Code runs them with its own tools, and the picture follows the last one.
 - **Run one release.** Add `--app <version>`. You can repeat it.
@@ -46,14 +50,7 @@ The [feature map](features/README.md) says which places in the window the driver
 
 ## Evidence
 
-`<evidence folder>/<mod>` holds one `<release>.png` for each release, and `proof.json` with the tree that Claude Code sent. Without `--out`, the driver makes a temporary folder and prints its path.
-
-Open every picture. The window is 2800 by 2000 pixels, so shrink it to see the whole, then crop the band above the message box. `1480x360+640+1500` is the crop's width, height, left edge and top edge. For a taller band, raise `360` and lower `1500` by the same amount. Run both commands in `<evidence folder>/<mod>`:
-
-```bash
-convert <release>.png -resize 512x whole.png
-convert <release>.png -crop 1480x360+640+1500 +repage -resize 512x band.png
-```
+Open every picture before you say how the mod looks. [The evidence folder](reference/evidence.md) says where each picture is and gives the commands that make it small enough to read.
 
 ## What you must judge by eye
 
@@ -81,27 +78,9 @@ The app has drawn a `Button` three ways. Each run uses the last release of each 
 
 A mark or bar beside the `Button`, outside it, shows in all three.
 
-## How the app starts with no sign-in
-
-Read this before you change the driver or need the app for another check. [app.mjs](scripts/desktop-app/app.mjs) holds each step.
-
-1. `releases` reads Anthropic's package index at `downloads.claude.ai`. `unpack` downloads a release, checks its SHA-256 and unpacks it with no install.
-2. `makeHome` makes a throwaway home. Its settings name a model gateway at an address where nothing answers, so the app opens with no account and a prompt stays in progress.
-3. `makeHome` copies the mod into a local plugin marketplace in that home and installs it with `claude plugin install`. A second plugin, the observer, draws the pink lines, makes the tool calls and saves the tree.
-4. `startDisplay` starts `Xvfb`, a virtual display of 1400 by 1000 points at double scale. `openbox` manages the window.
-5. `capture` starts the app with a `claude://code/new` link that opens a session and fills in the prompt. `sendPrompt` presses the keys.
-6. `savePicture` saves the window with `import` once the tree holds still.
-
 ## Cleanup
 
 The driver stops every program that it started and removes the throwaway home, on a pass, a failure or a stop. It keeps the evidence folder and the download cache.
-
-## Helpers
-
-- `scripts/verify-desktop-app.mjs` is the command. `doctor` and `run` are its two actions.
-- `scripts/desktop-app/app.mjs` gets, starts and captures the app.
-- `scripts/desktop-app/colors.mjs` counts what the mod asks for and what the picture shows.
-- `scripts/desktop-app/observer/` is the plugin that runs beside the mod.
 
 ## Limits
 
@@ -110,16 +89,7 @@ The driver stops every program that it started and removes the throwaway home, o
 - The app loads its screens from its own package here. The app that a signed-in person runs loads them from claude.ai, so it can be newer or older than its release number says. The three releases cover the older ways it drew a `Button`. A newer way shows up here once Anthropic publishes a release with it.
 - Releases before the newest run on the Claude Code build that the newest one downloads. `proof.json` names it as `engine`.
 
-## When a run fails
+## More
 
-| Output | What to do |
-| --- | --- |
-| `FAIL success: the mod asks for 13, the app shows 1` | The app lost that color. Open the picture, then change the mod. [Reading the counts](features/above-prompt-band.md#driving-it-with-verify-desktop-app) names each kind of line. |
-| `the app drew no band above the message box, or cut it off so that it scrolls` | Check that the mod draws there. A band taller than its limit scrolls, so use fewer or shorter steps in `e2e/desktop-app.json`. |
-| `the mod asked for nothing this check can count` | Add the tool calls that give the mod something to draw. |
-| `is not counted yet`, `is not measured yet` or `too pale to count` | The driver does not know that color, element or prop. The [gotchas](features/above-prompt-band.md#gotchas) say how to add a color. |
-| `the app opened no window` | Run the install line again, then look for a missing library with `ldd ~/.cache/claude-desktop-app/<release>/usr/lib/claude-desktop/claude-desktop`. |
-| `no session started` or `the tool calls did not end` | Open the picture that the line names. It shows where the app stopped. Tool calls get two minutes in all. |
-| `a tool call failed` | Correct that entry in `e2e/desktop-app.json`. |
-| `the mod kept changing what it asks for` | The picture must fall between two trees with the same counts. Leave more than two seconds between the mod's changes. |
-| Another error, the same for every release | The first run could not download the app or Claude Code. Check that the network allows `downloads.claude.ai`. |
+- [When a run fails](reference/driver.md#when-a-run-fails) says what each error means.
+- [The driver](reference/driver.md) says how it starts the app with no sign-in. Read it before you change the driver or need the app for another check.

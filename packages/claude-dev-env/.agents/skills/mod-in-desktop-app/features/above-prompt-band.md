@@ -19,7 +19,7 @@ Preconditions: the doctor prints `Doctor command: ready`.
 - **Run the mod.** Use the [run command](../SKILL.md#drive).
 - **Read the counts.** `text` holds the uncolored words and `inactive` the dim ones, so a lost color shows there too, as words the mod did not ask for. A line that starts with `bar` counts filled bars.
 - **Read a mod with a running clock with care.** The output says that the mod kept changing. The counts still match the picture, and a word in the tree can be a moment older or newer than the one on screen.
-- **Proof.** Keep the [evidence folder](../SKILL.md#evidence). When one release cannot run, `proof.json` holds its error, and the others still run. When the package index cannot be read, the run stops with that error and writes no `proof.json`.
+- **Proof.** Keep the [evidence folder](../reference/evidence.md). When one release cannot run, `proof.json` holds its error, and the others still run. When the package index cannot be read, the run stops with that error and writes no `proof.json`.
 
 ## Gotchas
 

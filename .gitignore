@@ -42,7 +42,6 @@ eval-*
 # Shipped handoff language suite (not disposable artifacts)
 !packages/claude-dev-env/.agents/skills/handoff/evals/
 !packages/claude-dev-env/.agents/skills/handoff/evals/**
-# Shipped mod-in-desktop-app trigger suite (not disposable artifacts)
 !packages/claude-dev-env/.agents/skills/mod-in-desktop-app/evals/
 !packages/claude-dev-env/.agents/skills/mod-in-desktop-app/evals/**
 !.claude/hillclimb/token-reduction/fixture/logs/*.log
