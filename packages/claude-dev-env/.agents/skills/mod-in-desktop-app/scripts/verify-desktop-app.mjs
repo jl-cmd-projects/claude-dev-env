@@ -54,7 +54,9 @@ async function check(release, findEngine, options) {
 
 function clearEvidence(folder) {
     mkdirSync(folder, { recursive: true });
-    for (const file of readdirSync(folder)) if (EVIDENCE_FILE.test(file)) rmSync(join(folder, file));
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        if (!entry.isDirectory() && EVIDENCE_FILE.test(entry.name)) rmSync(join(folder, entry.name));
+    }
 }
 
 async function run(mod, versions, folder) {
@@ -63,7 +65,7 @@ async function run(mod, versions, folder) {
     const proof = join(folder, 'proof.json');
     const all = releases();
     const newest = all.at(-1);
-    const chosen = (versions ?? [...EARLIER_RELEASES, newest.version]).map(version => {
+    const chosen = [...new Set(versions ?? [...EARLIER_RELEASES, newest.version])].map(version => {
         const release = all.find(each => each.version === version);
         if (!release) throw new Error(`${version} is not in the package index`);
         return release;
