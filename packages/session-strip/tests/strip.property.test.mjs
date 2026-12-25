@@ -562,15 +562,16 @@ test('a question after code that began before the part that is read keeps its wo
   assert.equal(questionIn(answer), 'Ship it?')
 })
 
-test('a closing message of wide signs and control characters is read at most 14 times as slowly as plain words', () => {
+test('a closing message of wide signs, control characters, open calls or a commented table is read at most 14 times as slowly as plain words', () => {
   const plain = 'The token is refreshed on every login.\n'.repeat(500).slice(0, 16_000)
   const took = said => {
     const started = performance.now()
     closingRead(said)
     return performance.now() - started
   }
-  for (const unit of ['password=a1 key=b2 \u0000\uff1a ', 'password\uff1aabcd1 \u0000']) {
-    const said = unit.repeat(16_000).slice(0, 16_000)
+  const table = `CREATE TABLE user_tokens(\n${'  name text, -- the column\n'.repeat(20)}  state text DEFAULT 'open' -- open\n);`
+  for (const unit of ['password=a1 key=b2 \u0000\uff1a ', 'password\uff1aabcd1 \u0000', '#pass(a, \n  ', '# auth(user, (a, b\n', table]) {
+    const said = unit === table ? table : unit.repeat(16_000).slice(0, 16_000)
     const rounds = Array.from({ length: 12 }, () => [took(said), took(plain)])
     const [wide, words] = [0, 1].map(at => Math.min(...rounds.map(round => round[at])))
     assert.ok(wide < 14 * words, `${JSON.stringify(unit)} took ${wide} ms and plain words took ${words} ms`)

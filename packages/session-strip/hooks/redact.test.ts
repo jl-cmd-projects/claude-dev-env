@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, mayHoldASecret, redact, redactHead, redactUpTo } from './redact.ts'
+import { closingPart, closingRead, mayHoldASecret, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
 import { clip } from './text.ts'
 
@@ -462,6 +462,17 @@ test('a quoted password with no digit beside a quoted flag is hidden and the wor
   expect(redact(`\\"-p\\"${CANARY}\`a1 24\\"`)).toBe('\\"-p\\"[hidden]`a1 24\\"')
 })
 
+test('a quoted password beside a quoted flag is hidden inside another quote or after a sign', () => {
+  for (const said of [`Pass '"-p""swordfish"' to the tool`, `Pass "'-p''my swordfish'" to the tool`, `Use ['"-p""swordfish"'] here`, 'run tool;"-p""swordfish" now', String.raw`, \"a -p\"'my''my swordfish', \"x\"`, `\n'a -p'-'swordfish"] to go`, 'My `Password` is now\uff1a "my swordfish\nnext: y']) expect(redact(said)).not.toContain('swordfish')
+})
+
+test('a number or a dash that opens a comment in a call is read as one, and a quote that closes early counts as missing words', () => {
+  expect(redact(`setPassword(#12, "${CANARY}") first.`)).toBe('setPassword([hidden]) first.')
+  expect(redact('fixToken(#12, main) the "main" build.')).toBe('fixToken(#12, main) the "main" build.')
+  expect(redact(`setPassword(-- the :) note "${CANARY}"`)).not.toContain(CANARY)
+  expect(closingRead('All merged. I ran setPassword(", pending').isMissingWords).toBe(true)
+})
+
 test('a value after a full-width note is hidden, also with no digit and after a verb', () => {
   const labels = ['password', '**password**', '`password`', '"password"', 'The password is', 'The **password** was', 'The staging secret is now', 'The token is set to', 'The passphrase is']
   for (const label of labels)
@@ -474,6 +485,8 @@ test('a value after a full-width note is hidden, also with no digit and after a 
   for (const value of ['"my swordfish horse"', "'my swordfish'", '`my swordfish`', '\u201cmy swordfish\u201d', '"my swordfish']) expect(redact(`The password is\uff08main\uff09\uff1a${value}`)).not.toContain('swordfish')
   for (const said of ['**password** {main}: my swordfish', '"password" (main)     : swordfish', '"password" (main) ?= swordfish', '**token** (main) ||= swordfish', '__token__ (main)+=swordfish', '`password` <main>: swordfish'])
     expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
+  expect(redact("**token**\uff08main\uff09\uff1a**\n'my (swordfish'; token: x")).not.toContain('swordfish')
+  expect(redact('The password is Zq7canary : all merged')).toBe('The password is [hidden] : all merged')
   expect(redact('The password to \uff08main\uff09 \uff1a swordfish horse')).not.toContain('swordfish')
   for (const mark of ['!', '?', '.', ',', ';', '\uff01']) expect(redact(`The password is\uff08main\uff09\uff1a${mark}swordfish`)).not.toContain('swordfish')
   for (const gap of ['', ' ']) expect(redact(`The password is${gap}\uff08hunter2\uff09 and it works`)).not.toContain('hunter2')

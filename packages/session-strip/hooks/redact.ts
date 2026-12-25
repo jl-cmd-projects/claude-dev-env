@@ -112,7 +112,7 @@ const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 const CALL_DEPTH = 4
 const LONGEST_CALL = 1000
 const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\)){0,${LONGEST_CALL}}`, `(?:${piece}){0,${LONGEST_CALL}}`)
-const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?!\\d{1,9}[),]|(?<=\\(#)[\\w-]{1,80}\\)(?!\\n))|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s)|(?<=\\s)--(?=\\s[^\\n]*\\n))'
+const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?!\\d{1,9}[),]|(?<=\\(#)[\\w-]{1,80}\\)(?!\\n))|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s)|(?<=\\s)(?<![,(]\\s{0,20})--(?=\\s[^\\n]*\\n))'
 const APOSTROPHE = "(?<=\\w)(?<!(?<!\\w)[bfruBFRU]{1,2})'(?=[a-z])"
 const PLAIN_IN_A_CALL = `\\\\[()]|${APOSTROPHE}`
 const STARTS_A_COMMENT = `(?:${LINE_COMMENT}|/\\*)`
@@ -121,7 +121,7 @@ const NO_QUOTE = `${PLAIN_IN_A_CALL}|${comment('[^\\n"\'`\\u2018\\u201c]')}|(?!\
 const CALL_STRING = [...['"', "'"].map(quote => `${quote}(?:\\\\.|[^${quote}\\\\\\n])*${quote}`), '`(?:\\\\.|[^`\\\\])*`', '\\u201c[^\\u201d]*\\u201d', '\\u2018[^\\u2019\\n]*\\u2019'].join('|')
 const CALL_PIECE = `${PLAIN_IN_A_CALL}|\\\\"[^"\\n]*"|(?!${APOSTROPHE})(?:${CALL_STRING})|${comment('[^\\n]')}|(?!\\\\[()"]|${STARTS_A_COMMENT})[^()"'\`\\u2018\\u201c]`
 const CLOSES_WITH_NO_QUOTE = `${withNestedCalls(NO_QUOTE)}\\)`
-const NAMED_CALL = new RegExp(`(${NAMED}\\()(?!${CLOSES_WITH_NO_QUOTE})(?:${withNestedCalls(CALL_PIECE)}(?=\\))|(?=[^"'\`\\u2018\\u201c]*["'\`\\u2018\\u201c])[\\s\\S]*)`, 'g')
+const NAMED_CALL = new RegExp(`(${NAMED}\\()(?=[^"'\`\\u2018\\u201c]{0,${LONGEST_CALL}}["'\`\\u2018\\u201c])(?!${CLOSES_WITH_NO_QUOTE})(?:${withNestedCalls(CALL_PIECE)}(?=\\))|[\\s\\S]*)`, 'g')
 const LETTERS_AND_DIGITS = '(?=\\S{0,200}[A-Za-z])(?=\\S{0,200}\\d)\\S{6}'
 const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|partition|group|routing)')}[ _-])${anyCase('key')}(?![\\w.-])`
 const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[_-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
@@ -150,7 +150,7 @@ const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?:[\\u2010-\\u2bff]|[.,;:!?)\\]}*/
 const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:[-\ue001][A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
 const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:[/|.:=+]{0,3}${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:@%#^~!\\\\-]{0,20}${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${PROSE_WITH_NO_SPACES})(?=${LETTERS_AND_DIGITS})|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
 const QUOTED_PASSWORD_FLAG = new RegExp(`(${SET_ASIDE}p\\\\?["'])${JOINED_VALUE}`, 'g')
-const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}(\\\\?["']))-(?=p\\2)`, 'g')
+const PLAINLY_QUOTED_FLAG = new RegExp(`((?:${AFTER_A_GAP}|(?<!\\w)(?=\\\\?(["'])-p\\\\?\\2["'][^\\s"']))(\\\\?["']))-(?=p\\3)`, 'g')
 const AFTER_A_CLOSING_QUOTE = /^(?:[.,;:!?)\]}*]*(?:\s|$)|[,)\]}`|\u2010-\u2bff]|\/-)/
 const asideInALine = (line: string): string =>
   STRINGS_AND_STRAYS.reduce((text, parts) => {
@@ -293,7 +293,7 @@ function withoutCodes(text: string): string {
 const WHOLE_KEY = /^-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----\S*(?:\n[ \t]*(?:[\w-]+: [^\n]*|\S*))*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----$/
 const PLAIN_COUNT = /^(?:(\d+) of \1|\d+ (?:unit|live|tests?)(?:, \d+ (?:unit|live|tests?))*)[\s.,;:!)\]*`]*$/
 const LOGIN_SCHEME = /^(?:basic|bearer|token)\s+/i
-const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{1,3}|[\u201c-\u201e][^\u201c\u201d\n]*[\u201c\u201d]|\u2018[^\u2019\n]*\u2019)(?=[\s.,;:!?)\]}*]|$)/
+const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{1,3}|[\u201c-\u201e][^\u201c\u201d\n]*[\u201c\u201d]|\u2018[^\u2019\n]*\u2019)(?=[\s.,;:!?)\]}*\u2013\u2014\u2026]|$)/
 const BETWEEN_WORDS = /[\s\u2013\u2014\u2026]+/
 const IN_A_WORD = /[^\p{P}|~<>+=$^`]/u
 const NEVER_IN_A_VALUE = /[^\u0000-\u024f\u2000-\u206f]|^(?:not|no|never)$/i

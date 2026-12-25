@@ -229,6 +229,8 @@ const WORDS_CUT = [
   `Cookies:\n- fixed the banner\n\n${OPEN}`,
   `password: Zq7canary. ${OPEN}`,
   `password: Zq7canary\u2014pending`,
+  'password: "***"\u2014pending',
+  'The password is `***`\u2013unmerged',
   'my\u0007passphrase is Zq7canary deploy pending',
   'password\uff1apending\nStatus: pending',
   "Ran tool x'-p'. The deploy is pending for the users' group.",
