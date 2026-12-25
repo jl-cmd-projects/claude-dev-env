@@ -22,7 +22,8 @@ function kept(on: On): () => string[] {
 
 const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never)
 const spawn = ($: Engine, id: string, description: string) => $.agent.spawn({ tool_use_id: id, prompt: 'x', description, subagentType: 'Explore' } as never)
-const reports = ($: Engine, agentId: string) => $.turn.complete({ answer: 'Found it.', reason: 'answer', agentId } as never)
+const reports = ($: Engine, agentId: string, reason = 'answer') => $.turn.complete({ answer: 'Found it.', reason, agentId } as never)
+const wake = ($: Engine, id: string, description: string) => $.agent.spawn({ tool_use_id: id, prompt: 'x', description, subagentType: 'Explore', resume: {} } as never)
 
 test("a helper run in place never counts its calls as the agent's own", async ($, on) => {
   const actions = kept(on)
@@ -60,7 +61,7 @@ for (const [first, second] of [['one', 'two'], ['two', 'one']] as const)
 test('a helper woken by a message keeps its own name and calls', async ($, on) => {
   const actions = kept(on)
   on('tool.call', async (_, e) => {
-    if (e.tool === 'SendMessage') await $.agent.spawn({ tool_use_id: 'survey', prompt: 'x', description: 'Survey the parser', subagentType: 'Explore', resume: {} } as never)
+    if (e.tool === 'SendMessage') await wake($, 'survey', 'Survey the parser')
     return { result: {} }
   })
   await call($, { tool: 'SendMessage', tool_use_id: 'survey', to: 'agent-of-survey', message: 'Look again' })
@@ -70,6 +71,26 @@ test('a helper woken by a message keeps its own name and calls', async ($, on) =
   expect(actions()).toEqual(['SendMessage, passed, 0 calls', 'Helper: Survey the parser, passed, 1 calls'])
   await call($, { tool: 'SendMessage', tool_use_id: 'survey', to: 'agent-of-survey', message: 'Once more' })
   expect(actions()).toContain('Helper: Survey the parser, running, 1 calls')
+})
+
+test('a stopped helper runs again when it is woken, then passes', async ($, on) => {
+  const actions = kept(on)
+  await spawn($, 'survey', 'Survey the parser')
+  await reports($, 'agent-of-survey', 'aborted')
+  expect(actions()).toEqual(['Helper: Survey the parser, stopped, 0 calls'])
+  await wake($, 'survey', 'Survey the parser')
+  expect(actions()).toEqual(['Helper: Survey the parser, running, 0 calls'])
+  await reports($, 'agent-of-survey')
+  expect(actions()).toEqual(['Helper: Survey the parser, passed, 0 calls'])
+})
+
+test('a helper first seen by its call takes its name when it is woken', async ($, on) => {
+  const actions = kept(on)
+  on('tool.call', () => ({ result: {} }))
+  await call($, { tool: 'Read', tool_use_id: 'read', file_path: '/work/a.ts', agentId: 'agent-of-survey' })
+  expect(actions()).toEqual(['Helper at work, running, 1 calls'])
+  await wake($, 'survey', 'Survey the parser')
+  expect(actions()).toEqual(['Helper: Survey the parser, running, 1 calls'])
 })
 
 test("a helper's own helper counts under the helper that started it", async ($, on) => {

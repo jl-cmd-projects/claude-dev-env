@@ -175,6 +175,8 @@
     "a helper run in place never counts its calls as the agent's own",
     "two helpers each keep their own calls, whichever reports first",
     "a helper woken by a message keeps its own name and calls",
+    "a stopped helper runs again when it is woken, then passes",
+    "a helper first seen by its call takes its name when it is woken",
     "a helper's own helper counts under the helper that started it",
     "a helper started outside any call is named by its task, unless the name looks secret or it never started"
   ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
@@ -182,6 +184,7 @@
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",
     "a password held by its own tag is hidden on the row and from the small model",
+    "a tag that ends in a login command hides its first line and keeps the words after it",
     "a very long secret in its own tag is hidden from its first line",
     "a password that starts with a sign and a curly quote is hidden",
     "a password in a question is hidden and the question stays",
