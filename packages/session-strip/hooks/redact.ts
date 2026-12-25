@@ -205,6 +205,8 @@ function holdsMoreThanAValue(covered: string): boolean {
   return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
+const NOTHING_INSIDE = /\s*<\//y
+
 type Span = { from: number; to: number; tag?: number }
 type Part = { start: number; end: number; shownFrom: number; shownTo: number }
 type Masked = { text: string; wordCuts: readonly number[]; secrets: readonly Span[] }
@@ -222,6 +224,8 @@ function secretsIn(text: string): readonly Span[] {
     const its = open.findLastIndex(({ names }) => names.includes(closes))
     if (its === -1) continue
     const opened = open.splice(its, 1)[0]!
+    NOTHING_INSIDE.lastIndex = opened.from
+    if (NOTHING_INSIDE.test(text)) continue
     VALUE_STARTS.lastIndex = opened.from
     const holdsAValue = (VALUE_STARTS.test(text) && !text.slice(opened.from, at).includes('\n')) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
     spans.push({ from: opened.from, to: at, tag: holdsAValue ? undefined : opened.tag })
@@ -240,8 +244,8 @@ function partBefore(parts: readonly Part[], at: number): Part | undefined {
   return parts[low - 1]
 }
 
-function carried(parts: readonly Part[], { from, to, tag }: Span): readonly Span[] {
-  if (tag !== undefined && (partBefore(parts, tag + 1)?.end ?? tag) > tag) return []
+function carried(parts: readonly Part[], { from, to, tag }: Span, isTagRule: boolean): readonly Span[] {
+  if (!isTagRule && tag !== undefined && (partBefore(parts, tag + 1)?.end ?? tag) > tag) return []
   return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), tag: tag === undefined ? undefined : moved(parts, tag, 'from') }]
 }
 
@@ -298,7 +302,7 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     return `${kept}${HIDDEN}`
   })
   keepCutsBefore(Infinity)
-  return { text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span)) }
+  return { text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span, rule === INSIDE_A_TAG)) }
 }
 
 function masked(said: Masked, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
