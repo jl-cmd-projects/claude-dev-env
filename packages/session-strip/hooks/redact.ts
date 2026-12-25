@@ -267,13 +267,14 @@ function hidden(text: string): Masked {
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const closingsOf = (cut: string): string => {
-    const names = [...cut.matchAll(OPEN_AT_THE_CUT)].reverse().flatMap(([, name]) => [name!, name!.split(' ')[0]!])
-    return Array.from(new Set(names), name => (closedLater.has(name) ? `</${name}>` : '')).join('')
-  }
-  const shown = hidden(`${text}${closingsOf(joinedIn(uncodedIn(text)))}`)
-  const lost = closingsOf(shown.text)
-  return lost === '' ? shown : hide({ ...shown, text: `${shown.text}${lost}` }, INSIDE_A_TAG, () => 'words')
+  const endings = (name: string): string[] => [name, name.split(' ')[0]!].filter(each => closedLater.has(each))
+  const opened = Array.from(joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT), ([, name]) => name!).filter(name => endings(name).length > 0)
+  const closings = Array.from(new Set(opened.toReversed().flatMap(endings)), name => `</${name}>`).join('')
+  const shown = hidden(`${text}${closings}`)
+  const lost = [...shown.text.matchAll(OPEN_AT_THE_CUT)].find(([, name]) => opened.includes(name!))
+  if (lost === undefined) return shown
+  const at = lost.index + lost[0].length
+  return { text: `${shown.text.slice(0, at)}${HIDDEN}`, wordCuts: [...shown.wordCuts.filter(each => each < at), at] }
 }
 
 export function redact(text: string): string {
