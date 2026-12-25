@@ -144,7 +144,7 @@ export const register: Register = on => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
       await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
     } else await track($, held => heard(held, e.text))
-    return holdPrompt(e, () => next(e))
+    return holdPrompt($, e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {

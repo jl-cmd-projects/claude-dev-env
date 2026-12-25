@@ -97,12 +97,30 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.moves('✓ Find bug ○ Rebuild form ▶ Collect changes ⚑ Write the release notes for the shop', WORKING)
   })
 
+  test('an old step in the same move as a new one is never the current one', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    const old = ['Find the bug', 'Rebuild the form', 'Test on phones', 'Tell the team']
+    for (const more of [[], [move('5', 'in_progress'), move('5', 'completed'), calls(bash('ls', 'List the pages'))]]) {
+      const set = await stage(t, { tasks: 'task' })
+      set.model.script('#go', [...old.map(task), ...['1', '2', '3'].map(id => move(id, 'completed')), says('Shall I tell the team too?')])
+      set.model.script('#next', [task('Collect the changes'), ...more, set.held().reply])
+      await set.session.ask(REQUEST)
+      set.session.say('Write the release notes for the shop. #next')
+      await set.reaches(1 + more.length, '#next')
+      await set.session.moves('✓ Rebuild form ✓ Test on phones ▶ Collect changes ⚑ Write the release notes for the shop', WORKING)
+    }
+  })
+
   test('with no plan the moves tell looking, changing and checking apart', async t => {
     const change = calls(write('form.txt'))
     for (const [replies, moves] of [
       [[change, calls(bash('exit 1', 'Run the tests'))], `✓ Make the change ${GOAL}`],
       [[change, calls(bash('exit 1', 'Run the tests')), calls(write('page.txt'))], `✓ Make the change ${GOAL}`],
       [[calls(bash('touch seen', 'Read the server log'))], `✓ Understand the request ${GOAL}`],
+      [[change, calls(bash('exit 1', 'Run the tests')), calls(bash('ls', 'Show git status'))], `✓ Make the change ${GOAL}`],
+      [[change, calls(bash('exit 1', 'Run the tests')), calls(write('page.txt')), calls(bash('touch ok', 'Run the tests again'))], `✓ Make the change ✓ Check it works ${GOAL}`],
+      [[calls(bash('touch seen', 'Summarize errors in the log'))], `✓ Understand the request ${GOAL}`],
       [[change, calls(bash('npm test || true', 'Run npm test'))], `✓ Make the change ✓ Check it works ${GOAL}`],
     ]) {
       const set = await stage(t, { side: () => ({ text: FINISHED }) })
@@ -126,6 +144,8 @@ describe('live moves', { concurrency: 8 }, () => {
     for (const [say, goal] of [
       ['Delete all photos in the folder called Holiday 2019 on my phone.', ' ⚑ Delete all photos in the folder called Holiday 2019 on my phone'],
       ["Delete the old accounts, but don't touch the admins.", ''],
+      ["Delete all the test users. Don't touch the admin account.", ''],
+      ['Delete the old invoices. Keep the ones from 2024.', ''],
       ['Remove all the old users but keep the admins.', ' ⚑ Remove all the old users but keep the admins'],
     ]) {
       const set = await working(t, [], { say: `${say} #go` })
@@ -441,6 +461,38 @@ describe('live moves', { concurrency: 8 }, () => {
       const asked = await working(t, [], { say: `${say} #go` })
       await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
     }
+  })
+
+  test('a request that is not one clear order shows no line of its own', async t => {
+    for (const [say, line] of [
+      ['Proofread this email:\nHi team,\nPlease remove the old banner from the site.\nThanks', 'Working on your request'],
+      ['Review this plan:\n1. Delete the old accounts table\n2. Create the new table', 'Working on your request'],
+      ['My boss wrote this. Please delete the old accounts by Friday. How should I reply?', 'Working on your request'],
+      ['Delete all my old photos. Keep the wedding ones.', 'Working on your request'],
+      ['Delete the old branches. Actually, wait, just list them.', 'Working on your request'],
+      ['Remove the users with 2 accounts.', 'Working on your request'],
+      ['Reduce checkout from 5 steps to 3 steps.', 'Working on your request'],
+      ['Create a user jane with password bluebird', 'Working on your request'],
+      ['Change the password for Jane to bluebird today', 'Working on your request'],
+      ['Add a password reset link to the login page.', 'Adding password reset link to login page'],
+      ['The form is broken. Please fix the signup form on phones.', 'Fixing signup form on phones'],
+    ]) {
+      const asked = await working(t, [], { say: `${say} #go` })
+      await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
+    }
+  })
+
+  test('a message sent while Claude works takes the old request off the line', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 100, rows: 40 })
+    const last = gate()
+    defer(last.open)
+    model.script('#go', [calls(bash('sleep 8', 'Wait a bit')), { hold: last.wait, say: 'ok' }])
+    await terminal.type('Rebuild the checkout page for phones. #go')
+    await terminal.shows(/Rebuilding checkout page/)
+    await terminal.type('Stop that, please fix the login form instead')
+    await terminal.shows(/Working on your request/)
   })
 
   test('a reply after a finished plan does not say it is finishing up', async t => {

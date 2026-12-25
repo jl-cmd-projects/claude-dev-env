@@ -41,6 +41,7 @@ export type Journal = {
   ask: number
   request: string
   goal: string
+  isGoalUnclear?: boolean
   asked: string
   adds: string
   moves: readonly Move[]
