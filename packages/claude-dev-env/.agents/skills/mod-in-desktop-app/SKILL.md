@@ -13,7 +13,7 @@ It works for a mod in any repository. It needs no account and uses no plan quota
 
 ## Launch
 
-You need 64-bit Linux, such as a cloud session, with `claude` and Node.js 22 or later on `PATH`. The network must allow `downloads.claude.ai`. Install the programs that open and save a window. Leave out `sudo` when you are root:
+You need 64-bit Ubuntu 24.04 or later, such as a cloud session, with `claude` and Node.js 22 or later on `PATH`. The network must allow `downloads.claude.ai`. Install the programs that open and save a window. Leave out `sudo` when you are root:
 
 ```bash
 sudo apt-get update
@@ -48,11 +48,11 @@ The [feature map](features/README.md) says which places in the window the driver
 
 `<evidence folder>/<mod>` holds one `<release>.png` for each release, and `proof.json` with the tree that Claude Code sent. Without `--out`, the driver makes a temporary folder and prints its path.
 
-Open every picture. The window is 2800 by 2000 pixels, so shrink it to see the whole, then crop the band above the message box. Both commands write `<release>.agent.png`, so open the first copy before you run the second command. For a taller band, lower `1500`:
+Open every picture. The window is 2800 by 2000 pixels, so shrink it to see the whole, then crop the band above the message box. `1480x360+640+1500` is the crop's width, height, left edge and top edge. For a taller band, raise `360` and lower `1500` by the same amount. Run both commands in `<evidence folder>/<mod>`:
 
 ```bash
-python3 ~/.claude/scripts/agent_image_copy.py <release>.png
-python3 ~/.claude/scripts/agent_image_copy.py <release>.png --crop 640,1500,2120,1860
+convert <release>.png -resize 512x whole.png
+convert <release>.png -crop 1480x360+640+1500 +repage -resize 512x band.png
 ```
 
 ## What you must judge by eye
@@ -122,4 +122,4 @@ The driver stops every program that it started and removes the throwaway home, o
 | `no session started` or `the tool calls did not end` | Open the picture that the line names. It shows where the app stopped. Tool calls get two minutes in all. |
 | `a tool call failed` | Correct that entry in `e2e/desktop-app.json`. |
 | `the mod kept changing what it asks for` | The picture must fall between two trees with the same counts. Leave more than two seconds between the mod's changes. |
-| The same error for every release | The first run could not download the app or Claude Code. Check that the network allows `downloads.claude.ai`. |
+| Another error, the same for every release | The first run could not download the app or Claude Code. Check that the network allows `downloads.claude.ai`. |
