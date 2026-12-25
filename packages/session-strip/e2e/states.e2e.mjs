@@ -176,8 +176,9 @@ describe('live strip', { concurrency: 8 }, () => {
   })
 
   test('the todo list shows each step with its mark', async t => {
-    const set = await turn(t, [calls(todos(['Read it', 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    assert.equal(await set.session.row(WORKING), `${ROW.working} Building it ✓ Read it ▶ Build it ○ Ship it`)
+    const long = 'Read the notes on how people sign in and list every page that still links to the old form'
+    const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
+    assert.equal(await set.session.row(WORKING), `${ROW.working} Building it ✓ ${long} ▶ Build it ○ Ship it`)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
@@ -186,6 +187,31 @@ describe('live strip', { concurrency: 8 }, () => {
   test('the task tools fill and move the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
     assert.equal(await set.session.row(WORKING), `${ROW.working} Shipping it ✓ Build it ▶ Ship it`)
+  })
+
+  test('the task tools rename and delete steps and keep one under way', async t => {
+    const steps = [createTask('Build it'), createTask('Test it'), createTask('Ship it'), updateTask('1', 'in_progress'), updateTask('2', 'in_progress', { subject: 'Test it twice' }), updateTask('3', 'deleted'), updateTask('9', 'in_progress', { subject: 'No such task' })]
+    const set = await turn(t, steps.map(step => calls(step)), { tasks: 'task' })
+    await set.session.reads(`${ROW.left} ○ Build it ▶ Test it twice`)
+  })
+
+  test('steps ticked off when it read done stay ticked through thanks and new work', async t => {
+    const set = await turn(t, [calls(createTask('Build it')), calls(updateTask('1', 'in_progress')), says('Merged.')], { tasks: 'task' })
+    await set.session.reads(`${ROW.done} ✓ Build it`)
+    set.model.script('#thanks', [says('Glad it helped.')])
+    await set.session.ask('thanks #thanks')
+    await set.session.reads(`${ROW.done} ✓ Build it`)
+    set.model.script('#next', [calls(createTask('Write the notes')), says('Started.')])
+    await set.session.ask('write the release notes for Friday #next')
+    await set.session.reads(`${ROW.left} ✓ Build it ○ Write the notes`)
+  })
+
+  test('a step kept by an earlier copy can still be finished', async t => {
+    const set = await turn(t, [calls(createTask('Kept from before')), says('Saved.')], { ...watched(OLD_STRIP), tasks: 'task' })
+    await reload(set, CURRENT)
+    set.model.script('#finish', [calls(updateTask('1', 'completed')), says('Merged.')])
+    await set.session.ask('finish it #finish')
+    await set.session.reads(`${ROW.done} ✓ Kept from before`)
   })
 
   test('the desktop plan tool fills and advances the list', async t => {
