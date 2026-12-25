@@ -13,14 +13,7 @@ It works for a mod in any repository. It needs no account and uses no plan quota
 
 ## Launch
 
-You need 64-bit Ubuntu 24.04 or later, such as a cloud session, with `claude` and Node.js 22 or later on `PATH`. The network must allow `downloads.claude.ai`. Install the programs that open and save a window. Leave out `sudo` when you are root:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y xvfb openbox xdotool imagemagick dbus libgtk-3-0t64 libnotify4 libnss3 libxtst6 libsecret-1-0 libpipewire-0.3-0t64 fonts-noto-color-emoji
-```
-
-The driver starts the app for you on each run. The first default run downloads three app releases of about 200 MB each and keeps about 2.3 GB in `~/.cache/claude-desktop-app`.
+You need 64-bit Ubuntu 24.04 or later, such as a cloud session, with `claude` and Node.js 22 or later on `PATH`. The network must allow `downloads.claude.ai`. The driver starts the app for you on each run.
 
 ## Doctor
 
@@ -30,7 +23,7 @@ The driver starts the app for you on each run. The first default run downloads t
 node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" doctor
 ```
 
-Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing.
+Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing. [Install the programs](reference/driver.md#install-the-programs) gives the command that adds them.
 
 ## Drive
 

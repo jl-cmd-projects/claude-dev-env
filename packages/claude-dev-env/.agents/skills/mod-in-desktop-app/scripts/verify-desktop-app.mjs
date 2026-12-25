@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,6 +12,7 @@ import { bandRows, countAsked, countShown } from './desktop-app/colors.mjs';
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
 const CALLS_FILE = join('e2e', 'desktop-app.json');
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -39,10 +40,7 @@ function judge(tree, picture) {
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
 async function check(release, findEngine, options) {
     const { picture } = options;
-    let isCleared = false;
     try {
-        rmSync(picture, { force: true });
-        isCleared = true;
         const engineCache = await findEngine();
         const { engine, isStill, tree } = await capture({ app: unpack(release), engineCache, ...options });
         console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
@@ -50,16 +48,16 @@ async function check(release, findEngine, options) {
         return { engine, isStill, picture, problems: judge(tree, picture), tree };
     } catch (error) {
         console.log(`App ${release.version}: stopped`);
-        return { ...(isCleared && existsSync(picture) && { picture }), problems: [error.message] };
+        return { ...(existsSync(picture) && { picture }), problems: [error.message] };
     }
 }
 
 async function run(mod, versions, folder) {
+    mkdirSync(folder, { recursive: true });
+    for (const file of readdirSync(folder)) if (EVIDENCE_FILE.test(file)) rmSync(join(folder, file));
     const callsFile = join(mod, CALLS_FILE);
     const calls = existsSync(callsFile) ? JSON.parse(readFileSync(callsFile, 'utf8')) : [];
     const proof = join(folder, 'proof.json');
-    mkdirSync(folder, { recursive: true });
-    rmSync(proof, { force: true });
     const all = releases();
     const newest = all.at(-1);
     const chosen = (versions ?? [...EARLIER_RELEASES, newest.version]).map(version => {
