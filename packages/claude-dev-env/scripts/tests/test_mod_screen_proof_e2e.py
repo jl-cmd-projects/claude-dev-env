@@ -167,7 +167,7 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import { 'draw-row' as row, default as line, } from './quoted-name.ts'",
     "import bar, * as bars from './starred.ts'",
     "import { join } from 'node:p\\u0061th'\nimport './escaped-path.ts'",
-    "import { 'a\\\r\nrow' as cell } from './continued.ts'",
+    "import { 'a\\\nrow' as cell } from './continued.ts'",
     "import cafe\u0301, { nai\u0308ve } from './marked.ts'",
     "import type\u0301 from './marked-type.ts'",
 )
