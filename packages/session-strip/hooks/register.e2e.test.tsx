@@ -400,9 +400,9 @@ test('three moves and the goal draw when rows allow, make way when tight, and dr
   ]
   await $.tool.call({ tool: 'TodoWrite', todos } as never)
   const wide = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
-  expect(await wide.find({ type: 'Text', text: /Find bug/ })).toBeDefined()
-  expect(await wide.find({ type: 'Text', text: /Rebuild form/ })).toBeDefined()
-  expect(await wide.find({ type: 'Text', text: /Tell team/ })).toBeDefined()
+  expect((await wide.find({ key: 'move:0' }))?.props.label).toBe('Find bug')
+  expect((await wide.find({ key: 'move:1' }))?.props.label).toBe('Rebuild form')
+  expect((await wide.find({ key: 'move:2' }))?.props.label).toBe('Tell team')
   expect(await wide.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
   await wide.unmount()
   const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 7, bodyColumns: 120 } })
@@ -415,4 +415,70 @@ test('three moves and the goal draw when rows allow, make way when tight, and dr
   const limited = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
   expect(await limited.find({ type: 'Text', text: /⚑/ })).toBeUndefined()
   await limited.unmount()
+})
+
+test('a press opens a move onto its steps, a second press or Close shuts it, and no word on the row goes', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }] } as never)
+  for (const surface of ['desktop', 'terminal', 'mobile', 'vscode'] as const) {
+    const ui = await $.ui.mount(band(surface))
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:0' })
+    expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Build it ▾')
+    expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Ship it')
+    expect(await ui.find({ type: 'Text', text: /^Build it$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+    await ui.press({ key: 'move:0' })
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:1' })
+    expect(await ui.find({ type: 'Text', text: /^Ship it$/ })).toBeDefined()
+    await ui.press({ key: 'close' })
+    expect(await ui.find({ type: 'Text', text: /^Ship it$/ })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
+test('before any step an opened move says Nothing yet', async ($, on) => {
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't' })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:1' })
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a new request closes the move that was open', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: e.text })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }] } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await $.prompt.submit({ text: 'Rebuild the checkout page', wait: false, origin: { kind: 'composer' } } as never)
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await ui.unmount()
 })

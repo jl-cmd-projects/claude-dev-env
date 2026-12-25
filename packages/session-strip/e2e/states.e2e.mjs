@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { PLUGIN, buttonsIn, cleanups, nodesOf, restIn, sleep, textIn, until } from './session.mjs'
+import { PLUGIN, buttonsIn, cleanups, movesIn, nodesOf, restIn, sleep, textIn, until } from './session.mjs'
 import { CURRENT, agent, ask, bash, calls, reload, says, stage, todos, watched } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
@@ -179,6 +179,17 @@ describe('live strip', { concurrency: 8 }, () => {
     const long = 'Read the notes on how people sign in and list every page that still links to the old form'
     const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
     await set.session.reads(`${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`, WORKING)
+  })
+
+  test('the todo list fills the moves with their marks, and an opened move shows a long step whole', async t => {
+    const long = 'Read the notes on how people sign in and list every page that still links to the old form'
+    const set = await stage(t)
+    set.model.script('#go', [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending'])), set.held().reply])
+    set.session.say(REQUEST)
+    await set.reaches(1, '#go')
+    await set.session.drawn((_, tree) => movesIn(tree).startsWith('✓ Read notes ▶ Build it ○ Ship it'), WORKING)
+    const open = restIn(await set.session.pressKey('move:', 0, WORKING))
+    assert.ok(open.endsWith(`✓ ${long} ✕ Close`), open)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })

@@ -68,6 +68,7 @@
   ] },
   { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the todo list shows each step with its mark",
+    "the todo list fills the moves with their marks, and an opened move shows a long step whole",
     "the task tools fill and move the list",
     "the task tools rename and delete steps and keep one under way",
     "steps ticked off when it read done stay ticked through thanks and new work",
@@ -292,5 +293,14 @@
     "a model that keeps failing is asked less and less, then never again",
     "a change waits for its words to settle, and for ten seconds since the last question",
     "actions wait for words only while the model is still asked"
-  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" }
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  { "behaviour": "a press opens a move onto its steps and closes it, and no word on the row is lost", "sources": ["key:move", "key:close"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "every move opens and closes at every width and the row keeps its words on ${surface}",
+    "before any step exists an opened move says Nothing yet",
+    "a new request closes the move that was open",
+    "control characters never reach an opened move",
+    "in the terminal a person can open and close every move at every width",
+    "an opened move never pushes a list row or the current step out of a short window"
+  ] },
+  { "behaviour": "a long plan opens around the current step, and Earlier and Later bring back the rest", "sources": ["key:earlier", "key:later"], "file": "e2e/moves.e2e.mjs", "tests": ["a long plan opens around the current step and Earlier and Later bring back the rest"] }
 ]

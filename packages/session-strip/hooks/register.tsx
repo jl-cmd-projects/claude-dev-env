@@ -3,9 +3,12 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, Line, ToolCall, Work } from './strip'
-import { movesRow, rowsOf } from './draw.tsx'
+import type { Drill } from '../types'
+import { movesRow, openMove, rowsOf } from './draw.tsx'
+import type { Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
+import { CLOSED } from './drill.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
@@ -16,6 +19,7 @@ const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { 
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
+const drill = atom({ plugin: 'session-strip', key: 'drill' } as const, CLOSED)
 const sessions = atom({ plugin: 'session-strip', key: 'sessions' } as const, [] as readonly OtherSession[], { shape: 'sessions-1' })
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
@@ -150,7 +154,9 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       isInterrupted = false
       await apply($, { kind: 'started' })
+      const { ask } = await recorded($)
       await noteTurn($, e.text)
+      if ((await recorded($)).ask !== ask) await update($, drill, () => CLOSED)
       await relist($)
       await update($, notice, () => '')
     }
@@ -210,7 +216,8 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const table = $.ui.resolve(e) as Table
+    const { Box, Button, Text } = table
     const current = await read($, state)
     const stands = standing(current, e.props.isWorking)
     const isArchivable = stands === 'done' && (await read($, canArchive))
@@ -221,16 +228,20 @@ export const register: Register = on => {
     const full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const scene = {
       journal,
+      drill: await read($, drill),
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
+      press: (change: (current: Drill) => Drill) => () => update($, drill, change),
     }
     const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
     const rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
+    const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
+    const isFooter = (tone: Line['tone']): boolean => tone === 'archive' || tone === 'told'
     const drawLine = (line: Line) =>
       line.tone === 'archive' ? (
         <Button key="archive" label={line.text} onPress={() => archive($)} />
@@ -244,8 +255,10 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {lines.filter(line => isHeader(line.tone)).map(drawLine)}
-        {hasMoves && movesRow({ Box, Text }, scene)}
-        {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
+        {hasMoves && movesRow(table, opening)}
+        {lines.filter(line => !isHeader(line.tone) && !isFooter(line.tone)).map(drawLine)}
+        {hasMoves && openMove(table, opening)}
+        {lines.filter(line => isFooter(line.tone)).map(drawLine)}
         {below}
       </Box>
     )
