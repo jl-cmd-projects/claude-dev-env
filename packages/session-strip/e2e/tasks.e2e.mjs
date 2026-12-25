@@ -153,7 +153,7 @@ describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, (
     model.script('#go', inTurn([create('Wait for the worker')]))
     model.script('#again', [says('Shipped.')])
     const terminal = await startTerminal({ defer, model, box, allow: 'TaskCreate', tasks: 'task' })
-    const openTask = /Not done\. Work is left[^\n]*\n\s*○ Wait for the worker/
+    const openTask = /Not done\. Work is left[^\n]*\n(?:.*\n){0,4}?\s*○ Wait for the worker/
     await terminal.type('rebuild checkout #go')
     await terminal.shows(openTask)
     const [earlier] = fs.readdirSync(path.join(box.home, '.claude', 'projects'), { recursive: true }).filter(file => file.endsWith('.jsonl'))

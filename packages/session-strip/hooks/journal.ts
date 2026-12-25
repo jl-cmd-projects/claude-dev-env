@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp, isLong } from './plain.ts'
+import { isFollowUp, isGoAhead, isLong, isNudge } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isSetAside, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
@@ -26,13 +26,15 @@ export type JournalEvent =
   | PlanChange
   | HelperEvent
   | Labels
-  | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
+  | { kind: 'prompted'; goal: string; request: string; isCommand: boolean; isUnclear?: boolean }
+  | { kind: 'interjected'; goal: string }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
+  | { kind: 'refused' }
   | { kind: 'waited'; on: string }
   | { kind: 'said'; intention: string; learned: string }
 
@@ -40,6 +42,7 @@ const RUNTIME_ID_FIELDS = new Set(['id', 'callId', 'helperId', 'parentId', 'batc
 const STEP_ID_FIELDS = new Set(['stepId', 'stepIds', 'learnedStepId', 'askedInStepId'])
 const STUCK_AT = 2
 const STUCK_WINDOW = 40
+const WEIGHT: Record<ActionKind, number> = { helper: 0, look: 0, change: 1, run: 2 }
 
 const isStatus = (word: string): word is RecordStatus => word === 'pending' || word === 'in_progress' || word === 'completed'
 const statusFrom = (word: string, fallback: RecordStatus): RecordStatus => (isStatus(word) ? word : fallback)
@@ -102,6 +105,7 @@ function planStep(id: string, { title, status }: PlanItem, before: RecordStep | 
     origin: 'plan',
     learned: before?.learned ?? '',
     ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
+    ...(isSame && before.isFromLastAsk !== undefined ? { isFromLastAsk: before.isFromLastAsk } : {}),
   }
 }
 
@@ -109,6 +113,11 @@ function planned(journal: Journal, { items, isTodoList }: Extract<PlanChange, { 
   const paired = pairs(listOf(journal).filter(step => isFromApp(step) !== isTodoList), items)
   const plan = items.map((planItem, index) => planStep(paired[index]?.id ?? `${isTodoList ? TODO_LIST : APP_PLAN}${journal.serial + index + 1}`, planItem, paired[index]))
   return enterUnderWay(withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, [...plan, ...tasksOf(journal)]) }), plan)
+}
+
+function stillFromLastAsk(journal: Journal, before: Journal): Journal {
+  const oldIds = new Set(before.steps.filter(step => step.isFromLastAsk).map(step => step.id))
+  return { ...journal, steps: journal.steps.map(step => (oldIds.has(step.id) ? { ...step, isFromLastAsk: true } : step)) }
 }
 
 function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
@@ -120,7 +129,7 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
   })
   const plan = [...listOf(journal), ...tasks]
   const listed = enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan)
-  return isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed
+  return stillFromLastAsk(isTask({ id: journal.currentStepId }) ? backToPaused(listed) : listed, journal)
 }
 
 function moved(held: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {
@@ -141,7 +150,7 @@ function moved(held: Journal, change: Extract<PlanChange, { kind: 'moved' }>): J
 function backToPaused(journal: Journal): Journal {
   if (journal.steps.some(step => step.id === journal.currentStepId && step.status === 'in_progress')) return journal
   const paused = journal.steps.findLast(step => step.status === 'paused' && !isSetAside(step) && (isTask(step) || step.isInterrupted === true))
-  return paused ? withStep(enter(journal, paused.id), paused.id, { status: 'paused' }) : journal
+  return paused ? stillFromLastAsk(withStep(enter(journal, paused.id), paused.id, { status: 'paused' }), journal) : journal
 }
 
 function taskDeleted(journal: Journal, id: string): Journal {
@@ -172,6 +181,7 @@ function taskChanged(held: Journal, change: TaskChange): Journal {
 const learn = (journal: Journal, stepId: string, learned: string): Journal =>
   learned ? { ...withStep(journal, stepId, { learned }), learned } : journal
 
+const weightOf = ({ kind, isRefused }: Action): number => (isRefused && kind === 'run' ? WEIGHT.look : WEIGHT[kind])
 const isSettled = (action: Action): boolean => action.outcome === 'passed' || action.outcome === 'failed'
 
 function failuresAtEnd(actions: readonly Action[]): number {
@@ -179,12 +189,11 @@ function failuresAtEnd(actions: readonly Action[]): number {
 }
 
 export function stuckOn(journal: Journal): Action | null {
-  const settled = journal.actions.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
-  const last = settled.findLast(action => action.outcome === 'failed' || action.kind === 'run')
-  if (last?.outcome !== 'failed') return null
-  const sameAttempt = settled.filter(action => action.attempt === last.attempt && action.kind === last.kind)
-  const times = Math.max(failuresAtEnd(sameAttempt), failuresAtEnd(settled))
-  return times >= STUCK_AT ? last : null
+  const thisTurn = journal.actions.slice(journal.actions.findIndex(action => action.id === journal.actionBefore) + 1)
+  const settled = thisTurn.filter(action => action.ask === journal.ask && isSettled(action)).slice(-STUCK_WINDOW)
+  const isPast = (failed: Action, at: number): boolean => settled.slice(at + 1).some(later => later.outcome === 'passed' && weightOf(later) >= weightOf(failed))
+  const times = ({ attempt }: Action): number => failuresAtEnd(settled.filter(action => action.attempt === attempt))
+  return settled.findLast((action, at) => action.outcome === 'failed' && !isPast(action, at) && times(action) >= STUCK_AT) ?? null
 }
 
 function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'actionEnded' }>): Journal {
@@ -194,16 +203,22 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape }),
+    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape, ...(event.isRefused ? { isRefused: true } : {}) }),
   )
 }
+
+const heldBack = (steps: readonly RecordStep[]): RecordStep[] => steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step))
 
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
-  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, question: '' }
+  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) {
+    const steps = isGoAhead(event.goal) && isMidPlan ? journal.steps : heldBack(journal.steps)
+    const isNextTurn = !isMidPlan && journal.ending !== 'none' && !isNudge(event.goal)
+    return { ...journal, ask: journal.ask + Number(isNextTurn), asked: event.isUnclear || isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
+  }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
-  const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
+  const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
   return {
     ...EMPTY_JOURNAL,
@@ -211,6 +226,8 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
     serial: journal.serial,
     request: event.request,
     goal: event.goal,
+    ...(event.isUnclear ? { isGoalUnclear: true } : {}),
+    asked: event.isUnclear ? '' : event.goal,
     steps: carried,
     actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
     currentStepId: keptIds.has(journal.currentStepId) ? journal.currentStepId : '',
@@ -221,7 +238,7 @@ function turnStarted(journal: Journal): Journal {
   const current = journal.steps.find(step => step.id === journal.currentStepId)
   const isMidPlan = current?.origin === 'plan' && !isSetAside(current) && (current.status === 'in_progress' || current.status === 'paused')
   const steps = journal.steps.map((step): RecordStep => (isSetAside(step) ? { ...step, aside: 'before' } : step))
-  return { ...journal, steps, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '' }
+  return { ...journal, steps, currentStepId: isMidPlan ? journal.currentStepId : '', now: EMPTY_JOURNAL.now, doing: isMidPlan ? journal.doing : '', ending: 'none', question: '', waitingFor: '', actionBefore: journal.actions.at(-1)?.id ?? '' }
 }
 
 function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnEnded' }>): Journal {
@@ -232,7 +249,7 @@ function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnE
   )
   const ended = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
   const steps = event.isStopped ? setAside({ ...settled, steps: ended }) : ended
-  return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
+  return { ...settled, steps, asked: '', ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
 }
 
 function said(journal: Journal, event: Extract<JournalEvent, { kind: 'said' }>): Journal {
@@ -301,6 +318,8 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
       return taskChanged(journal, event)
     case 'prompted':
       return prompted(journal, event)
+    case 'interjected':
+      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true, steps: heldBack(journal.steps) }
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':
@@ -320,7 +339,8 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'asked':
       return { ...journal, question: event.question }
     case 'answered':
-      return { ...journal, question: '' }
+    case 'refused':
+      return { ...journal, question: event.kind === 'refused' ? journal.question : '', doing: '', steps: heldBack(journal.steps) }
     case 'waited':
       return { ...journal, waitingFor: event.on }
     case 'said':

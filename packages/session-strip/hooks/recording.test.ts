@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { Journal } from '../types'
 import { stuckOn } from './journal.ts'
+import { heldUpBy, noteWaiting } from './recording.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 
 type Reply = Record<string, unknown> | Error
@@ -194,10 +195,10 @@ test('a slash command becomes the request when its own turn starts, and a messag
   expect(requests).toEqual(['Run /tidy the "login" banner', 'Afterwards write the release notes please', 'Run /tidy the footer', 'Run /tidy', ...asked.map(text => text.replaceAll('\n', ' '))])
 })
 
-for (const [what, start] of [
-  ['the person answers', ($: Engine) => prompt($, 'yes')],
-  ['a background task reports', ($: Engine) => prompt($, 'The build is done', 'task-notification')],
-  ['a shell command runs', ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
+for (const [what, ask, start] of [
+  ['the person answers', 2, ($: Engine) => prompt($, 'yes')],
+  ['a background task reports', 1, ($: Engine) => prompt($, 'The build is done', 'task-notification')],
+  ['a shell command runs', 1, ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
 ] as const) {
   test(`a message that never got a turn of its own is no request when ${what}`, async ($, on) => {
     const now = kept(on)
@@ -206,7 +207,7 @@ for (const [what, start] of [
     await bash($, 'a', 'npm test')
     await endTurn($, 'Shall I merge it?')
     await start($)
-    expect([now().request, now().ask, ...actions(now())]).toEqual(['Make the login test pass today', 1, ['Check the work', 'passed']])
+    expect([now().request, now().ask, ...actions(now())]).toEqual(['Make the login test pass today', ask, ['Check the work', 'passed']])
   })
 }
 
@@ -353,4 +354,19 @@ test('a secret never reaches the kept record', async ($, on) => {
   expect(now().request).toBe('Use password=[hidden] to log in please')
   expect(now().steps.length).toBeGreaterThan(0)
   expect(JSON.stringify(all)).not.toContain('Zq7')
+})
+
+test('each thing a session can wait on is said in plain words', () => {
+  const words = (waitingFor: string): string => {
+    noteWaiting(waitingFor)
+    return heldUpBy()
+  }
+  expect(['input needed', 'sandbox request', 'worker request', 'goal proposal', 'something new', ''].map(words)).toEqual([
+    'Your answer is needed',
+    'Permission needed outside the sandbox',
+    'A helper needs your permission',
+    'A goal needs your approval',
+    '',
+    '',
+  ])
 })

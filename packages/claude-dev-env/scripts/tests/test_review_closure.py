@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+import json
 import sys
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -173,3 +176,53 @@ def should_pass_each_notice_marker_to_the_top_level_comment_read(
 
     assert status == 0
     assert all_received_markers == [("<!-- a -->", "<!-- b -->")]
+
+
+TRIAL_NOTICE_OPENING = "<!-- qodo:trial-expiring -->"
+
+
+class GitHubReply(io.BytesIO):
+    status = 200
+
+
+def answer_with_bot_comment(monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    comment = {
+        "id": 1,
+        "user": {"login": "qodo-code-review[bot]", "type": "Bot"},
+        "body": body,
+        "created_at": "2026-09-26T12:05:00Z",
+        "updated_at": "2026-09-26T12:05:00Z",
+        "html_url": "https://example.test/pull/7#issuecomment-1",
+    }
+    all_answers = {
+        "/pulls/7": PULL_REQUEST,
+        "/issues/7/comments": [comment],
+        "/commits/ab845eb/check-runs": {"check_runs": []},
+    }
+
+    def answer(request: urllib.request.Request, timeout: int = 0) -> GitHubReply:
+        route = request.full_url.partition("?")[0].partition(SLUG)[2]
+        return GitHubReply(json.dumps(all_answers.get(route, [])).encode("utf-8"))
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-value")
+    monkeypatch.setattr(urllib.request, "urlopen", answer)
+
+
+@pytest.mark.parametrize(
+    ("body", "exit_code", "verdict"),
+    [
+        (f"\n{TRIAL_NOTICE_OPENING}\n\nYour Qodo trial ends soon.", 0, "CLOSED"),
+        (f"Bug: this skips any body with `{TRIAL_NOTICE_OPENING}`.", 1, "OPEN"),
+    ],
+)
+def should_close_on_a_trial_notice_and_wait_on_a_finding_that_quotes_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    exit_code: int,
+    verdict: str,
+) -> None:
+    answer_with_bot_comment(monkeypatch, body)
+
+    assert command.main([SLUG, "7"]) == exit_code
+    assert capsys.readouterr().out.startswith(f"{verdict} {SLUG}#7")

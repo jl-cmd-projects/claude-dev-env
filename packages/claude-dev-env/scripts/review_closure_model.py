@@ -37,10 +37,11 @@ A review bot rewrites its summary comment on each pass, and any new finding it
 has arrives as a review thread or a new comment, so its edit alone reopens
 nothing. A bot notice carries a skip note, a pointer to an updated summary, a
 verdict mirror, a description of the change, a placeholder posted while the bot
-reviews, or a review that found nothing, and never a finding, so it waits on
-nobody. A restack note, posted when the automatic restack after a base merge
-failed, is a notice once the pull request targets the default branch. While
-the base is another branch, it waits on the driver.
+reviews, a note that a trial ends soon, or a review that found nothing, and
+never a finding, so it waits on nobody. A restack note, posted when the
+automatic restack after a base merge failed, is a notice once the pull request
+targets the default branch. While the base is another branch, it waits on the
+driver.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     ALL_CREATED_AT_KEYS,
     ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
     ALL_NOTICE_COMMENT_MARKERS,
+    ALL_NOTICE_COMMENT_OPENINGS,
     ALL_OUTDATED_KEYS,
     ALL_RESOLVED_KEYS,
     ALL_REVIEW_REQUEST_COMMANDS,
@@ -729,6 +731,8 @@ def _is_notice_comment(
         return is_command
     if not _is_bot_author(all_comment_fields):
         return False
+    if body.lstrip().startswith(ALL_NOTICE_COMMENT_OPENINGS):
+        return True
     return any(
         each_marker in body for each_marker in (*ALL_NOTICE_COMMENT_MARKERS, *all_extra_markers)
     ) or (
