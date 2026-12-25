@@ -131,7 +131,7 @@ const NO_SPACES_BETWEEN_WORDS = '\\u2e80-\\ud7ff\\uff00-\\uffef'
 const SET_ASIDE = '\ue001'
 const AFTER_A_COMMAND = `(?<=[!-~]\\s{1,8}["'\`(\\\\]{0,3}[-${SET_ASIDE}]p\\\\?["']?)`
 const PROSE_WITH_NO_SPACES = `(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${AFTER_A_COMMAND}|\\S{0,200}(?:\\d[A-Za-z@$#^+~&=]|[A-Za-z]\\d{3}))`
-const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|${PROSE_WITH_NO_SPACES})`
+const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$)|[\\u3001\\u3002\\uff01\\uff09\\uff0c\\uff1b\\uff1f])|(["'])\\d{1,5}:\\d{1,5}(?:/\\w+)?\\2(?=[.,;:!?)]*(?:\\s|$))|[a-z]+(?:=|[\\uff1a\\uff1d](?=\\d{1,5}(?!\\w)))|${PROSE_WITH_NO_SPACES})`
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2010-\\u2bff${NO_SPACES_BETWEEN_WORDS}])`
 const OPENS_A_STRING = `(?:${AFTER_A_GAP}|(?<=(?<![\\w-])-[A-Za-z]{1,8}))`

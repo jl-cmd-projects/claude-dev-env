@@ -473,6 +473,11 @@ test('a number or a dash that opens a comment in a call is read as one, and a qu
   expect(closingRead('All merged. I ran setPassword(", pending').isMissingWords).toBe(true)
 })
 
+test('a port or a long flag before full-width punctuation, and a quoted pair of ports, keep the sentence', () => {
+  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first']) expect(redact(said)).toBe(said)
+  expect(redact(`\u4f7f\u7528 -p${CANARY}\uff0c\u7136\u540e`)).not.toContain(CANARY)
+})
+
 test('a value after a full-width note is hidden, also with no digit and after a verb', () => {
   const labels = ['password', '**password**', '`password`', '"password"', 'The password is', 'The **password** was', 'The staging secret is now', 'The token is set to', 'The passphrase is']
   for (const label of labels)
