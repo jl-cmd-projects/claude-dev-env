@@ -329,25 +329,31 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.reads('⚙️ I am working Finding bug ▶ Find the bug ✓ Write the copy', WORKING)
   })
 
-  test('a line cut short never says the opposite of the step', async t => {
+  test('the line never says the opposite of the step', async t => {
     for (const [title, line] of [
-      ['Delete all users in the database except admins', 'Fixing signup form on phones'],
-      ['Remove old accounts from the shop but keep the admins', 'Fixing signup form on phones'],
+      ['Delete all users in the database except admins', 'Deleting all users in database except admins'],
+      ['Remove old accounts from the shop but keep the admins', 'Removing old accounts from shop but keep admins'],
       ['Delete customers with 0 orders', 'Fixing signup form on phones'],
       ['Delete customers with fewer than 2 orders', 'Fixing signup form on phones'],
-      ["Make sure users can't log in without a password", 'Fixing signup form on phones'],
-      ['Stop the server from deleting old uploads by mistake', 'Fixing signup form on phones'],
+      ["Make sure users can't log in without a password", "Making sure users can't log in without password"],
+      ['Stop the server from deleting old uploads by mistake', 'Stopping server from deleting old uploads by mistake'],
+      ['Keep duplicate rows from being added to the sheet', 'Keeping duplicate rows from being added to sheet'],
+      ['Hide products with 3 reviews or fewer on the home page', 'Fixing signup form on phones'],
       ["Make sure guests can't check out", "Making sure guests can't check out"],
       ['Migrate from Python 3.11 to 3.12', 'Migrating from Python 3.11 to 3.12'],
       ['Upgrade Node from 18 to 20', 'Upgrading Node from 18 to 20'],
-      ['Change the price from 20 to 25 dollars', 'Changing price'],
+      ['Change the price from 20 to 25 dollars', 'Changing price from 20 to 25 dollars'],
     ]) {
       const step = await working(t, [calls(todos([title, 'in_progress']))])
       await step.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
     }
-    for (const say of ['Delete all my photos from 2019 except the wedding. #go', 'Delete the customers with 0 orders. #go', "Please make sure the form can't be submitted without an email. #go"]) {
-      const asked = await working(t, [], { say })
-      await asked.session.reads('⚙️ I am working Working on your request', WORKING)
+    for (const [say, line] of [
+      ['Delete all my photos from 2019 except the wedding.', 'Deleting all photos from 2019 except wedding'],
+      ['Delete the customers with 0 orders.', 'Working on your request'],
+      ["Please make sure the form can't be submitted without an email.", "Making sure form can't be submitted without email"],
+    ]) {
+      const asked = await working(t, [], { say: `${say} #go` })
+      await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
     }
   })
 
@@ -368,6 +374,23 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.ask('Rebuild the shop. #old')
     set.session.say('/fix the signup form. #go')
     await set.session.reads('⚙️ I am working Fixing signup form ▶ Rebuild the checkout page', WORKING)
+  })
+
+  test('listing the tasks, or finishing the new one, does not bring the old request back', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    for (const [replies, rows] of [
+      [[calls({ name: 'TaskList', input: {} })], '▶ Rebuild the checkout page'],
+      [[task('Fix the signup form'), move('2', 'in_progress'), move('2', 'completed')], '▶ Rebuild the checkout page ✓ Fix the signup form'],
+    ]) {
+      const set = await stage(t, { tasks: 'task', allow: 'TaskCreate,TaskUpdate,TaskList' })
+      set.model.script('#old', [task('Rebuild the checkout page'), move('1', 'in_progress'), says('I got half way.')])
+      set.model.script('#go', [...replies, set.held().reply])
+      await set.session.ask('Rebuild the shop. #old')
+      set.session.say(REQUEST)
+      await set.reaches(replies.length)
+      await set.session.reads(`⚙️ I am working Fixing signup form on phones ${rows}`, WORKING)
+    }
   })
 
   test('a turn that background news starts does not bring the old request back', async t => {

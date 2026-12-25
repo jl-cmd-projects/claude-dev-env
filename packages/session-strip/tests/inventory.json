@@ -208,8 +208,9 @@
     "a finished step of a plan you stopped is no part of the next request (${next})",
     "with no plan, work that was cut off, failed or still runs is not checked off"
   ] },
-  { "behaviour": "a line cut short never says the opposite of the step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a line cut short never says the opposite of the step"] },
+  { "behaviour": "the line never says the opposite of the step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["the line never says the opposite of the step"] },
   { "behaviour": "a reply after a finished plan does not say it is finishing up", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a reply after a finished plan does not say it is finishing up"] },
+  { "behaviour": "listing the tasks, or finishing the new one, does not bring the old request back", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["listing the tasks, or finishing the new one, does not bring the old request back"] },
   { "behaviour": "a slash command names the new work while an old step is still open", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a slash command names the new work while an old step is still open"] },
   { "behaviour": "a commit is no check, and a deploy is the change", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a commit is no check, and a deploy is the change"] },
   { "behaviour": "after a stopped plan, going on starts the moves again and a new list leaves the old steps out", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["after a stopped plan, going on starts the moves again and a new list leaves the old steps out"] },
