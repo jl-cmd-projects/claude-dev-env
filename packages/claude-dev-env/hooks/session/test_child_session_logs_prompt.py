@@ -97,7 +97,9 @@ def test_a_failed_archive_and_an_unarchive_keep_the_child(tmp_path: Path) -> Non
     failed = tool_turn("archive_session", "t2", {"session_id": FIRST_CHILD}, "no", is_error=True)
     archive = tool_turn("archive_session", "t3", {"session_id": SECOND_CHILD}, "{}")
     revive = tool_turn("unarchive_session", "t4", {"session_id": SECOND_CHILD}, "{}")
-    all_entries = created("t1", FIRST_CHILD) + failed + archive + revive
+    all_entries = (
+        created("t0", SECOND_CHILD) + created("t1", FIRST_CHILD) + failed + archive + revive
+    )
 
     note = run_hook(tmp_path, "Where are we?", all_entries)
 
