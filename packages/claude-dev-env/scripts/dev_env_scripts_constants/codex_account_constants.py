@@ -227,7 +227,7 @@ READER_JOIN_TIMEOUT_SECONDS: float = 2.0
 """Longest wait for the output reader to finish after the server stops."""
 
 PROCESS_WAIT_TIMEOUT_SECONDS: float = 5.0
-"""Longest wait to reap the server after its process tree is stopped."""
+"""Seconds the server gets to exit once its input closes, and again after its process tree is stopped."""
 
 JSONRPC_VERSION: str = "2.0"
 """JSON-RPC protocol version on every message."""
