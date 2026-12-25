@@ -8,6 +8,7 @@ import { CURRENT, agent, ask, bash, calls, read, reload, says, stage, todos, wat
 
 const REQUEST = 'rebuild checkout for phone shoppers #go'
 const WORKING = { isWorking: true }
+const HOLD_OPEN = `node -e "require('node:fs').writeFileSync('started','');setTimeout(()=>{},60000)"`
 const LONGEST_DRAWN = 102
 const BROKEN_CHARACTER = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
 const judged = label => () => ({ text: label })
@@ -54,8 +55,9 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
   test('control codes in a step and a description do not take the strip away or uncover a secret', async t => {
     const set = await stage(t)
     const spoiled = 'Send API_TOKEN=Zq7Xw9\u001b[31mKp4Lm2\u0000 now'
-    set.model.script('#go', [calls(todos([spoiled, 'in_progress'], ['\u001b[2JShip\u0000 \u202eit', 'pending'])), calls(bash('sleep 60', spoiled, { run_in_background: true })), says('Started.')])
+    set.model.script('#go', [calls(todos([spoiled, 'in_progress'], ['\u001b[2JShip\u0000 \u202eit', 'pending'])), calls(bash(HOLD_OPEN, spoiled, { run_in_background: true })), says('Started.')])
     await set.session.ask(REQUEST)
+    await until('the background command to start', () => fs.existsSync(set.file('started')))
     await set.session.reads('⏳ Waiting on: a command ▶ Send API_TOKEN=[hidden] now ○ Ship it')
   })
 
@@ -69,8 +71,11 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await Promise.all([
       reload(set, `${CURRENT}\n`),
       (async () => {
-        await set.session.reads(`${HEADLINES.working} ▶ Read it ○ Build it ○ Ship it`, WORKING)
-        middle.open()
+        try {
+          await set.session.reads(`${HEADLINES.working} ▶ Read it ○ Build it ○ Ship it`, WORKING)
+        } finally {
+          middle.open()
+        }
         await set.session.turnEnds(1)
       })(),
     ])
@@ -83,7 +88,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     const set = await stage(t)
     set.model.script('#go', [
       calls(todos([`Rebuild 頁面 مرحبا 🚀 ${'very '.repeat(80)}long page`, 'in_progress'], ['🚀'.repeat(500), 'pending'])),
-      calls(bash('sleep 60', '頁'.repeat(400), { run_in_background: true })),
+      calls(bash(HOLD_OPEN, '頁'.repeat(400), { run_in_background: true })),
       says(`${'ö'.repeat(5000)}.`),
     ])
     set.model.script('#more', [says(`${'Ünï '.repeat(1000)}done?`)])
@@ -93,6 +98,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
       return lines
     }
     await set.session.ask(`${REQUEST} ${'🚀 頁面 '.repeat(3000)}`)
+    await until('the background command to start', () => fs.existsSync(set.file('started')))
     const waiting = isWhole(await set.session.drawn(words => words.startsWith('⏳')))
     assert.match(waiting[0], /^⏳ Waiting on: 頁+…$/)
     assert.match(waiting[1], /^▶ Rebuild 頁面 مرحبا 🚀 very .*…$/)
