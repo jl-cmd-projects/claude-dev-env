@@ -113,7 +113,7 @@ def open_child_session_ids(all_lines: Iterator[str]) -> list[str]:
     Returns:
         The ``session_`` ids.
     """
-    all_open_ids: dict[str, None] = {}
+    all_started_ids: dict[str, bool] = {}
     for each_call, each_result in _session_blocks(all_lines):
         tool_name = str(each_call.get(TOOL_NAME_KEY))
         call_input = each_call.get(TOOL_INPUT_KEY)
@@ -121,12 +121,10 @@ def open_child_session_ids(all_lines: Iterator[str]) -> list[str]:
         if tool_name.endswith(CREATE_SESSION_TOOL_SUFFIX):
             created = CREATED_SESSION_ID_PATTERN.search(_result_text(each_result))
             if created:
-                all_open_ids[created.group(1)] = None
-        elif tool_name.endswith(UNARCHIVE_SESSION_TOOL_SUFFIX):
-            all_open_ids[target_id] = None
-        else:
-            all_open_ids.pop(target_id, None)
-    return list(all_open_ids)
+                all_started_ids[created.group(1)] = True
+        elif target_id in all_started_ids:
+            all_started_ids[target_id] = tool_name.endswith(UNARCHIVE_SESSION_TOOL_SUFFIX)
+    return [each_id for each_id, is_open in all_started_ids.items() if is_open]
 
 
 def main() -> int:

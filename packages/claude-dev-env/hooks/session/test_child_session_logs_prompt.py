@@ -121,3 +121,9 @@ def test_a_background_event_gets_no_note(tmp_path: Path) -> None:
     wake = "<task-notification>\n<task-id>a1</task-id>\n</task-notification>"
 
     assert run_hook(tmp_path, wake, created("t1", FIRST_CHILD)) == ""
+
+
+def test_unarchiving_a_session_this_one_never_started_adds_no_child(tmp_path: Path) -> None:
+    revive = tool_turn("unarchive_session", "t1", {"session_id": FIRST_CHILD}, "{}")
+
+    assert run_hook(tmp_path, "Where are we?", revive) == ""
