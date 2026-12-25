@@ -187,6 +187,7 @@ function stepDetail(table: Table, scene: Scene, step: StepView): RenderElement {
   const { drill, isTerminal, press } = scene
   const gap = isTerminal ? GAP : 0
   const parts = partsOf(step.actions)
+  const shown = newest(parts, ROWS_PER_PAGE * drill.dotPages, part => part.id === drill.partId)
   const learned = unwrapped(step.learned)
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
@@ -195,7 +196,8 @@ function stepDetail(table: Table, scene: Scene, step: StepView): RenderElement {
       </Text>
       {learned !== '' && <Text wrap="wrap">{`Learned: ${learned}`}</Text>}
       {parts.length === 0 && <Text dimColor>Nothing yet</Text>}
-      {parts.map(part => {
+      {shown.length < parts.length && <Button key={`earlier:parts:${step.id}`} plain dimColor label={EARLIER} onPress={press(showOlder)} />}
+      {shown.map(part => {
         const [first] = part.actions
         if (!first) return null
         const isAlone = part.actions.length === 1

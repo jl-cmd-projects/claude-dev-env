@@ -517,3 +517,22 @@ test('a part with many actions shows the newest six, and Earlier brings back the
   expect((await keys('action:')).length).toBe(8)
   await ui.unmount()
 })
+
+test('a step with many commands shows the newest six parts, and Earlier brings back the rest', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call(planOf('in_progress'))
+  for (let index = 0; index < 8; index += 1) await $.tool.call({ tool: 'Bash', command: `ls ${index}`, description: `Look at page ${index}` } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  const parts = async () => (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('part:')).map(each => each.props.label)
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'step:plan:1' })
+  expect(await parts()).toEqual([2, 3, 4, 5, 6, 7].map(index => `Look at page ${index}`))
+  await ui.press({ key: 'earlier:parts:plan:1' })
+  expect(await parts()).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map(index => `Look at page ${index}`))
+  await ui.unmount()
+})

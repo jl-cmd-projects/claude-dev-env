@@ -38,7 +38,6 @@ export function runsOf(actions: readonly Action[]): Action[][] {
   return runs
 }
 
-
 export function newest<Item>(items: readonly Item[], room: number, isKept: (item: Item) => boolean): readonly Item[] {
   const start = Math.max(0, items.length - room)
   const kept = items.findIndex(isKept)
