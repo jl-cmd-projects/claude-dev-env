@@ -158,6 +158,24 @@ test('a message sent during a turn becomes the request when its own turn starts'
   expect(now().request).toBe('Afterwards write the release notes please')
 })
 
+test('a slash command becomes the request when its own turn starts, and a message sent before it keeps its place', async ($, on) => {
+  const now = kept(on)
+  const turnOf = (name: string, given = '') => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>${given && `\n<command-args>${given}</command-args>`}`
+  const asked = [`${turnOf('fix')} what does this tag mean`, `What does this tag mean ${turnOf('fix')}`]
+  const midTurn = (text: string, extra = {}) => prompt($, text, 'composer', { turnId: 't', ...extra })
+  await prompt($, 'Run the slow check')
+  await midTurn('Afterwards write the release notes please')
+  for (const text of asked) await midTurn(text)
+  for (const [name, args] of [['gone', ''], ['tidy', 'the  "login"\nbanner'], ['tidy', 'the footer'], ['tidy', '']] as const) await midTurn(`/${name} ${args}`, { command: { name: `plug:${name}`, args } })
+  const requests: string[] = []
+  for (const text of [turnOf('plug:tidy', 'the  "login"\nbanner'), 'Afterwards write the release notes please', turnOf('plug:tidy', 'the footer'), turnOf('plug:tidy'), ...asked]) {
+    await startTurn($, text)
+    requests.push(now().request)
+    await endTurn($, 'Done.')
+  }
+  expect(requests).toEqual(['Run /tidy the "login" banner', 'Afterwards write the release notes please', 'Run /tidy the footer', 'Run /tidy', ...asked.map(text => text.replaceAll('\n', ' '))])
+})
+
 for (const [what, start] of [
   ['the person answers', ($: Engine) => prompt($, 'yes')],
   ['a background task reports', ($: Engine) => prompt($, 'The build is done', 'task-notification')],
@@ -177,6 +195,7 @@ for (const [what, start] of [
 for (const [what, start] of [
   ['message', ($: Engine) => prompt($, 'yes')],
   ['shell command', ($: Engine) => startTurn($, '<bash-stdout>hello</bash-stdout>')],
+  ['slash command', ($: Engine) => startTurn($, '<command-message>fix</command-message>\n<command-name>/fix</command-name>')],
 ] as const) {
   test(`a message cut off while its hook runs is no request of the next ${what}`, async ($, on) => {
     const now = kept(on)

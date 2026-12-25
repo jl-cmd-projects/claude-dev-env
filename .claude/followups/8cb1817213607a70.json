@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": ".agents/skills/verify/scripts/verify-babysit-handover.mjs",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "ffda77092318c19ce1b10a43235cc00ff9e90cb0"
+}

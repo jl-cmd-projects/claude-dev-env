@@ -164,9 +164,16 @@ test('seeds one editable policy and one native Codex routing hook', () => {
         assert.match(firstRoutingGroups[0].hooks[2].command, /spawn_oversight_hook\.py/);
         assert.deepEqual(
             firstCodexHooks.hooks.PreToolUse.map(group => group.matcher),
-            ['multi_agent_v1__spawn_agent', 'Bash|PowerShell|exec_command|shell_command'],
+            [
+                'multi_agent_v1__spawn_agent',
+                'Bash|PowerShell|exec_command|shell_command',
+                'Skill|Read|Monitor|mcp__.*__subscribe_pr_activity',
+            ],
         );
         assert.match(firstCodexHooks.hooks.PreToolUse[1].hooks[0].command, /secret_input_gate\.py/);
+        assert.match(firstCodexHooks.hooks.PreToolUse[1].hooks[1].command, /blocking\/pr_babysit_model_gate\.py/);
+        assert.match(firstCodexHooks.hooks.PreToolUse[2].matcher, /mcp__\.\*__subscribe_pr_activity/);
+        assert.match(firstCodexHooks.hooks.PreToolUse[2].hooks[0].command, /blocking\/pr_babysit_model_gate\.py/);
         assert.deepEqual(Object.keys(firstCodexHooks.hooks), ['PreToolUse', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SubagentStop', 'SessionStart']);
         const allCodexPostToolUseCommands = firstCodexHooks.hooks.PostToolUse.flatMap(
             group => group.hooks.map(hook => hook.command),
@@ -396,8 +403,12 @@ test('Codex reinstall removes omitted package hooks and preserves user configura
         const allSecretWriteGroups = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
             eachGroup.hooks.some(eachHook => eachHook.command.includes('secret_input_gate.py')));
         assert.equal(allSecretWriteGroups.length, 1);
+        const allBabysitToolGroups = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
+            eachGroup.matcher === 'Skill|Read|Monitor|mcp__.*__subscribe_pr_activity');
+        assert.equal(allBabysitToolGroups.length, 1);
         migratedHooks.hooks.PreToolUse = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
-            !allSpawnGroups.includes(eachGroup) && !allSecretWriteGroups.includes(eachGroup));
+            !allSpawnGroups.includes(eachGroup) && !allSecretWriteGroups.includes(eachGroup)
+                && !allBabysitToolGroups.includes(eachGroup));
         const allPackagePromptCommands = (migratedHooks.hooks.UserPromptSubmit ?? [])
             .flatMap(eachGroup => eachGroup.hooks)
             .map(eachHook => eachHook.command);

@@ -70,6 +70,7 @@
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",
+    "a password held by its own tag is hidden on the row and from the small model",
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
     "a description only the hider knows as secret gives way to the task type",
