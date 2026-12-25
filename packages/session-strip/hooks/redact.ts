@@ -135,6 +135,8 @@ const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const ONLY_A_TAG = new RegExp(`^${SECRET_TAG}$`)
 const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
+const AFTER_A_TAG_END = new RegExp(`${CLOSES_A_TAG}[^<>]*>$`)
+const VALUE_STARTS = /^\w/
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -203,14 +205,14 @@ function holdsMoreThanAValue(covered: string): boolean {
   return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
-type Span = { from: number; to: number; cutTag?: number }
+type Span = { from: number; to: number; tag?: number }
 type Part = { start: number; end: number; shownFrom: number; shownTo: number }
 type Masked = { text: string; wordCuts: readonly number[]; secrets: readonly Span[] }
 type Covered = 'plain' | 'value' | 'words'
 
 const endNames = (name: string): readonly string[] => [name, name.split(' ')[0]!].filter(each => each === name || ONLY_A_TAG.test(`<${each}>`))
 
-function secretsIn(text: string, saidTo: number): readonly Span[] {
+function secretsIn(text: string): readonly Span[] {
   const spans: Span[] = []
   const open: { names: readonly string[]; tag: number; from: number }[] = []
   for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
@@ -220,7 +222,8 @@ function secretsIn(text: string, saidTo: number): readonly Span[] {
     const its = open.findLastIndex(({ names }) => names.includes(closes))
     if (its === -1) continue
     const opened = open.splice(its, 1)[0]!
-    spans.push({ from: opened.from, to: at, cutTag: at >= saidTo ? opened.tag : undefined })
+    const holdsAValue = VALUE_STARTS.test(text.slice(opened.from, opened.from + 1)) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
+    spans.push({ from: opened.from, to: at, tag: holdsAValue ? undefined : opened.tag })
   }
   return spans
 }
@@ -236,9 +239,9 @@ function partBefore(parts: readonly Part[], at: number): Part | undefined {
   return parts[low - 1]
 }
 
-function carried(parts: readonly Part[], { from, to, cutTag }: Span): readonly Span[] {
-  if (cutTag !== undefined && (partBefore(parts, cutTag + 1)?.end ?? cutTag) > cutTag) return []
-  return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), cutTag: cutTag === undefined ? undefined : moved(parts, cutTag, 'from') }]
+function carried(parts: readonly Part[], { from, to, tag }: Span): readonly Span[] {
+  if (tag !== undefined && (partBefore(parts, tag + 1)?.end ?? tag) > tag) return []
+  return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), tag: tag === undefined ? undefined : moved(parts, tag, 'from') }]
 }
 
 function moved(parts: readonly Part[], at: number, side: 'from' | 'to'): number {
@@ -323,7 +326,7 @@ const joinedIn = (uncoded: string): string => withoutCodes(uncoded.replace(CONTR
 function hidden(text: string, addedEnds = ''): Masked {
   const uncoded = uncodedIn(`${text}${addedEnds}`)
   const joined = joinedIn(uncoded)
-  const said = { text: joined, wordCuts: [], secrets: secretsIn(joined, joined.length - addedEnds.length) }
+  const said = { text: joined, wordCuts: [], secrets: secretsIn(joined) }
   const spaced = uncoded.replace(CONTROL, ' ')
   if (spaced === joined) return masked(said, new Set())
   const found = new Set<string>()
