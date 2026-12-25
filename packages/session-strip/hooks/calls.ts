@@ -6,7 +6,7 @@ import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
 export type ToolAnswer = { deny?: string; result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
-export type PlanItem = { title: string; status: string }
+export type PlanItem = { title: string; status: string; stepId?: string }
 
 export type PlanChange =
   | { kind: 'planned'; items: readonly PlanItem[] }

@@ -43,10 +43,8 @@ export async function plannedSteps($: EngineInterface): Promise<PlanItem[]> {
 }
 
 export async function restorePlan($: EngineInterface, steps: readonly Step[]): Promise<void> {
-  if ((await plannedSteps($)).length > 0) return
-  const isPositioned = steps.some(({ content }) => content === '')
-  if (isPositioned) return note($, { kind: 'planned', items: steps.map(({ content, status }) => ({ title: content, status })) })
-  for (const { id, content, status } of steps) await note($, { kind: 'taskChanged', id, title: content, status })
+  if (steps.length === 0 || (await plannedSteps($)).length > 0) return
+  await note($, { kind: 'planned', items: steps.map(({ id, content, status }) => ({ stepId: `task:${id}`, title: content, status })) })
 }
 
 export async function forget($: EngineInterface): Promise<void> {

@@ -224,6 +224,16 @@ describe('live strip', { concurrency: 8 }, () => {
     assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ○ Ship it`)
   })
 
+  test('a task kept beside a deleted step in an earlier copy can still be finished', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: 'x' } })
+    const steps = ['', 'Build it', 'Ship it'].map((content, index) => ({ id: String(index + 1), content, status: 'pending' }))
+    const set = await turn(t, [...['Look', 'Build it', 'Ship it'].map(task), says('Saved.')], { ...watched(oldStrip({ steps, ask: '' })), side: judged(LEFT), tasks: 'task' })
+    await reload(set, CURRENT)
+    set.model.script('#second', [calls({ name: 'TaskUpdate', input: { taskId: '2', status: 'completed' } })])
+    await set.session.ask('finish the second step #second')
+    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ○ Ship it`)
+  })
+
   test('the desktop plan tool fills and advances the list', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]

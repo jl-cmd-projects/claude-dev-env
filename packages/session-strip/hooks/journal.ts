@@ -78,7 +78,7 @@ function planned(journal: Journal, items: readonly PlanItem[]): Journal {
     const before = paired[index]
     const isSame = before?.title === planItem.title
     return {
-      id: before?.id ?? `plan:${journal.serial + index + 1}`,
+      id: before?.id ?? planItem.stepId ?? `plan:${journal.serial + index + 1}`,
       title: planItem.status === 'deleted' ? '' : planItem.title,
       short: isSame ? before.short : '',
       status: statusFrom(planItem.status, 'pending'),

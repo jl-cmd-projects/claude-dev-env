@@ -23,7 +23,8 @@
     "code saved during the check reloads and reads could not tell",
     "steps and a question kept by an earlier copy are carried over",
     "a step kept by an earlier copy can still be finished",
-    "a step deleted in an earlier copy keeps its number in the plan"
+    "a step deleted in an earlier copy keeps its number in the plan",
+    "a task kept beside a deleted step in an earlier copy can still be finished"
   ] },
   { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the todo list shows each step with its mark",
