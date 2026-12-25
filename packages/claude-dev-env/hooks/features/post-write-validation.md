@@ -5,7 +5,7 @@ This family checks a completed Write, Edit or MultiEdit call, formats eligible n
 ## Checks
 
 - `validation/post_tool_use_dispatcher.py` runs the post-write roster in order and combines any block reasons.
-- `workflow/auto_formatter.py` formats eligible untracked source files after a Write and never blocks the write.
+- `workflow/auto_formatter.py` formats eligible untracked source files after a Write, tells the agent when a file changed, and never blocks the write. It skips a file outside any repository.
 - `advisory/edit_lint_context.py` runs the lint command a repository names in `.claude/edit-lint.json` on the edited file and adds its findings to the agent's context. It runs only for a repository whose origin `owner/repo` slug is listed in `CLAUDE_EDIT_LINT_REPOSITORIES`, comma-separated, and whose root sits inside `CLAUDE_PROJECT_DIR`, the folder the session's workspace trust covers. It never blocks and never edits the file.
 
 ## When it fires
