@@ -219,9 +219,11 @@ function headline(state: State, isWorking: boolean): string {
 const MOST_TOLD_ROWS = 3
 const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive']
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}/u
-const ZERO = /[\p{Mn}\ufe0f\u200d]/u
+const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
+const ASCII = /^[\x00-\x7f]*$/
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-const cellWidth = (char: string): number => (char.charCodeAt(0) < 0x300 ? 1 : ZERO.test(char) ? 0 : WIDE.test(char) ? 2 : 1)
+const graphemeWidth = (cluster: string): number => (cluster.length === 1 && cluster.charCodeAt(0) < 0x300 ? 1 : WIDE.test(cluster) ? 2 : ZERO.test(cluster) ? 0 : 1)
 
 function wrappedRows(line: string, columns: number): number {
   if (!Number.isFinite(columns)) return 1
@@ -235,8 +237,9 @@ function wrappedRows(line: string, columns: number): number {
       space += token.length
       continue
     }
-    let wordWidth = 0
-    for (const char of token) wordWidth += cellWidth(char)
+    const isAscii = ASCII.test(token)
+    const clusters = isAscii ? null : Array.from(GRAPHEMES.segment(token), ({ segment }) => segment)
+    const wordWidth = clusters ? clusters.reduce((sum, cluster) => sum + graphemeWidth(cluster), 0) : token.length
     if (col === 0 && space > 0) {
       rows += Math.floor(space / width)
       col = space % width
@@ -248,12 +251,18 @@ function wrappedRows(line: string, columns: number): number {
         rows += 1
         col = 0
       }
-      for (const char of token) {
-        const w = cellWidth(char)
-        if (col > 0 && col + w > width) {
-          rows += 1
-          col = w
-        } else col += w
+      if (clusters) {
+        for (const cluster of clusters) {
+          const w = graphemeWidth(cluster)
+          if (col > 0 && col + w > width) {
+            rows += 1
+            col = w
+          } else col += w
+        }
+      } else {
+        const extra = Math.floor((token.length - 1) / width)
+        rows += extra
+        col = token.length - extra * width
       }
     }
     space = 0

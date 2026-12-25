@@ -160,6 +160,18 @@ test('a wrapped question takes priority over the last step row when rows are tig
   assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 4)
 })
 
+test('joined emoji count as one grapheme so the active step stays visible in a 3-row strip', () => {
+  const state = {
+    ...EMPTY,
+    steps: [{ id: 'plan:1', content: 'Ship it', status: 'in_progress' }],
+    ask: clean('👩‍💻 👩‍💻 👩‍💻 👩‍💻 👩‍💻 Can we ship today?'),
+  }
+  const lines = view(state, false, 3, { columns: 35, isArchivable: false, told: '' })
+  assert.equal(lines.find(line => line.tone === 'ask')?.rows, 1)
+  assert.equal(lines.some(line => line.tone === 'current'), true)
+  assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 3)
+})
+
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')
