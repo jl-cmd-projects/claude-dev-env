@@ -7,7 +7,7 @@ import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { PLUGIN, buttonsIn, cleanups, nodesOf, sleep, textIn, until } from './session.mjs'
-import { agent, ask, bash, calls, says, stage, todos } from './stage.mjs'
+import { CURRENT, agent, ask, bash, calls, reload, says, stage, todos, watched } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
 
@@ -37,30 +37,6 @@ async function heldCheck(t, options = {}) {
   const set = await turn(t, [says('Merged.')], { side: () => ({ hold: verdict.wait, text: FINISHED }), ...options })
   await set.session.reads(ROW.checking)
   return { set, verdict }
-}
-
-const REGISTER = path.join('hooks', 'register.tsx')
-const CURRENT = fs.readFileSync(path.join(PLUGIN, REGISTER), 'utf8')
-
-const watched = register => ({
-  env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' },
-  pluginCopy: box => {
-    const copy = path.join(box.work, 'session-strip')
-    fs.cpSync(PLUGIN, copy, { recursive: true, filter: source => !/^(e2e|tests|node_modules)($|[\\/])/.test(path.relative(PLUGIN, source)) })
-    fs.writeFileSync(path.join(copy, REGISTER), register)
-    return copy
-  },
-})
-
-async function reload(set, content) {
-  const loads = () => set.session.debug().split('hooks module session-strip@inline reloaded').length
-  const before = loads()
-  let writtenAt = 0
-  await until('the reload', () => {
-    if (loads() > before || Date.now() - writtenAt <= 3_000) return loads() > before
-    writtenAt = Date.now()
-    fs.writeFileSync(set.file(path.join('session-strip', REGISTER)), content)
-  })
 }
 
 const OLD_STRIP = `import { atom, update } from 'claude-code'

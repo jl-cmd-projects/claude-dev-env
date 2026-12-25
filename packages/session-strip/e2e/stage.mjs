@@ -59,3 +59,27 @@ export async function stage(t, options = {}) {
     },
   }
 }
+
+const REGISTER = path.join('hooks', 'register.tsx')
+export const CURRENT = fs.readFileSync(path.join(PLUGIN, REGISTER), 'utf8')
+
+export const watched = register => ({
+  env: { CLAUDE_CODE_PLUGIN_DIR_WATCH: '1' },
+  pluginCopy: box => {
+    const copy = path.join(box.work, 'session-strip')
+    fs.cpSync(PLUGIN, copy, { recursive: true, filter: source => !/^(e2e|tests|node_modules)($|[\\/])/.test(path.relative(PLUGIN, source)) })
+    fs.writeFileSync(path.join(copy, REGISTER), register)
+    return copy
+  },
+})
+
+export async function reload(set, content) {
+  const loads = () => set.session.debug().split('hooks module session-strip@inline reloaded').length
+  const before = loads()
+  let writtenAt = 0
+  await until('the reload', () => {
+    if (loads() > before || Date.now() - writtenAt <= 3_000) return loads() > before
+    writtenAt = Date.now()
+    fs.writeFileSync(set.file(path.join('session-strip', REGISTER)), content)
+  })
+}

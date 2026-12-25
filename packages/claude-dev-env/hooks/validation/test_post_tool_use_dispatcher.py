@@ -462,3 +462,27 @@ def test_should_restore_stdin_stdout_and_argv_after_a_hosted_hook_crashes(
     assert hosted_result == PostHostedHookResult(
         captured_stdout="tailpayload\n", did_crash=True, is_blocking=True, exit_code=0
     )
+
+
+def test_should_join_context_notes_from_two_hosted_hooks_into_one_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dispatcher_module = sys.modules[aggregate_post_hosted_hook_results.__module__]
+    all_note_entries = []
+    for each_note in ("file was reformatted", "lint found a problem"):
+        note_output = json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": each_note}}
+        )
+        note_probe = tmp_path / f"{each_note.split()[0]}_probe.py"
+        note_probe.write_text(f"print({note_output!r})\n", encoding="utf-8")
+        all_note_entries.append(PostHostedHookEntry(script_relative_path=str(note_probe)))
+    monkeypatch.setattr(
+        dispatcher_module, "ALL_POST_HOSTED_HOOK_ENTRIES", tuple(all_note_entries)
+    )
+
+    assert dispatcher_module.dispatch("{}", str(_PLUGIN_ROOT)) == 0
+
+    hook_output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert hook_output["hookEventName"] == "PostToolUse"
+    assert "file was reformatted" in hook_output["additionalContext"]
+    assert "lint found a problem" in hook_output["additionalContext"]

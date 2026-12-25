@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.223.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.3...claude-dev-env-v8.223.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hooks:** skip auto-formatter outside git repos and warn after formatting ([#3300](https://github.com/jl-cmd-projects/claude-dev-env/issues/3300)) ([824f72a](https://github.com/jl-cmd-projects/claude-dev-env/commit/824f72aeab806c02c513e67326e276c4a42fc27e))
+* **install:** refuse older package install unless downgrade flag is passed ([#3298](https://github.com/jl-cmd-projects/claude-dev-env/issues/3298)) ([dd67272](https://github.com/jl-cmd-projects/claude-dev-env/commit/dd672721b66a803e4b8f8b63e5800ea80203c1bb))
+* **scripts:** finish cut-short mirror realign on next run ([#3302](https://github.com/jl-cmd-projects/claude-dev-env/issues/3302)) ([b38ebb2](https://github.com/jl-cmd-projects/claude-dev-env/commit/b38ebb2f19bd8dd460d0a66ab4df0db5a6ce01a5))
+
+
+### Maintenance
+
+* **hooks:** remove unused type validator hook and stale references ([#3299](https://github.com/jl-cmd-projects/claude-dev-env/issues/3299)) ([266ad3d](https://github.com/jl-cmd-projects/claude-dev-env/commit/266ad3dfa507944ae9a9ee6e445deeba454ade72))
+
+## [8.223.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.2...claude-dev-env-v8.223.3) (2026-12-25)
+
+
+### Documentation
+
+* **proof:** refuse a drawing or visual mock of the product as proof ([#3295](https://github.com/jl-cmd-projects/claude-dev-env/issues/3295)) ([92cbe18](https://github.com/jl-cmd-projects/claude-dev-env/commit/92cbe18ee0048ccb93b527b87bfd8c52d5077c02))
+
 ## [8.223.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.1...claude-dev-env-v8.223.2) (2026-12-25)
 
 
