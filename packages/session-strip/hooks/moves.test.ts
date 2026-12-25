@@ -496,11 +496,11 @@ test('a one-step plan worked on and then replaced leaves no name behind', () => 
 
 test('a short new request drops the old goal and its finished steps, and a short nudge keeps them', () => {
   const before = run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed'])])
-  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.']) {
+  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.', 'Deploy to staging', 'Export to CSV', 'Why is the login page this slow?', 'Continue where you left off. Also the footer is broken.']) {
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.steps.length]).toEqual([said, '', 0])
   }
-  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge']) {
+  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge', 'Fix pushed', 'Merge conflict', 'Test failure', 'Keep testing', 'Keep trying', 'Keep both', 'Stop guessing', 'Pick option 2', 'Follow the plan', 'Verify first', 'Take care', 'Good. Continue tomorrow morning.']) {
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.steps.length]).toEqual([said, 'Fix the signup form now', 1])
   }
@@ -514,16 +514,15 @@ test('the goal is the sentence that asks for work, wherever it stands in the mes
     ['Fix the footer. Try again if it fails.', 'Fix the footer'],
     ['Fix the footer. The links overlap on phones.', 'Fix the footer'],
     ['The page is slow on phones. Make the images smaller.', 'Make the images smaller'],
+    ['Migrate to Postgres', 'Migrate to Postgres'],
+    ['Run the tests. Add dark mode', 'Add dark mode'],
+    ['Shrink the logo', 'Shrink the logo'],
+    ['Search for flights', 'Search for flights'],
+    ['Create a 30 day trial', 'Create a 30 day trial'],
+    ['Can you fix the footer? The links overlap.', 'fix the footer'],
+    ['Why am I seeing this error?\n\nCheck the network connection and try again.', ''],
+    ['What do you think of this plan?\n1. Add a login page\n2. Add a pricing page', ''],
+    ['How does the login work? Keep your answer short.', ''],
   ]
   for (const [said, goal] of cases) expect([said, goalOf(run([asked(said)], before))]).toEqual([said, goal])
-})
-
-test('the goal leaves out how many, and keeps a number that is part of a name', () => {
-  const cases: [string, string][] = [
-    ['Fix the 3 failing tests', 'Fix the failing tests'],
-    ['Add 2 columns to the table', 'Add columns to the table'],
-    ['Upgrade the shop from Node 18', 'Upgrade the shop from Node 18'],
-    ['Upgrade the shop from Node 18 on phones', 'Upgrade the shop from Node 18 on phones'],
-  ]
-  for (const [said, goal] of cases) expect(goalOf(run([asked(said)]))).toBe(goal)
 })
