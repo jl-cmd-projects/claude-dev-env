@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.219.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.1...claude-dev-env-v8.219.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hooks:** read usage for every home of the signed-in account ([#3242](https://github.com/jl-cmd-projects/claude-dev-env/issues/3242)) ([ce7139d](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce7139dbd27abb735a4cc41e55170f55c340eadb))
+
 ## [8.219.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.0...claude-dev-env-v8.219.1) (2026-12-24)
 
 
