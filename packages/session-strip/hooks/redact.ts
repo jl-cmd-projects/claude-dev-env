@@ -129,7 +129,7 @@ const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\
 const SECRET_TAG = `<(?:[\\w-]{1,40}:)?([\\w.-]{0,80}?${anyCase(`(?:${KEY_NAMES.join('|')}|${SERVICE_KEY})`)}[\\w.-]{0,80}|${NAMED})(?:\\s[^<>]{0,200})?>`
 const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
 const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
-const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:!?)"\'\\u2019]|$)|[*&_~]{1,3}(?=(?:\\u2019s?)?(?:[\\s.,;:!?)]|$)|["\'])|-(?:based|like|style|only|protected|free|related)\\b)'
+const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:!?)"\'\\u2019]|$)|[*&_~]{1,3}(?=(?:\\u2019s)?[.,;:!?)"\'\\u2019\\u201d]{0,4}(?:\\s|$))|-(?:based|like|style|only|protected|free|related)\\b)'
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
 const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')

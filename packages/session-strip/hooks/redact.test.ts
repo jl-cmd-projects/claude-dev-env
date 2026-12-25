@@ -360,7 +360,7 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
   for (const cut of ['', '</pass', '</user>']) expect(redact(`<password>${CANARY}${cut}`)).toBe(`<password>[hidden]${cut}`)
   for (const held of [`<b>${CANARY}</b>`, `<value>\n  ${CANARY}\n</value>`]) expect(redact(`<password>${held}</password> and restart`)).toBe('<password>[hidden]</password> and restart')
   for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b', '*abc def', '&abcdef', '**abcdef**', '_abcdef', 'sesame']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
-  for (const sign of ['*', '&', '*\u2019']) expect(redact(`<User>bob<Password>${sign}sesame`)).toBe('<User>bob<Password>[hidden]')
+  for (const sign of ['*', '&', '*\u2019', "*'", '*.']) expect(redact(`<User>bob<Password>${sign}sesame`)).toBe('<User>bob<Password>[hidden]')
   for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
   for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Are the <token>s\u2019 names right?', 'Should I fill in the <password>s now?', 'Should I replace \u2018**<token>**\u2019 in the file?', 'The *<token>*\u2019s value is yours', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
 })
