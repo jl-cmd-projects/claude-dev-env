@@ -105,6 +105,7 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/stage.mjs",
         "packages/session-strip/e2e/states.e2e.mjs",
         "packages/session-strip/e2e/sweeper.mjs",
+        "packages/session-strip/e2e/tasks.e2e.mjs",
         "packages/session-strip/e2e/teardown.e2e.mjs",
         "packages/session-strip/e2e/terminal.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",

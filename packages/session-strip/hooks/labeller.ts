@@ -66,6 +66,7 @@ export function wordAfter($: EngineInterface, event: JournalEvent, earlier: Jour
   if (event.kind === 'labelled') return
   const finishedStepId = finishedIn(earlier, later)
   const isMilestone = later.ask !== earlier.ask || finishedStepId !== '' || isReplanned(earlier, later)
+  if (later.ask !== earlier.ask) pace = { ...pace, misses: 0 }
   if (event.kind === 'actionEnded') pace = queued(pace, event.id)
   if (!isMilestone && event.kind !== 'actionEnded') return
   inBackground($, async () => {

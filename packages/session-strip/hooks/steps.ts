@@ -1,5 +1,5 @@
 import type { Action, Journal, RecordStep } from '../types'
-import type { PlanItem } from './calls.ts'
+import type { Listed } from './calls.ts'
 
 export type FreshAction = Omit<Action, 'ask' | 'stepId' | 'outcome' | 'helperCalls' | 'setbacks'>
 
@@ -26,7 +26,17 @@ export const isUnfinishedPlan = (step: RecordStep): boolean => step.origin === '
 
 export const isLeftOver = (step: RecordStep): boolean => step.isFromBefore === true && step.status === 'completed'
 
-export const planIn = (journal: Journal): PlanItem[] => journal.steps.filter(step => step.origin === 'plan').map(({ title, status }) => ({ title, status }))
+const TASK = 'task:'
+export const TODO_LIST = 'todo:'
+export const APP_PLAN = 'plan:'
+export const taskStepId = (id: string): string => `${TASK}${id}`
+export const isTask = (step: { id: string }): boolean => step.id.startsWith(TASK)
+export const isFromApp = (step: { id: string }): boolean => step.id.startsWith(APP_PLAN)
+
+export const isInHand = (journal: Journal, step: RecordStep): boolean => step.status === 'in_progress' || (step.status === 'paused' && step.id === journal.currentStepId)
+
+export const planIn = (journal: Journal): Listed[] =>
+  journal.steps.filter(step => step.origin === 'plan').map(step => ({ id: step.id, title: step.title, status: isInHand(journal, step) ? 'in_progress' : step.status }))
 
 export const withStep = (journal: Journal, id: string, change: Partial<RecordStep>): Journal => ({
   ...journal,
