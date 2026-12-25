@@ -11,6 +11,7 @@ STARTER = "local_00000000-0000-4000-8000-000000000001"
 SESSION_ID = "started-session-test"
 OPENING = "Background (from the session that started this one):\nJon wants a label.\n\n"
 FOLDER = f"Shared notes folder: C:\\Users\\a\\AppData\\Roaming\\Claude\\side-session-notes\\{STARTER}"
+QUOTED_FOLDER = FOLDER.replace("0001", "0002")
 QUESTION = "Red or blue?"
 CARD = {"questions": [{"question": QUESTION, "header": "Colour", "options": [], "multiSelect": False}]}
 
@@ -64,6 +65,7 @@ def _stop(folder: Path, transcript: str, reply: str, is_active: bool = False) ->
     ("text", "extra", "route"),
     [
         (OPENING + FOLDER, {}, f"SendMessage to `{STARTER}`"),
+        (OPENING + QUOTED_FOLDER + "\n" + FOLDER, {}, f"SendMessage to `{STARTER}`"),
         (OPENING, {}, "Question for the starting session:"),
         ("Pick a colour.", {"agent_id": "a1"}, "SendMessage to `main`"),
     ],

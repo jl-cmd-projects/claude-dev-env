@@ -54,6 +54,6 @@ def question_route_note(all_hook_fields: dict[str, object]) -> str | None:
     opening_text = json.dumps(record.get("message"))
     if record.get(TURN_ORIGIN_KEY) != STARTED_TURN_ORIGIN or STARTED_BRIEF_OPENING not in opening_text:
         return None
-    starter = STARTER_ID_PATTERN.search(opening_text)
-    route = STARTER_ROUTE_TEMPLATE.format(starter=starter.group(1)) if starter else LAST_MESSAGE_ROUTE
+    all_starters = STARTER_ID_PATTERN.findall(opening_text)
+    route = STARTER_ROUTE_TEMPLATE.format(starter=all_starters[-1]) if all_starters else LAST_MESSAGE_ROUTE
     return QUESTION_ROUTE_NOTE.format(route=route)
