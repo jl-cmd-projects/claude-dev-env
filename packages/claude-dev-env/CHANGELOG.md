@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.221.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.0...claude-dev-env-v8.221.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** never say done while a task is open ([#3264](https://github.com/jl-cmd-projects/claude-dev-env/issues/3264)) ([5bc9503](https://github.com/jl-cmd-projects/claude-dev-env/commit/5bc950353b1529b535a8474316a2e0108f616acf))
+
+## [8.221.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.220.0...claude-dev-env-v8.221.0) (2026-12-25)
+
+
+### Features
+
+* **repository-policy:** refuse a mod's look that the desktop app did not prove ([#3247](https://github.com/jl-cmd-projects/claude-dev-env/issues/3247)) ([2861f0f](https://github.com/jl-cmd-projects/claude-dev-env/commit/2861f0f10faca5ebe711b630e482f20106b34fe4))
+
+## [8.220.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.3...claude-dev-env-v8.220.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** send a helper's question to the session that started it ([#3237](https://github.com/jl-cmd-projects/claude-dev-env/issues/3237)) ([97cdf99](https://github.com/jl-cmd-projects/claude-dev-env/commit/97cdf99b49cb3dff0f522e4ecdccd61773438edf))
+
 ## [8.219.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.2...claude-dev-env-v8.219.3) (2026-12-25)
 
 

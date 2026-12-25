@@ -20,7 +20,47 @@
     "steps left read not done even under a finished verdict",
     "a closing message judged unfinished reads not done"
   ] },
-  { "behaviour": "a closing message judged finished reads done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a closing message judged finished reads fully done and checks off the last step"] },
+  { "behaviour": "a closing message judged finished reads done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a closing message judged finished reads fully done and checks off the last plan step"] },
+  { "behaviour": "an open task or todo is never checked off by the closing message", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "a task still in progress keeps the strip off green when the closing message reads finished",
+    "a todo still in progress keeps the strip off green when the closing message reads finished",
+    "a todo with the words of a plan step stays open when the closing message reads finished",
+    "reading the task list leaves a plan step the agent left open unmarked",
+    "moving the plan on leaves a todo that came after it open"
+  ] },
+  { "behaviour": "a plan and tasks are listed together, and neither replaces the other", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
+    "an open task beside a plan on its last step keeps the strip off green",
+    "a task under way beside a plan takes the mark from the plan step",
+    "a plan whose tasks are finished is checked off by the closing message",
+    "reading the tasks keeps every plan step",
+    "reading the tasks keeps a plan step with the same words as a task",
+    "a new plan keeps an open task"
+  ] },
+  { "behaviour": "what a helper does to a task shows on the strip", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
+    "a task a helper left open keeps the strip off green",
+    "a task a helper finished is finished on the strip",
+    "a helper's own task leaves the agent's task under way",
+    "a step the agent finishes is ticked off while a helper's task is under way",
+    "a step the agent finishes is ticked off while its own task is under way",
+    "a finished plan gives the mark back to the task under way",
+    "a finished plan leaves a task nobody started unmarked",
+    "a task a helper left open shows when a hook refuses to read the tasks",
+    "an older list that lands late does not drop a task a helper just made",
+    "a task a helper finishes during the read after an older list stays finished"
+  ] },
+  { "behaviour": "an earlier session brings back its open tasks", "sources": ["hook:session.load"], "file": "e2e/tasks.e2e.mjs", "tests": ["going back to an earlier session with /resume shows its open task"] },
+  { "behaviour": "reading the tasks never holds up a turn", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": ["a slow hook on reading tasks holds up neither the first turn nor a helper"] },
+  { "behaviour": "a task the strip did not see made joins the list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "tasks made before the strip loaded are on the list",
+    "a slow read of earlier tasks keeps the strip checking until it lands",
+    "a plan from an older version stays beside a finished task, and still gets checked off",
+    "a plan from an older version on its last step is checked off by the next finished turn",
+    "a plan the last version recorded is checked off by the next finished turn",
+    "tasks from an older version finished during a slow read end on fully done",
+    "a task the strip has not seen joins the list when the agent moves it",
+    "a task the agent renames joins the list when a hook never lets the tasks be read",
+    "a helper's task joins the list when the agent moves it"
+  ] },
   { "behaviour": "the check shows while pending, and no answer reads could not tell", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the strip says it is checking until the verdict lands",
     "a verdict the classifier cannot give reads could not tell"

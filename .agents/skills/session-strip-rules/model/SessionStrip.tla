@@ -10,7 +10,8 @@ Texts == {"A", "B"}
 Questions == {"q1?", "q2?"}
 Statuses == {"pending", "in_progress", "completed"}
 ItemStatuses == Statuses \cup {"deleted", "paused"}
-Position == <<"1", "2">>
+Ids == [plan |-> <<"plan:1", "plan:2">>, task |-> <<"task:1", "task:2">>]
+FromApp(s) == s.id \in {Ids.plan[1], Ids.plan[2]}
 
 Step(i, t, s) == [id |-> i, text |-> t, status |-> s]
 FirstWith(q, P(_)) ==
@@ -26,13 +27,13 @@ OnlyCurrent(q) ==
   IN [n \in DOMAIN q |->
         IF InProgress(q[n]) /\ q[n].id # kept THEN [q[n] EXCEPT !.status = "pending"] ELSE q[n]]
 
-Items == [text : Texts \cup {""}, status : ItemStatuses]
+Items == [source : {"plan"}, text : Texts \cup {""}, status : ItemStatuses] \cup [source : {"task"}, text : Texts, status : Statuses]
 ItemLists == {<<>>} \cup {<<a>> : a \in Items} \cup {<<a, b>> : a \in Items, b \in Items}
 
 FromItems(items) ==
   LET Words(item) == IF item.status = "deleted" THEN "" ELSE item.text
       Standing(item) == IF Words(item) # "" /\ item.status \in Statuses THEN item.status ELSE "pending"
-  IN OnlyCurrent([n \in DOMAIN items |-> Step(Position[n], Words(items[n]), Standing(items[n]))])
+  IN OnlyCurrent([n \in DOMAIN items |-> Step(Ids[items[n].source][n], Words(items[n]), Standing(items[n]))])
 
 Init == steps = <<>> /\ ask = "" /\ waits = 0 /\ outcome = "none" /\ held = FALSE /\ stuck = FALSE /\ open = {} /\ owed = FALSE
 
@@ -79,7 +80,7 @@ FailureCounted ==
   \E b \in BOOLEAN : stuck' = b /\ UNCHANGED <<steps, ask, waits, outcome, held, open, owed>>
 
 Unfinished == {n \in DOMAIN steps : steps[n].text # "" /\ steps[n].status # "completed"}
-OnLastStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n])
+OnLastPlanStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n]) /\ FromApp(steps[n])
 CheckedOff ==
   [n \in DOMAIN steps |->
      IF InProgress(steps[n]) THEN [steps[n] EXCEPT !.status = "completed"] ELSE steps[n]]
@@ -87,7 +88,7 @@ CheckedOff ==
 AnswerJudged ==
   \E verdict \in {"left", "unknown", "done"} :
     /\ outcome' = (IF outcome = "checking" THEN verdict ELSE outcome)
-    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastStep THEN CheckedOff ELSE steps)
+    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastPlanStep THEN CheckedOff ELSE steps)
     /\ UNCHANGED <<ask, waits, held, stuck, open, owed>>
 
 Next ==
