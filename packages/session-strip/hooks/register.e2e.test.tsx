@@ -333,3 +333,25 @@ test('a refused step call leaves the list as it was', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('the now line falls back on conditional steps, strips spelled-out one, and finishes a completed plan', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.' } as never)
+  await $.turn.start({ turnId: 't1', text: 'Fix the signup form on phones.' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix the login button if api.test.ts passes', status: 'in_progress', activeForm: 'Fix the login button if api.test.ts passes' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'in_progress', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing bug/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'completed', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Finishing up/ })).toBeDefined()
+  await ui.unmount()
+})

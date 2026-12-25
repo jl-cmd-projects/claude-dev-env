@@ -594,3 +594,10 @@ test('a request that was cut short ends with the mark that says so', () => {
   expect(line.startsWith('Removing accounts')).toBe(true)
   expect(line.endsWith('…')).toBe(true)
 })
+
+test('conditional step shortening falls back and spelled-out one is stripped', () => {
+  const conditional = run([asked('Fix the signup form on phones.'), planned(['Fix the login button if api.test.ts passes', 'in_progress'])])
+  expect(doingOf(conditional)).toBe('Fixing signup form on phones')
+  const oneBug = run([asked('Fix the signup form on phones.'), planned(['Fix one bug', 'in_progress'])])
+  expect(doingOf(oneBug)).toBe('Fixing bug')
+})

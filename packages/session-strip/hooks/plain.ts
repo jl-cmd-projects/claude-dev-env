@@ -170,7 +170,7 @@ function isValue(words: readonly string[], index: number): boolean {
 function isCount(words: readonly string[], index: number): boolean {
   const word = words[index] ?? ''
   const before = words[index - 1] ?? ''
-  if (/^(?:1|one)$/i.test(word) && DETERMINER.test(before)) return index < words.length - 1
+  if (/^(?:1|one)$/i.test(word) && (DETERMINER.test(before) || isVerb(before)) && !isValue(words, index)) return index < words.length - 1 && !isJoining(words[index + 1])
   if (!isNumber(word) || isValue(words, index)) return false
   if (index === words.length - 1) return AMOUNT_LEFT.test(before) || (LINK.test(before) && isCount(words, index - 2))
   return COUNTED.test(word) || words[index + 1] === 'of' || countsMany(words.slice(index + 1))
@@ -199,6 +199,7 @@ const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^-
 const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
 const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
+const CONDITION = /\b(?:if|when|unless|after|before|until)\b/i
 const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
 const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
 const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pwd?|ssn|(?:recovery|seed) phrase|api ?key|(?:access|encryption|license|private|secret) key|secret|token|cred|credential|passkey|psk)s?\b`
@@ -268,7 +269,7 @@ export function losesMeaning(whole: string, short: string): boolean {
   if (dropsNeededCount(openWords, short, harmless)) return true
   const safeShort = redact(short)
   const count = (words: readonly string[]): number => words.filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !word.includes('[hidden]') && !isSmall(word, index, all) && !isAmount(all, index)).length
-  return count(rawWords(safeShort)) < count(openWords) && (!harmless || (TURNING.test(whole) && isTurned(redact(whole), safeShort, whole)) || LIMITED.test(whole) || !/\s/.test(short))
+  return count(rawWords(safeShort)) < count(openWords) && (!harmless || (TURNING.test(whole) && isTurned(redact(whole), safeShort, whole)) || LIMITED.test(whole) || (CONDITION.test(whole) && !CONDITION.test(short)) || !/\s/.test(short))
 }
 
 const isWider = (safeSaid: string, rawSaid: string, safeShort: string): boolean => isTurned(safeSaid, safeShort, rawSaid) || (SWEEPING.test(rawSaid) && LIMITED.test(rawSaid) && !LIMITED.test(safeShort))
