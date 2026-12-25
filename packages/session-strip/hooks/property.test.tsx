@@ -157,7 +157,11 @@ for (const seed of SEEDS)
     for (let at = 1; at <= EVENTS_PER_RUN; at += 1) {
       await anyEvent($, random)
       const journal = journalOf(world)
-      stuckOn(journal)
+      const stuck = stuckOn(journal)
+      if (stuck) {
+        const failed = journal.actions.filter(action => action.ask === journal.ask && action.outcome === 'failed').length
+        expect({ seed, at, isKnown: journal.actions.includes(stuck), outcome: stuck.outcome, isCurrentAsk: stuck.ask === journal.ask, isRepeated: failed >= 2 }).toEqual({ seed, at, isKnown: true, outcome: 'failed', isCurrentAsk: true, isRepeated: true })
+      }
       expect({ seed, at, current: journal.steps.filter(step => step.status === 'in_progress').length <= 1 }).toEqual({ seed, at, current: true })
       if (at % EVENTS_PER_LOOK === 0) await look(`seed ${seed}, event ${at}`)
     }
