@@ -91,7 +91,7 @@ function shortSteps(listed: unknown, journal: Journal): ShortStep[] {
   const steps = namedSteps(journal)
   return recordsIn(listed).flatMap(entry => {
     const step = steps[Number(entry['number']) - 1]
-    const short = labelIn(entry['label'], STEP_WORDS)
+    const short = wholeLabel(entry['label'], STEP_WORDS)
     return step?.short === '' && short ? [{ stepId: step.id, short }] : []
   })
 }
@@ -152,8 +152,9 @@ function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journ
     return [id, place]
   }))
   const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
-  const known = new Set([...journal.steps.filter(isPlanStep).map(step => step.id), ...given.flatMap(move => move.stepIds)])
-  const givenLike = ({ stepIds }: Move): Move | undefined => given.find(held => held.stepIds.join() === stepIds.filter(id => known.has(id)).join())
+  const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
+  const workOf = ({ stepIds }: Move): string => stepIds.filter(id => planIds.has(id)).join() || stepIds.join()
+  const givenLike = (move: Move): Move | undefined => given.find(held => workOf(held) === workOf(move))
   const named = covering.map((move, at) => ({ ...move, label: (givenLike(moves[at] ?? move) ?? givenLike(move) ?? move).label }))
   return named.every(move => move.label !== '' && isHeld(move)) ? named : []
 }
@@ -182,7 +183,7 @@ export function labelsFrom(reply: string, { journal, batch, finishedStepId }: La
     shortSteps: isSamePlan ? shortSteps(read['steps'], journal) : [],
     askedInStepId: journal.currentStepId,
     doing: workNow(read['now']),
-    title: labelIn(read['group'], STEP_WORDS),
+    title: wholeLabel(read['group'], STEP_WORDS),
     isNewStep: read['isNewGroup'] === true,
     learned: /[\p{L}\d]/u.test(learned) ? learned : '',
   }

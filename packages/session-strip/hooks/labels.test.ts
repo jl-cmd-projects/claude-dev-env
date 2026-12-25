@@ -18,7 +18,7 @@ const WORDS = {
     { label: 'Try signing in', steps: [3] },
   ],
   now: 'Fixing the sign in page',
-  steps: [{ number: 2, label: 'Keep people signed in' }],
+  steps: [{ number: 2, label: 'Stretch each visit' }],
   learned: 'The page forgets people after an hour',
   group: 'Fix sign in',
   isNewGroup: false,
@@ -42,7 +42,7 @@ test('the goal, the current work and the moves take the words given, cut to thei
   expect(doingOf(journal)).toBe('Fixing sign in page')
   expect(movesOf(journal, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people remembered', 'Try signing in'])
   expect(movesOf(journal, true).map(move => move.steps.length)).toEqual([1, 1, 1])
-  expect(journal.steps[1]?.short).toBe('Keep people signed')
+  expect(journal.steps[1]?.short).toBe('Stretch each visit')
   const labels = labelsFrom(JSON.stringify({ ...WORDS, isNewGroup: true }), { journal: PLAN, batch: ['one'], finishedStepId: 'plan:1' }, PLAN)
   expect([labels?.batch, labels?.learnedStepId, labels?.learned, labels?.isNewStep]).toEqual([['one'], 'plan:1', WORDS.learned, true])
 })
@@ -116,13 +116,22 @@ test('side work done before a plan grows changes no name already given', () => {
   const grown = record(side, planned(...PLAN.steps.map(step => step.title), 'Tell the team'))
   expect(grown.steps.map(step => step.origin)).toEqual(['plan', 'grouped', 'plan', 'plan', 'plan'])
   const moves = [['Study old pages', [1, 2]], ['Keep people remembered', [3]], ['Tell the team', [4, 5]]].map(([label, steps]) => ({ label, steps }))
-  expect(worded(grown, { ...WORDS, moves }).moves.map(move => move.label)).toEqual(['Find lost visits', 'Keep people remembered', 'Tell team'])
+  const first = worded(grown, { ...WORDS, moves })
+  expect(first.moves.map(move => move.label)).toEqual(['Find lost visits', 'Keep people remembered', 'Tell team'])
+  const again = record(first, planned(...PLAN.steps.map(step => step.title), 'Tell the team', 'Close the ticket'))
+  const later = [['Study old pages', [1]], ['Mend the visits', [2, 3]], ['Share the news', [4, 5, 6]]].map(([label, steps]) => ({ label, steps }))
+  expect(worded(again, { ...WORDS, moves: later }).moves.map(move => move.label)).toEqual(['Find lost visits', 'Keep people remembered', 'Share news'])
+  const extra = { ...again, steps: [...again.steps.slice(0, 2), { ...again.steps[1]!, id: 'other', title: 'Sort old mail' }, ...again.steps.slice(2)], moves: [{ label: 'Tidy notes', stepIds: ['side'] }] }
+  const apart = [['Study old pages', [1, 2]], ['Sort old mail', [3]], ['Mend the visits', [4, 5, 6, 7]]].map(([label, steps]) => ({ label, steps }))
+  expect(worded(extra, { ...WORDS, moves: apart }).moves.map(move => move.label)).toEqual(['Study old pages', 'Sort old mail', 'Mend visits'])
 })
 
 test('words the row would refuse leave room for a better reply', () => {
   const refused = worded(PLAN, { ...WORDS, adds: 'Clear reason the nightly backup runs slow', learned: '""' })
   expect([refused.adds, refused.learned]).toEqual(['', ''])
   expect(worded(PLAN, { ...WORDS, adds: 'Coupon that takes $5 off' }).adds).toBe('')
+  const long = heard(PLAN, { ...WORDS, group: 'Reading sign in page', steps: [{ number: 2, label: 'Keep people signed in' }] })
+  expect([long?.title, long?.shortSteps]).toEqual(['', []])
   expect(worded(PLAN, { ...WORDS, moves: WORDS.moves.map((move, at) => (at === 1 ? { ...move, label: 'Copy only changed files' } : move)) }).moves).toEqual([])
   for (const said of ['Working menu buttons on phones', 'Adds menu buttons on phones']) expect(goalOf(worded(refused, { ...WORDS, adds: said }))).toBe('Menu buttons on phones')
 })
