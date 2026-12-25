@@ -660,6 +660,7 @@ def test_unbounded_long_or_mixed_search_loop_is_denied(
         "poll() ( gh run view 1 ); while :; do poll; sleep 5; done",
         "poll() ( gh run view 1; sleep 5 ); while :; do poll; done",
         "function Poll { param($id) gh run view $id }; while ($true) { Poll 3; Start-Sleep 5 }",
+        "function Poll { param($id = (1 + 2)) gh run view $id }; while ($true) { Poll; Start-Sleep 5 }",
     ],
 )
 def test_poll_inside_a_shell_function_is_denied(

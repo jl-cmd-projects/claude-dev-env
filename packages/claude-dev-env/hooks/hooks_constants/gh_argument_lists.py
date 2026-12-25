@@ -106,20 +106,32 @@ def _brace_split_tokens(token: str) -> list[str]:
 
 
 def _split_after_subshell_close(all_tokens: list[str]) -> list[list[str]]:
-    if SUBSHELL_END_CHARACTER not in all_tokens:
-        return [all_tokens]
+    all_expanded_tokens = [
+        each_part
+        for each_token in all_tokens
+        for each_part in (
+            [SUBSHELL_END_CHARACTER] * len(each_token)
+            if each_token and not each_token.strip(SUBSHELL_END_CHARACTER)
+            else [each_token]
+        )
+    ]
+    if SUBSHELL_END_CHARACTER not in all_expanded_tokens:
+        return [all_expanded_tokens]
     all_segments: list[list[str]] = []
     start_index = 0
     index = 0
-    while index < len(all_tokens):
-        if all_tokens[index] == SUBSHELL_END_CHARACTER:
-            while index + 1 < len(all_tokens) and all_tokens[index + 1] == SUBSHELL_END_CHARACTER:
+    while index < len(all_expanded_tokens):
+        if all_expanded_tokens[index] == SUBSHELL_END_CHARACTER:
+            while (
+                index + 1 < len(all_expanded_tokens)
+                and all_expanded_tokens[index + 1] == SUBSHELL_END_CHARACTER
+            ):
                 index += 1
-            all_segments.append(all_tokens[start_index : index + 1])
+            all_segments.append(all_expanded_tokens[start_index : index + 1])
             start_index = index + 1
         index += 1
-    if start_index < len(all_tokens):
-        all_segments.append(all_tokens[start_index:])
+    if start_index < len(all_expanded_tokens):
+        all_segments.append(all_expanded_tokens[start_index:])
     return all_segments
 
 
