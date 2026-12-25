@@ -3,11 +3,11 @@ import { LONGEST_READ, boundedHead, closingPart, redact } from './redact.ts'
 const FENCED = /```[\s\S]*?(?:```|$)/g
 const MARKUP = /<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>/gi
 const DECORATION = /[*`#>|]+/g
-const CURLY_APOSTROPHE = /\u2019/g
+export const CURLY_APOSTROPHE = /\u2019/g
 const LIST_MARK = /^\s*(?:[-•]|\d+\.)\s+/
 const SPEAKER = /^\s{0,8}(?:(?:me|you|worker)\s{0,8}:\s{0,8})+/i
 
-function unspoken(said: string): string {
+export function unspoken(said: string): string {
   const named = said.replace(SPEAKER, '')
   return named === said ? said : named.charAt(0).toUpperCase() + named.slice(1)
 }
