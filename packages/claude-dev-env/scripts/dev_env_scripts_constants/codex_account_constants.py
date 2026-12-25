@@ -211,7 +211,13 @@ CODEX_LAUNCHER_PROGRAM: LauncherProgram = LauncherProgram(
 )
 """Launcher that runs Codex with ``CODEX_HOME`` set to the account's home."""
 
-ALL_APP_SERVER_ARGUMENTS: tuple[str, ...] = ("app-server", "--listen", "stdio://")
+ALL_APP_SERVER_ARGUMENTS: tuple[str, ...] = (
+    "app-server",
+    "--listen",
+    "stdio://",
+    "--disable",
+    "plugins",
+)
 """Arguments that start Codex as a JSON-RPC server on standard input and output."""
 
 APP_SERVER_TIMEOUT_SECONDS: float = 30.0
@@ -221,7 +227,7 @@ READER_JOIN_TIMEOUT_SECONDS: float = 2.0
 """Longest wait for the output reader to finish after the server stops."""
 
 PROCESS_WAIT_TIMEOUT_SECONDS: float = 5.0
-"""Longest wait to reap the server after its process tree is stopped."""
+"""Seconds the server gets to exit once its input closes, and again after its process tree is stopped."""
 
 JSONRPC_VERSION: str = "2.0"
 """JSON-RPC protocol version on every message."""

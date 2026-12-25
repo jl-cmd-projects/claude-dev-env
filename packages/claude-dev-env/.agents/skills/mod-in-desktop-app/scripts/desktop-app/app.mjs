@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -113,7 +113,7 @@ function makeHome(home, mod, calls, isOnline) {
     const market = join(home, 'market');
     const treeFile = join(home, 'tree.json');
     const refusalsFile = join(home, 'refusals.txt');
-    cpSync(mod, join(market, 'mod'), { recursive: true, filter: from => !from.includes('node_modules') });
+    cpSync(mod, join(market, 'mod'), { recursive: true, filter: from => !relative(mod, from).includes('node_modules') });
     cpSync(OBSERVER, join(market, 'observer'), { recursive: true });
     writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: calls, EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
         .map(([constant, held]) => `export const ${constant} = ${JSON.stringify(held)}\n`).join(''));

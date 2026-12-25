@@ -1,6 +1,6 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
 import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, shortRequest } from './plain.ts'
-import { isLeftOver } from './steps.ts'
+import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
 export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
@@ -31,15 +31,22 @@ export const actionsOf = (journal: Journal): readonly Action[] => {
   return journal.actions.filter(action => stepIds.has(action.stepId))
 }
 
+const isOnShow = (step: RecordStep): boolean => !isLeftOver(step) && step.aside !== 'before'
+
 export function stepsOf(journal: Journal, actions: readonly Action[] = journal.actions): StepView[] {
-  const isShown = (step: RecordStep): boolean => !isLeftOver(step) && (step.title !== '' || step.origin === 'grouped')
+  const isShown = (step: RecordStep): boolean => isOnShow(step) && (step.title !== '' || step.origin === 'grouped')
   return journal.steps.filter(isShown).map(step => {
     const held = actions.filter(action => action.stepId === step.id)
     return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, actions: held }
   })
 }
 
-export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && !isLeftOver(step)
+const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && isOnShow(step)
+
+export function planOf(journal: Journal): RecordStep[] {
+  const stopped = journal.steps.findLastIndex(step => step.aside === 'before')
+  return journal.steps.filter((step, index) => isPlanStep(step) && (step.status !== 'completed' || index > stopped))
+}
 
 export function givenName(said: string, most: number): string {
   const words = said.replace(CURLY_APOSTROPHE, "'").replace(PLACE_IN_PLAN, '')
@@ -52,11 +59,14 @@ export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequ
 
 export const hasWork = (journal: Journal): boolean => journal.request !== '' || journal.steps.length > 0 || journal.actions.length > 0
 
+export const isMidTurn = (journal: Journal): boolean => hasWork(journal) && journal.ending === 'none'
+
 export function doingOf(journal: Journal): string {
-  if (journal.steps.some(isPlanStep) && journal.steps.every(step => step.status === 'completed')) return FINISHING
-  const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')
+  const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step) && !step.isFromLastAsk)
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
-  const asked = instruction(journal.goal || journal.request)
+  const plan = planOf(journal)
+  if (!title && journal.asked && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
+  const asked = instruction(journal.asked)
   const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
   return said.map(words => bigPicture(words, NOW_WORDS)).find(Boolean) ?? WORKING
 }

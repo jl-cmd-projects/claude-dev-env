@@ -25,9 +25,13 @@ holds('once work stops no move is marked as under way', journal => {
   assert.ok(moves.every(move => move.mark !== 'now' && !stepMarksOf(move).includes('now')))
 })
 
-holds('every step of a plan is in one move', journal => {
+holds('every step of a plan is in one move, but for finished steps of a plan that was given up', journal => {
   if (!isPlanned(journal)) return
-  assert.deepEqual(movesOf(journal, true).flatMap(move => move.steps.map(step => step.id)).sort(), stepsOf(journal).map(step => step.id).sort())
+  const inMoves = movesOf(journal, true).flatMap(move => move.steps.map(step => step.id))
+  const givenUpAt = journal.steps.findLastIndex(step => step.aside === 'before')
+  const isLeftOut = id => journal.steps.some((step, index) => step.id === id && step.origin === 'plan' && (step.aside === 'before' || (step.status === 'completed' && index < givenUpAt)))
+  assert.equal(new Set(inMoves).size, inMoves.length)
+  assert.deepEqual(stepsOf(journal).map(step => step.id).filter(id => !inMoves.includes(id) && !isLeftOut(id)), [])
 })
 
 holds('there are one to three moves, each with its own id, words, and a bar piece for each step', journal => {

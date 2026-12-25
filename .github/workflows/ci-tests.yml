@@ -40,6 +40,7 @@ jobs:
       javascript: ${{ steps.filter.outputs.javascript }}
       visual_plan: ${{ steps.filter.outputs.visual_plan }}
       session_strip: ${{ steps.filter.outputs.session_strip }}
+      desktop_app: ${{ steps.filter.outputs.desktop_app }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -83,6 +84,11 @@ jobs:
               - 'packages/lean-compaction/**'
               - 'packages/lean-start/**'
               - '.claude-plugin/marketplace.json'
+              - '.github/workflows/ci-tests.yml'
+            desktop_app:
+              - 'packages/!(claude-dev-env)/**'
+              - 'packages/claude-dev-env?*/**'
+              - 'packages/claude-dev-env/.agents/skills/mod-in-desktop-app/scripts/**'
               - '.github/workflows/ci-tests.yml'
 
   python:
@@ -319,6 +325,36 @@ jobs:
           claude plugin validate packages/lean-start
           claude plugin test packages/lean-start
 
+  desktop-app:
+    name: Mods in the desktop app (ubuntu)
+    needs: changes
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.desktop_app != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install what the desktop app needs to open a window
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox xdotool imagemagick dbus libgtk-3-0t64 libnotify4 libnss3 libxtst6 libsecret-1-0 libpipewire-0.3-0t64 fonts-noto-color-emoji
+          npm install --global @anthropic-ai/claude-code@2.1.352
+
+      - name: Show every mod that draws in the desktop app itself
+        if: hashFiles('packages/*/e2e/desktop-app.json') != ''
+        run: node packages/claude-dev-env/.agents/skills/mod-in-desktop-app/scripts/verify-desktop-app.mjs run --out "$RUNNER_TEMP/desktop-app"
+
+      - name: Upload the app's own windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-app-windows
+          path: ${{ runner.temp }}/desktop-app
+
   install-playtest:
     name: Install playtest (ubuntu)
     needs: changes
@@ -403,9 +439,17 @@ jobs:
 
   committed-tree:
     name: Check the committed tree from the event merge base
+    needs: [changes, desktop-app]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Refuse a mod that the desktop app did not prove
+        if: needs.desktop-app.result != 'success' && (needs.desktop-app.result != 'skipped' || needs.changes.outputs.desktop_app != 'false')
+        run: |
+          echo "::error::The desktop-app job did not pass, or the changes job failed and it never ran. Read the log of each. If the app ran, open the desktop-app-windows artifact."
+          exit 1
+
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

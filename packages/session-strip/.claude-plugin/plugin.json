@@ -1,7 +1,7 @@
 {
   "name": "session-strip",
   "description": "A strip above the message box showing the work as a few plain moves toward your goal, each opening to its steps with a dot for each thing done, and whether the agent needs you",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "license": "MIT",
   "author": { "name": "jl-cmd" },
   "types": "./types/index.d.ts"
