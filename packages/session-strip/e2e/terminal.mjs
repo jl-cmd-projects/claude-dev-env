@@ -80,6 +80,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       await sleep(250)
       tmux('send-keys', '-t', 'main', 'Enter')
     },
+    press: (...keys) => tmux('send-keys', '-t', 'main', ...keys),
     async click(text, { from = 0, last = false } = {}) {
       await terminal.shows(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
       const lines = screen().split('\n')
