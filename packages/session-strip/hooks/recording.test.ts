@@ -340,6 +340,21 @@ test('a record kept by an earlier shape is read as empty', async ($, on) => {
   expect(steps(now())).toEqual([['Build it', 'in_progress']])
 })
 
+test('a plan kept by an earlier copy keeps the place and the id of each step', async ($, on) => {
+  const old = ['', 'Build it', 'Ship it'].map((content, index) => ({ id: String(index + 1), content, status: 'pending' }))
+  const now = kept(on)
+  on('state.get', async (_, e, next) => {
+    const held = await next(e)
+    const isUnwritten = (held as { value: { version: number } }).value.version === 0
+    return e.key === 'state' && isUnwritten ? ({ value: { value: { value: { steps: old, ask: '', isStopped: false }, shape: 'state-1' }, version: 0 } } as never) : held
+  })
+  on('session.start', () => ({ cwd: '/work' }))
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true } as never)
+  await call($, { tool: 'mcp__ccd_turn__update_plan', done: [2] })
+  await call($, { tool: 'TaskUpdate', taskId: '3', status: 'in_progress' })
+  expect(steps(now())).toEqual([['', 'pending'], ['Build it', 'completed'], ['Ship it', 'in_progress']])
+})
+
 test('a secret never reaches the kept record', async ($, on) => {
   const all: Journal[] = []
   const now = kept(on, {}, all)

@@ -88,6 +88,7 @@
     "a helper that never reports its end stops once nothing left running could own it",
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
+    "a plan kept by an earlier copy keeps the place and the id of each step",
     "a secret never reaches the kept record"
   ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" }
 ]
