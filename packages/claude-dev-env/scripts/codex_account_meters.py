@@ -25,6 +25,7 @@ number.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import math
@@ -324,6 +325,11 @@ def _collect_lines(
 
 
 def _stop_server(server: subprocess.Popen[str]) -> None:
+    if server.stdin is not None:
+        with contextlib.suppress(OSError):
+            server.stdin.close()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            server.wait(timeout=PROCESS_WAIT_TIMEOUT_SECONDS)
     _process_tree_kill.terminate_process_tree(server)
     try:
         server.wait(timeout=PROCESS_WAIT_TIMEOUT_SECONDS)
