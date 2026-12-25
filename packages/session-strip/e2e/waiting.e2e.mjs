@@ -77,7 +77,7 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     const model = await startModel(defer)
     const [first, second, busy] = [gate(), gate(), gate()]
     defer(() => [first, second, busy].forEach(each => each.open()))
-    model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace'), agent('Review the design', 'SUB2 review')), says('Both are away.'), says('One is back.'), says('Both are back.')])
+    model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace', { run_in_background: true }), agent('Review the design', 'SUB2 review', { run_in_background: true })), says('Both are away.'), says('One is back.'), says('Both are back.')])
     model.script('SUB1', [{ hold: first.wait, ...says('Traced.') }])
     model.script('SUB2', [{ hold: second.wait, ...says('Reviewed.') }])
     model.script('#pick', [calls(ask('Which color do you want?')), says('Thanks.')])

@@ -75,6 +75,7 @@ function engine(on: On, random: Random): World {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('session.start', () => ({ cwd: '/work' }))
+  on('agent.spawn', () => ({ model: 'haiku', agentId: random.pick([undefined, 'helper-1', 'stranger']) }) as never)
   on('classic.Stop' as never, (() => ({})) as never)
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
@@ -104,7 +105,7 @@ function anyCall(random: Random): Record<string, unknown> {
 }
 
 async function anyEvent($: Engine, random: Random): Promise<void> {
-  const choice = random.below(12)
+  const choice = random.below(13)
   if (choice === 0) await $.prompt.submit({ text: anyText(random), wait: false, origin: { kind: random.pick(['composer', 'task-notification', 'peer']) } } as never)
   else if (choice === 1) await $.turn.start({ text: '', turnId: 't' })
   else if (choice <= 3) {
@@ -115,6 +116,16 @@ async function anyEvent($: Engine, random: Random): Promise<void> {
   else if (choice === 6) {
     const tasks = Array.from({ length: random.below(4) }, () => ({ id: 'helper-1', type: random.pick(['shell', 'subagent', 'constructor']), status: 'running', description: anyText(random), command: anyText(random) }))
     await $.classic.Stop({ background_tasks: random.pick([undefined, tasks]), session_crons: [] } as never)
+  } else if (choice === 7) {
+    const parentAgentId = random.pick(AGENTS)
+    await $.agent.spawn({
+      tool_use_id: `call-${random.below(12)}`,
+      prompt: anyText(random),
+      description: anyText(random),
+      subagentType: 'Explore',
+      ...(parentAgentId ? { parentAgentId } : {}),
+      ...(random.below(2) === 0 ? { resume: {} } : {}),
+    } as never)
   } else await $.tool.call(anyCall(random) as never)
 }
 
