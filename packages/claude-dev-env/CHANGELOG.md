@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.223.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.5...claude-dev-env-v8.223.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** name the started sessions to read before answering ([#3290](https://github.com/jl-cmd-projects/claude-dev-env/issues/3290)) ([b1b30a8](https://github.com/jl-cmd-projects/claude-dev-env/commit/b1b30a85cb0de89ab8f8098449dd8f178139f377))
+
 ## [8.222.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.4...claude-dev-env-v8.222.5) (2026-12-25)
 
 
