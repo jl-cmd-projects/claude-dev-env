@@ -19,7 +19,7 @@
       "name": "visual-plan",
       "source": "./packages/visual-plan",
       "description": "Write a plan as one interactive HTML page: a grid of problems and fixes, the decisions to answer, and the path, where every box opens a card of pictures and every item takes a note",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "license": "MIT",
       "category": "productivity"
     },
@@ -27,7 +27,7 @@
       "name": "session-strip",
       "source": "./packages/session-strip",
       "description": "A strip above the message box showing this session's steps and whether the agent needs you",
-      "version": "0.5.7",
+      "version": "0.5.11",
       "license": "MIT",
       "category": "productivity"
     },

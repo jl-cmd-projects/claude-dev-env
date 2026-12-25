@@ -35,15 +35,16 @@ test('reinstall drops the retired style reminder and keeps one skill reminder ho
     mergeHooksIntoSettings(settings, hooksConfig, 'C:/Users/example/.claude', 'python');
 
     const userPromptHooks = settings.hooks.UserPromptSubmit.flatMap(eachGroup => eachGroup.hooks);
-    assert.equal(userPromptHooks.length, 8);
+    assert.equal(userPromptHooks.length, 9);
     assert.equal(userPromptHooks[0].command, userCommand);
-    assert.match(userPromptHooks[1].command, /session\/skill_loaded_reminder\.py$/);
-    assert.match(userPromptHooks[2].command, /lifecycle\/nested_project_hooks\.py$/);
-    assert.match(userPromptHooks[3].command, /session\/tracking_nudge\.py$/);
-    assert.match(userPromptHooks[4].command, /session\/plugin_change_warning\.py$/);
-    assert.match(userPromptHooks[5].command, /blocking\/turn_review_gate\.py$/);
-    assert.match(userPromptHooks[6].command, /session\/background_silence_prompt\.py$/);
-    assert.match(userPromptHooks[7].command, /session\/closing_question_gate_bypass\.py$/);
+    assert.match(userPromptHooks[1].command, /blocking\/chosen_account_gate\.py$/);
+    assert.match(userPromptHooks[2].command, /session\/skill_loaded_reminder\.py$/);
+    assert.match(userPromptHooks[3].command, /lifecycle\/nested_project_hooks\.py$/);
+    assert.match(userPromptHooks[4].command, /session\/tracking_nudge\.py$/);
+    assert.match(userPromptHooks[5].command, /session\/plugin_change_warning\.py$/);
+    assert.match(userPromptHooks[6].command, /blocking\/turn_review_gate\.py$/);
+    assert.match(userPromptHooks[7].command, /session\/background_silence_prompt\.py$/);
+    assert.match(userPromptHooks[8].command, /session\/closing_question_gate_bypass\.py$/);
     assert.ok(userPromptHooks.every(eachHook => !eachHook.command.includes('style_reminder_prompt')));
 
     const firstMerge = JSON.stringify(settings);

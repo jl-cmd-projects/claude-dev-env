@@ -611,6 +611,7 @@ _HAIKU_SLIM_GATE_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "haiku_spawn_slim_gate
 _IMAGE_READ_SIZE_GATE_HOOK = (
     _PACKAGE_HOOKS_DIR / "blocking" / "image_read_size_gate.py"
 )
+_BABYSIT_MODEL_GATE_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "pr_babysit_model_gate.py"
 _WRITE_DISPATCHER_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "pre_tool_use_dispatcher.py"
 _COMPLETE_BRIEF = (
     "Outcome: reply with the single word PONG to the caller via send_message.\n"
@@ -657,6 +658,7 @@ def _installed_hook_settings(claude_home: Path) -> None:
                 ),
                 _hook_group("Workflow", _SPAWN_OVERSIGHT_HOOK),
                 _hook_group("Read", _IMAGE_READ_SIZE_GATE_HOOK),
+                _hook_group("Bash", _BABYSIT_MODEL_GATE_HOOK),
                 _hook_group(
                     "Write|Edit|MultiEdit|apply_patch", _WRITE_DISPATCHER_HOOK
                 ),
@@ -666,7 +668,11 @@ def _installed_hook_settings(claude_home: Path) -> None:
 
 
 def _run_bridge_pre_tool_use(
-    workspace: Path, claude_home: Path, tool_name: str, tool_arguments: dict[str, object]
+    workspace: Path,
+    claude_home: Path,
+    tool_name: str,
+    tool_arguments: dict[str, object],
+    model_name: str = "gemini-helium-high",
 ) -> dict[str, object]:
     sandbox_root = claude_home.parent
     sandbox_temp = sandbox_root / "tmp"
@@ -684,6 +690,7 @@ def _run_bridge_pre_tool_use(
         "cwd": str(workspace),
         "hookEventName": "PreToolUse",
         "stepIdx": 7,
+        "modelName": model_name,
         "toolCall": {
             "id": "toolu_vrtx_recorded",
             "name": tool_name,
@@ -839,6 +846,25 @@ def test_current_read_file_reaches_image_size_gate(
         {"Path": str(small_png)},
     )
     assert small_verdict == {"decision": "allow"}
+
+
+def test_model_name_reaches_the_babysit_model_gate(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    all_verdicts = [
+        _run_bridge_pre_tool_use(
+            workspace,
+            claude_home,
+            "run_command",
+            {"CommandLine": "gh pr checks 12 --watch"},
+            model_name=each_model_name,
+        )
+        for each_model_name in ("gemini-helium-high", "gemini-helium-low")
+    ]
+    assert all_verdicts[0] == {"decision": "allow"}
+    assert all_verdicts[1]["decision"] == "deny"
+    assert "--model gemini-helium-high" in str(all_verdicts[1]["reason"])
 
 
 def test_current_write_file_reaches_write_hooks_with_file_path(

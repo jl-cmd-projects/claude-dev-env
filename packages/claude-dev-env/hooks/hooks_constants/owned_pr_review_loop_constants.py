@@ -26,6 +26,7 @@ __all__ = [
     "NAME_DIGEST_TEXT_ENCODING",
     "ALL_OWNED_OWNER_DIGESTS",
     "ALL_PRESET_REPOSITORY_DIGESTS",
+    "PRESET_REPOSITORY_CONTEXT_TEMPLATE",
     "ALL_SHELL_TOOL_NAMES",
     "ALL_SHELL_COMMAND_INPUT_KEYS",
     "SHELL_ARGUMENT_SEPARATOR",
@@ -120,6 +121,18 @@ SESSION_RECORD_FILE_TEMPLATE: str = "owned-pr-loop-{session_file_id}.json"
 SESSION_RECORD_TEMPORARY_PREFIX: str = "owned-pr-loop-"
 ALL_PULL_REQUEST_FIELD_NAMES: tuple[str, ...] = ("owner", "repository", "number", "url")
 
+BABYSIT_HANDOFF_TEXT: str = (
+    "Start this yourself. Never ask the user whether to watch or babysit\n"
+    "   this PR, even where another instruction says to ask. Hand it to one helper\n"
+    "   (Claude Code: sonnet at low effort; Codex: Sol at low; Antigravity: Helium at\n"
+    "   high), then end your turn if your work is done. Give its brief a\n"
+    "   line starting \"Babysit pull request <url>.\"\n"
+)
+PRESET_REPOSITORY_CONTEXT_TEMPLATE: str = (
+    "You opened {owner}/{repository}#{number}  {url}\n"
+    f"Babysit. {BABYSIT_HANDOFF_TEXT}"
+    "   Follow this repository's own rules for review and merge.\n"
+)
 REVIEW_LOOP_CONTEXT_TEMPLATE: str = (
     "=== OWNED PR REVIEW LOOP (context reminder, never a block) ===\n"
     "You opened {owner}/{repository}#{number}  {url}\n"
@@ -133,7 +146,8 @@ REVIEW_LOOP_CONTEXT_TEMPLATE: str = (
     "   review thread is open, mark the PR ready for review\n"
     "   (gh pr ready {number} --repo {owner}/{repository}, or update_pull_request\n"
     "   with draft false).\n"
-    "3. Babysit. Follow the pstack babysit playbook (poteto-mode/playbooks/babysit.md,\n"
+    f"3. Babysit. {BABYSIT_HANDOFF_TEXT}"
+    "   Follow the pstack babysit playbook (poteto-mode/playbooks/babysit.md,\n"
     "   or the standalone babysit skill outside poteto-mode). Fix failing CI, resolve\n"
     "   merge conflicts, and answer review threads until the PR is green and mergeable.\n"
     "   Any new code goes back through step 1 before the next push.\n"

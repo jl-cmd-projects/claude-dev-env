@@ -71,6 +71,14 @@ export const DECLARED_PROFILE_SETTINGS = Object.freeze([
                 + 'each file keeps its contents and stays on disk, and the move reverses with one more move. '
                 + 'This covers a plain move or rename with an index file that says when to open each moved file. '
                 + 'It does not cover deleting or editing a rule, or any change to settings, hooks or permissions.',
+            'Live tests for a task the user set out: when the user explicitly asked for a task, in this conversation or '
+                + 'in words the brief that started this session relays, every live test an agent runs to prove that task '
+                + 'is allowed, with no further approval. The request for the task is the request for its live tests, '
+                + 'so the user need not name each test. This covers starting cloud, local and headless sessions and '
+                + 'agents for the test, messaging them, reading their events and output, and stopping or archiving '
+                + 'the ones the test started. It also covers running the changed tool, hook, script, workflow or job '
+                + 'for the test and reading its results. Reading a test session the agent started is not Undermining '
+                + 'Oversight.',
         ],
     },
 ]);

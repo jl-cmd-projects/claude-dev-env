@@ -126,6 +126,7 @@ def gate_environment(tmp_path: Path, project: Path) -> dict[str, str]:
             "PATH": f"{stub_directory}{os.pathsep}{os.environ['PATH']}",
             "TMPDIR": str(state_directory),
             "CLAUDE_PROJECT_DIR": str(project),
+            "CLAUDE_CONFIG_DIR": str(tmp_path / "named-home"),
             "CLAUDE_TURN_REVIEW_REPOSITORIES": f"other/repo, {REPOSITORY_SLUG.upper()}",
             "STUB_REVIEW_LOG": str(tmp_path / "review-calls.json"),
             "STUB_REVIEW_TEXT": FINDING_TEXT,
@@ -528,7 +529,7 @@ def test_should_share_one_review_time_budget_across_the_checkouts(
     git(second_repository, "init", "-q", "-b", "main")
     git(second_repository, "remote", "add", "origin", f"https://github.com/{REPOSITORY_SLUG}.git")
     git(second_repository, "-c", "user.name=Test", "-c", "user.email=test", "commit", "-q", "--allow-empty", "-m", "start")
-    for each_name in ("PATH", "CLAUDE_PROJECT_DIR", "CLAUDE_TURN_REVIEW_REPOSITORIES", "STUB_REVIEW_LOG", "STUB_REVIEW_TEXT"):
+    for each_name in ("PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_TURN_REVIEW_REPOSITORIES", "STUB_REVIEW_LOG", "STUB_REVIEW_TEXT"):
         monkeypatch.setenv(each_name, gate_environment[each_name])
     monkeypatch.setenv("STUB_REVIEW_SECONDS", "5")
     monkeypatch.setattr(tempfile, "tempdir", gate_environment["TMPDIR"])
@@ -1016,6 +1017,7 @@ def _run_gate_in_process(
 ) -> int:
     for each_name in (
         "PATH",
+        "CLAUDE_CONFIG_DIR",
         "CLAUDE_PROJECT_DIR",
         "CLAUDE_TURN_REVIEW_REPOSITORIES",
         "STUB_REVIEW_LOG",

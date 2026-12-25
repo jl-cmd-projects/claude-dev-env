@@ -1,0 +1,174 @@
+/** What the desktop app's light theme draws for each color name, read from swatches in releases 6.28899.6, 18.19841.1 and 19.56994.1. */
+const THEME = {
+    text: '#161616', inactive: '#616161', subtle: '#616161', promptBorder: '#c4c4c4', userMessageBackground: '#f3f3f3',
+    success: '#006c10', planMode: '#006c10', error: '#a42528', warning: '#895902', claude: '#ba5b3c', suggestion: '#1757ac', permission: '#1757ac', remember: '#1757ac',
+    autoAccept: '#5437b8', merged: '#8e6bd9', diffAdded: '#1e9e3c', diffRemoved: '#cd2054', rate_limit_fill: '#257de0', claudeShimmer: '#d97757',
+};
+const COUNTED_PROPS = { Box: ['backgroundColor'], Text: ['color', 'dimColor'], Button: ['dimColor'], engine: [] };
+const LOOK_PROPS = /color$|^(borderStyle|inverse|italic|strikethrough|underline|variant)$/i;
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
+const UNCOUNTED_WORD = /^[:;]$|^(?=.*[\p{L}\p{N}]).*(?:\p{Emoji_Presentation}|\uFE0F)/u;
+const EMOJI_MARK = 'emoji';
+const UNNAMED = 'a color of no name';
+const BAND = 243;
+const SAME_COLOR = 12;
+const SAME_EDGE = 20;
+const SAME_BLEND = 4;
+const LEAST_EMOJI_SHARE = 0.05;
+const HUED = 12;
+const LEAST_HUED_INK = 40;
+const LEAST_GRAY_INK = 70;
+const SMALLEST_MARK = 8;
+const SMALLEST_BAR = 8;
+const LETTER_GAP = 7;
+
+const isWritten = node => typeof node === 'string' || typeof node === 'number';
+const inkOf = rgb => BAND - Math.min(...rgb);
+const chromaOf = rgb => Math.max(...rgb) - Math.min(...rgb);
+const isNear = (one, other, most = SAME_COLOR) => one.every((channel, offset) => Math.abs(channel - other[offset]) <= most);
+
+function rgbOf(color) {
+    const digits = (color.startsWith('#') ? color : THEME[color] ?? '').slice(1);
+    const wide = digits.length < 6 ? [...digits].map(digit => digit + digit).join('') : digits;
+    const [red, green, blue, alpha = 255] = (wide.match(/../g) ?? []).map(pair => Number.parseInt(pair, 16));
+    return blue === undefined ? undefined : [red, green, blue].map(channel => Math.round(BAND + ((channel - BAND) * alpha) / 255));
+}
+
+const PALETTE = Object.keys(THEME).map(name => ({ name, rgb: rgbOf(name) })).filter(({ rgb }) => inkOf(rgb) > SAME_COLOR);
+const nameOf = rgb => PALETTE.find(known => isNear(known.rgb, rgb))?.name;
+
+function wordsIn(node) {
+    if (isWritten(node)) return String(node).split(/\s+/).filter(Boolean);
+    if (node?.props?.display === 'none') return [];
+    return [node?.children ?? (Array.isArray(node) ? node : [])].flat().flatMap(wordsIn);
+}
+
+/**
+ * Counts the words, marks and bars a tree asks for in each color.
+ *
+ * @returns `asked`, the counts by color, and `problems`, each part of the tree whose loss a count would miss.
+ */
+export function countAsked(tree) {
+    const asked = new Map();
+    const problems = new Set();
+    const add = (color, prefix = '') => {
+        const rgb = rgbOf(color);
+        if (rgb && inkOf(rgb) <= SAME_COLOR) return problems.add(`${color} cannot be seen on the band`);
+        if (rgb && !prefix && chromaOf(rgb) < HUED && inkOf(rgb) < LEAST_GRAY_INK) return problems.add(`words in ${color} are too pale to count`);
+        if (!rgb || !nameOf(rgb)) return problems.add(`the color ${color} is not measured yet`);
+        return asked.set(prefix + nameOf(rgb), (asked.get(prefix + nameOf(rgb)) ?? 0) + 1);
+    };
+    const addWords = runs => {
+        const joined = runs.reduce((kept, run) => (kept.at(-1)?.color === run.color ? [...kept.slice(0, -1), { ...run, text: kept.at(-1).text + run.text }] : [...kept, run]), []);
+        for (const { color, text } of joined) for (const word of wordsIn(text)) {
+            if (UNCOUNTED_WORD.test(word)) problems.add(`the word "${word}" is not counted yet`);
+            if (EMOJI.test(word)) asked.set(EMOJI_MARK, (asked.get(EMOJI_MARK) ?? 0) + 1);
+            else add(color);
+        }
+    };
+    const runsIn = (node, color) => {
+        if (isWritten(node)) return [{ color, text: String(node) }];
+        if (Array.isArray(node)) return node.flatMap(each => runsIn(each, color));
+        if (!node || node.props?.display === 'none') return [];
+        const { type, props = {}, children = [] } = node;
+        if (!COUNTED_PROPS[type]) problems.add(`${type} is not counted yet`);
+        for (const prop of Object.keys(props)) if (props[prop] && LOOK_PROPS.test(prop) && !COUNTED_PROPS[type]?.includes(prop)) problems.add(`${type} ${prop} is not counted yet`);
+        if (type === 'Text' && props.color && props.dimColor) problems.add('a Text with both color and dimColor is not counted yet');
+        const own = type === 'Text' && props.color ? props.color : props.dimColor ? 'inactive' : color;
+        const inner = [children].flat();
+        if (type === 'Text') return inner.flatMap(each => runsIn(each, own));
+        if (type === 'Box' && props.backgroundColor) {
+            add(props.backgroundColor, 'bar ');
+            if (wordsIn(inner).length > 0) problems.add('words on a Box with a backgroundColor are not counted yet');
+        }
+        if (type === 'Button' && inner.length > 0 && wordsIn(props.label).some((word, _, all) => all.filter(each => each === word).length > wordsIn(inner).filter(each => each === word).length)) problems.add(`the Button label "${props.label}" has a word its children do not, and an older app shows the label in their place`);
+        for (const each of type === 'Button' && inner.length === 0 ? [props.label] : inner) addWords(runsIn(each, own));
+        return [];
+    };
+    addWords(runsIn(tree, 'text'));
+    return { asked, problems: [...problems] };
+}
+
+/** Finds the picture rows between the two edge lines the observer draws around the band, or nothing when either line is missing. */
+export function bandRows({ pixels, width, height }, edgeColor) {
+    const edge = rgbOf(edgeColor);
+    const isEdge = row => {
+        let run = 0;
+        for (let at = row * width * 3; at < (row + 1) * width * 3; at += 3) if (isNear([pixels[at], pixels[at + 1], pixels[at + 2]], edge, SAME_EDGE)) run += 1;
+        return run > width / 4;
+    };
+    const lines = Array.from({ length: height }, (_, row) => row).filter(isEdge);
+    const top = lines.findIndex((row, index) => lines[index + 1] !== row + 1);
+    return top >= 0 && top < lines.length - 1 ? { first: lines[top] + 1, last: lines[top + 1] - 1 } : undefined;
+}
+
+/** Groups the marked pixels that sit within `reach` of each other. `isJoined` can keep two neighbors apart. */
+function groups(marked, width, reach, isJoined = () => true) {
+    const span = Array.from({ length: 2 * reach + 1 }, (_, index) => index - reach);
+    const steps = span.flatMap(down => span.map(across => down * width + across));
+    const left = Uint8Array.from(marked);
+    const found = [];
+    for (let at = 0; at < left.length; at += 1) {
+        if (!left[at]) continue;
+        const group = [at];
+        left[at] = 0;
+        for (let next = 0; next < group.length; next += 1) for (const step of steps) {
+            const there = group[next] + step;
+            if (!left[there] || !isJoined(at, there)) continue;
+            left[there] = 0;
+            group.push(there);
+        }
+        found.push(group);
+    }
+    return found;
+}
+
+/** Tells a filled box from a letter or mark: its color runs along all four sides and through at least half of it. */
+function isBar(group, width) {
+    const rows = group.map(at => Math.floor(at / width));
+    const columns = group.map(at => at % width);
+    const sides = [rows, columns].map(held => held.reduce(([low, high], each) => [Math.min(low, each), Math.max(high, each)], [Infinity, 0]));
+    const [tall, wide] = sides.map(([low, high]) => high - low + 1);
+    const along = (held, side) => held.filter(each => each === side).length;
+    return Math.min(tall, wide) >= SMALLEST_BAR && group.length >= (tall * wide) / 2
+        && sides[0].every(side => along(rows, side) >= wide * 0.9) && sides[1].every(side => along(columns, side) >= tall * 0.9);
+}
+
+const strongest = (colors, strengthOf) => colors.reduce((best, each) => (strengthOf(each) > strengthOf(best) ? each : best));
+
+/** Tells an emoji from a word or mark. The app draws those in one color and blends of it with the band, and an emoji in other shades too. */
+function isEmoji(colors, most) {
+    const full = most.map(channel => channel - BAND);
+    const along = rgb => full.reduce((sum, channel, offset) => sum + channel * (rgb[offset] - BAND), 0);
+    const isBlend = rgb => isNear(full.map(channel => BAND + (channel * along(rgb)) / along(most)), rgb, SAME_BLEND);
+    return colors.filter(rgb => !isBlend(rgb)).length > colors.length * LEAST_EMOJI_SHARE;
+}
+
+/** Counts the words, marks and bars the picture shows in each color between two rows. */
+export function countShown({ pixels, width }, { first, last }) {
+    const colorAt = at => [0, 1, 2].map(offset => pixels[(first * width + at) * 3 + offset]);
+    const places = Array.from({ length: (last - first + 1) * width }, (_, at) => at);
+    const shown = new Map();
+    const add = name => shown.set(name, (shown.get(name) ?? 0) + 1);
+    const inked = places.map(at => inkOf(colorAt(at)) > SAME_COLOR);
+    for (const bar of groups(inked, width, 1, (one, other) => isNear(colorAt(one), colorAt(other)))) {
+        const name = nameOf(colorAt(bar[0]));
+        if (!name || !isBar(bar, width)) continue;
+        add(`bar ${name}`);
+        for (const at of bar) inked[at] = false;
+    }
+    for (const mark of groups(inked.map((isInked, at) => isInked && inkOf(colorAt(at)) >= LEAST_HUED_INK), width, LETTER_GAP)) {
+        const colors = mark.map(colorAt);
+        const most = strongest(colors, chromaOf);
+        if (mark.length < SMALLEST_MARK || chromaOf(most) < HUED || nameOf(most)) continue;
+        add(isEmoji(colors, most) ? EMOJI_MARK : UNNAMED);
+        for (const at of mark) inked[at] = false;
+    }
+    const isHued = places.map(at => inked[at] && chromaOf(colorAt(at)) >= HUED && inkOf(colorAt(at)) >= LEAST_HUED_INK);
+    const isGray = places.map(at => inked[at] && chromaOf(colorAt(at)) < HUED && inkOf(colorAt(at)) >= LEAST_GRAY_INK);
+    for (const [marked, strengthOf] of [[isHued, chromaOf], [isGray, inkOf]]) for (const mark of groups(marked, width, LETTER_GAP)) {
+        if (mark.length < SMALLEST_MARK) continue;
+        add(nameOf(strongest(mark.map(colorAt), strengthOf)) ?? UNNAMED);
+    }
+    return shown;
+}
