@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 
 TURN_ORIGIN_KEY = "turnOrigin"
+TURN_ORIGIN_FIELD_TEXT = f'"{TURN_ORIGIN_KEY}":'
+PERSON_TURN_ORIGIN = "human"
 STARTED_TURN_ORIGIN = "host_synthetic"
 STARTED_BRIEF_OPENING = "Background (from the session that started this one)"
 STARTER_ID_PATTERN = re.compile(r"side-session-notes[\\/]+(local_[0-9a-f-]{36})")

@@ -115,6 +115,16 @@ def test_a_fork_a_person_opened_from_a_started_session_keeps_its_question(tmp_pa
     assert _stop(tmp_path, transcript, QUESTION) == {}
 
 
+def test_a_person_typing_in_a_started_session_keeps_the_question_for_that_turn(tmp_path: Path) -> None:
+    all_turns = [{"type": "user", "turnOrigin": each, "message": {}} for each in ("human", "peer")]
+    answer = {"type": "user", "message": {"content": [{"type": "tool_result"}]}}
+    typed = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, all_later_records=(all_turns[0], answer))
+    assert "updatedInput" not in _ask(tmp_path, typed)
+    assert _stop(tmp_path, typed, QUESTION) == {}
+    later = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, all_later_records=(*all_turns, answer))
+    assert "updatedInput" in _ask(tmp_path, later)
+
+
 def test_a_session_with_no_id_keeps_its_question(tmp_path: Path) -> None:
     transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, session_id=None)
     assert "updatedInput" not in _ask(tmp_path, transcript, session_id=None)
