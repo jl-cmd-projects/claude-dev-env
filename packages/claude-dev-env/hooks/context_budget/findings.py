@@ -354,7 +354,7 @@ def edit_findings(
     Returns:
         Findings present after the edit and absent before it. A reworded long
         line or a renamed long section is absent from the result while it is
-        no larger than the one it replaces.
+        no larger than the prior one.
     """
     if prior_text is None:
         return file_findings(policy, relative_path, post_text, None)
