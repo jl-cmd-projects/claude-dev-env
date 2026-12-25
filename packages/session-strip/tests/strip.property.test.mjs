@@ -6,7 +6,7 @@ import { closingRead } from '../hooks/redact.ts'
 import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, view, waitingOn } from '../hooks/strip.ts'
 import { planChange } from '../hooks/calls.ts'
 import { record } from '../hooks/journal.ts'
-import { EMPTY_JOURNAL, planIn } from '../hooks/steps.ts'
+import { EMPTY_JOURNAL, isTask, planIn } from '../hooks/steps.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -18,10 +18,11 @@ const id = fc.oneof(fc.constantFrom('1', '2', '3'), fc.string({ maxLength: 3 }))
 const position = fc.integer({ min: -2, max: 8 })
 const items = fc.array(fc.record({ title: text, status }), { maxLength: 8 })
 const event = fc.oneof(
-  fc.record({ kind: fc.constant('planned'), items }),
+  fc.record({ kind: fc.constant('planned'), items, isTodoList: fc.boolean() }),
   fc.record({ kind: fc.constant('moved'), isAdvance: fc.boolean(), done: fc.array(position, { maxLength: 3 }), start: position }),
   fc.record({ kind: fc.constant('taskAdded'), id, title: text }),
-  fc.record({ kind: fc.constant('taskChanged'), id, title: text, status }),
+  fc.record({ kind: fc.constant('taskChanged'), id, title: text, status, isHelper: fc.boolean() }),
+  fc.record({ kind: fc.constant('tasksFound'), tasks: fc.array(fc.record({ id, title: text, status }), { maxLength: 4 }) }),
   fc.record({ kind: fc.constant('actionStarted'), id, shape: fc.constant('run'), label: text, place: text, attempt: id }),
   fc.record({ kind: fc.constant('asked'), question: text }),
   fc.record({ kind: fc.constant('answered') }),
@@ -32,7 +33,7 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('judged'), outcome: fc.constantFrom('left', 'unknown', 'done') }),
 )
 const history = fc.array(event, { maxLength: 25 })
-const ON_PLAN = new Set(['planned', 'moved', 'taskAdded', 'taskChanged'])
+const ON_PLAN = new Set(['planned', 'moved', 'taskAdded', 'taskChanged', 'tasksFound'])
 const FRESH = { strip: EMPTY, journal: EMPTY_JOURNAL }
 const TICKED = { kind: 'moved', isAdvance: true, done: [], start: 0 }
 
@@ -90,7 +91,8 @@ holds('the step in hand is shown whenever there is room for it', screen, ([event
 })
 
 holds('steps stay well formed after any history and any list', fc.tuple(history, items), ([events, listed]) => {
-  for (const { steps } of [after(events), reduce(after(events), { kind: 'listed', items: listed })]) wellFormed(steps)
+  const numbered = listed.map((item, index) => ({ ...item, id: `plan:${index}` }))
+  for (const { steps } of [after(events), reduce(after(events), { kind: 'listed', items: numbered })]) wellFormed(steps)
 })
 
 function wellFormed(steps) {
@@ -99,8 +101,9 @@ function wellFormed(steps) {
   assert.ok(steps.filter(step => step.status === 'in_progress').length <= 1)
 }
 
-holds('a list sent whole shows only its own steps', fc.tuple(history, items), ([events, listed]) => {
-  assert.equal(after([...events, { kind: 'planned', items: listed }]).steps.length, listed.length)
+holds('a list sent whole shows only its own steps and the tasks', fc.tuple(history, items, fc.boolean()), ([events, listed, isTodoList]) => {
+  const tasks = after(events).steps.filter(isTask).length
+  assert.equal(after([...events, { kind: 'planned', items: listed, isTodoList }]).steps.length, listed.length + tasks)
 })
 
 holds('a question stays until the person replies or a new one replaces it', fc.tuple(history, event), ([events, last]) => {
@@ -144,7 +147,7 @@ holds('every distinct step is on screen or counted', fc.tuple(history, fc.intege
 })
 
 const anything = fc.anything({ maxDepth: 3 })
-const toolName = fc.oneof(fc.constantFrom('mcp__ccd_turn__update_plan', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'AskUserQuestion', 'Bash'), anything)
+const toolName = fc.oneof(fc.constantFrom('mcp__ccd_turn__update_plan', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'AskUserQuestion', 'Bash'), anything)
 const call = fc.record(
   { tool: toolName, items: anything, todos: anything, done: anything, start: anything, advance: anything, taskId: anything, subject: anything, status: anything, questions: anything },
   { requiredKeys: ['tool'] },
@@ -157,8 +160,8 @@ holds('no tool call, however malformed, can break the strip', fc.tuple(history, 
   view(question ? reduce(state, { kind: 'asked', question }) : state, true, 10)
 })
 
-holds("a helper agent's tool calls never touch the strip", fc.tuple(call, anything, fc.string()), ([raw, result, agentId]) => {
-  assert.equal(planChange({ ...raw, agentId }, { result }), null)
+holds("a helper agent's tool calls never touch the strip, except the tasks it makes and moves", fc.tuple(call, anything, fc.string()), ([raw, result, agentId]) => {
+  if (raw.tool !== 'TaskCreate' && raw.tool !== 'TaskUpdate') assert.equal(planChange({ ...raw, agentId }, { result }), null)
   assert.equal(questionAsked({ ...raw, agentId }), '')
 })
 
@@ -183,21 +186,21 @@ test('a question near the end of a reply is never reported as done', () => {
   }
 })
 
-test('done needs every step finished but the one the agent ended on', () => {
+test('done needs every step finished, but for the plan step the agent ended on', () => {
   fc.assert(
-    fc.property(fc.array(fc.constantFrom('pending', 'in_progress', 'completed'), { minLength: 1 }), statuses => {
-      const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ title: `step ${index}`, status })) })
+    fc.property(fc.array(fc.constantFrom('pending', 'in_progress', 'completed'), { minLength: 1 }), fc.constantFrom('plan', 'todo', 'task'), (statuses, source) => {
+      const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ id: `${source}:${index}`, title: `step ${index}`, status })) })
       const ended = [{ kind: 'finished', answer: 'Merged.', reason: 'answer' }, { kind: 'judged', outcome: 'done' }].reduce(reduce, state)
       const isDone = view(ended, false, 40)[0].text === HEADLINES.done
       const rest = statuses.filter(status => status !== 'completed')
-      assert.equal(isDone, rest.length === 0 || (rest.length === 1 && rest[0] === 'in_progress'))
+      assert.equal(isDone, rest.length === 0 || (source === 'plan' && rest.length === 1 && rest[0] === 'in_progress'))
     }),
     { numRuns: 3000 },
   )
 })
 
 test('a same-named unfinished step is never hidden behind a finished one', () => {
-  const state = reduce(EMPTY, { kind: 'listed', items: [{ title: 'A', status: 'completed' }, { title: 'A', status: 'pending' }] })
+  const state = reduce(EMPTY, { kind: 'listed', items: [{ id: 'plan:1', title: 'A', status: 'completed' }, { id: 'plan:2', title: 'A', status: 'pending' }] })
   assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.left, '○ A'])
 })
 
@@ -210,7 +213,7 @@ holds('a step ticked off when the turn reads done stays ticked when the plan cha
 })
 
 test('advancing skips a deleted step', () => {
-  const state = after([{ kind: 'planned', items: [{ title: 'A', status: 'deleted' }, { title: 'B', status: 'pending' }] }, TICKED])
+  const state = after([{ kind: 'planned', items: [{ title: 'A', status: 'deleted' }, { title: 'B', status: 'pending' }], isTodoList: false }, TICKED])
   assert.equal(state.steps[1].status, 'in_progress')
 })
 
@@ -439,7 +442,8 @@ const carrying = fc.constantFrom(
 )
 const secretEvent = fc.oneof(
   event.filter(made => made.kind !== 'waiting'),
-  fc.record({ kind: fc.constant('planned'), items: fc.array(fc.record({ title: carrying, status }), { maxLength: 4 }) }),
+  fc.record({ kind: fc.constant('planned'), items: fc.array(fc.record({ title: carrying, status }), { maxLength: 4 }), isTodoList: fc.boolean() }),
+  fc.record({ kind: fc.constant('tasksFound'), tasks: fc.array(fc.record({ id, title: carrying, status }), { maxLength: 4 }) }),
   fc.record({ kind: fc.constant('taskAdded'), id, title: carrying }),
   fc.record({ kind: fc.constant('taskChanged'), id, title: carrying, status }),
   fc.record({ kind: fc.constant('asked'), question: carrying }),
@@ -519,7 +523,7 @@ test('words after a long run of hidden lines still reach the small model', () =>
   assert.deepEqual({ isRead: said.includes('The deploy is still open.'), isMissingWords }, { isRead: true, isMissingWords: false })
 })
 
-const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((title, at) => ({ title, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
+const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((title, at) => ({ id: `plan:${at}`, title, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
 
 test('steps that differ only in what is hidden each keep a row', () => {
   assert.deepEqual(rows('Rotate password: A', 'Rotate password: B'), ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])

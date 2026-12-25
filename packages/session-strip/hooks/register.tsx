@@ -4,7 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
-import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import type { PlanChange } from './calls.ts'
+import { forget, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -23,9 +24,33 @@ function relist($: EngineInterface): Promise<unknown> {
   return relisted
 }
 
+let changes = 0
+let reading: Promise<void> = Promise.resolve()
+
+async function follow($: EngineInterface, change: PlanChange, seen: number): Promise<void> {
+  const isStale = change.kind === 'tasksFound' && seen !== changes
+  if (change.kind !== 'tasksFound') changes += 1
+  if (isStale || (await isUnknownTask($, change))) reading = findTasks($)
+  if (isStale) return
+  await note($, change)
+  await relist($)
+}
+
+async function findTasks($: EngineInterface): Promise<void> {
+  const seen = changes
+  const call = { tool: 'TaskList' } as const
+  const ran = await $.tool.call(call).catch(() => null)
+  const found = ran && planChange(call, ran)
+  if (seen !== changes) return findTasks($)
+  if (!found) return
+  await note($, found)
+  await relist($)
+}
+
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const { said, isMissingWords } = closingRead(answer)
   const label = said.trim() ? await $.model.classify(said, [FINISHED, LEFT]).catch(() => undefined) : undefined
+  await reading
   if (!isCurrent()) return
   const outcome = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
   if (outcome === 'done') {
@@ -53,10 +78,20 @@ export const register: Register = on => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
-    await restorePlan($, (await read($, state)).steps)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })
+    const { steps } = await read($, state)
+    const isRecorded = (await plannedSteps($)).length > 0
+    reading = findTasks($)
+    if (!isRecorded) reading = reading.then(() => restorePlan($, steps))
+    reading = reading.then(() => relist($)).then(() => undefined)
     return next(e)
+  })
+
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    reading = findTasks($)
+    return loaded
   })
 
   on('session.end', async ($, e, next) => {
@@ -73,8 +108,10 @@ export const register: Register = on => {
       await apply($, { kind: 'answered' })
       return answered
     }
+    const seen = changes
     const ran = await noteCall($, call, () => next(e))
-    if (planChange(call, ran)) await relist($)
+    const change = planChange(call, ran)
+    if (change) await follow($, change, seen)
     return ran
   })
 
@@ -97,7 +134,10 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
+      const isChecking = async () => turn === turns && standing(await read($, state), false) === 'checking'
+      const settle = () => judge($, e.answer, () => turn === turns)
+      if (await isChecking()) void settle().catch(() => undefined)
+      else void reading.then(isChecking).then(isLate => isLate && settle()).catch(() => undefined)
     }
     return next(e)
   })

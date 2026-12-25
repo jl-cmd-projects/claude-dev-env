@@ -3,8 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 
+import { record } from '../hooks/journal.ts'
+import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { PLUGIN, buttonsIn, cleanups, textIn, until } from './session.mjs'
+import { PLUGIN, buttonsIn, cleanups, sleep, textIn, until } from './session.mjs'
 import { agent, ask, bash, calls, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
@@ -73,6 +75,27 @@ export const register: Register = on => {
   })
 }
 `
+
+const oldSteps = (...steps) => `import { atom, update } from 'claude-code'
+import type { Register } from 'claude-code'
+
+const state = atom({ plugin: 'session-strip', key: 'state' } as const, { steps: [], ask: '', waits: 0, outcome: 'none' }, { shape: 'state-2' })
+const steps = ${JSON.stringify(steps.map(([content, status], index) => ({ id: String(index + 1), content, status })))}
+
+export const register: Register = on => {
+  on('turn.complete', async ($, e, next) => {
+    await update($, state, () => ({ steps, ask: '', waits: 0, waitingOn: '', outcome: 'done' }))
+    return next(e)
+  })
+}
+`
+
+const oldRecord = (...steps) => {
+  const planned = record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(([title, status]) => ({ title, status })), isTodoList: false })
+  return oldSteps(...steps)
+    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-1' })\nconst steps`)
+    .replace('    return next(e)', `    await update($, journal, () => (${JSON.stringify(planned)}))\n    return next(e)`)
+}
 
 describe('live strip', { concurrency: 8 }, () => {
   test('the terminal draws the headline above the prompt', { skip: !hasTmux() }, async t => {
@@ -147,8 +170,9 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(ROW.left)
   })
 
-  test('a closing message judged finished reads fully done and checks off the last step', async t => {
-    const set = await turn(t, [calls(todos(['Build it', 'completed'], ['Ship it', 'in_progress'])), says('Merged.')])
+  test('a closing message judged finished reads fully done and checks off the last plan step', async t => {
+    const items = [{ content: 'Build it', status: 'completed' }, { content: 'Ship it', status: 'in_progress' }]
+    const set = await turn(t, [calls({ name: 'mcp__ccd_turn__update_plan', input: { items } }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     await set.session.reads(`${ROW.done} ✓ Build it ✓ Ship it`)
   })
 
@@ -196,7 +220,7 @@ describe('live strip', { concurrency: 8 }, () => {
   })
 
   test('steps ticked off when it read done stay ticked through thanks and new work', async t => {
-    const set = await turn(t, [calls(createTask('Build it')), calls(updateTask('1', 'in_progress')), says('Merged.')], { tasks: 'task' })
+    const set = await turn(t, [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'Build it', status: 'in_progress' }] } }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate' })
     await set.session.reads(`${ROW.done} ✓ Build it`)
     set.model.script('#thanks', [says('Glad it helped.')])
     await set.session.ask('thanks #thanks')
@@ -212,6 +236,148 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('#finish', [calls(updateTask('1', 'completed')), says('Merged.')])
     await set.session.ask('finish it #finish')
     await set.session.reads(`${ROW.done} ✓ Kept from before`)
+  })
+
+  test('a task still in progress keeps the strip off green when the closing message reads finished', async t => {
+    const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Wait for the worker')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress')), says('Merged.')], { tasks: 'task' })
+    await set.session.reads(`${ROW.left} ✓ Build it ▶ Wait for the worker`)
+  })
+
+  test('a todo still in progress keeps the strip off green when the closing message reads finished', async t => {
+    const set = await turn(t, [calls(todos(['Build it', 'completed'], ['Wait for the worker', 'in_progress'])), says('Merged.')])
+    await set.session.reads(`${ROW.left} ✓ Build it ▶ Wait for the worker`)
+  })
+
+  test('a todo with the words of a plan step stays open when the closing message reads finished', async t => {
+    const plan = calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'Report', status: 'in_progress' }] } })
+    const set = await turn(t, [plan, calls(todos(['Report', 'in_progress'])), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
+    await set.session.reads(`${ROW.left} ▶ Report`)
+  })
+
+  test('reading the task list leaves a plan step the agent left open unmarked', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), calls({ name: 'TaskList', input: {} }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskList' })
+    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it`)
+  })
+
+  test('a task gives the mark back only to the plan step it interrupted', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const settings = { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' }
+    const tested = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), calls(updateTask('1', 'completed')), says('Merged.')]
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), ...tested], settings)
+    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it ✓ Test it`)
+  })
+
+  test('moving the plan on during a task checks off only the step the task interrupted', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const settings = { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' }
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Check it', status: 'pending' }, { content: 'Ship it', status: 'pending' }]
+    const during = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), plan({ advance: true }), calls(updateTask('1', 'completed')), says('Merged.')]
+    const set = await turn(t, [plan({ items }), plan({ start: 3 }), ...during], settings)
+    await set.session.reads(`${ROW.left} ▶ Build it ○ Check it ✓ Ship it ✓ Test it`)
+  })
+
+  test('moving the plan on leaves a todo that came after it open', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), calls(todos(['Wait for the worker', 'in_progress'])), plan({ advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
+    await set.session.reads(`${ROW.left} ▶ Wait for the worker`)
+  })
+
+  test('tasks made before the strip loaded are on the list', async t => {
+    const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task' })
+    await reload(set, CURRENT)
+    await set.session.reads(`${ROW.left} ○ Build it ○ Ship it`)
+    set.model.script('#again', [calls(updateTask('1', 'completed')), says('Merged.')])
+    await set.session.ask('now build it #again')
+    await set.session.reads(`${ROW.left} ✓ Build it ○ Ship it`)
+  })
+
+  test('a plan from an older version stays beside a finished task, and still gets checked off', async t => {
+    const before = [calls(createTask('Test it')), calls(updateTask('1', 'completed')), says('Merged.')]
+    const set = await turn(t, before, { ...watched(oldSteps(['Deploy it', 'in_progress'], ['Verify it', 'pending'])), tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' })
+    await reload(set, CURRENT)
+    await set.session.reads(`${ROW.left} ▶ Deploy it ○ Verify it ✓ Test it`)
+    set.model.script('#again', [calls({ name: 'mcp__ccd_turn__update_plan', input: { advance: true } }), says('Merged.')])
+    await set.session.ask('go on #again')
+    await set.session.reads(`${ROW.done} ✓ Deploy it ✓ Verify it ✓ Test it`)
+  })
+
+  test('a plan from an older version on its last step is checked off by the next finished turn', async t => {
+    const set = await turn(t, [says('Merged.')], watched(oldSteps(['Build it', 'completed'], ['Report', 'in_progress'])))
+    await reload(set, CURRENT)
+    set.model.script('#again', [says('Merged.')])
+    await set.session.ask('go on #again')
+    await set.session.reads(`${ROW.done} ✓ Build it ✓ Report`)
+  })
+
+  test('a plan the last version recorded is checked off by the next finished turn', async t => {
+    const set = await turn(t, [says('Merged.')], watched(oldRecord(['Build it', 'completed'], ['Report', 'in_progress'])))
+    await reload(set, CURRENT)
+    set.model.script('#again', [says('Merged.')])
+    await set.session.ask('go on #again')
+    await set.session.reads(`${ROW.done} ✓ Build it ✓ Report`)
+  })
+
+  const heldRead = {
+    held: '',
+    'held.cjs': "const fs = require('fs'); setInterval(() => fs.existsSync('held') || process.exit(0), 100)",
+    '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'TaskList', hooks: [{ type: 'command', command: 'node held.cjs' }] }] } }),
+  }
+
+  test('tasks from an older version finished during a slow read end on fully done', async t => {
+    const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), says('Merged.')], { ...watched(oldSteps(['Build it', 'pending'], ['Ship it', 'pending'])), tasks: 'task', files: heldRead })
+    await reload(set, CURRENT)
+    set.model.script('#again', [calls(updateTask('1', 'completed')), calls(updateTask('2', 'completed')), says('Merged.')])
+    await set.session.ask('finish both #again')
+    fs.rmSync(set.file('held'))
+    await set.session.reads(`${ROW.done} ✓ Build it ✓ Ship it`)
+  })
+
+  test('a slow read of earlier tasks keeps the strip checking until it lands', async t => {
+    const set = await turn(t, [calls(createTask('Build it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task', files: heldRead })
+    await reload(set, CURRENT)
+    set.model.script('#again', [says('Merged.')])
+    await set.session.ask('anything else #again')
+    await sleep(2_000)
+    assert.equal(await set.session.row(), ROW.checking)
+    fs.rmSync(set.file('held'))
+    await set.session.reads(`${ROW.left} ○ Build it`)
+  })
+
+  async function afterRefusedRead(t, code) {
+    const files = {
+      'refuse.cjs': `const fs = require('fs'); const code = ${code}; fs.writeFileSync('refused', ''); process.exit(code)`,
+      '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'TaskList', hooks: [{ type: 'command', command: 'node refuse.cjs' }] }] } }),
+    }
+    const set = await turn(t, [calls(createTask('Build it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task', files })
+    await reload(set, CURRENT)
+    await until('refused', () => fs.existsSync(set.file('refused')))
+    return set
+  }
+
+  test('a task the agent renames joins the list when a hook never lets the tasks be read', async t => {
+    const set = await afterRefusedRead(t, '2')
+    set.model.script('#again', [calls(updateTask('1', 'in_progress', { subject: 'Build it now' })), says('Merged.')])
+    await set.session.ask('now build it #again')
+    await set.session.reads(`${ROW.left} ▶ Build it now`)
+  })
+
+  test('a task the strip has not seen joins the list when the agent moves it', async t => {
+    const set = await afterRefusedRead(t, 'fs.existsSync(\'refused\') ? 0 : 2')
+    set.model.script('#again', [calls(updateTask('1', 'in_progress')), says('Merged.')])
+    await set.session.ask('now build it #again')
+    await set.session.reads(`${ROW.left} ▶ Build it`)
+  })
+
+  test("a helper's task joins the list when the agent moves it", async t => {
+    const set = await stage(t, { side: judged(FINISHED), tasks: 'task' })
+    set.model.script('#go', [calls(agent('Plan it', 'SUB1 plan', { run_in_background: false })), calls(updateTask('1', 'in_progress')), says('Merged.')])
+    set.model.script('SUB1', [calls(createTask('Build it')), says('Planned.')])
+    await set.session.ask(REQUEST)
+    await set.session.reads(`${ROW.left} ▶ Build it`)
   })
 
   test('the desktop plan tool fills and advances the list', async t => {
