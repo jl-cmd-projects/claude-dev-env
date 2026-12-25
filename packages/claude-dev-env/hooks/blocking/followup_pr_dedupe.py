@@ -329,7 +329,7 @@ def _gh_action_arguments(all_arguments: list[str], all_gh_words: list[str]) -> l
     all_own_arguments = all_arguments[index + len(all_gh_words) :]
     if _names_repository(all_own_arguments):
         return all_own_arguments
-    return [*all_own_arguments, *all_arguments[:index]]
+    return [*all_arguments[:index], *all_own_arguments]
 
 
 def prefix_repository(all_segment_tokens: list[str]) -> str | None:
@@ -366,7 +366,7 @@ def _gh_arguments(all_segment_tokens: list[str], all_arguments: list[str], all_g
         return None
     environment_repository = prefix_repository(all_segment_tokens)
     if environment_repository and not _names_repository(all_action_arguments):
-        return [*all_action_arguments, REPOSITORY_OPTION, environment_repository]
+        return [REPOSITORY_OPTION, environment_repository, *all_action_arguments]
     return all_action_arguments
 
 
@@ -391,8 +391,9 @@ def create_arguments(all_segment_tokens: list[str]) -> list[str] | None:
         ["git", "commit", "-m", "gh pr create"]           -> None
 
     A repository a root ``-R``/``--repo`` or a ``GH_REPO=`` prefix names
-    comes after the create's own options, and only when those name no repository,
-    so the last repository in the list is the one gh opens in.
+    comes before the create's own options, and only when those name no repository,
+    so any ``--`` end-of-options marker never hides it and the last repository
+    in the list is the one gh opens in.
     A shell variable, alias or function that holds the program name is not followed.
 
     Args:

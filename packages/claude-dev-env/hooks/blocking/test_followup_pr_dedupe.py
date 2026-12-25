@@ -98,6 +98,8 @@ def test_gh_pr_create_inline_body_is_denied() -> None:
     [
         "gh pr create -R a/b -R o/r --title t --body 'Follow-up to #7'",
         "gh -R a/b pr create --repo o/r --title t --body 'Follow-up to #7'",
+        "gh -R o/r pr create --title t --body 'Follow-up to #7' -- -R x/y",
+        "GH_REPO=o/r gh pr create --title t --body 'Follow-up to #7' -- -R x/y",
     ],
 )
 def test_a_repeated_repository_is_read_in_the_one_gh_opens_in(command: str) -> None:
@@ -460,10 +462,10 @@ def test_all_create_argument_lists_should_list_gh_and_script_creates_once_each()
     ("command", "expected_arguments"),
     [
         ("gh pr new --title t", ["--title", "t"]),
-        ("gh -R o/r pr create --title t", ["--title", "t", "-R", "o/r"]),
+        ("gh -R o/r pr create --title t", ["-R", "o/r", "--title", "t"]),
         ("gh --repo o/r pr create", ["--repo", "o/r"]),
         ("gh --repo=o/r pr new", ["--repo=o/r"]),
-        ("GH_REPO=o/r gh pr create --title t", ["--title", "t", "--repo", "o/r"]),
+        ("GH_REPO=o/r gh pr create --title t", ["--repo", "o/r", "--title", "t"]),
         ("env GH_REPO=o/r gh pr create", ["--repo", "o/r"]),
         ("GH_REPO=x/y gh pr create --repo o/r", ["--repo", "o/r"]),
         ("python3.11 pull_request.py create --title t", ["--title", "t"]),
@@ -502,10 +504,10 @@ def test_all_create_argument_lists_should_skip_text_that_runs_no_create(command:
 
 def test_create_arguments_should_read_one_segment() -> None:
     assert dedupe.create_arguments(["GH_REPO=o/r", "gh", "pr", "new", "--head", "h"]) == [
-        "--head",
-        "h",
         "--repo",
         "o/r",
+        "--head",
+        "h",
     ]
     assert dedupe.create_arguments(["gh", "pr", "view"]) is None
 
