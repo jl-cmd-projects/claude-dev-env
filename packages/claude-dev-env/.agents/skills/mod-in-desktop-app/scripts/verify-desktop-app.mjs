@@ -7,17 +7,16 @@
  * filled bar the mod asks for in each color, and the ones on screen.
  *
  * The tool calls a mod needs before it has something to draw are in its own e2e/desktop-app.json.
- * With no --mod, every package that has that file runs.
+ * With no --mod, every mod in packages/ under the current folder that has that file runs.
  *
- * Usage: node .agents/skills/verify/scripts/verify-desktop-app.mjs doctor
- *        node .agents/skills/verify/scripts/verify-desktop-app.mjs run [--mod <folder>] [--app <version>]... [--out <folder>]
+ * Usage: node verify-desktop-app.mjs doctor
+ *        node verify-desktop-app.mjs run [--mod <folder>] [--app <version>]... [--out <folder>]
  */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { capture, EDGE_COLOR, engineFor, readPicture, releases, TOOLS, unpack } from './desktop-app/app.mjs';
@@ -25,7 +24,6 @@ import { bandRows, countAsked, countShown } from './desktop-app/colors.mjs';
 
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
-const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), '../../../../packages');
 const CALLS_FILE = join('e2e', 'desktop-app.json');
 
 function doctor() {
@@ -104,9 +102,10 @@ const { positionals: [command], values } = parseArgs({
 });
 if (command === 'doctor') process.exitCode = doctor() ? 0 : 1;
 else if (command === 'run') {
-    const mods = values.mod ? [resolve(values.mod)] : globSync(join(PACKAGES, '*', CALLS_FILE)).map(file => resolve(file, '../..'));
+    const mods = values.mod ? [resolve(values.mod)] : globSync(join('packages', '*', CALLS_FILE)).map(file => resolve(file, '../..'));
     const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), 'desktop-app-proof-'));
     let isShown = mods.length > 0;
+    if (!isShown) console.error(`No packages/*/${CALLS_FILE} under ${process.cwd()}. Name a mod with --mod <folder>.`);
     for (const mod of mods) isShown = (await run(mod, values.app, join(out, basename(mod)))) && isShown;
     process.exitCode = isShown ? 0 : 1;
 } else {
