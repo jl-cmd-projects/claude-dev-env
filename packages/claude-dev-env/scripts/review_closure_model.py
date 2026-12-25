@@ -37,10 +37,11 @@ A review bot rewrites its summary comment on each pass, and any new finding it
 has arrives as a review thread or a new comment, so its edit alone reopens
 nothing. A bot notice carries a skip note, a pointer to an updated summary, a
 verdict mirror, a description of the change, a placeholder posted while the bot
-reviews, or a review that found nothing, and never a finding, so it waits on
-nobody. A restack note, posted when the automatic restack after a base merge
-failed, is a notice once the pull request targets the default branch. While
-the base is another branch, it waits on the driver.
+reviews, a note that a trial ends soon, or a review that found nothing, and
+never a finding, so it waits on nobody. A restack note, posted when the
+automatic restack after a base merge failed, is a notice once the pull request
+targets the default branch. While the base is another branch, it waits on the
+driver.
 """
 
 from __future__ import annotations
