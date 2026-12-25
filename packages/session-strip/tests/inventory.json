@@ -208,6 +208,13 @@
     "a finished step of a plan you stopped is no part of the next request (${next})",
     "with no plan, work that was cut off, failed or still runs is not checked off"
   ] },
+  { "behaviour": "a line cut short never says the opposite of the step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a line cut short never says the opposite of the step"] },
+  { "behaviour": "a reply after a finished plan does not say it is finishing up", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a reply after a finished plan does not say it is finishing up"] },
+  { "behaviour": "a slash command names the new work while an old step is still open", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a slash command names the new work while an old step is still open"] },
+  { "behaviour": "a commit is no check, and a deploy is the change", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a commit is no check, and a deploy is the change"] },
+  { "behaviour": "after a stopped plan, going on starts the moves again and a new list leaves the old steps out", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["after a stopped plan, going on starts the moves again and a new list leaves the old steps out"] },
+  { "behaviour": "the moves make way for steps that wrap", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["the moves make way for steps that wrap"] },
+  { "behaviour": "how to talk to the person never becomes the work or the goal", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["how to talk to the person never becomes the work or the goal"] },
   { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
   { "behaviour": "clearing the chat takes the line, the moves and the goal away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line, the moves and the goal away"] },

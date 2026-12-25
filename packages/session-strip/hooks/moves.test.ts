@@ -17,7 +17,7 @@ const asked = (said: string, isCommand = false): JournalEvent => {
   return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
 const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })), isTodoList: false })
-const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
+const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: shape === 'run' ? 'Run the tests' : 'Read login.ts', place: 'Code', attempt: id })
 const labels = (journal: Journal): string[] => movesOf(journal, true).map(move => move.label)
 const marks = (journal: Journal, isWorking = true): string[] => movesOf(journal, isWorking).map(move => move.mark)
 
@@ -169,7 +169,7 @@ test('with no plan the moves are three different actions that follow the work', 
   expect(marks(changed)).toEqual(['done', 'now', 'planned'])
   const checked = run([acted('run', 'e')], changed)
   expect(marks(checked)).toEqual(['done', 'done', 'now'])
-  expect(marks(checked, false)).toEqual(['done', 'done', 'done'])
+  expect(marks(checked, false)).toEqual(['done', 'done', 'planned'])
   expect(movesOf(checked, true).map(move => move.steps.map(step => step.actions.map(action => action.id)))).toEqual([[['a', 'b']], [['c', 'd']], [['e']]])
   expect(movesOf(checked, true).map(stepMarksOf)).toEqual([['done'], ['done'], ['now']])
   expect(movesOf(start, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])

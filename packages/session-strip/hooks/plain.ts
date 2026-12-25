@@ -107,11 +107,15 @@ function cutToFit(words: readonly string[], most: number): string {
   if (words.length <= most) return words.join(' ').replace(TRAILING_MARK, '')
   const cut = words.slice(0, most)
   const joint = cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase()))
-  const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
+  const whole = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
+  const from = whole.findIndex(word => /^from$/i.test(word))
+  const isHalfMove = from !== -1 && words.slice(whole.length).some(word => /^to$/i.test(word))
+  const kept = isHalfMove ? whole.slice(0, from) : whole
   while (kept.length > 1 && (isHanging(kept.at(-1)) || HALF_SAID.test(kept.at(-1) ?? ''))) kept.pop()
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
+const VERSION = /^v?\d+(?:\.\d+)+$/i
 const COUNTED = /^[~≈<>]?\d[\d,]*(?:(?:\.\d+)?[km]|[-\u2013]\d+)?\+?$/i
 const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|ms|px|[kmg]b|pixel|point|percent|am|pm|cent|dollar|euro|pound)s?\W*$/i
 const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
@@ -143,7 +147,7 @@ function isNamed(words: readonly string[], index: number): boolean {
 
 function isValue(words: readonly string[], index: number): boolean {
   const [word = '', next = ''] = words.slice(index)
-  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && !isNumber(words[index - 2]) && (next === '' || (isJoining(next) && !LINK.test(next)))
+  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && (!isNumber(words[index - 2]) || /^from$/i.test(words[index - 3] ?? '')) && (next === '' || (isJoining(next) && !LINK.test(next)) || isNumber(words[index + 2]) && /^from$/i.test(words[index - 1] ?? '') && /^to$/i.test(next))
   return isSetting || MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(words.slice(index, index + 4).join(' ')) || isNamed(words, index)
 }
 
@@ -180,6 +184,8 @@ const COUNT = new RegExp(`(?:[,;:(]|\\bout of|\\s[-\\u2013\\u2014]{1,2})\\s+~?(?
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
 const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
+const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
+const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
 
@@ -197,7 +203,7 @@ function untechnical(said: string): string[] {
   const words = (redact(said).replace(AT_LEAST, '').split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
-  const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
+  const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
   if (technicalAt === -1) return words
   const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
   while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
@@ -206,7 +212,10 @@ function untechnical(said: string): string[] {
 
 export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
 
-export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
+export function bigPicture(said: string, most: number): string {
+  const short = fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
+  return SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short) ? '' : short
+}
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
 const CLAUSE = String.raw`(?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+`
@@ -263,7 +272,7 @@ function isReport(said: string): boolean {
 
 export const isNews = (said: string): boolean => NUDGE.test(said) || isReport(said)
 
-const FOR_ME = /^(\S+ )(?:me|us) (?=(?:a|an|some|the)\b)/i
+const FOR_ME = /^((?:build|compile|create|design|draft|draw|find|generate|make|prepare|write) )(?:me|us) (?=(?:a|an|some|the)\b)(?!an? (?:\w+ )?(?:admin|administrator|editor|member|moderator|owner|user)\b)/i
 
 type Order = { asked: string; object: readonly string[]; isClear: boolean }
 

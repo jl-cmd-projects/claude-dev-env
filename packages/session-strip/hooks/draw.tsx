@@ -5,7 +5,7 @@ import { isOpen, pageSize, pressClose, pressMove, showMore, shownOf } from './dr
 import type { Shown } from './drill.ts'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
-import { clip } from './text.ts'
+import { clip, rowsTaken } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -19,7 +19,6 @@ const GOAL_GLYPH = '⚑'
 const OPEN_GLYPH = '▾'
 const INDENT = 2
 const MARK_CELLS = 2
-const FIRST_WIDE_CHARACTER = '\u2e80'
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
 const NARROW = 72
@@ -31,8 +30,8 @@ const MARKS: Record<Mark, Sign> = {
   planned: { glyph: '○', ink: 'inactive' },
 }
 
-const movesIn = ({ journal, isWorking, isDone, isUnfinished }: Scene): MoveView[] =>
-  movesOf(journal, isWorking, isUnfinished).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
+  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)
@@ -83,24 +82,7 @@ function moveButton(table: Table, scene: Scene, move: MoveView, width: number): 
   return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
 }
 
-const cellsOf = (word: string): number => [...word].reduce((sum, each) => sum + (each >= FIRST_WIDE_CHARACTER ? 2 : 1), 0)
-
-function rowsAt(words: string, width: number): number {
-  let rows = 1
-  let used = 0
-  for (const word of words.split(/\s+/).filter(Boolean)) {
-    const size = cellsOf(word)
-    const joined = used === 0 ? size : used + 1 + size
-    if (joined <= width) used = joined
-    else {
-      rows += (used === 0 ? 0 : 1) + Math.ceil(size / width) - 1
-      used = size % width || width
-    }
-  }
-  return rows
-}
-
-const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + rowsAt(step.title, width), 0)
+const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + rowsTaken(step.title, width), 0)
 
 type Fitting = Shown & { isCut: boolean }
 
