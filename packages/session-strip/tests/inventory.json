@@ -72,6 +72,7 @@
     "a password in a step and in the closing message reaches neither the row nor the small model",
     "a password held by its own tag is hidden on the row and from the small model",
     "a very long secret in its own tag is hidden from its first line",
+    "a password that starts with a sign and a curly quote is hidden",
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
     "a description only the hider knows as secret gives way to the task type",
