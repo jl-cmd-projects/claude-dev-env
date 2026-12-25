@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
@@ -139,7 +139,7 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
-      await Promise.all([apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
+      await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
     } else await track($, held => heard(held, e.text))
     return holdPrompt(e, () => next(e))
   })

@@ -101,6 +101,95 @@ describe('live terminal: a person at the keyboard', { concurrency: 4, skip: !has
     await terminal.shows(/💬 Ready for your message/, 100)
   })
 
+  test('a question stays on the row when the person asks something else', async t => {
+    const asked = /✋ I need you[^→]*→ .*publish it to the live site now\?/
+    const { model, terminal } = await atTheKeyboard(t, [says('The site is built. Should I publish it to the live site now?')])
+    await terminal.shows(asked)
+    model.script('#aside', [says('It is a quarter past nine.')])
+    await terminal.type('what time is it #aside')
+    await terminal.shows(/It is a quarter past nine/)
+    await terminal.shows(asked)
+    model.script('#date', [says('It is a Monday.')])
+    await terminal.type('and which day is it #date')
+    await terminal.shows(/It is a Monday/)
+    await terminal.shows(asked)
+    model.script('#yes', [says('The site is live.')])
+    await terminal.type('yes, go ahead #yes')
+    await terminal.shows(/✅ Fully done/)
+  })
+
+  test('a reply that sounds like a question and holds an answer clears the question', async t => {
+    const { model, terminal } = await atTheKeyboard(t, [says('The site is built. Should I publish it to the live site now?')])
+    for (const [index, answer] of ['when the tests are green', 'should we wait for Bob?', 'what time is it, and yes publish it', 'ok, how long will it take?', 'Ok. When will it be live?'].entries()) {
+      await terminal.shows(/✋ I need you/)
+      model.script(`#answer${index}`, [says(`All set ${index}.`)])
+      await terminal.type(answer.replace(/\??$/, ` #answer${index}$&`))
+      await terminal.shows(/✅ Fully done/)
+      model.script(`#next${index}`, [says('Should I publish the next one?')])
+      await terminal.type(`carry on #next${index}`)
+    }
+  })
+
+  test('a question with an offer in it still asks', async t => {
+    const { terminal } = await atTheKeyboard(t, [says('Would you like me to merge it, or is there anything else you want to change?')])
+    await terminal.shows(/✋ I need you[^→]*→ Would you like me to merge it/)
+  })
+
+  test('a question is found above the choices it offers', async t => {
+    const choices = ['Red', 'Orange', 'Green', 'Blue', 'Violet'].map((each, index) => `${index + 1}. ${each}`)
+    const { terminal } = await atTheKeyboard(t, [says(['Which color should I use?', '', ...choices].join('\n'))])
+    await terminal.shows(/✋ I need you[^→]*→ Which color should I use\?/)
+  })
+
+  test('a question above its choices is found when the agent adds which one it would pick', async t => {
+    const choices = ['Red', 'Orange', 'Green', 'Blue', 'Violet'].map(each => `- ${each}`)
+    const report = ending => says(['Which color should I use?', '', ...choices, '', ending].join('\n'))
+    const { model, terminal } = await atTheKeyboard(t, [report('I would suggest blue.')])
+    for (const [index, ending] of ["I'd go with blue.", '**My recommendation:** blue.', 'Reply with a number.'].entries()) {
+      await terminal.shows(/✋ I need you[^→]*→ Which color should I use\?/)
+      model.script(`#clear${index}`, [says(`All set ${index}.`)])
+      await terminal.type(`green #clear${index}`)
+      await terminal.shows(/✅ Fully done/)
+      model.script(`#next${index}`, [report(ending)])
+      await terminal.type(`carry on #next${index}`)
+    }
+    await terminal.shows(/✋ I need you[^→]*→ Which color should I use\?/)
+  })
+
+  test('a question the report answers itself asks for nothing', async t => {
+    const callers = ['Shop', 'Basket', 'Search', 'Menu', 'Footer'].map(each => `- ${each} used it`)
+    const { model, terminal } = await atTheKeyboard(t, [says(['Should we keep the old way in?', '', ...callers, '', 'No. I removed it.'].join('\n'))])
+    await terminal.shows(/✅ Fully done/)
+    const answers = ['Red', 'Orange', 'Green', 'Blue', 'Violet'].map(each => `- ${each} suits one page`)
+    model.script('#report', [says(['The comparison is finished.', '', '## Which one should you pick?', '', ...answers].join('\n'))])
+    await terminal.type('write the report #report')
+    await terminal.shows(/The comparison is finished/)
+    await terminal.shows(/✅ Fully done/)
+  })
+
+  test('an offer of more help is no question', async t => {
+    const { terminal } = await atTheKeyboard(t, [says('Two plus two is four. Anything else I can help with?')])
+    await terminal.shows(/✅ Fully done/)
+  })
+
+  test('a long question keeps the part that asks', async t => {
+    const long = 'I found forty-seven old product descriptions in the shop that still name the warranty we ended last spring, so should I rewrite them all or leave them alone?'
+    const { terminal } = await atTheKeyboard(t, [says(long)])
+    await terminal.shows(/→ I found .*… .*rewrite them all or leave them alone\?/)
+  })
+
+  test('the question shows when more is said after it', async t => {
+    const said = 'Should I publish it to the live site now? I would wait until tomorrow, because the shop is busy tonight and going back takes twenty minutes.'
+    const { terminal } = await atTheKeyboard(t, [says(said)])
+    await terminal.shows(/✋ I need you[^→]*→ Should I publish it to the live site now\?/)
+  })
+
+  test('a finished list with a question in it asks for nothing', async t => {
+    const items = ['Header', 'Footer', 'Menu', 'Search', 'Basket'].map(each => `- ${each} fixed`)
+    const { terminal } = await atTheKeyboard(t, [says(['Everything is finished.', '', '**What changed?**', '- Does the page load? Yes.', ...items].join('\n'))])
+    await terminal.shows(/✅ Fully done/)
+  })
+
   const plan = calls(todos(['Read the login', 'completed'], ['Rebuild the login', 'in_progress'], ['Ship the login', 'pending']))
   const stoppedPlan = async t => {
     const set = await atTheKeyboard(t, [plan, { hold: new Promise(() => {}) }])
