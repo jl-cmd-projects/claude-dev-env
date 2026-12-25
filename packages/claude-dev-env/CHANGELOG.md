@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.222.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.0...claude-dev-env-v8.222.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** set a stopped plan aside until the agent picks it up ([#3273](https://github.com/jl-cmd-projects/claude-dev-env/issues/3273)) ([c8aa965](https://github.com/jl-cmd-projects/claude-dev-env/commit/c8aa965e260ac880949caa00a280ee575c45e7db))
+
 ## [8.222.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.2...claude-dev-env-v8.222.0) (2026-12-25)
 
 
