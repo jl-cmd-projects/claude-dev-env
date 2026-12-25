@@ -38,12 +38,12 @@ ALL_IMPORT_ENDINGS = (
 BUILT_SUFFIX = ".js"
 COMMENT_PATTERN = re.compile(r"//[^\n]*(?:\n|\Z)|/\*(?:[^*]|\*(?!/))*\*/")
 LEADING_PIECE_PATTERN = re.compile(
-    rf"[\s;]+|#![^\n]*|{COMMENT_PATTERN.pattern}|['\"]use \w+['\"]"
+    rf"[\s;\ufeff]+|#![^\n]*|{COMMENT_PATTERN.pattern}|'use \w+'|\"use \w+\""
     r"|(?:import|export)\b"
     rf"(?:(?P<names>(?:{COMMENT_PATTERN.pattern}"
-    r"|(?!\b(?:import|export)\b)[^'\"`;()=/])*?)\bfrom\b)?"
+    r"|(?!\b(?:import|export)\b)[^'\"`;()=/<>])*?)\bfrom\b)?"
     rf"(?:\s|{COMMENT_PATTERN.pattern})*['\"](?P<path>[^'\"\n]+)['\"]"
-    r"(?:\s*with\s*\{[^{}]*\})?"
+    r"(?:\s*with\s*\{\s*type\s*:\s*(?:'\w+'|\"\w+\")\s*,?\s*\})?"
 )
 TYPE_NAMES_PATTERN = re.compile(
     r"\s+type\s*(?:[{*]|\s[\w$])"

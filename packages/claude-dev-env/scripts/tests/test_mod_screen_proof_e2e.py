@@ -127,7 +127,7 @@ _STAND_INS = {
     "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
 _LEADING_LINES_THAT_LOAD_NO_FILE = (
-    "#!/usr/bin/env node",
+    "\ufeff#!/usr/bin/env node",
     "'use strict'",
     "import type { Row } from './braces.ts'",
     "import type Rows from './single.ts'",
@@ -154,6 +154,7 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "export * from './spread-on.ts'",
 )
 _LINES_BELOW_CODE = (
+    "import marks from 'marks' with {\n  type: 'json', // } import './clause.ts'\n}",
     "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
     "/* import './closed.ts' */",
     "type Look = typeof import('./queried.ts')",
