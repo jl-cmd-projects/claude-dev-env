@@ -8,11 +8,6 @@ def test_template_path_names_the_packaged_template_file() -> None:
     assert artifact_template_pointer_constants.ARTIFACT_TEMPLATE_PATH.parent.joinpath("README.md").is_file()
 
 
-def test_html_plan_readme_path_names_the_packaged_readme_and_house_stylesheet() -> None:
-    assert artifact_template_pointer_constants.HTML_PLAN_TEMPLATE_README_PATH.is_file()
-    assert artifact_template_pointer_constants.HTML_PLAN_TEMPLATE_README_PATH.parent.joinpath("house.css").is_file()
-
-
 def test_every_exported_name_resolves_to_a_module_attribute() -> None:
     all_missing_names = [
         each_name
@@ -27,8 +22,5 @@ def test_every_template_path_sits_under_the_package_root() -> None:
     package_root = artifact_template_pointer_constants.PACKAGE_ROOT_DIRECTORY
 
     assert (package_root / "hooks" / "hooks_constants").is_dir()
-    for each_path in (
-        artifact_template_pointer_constants.ARTIFACT_TEMPLATE_PATH,
-        artifact_template_pointer_constants.HTML_PLAN_TEMPLATE_README_PATH,
-    ):
-        assert each_path.relative_to(package_root).parts[:2] == ("docs", "templates")
+    template_path = artifact_template_pointer_constants.ARTIFACT_TEMPLATE_PATH
+    assert template_path.relative_to(package_root).parts[:2] == ("docs", "templates")

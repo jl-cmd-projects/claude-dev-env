@@ -8,7 +8,6 @@ Find the ask first. A live page and a drawn page have no template. Every other p
 | A status or progress report on one piece of work, an explainer, one flow, one comparison, or a map of how things connect. Also any ask for "only visuals" or "no words" | No template: see [Draw it fresh](#draw-it-fresh) |
 | A tracker, board, review page or dashboard that lists many items for people to read and click | The work tracker, built from a JSON file: see [Fill in the tracker](#fill-in-the-tracker) |
 | Questions a person must answer, each with its own background, choices and notes. Also any ask for option cards | [`decision.html`](decision.html) |
-| A plan or evidence in several parts, where each claim opens to its reasons | [html-plan](../html-plan/README.md) |
 | A plan shown as pictures, with decisions and notes the reader sends back | The `/visual-plan` command |
 
 Four pages have their own skill, which fills them: `agent-status-page` for one agent's live progress, `agent-hub` for every session on this computer, `work-board` for every channel's open items, and `pr-visual` for what a pull request changes.

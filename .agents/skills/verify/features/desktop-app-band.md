@@ -34,12 +34,13 @@ Preconditions:
 - **Give the mod its steps.** Write them in the mod's own `e2e/desktop-app.json`. The file holds a list of tool calls, each with `tool` and the tool's own inputs: `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. The picture is taken after the last call ends. Calls that take over two minutes in all fail the run.
 - **Read `app-words`.** A line such as `FAIL success: the mod asks for 13, the app shows 1` names the color the app lost. `text` holds the uncolored words and `inactive` the dim ones, so a lost color shows there too, as words the mod did not ask for. A line that starts with `bar` counts filled bars.
 - **Look at each picture.** Open every `<mod>/<release>.png` in the evidence folder and compare it with what the mod should show. The driver counts words. It cannot read them, and it passes two marks with swapped colors, a word cut short, an emoji of two parts such as `🚬` or two touching marks in colors the driver does not know, either one in place of a lost emoji, a last word the app turns into `…`, bold or larger text drawn plain, and a wrong layout.
-- **Proof.** Keep the printed evidence folder. It holds the pictures and `proof.json`, with the tree Claude Code sent to each release. When one release cannot run, its error is in there too, and the others still run.
+- **Proof.** Keep the printed evidence folder. It holds the pictures and `proof.json`, with the tree Claude Code sent to each release. When one release cannot run, its error is in there too, and the others still run. When the first run cannot download the app or Claude Code, every release holds that error. When the package index itself cannot be read, the run stops with that error and writes no `proof.json`.
 - **Compare words with care when the mod has a running clock.** The output then says that the mod kept changing. The counts still match the picture, and a word in the tree can be a moment older or newer than the one on screen.
 
 ## Gotchas
 
 - The two pink lines are the driver's own. They mark where the mod's row begins and ends.
+- The newest app asks a new user what work they do. The throwaway home holds a settings file like the one an earlier run leaves, so the app opens a session at once.
 - The driver reads only the row above the message box. For a pane, a status line or a message row, teach the driver to read that place first.
 - The prompt goes to an address where nothing answers, so the turn stays in progress. The mod, Claude Code and the app are the shipped ones, and no reply is made up. A state that needs a finished reply is out of reach.
 - Releases before the newest run on the Claude Code build that the newest one downloads. The proof names it.
