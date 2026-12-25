@@ -19,7 +19,7 @@ const STEPS = '▶ Find the bug ○ Rebuild the form ○ Test on phones ○ Tell
 
 async function working(t, replies, { say = REQUEST, marker = '#go', ...options } = {}) {
   const set = await stage(t, options)
-  set.model.script(marker, [...replies, set.held().reply])
+  set.model.script(marker, [...replies.map(reply => (typeof reply === 'function' ? reply(set) : reply)), set.held().reply])
   set.session.say(say)
   await set.reaches(replies.length, marker)
   return set
@@ -44,10 +44,27 @@ async function pressed(set, tree, index) {
   return set.session.render(WORKING)
 }
 
+const stepping = (set, options) => async (tree, prefix, index = 0) => {
+  const button = buttonsIn(tree, prefix)[index]
+  assert.ok(button, `no ${prefix} in: ${textIn(tree)}`)
+  await set.session.press(button)
+  return set.session.render(options)
+}
+
+function keeps(before, after) {
+  const left = unmarked(textIn(after)).split(' ')
+  for (const word of unmarked(textIn(before)).split(' ')) {
+    const at = left.indexOf(word)
+    assert.ok(at !== -1, `"${word}" went from: ${textIn(after)}`)
+    left.splice(at, 1)
+  }
+}
+
 async function opened(set, index, options = TALL) {
   await set.session.drawn((_, tree) => movesIn(tree).includes('▶'), options)
   return set.session.pressKey('move:', index, options)
 }
+
 describe('live moves', { concurrency: 8 }, () => {
   for (const surface of ['desktop', 'vscode', 'mobile'])
     test(`the line under working says what the current step is on ${surface}`, async t => {
@@ -727,7 +744,7 @@ describe('live moves', { concurrency: 8 }, () => {
     tree = await set.session.pressKey('move:', 0, WORKING)
     assert.deepEqual(dotsIn(tree).map(dot => dot.props.label), ['⌕', '✕', '✎', '⑂'])
     const closed = textIn(tree)
-    for (const [index, words] of ['✓ Read form.ts', '✕ Run the tests failed', '✓ Edit form.ts', '✓ Helper: Trace it'].entries()) {
+    for (const [index, words] of ['✓ Reading', '✕ Run the tests failed', '✓ Making changes', '✓ Helper: Trace it'].entries()) {
       tree = await pressed(set, tree, index)
       assert.ok(textIn(tree).includes(words), textIn(tree))
       assert.deepEqual(fadedIn(tree), [0, 1, 2, 3].map(each => each !== index))
@@ -760,13 +777,59 @@ describe('live moves', { concurrency: 8 }, () => {
     assert.equal(dotsIn(tree).length, 1, textIn(tree))
   })
 
-  test('a step with more dots than fit shows the newest 24', async t => {
-    const set = await working(t, [calls(todos(...PLAN)), calls(...Array.from({ length: 30 }, (_, index) => bash(`touch page${index}`, `Save page ${index}`)))])
-    const tree = await set.session.pressKey('move:', 0, WORKING)
-    assert.equal(dotsIn(tree).length, 24)
-    const words = textIn(await pressed(set, tree, 0))
-    assert.ok(words.includes('✓ Save page 6'), words)
-  })
+  for (const surface of SURFACES)
+    test(`a long run stacks, opens and folds, and Earlier brings back an early failure on ${surface}`, async t => {
+      const many = Array.from({ length: 30 }, (_, index) => bash(`ls ${index} || true`, `Look at page ${index}`))
+      const set = await working(t, [calls(todos(...PLAN)), calls(bash('false', 'Run the tests')), calls(...many)], { surface })
+      await set.session.drawn(words => words.includes('▶ Find bug'), WORKING)
+      for (const columns of [100, 30]) {
+        const options = { ...TALL, columns }
+        const press = stepping(set, options)
+        const shut = await set.session.pressKey('move:', 0, options)
+        assert.equal(dotsIn(shut).length, 0)
+        assert.deepEqual(buttonsIn(shut, 'run:').map(tile => tile.props.label), ['⌕…'])
+        const older = await press(shut, 'earlier:')
+        assert.deepEqual(dotsIn(older).map(dot => dot.props.label), ['✕'])
+        assert.equal(buttonsIn(older, 'earlier:').length, 0)
+        assert.ok(textIn(await press(older, 'dot:')).includes('✕ Run the tests failed'))
+        await press(await set.session.render(options), 'dot:')
+        const unfolded = await press(await set.session.render(options), 'run:')
+        assert.equal(dotsIn(unfolded).length, 31)
+        const folded = await press(unfolded, 'fold:')
+        assert.deepEqual([dotsIn(folded).length, buttonsIn(folded, 'run:').length], [1, 1])
+        await set.session.pressKey('close', 0, options)
+      }
+    })
+
+  for (const surface of SURFACES)
+    test(`a step title opens its detail and a part its actions, and no press removes a word on ${surface}`, async t => {
+      const reads = set => calls(read(set.file('one.ts')), read(set.file('two.ts')))
+      const learned = { say: 'The form breaks when the name is empty.', tools: [bash('false', 'Run the tests')] }
+      const set = await working(t, [calls(todos(...PLAN)), reads, learned], { surface, files: { 'one.ts': 'a\n', 'two.ts': 'a\n' } })
+      await set.session.drawn(words => words.includes('▶ Find bug'), WORKING)
+      for (const columns of [100, 30]) {
+        const options = { ...TALL, columns }
+        const press = stepping(set, options)
+        const shut = await set.session.pressKey('move:', 0, options)
+        const detail = await press(shut, 'step:')
+        keeps(shut, detail)
+        assert.ok(textIn(detail).includes('▶ Find the bug ▾'), textIn(detail))
+        assert.ok(textIn(detail).includes('Find the bug Learned: The form breaks when the name is empty. ✓ Read'), textIn(detail))
+        assert.ok(textIn(detail).includes('✕ Run the tests failed'), textIn(detail))
+        const part = await press(detail, 'part:')
+        keeps(detail, part)
+        assert.deepEqual(buttonsIn(part, 'action:').map(action => action.props.label), ['Reading', 'Reading'])
+        const lit = await press(part, 'action:', 1)
+        keeps(part, lit)
+        assert.ok(textIn(lit).includes('✓ Reading Find the bug'), textIn(lit))
+        const unlit = await press(lit, 'action:', 1)
+        assert.equal(textIn(unlit), textIn(part))
+        const closed = await press(unlit, 'part:')
+        assert.equal(textIn(closed), textIn(detail))
+        assert.equal(textIn(await press(closed, 'step:')), textIn(shut))
+        await set.session.pressKey('close', 0, options)
+      }
+    })
 
   for (const surface of SURFACES)
     test(`a press on a dot shows its words and keeps the row on ${surface}`, async t => {
@@ -829,8 +892,62 @@ describe('live moves', { concurrency: 8 }, () => {
       }
   })
 
+  test('a file name, a command, a count or a key never reaches the words of a dot, a part or a step', async t => {
+    const set = await stage(t, { files: { 'one.ts': 'a\n' } })
+    set.model.script('#go', [calls(todos(...PLAN)), calls(read(set.file('one.ts')), bash('ls pages', 'Run npm test'), bash('ls forms', 'Count 12 files'), write('notes.txt'), bash('ls keys', 'Log in with password=Zq7canary')), { say: 'The bug is in form.ts.', tools: [bash('false', 'Run the tests')] }, set.held().reply])
+    set.session.say(`${REQUEST} #go`)
+    await set.reaches(3)
+    await set.session.drawn((_, tree) => movesIn(tree).includes('▶'), WORKING)
+    let tree = await opened(set, 0)
+    const technical = /one\.ts|notes\.txt|form\.ts|npm|12 files|Zq7canary/
+    const seen = [textIn(tree)]
+    for (let index = 0; index < dotsIn(tree).length; index += 1) {
+      await set.session.pressKey('dot:', index, TALL)
+      seen.push(textIn(await set.session.render(TALL)))
+    }
+    await set.session.pressKey('step:', 0, TALL)
+    tree = await set.session.render(TALL)
+    seen.push(textIn(tree))
+    for (let index = 0; index < buttonsIn(tree, 'part:').length; index += 1) {
+      await set.session.pressKey('part:', index, TALL)
+      seen.push(textIn(await set.session.render(TALL)))
+    }
+    for (const words of seen) assert.doesNotMatch(words, technical)
+    for (const words of [/Reading/, /Making changes/, /Run the tests/]) assert.match(seen.join(' '), words)
+    assert.doesNotMatch(textIn(tree), /Learned:/)
+  })
+
+  test('an opened step and an opened stack keep every list row in a short window', async t => {
+    const many = Array.from({ length: 30 }, (_, index) => bash(`touch page${index}`, `Save page ${index}`))
+    const set = await working(t, [calls(todos(...PLAN)), { say: 'The form breaks when the name is empty.', tools: [bash('false', 'Run the tests')] }, calls(...many)])
+    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
+    await opened(set, 0)
+    const shown = async () => {
+      const seen = []
+      for (const [columns, fits] of [[140, 8], [80, 9], [46, 10]])
+        for (let rows = 6; rows <= 24; rows += 1) {
+          const tree = await set.session.render({ ...WORKING, columns, rows })
+          const text = `${columns} columns, ${rows} rows: ${textIn(tree)}`
+          assert.ok(restIn(tree).startsWith(`⚙️ I am working Finding bug ${STEPS}`), text)
+          if (rows <= fits) assert.equal(restIn(tree), `⚙️ I am working Finding bug ${STEPS}`, text)
+          seen.push({ columns, spare: rows - fits, rows: restIn(tree).split(`${STEPS} `)[1] ?? '', fold: buttonsIn(tree, 'fold:').length })
+        }
+      return seen
+    }
+    await set.session.pressKey('step:', 0, TALL)
+    const detailed = await shown()
+    for (const { spare, rows } of detailed) {
+      if (spare <= 2) assert.doesNotMatch(rows, /Learned:/)
+      if (spare >= 14) assert.match(rows, /Find the bug Learned: The form breaks when the name is empty\./)
+    }
+    await set.session.pressKey('run:', 0, TALL)
+    const stacked = await shown()
+    for (const { spare, rows } of stacked) if (spare <= 1) assert.doesNotMatch(rows, /Fold/)
+    assert.ok(stacked.some(each => each.rows.includes('Fold')))
+  })
+
   test('a short window keeps one row of the newest dots and drops dots before the step', async t => {
-    const set = await working(t, [calls(todos(...PLAN)), calls(...Array.from({ length: 30 }, (_, index) => bash(`touch page${index}`, `Save page ${index}`)))])
+    const set = await working(t, [calls(todos(...PLAN)), calls(...Array.from({ length: 30 }, (_, index) => (index % 2 ? write(`page${index}.txt`) : bash(`touch page${index}`, `Save page ${index}`))))])
     await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     await opened(set, 0)
     for (const [rows, dots] of [[60, 24], [14, 4], [13, 0]]) {

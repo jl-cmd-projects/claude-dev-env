@@ -252,11 +252,18 @@
     "looks, changes, runs and helpers each give one dot that shows its words when pressed",
     "a refused tool shows as a failed dot",
     "a call reported twice is one dot",
-    "a step with more dots than fit shows the newest 24",
     "a press on a dot shows its words and keeps the row on ${surface}",
     "in the terminal a person can press a dot",
     "an opened move with dots and a pressed dot keeps every list row in a short window",
-    "a short window keeps one row of the newest dots and drops dots before the step"
+    "a short window keeps one row of the newest dots and drops dots before the step",
+    "an opened step and an opened stack keep every list row in a short window"
+  ] },
+  { "behaviour": "a long run stacks into one tile that opens and folds, and Earlier brings back older dots", "sources": ["key:run", "key:fold", "key:earlier"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "a long run stacks, opens and folds, and Earlier brings back an early failure on ${surface}"
+  ] },
+  { "behaviour": "a step title opens its detail and finding, a part opens its actions, and no press removes a word", "sources": ["key:step", "key:part", "key:action"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "a step title opens its detail and a part its actions, and no press removes a word on ${surface}",
+    "a file name, a command, a count or a key never reaches the words of a dot, a part or a step"
   ] },
   { "behaviour": "an interrupted running command leaves the strip reading stopped", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a turn interrupted during a running command reads stopped and keeps its step"] },
   { "behaviour": "a broken plan or a failed call leaves the strip drawing", "sources": [], "file": "e2e/chaos.e2e.mjs", "tests": ["a broken plan, an unknown task and a missing file leave the strip drawing"] },

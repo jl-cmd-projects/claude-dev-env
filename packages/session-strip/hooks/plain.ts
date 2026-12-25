@@ -240,6 +240,13 @@ function untechnical(safe: string, raw: string): string[] {
   return opening.length < FEWEST_KEPT || isHollow(opening) ? [] : opening
 }
 
+export function plainOnly(said: string): string {
+  const safe = redact(said)
+  const words = safe.split(/\s+/).filter(Boolean)
+  const isPlain = untechnical(safe, said).join(' ') === words.join(' ') && uncounted(words).length === words.length
+  return isPlain ? safe : ''
+}
+
 export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
 
 function isTurned(safeSaid: string, safeShort: string, rawSaid: string): boolean {

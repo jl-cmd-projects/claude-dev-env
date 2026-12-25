@@ -1,8 +1,10 @@
 import type { Drill, DrillAnchor } from '../types'
 import type { StepView } from './view.ts'
 
-const ROWS_PER_PAGE = 6
-export const CLOSED: Drill = { moveId: '', actionId: '', pages: 1 }
+export const ROWS_PER_PAGE = 6
+export const CLOSED: Drill = { moveId: '', stepId: '', partId: '', runId: '', actionId: '', pages: 1, dotPages: 1 }
+
+export const drillFrom = (saved: Partial<Drill>): Drill => ({ ...CLOSED, ...saved })
 
 export const pageSize = (pages: number): number => ROWS_PER_PAGE * pages
 export const isOpen = (drill: Drill, moveId: string, isPlan: boolean): boolean => drill.moveId === moveId && (drill.isPlan === undefined || drill.isPlan === isPlan)
@@ -10,8 +12,13 @@ export const isOpen = (drill: Drill, moveId: string, isPlan: boolean): boolean =
 export const pressClose = (): Drill => CLOSED
 export const pressMove = (moveId: string, isPlan?: boolean) => (drill: Drill): Drill =>
   isOpen(drill, moveId, isPlan ?? false) ? CLOSED : { ...CLOSED, moveId, ...(isPlan === undefined ? {} : { isPlan }) }
+export const pressStep = (stepId: string) => (drill: Drill): Drill => ({ ...drill, partId: '', stepId: drill.stepId === stepId ? '' : stepId })
+export const pressPart = (partId: string) => (drill: Drill): Drill => ({ ...drill, partId: drill.partId === partId ? '' : partId })
+export const pressRun = (runId: string) => (drill: Drill): Drill => ({ ...drill, runId })
+export const foldRun = (heldIds: readonly string[]) => (drill: Drill): Drill => ({ ...drill, runId: '', actionId: heldIds.includes(drill.actionId) ? '' : drill.actionId })
 export const pressAction = (actionId: string) => (drill: Drill): Drill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
 export const showMore = (drill: Drill): Drill => ({ ...drill, pages: drill.pages + 1, anchor: undefined })
+export const showOlder = (drill: Drill): Drill => ({ ...drill, dotPages: drill.dotPages + 1 })
 export const anchorAt = (edge: DrillAnchor['edge'], index: number) => (drill: Drill): Drill => ({ ...drill, anchor: { edge, index } })
 
 export type Shown = { steps: readonly StepView[]; from: number; hasEarlier: boolean; hasLater: boolean }

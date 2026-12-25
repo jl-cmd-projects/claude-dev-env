@@ -8,7 +8,7 @@ import { movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { CLOSED } from './drill.ts'
+import { CLOSED, drillFrom } from './drill.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
@@ -228,12 +228,12 @@ export const register: Register = on => {
     const full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const scene = {
       journal,
-      drill: await read($, drill),
+      drill: drillFrom(await read($, drill)),
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
-      press: (change: (current: Drill) => Drill) => () => update($, drill, change),
+      press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
     const rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)

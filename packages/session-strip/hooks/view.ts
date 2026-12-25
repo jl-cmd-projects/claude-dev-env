@@ -1,9 +1,9 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
-import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNamedThing, isNews, isStatement, isUnderWay, losesMeaning, shortRequest } from './plain.ts'
+import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNamedThing, isNews, isStatement, isUnderWay, losesMeaning, plainOnly, shortRequest } from './plain.ts'
 import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
-export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
+export type StepView = { id: string; title: string; status: RecordStatus; learned: string; actions: readonly Action[] }
 export type Mark = 'done' | 'now' | 'planned'
 
 export const NOW_WORDS = 6
@@ -17,6 +17,7 @@ const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Mak
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
 const GLYPH_BY_KIND: Record<ActionKind, string> = { look: '⌕', change: '✎', run: '▷', helper: '⑂' }
 const FAILED_GLYPH = '✕'
+const FILE_LABEL = /^(?:Read|Edit|Write) \S+$/
 const STATUS_WORD = /^(?:\d|(?:none|nothing|no|yes|thanks|thank you|let me|let's see|ok(?:ay)?|sounds good|ready|i'm|i've|we're|it's|that's|all|(?!(?:check|confirm|ensure|make|see|test|verify) )\w+(?: \w+)? (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b)/i
 const FINISHING = 'Finishing up'
 const WORKING = 'Working on your request'
@@ -24,6 +25,16 @@ const WORKING = 'Working on your request'
 function workIn(actions: readonly Action[]): string {
   const countOf = (kind: ActionKind): number => actions.filter(action => action.kind === kind).length
   return WORK_BY_KIND[KINDS.reduce((most, kind) => (countOf(kind) > countOf(most) ? kind : most))]
+}
+
+const plainWording = (said: string): string => plainOnly(said) || bigPicture(said, Number.POSITIVE_INFINITY)
+
+export const actionWords = (action: Action): string => (FILE_LABEL.test(action.label) ? '' : plainWording(action.label)) || workIn([action])
+
+export function partWords(label: string, actions: readonly Action[]): string {
+  const [first] = actions
+  if (first && actions.every(action => action.label === first.label)) return actionWords(first)
+  return plainWording(label) || workIn(actions)
 }
 
 export const glyphOf = (action: Action): string => (action.outcome === 'failed' ? FAILED_GLYPH : GLYPH_BY_KIND[action.kind])
@@ -39,7 +50,7 @@ export function stepsOf(journal: Journal, actions: readonly Action[] = journal.a
   const isShown = (step: RecordStep): boolean => isOnShow(step) && (step.title !== '' || step.origin === 'grouped')
   return journal.steps.filter(isShown).map(step => {
     const held = actions.filter(action => action.stepId === step.id)
-    return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, actions: held }
+    return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, learned: step.learned, actions: held }
   })
 }
 
