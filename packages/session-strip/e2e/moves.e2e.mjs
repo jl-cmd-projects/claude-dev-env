@@ -96,6 +96,8 @@ describe('live moves', { concurrency: 8 }, () => {
   test('with every step finished the line says it is finishing up', async t => {
     const set = await working(t, [calls(todos(['Find the bug', 'completed']))])
     await set.session.reads('⚙️ I am working Finishing up ✓ Find the bug', WORKING)
+    const later = await working(t, [calls(todos(['Find the bug', 'completed'])), calls(bash('ls', 'List the pages'))])
+    await later.session.reads('⚙️ I am working Finishing up ✓ Find the bug', WORKING)
   })
 
   test('after a slash command nothing shows the old request', async t => {
@@ -169,6 +171,8 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Check 12 links, 3 broken', 'Checking links'],
       ['Fix 3 remaining tests out of 7', 'Fixing remaining tests'],
       ['Delete 3 million rows', 'Deleting rows'],
+      ['Make the 3 failing tests pass', 'Making failing tests pass'],
+      ['Fix failing tests - 5 left', 'Fixing failing tests'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
       await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
