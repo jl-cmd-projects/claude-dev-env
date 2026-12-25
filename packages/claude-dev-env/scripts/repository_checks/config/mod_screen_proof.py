@@ -51,13 +51,16 @@ PICTURE_TOOL_PATTERN = re.compile(
     r"|\bcreateCanvas\s*\(|\brenderTo(?:Static|String)"
 )
 PICTURE_FILE_PATTERN = re.compile(r"\.(?:avif|bmp|gif|html?|jpe?g|pdf|png|svg|webp)\b")
-PLAIN_TARGET_PATTERN = re.compile(r"""\.(?:json|jsonl|log|md|txt)['"`][\s,)]*$""")
+PLAIN_TARGET_PATTERN = re.compile(
+    r"""\s*(?:[\w.]*\b(?:join|resolve)\s*\([\s\S]*,\s*)?"""
+    r"""['"`][^'"`]*\.(?:json|jsonl|log|md|txt)['"`][\s,)]*"""
+)
 SAVING_CALL_PATTERN = re.compile(
-    r"(?:\btoFile|\bexecFile|(?<!\.)\bexec|\bexec\w*Sync|\bspawn\w*"
-    r"|\bcopyFile\w*|\brename\w*)\s*\("
+    r"\bchild_process\b|\b(?:copyFile|execFile|spawn|symlink)"
+    r"|(?:\btoFile|(?<!\.)\bexeca?|\bexec\w*Sync|\bcp(?:Sync)?|\blinkSync|\brename\w*)\s*\("
 )
 WRITE_TARGET_PATTERN = re.compile(
-    r"\b(?=\w*[wW]rite)\w+\s*\("
+    r"\b(?=\w*(?:[wW]rite|appendFile))\w+\s*\("
     r"((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)"
 )
 MARKUP_PATTERN = re.compile(

@@ -254,6 +254,6 @@ def _is_saving_a_picture(file_text: str) -> bool:
         return True
     return any(
         screen_constants.PICTURE_FILE_PATTERN.search(each_target)
-        or not screen_constants.PLAIN_TARGET_PATTERN.search(each_target)
+        or not screen_constants.PLAIN_TARGET_PATTERN.fullmatch(each_target)
         for each_target in screen_constants.WRITE_TARGET_PATTERN.findall(file_text)
     )
