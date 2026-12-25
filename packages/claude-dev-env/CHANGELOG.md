@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.224.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.6...claude-dev-env-v8.224.0) (2026-12-25)
+
+
+### Features
+
+* **session-strip:** add plain now line under status headline (step 05b) ([#3305](https://github.com/jl-cmd-projects/claude-dev-env/issues/3305)) ([b65abd7](https://github.com/jl-cmd-projects/claude-dev-env/commit/b65abd79921d8c5f31f39b636276fb9ee399a420))
+
 ## [8.223.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.5...claude-dev-env-v8.223.6) (2026-12-25)
 
 
