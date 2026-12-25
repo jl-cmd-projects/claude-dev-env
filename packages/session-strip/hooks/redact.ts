@@ -223,7 +223,7 @@ function secretsIn(text: string): readonly Span[] {
     if (its === -1) continue
     const opened = open.splice(its, 1)[0]!
     VALUE_STARTS.lastIndex = opened.from
-    const holdsAValue = VALUE_STARTS.test(text) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
+    const holdsAValue = (VALUE_STARTS.test(text) && !text.slice(opened.from, at).includes('\n')) || AFTER_A_TAG_END.test(text.slice(Math.max(0, opened.tag - LONGEST_CLOSING_TAG), opened.tag))
     spans.push({ from: opened.from, to: at, tag: holdsAValue ? undefined : opened.tag })
   }
   return spans

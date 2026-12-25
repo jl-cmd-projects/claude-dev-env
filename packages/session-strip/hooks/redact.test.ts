@@ -487,6 +487,19 @@ test('a placeholder in a login command opens no secret tag for a tag end named l
   }
 })
 
+test('words between a login placeholder and a tag end on a later line stay, whatever follows the placeholder', () => {
+  for (const [name, login] of [
+    ['token', '`curl -u <token>:x-oauth-basic https://api.a.test/user`'],
+    ['access-key', '`curl -u <access-key>:<secret-key> https://s3.a.test/x`'],
+    ['token', 'git clone https://<token>:x-oauth-basic@a.test/a/b'],
+    ...['\u201d first', '\u2019 first', '\u2014it works', '\u2026', '`\u2019s dump', '`](docs/a.md)', '</code>', '<br>', '>dump.sql', '&& ls', ';ls'].map(after => ['password', `mysql -u root -p<password>${after}`]),
+  ]) {
+    const said = `Run ${login}.\nShould I merge now?\nThe parser fails on a lone </${name}> tag.`
+    expect({ login, shown: redact(said) }).toEqual({ login, shown: expect.stringContaining('\nShould I merge now?\nThe parser fails on a lone ') })
+    expect({ login, closing: closingRead(said).said }).toEqual({ login, closing: expect.stringContaining('Should I merge now?') })
+  }
+})
+
 test('a value with a space in a tag inside a login command is hidden', () => {
   for (const command of ['mysql -u root -p', 'curl -u admin:', 'curl -u admin:pw']) {
     for (const first of ['', '!', '.', '$', '(', '"', '\u00e9']) {
