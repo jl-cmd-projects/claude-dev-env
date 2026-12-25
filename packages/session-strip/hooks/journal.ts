@@ -121,7 +121,7 @@ function taskChanged(journal: Journal, change: TaskChange): Journal {
   const id = `task:${change.id}`
   if (change.status === 'deleted') return taskDeleted(journal, id)
   const before = journal.steps.find(step => step.id === id && step.origin === 'plan')
-  if (!before && !change.title) return journal
+  if (!before?.title && !change.title) return journal
   const task: RecordStep = before ?? { id, title: change.title, short: '', status: 'pending', origin: 'plan', learned: '' }
   const listed = before ? journal : { ...journal, steps: [...journal.steps.filter(step => step.id !== id), task] }
   const isRenamed = change.title !== '' && change.title !== task.title

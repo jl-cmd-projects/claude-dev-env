@@ -229,9 +229,10 @@ describe('live strip', { concurrency: 8 }, () => {
     const steps = ['', 'Build it', 'Ship it'].map((content, index) => ({ id: String(index + 1), content, status: 'pending' }))
     const set = await turn(t, [...['Look', 'Build it', 'Ship it'].map(task), says('Saved.')], { ...watched(oldStrip({ steps, ask: '' })), side: judged(LEFT), tasks: 'task' })
     await reload(set, CURRENT)
-    set.model.script('#second', [calls({ name: 'TaskUpdate', input: { taskId: '2', status: 'completed' } })])
+    const updates = [['2', 'completed'], ['3', 'in_progress'], ['1', 'in_progress']]
+    set.model.script('#second', updates.map(([taskId, status]) => calls({ name: 'TaskUpdate', input: { taskId, status } })))
     await set.session.ask('finish the second step #second')
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ○ Ship it`)
+    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Ship it`)
   })
 
   test('the desktop plan tool fills and advances the list', async t => {

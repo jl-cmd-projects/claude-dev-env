@@ -352,6 +352,7 @@ test('a plan kept by an earlier copy keeps the place and the id of each step', a
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true } as never)
   await call($, { tool: 'mcp__ccd_turn__update_plan', done: [2] })
   await call($, { tool: 'TaskUpdate', taskId: '3', status: 'in_progress' })
+  await call($, { tool: 'TaskUpdate', taskId: '1', status: 'in_progress' })
   expect(steps(now())).toEqual([['', 'pending'], ['Build it', 'completed'], ['Ship it', 'in_progress']])
 })
 
