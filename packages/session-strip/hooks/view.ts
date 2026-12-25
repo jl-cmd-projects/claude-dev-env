@@ -59,9 +59,8 @@ export function doingOf(journal: Journal): string {
   if (!title && journal.asked && plan.some(step => step.isFromLastAsk === undefined) && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
   const line = (words: string, said: string): string => {
-    const short = bigPicture(words, LINE_WORDS)
-    if (losesMeaning(said, short)) return ''
-    return short && said.endsWith(CUT) ? `${short}${CUT}` : short
+    const short = words ? bigPicture(words, LINE_WORDS) : ''
+    return !short || losesMeaning(said, short) ? '' : said.endsWith(CUT) ? `${short}${CUT}` : short
   }
   return line(unspoken(journal.doing), unspoken(journal.doing)) || line((isNamedThing(title) ? '' : doing(title)) || title, title) || line(doing(asked), journal.asked) || WORKING
 }
