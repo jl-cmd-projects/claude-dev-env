@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.222.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.2...claude-dev-env-v8.222.3) (2026-12-25)
+
+
+### Tests
+
+* **skills:** run a release named twice once ([#3278](https://github.com/jl-cmd-projects/claude-dev-env/issues/3278)) ([27a75d0](https://github.com/jl-cmd-projects/claude-dev-env/commit/27a75d0dad6d3a3f6c39586c030a117ae4890cb1))
+
 ## [8.222.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.1...claude-dev-env-v8.222.2) (2026-12-25)
 
 
