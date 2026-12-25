@@ -127,31 +127,49 @@ _STAND_INS = {
     "packages/strip/hooks/spy.test.mjs": "sinon.stub(api)",
     "packages/strip/hooks/whole.test.mjs": "vi.mock('./api.mjs')",
 }
-_LINES_THAT_LOAD_NO_FILE = (
+_LEADING_LINES_THAT_LOAD_NO_FILE = (
+    "\ufeff#!/usr/bin/env node",
+    "'use no memo'",
+    '"use no memo"',
     "import type { Row } from './braces.ts'",
     "import type Rows from './single.ts'",
     "import type * as shapes from './star.ts'",
     "import { type Row as Line, type Mark, } from './inline.ts'",
     "export type { Row }\n  from './passed.ts'",
     "export type * from './spread.ts'",
-    "type Look = typeof import('./queried.ts')",
-    "type Tone = import('./reached.ts').Tone",
     "import {\n  type Row as Cell, // a row, then { a mark }\n  type Mark as Dot,\n} from './explained.ts'",
+    "import type /* a row */ { Row as Bar } from './described.ts'",
     "// import './noted.ts'",
-    "draw() // import './trailing.ts'",
+    "import { join } from 'node:path' // import './trailing.ts'",
+    "import { size, // from './half.ts'\n} from 'sizes'",
     "/*\n * import './blocked.ts'\n */",
+    "import 'marks'; /* import './inner.ts'\n import './below.ts' **/",
+    "import words from 'words' with { /* } */ 'type': 'json', // }\n}",
+    "import { type 'a-row' as Row, type as } from './quoted-type.ts'",
+    "// a row\u2028/*\nimport './separated.ts'\n*/",
 )
-_LINES_THAT_LOAD_A_FILE = (
+_LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
     "import type, { size } from './paired.ts'",
     "import { type as kind } from './renamed.ts'",
-    "import { type Row, draw } from './mixed.ts'",
-    "export type Row = string",
-    "export { rows } from './after-type.ts'",
-    "import('./later.ts').then(show)",
-    "const site = 'https://a.example'; import './linked.ts'",
-    "const all = 'src/**'; import './starred.ts'; const end = '**/'",
+    "import { type Row, draw, type Mark } from './mixed.ts'",
+    "import { typeLabel } from './labels.ts'",
+    "import $ from './dollar.ts'",
+    "import /* marks */ './noted-mark.ts'; import\"./close.ts\"",
+    "export { rows } from './passed-on.ts'",
+    "export * from './spread-on.ts'",
+    "export * as 'all rows' from './spread-as.ts'",
+    "import { 'draw-row' as row, default as line, } from './quoted-name.ts'",
+    "import bar, * as bars from './starred.ts'",
 )
+_FILES_THAT_LOAD_NO_FILE = (
+    "export default {}\nfrom\n'./default.ts'",
+    "import marks from 'marks' with {\n  type: 'json', // } import './clause.ts'\n}",
+    "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
+    "/* import './closed.ts' */",
+    "export {}\n'./bare.ts'",
+)
+_TEXT_FILE = "import './worded.ts'"
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
 _OWN_PICTURE = "defect: this file draws or saves a picture or a page"
 _STAND_IN = "defect: this file mocks a call or answers as a server in place of the thing under test"
@@ -206,14 +224,31 @@ def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(
 
 
 def _files_named_in(all_lines: tuple[str, ...]) -> dict[str, str]:
-    all_names = re.findall(r"'\./([\w-]+\.ts)'", "\n".join(all_lines))
+    all_names = re.findall(r"['\"]\./([\w-]+\.ts)['\"]", "\n".join(all_lines))
     return {
         f"packages/strip/hooks/{each}": "createCanvas(320, 40)" for each in all_names
     }
 
 
-def test_should_clear_only_a_file_that_the_mod_loads(tmp_path: Path) -> None:
-    unloaded_files = _files_named_in(_LINES_THAT_LOAD_NO_FILE)
+def test_should_clear_only_a_file_that_the_mod_imports_above_its_code(
+    tmp_path: Path,
+) -> None:
+    late_import = "import './late.ts'"
+    unloaded_files = _files_named_in(
+        (
+            *_LEADING_LINES_THAT_LOAD_NO_FILE,
+            *_FILES_THAT_LOAD_NO_FILE,
+            _TEXT_FILE,
+            late_import,
+        )
+    )
+    file_text_by_name = {
+        "notes.txt": _TEXT_FILE,
+        **{
+            f"alone{each_index}.ts": each_text
+            for each_index, each_text in enumerate(_FILES_THAT_LOAD_NO_FILE)
+        },
+    }
     test_files = {
         "packages/strip/hooks/kit.test.ts": "createCanvas(320, 40)",
         "packages/strip/hooks/look.test.ts": "createCanvas(320, 40)",
@@ -221,11 +256,13 @@ def test_should_clear_only_a_file_that_the_mod_loads(tmp_path: Path) -> None:
     register_path = "packages/strip/hooks/register.tsx"
     register_text = "\n".join(
         (
-            _MOD_FILES[register_path],
-            *_LINES_THAT_LOAD_NO_FILE,
-            *_LINES_THAT_LOAD_A_FILE,
+            *_LEADING_LINES_THAT_LOAD_NO_FILE,
+            *_LEADING_LINES_THAT_LOAD_A_FILE,
+            *(f"import './{each_name}'" for each_name in file_text_by_name),
             "import type { Kit } from './kit.test.ts'",
             "import { look } from './look.test.ts'",
+            _MOD_FILES[register_path],
+            late_import,
         )
     )
     _assert_refused(
@@ -234,8 +271,12 @@ def test_should_clear_only_a_file_that_the_mod_loads(tmp_path: Path) -> None:
             {
                 **_MOD_FILES,
                 **unloaded_files,
-                **_files_named_in(_LINES_THAT_LOAD_A_FILE),
+                **_files_named_in(_LEADING_LINES_THAT_LOAD_A_FILE),
                 **test_files,
+                **{
+                    f"packages/strip/hooks/{each_name}": each_text
+                    for each_name, each_text in file_text_by_name.items()
+                },
                 register_path: register_text,
             },
         ),

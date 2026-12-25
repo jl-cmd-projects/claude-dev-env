@@ -4,6 +4,8 @@ A strip above the message box in Claude Code. It shows the steps of the session 
 
 Passwords, keys and tokens in steps, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".
 
+Work you hand to another Claude Code session counts as running too. The strip waits on a session it started, by title, and on a session it sent work to. The wait ends when that session writes back, is archived or interrupted, or a status check says it is over. A message to a session that wrote first, or a report you ask for, is not waited on. An answer that never comes keeps the line up until the next status check.
+
 The secret checks know only common signs, such as the word "password" or a token prefix, so a secret with nothing marking it as one ("Deploy to staging with Zq7canary") still shows on the strip, is saved with the session and reaches the small model.
 
 ## Install
