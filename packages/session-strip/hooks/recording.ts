@@ -6,7 +6,7 @@ import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd,
 import type { ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
-import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
+import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
@@ -53,7 +53,7 @@ function requestIn(prompt: Prompt): JournalEvent | null {
   if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return null
   const isCommand = prompt.command !== undefined
   const words = requestWords(prompt.text, isCommand)
-  return { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
+  return { kind: 'prompted', goal: wantedSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
 }
 
 export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {

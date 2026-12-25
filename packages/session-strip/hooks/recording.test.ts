@@ -125,6 +125,16 @@ test('an action whose call throws reads stopped', async ($, on) => {
   expect(actions(now())).toEqual([['Check the work', 'stopped']])
 })
 
+test('the sentence that asks for work is kept as the goal, and a nudge after it changes nothing', async ($, on) => {
+  const now = kept(on)
+  await prompt($, 'Fix the footer. The links overlap on phones.')
+  expect(now().goal).toBe('Fix the footer.')
+  await prompt($, 'Ship it')
+  expect(now().goal).toBe('Fix the footer.')
+  await prompt($, 'Continue until it works. Add dark mode')
+  expect(now().goal).toBe('Add dark mode')
+})
+
 test('only what a person sends is recorded as a request', async ($, on) => {
   const now = kept(on)
   await prompt($, 'Make the login test pass today')
