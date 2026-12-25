@@ -257,6 +257,12 @@ for (const [said, goal] of Object.entries(GOALS)) {
 
 const CHAT = [
   'Add button missing on phones',
+  'Also build takes forever now',
+  'Also deploy took too long',
+  'Just close but not quite',
+  'Install takes forever now',
+  'Sort returns wrong results',
+  'Center column overlaps the menu on phones',
   'Install finished fine',
   'Restart fixed it',
   'Handle that later',
@@ -504,6 +510,18 @@ test('a short new request drops the old goal, and a short nudge keeps it', () =>
     const after = run([asked(said)], before)
     expect([said, goalOf(after), after.ask - before.ask]).toEqual([said, 'Fix the signup form now', 0])
   }
+})
+
+test('a request that names something new after a when starts over', () => {
+  const before = run([asked('Fix the signup form now')])
+  for (const said of ['Start as soon as you can on the pricing page', 'Continue after lunch with the pricing page', 'Redo as soon as possible the footer on the home page']) {
+    expect([said, run([asked(said)], before).ask - before.ask]).toEqual([said, 1])
+  }
+})
+
+test('a number that names something stays in the name of its step', () => {
+  const titles = ['Phase 1 rollout plan', 'Wait 30 seconds', 'Fix error 404 page', 'Offer 30 day trial', 'Draft chapter 2 intro']
+  expect(titles.flatMap(title => labels(run([planned([title, 'in_progress'])])))).toEqual(['Phase 1 rollout', 'Wait 30 seconds', 'Fix error 404', 'Offer 30 day', 'Draft chapter 2'])
 })
 
 test('a short message in the middle of a plan is part of it, and a longer one starts over', () => {
