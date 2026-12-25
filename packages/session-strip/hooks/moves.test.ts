@@ -81,7 +81,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
-  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the 3 failing tests': 'Fix failing tests', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python' }
+  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the 3 failing tests': 'Fix failing tests', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
@@ -419,6 +419,13 @@ test('a nudge to carry on keeps the goal', () => {
 for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page', 'Keep going until the tests pass, build the pricing page', 'Continue until it works. Add a dark mode switch', 'Continue until the tests pass then build the pricing page', 'Try again until it works and rename the footer', 'Keep going until done also add a pricing page'])
   test(`a new request after a nudge starts over: ${said}`, () => {
     expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
+  })
+
+for (const said of ['Add dark mode', 'Fix the footer', 'Create a page'])
+  test(`a short new request starts over: ${said}`, () => {
+    const journal = run([asked('Fix the signup form now'), planned(['Read signup code', 'completed'], ['Fix signup form', 'completed']), asked(said)])
+    expect(goalOf(journal)).toBe(said)
+    expect(journal.steps).toEqual([])
   })
 
 for (const [said, goal] of [['Keep going until the tests pass, then build the pricing page', 'build the pricing page'], ['Continue until it works. Add dark mode', 'Add dark mode'], ['Continue and add dark mode', 'add dark mode'], ['Copy that, now build the pricing page', 'build the pricing page']] as const)
