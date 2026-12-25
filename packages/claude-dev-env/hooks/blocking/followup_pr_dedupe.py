@@ -313,9 +313,7 @@ def _script_word_arguments(program: str, all_arguments: list[str], word: str) ->
 
 def _names_repository(all_arguments: list[str]) -> bool:
     """Return whether an argument list names a repository, a joined ``-Ro/r`` included."""
-    return option_value(all_arguments, ALL_REPOSITORY_OPTIONS) is not None or bool(
-        last_option_value(all_arguments, REPOSITORY_OPTION, REPOSITORY_SHORT_LETTER)
-    )
+    return bool(last_option_value(all_arguments, REPOSITORY_OPTION, REPOSITORY_SHORT_LETTER))
 
 
 def _gh_action_arguments(all_arguments: list[str], all_gh_words: list[str]) -> list[str] | None:
