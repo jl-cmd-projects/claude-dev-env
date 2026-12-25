@@ -124,6 +124,9 @@ test('side work done before a plan grows changes no name already given', () => {
   const extra = { ...again, steps: [...again.steps.slice(0, 2), { ...again.steps[1]!, id: 'other', title: 'Sort old mail' }, ...again.steps.slice(2)], moves: [{ label: 'Tidy notes', stepIds: ['side'] }] }
   const apart = [['Study old pages', [1, 2]], ['Sort old mail', [3]], ['Mend the visits', [4, 5, 6, 7]]].map(([label, steps]) => ({ label, steps }))
   expect(worded(extra, { ...WORDS, moves: apart }).moves.map(move => move.label)).toEqual(['Study old pages', 'Sort old mail', 'Mend visits'])
+  const sideFirst = { ...extra, steps: [extra.steps[1]!, extra.steps[2]!, extra.steps[0]!, ...extra.steps.slice(3)] }
+  const joined = [['Study old notes', [1, 2]], ['Mend the visits', [3, 4, 5, 6, 7]]].map(([label, steps]) => ({ label, steps }))
+  expect(worded(sideFirst, { ...WORDS, moves: joined }).moves[0]).toEqual({ label: 'Tidy notes', stepIds: ['side', 'other'] })
 })
 
 test('words the row would refuse leave room for a better reply', () => {

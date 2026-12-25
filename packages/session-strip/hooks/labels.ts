@@ -153,7 +153,8 @@ function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journ
   }))
   const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
   const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
-  const workOf = ({ stepIds }: Move): string => stepIds.filter(id => planIds.has(id)).join() || stepIds.join()
+  const givenIds = new Set(given.flatMap(move => move.stepIds))
+  const workOf = ({ stepIds }: Move): string => stepIds.filter(id => planIds.has(id)).join() || stepIds.filter(id => givenIds.has(id)).join()
   const givenLike = (move: Move): Move | undefined => given.find(held => workOf(held) === workOf(move))
   const named = covering.map((move, at) => ({ ...move, label: (givenLike(moves[at] ?? move) ?? givenLike(move) ?? move).label }))
   return named.every(move => move.label !== '' && isHeld(move)) ? named : []
