@@ -1,25 +1,32 @@
-import type { Drill } from '../types'
+import type { Drill, DrillAnchor } from '../types'
 import type { StepView } from './view.ts'
 
 const ROWS_PER_PAGE = 6
-export const CLOSED: Drill = { moveId: '', moveLabel: '', actionId: '', pages: 1, shift: 0 }
+export const CLOSED: Drill = { moveId: '', actionId: '', pages: 1 }
 
 export const pageSize = (pages: number): number => ROWS_PER_PAGE * pages
-export const isOpen = (drill: Drill, moveId: string, moveLabel: string): boolean => drill.moveId === moveId && (!drill.moveLabel || drill.moveLabel === moveLabel)
+export const isOpen = (drill: Drill, moveId: string, isPlan: boolean): boolean => drill.moveId === moveId && (drill.isPlan === undefined || drill.isPlan === isPlan)
 
 export const pressClose = (): Drill => CLOSED
-export const pressMove = (moveId: string, moveLabel = '') => (drill: Drill): Drill => (isOpen(drill, moveId, moveLabel) ? CLOSED : { ...CLOSED, moveId, moveLabel })
+export const pressMove = (moveId: string, isPlan?: boolean) => (drill: Drill): Drill =>
+  isOpen(drill, moveId, isPlan ?? false) ? CLOSED : { ...CLOSED, moveId, ...(isPlan === undefined ? {} : { isPlan }) }
 export const pressAction = (actionId: string) => (drill: Drill): Drill => ({ ...drill, actionId: drill.actionId === actionId ? '' : actionId })
-export const showMore = (drill: Drill): Drill => ({ ...drill, pages: drill.pages + 1 })
-export const shiftBy = (delta: number) => (drill: Drill): Drill => ({ ...drill, shift: (drill.shift ?? 0) + delta })
+export const showMore = (drill: Drill): Drill => ({ ...drill, pages: drill.pages + 1, anchor: undefined })
+export const anchorAt = (edge: DrillAnchor['edge'], index: number) => (drill: Drill): Drill => ({ ...drill, anchor: { edge, index } })
 
-export type Shown = { steps: readonly StepView[]; hasEarlier: boolean; hasLater: boolean }
+export type Shown = { steps: readonly StepView[]; from: number; hasEarlier: boolean; hasLater: boolean }
 
-export function shownOf(steps: readonly StepView[], pages: number, most = pageSize(pages), shift = 0): Shown {
+export function shownOf(steps: readonly StepView[], pages: number, most = pageSize(pages), anchor?: DrillAnchor): Shown {
   const room = Math.min(pageSize(pages), most)
-  const underWay = steps.findIndex(step => step.status === 'in_progress')
-  const lead = underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay
-  const centre = (lead === -1 ? steps.length - 1 : lead) + shift
-  const from = Math.max(0, Math.min(centre - Math.floor(room / 2), steps.length - room))
-  return { steps: steps.slice(from, from + room), hasEarlier: from > 0, hasLater: from + room < steps.length }
+  const maxFrom = Math.max(0, steps.length - room)
+  let from: number
+  if (anchor) {
+    from = Math.max(0, Math.min(anchor.edge === 'start' ? anchor.index : anchor.index - room + 1, maxFrom))
+  } else {
+    const underWay = steps.findIndex(step => step.status === 'in_progress')
+    const lead = underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay
+    const centre = lead === -1 ? steps.length - 1 : lead
+    from = Math.max(0, Math.min(centre - Math.floor(room / 2), maxFrom))
+  }
+  return { steps: steps.slice(from, from + room), from, hasEarlier: from > 0, hasLater: from + room < steps.length }
 }
