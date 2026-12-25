@@ -49,7 +49,7 @@ const STRING_START = /\u001b[\]P]|[\u0090\u009d]/g
 const NAME_BREAK = / · | \+\d+ more$/
 const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
-const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
+const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate', session: 'another session' }
 const OTHER_TASK = 'a background task'
 const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
 const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
@@ -165,7 +165,7 @@ const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').
 const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
 const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
 
-const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
+export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
 
 const MOST_REMEMBERED = 500
 

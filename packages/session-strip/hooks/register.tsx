@@ -1,19 +1,24 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
+import { afterCall, asWork, askedToReport, heard, isFromSession } from './sessions.ts'
+import type { OtherSession } from '../types'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
+const sessions = atom({ plugin: 'session-strip', key: 'sessions' } as const, [] as readonly OtherSession[], { shape: 'sessions-1' })
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
+
+const track = ($: EngineInterface, change: (held: readonly OtherSession[]) => readonly OtherSession[]) => update($, sessions, change, { lasts: 'transcript' })
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
@@ -112,13 +117,16 @@ export const register: Register = on => {
     }
     const seen = changes
     const ran = await noteCall($, call, () => next(e))
+    if (!isRefused(ran)) await track($, held => afterCall(held, call, ran.text ?? ''))
     const change = planChange(call, ran)
     if (change) await follow($, change, seen)
     return ran
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind)) await apply($, { kind: 'replied' })
+    if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
+      await Promise.all([apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
+    } else await track($, held => heard(held, e.text))
     return holdPrompt(e, () => next(e))
   })
 
@@ -155,7 +163,9 @@ export const register: Register = on => {
   })
 
   on('classic.Stop', async ($, e, next) => {
-    await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
+    const away = asWork(await read($, sessions))
+    const work = { ...e, background_tasks: [...(e.background_tasks ?? []), ...away] }
+    await apply($, { kind: 'waiting', count: waitsIn(work), on: waitingOn(work) })
     await noteHelpers($, e.background_tasks)
     return next(e)
   })
