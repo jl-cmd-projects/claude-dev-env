@@ -92,7 +92,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const stop = set.held()
     set.model.script('#go', [stop.reply])
     set.session.say(REQUEST)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Rebuilding checkout go`, WORKING)
     stop.open()
     await set.session.turnEnds(1)
   })
@@ -120,7 +120,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('an interrupted turn reads stopped', async t => {
@@ -177,7 +177,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the todo list shows each step with its mark', async t => {
     const set = await turn(t, [calls(todos(['Read it', 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Read it ▶ Build it ○ Ship it`)
+    assert.equal(await set.session.row(WORKING), `${ROW.working} Building it ✓ Read it ▶ Build it ○ Ship it`)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
@@ -185,14 +185,14 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the task tools fill and move the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Ship it`)
+    assert.equal(await set.session.row(WORKING), `${ROW.working} Shipping it ✓ Build it ▶ Ship it`)
   })
 
   test('the desktop plan tool fills and advances the list', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ advance: true })], { side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Test it`)
+    assert.equal(await set.session.row(WORKING), `${ROW.working} Testing it ✓ Build it ▶ Test it`)
   })
 
   const refusals = set => set.session.messages.flatMap(message => (message.type === 'user' && Array.isArray(message.message.content) ? message.message.content : [])).filter(block => block.is_error).length
@@ -228,7 +228,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a long list keeps the current step and counts the rest', async t => {
     const set = await turn(t, [calls(todos(...[1, 2, 3, 4, 5, 6].map(n => [`Step ${n}`, n === 4 ? 'in_progress' : 'pending'])))])
-    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} ▶ Step 4 ○ Step 5 +4 more`)
+    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} Working on your request ▶ Step 4 +5 more`)
   })
 
   test("a helper's steps stay off the list", async t => {
@@ -237,7 +237,7 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('SUB1', [calls(todos(['A step of the helper', 'in_progress'])), says('Traced.')])
     await set.session.ask(REQUEST)
     assert.ok(set.model.asked.some(request => /SUB1.*Todos have been modified/.test(JSON.stringify(request.messages))), 'the helper wrote its own list')
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ▶ Build it`)
+    assert.equal(await set.session.row(WORKING), `${ROW.working} Building it ▶ Build it`)
   })
 
   const done = async (t, options = {}) => {
@@ -266,7 +266,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await refused(t)
     set.model.script('#again', [set.held().reply])
     set.session.say('one more thing #again')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('there is no Archive button without the archive tool', async t => {

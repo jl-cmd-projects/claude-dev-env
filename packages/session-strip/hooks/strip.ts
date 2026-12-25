@@ -107,6 +107,8 @@ function isOnLastStep(steps: readonly Step[]): boolean {
 const checkedOff = (steps: readonly Step[]): readonly Step[] =>
   isOnLastStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
 
+export const isAllDone = (state: State): boolean => state.outcome === 'done' && unfinished(state.steps).length === 0
+
 const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
 const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
@@ -193,7 +195,7 @@ export const verdictFrom = (label: string | undefined): Verdict => (label === FI
 const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
 const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
 const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
-const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
+export const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
 const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
 const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(name) !== name
 
@@ -261,19 +263,20 @@ function repeats(whole: string, command: string): boolean {
   return ran !== '' && (isInCommand || isAroundCommand)
 }
 
-function taskName(task: unknown): string {
-  const { description, command, type } = record(task)
-  const said = text(description)
-  const ran = text(command)
-  const ranPlain = plain(ran.replace(STRING_START, ' '))
+export function nameFrom(said: string, command: string): string {
+  const ranPlain = plain(command.replace(STRING_START, ' '))
   const isFromCommand =
     repeats(unwrapped(said), ranPlain) ||
     repeats(plain(said), ranPlain) ||
-    repeats(uncoloured(said), uncoloured(ran.replace(TITLE_START, ' '))) ||
-    repeats(visible(said), visible(ran))
-  const isSafe = !isFromCommand && !readings(said).some(looksSecret)
+    repeats(uncoloured(said), uncoloured(command.replace(TITLE_START, ' '))) ||
+    repeats(visible(said), visible(command))
+  return isFromCommand || readings(said).some(looksSecret) ? '' : unwrapped(said)
+}
+
+function taskName(task: unknown): string {
+  const { description, command, type } = record(task)
   const kind = text(type)
-  return (isSafe ? shortName(unwrapped(said).slice(0, SCANNED)) : '') || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
+  return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
 export function waitingOn(stop: { background_tasks?: unknown; session_crons?: unknown }): string {

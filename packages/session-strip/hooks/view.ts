@@ -45,6 +45,8 @@ const gainOf = ({ adds }: Journal): string => (isUnderWay(adds) ? '' : givenName
 
 export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequest(journal.goal || journal.request, GOAL_WORDS)
 
+export const hasWork = (journal: Journal): boolean => journal.request !== '' || journal.steps.length > 0 || journal.actions.length > 0
+
 export function doingOf(journal: Journal): string {
   if (journal.steps.some(isPlanStep) && journal.steps.every(step => step.status === 'completed')) return FINISHING
   const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')

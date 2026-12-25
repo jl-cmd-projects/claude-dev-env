@@ -75,7 +75,7 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#again', [stop.reply])
     set.session.say('check the sign in page #again')
     await set.reaches(0, '#again')
-    assert.equal(await set.session.row({ isWorking: true }), '⚙️ I am working')
+    await set.session.reads('⚙️ I am working Checking sign in page again', { isWorking: true })
     assert.equal(await set.session.row(), '💬 Ready for your message')
   })
 })
