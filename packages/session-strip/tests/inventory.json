@@ -101,6 +101,15 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
+  { "behaviour": "the waiting line follows background work the person stops or that outlives /clear", "sources": ["hook:session.append", "hook:classic.SessionStart"], "file": "e2e/user.e2e.mjs", "tests": [
+    "stopping the background work in /tasks ends the waiting line",
+    "stopping the background work ends the waiting line when the agent ended without a word",
+    "stopping one of two background jobs leaves the other on the waiting line",
+    "background work that outlives /clear stays on the waiting line",
+    "a scheduled check the person cancelled does not come back after /clear",
+    "a job that ended while a Stop hook kept the agent going does not come back after /clear",
+    "a job that ended in a turn the person stopped does not come back after /clear"
+  ] },
   { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
