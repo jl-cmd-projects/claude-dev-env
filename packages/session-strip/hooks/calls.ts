@@ -87,7 +87,8 @@ export const placeOf = (call: ToolCall): string =>
 
 function fullPath(path: string, folder: string): string {
   const parts: string[] = []
-  for (const part of (/^([\\/]|[A-Za-z]:)/.test(path) ? path : `${folder}/${path}`).split(/[\\/]/)) {
+  const isFull = /^(?:~?[\\/]|[A-Za-z]:)/.test(path)
+  for (const part of (isFull ? path : `${folder}/${path}`).replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).split(/[\\/]/)) {
     if (part === '..') parts.pop()
     else if (part && part !== '.') parts.push(part)
   }
@@ -95,9 +96,11 @@ function fullPath(path: string, folder: string): string {
 }
 
 export function targetOf(call: ToolCall, folder: string): string {
-  const path = text(call['file_path']) || text(call['notebook_path']) || text(call['path'])
+  const path = (text(call['file_path']) || text(call['notebook_path']) || text(call['path'])).trim()
   return path ? fullPath(path, folder) : text(call['url']) || text(call['command'])
 }
+
+export const isSameTarget = (asked: string, called: string): boolean => asked === called || (called.startsWith('~/') && asked.endsWith(called.slice(1)))
 
 function hashOf(words: string): string {
   let hash = HASH_SEED

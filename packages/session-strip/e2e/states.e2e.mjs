@@ -212,6 +212,12 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.needs} → Permission needed: Make the second`, WORKING)
   })
 
+  test('the box left open is named once a file in the home folder is written', async t => {
+    const set = await boxesAtOnce(t, write('~/made.txt'), bash('touch second', 'Make the second'))
+    accept(set, boxOn(set, 'Write'))
+    await set.session.reads(`${ROW.needs} → Permission needed: Make the second`, WORKING)
+  })
+
   test("a helper's box is named once the agent's question is answered", async t => {
     const set = await stage(t, { allow: 'Agent' })
     const question = 'Which color do you want?'

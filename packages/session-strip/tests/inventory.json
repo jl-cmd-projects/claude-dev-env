@@ -16,6 +16,7 @@
     "a box keeps its name while an allowed call on a file of the same name runs",
     "the box left open is named while the accepted command still runs",
     "the box left open is named once a file given by a short path is written",
+    "the box left open is named once a file in the home folder is written",
     "a helper's box is named once the agent's question is answered"
   ] },
   { "behaviour": "the same thing failing twice while working reads stuck on it", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
