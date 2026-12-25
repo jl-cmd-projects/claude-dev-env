@@ -234,7 +234,7 @@ export const isFollowUp = (said: string): boolean => isNudge(said) || (wordCount
 
 export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
-  const questionAt = all.findIndex(sentence => ASKS.test(sentence) && !instruction(sentence))
+  const questionAt = all.findIndex(sentence => ASKS.test(sentence))
   const own = questionAt === -1 ? all : all.slice(0, questionAt + 1)
   const isLong = (sentence: string): boolean => wordCount(sentence) >= FEWEST_WORDS
   const wanted = own.find(instruction) ?? own.find(startsWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
