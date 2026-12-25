@@ -47,6 +47,7 @@
     "a slow read of earlier tasks keeps the strip checking until it lands",
     "a plan from an older version stays beside a finished task, and still gets checked off",
     "a plan from an older version on its last step is checked off by the next finished turn",
+    "a plan the last version recorded is checked off by the next finished turn",
     "tasks from an older version finished during a slow read end on fully done",
     "a task the strip has not seen joins the list when the agent moves it",
     "a task the agent renames joins the list when a hook never lets the tasks be read",

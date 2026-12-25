@@ -47,7 +47,7 @@ const statusFrom = (word: string, fallback: RecordStatus): RecordStatus => (isSt
 function pairs(old: readonly RecordStep[], items: readonly PlanItem[]): (RecordStep | undefined)[] {
   const unclaimed = new Set(old)
   const claim = (step: RecordStep | undefined): RecordStep | undefined => (step && unclaimed.delete(step) ? step : undefined)
-  const byWords = items.map(planItem => claim(old.find(step => step.title !== '' && step.title === planItem.title && unclaimed.has(step))))
+  const byWords = items.map(planItem => claim(old.find(step => planItem.status !== 'deleted' && step.title !== '' && step.title === planItem.title && unclaimed.has(step))))
   return byWords.map((step, index) => step ?? (old.length === items.length ? claim(old[index]) : undefined))
 }
 
@@ -106,7 +106,7 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
     return planStep(id, task, journal.steps.find(step => step.id === id))
   })
   const plan = [...listOf(journal), ...tasks]
-  return enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan)
+  return backToPaused(enterUnderWay(withLiveNames(journal, { ...journal, steps: besideHistory(journal, plan) }), plan))
 }
 
 function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {

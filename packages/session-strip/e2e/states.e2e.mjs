@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 
+import { record } from '../hooks/journal.ts'
+import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
 import { PLUGIN, buttonsIn, cleanups, sleep, textIn, until } from './session.mjs'
 import { agent, ask, bash, calls, says, stage, todos } from './stage.mjs'
@@ -87,6 +89,13 @@ export const register: Register = on => {
   })
 }
 `
+
+const oldRecord = (...steps) => {
+  const planned = record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(([title, status]) => ({ title, status })), isTodoList: false })
+  return oldSteps(...steps)
+    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-1' })\nconst steps`)
+    .replace('    return next(e)', `    await update($, journal, () => (${JSON.stringify(planned)}))\n    return next(e)`)
+}
 
 describe('live strip', { concurrency: 8 }, () => {
   test('the terminal draws the headline above the prompt', { skip: !hasTmux() }, async t => {
@@ -273,6 +282,14 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a plan from an older version on its last step is checked off by the next finished turn', async t => {
     const set = await turn(t, [says('Merged.')], watched(oldSteps(['Build it', 'completed'], ['Report', 'in_progress'])))
+    await reload(set, CURRENT)
+    set.model.script('#again', [says('Merged.')])
+    await set.session.ask('go on #again')
+    await set.session.reads(`${ROW.done} ✓ Build it ✓ Report`)
+  })
+
+  test('a plan the last version recorded is checked off by the next finished turn', async t => {
+    const set = await turn(t, [says('Merged.')], watched(oldRecord(['Build it', 'completed'], ['Report', 'in_progress'])))
     await reload(set, CURRENT)
     set.model.script('#again', [says('Merged.')])
     await set.session.ask('go on #again')
