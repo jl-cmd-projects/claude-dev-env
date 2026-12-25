@@ -101,6 +101,14 @@
     "before any step exists an opened move says Nothing yet",
     "a new request closes the move that was open"
   ] },
+  { "behaviour": "each thing done in a step is one dot that shows its words when pressed, on every surface", "sources": ["key:dot"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "looks, changes, runs and helpers each give one dot that shows its words when pressed",
+    "a refused tool shows as a failed dot",
+    "a call reported twice is one dot",
+    "a step with more dots than fit shows the newest 24",
+    "a press on a dot shows its words and keeps the row on ${surface}",
+    "in the terminal a person can press a dot"
+  ] },
   { "behaviour": "a long plan opens around the current step, and Earlier and Later bring back the rest", "sources": ["key:earlier", "key:later"], "file": "e2e/moves.e2e.mjs", "tests": [
     "a long plan opens around the current step and Earlier and Later bring back the rest"
   ] },

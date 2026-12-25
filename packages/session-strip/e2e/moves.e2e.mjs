@@ -3,8 +3,8 @@ import { describe, test } from 'node:test'
 
 import { startModel } from './model.mjs'
 import { FINISHED } from '../hooks/strip.ts'
-import { cleanups, movesIn, nodesOf, restIn, sandbox, textIn } from './session.mjs'
-import { ask, bash, calls, says, stage, todos } from './stage.mjs'
+import { buttonsIn, cleanups, movesIn, nodesOf, restIn, sandbox, textIn } from './session.mjs'
+import { agent, ask, bash, calls, edit, read, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
 const WORKING = { isWorking: true }
@@ -25,6 +25,20 @@ async function working(t, replies, { say = REQUEST, marker = '#go', ...options }
 
 const barsIn = tree => nodesOf(tree).flatMap(node => (node.type === 'Box' && node.props?.backgroundColor) || [])
 const unmarked = words => words.replace(/ ▾/g, '')
+
+const looking = set => calls(read(set.file('form.ts')), bash('false', 'Run the tests'), edit(set.file('form.ts'), 'a', 'b'))
+const kindled = (set, t) => {
+  set.model.script('#go', [calls(todos(...PLAN)), looking(set), calls(agent('Trace it', 'SUB1 trace', { run_in_background: false })), set.held().reply])
+  set.session.say(REQUEST)
+  return set.reaches(3)
+}
+const dotsIn = tree => buttonsIn(tree, 'dot:')
+const fadedIn = tree => dotsIn(tree).map(dot => dot.props.dimColor === true)
+
+async function pressed(set, tree, index) {
+  await set.session.press(dotsIn(tree)[index])
+  return set.session.render(WORKING)
+}
 
 async function opened(set, index, options = WORKING) {
   await set.session.drawn((_, tree) => movesIn(tree).includes('▶'), options)
@@ -177,6 +191,84 @@ describe('live moves', { concurrency: 8 }, () => {
     const set = await working(t, [calls(todos(['Build\u0007 the \u001b[31mform', 'in_progress']))])
     const tree = await opened(set, 0)
     assert.ok(restIn(tree).endsWith('▶ Build the form ✕ Close'), restIn(tree))
+  })
+
+  test('looks, changes, runs and helpers each give one dot that shows its words when pressed', async t => {
+    const set = await stage(t, { files: { 'form.ts': 'a\n' }, side: () => ({ text: FINISHED }) })
+    await kindled(set, t)
+    let tree = await set.session.drawn(words => words.includes('▶ Find bug'), WORKING)
+    tree = await set.session.pressKey('move:', 0, WORKING)
+    assert.deepEqual(dotsIn(tree).map(dot => dot.props.label), ['⌕', '✕', '✎', '⑂'])
+    const closed = textIn(tree)
+    for (const [index, words] of ['✓ Read form.ts', '✕ Run the tests failed', '✓ Edit form.ts', '✓ Helper: Trace it'].entries()) {
+      tree = await pressed(set, tree, index)
+      assert.ok(textIn(tree).includes(words), textIn(tree))
+      assert.deepEqual(fadedIn(tree), [0, 1, 2, 3].map(each => each !== index))
+      assert.equal(textIn(tree).replace(` ${words}`, ''), closed)
+    }
+    tree = await pressed(set, tree, 3)
+    assert.equal(textIn(tree), closed)
+    assert.deepEqual(fadedIn(tree), [false, false, false, false])
+  })
+
+  test('a refused tool shows as a failed dot', async t => {
+    const set = await stage(t, { allow: 'Read' })
+    set.model.script('#go', [calls(bash('touch kept.txt', 'Save the page')), set.held().reply])
+    set.session.say(REQUEST)
+    await set.session.drawn(() => set.session.permissions.length > 0, WORKING)
+    set.session.respond(set.session.permissions[0], { behavior: 'deny', message: 'no' })
+    await set.reaches(1)
+    const tree = await set.session.pressKey('move:', 0, WORKING)
+    assert.deepEqual(dotsIn(tree).map(dot => dot.props.label), ['✕'])
+    assert.ok(textIn(await pressed(set, tree, 0)).includes('✕ Save the page failed'))
+  })
+
+  test('a call reported twice is one dot', async t => {
+    const set = await stage(t)
+    const twice = { ...bash('ls', 'List the pages'), id: 'toolu_twice' }
+    set.model.script('#go', [calls(twice), calls(twice), set.held().reply])
+    set.session.say(REQUEST)
+    await set.reaches(2)
+    const tree = await set.session.pressKey('move:', 0, WORKING)
+    assert.equal(dotsIn(tree).length, 1, textIn(tree))
+  })
+
+  test('a step with more dots than fit shows the newest 24', async t => {
+    const set = await working(t, [calls(todos(...PLAN)), calls(...Array.from({ length: 30 }, (_, index) => bash(`touch page${index}`, `Save page ${index}`)))])
+    const tree = await set.session.pressKey('move:', 0, WORKING)
+    assert.equal(dotsIn(tree).length, 24)
+    const words = textIn(await pressed(set, tree, 0))
+    assert.ok(words.includes('✓ Save page 6'), words)
+  })
+
+  for (const surface of SURFACES)
+    test(`a press on a dot shows its words and keeps the row on ${surface}`, async t => {
+      const set = await working(t, [calls(todos(...PLAN)), calls(bash('false', 'Run the tests'))], { surface })
+      await set.session.drawn(words => words.includes('▶ Find bug'), WORKING)
+      for (const columns of WIDTHS) {
+        const options = { ...WORKING, columns }
+        const tree = await set.session.pressKey('move:', 0, options)
+        const lit = textIn(await set.session.pressKey('dot:', 0, options))
+        assert.ok(lit.includes('✕ Run the tests failed'), `${columns} columns: ${lit}`)
+        assert.equal(lit.replace(' ✕ Run the tests failed', ''), textIn(tree))
+        assert.equal(textIn(await set.session.pressKey('dot:', 0, options)), textIn(tree))
+        await set.session.pressKey('close', 0, options)
+      }
+    })
+
+  test('in the terminal a person can press a dot', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 100, rows: 40 })
+    model.script('#go', [calls(todos(...PLAN)), calls(bash('false', 'Run the tests')), calls(bash('sleep 200', 'Build the site'))])
+    await terminal.type(REQUEST)
+    await terminal.shows(/▶ Find bug/)
+    await terminal.click('Find bug')
+    await terminal.shows(/▶ Find the bug +✕ +▷/)
+    await terminal.click('✕ ▷')
+    await terminal.shows(/✕ Run the tests failed/)
+    await terminal.click('✕ ▷')
+    await terminal.gone(/Run the tests failed/)
   })
 
   test('in the terminal a person can open and close every move at every width', { skip: !hasTmux(), timeout: 240_000 }, async t => {

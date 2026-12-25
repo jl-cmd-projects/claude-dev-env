@@ -42,7 +42,7 @@ export type Journal = {
   ending: Ending
   serial: number
 }
-export type Drill = { moveId: string; pages: number }
+export type Drill = { moveId: string; actionId: string; pages: number }
 
 declare module 'claude-code' {
   interface PluginState {

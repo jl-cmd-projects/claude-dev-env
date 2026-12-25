@@ -13,6 +13,8 @@ const GOAL_WORDS = 8
 
 const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
+const GLYPH_BY_KIND: Record<ActionKind, string> = { look: '⌕', change: '✎', run: '▷', helper: '⑂' }
+const FAILED_GLYPH = '✕'
 const STATUS_WORD = /^(?:\d|(?:none|nothing|no|yes|thanks|thank you|let me|let's see|ok(?:ay)?|sounds good|ready|i'm|i've|we're|it's|that's|all|(?!(?:check|confirm|ensure|make|see|test|verify) )\w+(?: \w+)? (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b)/i
 const FINISHING = 'Finishing up'
 const WORKING = 'Working on your request'
@@ -21,6 +23,8 @@ function workIn(actions: readonly Action[]): string {
   const countOf = (kind: ActionKind): number => actions.filter(action => action.kind === kind).length
   return WORK_BY_KIND[KINDS.reduce((most, kind) => (countOf(kind) > countOf(most) ? kind : most))]
 }
+
+export const glyphOf = (action: Action): string => (action.outcome === 'failed' ? FAILED_GLYPH : GLYPH_BY_KIND[action.kind])
 
 export const actionsOf = (journal: Journal): readonly Action[] => {
   const stepIds = new Set(journal.steps.map(step => step.id))

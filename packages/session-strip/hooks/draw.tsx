@@ -1,12 +1,13 @@
 import type { Elements, RenderElement } from 'claude-code'
 
-import type { Drill, Journal } from '../types'
-import { isOpen, pressClose, pressMove, showMore, shownOf } from './drill.ts'
+import type { Action, ActionOutcome, Drill, Journal } from '../types'
+import { isOpen, pressAction, pressClose, pressMove, showMore, shownOf } from './drill.ts'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
+import { DOTS_SHOWN, newest } from './ribbon.ts'
 import { unwrapped } from './strip.ts'
 import { clip } from './text.ts'
-import { doingOf, goalOf } from './view.ts'
+import { doingOf, glyphOf, goalOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
@@ -18,6 +19,10 @@ const GAP = 1
 const GOAL_GLYPH = '⚑'
 const OPEN_GLYPH = '▾'
 const INDENT = 2
+const WIDEST_TITLE = 0.5
+const TITLE_GAP = 2
+const DOT_WIDTH = 5
+const SHORT_TITLE_CELLS = 20
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
 const NARROW = 72
@@ -27,6 +32,13 @@ const MARKS: Record<Mark, Sign> = {
   done: { glyph: '✓', ink: 'success' },
   now: { glyph: '▶', ink: 'suggestion' },
   planned: { glyph: '○', ink: 'inactive' },
+}
+
+const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
+  running: { glyph: '▶', ink: 'suggestion', word: 'running' },
+  passed: { glyph: '✓', ink: 'success', word: '' },
+  failed: { glyph: '✕', ink: 'error', word: 'failed' },
+  stopped: { glyph: '⊘', ink: 'inactive', word: 'stopped' },
 }
 
 const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
@@ -81,6 +93,55 @@ function moveButton(table: Table, scene: Scene, move: MoveView, width: number): 
   return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
 }
 
+const inWords = (action: Action): string => [unwrapped(action.label), OUTCOMES[action.outcome].word].filter(Boolean).join(' ')
+
+function dot({ Box, Button, Text }: Table, { drill, isTerminal, press }: Scene, action: Action): RenderElement {
+  const glyph = glyphOf(action)
+  const { ink } = OUTCOMES[action.outcome]
+  const isLit = drill.actionId === action.id
+  const isFaded = Boolean(drill.actionId) && !isLit
+  const button = (
+    <Button key={`dot:${action.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressAction(action.id))}>
+      <Text color={isTerminal ? ink : undefined} bold={isLit} dimColor={isFaded}>
+        {glyph}
+      </Text>
+    </Button>
+  )
+  if (isTerminal) return button
+  return (
+    <Box flexDirection="column" width={DOT_WIDTH} flexShrink={0} alignItems="center">
+      {button}
+      <Box width="100%" height={BAR_HEIGHT} backgroundColor={isFaded ? 'promptBorder' : ink} />
+    </Box>
+  )
+}
+
+function stepRow(table: Table, scene: Scene, step: StepView, mark: Mark, titleCells: number): RenderElement {
+  const { Box, Text } = table
+  const { drill } = scene
+  const title = (
+    <Text dimColor={mark === 'planned'} wrap="wrap">
+      {unwrapped(step.title)}
+    </Text>
+  )
+  const pressed = step.actions.find(action => action.id === drill.actionId)
+  return (
+    <Box flexDirection="column">
+      <Box gap={TITLE_GAP}>
+        <Box width={titleCells} flexShrink={0}>
+          {marked(table, GAP, MARKS[mark], title)}
+        </Box>
+        <Box flexGrow={1} flexShrink={1} minWidth={0} flexWrap="wrap" columnGap={GAP}>
+          {newest(step.actions, DOTS_SHOWN, action => action.id === drill.actionId).map(action => dot(table, scene, action))}
+        </Box>
+      </Box>
+      {pressed && (
+        <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[pressed.outcome], <Text wrap="wrap">{inWords(pressed)}</Text>)}</Box>
+      )}
+    </Box>
+  )
+}
+
 export function openMove(table: Table, scene: Scene): RenderElement | null {
   const { Box, Button, Text } = table
   const { drill, isWorking, isDone, press } = scene
@@ -88,18 +149,14 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   if (!move) return null
   const markOf = (step: StepView): Mark => (isDone || step.status === 'completed' ? 'done' : isWorking && step.status === 'in_progress' ? 'now' : 'planned')
   const { steps, hasEarlier, hasLater } = shownOf(move.steps, drill.pages)
+  const longest = Math.max(0, ...steps.map(step => unwrapped(step.title).length)) + LABEL_ROOM
+  const besideOneDot = scene.columns - INDENT - TITLE_GAP - DOT_WIDTH
+  const widest = Math.max(Math.floor(scene.columns * WIDEST_TITLE), Math.min(SHORT_TITLE_CELLS, besideOneDot))
+  const titleCells = steps.some(step => step.actions.length > 0) ? Math.min(longest, widest) : longest
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
       {hasEarlier && <Button key="earlier:steps" plain dimColor label="Earlier" onPress={press(showMore)} />}
-      {steps.map(step => {
-        const mark = markOf(step)
-        const title = (
-          <Text dimColor={mark === 'planned'} wrap="wrap">
-            {unwrapped(step.title)}
-          </Text>
-        )
-        return marked(table, GAP, MARKS[mark], title)
-      })}
+      {steps.map(step => stepRow(table, scene, step, markOf(step), titleCells))}
       {steps.length === 0 && <Text dimColor>Nothing yet</Text>}
       {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(showMore)} />}
       <Button key="close" plain dimColor label="✕ Close" onPress={press(pressClose)} />

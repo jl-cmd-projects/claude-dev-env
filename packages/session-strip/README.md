@@ -4,6 +4,8 @@ A strip above the message box in Claude Code. It shows up to three moves toward 
 
 Press a move to open its steps, each marked the same way, and press it again or `✕ Close` to shut it. A long list opens around the current step, and `Earlier` or `Later` brings back the rest. A move with no step yet says `Nothing yet`.
 
+Beside each step is one dot for each thing done in it: `⌕` read or searched, `✎` changed a file, `▷` ran something, `⑂` used a helper, and `✕` failed or was refused. Press a dot to read what it was on a line under the step, and press it again to hide it. A step with many dots shows the newest 24.
+
 Passwords, keys and tokens in steps, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".
 
 The secret checks know only common signs, such as the word "password" or a token prefix, so a secret with nothing marking it as one ("Deploy to staging with Zq7canary") still shows on the strip, is saved with the session and reaches the small model.
