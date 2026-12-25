@@ -357,6 +357,10 @@ test('a description that repeats its command, or marks a secret in one of these 
     `sshpass -p ${canary}`,
     `use sk-${canary}-x`,
     `set level=${canary}`,
+    `auth: ask ${canary}`,
+    `fetch ${canary}andmoreletters`,
+    `mysql -p with ${canary}`,
+    `use sk_${canary}`,
   ]
   for (const description of held) {
     assert.equal(waitingOn({ background_tasks: [{ description, type: 'shell' }] }), 'a command', description)
@@ -642,4 +646,20 @@ test('a question longer than the hider reads still waits for an answer', () => {
 test('a question after code that began before the part that is read keeps its words', () => {
   const answer = `\`\`\`\n${'a line of code\n'.repeat(1200)}\`\`\`\nShip it?\n\`\`\`\nx\n\`\`\``
   assert.equal(questionIn(answer), 'Ship it?')
+})
+
+test('a closing message of wide signs, control characters, open calls or a commented table is read at most 14 times as slowly as plain words', () => {
+  const plain = 'The token is refreshed on every login.\n'.repeat(500).slice(0, 16_000)
+  const took = said => {
+    const started = performance.now()
+    closingRead(said)
+    return performance.now() - started
+  }
+  const table = `CREATE TABLE user_tokens(\n${'  name text, -- the column\n'.repeat(20)}  state text DEFAULT 'open' -- open\n);`
+  for (const unit of ['password=a1 key=b2 \u0000\uff1a ', 'password\uff1aabcd1 \u0000', '#pass(a, \n  ', '# auth(user, (a, b\n', table]) {
+    const said = unit === table ? table : unit.repeat(16_000).slice(0, 16_000)
+    const rounds = Array.from({ length: 12 }, () => [took(said), took(plain)])
+    const [wide, words] = [0, 1].map(at => Math.min(...rounds.map(round => round[at])))
+    assert.ok(wide < 14 * words, `${JSON.stringify(unit)} took ${wide} ms and plain words took ${words} ms`)
+  }
 })
