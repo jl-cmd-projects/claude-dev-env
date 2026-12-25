@@ -455,6 +455,16 @@ test('words after a quoted secret tag stay', () => {
   }
 })
 
+test('a placeholder with a space in a login command takes no words of a long message with it', () => {
+  for (const [placeholder, name] of [['password here', 'password'], ['token from the vault', 'token'], ['api key', 'api key'], ['password name="x"', 'password']]) {
+    for (const command of ['curl -u admin:', 'mysql -u root -p', 'docker login -u me -p ']) {
+      const said = `Run ${command}<${placeholder}> first.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}The file has <${name}>abc</${name}> in it.\nWhich store is next?`
+      expect({ placeholder, command, shown: redact(said) }).toEqual({ placeholder, command, shown: expect.stringContaining('Then fix the cart test.\nAll merged.') })
+      expect({ placeholder, command, read: closingRead(said) }).toEqual({ placeholder, command, read: { said: expect.stringContaining('Which store is next?'), isMissingWords: false } })
+    }
+  }
+})
+
 test('a tag name said earlier never opens the secret tag around a hidden command', () => {
   for (const name of ['token', 'password', 'x:password']) {
     const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`

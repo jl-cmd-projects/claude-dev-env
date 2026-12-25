@@ -203,7 +203,7 @@ function holdsMoreThanAValue(covered: string): boolean {
   return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
-type Span = { from: number; to: number; isCut?: boolean }
+type Span = { from: number; to: number; cutTag?: number }
 type Part = { start: number; end: number; shownFrom: number; shownTo: number }
 type Masked = { text: string; wordCuts: readonly number[]; secrets: readonly Span[] }
 type Covered = 'plain' | 'value' | 'words'
@@ -212,13 +212,15 @@ const endNames = (name: string): readonly string[] => [name, name.split(' ')[0]!
 
 function secretsIn(text: string, saidTo: number): readonly Span[] {
   const spans: Span[] = []
-  const open: { names: readonly string[]; from: number }[] = []
+  const open: { names: readonly string[]; tag: number; from: number }[] = []
   for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
-    if (name !== undefined) open.push({ names: endNames(name), from: at + tag.length })
+    if (name !== undefined) open.push({ names: endNames(name), tag: at, from: at + tag.length })
     if (end === undefined) continue
     const closes = end.trimEnd()
     const its = open.findLastIndex(({ names }) => names.includes(closes))
-    if (its !== -1) spans.push({ from: open.splice(its, 1)[0]!.from, to: at, isCut: at >= saidTo })
+    if (its === -1) continue
+    const opened = open.splice(its, 1)[0]!
+    spans.push({ from: opened.from, to: at, cutTag: at >= saidTo ? opened.tag : undefined })
   }
   return spans
 }
@@ -234,7 +236,10 @@ function partBefore(parts: readonly Part[], at: number): Part | undefined {
   return parts[low - 1]
 }
 
-const isInside = (parts: readonly Part[], at: number): boolean => (partBefore(parts, at)?.end ?? -1) >= at
+function carried(parts: readonly Part[], { from, to, cutTag }: Span): readonly Span[] {
+  if (cutTag !== undefined && (partBefore(parts, from)?.end ?? cutTag) > cutTag) return []
+  return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), cutTag: cutTag === undefined ? undefined : moved(parts, cutTag, 'from') }]
+}
 
 function moved(parts: readonly Part[], at: number, side: 'from' | 'to'): number {
   const part = partBefore(parts, at)
@@ -289,7 +294,7 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     return `${kept}${HIDDEN}`
   })
   keepCutsBefore(Infinity)
-  return { text, wordCuts, secrets: held.secrets.flatMap(({ from, to, isCut }) => (isCut && isInside(parts, from) ? [] : [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), isCut }])) }
+  return { text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span)) }
 }
 
 function masked(said: Masked, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {
