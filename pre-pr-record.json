@@ -1,0 +1,42 @@
+{
+  "base_commit": "8fbea2b0d907a2be811d7c4e65990c03fe69b676",
+  "delta_from_tree": null,
+  "excluded_directories": [
+    ".git",
+    ".claude",
+    ".github"
+  ],
+  "finished_at": "2026-12-25T01:46:19.972717+00:00",
+  "model": "haiku",
+  "passes": [
+    {
+      "command": "/simplify origin/main",
+      "served_models": [
+        "claude-haiku-5-5"
+      ],
+      "token_count_by_kind": {
+        "cache_creation": 237250,
+        "cache_read": 1036339,
+        "input": 2047,
+        "output": 56328
+      },
+      "wall_seconds": 96.2
+    },
+    {
+      "command": "/code-review high --max-findings all origin/main",
+      "served_models": [
+        "claude-haiku-5-5"
+      ],
+      "token_count_by_kind": {
+        "cache_creation": 102632,
+        "cache_read": 419055,
+        "input": 8521,
+        "output": 47994
+      },
+      "wall_seconds": 217.2
+    }
+  ],
+  "refused_read_calls": 0,
+  "review_scope": "source_tree",
+  "tree": "078345418cfe34b2e397ef86969076a6701201fc"
+}
