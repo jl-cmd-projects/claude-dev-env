@@ -77,6 +77,104 @@ holds('every line is one short line and the strip fits its rows', screen, ([even
   }
 })
 
+const extras = fc.record({ columns: fc.integer({ min: 1, max: 120 }), isArchivable: fc.boolean(), told: fc.oneof(fc.constant(''), text, fc.constant('a reason\n'.repeat(200))) })
+
+holds('the strip never draws more rows than it has, whatever Archive answers', fc.tuple(screen, fc.integer({ min: 0, max: 12 }), extras), ([[events, isWorking], maxRows, extra]) => {
+  const lines = view(after(events), isWorking, maxRows, extra)
+  assert.ok(lines.every(line => Number.isInteger(line.rows) && line.rows >= 1))
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= maxRows)
+  if (extra.told && maxRows >= 3) assert.ok(lines.some(line => line.tone === 'told'))
+})
+
+const WIDE_CELL = /[\u2e80-\ud7ff\uf900-\uffef]|\p{Extended_Pictographic}/u
+const ZERO_CELL = /[\p{Mn}\ufe0f\u200d]/u
+const cellWidth = char => (ZERO_CELL.test(char) ? 0 : WIDE_CELL.test(char) ? 2 : 1)
+
+function wordWrappedRows(line, columns) {
+  let rows = 1
+  let col = 0
+  let space = 0
+  for (const token of line.match(/\S+|\s+/g) ?? []) {
+    if (/^\s+$/.test(token)) {
+      space += token.length
+      continue
+    }
+    const chars = [...token]
+    const width = chars.reduce((sum, char) => sum + cellWidth(char), 0)
+    if (col === 0 && space > 0) {
+      rows += Math.floor(space / columns)
+      col = space % columns
+    }
+    if (col > 0 && col + space + width <= columns) {
+      col += space + width
+    } else {
+      if (col > 0) {
+        rows += 1
+        col = 0
+      }
+      for (const char of chars) {
+        const w = cellWidth(char)
+        if (col > 0 && col + w > columns) {
+          rows += 1
+          col = w
+        } else {
+          col += w
+        }
+      }
+    }
+    space = 0
+  }
+  return rows
+}
+
+const askWord = fc.constantFrom(
+  'Should',
+  'we',
+  'migrate',
+  'configuration',
+  'authentication',
+  'architecture',
+  'middleware',
+  'PostgreSQL',
+  'deployment',
+  'before',
+  'shipping',
+  'now?',
+  '続けますか？',
+  'supercalifragilisticexpialidociouslongidentifier',
+)
+const wrappedQuestion = fc.array(askWord, { minLength: 3, maxLength: 10 }).map(parts => `${parts.join(' ')}?`)
+
+holds('a wrapped question is never cut at 35 to 55 columns when rows are available', fc.tuple(wrappedQuestion, fc.integer({ min: 35, max: 55 })), ([question, columns]) => {
+  const steps = [1, 2, 3, 4, 5].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  const state = { ...EMPTY, steps, ask: clean(question) }
+  const needed = wordWrappedRows(`→ ${state.ask}`, columns)
+  const maxRows = needed + 4
+  const lines = view(state, false, maxRows, { columns, isArchivable: false, told: '' })
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.ok(askLine.rows >= needed, `got ${askLine.rows} rows, need ${needed} at ${columns} cols for ${JSON.stringify(askLine.text)}`)
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= maxRows)
+})
+
+test('word-wrapped, wide-character, and unbroken-word questions keep all rows at 35 to 55 columns', () => {
+  const cases = [
+    ['Which configuration authentication architecture middleware?', 35, 3],
+    ['Should we migrate configuration authentication architecture middleware before deployment now?', 45, 3],
+    ['続けても大丈夫でしょうか？設定ファイルを確認してこのまま進めますか？', 35, 3],
+    ['Use https://example.com/very-long-unbroken-configuration-endpoint-path now?', 40, 3],
+  ]
+  const steps = [1, 2, 3, 4].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
+  for (const [question, columns, expectedRows] of cases) {
+    const state = { ...EMPTY, steps, ask: clean(question) }
+    const lines = view(state, false, expectedRows + 2, { columns, isArchivable: false, told: '' })
+    const askLine = lines.find(line => line.tone === 'ask')
+    assert.ok(askLine)
+    assert.ok(askLine.rows >= expectedRows, `got ${askLine.rows} rows, need ${expectedRows} at ${columns} cols for ${question}`)
+    assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= expectedRows + 2)
+  }
+})
+
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   const state = after(events)
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), state.ask !== '')

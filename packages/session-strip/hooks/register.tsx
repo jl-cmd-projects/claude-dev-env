@@ -212,18 +212,20 @@ export const register: Register = on => {
     const current = await read($, state)
     const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
-    const lines = view(current, e.props.isWorking, e.props.maxRows - (isArchivable ? 1 : 0) - (told ? 1 : 0))
+    const lines = view(current, e.props.isWorking, e.props.maxRows, { columns: e.props.bodyColumns, isArchivable, told })
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
-        {lines.map(line => (
-          <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'}>
-            {line.text}
-          </Text>
-        ))}
-        {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
-        {told && <Text color="warning">{told}</Text>}
+        {lines.map(line =>
+          line.tone === 'archive' ? (
+            <Button key="archive" label={line.text} onPress={() => archive($)} />
+          ) : (
+            <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} maxLines={line.rows}>
+              {line.text}
+            </Text>
+          ),
+        )}
         {below}
       </Box>
     )
