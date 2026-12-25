@@ -198,6 +198,7 @@
     "a command that starts no turn shows no old request",
     "a count never reaches the line or the goal",
     "a chat message is never the goal or the line",
+    "\"${said}\" after a request does not bring the old request back",
     "control characters, a command and a file name never reach the line or the moves",
     "a password in a step and in a request never reaches the moves",
     "a plan you stopped gives way to the moves of the next request"

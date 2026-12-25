@@ -146,6 +146,19 @@ describe('live moves', { concurrency: 8 }, () => {
     await step.session.reads('⚙️ I am working Fixing failing tests ▶ Fix the 3 failing tests', WORKING)
     const share = await working(t, [calls(todos(['Fix 3 of 7 tests', 'in_progress']))])
     await share.session.reads('⚙️ I am working Fixing signup form on phones ▶ Fix 3 of 7 tests', WORKING)
+    for (const [title, line] of [
+      ['Check the last 20 commits', 'Checking last commits'],
+      ['Fix the 1 failing test', 'Fixing failing test'],
+      ['Fix three of the seven bugs', 'Fixing signup form on phones'],
+      ['Fix the remaining 7 errors', 'Fixing remaining errors'],
+      ['Fix the 2 bugs and 3 typos', 'Fixing bugs and typos'],
+      ['Delete 1,200 rows', 'Deleting rows'],
+      ['Send notes to 6 people', 'Sending notes to people'],
+      ['Fix the two broken links', 'Fixing broken links'],
+    ]) {
+      const counted = await working(t, [calls(todos([title, 'in_progress']))])
+      await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
     const asked = await working(t, [], { say: 'Fix the 14 broken links in the docs. #go' })
     await asked.session.reads('⚙️ I am working Fixing broken links in docs', WORKING)
     await asked.session.moves(`${ACTS} ⚑ Fix the broken links in the docs`, WORKING)
@@ -165,6 +178,16 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.reads('⚙️ I am working Working on your request', WORKING)
     await set.session.moves(ACTS, WORKING)
   })
+
+  for (const said of ['thanks', 'yes', 'why?', 'continue'])
+    test(`"${said}" after a request does not bring the old request back`, async t => {
+      const set = await stage(t)
+      set.model.script('#next', [set.held().reply])
+      await set.session.ask('Rebuild the checkout page for phones. #old')
+      set.session.say(`${said} #next`)
+      await set.reaches(0, '#next')
+      await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    })
 
   test('clearing the chat takes the line, the moves and the goal away', async t => {
     const set = await working(t, [calls(todos(...PLAN))])

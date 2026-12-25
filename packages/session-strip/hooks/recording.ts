@@ -17,7 +17,7 @@ type Row = { uuid: string; message: { content: readonly { type: string; text?: u
 type Ending = { answer: string; reason: string; agentId?: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
-const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
+const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-2' })
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
