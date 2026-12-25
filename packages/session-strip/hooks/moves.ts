@@ -3,7 +3,7 @@ import { specificWords } from './plain.ts'
 import { STEP_WORDS, actionsOf, givenName, planOf, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
-export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[]; currentId?: string; isFailed?: boolean }
+export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[]; currentId: string; isFailed: boolean }
 type Span = { label: string; steps: readonly StepView[] }
 
 export const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as const
@@ -88,7 +88,8 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
     label: labels[index] ?? '',
     mark: isWorking && span.steps.some(step => step === current) ? 'now' : span.steps.filter(isCounted).every(step => step.status === 'completed') ? 'done' : 'planned',
     steps: span.steps,
-    ...(current ? { currentId: current.id } : {}),
+    currentId: current?.id ?? '',
+    isFailed: false,
   }))
 }
 
@@ -139,10 +140,11 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   return actNames(journal).map((label, index) => {
     const isFailed = failed[index] ?? false
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
-    if (index === now && isWorking) return { id: String(index), label, mark: 'now', steps, currentId: steps.at(currentIn(steps))?.id ?? '' }
-    if (index > now || isFailed) return { id: String(index), label, mark: 'planned', steps: allOpen(steps), isFailed }
-    if (index === now) return { id: String(index), label, mark: 'planned', steps: leftOpen(steps) }
-    return { id: String(index), label, mark: steps.length > 0 ? 'done' : 'planned', steps }
+    const move = { id: String(index), label, steps, currentId: steps.at(currentIn(steps))?.id ?? '', isFailed }
+    if (index === now && isWorking) return { ...move, mark: 'now' }
+    if (index > now || isFailed) return { ...move, mark: 'planned', steps: allOpen(steps) }
+    if (index === now) return { ...move, mark: 'planned', steps: leftOpen(steps) }
+    return { ...move, mark: steps.length > 0 ? 'done' : 'planned' }
   })
 }
 
