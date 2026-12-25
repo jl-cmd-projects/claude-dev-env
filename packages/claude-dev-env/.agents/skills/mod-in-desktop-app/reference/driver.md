@@ -14,6 +14,18 @@
 | `the mod kept changing what it asks for` | The picture must fall between two trees with the same counts. Leave more than two seconds between the mod's changes. |
 | Another error, the same for every release | The first run could not download the app or Claude Code. Check that the network allows `downloads.claude.ai`. |
 
+## App releases
+
+The app has drawn a `Button` three ways. Each run uses the last release of each earlier way, and the newest release in Anthropic's package index, because a person can still have an older one.
+
+| Release | What it draws inside a `Button` |
+| --- | --- |
+| 6.28899.6 | the `label` alone, with no color, mark or bar |
+| 18.35363.2 | `Text` children in color; a `Box` or a bar is dropped |
+| newest | `Text` and `Box` children |
+
+A mark or bar beside the `Button`, outside it, shows in all three.
+
 ## How the app starts with no sign-in
 
 [app.mjs](../scripts/desktop-app/app.mjs) holds each step.

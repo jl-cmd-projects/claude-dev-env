@@ -11,7 +11,7 @@ skill=packages/claude-dev-env/.agents/skills/mod-in-desktop-app
 plugin=$(mktemp -d)
 mkdir -p "$plugin/.claude-plugin" "$plugin/skills/mod-in-desktop-app"
 echo '{"name":"mod-look","version":"0.0.1","description":"Trigger evaluation"}' > "$plugin/.claude-plugin/plugin.json"
-cp -r "$skill/SKILL.md" "$skill/features" "$skill/scripts" "$plugin/skills/mod-in-desktop-app/"
+cp -r "$skill/SKILL.md" "$skill/features" "$skill/reference" "$skill/scripts" "$plugin/skills/mod-in-desktop-app/"
 cp -r "$skill/evals/trigger" "$plugin/evals"
 for case in "$plugin"/evals/*/; do cp "$skill/evals/trigger/workspace.sh" "$case"; done
 cd "$plugin"

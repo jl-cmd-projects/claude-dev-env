@@ -24,11 +24,13 @@ The driver starts the app for you on each run. The first run downloads three app
 
 ## Doctor
 
+`${CLAUDE_SKILL_DIR}` stands for the folder that holds this file. Claude Code fills it in. In any other agent, such as Codex, write the full path of that folder in its place, here and in the run command.
+
 ```bash
 node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" doctor
 ```
 
-Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing. `${CLAUDE_SKILL_DIR}` is the folder that holds this file.
+Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing.
 
 ## Drive
 
@@ -46,7 +48,7 @@ A run takes about two minutes once the releases are downloaded. On a pass, the e
 - **Run one release.** Add `--app <version>`. You can repeat it.
 - **Run every mod of a repository.** Leave out `--mod` and start from the repository root. Each `packages/<mod>` with an `e2e/desktop-app.json` runs.
 
-The [feature map](features/README.md) says which places in the window the driver reads.
+Each run covers three app releases, because a person can still have an older one. [App releases](reference/driver.md#app-releases) says what each one drops. The [feature map](features/README.md) says which places in the window the driver reads.
 
 ## Evidence
 
@@ -65,18 +67,6 @@ The driver counts words, marks and bars by color. It cannot read them, so it pas
 - an emoji of two parts such as `🚬`, or two touching marks in colors that the driver does not know, in place of a lost emoji
 
 Some correct drawings fail the count. The [gotchas](features/above-prompt-band.md#gotchas) list them.
-
-## App releases
-
-The app has drawn a `Button` three ways. Each run uses the last release of each earlier way, and the newest release in Anthropic's package index, because a person can still have an older one.
-
-| Release | What it draws inside a `Button` |
-| --- | --- |
-| 6.28899.6 | the `label` alone, with no color, mark or bar |
-| 18.35363.2 | `Text` children in color; a `Box` or a bar is dropped |
-| newest | `Text` and `Box` children |
-
-A mark or bar beside the `Button`, outside it, shows in all three.
 
 ## Cleanup
 
