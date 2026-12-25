@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/claude-dev-env/hooks/hooks_constants/gh_shell_loop_scan.py",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "47137abc7aa5a12836c5c5d06d4c742caf8d5405"
+}

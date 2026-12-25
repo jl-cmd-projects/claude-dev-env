@@ -5,14 +5,14 @@ import { attemptOf } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent, Labels } from './journal.ts'
 import { HIDDEN } from './redact.ts'
-import { EMPTY_JOURNAL } from './steps.ts'
+import { EMPTY_JOURNAL, planIn } from './steps.ts'
 
 const FAKE = 'FAKE-not-a-secret-0000'
 
 const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
 
 const asked = (goal: string, isCommand = false): JournalEvent => ({ kind: 'prompted', goal, request: goal, isCommand })
-const planned = (...statuses: string[]): JournalEvent => ({ kind: 'planned', items: statuses.map((status, index) => ({ title: `Step ${'ABCDEFGH'[index]}`, status })) })
+const planned = (...statuses: string[]): JournalEvent => ({ kind: 'planned', items: statuses.map((status, index) => ({ title: `Step ${'ABCDEFGH'[index]}`, status })), isTodoList: false })
 const started = (id: string, shape: 'look' | 'run' | 'change' | 'helper' = 'look', label = id): JournalEvent => ({ kind: 'actionStarted', id, shape, label, place: 'Code', attempt: label })
 const ended = (id: string, outcome: 'passed' | 'failed' = 'passed', shape: 'look' | 'run' | 'change' | 'helper' = 'look', helperId = ''): JournalEvent => ({ kind: 'actionEnded', id, shape, outcome, helperId })
 const task = (id: string, status: string): JournalEvent => ({ kind: 'taskChanged', id, title: '', status })
@@ -42,7 +42,7 @@ test('a scripted run leaves its steps, actions and helpers in the record', () =>
   expect(actions(journal)).toEqual(['Step A: Read login.ts passed', 'Step A: Helper: survey running', 'Step B: Run the tests failed'])
   expect(journal.actions[1]?.helpers).toEqual([{ id: 'h1', isRunning: true }])
   expect(journal.actions[1]?.helperCalls).toBe(2)
-  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, started('left'), { kind: 'turnEnded', isAnswered: true, question: 'Ship it today?' }], journal)
+  const closed = run([{ kind: 'helperEnded', helperId: 'h1', outcome: 'passed' }, started('left'), { kind: 'turnEnded', isAnswered: true, isStopped: false, question: 'Ship it today?' }], journal)
   expect([closed.actions[1]?.outcome, closed.actions.at(-1)?.outcome]).toEqual(['passed', 'stopped'])
   expect([closed.ending, closed.question]).toEqual(['finished', 'Ship it today?'])
 })
@@ -68,6 +68,12 @@ test('work done after a step completes and before the next starts gets a group o
   expect(steps(tasked)).toEqual(['completed Build it', 'in_progress '])
 })
 
+test('the same plan sent twice keeps the same step under way, steps without words included', () => {
+  const items = [{ title: 'Drop it', status: 'deleted' }, { title: '', status: 'in_progress' }, { title: '', status: 'in_progress' }]
+  const once = run([{ kind: 'planned', items, isTodoList: false }])
+  expect(steps(run([{ kind: 'planned', items, isTodoList: false }], once))).toEqual(steps(once))
+})
+
 test('bug 6: one task at a time is under way', () => {
   const two = run([
     { kind: 'taskAdded', id: '1', title: 'Build it' },
@@ -76,15 +82,16 @@ test('bug 6: one task at a time is under way', () => {
     task('2', 'in_progress'),
   ])
   expect(steps(two)).toEqual(['paused Build it', 'in_progress Test it'])
-  expect(steps(run([task('2', 'completed')], two))).toEqual(['in_progress Build it', 'completed Test it'])
-  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['in_progress Build it'])
+  expect(steps(run([task('2', 'completed')], two))).toEqual(['paused Build it', 'completed Test it'])
+  expect(steps(run([task('2', 'deleted'), task('3', 'in_progress')], two))).toEqual(['paused Build it'])
 })
 
-test('deleting the current task keeps the work done in it, and new work goes to the task that resumes', () => {
+test('deleting the current task keeps the work done in it, and new work goes to the paused task', () => {
   const add = (id: string, title: string): JournalEvent => ({ kind: 'taskAdded', id, title })
   const only = run([add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
   const two = run([add('1', 'Build it'), task('1', 'in_progress'), add('2', 'Test it'), task('2', 'in_progress'), started('a', 'look', 'a'), ended('a')])
   expect(actions(run([task('2', 'deleted'), started('b', 'look', 'b')], two))).toEqual(['Test it: a passed', 'Build it: b running'])
+  expect(actions(run([task('2', 'deleted'), { kind: 'turnStarted' }, started('b', 'look', 'b')], two)).at(-1)).toBe('Build it: b running')
   const cleared = run([task('2', 'deleted')], only)
   expect([steps(cleared), cleared.currentStepId]).toEqual([['completed Test it'], ''])
   expect(steps(run([task('2', 'in_progress')], cleared))).toEqual(['completed Test it'])
@@ -92,7 +99,7 @@ test('deleting the current task keeps the work done in it, and new work goes to 
   expect(run([add('3', 'Unstarted'), task('3', 'deleted')], only).steps).toEqual(only.steps)
 })
 
-test('a new request starts over, a short follow-up keeps the goal, and unfinished steps stay', () => {
+test('a new request starts over, a short follow-up keeps the goal, and the steps of a plan stay', () => {
   const first = run([asked('Make the login test pass today'), planned('completed', 'in_progress'), started('read'), ended('read')])
   const followed = run([asked('yes')], first)
   expect([followed.ask, followed.goal]).toEqual([1, 'Make the login test pass today'])
@@ -101,7 +108,7 @@ test('a new request starts over, a short follow-up keeps the goal, and unfinishe
   expect(steps(next)).toEqual(['completed Step A', 'in_progress Step B'])
   expect(actions(next)).toEqual(['Step B: read passed'])
   const fresh = run([planned('completed'), asked('Write the release notes for Friday')], first)
-  expect([fresh.steps, fresh.actions, fresh.learned]).toEqual([[], [], ''])
+  expect([steps(fresh), fresh.actions, fresh.learned]).toEqual([['completed Step A'], [], ''])
 })
 
 test('two helpers started together each keep their own calls, whichever reports first', () => {
@@ -127,13 +134,33 @@ test('an action with two helpers stays running until both have ended', () => {
 })
 
 test('an interrupted turn stops a helper action that never got its helper, and leaves a running helper alone', () => {
-  const cut = run([asked('Make the login test pass today'), started('never', 'helper'), started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'turnEnded', isAnswered: false, question: '' }])
+  const cut = run([asked('Make the login test pass today'), started('never', 'helper'), started('survey', 'helper'), spawned('h1', 'survey'), { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }])
   expect(cut.actions.map(action => [action.id, action.outcome])).toEqual([['never', 'stopped'], ['survey', 'running']])
   expect(run([asked('review the signup page', true)], cut).actions.map(action => action.id)).toEqual(['survey'])
 })
 
+test('a stopped plan shows no running step, leaves with the next request, and comes back when it is picked up', () => {
+  const shown = (journal: Journal): string[] => planIn(journal).map(step => `${step.status} ${step.title}`)
+  const stop: JournalEvent = { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }
+  const cut = run([asked('Rebuild the checkout page'), { kind: 'turnStarted' }, planned('in_progress', 'pending'), stop])
+  expect(shown(cut)).toEqual(['paused Step A', 'pending Step B'])
+  const next = run([asked('What time is it?'), { kind: 'turnStarted' }], cut)
+  expect(shown(next)).toEqual([])
+  expect(shown(run([stop], next))).toEqual([])
+  expect(shown(run([planned('completed', 'in_progress')], next))).toEqual(['completed Step A', 'in_progress Step B'])
+})
+
+test('a helper that finishes its task after a stop leaves the other steps set aside', () => {
+  const tasks: JournalEvent[] = [{ kind: 'taskAdded', id: '1', title: 'Build it' }, { kind: 'taskAdded', id: '2', title: 'Test it' }]
+  const stop: JournalEvent = { kind: 'turnEnded', isAnswered: false, isStopped: true, question: '' }
+  const cut = run([asked('Rebuild the checkout page'), { kind: 'turnStarted' }, ...tasks, { kind: 'taskChanged', id: '1', title: '', status: 'in_progress', isHelper: false }, stop])
+  const helped = run([{ kind: 'taskChanged', id: '2', title: '', status: 'completed', isHelper: true }], cut)
+  expect(planIn(helped).map(step => `${step.status} ${step.title}`)).toEqual(['paused Build it', 'completed Test it'])
+  expect(planIn(run([{ kind: 'turnStarted' }], helped)).map(step => step.title)).toEqual(['Test it'])
+})
+
 test('the end of a turn leaves a run action running while its helper runs', () => {
-  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, question: '' }])
+  const closed = run([started('msg', 'run'), spawned('h1', 'msg'), { kind: 'turnEnded', isAnswered: true, isStopped: false, question: '' }])
   expect(closed.actions.map(action => [action.id, action.outcome])).toEqual([['msg', 'running']])
 })
 
@@ -210,9 +237,19 @@ test('a call that failed stays failed when its helper passes later', () => {
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])
-  const replaced = run([{ kind: 'planned', items: [{ title: 'Write the notes', status: 'in_progress' }] }], advanced)
+  const replaced = run([{ kind: 'planned', items: [{ title: 'Write the notes', status: 'in_progress' }], isTodoList: false }], advanced)
   expect(steps(replaced)).toEqual(['completed Step A', 'in_progress Write the notes'])
   expect(replaced.steps[0]?.origin).toBe('past')
+})
+
+test('a task gives the mark back only to the plan step it interrupted', () => {
+  const lint: JournalEvent = { kind: 'taskChanged', id: '1', title: 'Fix the lint', status: 'in_progress' }
+  const startShip: JournalEvent = { kind: 'moved', isAdvance: false, done: [], start: 3 }
+  const beside = run([planned('in_progress', 'pending', 'pending'), startShip, { ...startShip, done: [3], start: 0 }, lint, task('1', 'completed')])
+  expect(steps(beside)).toEqual(['paused Step A', 'pending Step B', 'completed Step C', 'completed Fix the lint'])
+  expect(beside.currentStepId).toBe('task:1')
+  const during = run([planned('in_progress', 'pending', 'pending'), startShip, lint, { kind: 'moved', isAdvance: true, done: [], start: 0 }])
+  expect(steps(during).slice(0, 3)).toEqual(['in_progress Step A', 'pending Step B', 'completed Step C'])
 })
 
 test('a deleted plan step is never started', () => {
@@ -242,7 +279,7 @@ test('the record hides every text it is handed, task ids used as words included'
   const said = `password=${FAKE}`
   const journal = run([
     { kind: 'prompted', goal: said, request: said, isCommand: false },
-    { kind: 'planned', items: [{ title: said, status: said }] },
+    { kind: 'planned', items: [{ title: said, status: said }], isTodoList: false },
     { kind: 'taskAdded', id: said, title: said },
     { kind: 'taskChanged', id: said, title: said, status: 'in_progress' },
     { kind: 'actionStarted', id: 'a', shape: 'run', label: said, place: said, attempt: said },
@@ -254,7 +291,7 @@ test('the record hides every text it is handed, task ids used as words included'
     { kind: 'said', intention: said, learned: said },
     labels(1, { adds: said, moves: [{ label: said, stepIds: [said] }], shortSteps: [{ stepId: 'plan:1', short: said }], doing: said, learned: said }),
   ])
-  const ended = run([{ kind: 'turnEnded', isAnswered: true, question: said }], journal)
+  const ended = run([{ kind: 'turnEnded', isAnswered: true, isStopped: false, question: said }], journal)
   expect(JSON.stringify([journal, ended])).not.toContain(FAKE)
   expect(journal.steps.map(step => step.id)).toContain(`task:password=${HIDDEN}`)
   expect(journal.actions.map(action => action.id)).toEqual(['a', 'helper:h1', 'helper:h2'])
@@ -373,5 +410,13 @@ test('two long requests of different lengths keep different marks when they diff
   for (const opening of ['echo ok\n'.repeat(1200), 'x'.repeat(9000)]) {
     expect(attemptOf({ tool: 'Bash', command: `${opening}npm test` })).not.toBe(attemptOf({ tool: 'Bash', command: `${opening}npm run build` }))
     expect(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'one'] })).not.toBe(attemptOf({ tool: 'mcp__made_up__save', rows: [opening, 'three'] }))
+  }
+})
+
+test('a task that ended out of sight hands the mark back to the plan step it interrupted', () => {
+  const interrupted = run([planned('completed', 'in_progress'), { kind: 'taskAdded', id: '1', title: 'Fix it' }, { ...task('1', 'in_progress'), isHelper: false } as JournalEvent])
+  for (const tasks of [[], [{ id: '1', title: 'Fix it', status: 'completed' }]]) {
+    const found = run([{ kind: 'tasksFound', tasks }], interrupted)
+    expect(planIn(found).find(step => step.title === 'Step B')?.status).toBe('in_progress')
   }
 })

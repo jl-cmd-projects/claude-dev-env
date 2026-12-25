@@ -1,5 +1,138 @@
 # Changelog
 
+## [8.223.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.0...claude-dev-env-v8.223.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **installer:** keep saved plugin options when a store is rebuilt ([#3257](https://github.com/jl-cmd-projects/claude-dev-env/issues/3257)) ([94cbbb1](https://github.com/jl-cmd-projects/claude-dev-env/commit/94cbbb1c7666b5a87de4b47ceaf80e024cf14a05))
+
+## [8.223.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.5...claude-dev-env-v8.223.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** name the started sessions to read before answering ([#3290](https://github.com/jl-cmd-projects/claude-dev-env/issues/3290)) ([b1b30a8](https://github.com/jl-cmd-projects/claude-dev-env/commit/b1b30a85cb0de89ab8f8098449dd8f178139f377))
+
+## [8.222.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.4...claude-dev-env-v8.222.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **codex-accounts:** read an account's limits without plugin updates ([#3262](https://github.com/jl-cmd-projects/claude-dev-env/issues/3262)) ([551d988](https://github.com/jl-cmd-projects/claude-dev-env/commit/551d988664b149bacecea83b642c68382e88723a))
+
+## [8.222.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.3...claude-dev-env-v8.222.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **repository-policy:** read imports spelled with an escape or an accent ([#3282](https://github.com/jl-cmd-projects/claude-dev-env/issues/3282)) ([27c4f54](https://github.com/jl-cmd-projects/claude-dev-env/commit/27c4f54ec21a6c8c0c12198832148e4ac3a50ae8))
+
+## [8.222.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.2...claude-dev-env-v8.222.3) (2026-12-25)
+
+
+### Tests
+
+* **skills:** run a release named twice once ([#3278](https://github.com/jl-cmd-projects/claude-dev-env/issues/3278)) ([27a75d0](https://github.com/jl-cmd-projects/claude-dev-env/commit/27a75d0dad6d3a3f6c39586c030a117ae4890cb1))
+
+## [8.222.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.1...claude-dev-env-v8.222.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **repository-policy:** count only the imports at the top of a mod's file ([#3268](https://github.com/jl-cmd-projects/claude-dev-env/issues/3268)) ([2473271](https://github.com/jl-cmd-projects/claude-dev-env/commit/2473271e766c0a03ca95674de62942e2cec1096b))
+
+## [8.222.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.0...claude-dev-env-v8.222.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** set a stopped plan aside until the agent picks it up ([#3273](https://github.com/jl-cmd-projects/claude-dev-env/issues/3273)) ([c8aa965](https://github.com/jl-cmd-projects/claude-dev-env/commit/c8aa965e260ac880949caa00a280ee575c45e7db))
+
+## [8.222.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.2...claude-dev-env-v8.222.0) (2026-12-25)
+
+
+### Features
+
+* **skills:** give every session the command that shows a mod in the desktop app ([#3270](https://github.com/jl-cmd-projects/claude-dev-env/issues/3270)) ([8c2476b](https://github.com/jl-cmd-projects/claude-dev-env/commit/8c2476b6b3bffb4ccde7ce888cba86d5625eea84))
+
+## [8.221.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.1...claude-dev-env-v8.221.2) (2026-12-25)
+
+
+### Refactoring
+
+* **session-strip:** word the question for the small model and pace it ([#3271](https://github.com/jl-cmd-projects/claude-dev-env/issues/3271)) ([3d6eda1](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d6eda1206b902e328e417effdb3e11f752d6654))
+
+## [8.221.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.0...claude-dev-env-v8.221.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **session-strip:** never say done while a task is open ([#3264](https://github.com/jl-cmd-projects/claude-dev-env/issues/3264)) ([5bc9503](https://github.com/jl-cmd-projects/claude-dev-env/commit/5bc950353b1529b535a8474316a2e0108f616acf))
+
+## [8.221.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.220.0...claude-dev-env-v8.221.0) (2026-12-25)
+
+
+### Features
+
+* **repository-policy:** refuse a mod's look that the desktop app did not prove ([#3247](https://github.com/jl-cmd-projects/claude-dev-env/issues/3247)) ([2861f0f](https://github.com/jl-cmd-projects/claude-dev-env/commit/2861f0f10faca5ebe711b630e482f20106b34fe4))
+
+## [8.220.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.3...claude-dev-env-v8.220.0) (2026-12-25)
+
+
+### Features
+
+* **hooks:** send a helper's question to the session that started it ([#3237](https://github.com/jl-cmd-projects/claude-dev-env/issues/3237)) ([97cdf99](https://github.com/jl-cmd-projects/claude-dev-env/commit/97cdf99b49cb3dff0f522e4ecdccd61773438edf))
+
+## [8.219.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.2...claude-dev-env-v8.219.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **installer:** remove the html-plan plugin and its page template ([#3244](https://github.com/jl-cmd-projects/claude-dev-env/issues/3244)) ([7237341](https://github.com/jl-cmd-projects/claude-dev-env/commit/7237341272aae25f7e5280537c1f0dd2eabb3cd9))
+
+## [8.219.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.1...claude-dev-env-v8.219.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hooks:** read usage for every home of the signed-in account ([#3242](https://github.com/jl-cmd-projects/claude-dev-env/issues/3242)) ([ce7139d](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce7139dbd27abb735a4cc41e55170f55c340eadb))
+
+## [8.219.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.0...claude-dev-env-v8.219.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **repository-policy:** judge a branch that shares no commit with main ([#3239](https://github.com/jl-cmd-projects/claude-dev-env/issues/3239)) ([49a18c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/49a18c3ef2f87bc122144beb7bca6a6768333838))
+
+## [8.219.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.218.0...claude-dev-env-v8.219.0) (2026-12-24)
+
+
+### Features
+
+* **repository-policy:** refuse a mod change with no new version number ([#3235](https://github.com/jl-cmd-projects/claude-dev-env/issues/3235)) ([292d0d9](https://github.com/jl-cmd-projects/claude-dev-env/commit/292d0d91e06845717cf214d7d1cbc216b1dd1806))
+
+## [8.218.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.217.0...claude-dev-env-v8.218.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** stop a local Claude run whose account nobody chose ([#3229](https://github.com/jl-cmd-projects/claude-dev-env/issues/3229)) ([fd811c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/fd811c338a6337fafca564b59861b35047753681))
+
+## [8.217.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.216.0...claude-dev-env-v8.217.0) (2026-12-24)
+
+
+### Features
+
+* **hooks:** hand pull request babysitting to one model per host ([#3226](https://github.com/jl-cmd-projects/claude-dev-env/issues/3226)) ([2a44d44](https://github.com/jl-cmd-projects/claude-dev-env/commit/2a44d442588b095437ea416eee9619a8ee6dd64c))
+
+## [8.216.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.3...claude-dev-env-v8.216.0) (2026-12-24)
+
+
+### Features
+
+* **settings:** allow live tests for tasks the user set out ([#3228](https://github.com/jl-cmd-projects/claude-dev-env/issues/3228)) ([c69db39](https://github.com/jl-cmd-projects/claude-dev-env/commit/c69db3926004d81031263b03cf6f8fc3b8711fc2))
+
 ## [8.215.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.215.2...claude-dev-env-v8.215.3) (2026-12-24)
 
 

@@ -1,23 +1,27 @@
 import type { ActionKind, ActionOutcome } from '../types'
 import { placeFor } from './places.ts'
-import { LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
+import { HIDDEN, LONGEST_READ, boundedHead, redact, redactUpTo } from './redact.ts'
+import { isRefused, nameFrom } from './strip.ts'
 import { clip } from './text.ts'
 
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
 export type ToolAnswer = { deny?: string; result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
 export type PlanItem = { title: string; status: string }
+export type Listed = PlanItem & { id: string }
 
 export type PlanChange =
-  | { kind: 'planned'; items: readonly PlanItem[] }
+  | { kind: 'planned'; items: readonly PlanItem[]; isTodoList: boolean }
   | { kind: 'moved'; isAdvance: boolean; done: readonly number[]; start: number }
   | { kind: 'taskAdded'; id: string; title: string }
-  | { kind: 'taskChanged'; id: string; title: string; status: string }
+  | { kind: 'taskChanged'; id: string; title: string; status: string; isHelper: boolean }
+  | { kind: 'tasksFound'; tasks: readonly Listed[] }
 
 type Shape = { kind: ActionKind | 'by answer'; verb: string; target: string }
 
 export const LABEL_LIMIT = 90
-const TITLE_LIMIT = 60
+const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
+export const LEARNED_LIMIT = 140
 const QUESTION_LIMIT = 200
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
@@ -37,10 +41,12 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
 }
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
 const PLAN_TOOL = '__update_plan'
+const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
 const ATTEMPT_KEPT = 15_000
 const SMALLEST_READ = 20
+const INTERRUPTED = '[Request interrupted by user'
 const HASH_SEED = 0x811c9dc5
 const HASH_PRIME = 0x01000193
 
@@ -66,9 +72,11 @@ export const kindAtEnd = (call: ToolCall, answer: ToolAnswer): ActionKind =>
 
 export function labelOf(call: ToolCall): string {
   const shape = shapeOf(text(call.tool))
-  const target = redact(text(call[shape.target]))
-  if (shape.kind === 'by answer' && text(call['description'])) return shown(call['description'], LABEL_LIMIT)
+  const description = text(call['description'])
+  const name = nameFrom(description, text(call['command']))
+  if (shape.kind === 'by answer' && name) return shown(name, LABEL_LIMIT)
   if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
+  const target = shape.target === 'description' ? redact(name) || (description && HIDDEN) : redact(text(call[shape.target]))
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)
 }
@@ -109,7 +117,10 @@ export function attemptOf(call: ToolCall): string {
   return hashOf(request.sort().join('\n'))
 }
 
-export const outcomeOf = (answer: ToolAnswer): ActionOutcome => (answer.deny !== undefined || answer.isError ? 'failed' : 'passed')
+export function outcomeOf(answer: ToolAnswer): ActionOutcome {
+  if (answer.isError && text(answer.text).trimEnd().split('\n').at(-1)?.startsWith(INTERRUPTED)) return 'stopped'
+  return answer.deny !== undefined || answer.isError ? 'failed' : 'passed'
+}
 
 export function helperStarted(answer: ToolAnswer): string {
   const launched = record(answer.result)
@@ -125,17 +136,25 @@ export function questionOf(call: ToolCall): string {
 const planItems = (listed: readonly unknown[]): PlanItem[] =>
   listed.map(entry => ({ title: shown(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
 
+const tasksIn = (listed: readonly unknown[]): Listed[] =>
+  listed.map(record).map(task => ({ id: text(task['id']), title: shown(task['subject'], TITLE_LIMIT), status: text(task['status']) }))
+
 export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | null {
-  if (helperOf(call) || outcomeOf(answer) === 'failed') return null
   const tool = text(call.tool)
+  if (isRefused(answer) || (call.agentId !== undefined && !HELPERS_SHARE.has(tool))) return null
   if (tool.endsWith(PLAN_TOOL)) {
-    if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']) }
+    if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']), isTodoList: false }
     const done = Array.isArray(call['done']) ? call['done'].filter((position): position is number => typeof position === 'number') : []
     return { kind: 'moved', isAdvance: call['advance'] === true, done, start: typeof call['start'] === 'number' ? call['start'] : 0 }
   }
-  if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']) }
-  if (tool === 'TaskUpdate')
-    return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']) }
+  if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']), isTodoList: true }
+  if (tool === 'TaskUpdate') {
+    return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']), isHelper: call.agentId !== undefined }
+  }
+  if (tool === 'TaskList') {
+    const { tasks } = record(answer.result)
+    return Array.isArray(tasks) ? { kind: 'tasksFound', tasks: tasksIn(tasks) } : null
+  }
   if (tool === 'TaskCreate') {
     const task = record(record(answer.result)['task'])
     return text(task['id']) ? { kind: 'taskAdded', id: text(task['id']), title: shown(task['subject'], TITLE_LIMIT) } : null

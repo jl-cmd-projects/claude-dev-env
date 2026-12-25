@@ -1,4 +1,5 @@
 import type { Action, Journal, RecordStep } from '../types'
+import type { Listed } from './calls.ts'
 
 export type FreshAction = Omit<Action, 'ask' | 'stepId' | 'outcome' | 'helperCalls' | 'setbacks'>
 
@@ -23,6 +24,22 @@ export const EMPTY_JOURNAL: Journal = {
 const ACTIONS_KEPT = 400
 export const isUnfinishedPlan = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && step.status !== 'completed'
 
+export const isLeftOver = (step: RecordStep): boolean => step.isFromBefore === true && step.status === 'completed'
+
+const TASK = 'task:'
+export const TODO_LIST = 'todo:'
+export const APP_PLAN = 'plan:'
+export const taskStepId = (id: string): string => `${TASK}${id}`
+export const isTask = (step: { id: string }): boolean => step.id.startsWith(TASK)
+export const isFromApp = (step: { id: string }): boolean => step.id.startsWith(APP_PLAN)
+
+export const isInHand = (journal: Journal, step: RecordStep): boolean => step.status === 'in_progress' || (step.status === 'paused' && step.id === journal.currentStepId)
+
+export const isSetAside = (step: RecordStep): boolean => Boolean(step.aside)
+
+export const planIn = (journal: Journal): Listed[] =>
+  journal.steps.filter(step => step.origin === 'plan' && step.aside !== 'before').map(step => ({ id: step.id, title: step.title, status: isInHand(journal, step) && !isSetAside(step) ? 'in_progress' : step.status }))
+
 export const withStep = (journal: Journal, id: string, change: Partial<RecordStep>): Journal => ({
   ...journal,
   steps: journal.steps.map(step => (step.id === id ? { ...step, ...change } : step)),
@@ -39,11 +56,21 @@ function onlyUnderWay(step: RecordStep, stepId: string): RecordStep {
   return { ...step, status: step.origin === 'grouped' ? 'completed' : 'paused' }
 }
 
+function interruptedBy(journal: Journal, step: RecordStep, stepId: string): boolean {
+  if (stepId !== '' && !isTask({ id: stepId })) return false
+  const isPutDown = step.id === journal.currentStepId && step.origin === 'plan' && !isTask(step) && isInHand(journal, step)
+  return step.isInterrupted === true || (stepId !== '' && isPutDown)
+}
+
+function withInterrupted({ isInterrupted: _, ...step }: RecordStep, isInterrupted: boolean): RecordStep {
+  return isInterrupted ? { ...step, isInterrupted } : step
+}
+
 export function enter(journal: Journal, stepId: string): Journal {
   const isStale = stepId !== journal.currentStepId && journal.now.age > 0
   return {
     ...journal,
-    steps: journal.steps.map(step => onlyUnderWay(step, stepId)),
+    steps: journal.steps.map(step => withInterrupted(onlyUnderWay(step, stepId), interruptedBy(journal, step, stepId))),
     currentStepId: stepId,
     now: isStale ? EMPTY_JOURNAL.now : journal.now,
     doing: stepId === journal.currentStepId ? journal.doing : '',

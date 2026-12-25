@@ -13,6 +13,7 @@ reads as tight.
 from __future__ import annotations
 
 import shlex
+from collections.abc import Callable
 from itertools import pairwise
 
 from hooks_constants.gh_api_budget_gate_constants import (
@@ -322,7 +323,7 @@ def _duration_seconds(duration_text: str) -> float | None:
     return float(duration.group(SLEEP_DURATION_AMOUNT_GROUP)) * unit_seconds
 
 
-def _total_sleep_seconds(all_segments: list[list[str]]) -> float | None:
+def total_sleep_seconds(all_segments: list[list[str]]) -> float | None:
     """Return the seconds every sleep in the segments waits in total, or None when one is unreadable."""
     total_seconds = 0.0
     for each_segment in all_segments:
@@ -353,11 +354,52 @@ def is_tight_gh_loop_text(command_text: str) -> bool:
     )
 
 
+def tight_gh_loop_segments(command_text: str) -> list[list[str]]:
+    """Return the segments of every tight gh loop in one command text.
+
+    ::
+
+        gh pr view 1; while :; do gh run view 2; done    the loop only, not the first read
+
+    Args:
+        command_text: The shell command text, past any wrapper.
+    """
+    return [
+        each_segment
+        for each_span in _loop_spans(_ordered_segments(command_text))
+        if _is_tight_gh_loop_span(each_span)
+        for each_segment in each_span
+    ]
+
+
+def segments_outside_loops(
+    command_text: str, is_kept_loop: Callable[[list[list[str]]], bool]
+) -> list[list[str]]:
+    """Return the command's segments in run order, without the loops the caller rejects.
+
+    ::
+
+        sleep 5; while :; do sleep 60; done    rejecting every loop leaves ``sleep 5``
+
+    Args:
+        command_text: The shell command text, past any wrapper.
+        is_kept_loop: Takes one loop's segments and returns True to keep them.
+    """
+    all_segments = _ordered_segments(command_text)
+    all_dropped_segment_ids = {
+        id(each_segment)
+        for each_span in _loop_spans(all_segments)
+        if not is_kept_loop(each_span)
+        for each_segment in each_span
+    }
+    return [each for each in all_segments if id(each) not in all_dropped_segment_ids]
+
+
 def _is_tight_gh_loop_span(all_segments: list[list[str]]) -> bool:
     """Return True when one loop's segments call gh with too little sleep."""
     if not any(_segment_calls_gh(each_segment) for each_segment in all_segments):
         return False
-    total_seconds = _total_sleep_seconds(all_segments)
+    total_seconds = total_sleep_seconds(all_segments)
     if total_seconds is None:
         return False
     if total_seconds == 0:

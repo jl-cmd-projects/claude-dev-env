@@ -1,0 +1,74 @@
+"""Prove the managed gate installer against a temporary Program Files folder."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import install_managed_account_gate as installer
+
+
+@pytest.fixture
+def program_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "ClaudeCode"
+    monkeypatch.setattr(installer, "PROGRAM_FOLDER", folder)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setattr(sys, "argv", ["install"])
+    return folder
+
+
+def test_the_managed_command_runs_the_protected_copy(program_folder: Path) -> None:
+    assert installer.main() == 0
+    settings = json.loads(
+        (program_folder / installer.SETTINGS_PART).read_text(encoding="utf-8")
+    )
+    gate_hook = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+    all_words = [gate_hook["command"], *gate_hook["args"]]
+    assert all_words[1:4] == ["-I", "-X", "utf8"]
+    assert Path(all_words[4]).is_relative_to(program_folder)
+    done = subprocess.run(all_words, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("part", ["virtual environment", "executable", "base_prefix"])
+def test_it_refuses_a_python_a_normal_user_can_replace(
+    program_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    part: str,
+) -> None:
+    inside_home = str(Path.home().parent / "other-user" / "python")
+    if part == "virtual environment":
+        monkeypatch.setattr(sys, "prefix", inside_home)
+    else:
+        monkeypatch.setattr(sys, part, inside_home)
+        monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    assert installer.main() == 1
+    assert len(capsys.readouterr().err.splitlines()) == 1
+    assert not program_folder.exists()
+
+
+def test_it_refuses_when_the_copy_fails(program_folder: Path) -> None:
+    program_folder.mkdir()
+    (program_folder / "hooks").write_text(
+        "a file where the folder belongs", encoding="utf-8"
+    )
+    assert installer.main() == 1
+    assert not (program_folder / installer.SETTINGS_PART).exists()
+
+
+def test_remove_deletes_the_settings_and_keeps_the_gate_for_open_sessions(
+    program_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert installer.main() == 0
+    monkeypatch.setattr(sys, "argv", ["install", "--remove"])
+    assert installer.main() == 0
+    assert not (program_folder / installer.SETTINGS_PART).exists()
+    assert (program_folder / "hooks" / installer.GATE_PART).is_file()

@@ -163,6 +163,16 @@
         ]
       },
       {
+        "matcher": "Skill|Read|Monitor|mcp__.*__subscribe_pr_activity",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/pr_babysit_model_gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Grep|Glob",
         "hooks": [
           {
@@ -344,6 +354,16 @@
         ]
       },
       {
+        "matcher": "mcp__ccd_session__start_session",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/routing/cloud_start_route_hook.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
         "matcher": "mcp__hearthbot__start_rc_session|mcp__hearthbot__start_remote_control",
         "hooks": [
           {
@@ -373,6 +393,11 @@
       {
         "matcher": "",
         "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/chosen_account_gate.py",
+            "timeout": 60
+          },
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/skill_loaded_reminder.py",
@@ -406,6 +431,11 @@
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/closing_question_gate_bypass.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/child_session_logs_prompt.py",
             "timeout": 10
           }
         ]
