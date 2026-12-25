@@ -190,13 +190,13 @@ const ALL_AFTER_OPEN_WORDS = new RegExp(
 )
 const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
-const SECRET_TAG = `<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>`
+const SECRET_TAG = `<(?:[\\w-]{1,40}:)?([\\w.-]{0,80}?${anyCase(`(?:${KEY_NAMES.join('|')}|${SERVICE_KEY})`)}[\\w.-]{0,80}|${NAMED})(?:\\s[^<>]{0,200})?>`
 const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
 const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
-const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|(?:s|[*&_~]{1,3})(?=[\\s.,;:!?)"\'\\u2019]|$)|-(?:based|like|style|only|protected|free|related)\\b)'
+const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:!?)"\'\\u2019]|$)|[*&_~]{1,3}(?=[\\s.,;:!?)"\'\\u2019]|$)(?=(?:[\'\\u2019]s)?[.,;:!?)\\]}"\'\\u2019\\u201d\\u2026`>{*_~]{0,6}(?:\\s|$))|-(?:based|like|style|only|protected|free|related)\\b)'
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
 const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
-const SECRET_TAG_END = new RegExp(`${CLOSES_A_TAG}(${NAMED})\\s*>`, 'g')
+const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -386,9 +386,9 @@ function hiddenWhenCut(text: string, whole: string, end: number): Masked {
   const opened = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)]
   if (opened.length === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
-  const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(SECRET_TAG_END), ([, name]) => name))
-  const open = opened.find(([, name]) => closedLater.has(name))
-  return hidden(open ? `${text}</${open[1]}>` : text)
+  const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
+  const names = new Set(opened.flatMap(([, name]) => [name!, name!.split(' ')[0]!]))
+  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `</${name}>` : '')).join('')}`)
 }
 
 export function redact(text: string): string {
