@@ -221,21 +221,22 @@ const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', '
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}/u
 const ZERO = /[\p{Mn}\ufe0f\u200d]/u
 
-const cellWidth = (char: string): number => (ZERO.test(char) ? 0 : WIDE.test(char) ? 2 : 1)
+const cellWidth = (char: string): number => (char.charCodeAt(0) < 0x300 ? 1 : ZERO.test(char) ? 0 : WIDE.test(char) ? 2 : 1)
 
 function wrappedRows(line: string, columns: number): number {
   if (!Number.isFinite(columns)) return 1
   const width = Math.max(1, Math.floor(columns))
+  if (line.length <= width && !WIDE.test(line)) return 1
   let rows = 1
   let col = 0
   let space = 0
   for (const token of line.match(/\S+|\s+/g) ?? []) {
-    if (/^\s+$/.test(token)) {
+    if (/^\s/.test(token)) {
       space += token.length
       continue
     }
-    const chars = [...token]
-    const wordWidth = chars.reduce((sum, char) => sum + cellWidth(char), 0)
+    let wordWidth = 0
+    for (const char of token) wordWidth += cellWidth(char)
     if (col === 0 && space > 0) {
       rows += Math.floor(space / width)
       col = space % width
@@ -247,14 +248,12 @@ function wrappedRows(line: string, columns: number): number {
         rows += 1
         col = 0
       }
-      for (const char of chars) {
+      for (const char of token) {
         const w = cellWidth(char)
         if (col > 0 && col + w > width) {
           rows += 1
           col = w
-        } else {
-          col += w
-        }
+        } else col += w
       }
     }
     space = 0
@@ -263,8 +262,13 @@ function wrappedRows(line: string, columns: number): number {
 }
 
 function rowsWanted({ text, tone }: Words, columns: number): number {
-  const rows = text.split('\n').reduce((sum, line) => sum + wrappedRows(line, columns), 0)
-  return tone === 'told' ? Math.min(rows, MOST_TOLD_ROWS) : rows
+  const cap = tone === 'told' ? MOST_TOLD_ROWS : Infinity
+  let rows = 0
+  for (const line of text.split('\n')) {
+    rows += wrappedRows(line, columns)
+    if (rows >= cap) return cap
+  }
+  return rows
 }
 
 function widened(lines: readonly Words[], maxRows: number, columns: number): Line[] {

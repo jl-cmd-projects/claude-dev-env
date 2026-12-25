@@ -89,13 +89,11 @@ holds('the strip never draws more rows than it has, whatever Archive answers', f
 function asciiWrappedLines(line, columns) {
   const out = ['']
   for (const word of line.split(' ')) {
-    const current = out[out.length - 1]
-    if (current.length === 0 && word.length <= columns) {
-      out[out.length - 1] = word
-    } else if (current.length > 0 && current.length + 1 + word.length <= columns) {
-      out[out.length - 1] = `${current} ${word}`
-    } else {
-      if (current.length > 0) out.push('')
+    const cur = out[out.length - 1]
+    if (!cur && word.length <= columns) out[out.length - 1] = word
+    else if (cur && cur.length + 1 + word.length <= columns) out[out.length - 1] = `${cur} ${word}`
+    else {
+      if (cur) out.push('')
       for (let at = 0; at < word.length; at += columns) {
         if (at > 0) out.push('')
         out[out.length - 1] = word.slice(at, at + columns)
@@ -105,21 +103,7 @@ function asciiWrappedLines(line, columns) {
   return out
 }
 
-const askWord = fc.constantFrom(
-  'Should',
-  'we',
-  'migrate',
-  'configuration',
-  'authentication',
-  'architecture',
-  'middleware',
-  'PostgreSQL',
-  'deployment',
-  'before',
-  'shipping',
-  'now',
-  'supercalifragilisticexpialidociouslongidentifier',
-)
+const askWord = fc.constantFrom('Should', 'we', 'migrate', 'configuration', 'authentication', 'architecture', 'middleware', 'PostgreSQL', 'deployment', 'before', 'shipping', 'now', 'supercalifragilisticexpialidociouslongidentifier')
 const wrappedQuestion = fc.array(askWord, { minLength: 3, maxLength: 10 }).map(parts => `${parts.join(' ')}?`)
 
 holds('a wrapped question is never cut at 35 to 55 columns when rows are available', fc.tuple(wrappedQuestion, fc.integer({ min: 35, max: 55 })), ([question, columns]) => {
