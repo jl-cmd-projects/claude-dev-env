@@ -474,7 +474,8 @@ test('a number or a dash that opens a comment in a call is read as one, and a qu
 })
 
 test('a port or a long flag before full-width punctuation, and a quoted pair of ports, keep the sentence', () => {
-  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first']) expect(redact(said)).toBe(said)
+  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first', "podman run -p'53:53/udp' x"]) expect(redact(said)).toBe(said)
+  for (const hiding of [`run tool -p"8080:80" first`, `docker run -p"8080:80/swordfish" x`, `\u4f7f\u7528 -port5\uff0c${CANARY}`, `Run -port\uff1a8080\uff0c${CANARY} now`, `Run -port\uff1a8080${CANARY} now`]) expect({ hiding, shown: redact(hiding) }).toEqual({ hiding, shown: expect.stringMatching(/-p\[hidden\](?: first| x| now)?$/) })
   expect(redact(`\u4f7f\u7528 -p${CANARY}\uff0c\u7136\u540e`)).not.toContain(CANARY)
 })
 
