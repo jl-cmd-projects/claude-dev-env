@@ -1,5 +1,5 @@
 import { redact } from './redact.ts'
-import { CURLY_APOSTROPHE, clip, closingSentences, sentences, wordCount } from './text.ts'
+import { CURLY_APOSTROPHE, clip, closingSentences, sentences, sentencesWithCode, wordCount } from './text.ts'
 
 const FEWEST_WORDS = 4
 const CLOSING_SENTENCES = 6
@@ -72,11 +72,6 @@ const isStated = (sentence: string): boolean =>
 
 export const finding = (said: string, limit: number): string => clip(sentences(said).find(isStated) ?? '', limit)
 
-export function firstSentence(said: string, limit: number): string {
-  const all = sentences(said)
-  return clip(all.find(sentence => wordCount(sentence) >= FEWEST_WORDS) ?? all[0] ?? '', limit)
-}
-
 export const closingQuestion = (answer: string, limit: number): string =>
   clip(closingSentences(answer).slice(-CLOSING_SENTENCES).findLast(sentence => ASKS.test(sentence)) ?? '', limit)
 
@@ -114,12 +109,17 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
+const COUNTS_NOTHING = /^(?:and|or|to|in|on|for|with|by|at|from|as)$/i
+
 const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index > 0 && index < words.length - 1 && (index === 1 || !/^\p{Lu}/u.test(words[index - 1] ?? ''))
+  /^\d+$/.test(words[index] ?? '') && index > 0 && index < words.length - 1 && !COUNTS_NOTHING.test(words[index + 1] ?? '') && (index === 1 || !/^\p{Lu}/u.test(words[index - 1] ?? ''))
+
+const uncounted = (words: readonly string[]): string[] =>
+  words.filter((word, index) => word && !isCount(words, index) && !(word === 'of' && isCount(words, index - 1)))
 
 export function fewWords(said: string, most: number): string {
-  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
-    .filter((word, index, all) => word && !isCount(all, index) && !(word === 'of' && isCount(all, index - 1)) && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
+  const words = uncounted(redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/))
+    .filter((word, index, all) => index === all.length - 1 || !DROPPED.has(word.toLowerCase()))
   return capitalized(cutToFit(words, most))
 }
 
@@ -152,11 +152,9 @@ export const bigPicture = (said: string, most: number): string => fewWords(untec
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
 const LEFT_WORK = String.raw`(?:${REFERRING}(?: ${REFERRING})*|(?:after|as soon as|if|once|until|when) (?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+)`
-const CARRY_ON = `^(?:please )?(?:(?:continue|proceed|carry on|go on|keep (?:going|working|at it)|try|pick (?:(?:it|this|that) (?:back )?)?up|start|resume|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)`
+const CARRY_ON = `^(?:please )?(?:(?:continue|proceed|carry on|go on|keep (?:going|working|at it)|try|pick (?:(?:it|this|that) (?:back )?)?up|start|resume|retry|redo|complete|finish(?: up)?)(?: ${LEFT_WORK})?|copy that(?:, thanks)?)`
 const NUDGE = new RegExp(`${CARRY_ON}[.!]*$`, 'i')
 const PAST_NUDGE = new RegExp(String.raw`${CARRY_ON}(?:[.,;!]+\s+|\s+(?=(?:then|and|also)\b))(?:(?:then|and|also|now)\s+)*`, 'i')
-
-export const isFollowUp = (said: string): boolean => (wordCount(said) < FEWEST_WORDS && !instruction(said)) || NUDGE.test(said.trim())
 
 const EMPTY_WORDS = new Set(
   'a an the it its this that these those and or to of in on for with how up is are be if into out about find finding found check checking checked make making made build building change changing setup set read reading look looking understand understanding get getting do doing start starting started work working works task tasks thing things stuff job code file files project feature features step steps test testing tests done sure new more some helper helpers'.split(' '),
@@ -183,7 +181,7 @@ const SPEAKERS = new Set(['i', 'you', 'we', 'he', 'she', 'they'])
 const STATE_WORDS = new Set(
   "i you we he she they is are am was were isn't aren't wasn't weren't has have had does did doesn't don't didn't fails failed passes passed works worked breaks broke looks looked seems seemed went got will won't can cannot can't would should could".split(' '),
 )
-const CHAT_OBJECTS = new Set('above again ahead back below going fine good great here him her me now over please sense there us waiting well them'.split(' '))
+const CHAT_OBJECTS = new Set('above again ahead back below going fine good great here him her me now over please sense harder better faster shorter longer there us waiting well them'.split(' '))
 
 export function isStatement(said: string): boolean {
   const words = said.replace(CURLY_APOSTROPHE, "'").toLowerCase().split(/[\s,]+/).filter(Boolean)
@@ -204,17 +202,37 @@ function isReport(said: string): boolean {
 
 export const isNews = (said: string): boolean => NUDGE.test(said) || isReport(said)
 
-export function instruction(said: string): string {
+type Order = { asked: string; object: readonly string[]; isClear: boolean }
+
+function orderIn(said: string): Order | null {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().replace(PAST_NUDGE, '').split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
   const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
   const isPolite = PLEASANTRY.test(body)
-  const isUnclear = ALSO_NOUNS.has(verb.toLowerCase()) && !isPolite && !DETERMINER.test(object[0] ?? '') && !/^search for /i.test(asked)
-  const isAsked = !isUnclear && !PRONOUN_OBJECT.test(asked) && VERBS.has(verb.toLowerCase()) && (body === opening || isPolite || COMMAND.test(asked)) && !SMALL_TALK.test(asked) && !isNews(asked) && !isStatement(asked)
-  const isNamed = !isVague(object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
-  return isAsked && isNamed ? asked : ''
+  const isOrder = !PRONOUN_OBJECT.test(asked) && VERBS.has(verb.toLowerCase()) && !SMALL_TALK.test(asked) && !isNews(asked) && !isStatement(asked)
+  const isVerb = !ALSO_NOUNS.has(verb.toLowerCase()) || isPolite || DETERMINER.test(object[0] ?? '') || /^search for /i.test(asked)
+  return isOrder ? { asked, object, isClear: isVerb && (body === opening || isPolite || COMMAND.test(asked)) } : null
 }
 
-export const shortRequest = (said: string, most: number): string => cutToFit(untechnical(instruction(said)), most)
+export function instruction(said: string): string {
+  const order = orderIn(said)
+  const isNamed = !isVague((order?.object ?? []).filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
+  return order?.isClear && isNamed ? order.asked : ''
+}
+
+function startsWork(said: string): boolean {
+  const next = orderIn(said)?.object[0]?.toLowerCase().replace(/\W+$/, '') ?? ''
+  return next !== '' && !CONNECTORS.has(next) && !CHAT_OBJECTS.has(next)
+}
+
+export const isFollowUp = (said: string): boolean => NUDGE.test(said.trim()) || (wordCount(said) < FEWEST_WORDS && !startsWork(said))
+
+export function wantedSentence(said: string, limit: number): string {
+  const all = sentencesWithCode(said)
+  const wanted = all.find(instruction) ?? all.find(startsWork) ?? all.find(sentence => wordCount(sentence) >= FEWEST_WORDS) ?? all[0]
+  return clip(wanted ?? '', limit)
+}
+
+export const shortRequest = (said: string, most: number): string => cutToFit(uncounted(untechnical(instruction(said))), most)

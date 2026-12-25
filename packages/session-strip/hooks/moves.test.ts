@@ -4,16 +4,17 @@ import type { ActionKind, Journal } from '../types'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { movesOf, needsMoves, stepMarksOf } from './moves.ts'
-import { requestWords } from './plain.ts'
+import { requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { doingOf, goalOf } from './view.ts'
 
 const ACTS = ['Understand the request', 'Make the change', 'Check it works']
 
 const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
+const LONGEST_GOAL = 200
 const asked = (said: string, isCommand = false): JournalEvent => {
   const words = requestWords(said, isCommand)
-  return { kind: 'prompted', goal: words, request: words, isCommand }
+  return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
 const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })) })
 const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
@@ -418,7 +419,7 @@ test('a nudge to carry on keeps the goal', () => {
 
 for (const said of ['Copy that, now build the pricing page', 'Try again on the pricing page', 'Keep going, and add a pricing page', 'Carry on with the pricing page', 'Keep going until the tests pass, build the pricing page', 'Continue until it works. Add a dark mode switch', 'Continue until the tests pass then build the pricing page', 'Try again until it works and rename the footer', 'Keep going until done also add a pricing page'])
   test(`a new request after a nudge starts over: ${said}`, () => {
-    expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).goal).toBe(said)
+    expect(run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed']), asked(said)]).ask).toBe(2)
   })
 
 for (const said of ['Add dark mode', 'Fix the footer', 'Create a page'])
@@ -491,4 +492,38 @@ test('two moves given one name do not both show it', () => {
 test('a one-step plan worked on and then replaced leaves no name behind', () => {
   const journal = renamed(['Read signup code'], [planned(['Read signup code', 'in_progress']), acted('look', 'a'), planned(['Draw price page', 'in_progress'], ['Build price page', 'pending'])])
   expect(labels(journal)).toEqual(['Draw price page', 'Build price page'])
+})
+
+test('a short new request drops the old goal and its finished steps, and a short nudge keeps them', () => {
+  const before = run([asked('Fix the signup form now'), planned(['Fix signup form', 'completed'])])
+  for (const said of ['Fix login bug', 'Update dependencies', 'Build pricing page', 'Run the tests', 'Fix bugs', 'Looks good. Fix login bug.']) {
+    const after = run([asked(said)], before)
+    expect([said, goalOf(after), after.steps.length]).toEqual([said, '', 0])
+  }
+  for (const said of ['Build failed', 'Check again', 'Ship it', 'Ship now', 'Commit and push', 'Try harder', 'Retry the last step', 'Complete the remaining work', 'Sounds good', 'Merge']) {
+    const after = run([asked(said)], before)
+    expect([said, goalOf(after), after.steps.length]).toEqual([said, 'Fix the signup form now', 1])
+  }
+})
+
+test('the goal is the sentence that asks for work, wherever it stands in the message', () => {
+  const before = run([asked('Fix the signup form now')])
+  const cases: [string, string][] = [
+    ['Continue until it works. Add dark mode', 'Add dark mode'],
+    ['Add dark mode. Keep going until the tests pass.', 'Add dark mode'],
+    ['Fix the footer. Try again if it fails.', 'Fix the footer'],
+    ['Fix the footer. The links overlap on phones.', 'Fix the footer'],
+    ['The page is slow on phones. Make the images smaller.', 'Make the images smaller'],
+  ]
+  for (const [said, goal] of cases) expect([said, goalOf(run([asked(said)], before))]).toEqual([said, goal])
+})
+
+test('the goal leaves out how many, and keeps a number that is part of a name', () => {
+  const cases: [string, string][] = [
+    ['Fix the 3 failing tests', 'Fix the failing tests'],
+    ['Add 2 columns to the table', 'Add columns to the table'],
+    ['Upgrade the shop from Node 18', 'Upgrade the shop from Node 18'],
+    ['Upgrade the shop from Node 18 on phones', 'Upgrade the shop from Node 18 on phones'],
+  ]
+  for (const [said, goal] of cases) expect(goalOf(run([asked(said)]))).toBe(goal)
 })
