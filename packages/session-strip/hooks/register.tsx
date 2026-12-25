@@ -196,6 +196,7 @@ export const register: Register = on => {
 
   on('classic.SessionStart', async ($, e, next) => {
     if (e.source === 'clear') await track($, () => beforeClear)
+    await resumePace($)
     if (e.source !== 'compact') {
       work = { background_tasks: withSessions(work.background_tasks ?? [], await read($, sessions)) }
       await count($)

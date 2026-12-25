@@ -6,7 +6,7 @@ import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDr
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
-import { forgetPace, wordAfter } from './labeller.ts'
+import { forgetPace, turnCloses, turnOpens, wordAfter } from './labeller.ts'
 import { closingQuestion, finding, intention, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
@@ -63,7 +63,7 @@ export async function forget($: EngineInterface): Promise<void> {
   entering = null
   queued = []
   await save($, () => EMPTY_JOURNAL)
-  await forgetPace($)
+  forgetPace()
 }
 
 function requestIn(prompt: Prompt): JournalEvent | null {
@@ -88,6 +88,7 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
 }
 
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
+  turnOpens()
   const command = COMMAND_TURN.exec(text)
   const isWrapped = command !== null || text.startsWith(SHELL_OUTPUT)
   const isIts = (held: Held | null): boolean => held?.text === text || (command !== null && held?.args === (command[1] ?? ''))
@@ -101,6 +102,7 @@ export async function noteTurn($: EngineInterface, text: string): Promise<void> 
 
 export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
   const isAnswered = reason === 'answer'
+  if (agentId === undefined) turnCloses()
   if (agentId !== undefined) await note($, { kind: 'helperEnded', helperId: agentId, outcome: isAnswered ? 'passed' : 'stopped' })
   else await note($, { kind: 'turnEnded', isAnswered, isStopped: reason === 'aborted', question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
 }

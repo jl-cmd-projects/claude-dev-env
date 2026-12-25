@@ -12,43 +12,58 @@ type Kept = { read: () => Promise<Journal>; write: (labels: Labels) => Promise<u
 const asked = atom({ plugin: 'session-strip', key: 'asked' } as const, 0)
 let pace = FRESH_PACE
 let chat = 0
+let isTurnRunning = false
+let asking = new AbortController()
+let waiting: { cancel: () => void } | null = null
 
 function inBackground($: EngineInterface, work: () => Promise<void>): void {
   void work().catch((error: unknown) => $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
 }
 
+function stopWaiting(): void {
+  waiting?.cancel()
+  waiting = null
+}
+
 async function ask($: EngineInterface, kept: Kept, now: number): Promise<void> {
-  const { batch, finishedStepId } = pace
+  const { batch, finishedStepId, milestoneAt } = pace
   const askedIn = chat
+  const { signal } = (asking = new AbortController())
   let isWorded = false
   pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, finishedStepId: '', isBusy: true }
   try {
-    await update($, asked, count => count + 1)
+    await update($, asked, count => count + 1, { lasts: 'transcript' })
     const question = { journal: await kept.read(), batch, finishedStepId }
-    const reply = await $.model.complete(labelRequest(question))
+    const reply = await $.model.complete(labelRequest(question), { signal })
     const labels = reply.isAnswered && askedIn === chat ? labelsFrom(reply.text, question, await kept.read()) : null
     if (labels) await kept.write(labels)
     isWorded = labels !== null
   } finally {
-    if (askedIn === chat) pace = { ...pace, isBusy: false, misses: isWorded ? 0 : pace.misses + 1 }
+    if (askedIn === chat) {
+      pace = isWorded
+        ? { ...pace, isBusy: false, misses: 0 }
+        : {
+            ...pace,
+            isBusy: false,
+            misses: signal.aborted ? pace.misses : pace.misses + 1,
+            batch: [...batch, ...pace.batch],
+            milestoneAt: pace.milestoneAt ?? milestoneAt,
+            finishedStepId: pace.finishedStepId || finishedStepId,
+          }
+    }
   }
 }
 
 async function askWhenDue($: EngineInterface, kept: Kept): Promise<void> {
   const now = await $.clock.now()
-  const wait = pace.isBusy ? null : waitBeforeLabel(pace, now)
+  const wait = pace.isBusy || !isTurnRunning ? null : waitBeforeLabel(pace, now)
   if (wait === null) return
+  stopWaiting()
   if (wait === 0) {
     await ask($, kept, now).finally(() => inBackground($, () => askWhenDue($, kept)))
     return
   }
-  const waitedIn = chat
-  pace = { ...pace, isBusy: true }
-  $.clock.after(wait, () => {
-    if (waitedIn !== chat) return
-    pace = { ...pace, isBusy: false }
-    inBackground($, () => askWhenDue($, kept))
-  })
+  waiting = $.clock.after(wait, () => inBackground($, () => askWhenDue($, kept)))
 }
 
 function finishedIn(earlier: Journal, later: Journal): string {
@@ -68,7 +83,7 @@ export function wordAfter($: EngineInterface, event: JournalEvent, earlier: Jour
   const isMilestone = later.ask !== earlier.ask || finishedStepId !== '' || isReplanned(earlier, later)
   if (later.ask !== earlier.ask) pace = { ...pace, misses: 0 }
   if (event.kind === 'actionEnded') pace = queued(pace, event.id)
-  if (!isMilestone && event.kind !== 'actionEnded') return
+  if (!isMilestone && event.kind !== 'actionEnded' && event.kind !== 'turnStarted') return
   inBackground($, async () => {
     if (isMilestone) {
       const milestoneAt = await $.clock.now()
@@ -78,12 +93,23 @@ export function wordAfter($: EngineInterface, event: JournalEvent, earlier: Jour
   })
 }
 
+export function turnOpens(): void {
+  isTurnRunning = true
+}
+
+/** Drops a question still out when a turn ends, because Claude Code starts the next message only after it settles. */
+export function turnCloses(): void {
+  isTurnRunning = false
+  asking.abort()
+  stopWaiting()
+}
+
 export async function resumePace($: EngineInterface): Promise<void> {
   pace = { ...pace, asked: await read($, asked) }
 }
 
-export async function forgetPace($: EngineInterface): Promise<void> {
+export function forgetPace(): void {
+  turnCloses()
   pace = FRESH_PACE
   chat += 1
-  await update($, asked, () => 0)
 }
