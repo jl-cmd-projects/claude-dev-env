@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isTurnedDown, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf } from './calls.ts'
 import type { Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
@@ -148,5 +148,6 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     throw error
   })
   await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
+  if (isTurnedDown(answer) && call.agentId === undefined && outcomeOf(answer) === 'failed') await note($, { kind: 'refused' })
   return answer
 }
