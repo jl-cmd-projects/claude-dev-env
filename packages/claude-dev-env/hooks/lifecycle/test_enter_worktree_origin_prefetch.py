@@ -159,6 +159,32 @@ def test_main_fetches_stale_ref_and_exits_zero(
     assert local_cached_sha_after == remote_head_sha
 
 
+@pytest.mark.parametrize("default_branch", ["main", "develop"])
+def test_main_fetches_stale_ref_when_origin_head_is_unset(
+    default_branch: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote_directory = tmp_path / "remote"
+    local_directory = tmp_path / "local"
+    _init_repo_with_commit(remote_directory)
+    _run_git(remote_directory, "branch", "-m", default_branch)
+    _clone_as_local(remote_directory, local_directory)
+    _run_git(local_directory, "remote", "set-head", "origin", "--delete")
+    _run_git(remote_directory, "commit", "--allow-empty", "--quiet", "-m", "second")
+    remote_head_sha = _run_git(remote_directory, "rev-parse", "HEAD").stdout.strip()
+
+    payload = {"tool_name": "EnterWorktree", "tool_input": {}, "cwd": str(local_directory)}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+
+    with pytest.raises(SystemExit) as exit_info:
+        hook_module.main()
+
+    assert exit_info.value.code == 0
+    local_cached_sha_after = _run_git(
+        local_directory, "rev-parse", f"refs/remotes/origin/{default_branch}"
+    ).stdout.strip()
+    assert local_cached_sha_after == remote_head_sha
+
+
 def test_main_exits_zero_for_non_enter_worktree_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
