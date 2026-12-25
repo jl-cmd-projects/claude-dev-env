@@ -333,6 +333,11 @@ describe('live moves', { concurrency: 8 }, () => {
     for (const [title, line] of [
       ['Delete all users in the database except admins', 'Fixing signup form on phones'],
       ['Remove old accounts from the shop but keep the admins', 'Fixing signup form on phones'],
+      ['Delete customers with 0 orders', 'Fixing signup form on phones'],
+      ['Delete customers with fewer than 2 orders', 'Fixing signup form on phones'],
+      ["Make sure users can't log in without a password", 'Fixing signup form on phones'],
+      ['Stop the server from deleting old uploads by mistake', 'Fixing signup form on phones'],
+      ["Make sure guests can't check out", "Making sure guests can't check out"],
       ['Migrate from Python 3.11 to 3.12', 'Migrating from Python 3.11 to 3.12'],
       ['Upgrade Node from 18 to 20', 'Upgrading Node from 18 to 20'],
       ['Change the price from 20 to 25 dollars', 'Changing price'],
@@ -340,8 +345,10 @@ describe('live moves', { concurrency: 8 }, () => {
       const step = await working(t, [calls(todos([title, 'in_progress']))])
       await step.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
     }
-    const asked = await working(t, [], { say: 'Delete all my photos from 2019 except the wedding. #go' })
-    await asked.session.reads('⚙️ I am working Working on your request', WORKING)
+    for (const say of ['Delete all my photos from 2019 except the wedding. #go', 'Delete the customers with 0 orders. #go', "Please make sure the form can't be submitted without an email. #go"]) {
+      const asked = await working(t, [], { say })
+      await asked.session.reads('⚙️ I am working Working on your request', WORKING)
+    }
   })
 
   test('a reply after a finished plan does not say it is finishing up', async t => {

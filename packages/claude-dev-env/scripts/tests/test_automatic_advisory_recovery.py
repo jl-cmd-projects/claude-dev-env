@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import sys
 from dataclasses import replace
@@ -19,7 +20,7 @@ from automatic_advisory.configuration import (
     AdvisoryConfigurationError,
     load_advisory_settings,
 )
-from automatic_advisory.model import ChildOutcome
+from automatic_advisory.model import AdvisoryState, ChildOutcome
 from automatic_advisory.runner import (
     AdvisoryGitHub,
     AutomaticAdvisoryRunner,
@@ -318,3 +319,61 @@ def test_release_windows_process_host_returns_false_when_stdin_breaks_on_close()
     assert was_released is False
     assert child_process.stdin is None
     assert broken_stream.close_calls == 1
+
+
+@pytest.mark.parametrize(
+    ("all_statuses", "expected_exit_code"),
+    [
+        (("passed",), 0),
+        (("closed",), 0),
+        (("passed", "closed"), 0),
+        (("failed",), 1),
+        (("passed", "failed"), 1),
+        (("offline", "failed"), 1),
+        (("offline",), 3),
+        (("waiting",), 3),
+        (("pending",), 3),
+        (("error",), 3),
+        (("passed", "error"), 3),
+    ],
+)
+def test_once_exit_code_reports_the_outcome_of_every_registration(
+    all_statuses: tuple[str, ...],
+    expected_exit_code: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    all_states = tuple(
+        AdvisoryState(
+            "example-owner/example-repo",
+            2985,
+            each_status,
+            "local check finished",
+            None,
+            None,
+            "2026-09-05T00:00:00+00:00",
+            None,
+            "report.json",
+        )
+        for each_status in all_statuses
+    )
+    monkeypatch.setattr(
+        advisory_cli,
+        "_build_runner",
+        lambda _settings: SimpleNamespace(run_once=lambda _should_rerun: all_states),
+    )
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text(
+        json.dumps(support._valid_advisory_settings_fields(tmp_path)),
+        encoding="utf-8",
+    )
+    stdout = io.StringIO()
+
+    exit_code = advisory_cli.main(
+        ["--settings", str(settings_path), "--once"], stdout=stdout
+    )
+
+    assert exit_code == expected_exit_code
+    assert [
+        json.loads(each_line)["status"] for each_line in stdout.getvalue().splitlines()
+    ] == list(all_statuses)
