@@ -201,7 +201,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
-  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, question: '' }
+  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, asked: isFollowUp(event.goal) ? '' : event.goal, question: '' }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
@@ -211,6 +211,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
     serial: journal.serial,
     request: event.request,
     goal: event.goal,
+    asked: event.goal,
     steps: carried,
     actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
     currentStepId: keptIds.has(journal.currentStepId) ? journal.currentStepId : '',
@@ -232,7 +233,7 @@ function turnEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'turnE
   )
   const ended = settled.steps.map((step): RecordStep => (step.origin === 'grouped' && step.status === 'in_progress' ? { ...step, status: 'completed' } : step))
   const steps = event.isStopped ? setAside({ ...settled, steps: ended }) : ended
-  return { ...settled, steps, ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
+  return { ...settled, steps, asked: '', ending: event.isAnswered ? 'finished' : 'interrupted', question: event.question, waitingFor: '' }
 }
 
 function said(journal: Journal, event: Extract<JournalEvent, { kind: 'said' }>): Journal {

@@ -156,6 +156,23 @@ describe('live moves', { concurrency: 8 }, () => {
     await step.session.reads('⚙️ I am working Fixing failing tests ▶ Fix the 3 failing tests', WORKING)
     const share = await working(t, [calls(todos(['Fix 3 of 7 tests', 'in_progress']))])
     await share.session.reads('⚙️ I am working Fixing signup form on phones ▶ Fix 3 of 7 tests', WORKING)
+    for (const [title, line] of [
+      ['Check the last 20 commits', 'Checking last commits'],
+      ['Fix the 1 failing test', 'Fixing failing test'],
+      ['Fix three of the seven bugs', 'Fixing signup form on phones'],
+      ['Fix the remaining 7 errors', 'Fixing remaining errors'],
+      ['Fix the 2 bugs and 3 typos', 'Fixing bugs and typos'],
+      ['Delete 1,200 rows', 'Deleting rows'],
+      ['Send notes to 6 people', 'Sending notes to people'],
+      ['Fix the two broken links', 'Fixing broken links'],
+      ['Fix about twenty tests', 'Fixing tests'],
+      ['Check 12 links, 3 broken', 'Checking links'],
+      ['Fix 3 remaining tests out of 7', 'Fixing remaining tests'],
+      ['Delete 3 million rows', 'Deleting rows'],
+    ]) {
+      const counted = await working(t, [calls(todos([title, 'in_progress']))])
+      await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
     const asked = await working(t, [], { say: 'Fix the 14 broken links in the docs. #go' })
     await asked.session.reads('⚙️ I am working Fixing broken links in docs', WORKING)
     await asked.session.moves(`${ACTS} ⚑ Fix the broken links in the docs`, WORKING)
@@ -174,6 +191,36 @@ describe('live moves', { concurrency: 8 }, () => {
     const set = await working(t, [], { say: 'thanks, the checks look good to me #hi', marker: '#hi' })
     await set.session.reads('⚙️ I am working Working on your request', WORKING)
     await set.session.moves(ACTS, WORKING)
+  })
+
+  for (const said of ['thanks', 'yes', 'why?', 'continue'])
+    test(`"${said}" after a request does not bring the old request back`, async t => {
+      const set = await stage(t)
+      set.model.script('#next', [set.held().reply])
+      await set.session.ask('Rebuild the checkout page for phones. #old')
+      set.session.say(`${said} #next`)
+      await set.reaches(0, '#next')
+      await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    })
+
+  test('a number that names something stays in the line', async t => {
+    for (const [title, line] of [
+      ['Review PR 412 comments', 'Reviewing PR 412 comments'],
+      ['Fix error 404 pages', 'Fixing error 404 pages'],
+      ['Fix port 8080 conflicts', 'Fixing port 8080 conflicts'],
+      ['Set retries to 3 times', 'Setting retries to 3 times'],
+    ]) {
+      const named = await working(t, [calls(todos([title, 'in_progress']))])
+      await named.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
+  })
+
+  test('a turn that background news starts does not bring the old request back', async t => {
+    const set = await stage(t)
+    set.model.script('#old', [calls(bash('sleep 2', 'Run the build', { run_in_background: true })), says('Started.'), set.held().reply])
+    await set.session.ask('Rebuild the checkout page for phones. #old')
+    await set.reaches(2, '#old')
+    await set.session.reads('⚙️ I am working Working on your request', WORKING)
   })
 
   test('clearing the chat takes the line, the moves and the goal away', async t => {

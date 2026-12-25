@@ -92,7 +92,7 @@ const PLEASANTRY = /^(?:(?:please|also|just|let'?s(?! (?:see|go|wait|talk|try|no
 const ASKED_FOR = /^(?:(?:also|just),?\s+)*(?:please|can you|could you|would you|go ahead and|help me|i(?:'d like| need| want) you to)\s/i
 const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those'])
 const DROPPED = new Set([...ARTICLES, 'just', 'please'])
-const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
+const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'via', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
 const PREPOSITIONS = new Set(['at', 'by', 'for', 'from', 'in', 'into', 'on', 'to', 'with'])
 
@@ -112,20 +112,46 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
+const COUNTED = /^[~≈<>]?\d[\d,]*(?:(?:\.\d+)?[km]|[-\u2013]\d+)?\+?$/i
+const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|pixel|point|percent)s?\W*$/i
+const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+const COUNT_NAMES = `two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:${TENS})(?:-\\w+)?|dozens?|hundreds?|thousands?|millions?`
+const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
+const ROUGHLY = /^(?:about|around|almost|nearly|roughly|approximately|exactly|over|only)$/i
+const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first)$/i
+const YEAR = /^20[2-4]\d$/
+const WEB_ERROR = /^[45]\d\d (?:error|page|response)s?\W*$/i
+const NUMBERED = /^(?:iphone|ipad|ios|macos|android|bug|build|case|chapter|day|error|issue|java|level|milestone|node|option|page|part|phase|port|python|release|request|round|section|slide|sprint|stage|status|step|task|ticket|version|week|windows)$/i
+const ACRONYM = /^\p{Lu}[\p{Lu}\d]+s?$/u
+
 const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
 
 function countsMany(words: readonly string[]): boolean {
   const end = words.findIndex(isJoining)
-  return /[^su]s\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
+  return /(?:[^su]s|people|children)\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
+}
+
+function isIdentity(words: readonly string[], index: number): boolean {
+  const [before = '', word = '', next = ''] = [words[index - 1], words[index], words[index + 1]]
+  return MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(`${word} ${next}`) || NUMBERED.test(before) || ACRONYM.test(before)
 }
 
 function isCount(words: readonly string[], index: number): boolean {
-  if (!/^\d+$/.test(words[index] ?? '') || index === words.length - 1) return false
-  const isAfterArticle = ARTICLES.has(words[index - 1]?.toLowerCase() ?? '')
-  return isAfterArticle ? countsMany(words.slice(index + 1)) : isVerb(words[words[index - 1] === 'all' ? index - 2 : index - 1])
+  const word = words[index] ?? ''
+  const before = words[index - 1] ?? ''
+  if (!(COUNTED.test(word) || COUNT_WORD.test(word)) || isIdentity(words, index)) return false
+  if (index === words.length - 1) return AMOUNT_LEFT.test(before)
+  const isAfterVerb = COUNTED.test(word) && isVerb(before === 'all' ? words[index - 2] : before)
+  const isOnlyOne = word === '1' && DETERMINER.test(before)
+  return isAfterVerb || isOnlyOne || countsMany(words.slice(index + 1))
 }
 
-const uncounted = (words: readonly string[]): string[] => words.filter((word, index) => !isCount(words, index) && !(word === 'of' && isCount(words, index - 1)))
+function isAmount(words: readonly string[], index: number): boolean {
+  const word = words[index] ?? ''
+  return isCount(words, index) || (word === 'of' && isCount(words, index - 1)) || (ROUGHLY.test(word) && isCount(words, index + 1))
+}
+
+const uncounted = (words: readonly string[]): string[] => words.filter((_, index) => !isAmount(words, index))
 
 export function fewWords(said: string, most: number): string {
   const words = uncounted(redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/))
@@ -138,7 +164,7 @@ const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|d
 const NAMED_FILE = /^["'“(]*(?:(?:[Bb]rew|[Cc]addy|[Dd]ocker|[Gg]em|[Jj]enkins|[Mm]ake|[Pp]ip|[Pp]roc|[Rr]ake|[Vv]agrant)file|README|CHANGELOG|LICENSE)["'”).,;:!]*$/
 const RUNS = /^(?:run|rerun|execute|invoke|running|executing|invoking)$/i
 const RUNNABLE = /^(?:audits?|benchmarks?|campaigns?|checks?|demos?|evals?|experiments?|jobs?|migrations?|models?|payroll|reports?|reviews?|scripts?|suites?|surveys?|tests)\W*$/i
-const COUNT = /(?<![\p{L}\p{N}])\d+\s*(?:of|\/)\s*(?:(?:the|my|our|your|these|those)\s+)?\d+(?![\p{L}\p{N}])/iu
+const COUNT = new RegExp(`(?:[,;:(]|\\bout of)\\s+~?(?:\\d[\\d,]*|${COUNT_NAMES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:(?:out )?of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
 function isBareCommand([verb = '', next = '', ...others]: readonly string[]): boolean {

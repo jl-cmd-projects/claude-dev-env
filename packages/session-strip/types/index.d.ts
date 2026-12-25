@@ -40,6 +40,7 @@ export type Journal = {
   ask: number
   request: string
   goal: string
+  asked: string
   adds: string
   moves: readonly Move[]
   now: Now
