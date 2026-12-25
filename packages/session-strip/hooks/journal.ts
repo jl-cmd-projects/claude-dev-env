@@ -34,6 +34,7 @@ export type JournalEvent =
   | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
+  | { kind: 'refused' }
   | { kind: 'waited'; on: string }
   | { kind: 'said'; intention: string; learned: string }
 
@@ -335,7 +336,9 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'asked':
       return { ...journal, question: event.question }
     case 'answered':
-      return { ...journal, question: '' }
+      return { ...journal, question: '', doing: '', steps: heldBack(journal.steps) }
+    case 'refused':
+      return { ...journal, doing: '', steps: heldBack(journal.steps) }
     case 'waited':
       return { ...journal, waitingFor: event.on }
     case 'said':

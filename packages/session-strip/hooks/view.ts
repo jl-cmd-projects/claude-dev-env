@@ -1,5 +1,5 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
-import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, losesMeaning, shortRequest } from './plain.ts'
+import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNamedThing, isNews, isStatement, isUnderWay, losesMeaning, shortRequest } from './plain.ts'
 import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
@@ -63,5 +63,5 @@ export function doingOf(journal: Journal): string {
     if (losesMeaning(said, short)) return ''
     return short && said.endsWith(CUT) ? `${short}${CUT}` : short
   }
-  return line(unspoken(journal.doing), unspoken(journal.doing)) || line(doing(title) || title, title) || line(doing(asked), journal.asked) || WORKING
+  return line(unspoken(journal.doing), unspoken(journal.doing)) || line((isNamedThing(title) ? '' : doing(title)) || title, title) || line(doing(asked), journal.asked) || WORKING
 }

@@ -229,6 +229,7 @@
     "a secret never reaches the kept record"
   ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" },
   { "behaviour": "a request that is not one clear order shows no line of its own", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a request that is not one clear order shows no line of its own"] },
+  { "behaviour": "a step you refuse is off the line until the plan moves", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a step you refuse is off the line until the plan moves"] },
   { "behaviour": "a message sent while Claude works takes the old request off the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a message sent while Claude works takes the old request off the line"] },
   { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
     "the goal, the current work and the moves take the words given, cut to their limits",
