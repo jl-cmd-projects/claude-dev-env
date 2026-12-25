@@ -2,10 +2,11 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
+import { LEARNED_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
 import type { PlanItem, ToolAnswer, ToolCall } from './calls.ts'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
+import { forgetPace, wordAfter } from './labeller.ts'
 import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
 import { EMPTY_JOURNAL, planIn } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
@@ -21,7 +22,6 @@ const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY
 
 const REQUEST_LIMIT = 500
 const HELPER_NAME_LIMIT = 90
-export const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
 const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
@@ -30,12 +30,14 @@ const wordsRead = new Set<string>()
 let entering: Held | null = null
 let queued: readonly Held[] = []
 
-async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
-  await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
+async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<Journal | void> {
+  return update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
 }
 
 export async function note($: EngineInterface, event: JournalEvent): Promise<void> {
-  await save($, current => record(current, event))
+  let earlier = EMPTY_JOURNAL
+  const later = await save($, current => record((earlier = current), event))
+  if (later) wordAfter($, event, earlier, later, { read: () => read($, journal), write: labels => note($, labels) })
 }
 
 export async function plannedSteps($: EngineInterface): Promise<PlanItem[]> {
@@ -51,6 +53,7 @@ export async function forget($: EngineInterface): Promise<void> {
   entering = null
   queued = []
   await save($, () => EMPTY_JOURNAL)
+  await forgetPace($)
 }
 
 function requestIn(prompt: Prompt): JournalEvent | null {

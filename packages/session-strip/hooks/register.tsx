@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
 import { planChange } from './calls.ts'
+import { resumePace } from './labeller.ts'
 import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
@@ -53,6 +54,7 @@ export const register: Register = on => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
+    await resumePace($)
     await restorePlan($, (await read($, state)).steps)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })

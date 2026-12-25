@@ -1,11 +1,10 @@
 import type { ModelCompleteRequest } from 'claude-code'
 
 import type { Journal, Move, RecordStep } from '../types'
-import { LABEL_LIMIT } from './calls.ts'
+import { LABEL_LIMIT, LEARNED_LIMIT } from './calls.ts'
 import type { Labels, ShortStep } from './journal.ts'
 import { MOVES, isPlanned, needsMoves } from './moves.ts'
 import { bigPicture, fewWords, specific } from './plain.ts'
-import { LEARNED_LIMIT } from './recording.ts'
 import { safeLine } from './text.ts'
 import { ADDS_WORDS, NOW_WORDS, STEP_WORDS } from './view.ts'
 

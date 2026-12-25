@@ -45,6 +45,6 @@ export type Journal = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; canArchive: boolean; notice: string }
+    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; canArchive: boolean; asked: number; notice: string }
   }
 }
