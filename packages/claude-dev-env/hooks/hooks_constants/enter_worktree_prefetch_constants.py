@@ -21,6 +21,7 @@ PROMPTING_PATH_DENY_REASON: str = (
 ORIGIN_REMOTE_NAME: str = "origin"
 ORIGIN_HEAD_SYMBOLIC_REF: str = "refs/remotes/origin/HEAD"
 ORIGIN_REMOTE_REF_PREFIX: str = "refs/remotes/origin/"
+GIT_FULL_REF_NAME_FORMAT_ARGUMENT: str = "--format=%(refname)"
 
 GIT_SYMBOLIC_REF_TIMEOUT_SECONDS: int = 5
 GIT_FETCH_TIMEOUT_SECONDS: int = 15

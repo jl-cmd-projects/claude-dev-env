@@ -1,7 +1,7 @@
 {
   "name": "session-strip",
   "description": "A strip above the message box showing this session's steps and whether the agent needs you",
-  "version": "0.5.63",
+  "version": "0.6.25",
   "license": "MIT",
   "author": { "name": "jl-cmd" },
   "types": "./types/index.d.ts"
