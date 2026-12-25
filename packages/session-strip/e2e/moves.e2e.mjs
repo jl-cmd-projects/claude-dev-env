@@ -102,6 +102,10 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Delete 1,200 rows', 'Deleting rows'],
       ['Send notes to 6 people', 'Sending notes to people'],
       ['Fix the two broken links', 'Fixing broken links'],
+      ['Fix about twenty tests', 'Fixing tests'],
+      ['Check 12 links, 3 broken', 'Checking links'],
+      ['Fix 3 remaining tests out of 7', 'Fixing remaining tests'],
+      ['Delete 3 million rows', 'Deleting rows'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
       await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
@@ -133,6 +137,26 @@ describe('live now line', { concurrency: 8 }, () => {
       await set.reaches(0, '#next')
       await set.session.reads('⚙️ I am working Working on your request', WORKING)
     })
+
+  test('a number that names something stays in the line', async t => {
+    for (const [title, line] of [
+      ['Review PR 412 comments', 'Reviewing PR 412 comments'],
+      ['Fix error 404 pages', 'Fixing error 404 pages'],
+      ['Fix port 8080 conflicts', 'Fixing port 8080 conflicts'],
+      ['Set retries to 3 times', 'Setting retries to 3 times'],
+    ]) {
+      const named = await working(t, [calls(todos([title, 'in_progress']))])
+      await named.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
+  })
+
+  test('a turn that background news starts does not bring the old request back', async t => {
+    const set = await stage(t)
+    set.model.script('#old', [calls(bash('sleep 2', 'Run the build', { run_in_background: true })), says('Started.'), set.held().reply])
+    await set.session.ask('Rebuild the checkout page for phones. #old')
+    await set.reaches(2, '#old')
+    await set.session.reads('⚙️ I am working Working on your request', WORKING)
+  })
 
   test('clearing the chat takes the line away', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
