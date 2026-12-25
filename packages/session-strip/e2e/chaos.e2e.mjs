@@ -66,11 +66,14 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('#more', [calls(todos(['Read it', 'completed'], ['Build it', 'completed'], ['Ship it', 'completed'])), says('Merged.')])
     set.session.say(REQUEST)
     await set.reaches(1)
-    const reloading = reload(set, `${CURRENT}\n`)
-    await set.session.reads(`${HEADLINES.working} ▶ Read it ○ Build it ○ Ship it`, WORKING)
-    middle.open()
-    await set.session.turnEnds(1)
-    await reloading
+    await Promise.all([
+      reload(set, `${CURRENT}\n`),
+      (async () => {
+        await set.session.reads(`${HEADLINES.working} ▶ Read it ○ Build it ○ Ship it`, WORKING)
+        middle.open()
+        await set.session.turnEnds(1)
+      })(),
+    ])
     await set.session.reads(`${HEADLINES.left} ▶ Read it ○ Build it ○ Ship it`)
     await set.session.ask('and the rest #more')
     await set.session.reads(`${HEADLINES.done} ✓ Read it ✓ Build it ✓ Ship it`)
