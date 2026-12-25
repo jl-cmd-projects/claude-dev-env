@@ -115,7 +115,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const stop = set.held()
     set.model.script('#go', [stop.reply])
     set.session.say(REQUEST)
-    await set.session.reads(`${ROW.working} Rebuilding checkout go`, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
     stop.open()
     await set.session.turnEnds(1)
   })

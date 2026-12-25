@@ -4,7 +4,7 @@ import type { ActionKind, Journal } from '../types'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { movesOf, needsMoves, stepMarksOf } from './moves.ts'
-import { requestWords, wantedSentence } from './plain.ts'
+import { isUnclearAsk, requestWords, shortRequest, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { doingOf, goalOf } from './view.ts'
 
@@ -594,4 +594,19 @@ test('a request that was cut short ends with the mark that says so', () => {
   const line = doingOf(run([{ kind: 'prompted', request: said, goal: `${said.slice(0, 129)}…`, isCommand: false }]))
   expect(line.startsWith('Removing accounts')).toBe(true)
   expect(line.endsWith('…')).toBe(true)
+})
+
+test('a second sentence that limits a request drops the goal instead of showing only the first sentence', () => {
+  for (const said of ["Delete all the test users. Don't touch the admin account.", 'Delete the old invoices. Keep the ones from 2024.']) {
+    const words = requestWords(said, false)
+    const goal = wantedSentence(words, LONGEST_GOAL)
+    expect(isUnclearAsk(words, goal)).toBe(true)
+    expect(shortRequest(words, 8)).toBe('')
+    expect(goalOf(run([{ kind: 'prompted', goal, request: words, isCommand: false, isUnclear: isUnclearAsk(words, goal) }]))).toBe('')
+  }
+  const kept = 'Remove all the old users but keep the admins.'
+  const words = requestWords(kept, false)
+  const goal = wantedSentence(words, LONGEST_GOAL)
+  expect(isUnclearAsk(words, goal)).toBe(false)
+  expect(goalOf(run([{ kind: 'prompted', goal, request: words, isCommand: false, isUnclear: isUnclearAsk(words, goal) }]))).toBe('Remove all the old users but keep the admins')
 })
