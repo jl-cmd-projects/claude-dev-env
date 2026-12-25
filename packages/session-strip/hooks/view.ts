@@ -1,6 +1,6 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
 import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, shortRequest } from './plain.ts'
-import { isLeftOver } from './steps.ts'
+import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
 export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
@@ -51,7 +51,7 @@ export const hasWork = (journal: Journal): boolean => journal.request !== '' || 
 export const isMidTurn = (journal: Journal): boolean => hasWork(journal) && journal.ending === 'none'
 
 export function doingOf(journal: Journal): string {
-  const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')
+  const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step))
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
   const plan = journal.steps.filter(isPlanStep)
   if (!title && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING

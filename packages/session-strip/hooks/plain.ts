@@ -113,12 +113,12 @@ function cutToFit(words: readonly string[], most: number): string {
 }
 
 const COUNTED = /^[~≈<>]?\d[\d,]*(?:(?:\.\d+)?[km]|[-\u2013]\d+)?\+?$/i
-const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|pixel|point|percent)s?\W*$/i
+const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|ms|px|[kmg]b|pixel|point|percent)s?\W*$/i
 const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
 const COUNT_NAMES = `two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:${TENS})(?:-\\w+)?|dozens?|hundreds?|thousands?|millions?`
 const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
 const ROUGHLY = /^(?:about|around|almost|nearly|roughly|approximately|exactly|over|only)$/i
-const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first)$/i
+const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first|top)$/i
 const LINK = /^(?:and|or|to|&)$/i
 const NEAR = 4
 const YEAR = /^20[2-4]\d$/
@@ -138,12 +138,12 @@ function countsMany(words: readonly string[]): boolean {
 function isNamed(words: readonly string[], index: number): boolean {
   const before = words[index - 1] ?? ''
   if (LINK.test(before) && isNumber(words[index - 2])) return isNamed(words, index - 2)
-  return NUMBERED.test(before) || (PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before))
+  return NUMBERED.test(before) || (index > 1 && PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before) && !AMOUNT_LEFT.test(before))
 }
 
 function isValue(words: readonly string[], index: number): boolean {
   const [word = '', next = ''] = words.slice(index)
-  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && (next === '' || isJoining(next))
+  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && !isNumber(words[index - 2]) && (next === '' || isJoining(next))
   return isSetting || MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(words.slice(index, index + 4).join(' ')) || isNamed(words, index)
 }
 
@@ -152,8 +152,8 @@ function isCount(words: readonly string[], index: number): boolean {
   const before = words[index - 1] ?? ''
   if (/^(?:1|one)$/i.test(word) && DETERMINER.test(before)) return index < words.length - 1
   if (!isNumber(word) || isValue(words, index)) return false
-  if (index === words.length - 1) return AMOUNT_LEFT.test(before)
-  return COUNTED.test(word) || countsMany(words.slice(index + 1))
+  if (index === words.length - 1) return AMOUNT_LEFT.test(before) || (LINK.test(before) && isCount(words, index - 2))
+  return COUNTED.test(word) || words[index + 1] === 'of' || countsMany(words.slice(index + 1))
 }
 
 function isAmount(words: readonly string[], index: number): boolean {

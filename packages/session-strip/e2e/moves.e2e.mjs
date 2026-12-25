@@ -110,6 +110,8 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Delete 3 million rows', 'Deleting rows'],
       ['Make the 3 failing tests pass', 'Making failing tests pass'],
       ['Fix failing tests - 5 left', 'Fixing failing tests'],
+      ['Address 6 review comments', 'Address review comments'],
+      ['Fix three of the failing tests', 'Fixing failing tests'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
       await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
@@ -152,6 +154,13 @@ describe('live now line', { concurrency: 8 }, () => {
       const named = await working(t, [calls(todos([title, 'in_progress']))])
       await named.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
     }
+  })
+
+  test('after a side task ends the line goes back to the step in hand', async t => {
+    const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
+    const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
+    const set = await working(t, [task('Find the bug'), task('Write the copy'), move('1', 'in_progress'), move('2', 'in_progress'), move('2', 'completed')], { tasks: 'task' })
+    await set.session.reads('⚙️ I am working Finding bug ▶ Find the bug ✓ Write the copy', WORKING)
   })
 
   test('a turn that background news starts does not bring the old request back', async t => {

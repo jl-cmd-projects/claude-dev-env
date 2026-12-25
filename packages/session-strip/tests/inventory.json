@@ -187,6 +187,7 @@
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
   { "behaviour": "the line under working says what is being done, from the step or the request", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "the line under working says what the current step is on ${surface}",
+    "after a side task ends the line goes back to the step in hand",
     "with no plan and no answer from the small model the line comes from the request",
     "with every step finished the line says it is finishing up",
     "in the terminal the line stays readable, wide and narrow",
