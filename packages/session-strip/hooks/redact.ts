@@ -242,8 +242,9 @@ function partBefore(parts: readonly Part[], at: number): Part | undefined {
   return parts[low - 1]
 }
 
-function carried(parts: readonly Part[], { from, to, tag, isCut }: Span, isLoginRule: boolean): readonly Span[] {
-  if ((isLoginRule || isCut) && tag !== undefined && (partBefore(parts, tag + 1)?.end ?? tag) > tag) return []
+function carried(parts: readonly Part[], { from, to, tag, isCut }: Span, text: string, isLoginRule: boolean): readonly Span[] {
+  const over = tag === undefined ? undefined : partBefore(parts, tag + 1)
+  if (over !== undefined && over.end > tag! && (isCut || (isLoginRule && !/\s/.test(text.slice(over.start, tag))))) return []
   return [{ from: moved(parts, from, 'from'), to: moved(parts, to, 'to'), tag: tag === undefined ? undefined : moved(parts, tag, 'from'), isCut }]
 }
 
@@ -300,7 +301,7 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     return `${kept}${HIDDEN}`
   })
   keepCutsBefore(Infinity)
-  return { text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span, LOGIN_RULES.includes(rule))) }
+  return { text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span, held.text, LOGIN_RULES.includes(rule))) }
 }
 
 function masked(said: Masked, found: Set<string>, hunt: (shown: Masked) => Masked = shown => shown): Masked {

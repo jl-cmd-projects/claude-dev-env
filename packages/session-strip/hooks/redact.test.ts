@@ -507,6 +507,14 @@ test('words between a login placeholder and a tag end on a later line stay, what
   }
 })
 
+test('a secret tag after a finished login command stays hidden when the secret holds a backtick', () => {
+  for (const command of ['docker login -u me -p', 'mysql -u root -p']) {
+    const said = `Log in with \`${command}\`. The value is:\n<password>\n\`plum orchard\`\n</password>\nShould I merge now?`
+    expect({ command, isLeaked: /plum|orchard/.test(redact(said)) }).toEqual({ command, isLeaked: false })
+    expect({ command, isLeaked: /plum|orchard/.test(closingRead(said).said) }).toEqual({ command, isLeaked: false })
+  }
+})
+
 test('a tag named in a sentence never opens the secret tag that holds one of the same name', () => {
   for (const [name, outer] of [['token', 'secrets'], ['password', 'credentials']]) {
     for (const named of [`The \`<${name}>\` field was empty.`, `Set ${name}="<${name}>" in the file.`, `The ${name}: "<${name}>" is a sample.`, `Use { ${name}: '<${name}>', id: 1 }.`]) {
