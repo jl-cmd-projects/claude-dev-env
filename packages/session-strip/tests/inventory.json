@@ -203,6 +203,9 @@
     "a turn that background news starts does not bring the old request back",
     "control characters, a command and a file name never reach the line"
   ] },
+  { "behaviour": "a line cut short never says the opposite of the step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a line cut short never says the opposite of the step"] },
+  { "behaviour": "a reply after a finished plan does not say it is finishing up", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a reply after a finished plan does not say it is finishing up"] },
+  { "behaviour": "a slash command names the new work while an old step is still open", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a slash command names the new work while an old step is still open"] },
   { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
   { "behaviour": "clearing the chat takes the line away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line away"] },

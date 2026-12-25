@@ -168,6 +168,40 @@ describe('live now line', { concurrency: 8 }, () => {
     await set.session.reads('⚙️ I am working Finding bug ▶ Find the bug ✓ Write the copy', WORKING)
   })
 
+  test('a line cut short never says the opposite of the step', async t => {
+    for (const [title, line] of [
+      ['Delete all users in the database except admins', 'Fixing signup form on phones'],
+      ['Remove old accounts from the shop but keep the admins', 'Fixing signup form on phones'],
+      ['Migrate from Python 3.11 to 3.12', 'Migrating from Python 3.11 to 3.12'],
+      ['Upgrade Node from 18 to 20', 'Upgrading Node from 18 to 20'],
+      ['Change the price from 20 to 25 dollars', 'Changing price'],
+    ]) {
+      const step = await working(t, [calls(todos([title, 'in_progress']))])
+      await step.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
+    }
+    const asked = await working(t, [], { say: 'Delete all my photos from 2019 except the wedding. #go' })
+    await asked.session.reads('⚙️ I am working Working on your request', WORKING)
+  })
+
+  test('a reply after a finished plan does not say it is finishing up', async t => {
+    const set = await stage(t)
+    set.model.script('#go', [calls(todos(['Fix the bug', 'completed'])), says('The bug is fixed. Shall I also rebuild the checkout page?')])
+    set.model.script('#yes', [calls(bash('ls', 'List the pages')), set.held().reply])
+    await set.session.ask(REQUEST)
+    set.session.say('yes #yes')
+    await set.reaches(1, '#yes')
+    await set.session.reads('⚙️ I am working Working on your request ✓ Fix the bug', WORKING)
+  })
+
+  test('a slash command names the new work while an old step is still open', async t => {
+    const set = await stage(t, { files: { '.claude/commands/fix.md': 'Fix this: $ARGUMENTS' } })
+    set.model.script('#old', [calls(todos(['Rebuild the checkout page', 'in_progress'])), says('I got half way.')])
+    set.model.script('#go', [set.held().reply])
+    await set.session.ask('Rebuild the shop. #old')
+    set.session.say('/fix the signup form. #go')
+    await set.session.reads('⚙️ I am working Fixing signup form ▶ Rebuild the checkout page', WORKING)
+  })
+
   test('a turn that background news starts does not bring the old request back', async t => {
     const set = await stage(t)
     set.model.script('#old', [calls(bash('sleep 2', 'Run the build', { run_in_background: true })), says('Started.'), set.held().reply])

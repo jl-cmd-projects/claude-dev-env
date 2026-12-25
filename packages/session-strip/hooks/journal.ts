@@ -203,7 +203,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
   if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, asked: isFollowUp(event.goal) ? '' : event.goal, question: '' }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
-  const carried = isMidPlan ? steps : steps.map((step): RecordStep => ({ ...step, isFromBefore: true }))
+  const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])
   return {
     ...EMPTY_JOURNAL,

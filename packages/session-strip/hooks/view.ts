@@ -51,10 +51,10 @@ export const hasWork = (journal: Journal): boolean => journal.request !== '' || 
 export const isMidTurn = (journal: Journal): boolean => hasWork(journal) && journal.ending === 'none'
 
 export function doingOf(journal: Journal): string {
-  const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step))
+  const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step) && !step.isFromLastAsk)
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
   const plan = journal.steps.filter(isPlanStep)
-  if (!title && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
+  if (!title && journal.asked && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
   const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
   return said.map(words => bigPicture(words, NOW_WORDS)).find(Boolean) ?? WORKING
