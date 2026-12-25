@@ -88,7 +88,7 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
 }
 
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
-  turnOpens()
+  await turnOpens($).catch((error: unknown) => $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
   const command = COMMAND_TURN.exec(text)
   const isWrapped = command !== null || text.startsWith(SHELL_OUTPUT)
   const isIts = (held: Held | null): boolean => held?.text === text || (command !== null && held?.args === (command[1] ?? ''))

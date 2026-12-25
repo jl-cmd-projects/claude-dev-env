@@ -220,11 +220,14 @@
     "a day of steady work asks at most once a minute and at most 60 times",
     "a model that keeps failing is asked less and less, then never again",
     "a change waits for its words to settle, and for ten seconds since the last question",
+    "a change whose question failed is asked about again only after a minute, doubled for each failure",
     "actions wait for words only while the model is still asked"
   ], "kitOnlyBecause": "a chat reaches these limits only after hours" },
   { "behaviour": "asking for plain words never holds up the next message, and a change is worded soon", "sources": [], "file": "e2e/labels.e2e.mjs", "tests": [
     "a question for plain words that is never answered does not hold up the next message",
     "a failed question for plain words leaves the turn and the row alone",
-    "a finished step is worded soon even while a slower question waits"
+    "a finished step is worded soon even while a slower question waits",
+    "a chat closed in the middle of a turn keeps its count of questions when resumed",
+    "a cleared chat starts its own count of questions, and /resume goes back to the old one"
   ] }
 ]

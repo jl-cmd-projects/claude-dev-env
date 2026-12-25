@@ -25,7 +25,8 @@ export function waitBeforeLabel(pace: LabelPace, now: number): number | null {
   if (isSpent(pace)) return null
   const isMilestone = pace.milestoneAt !== null
   if (!isMilestone && pace.batch.length < ACTIONS_PER_LABEL) return null
-  const gap = (isMilestone ? MILESTONE_GAP_MS : LABEL_GAP_MS) * 2 ** pace.misses
+  const isNewChange = pace.milestoneAt !== null && pace.milestoneAt > pace.askedAt
+  const gap = (isNewChange ? MILESTONE_GAP_MS : LABEL_GAP_MS) * 2 ** pace.misses
   const settledAt = pace.milestoneAt === null ? now : pace.milestoneAt + SETTLE_MS
   return Math.max(0, pace.askedAt + gap - now, settledAt - now)
 }

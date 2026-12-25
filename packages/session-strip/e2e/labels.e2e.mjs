@@ -1,14 +1,28 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 
-import { sleep, until } from './session.mjs'
+import { startModel } from './model.mjs'
+import { PLUGIN, cleanups, sandbox, sleep, startSession, until } from './session.mjs'
 import { bash, calls, says, stage, todos } from './stage.mjs'
+import { hasTmux, startTerminal } from './terminal.mjs'
 
 const isForWords = request => JSON.stringify(request).includes('Steps to label')
 const wordQuestions = set => set.model.asked.filter(isForWords)
 const FIRST = 'Rebuild the checkout page. #go'
 const NEXT = 'Now fix the signup form. #next'
 const SOON_MS = 8_000
+
+function askingOnlyOnce(box) {
+  const copy = path.join(box.root, 'asks-once')
+  fs.cpSync(PLUGIN, copy, { recursive: true, filter: source => path.basename(source) !== 'node_modules' })
+  const pace = path.join(copy, 'hooks', 'pace.ts')
+  const lowered = fs.readFileSync(pace, 'utf8').replace('LABELS_PER_SESSION = 60', 'LABELS_PER_SESSION = 1')
+  assert.match(lowered, /LABELS_PER_SESSION = 1$/m)
+  fs.writeFileSync(pace, lowered)
+  return copy
+}
 
 async function nextTurnTakes(set) {
   const from = Date.now()
@@ -26,7 +40,7 @@ describe('live words from the small model', { concurrency: 4 }, () => {
     await set.session.ask(FIRST)
     assert.equal(wordQuestions(set).length, 1)
     const took = await nextTurnTakes(set)
-    assert.ok(took < SOON_MS, `the next turn took ${took} ms`)
+    assert.ok(took < SOON_MS, `it took ${took} ms`)
   })
 
   test('a failed question for plain words leaves the turn and the row alone', async t => {
@@ -51,5 +65,47 @@ describe('live words from the small model', { concurrency: 4 }, () => {
     await until('the question about the finished step', () => wordQuestions(set).some(request => JSON.stringify(request).includes('Just finished: Find the bug')), 40_000)
     stop.open()
     await set.session.turnEnds(1)
+  })
+
+  test('a chat closed in the middle of a turn keeps its count of questions when resumed', async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const box = sandbox(defer)
+    const plugins = [askingOnlyOnce(box)]
+    const slow = calls(bash('sleep 4', 'Build the page'))
+    model.script('#go', [slow, slow, slow, slow])
+    model.script('#next', [slow, says('The form is fixed.')])
+    const first = await startSession({ defer, model, box, plugins })
+    first.say(FIRST)
+    await until('the one question', () => wordQuestions({ model }).length === 1)
+    const id = first.messages.find(message => message.subtype === 'init').session_id
+    await first.killed()
+    const second = await startSession({ defer, model, box, plugins, resume: id })
+    await second.ask(NEXT)
+    assert.equal(wordQuestions({ model }).length, 1)
+  })
+
+  test('a cleared chat starts its own count of questions, and /resume goes back to the old one', { skip: !hasTmux() }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const box = sandbox(defer)
+    model.script('#go', [calls(bash('sleep 4', 'Build the page')), says('The page is rebuilt.')])
+    model.script('#next', [calls(bash('sleep 4', 'Fix the form')), says('The form is fixed.')])
+    const terminal = await startTerminal({ defer, model, box, plugins: [askingOnlyOnce(box)] })
+    await terminal.type(FIRST)
+    await terminal.shows(/The page is rebuilt/)
+    assert.equal(wordQuestions({ model }).length, 1)
+    const [earlier] = fs.readdirSync(path.join(box.home, '.claude', 'projects'), { recursive: true }).filter(file => file.endsWith('.jsonl'))
+    await terminal.type('/clear')
+    await terminal.gone(/The page is rebuilt/)
+    model.script('#new', [calls(bash('sleep 4', 'Write the notes')), says('The notes are written.')])
+    await terminal.type('Write the release notes. #new')
+    await terminal.shows(/The notes are written/)
+    assert.equal(wordQuestions({ model }).length, 2)
+    await terminal.type(`/resume ${path.basename(earlier, '.jsonl')}`)
+    await terminal.shows(/The page is rebuilt/)
+    await terminal.type(NEXT)
+    await terminal.shows(/The form is fixed/)
+    assert.equal(wordQuestions({ model }).length, 2)
   })
 })

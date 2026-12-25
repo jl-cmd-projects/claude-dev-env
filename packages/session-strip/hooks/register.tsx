@@ -5,7 +5,6 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, ToolCall, Work } from './strip'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { resumePace } from './labeller.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
@@ -97,7 +96,6 @@ export const register: Register = on => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
-    await resumePace($)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })
     const { steps } = await read($, state)
@@ -196,7 +194,6 @@ export const register: Register = on => {
 
   on('classic.SessionStart', async ($, e, next) => {
     if (e.source === 'clear') await track($, () => beforeClear)
-    await resumePace($)
     if (e.source !== 'compact') {
       work = { background_tasks: withSessions(work.background_tasks ?? [], await read($, sessions)) }
       await count($)

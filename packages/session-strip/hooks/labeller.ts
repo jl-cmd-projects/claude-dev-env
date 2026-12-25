@@ -1,4 +1,3 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal } from '../types'
@@ -9,9 +8,10 @@ import { isPlanStep } from './view.ts'
 
 type Kept = { read: () => Promise<Journal>; write: (labels: Labels) => Promise<unknown> }
 
-const asked = atom({ plugin: 'session-strip', key: 'asked' } as const, 0)
 let pace = FRESH_PACE
 let chat = 0
+let request = 0
+let countKey = ''
 let isTurnRunning = false
 let asking = new AbortController()
 let waiting: { cancel: () => void } | null = null
@@ -28,11 +28,12 @@ function stopWaiting(): void {
 async function ask($: EngineInterface, kept: Kept, now: number): Promise<void> {
   const { batch, finishedStepId, milestoneAt } = pace
   const askedIn = chat
+  const askedAbout = request
   const { signal } = (asking = new AbortController())
   let isWorded = false
   pace = { ...pace, askedAt: now, asked: pace.asked + 1, batch: [], milestoneAt: null, finishedStepId: '', isBusy: true }
   try {
-    await update($, asked, count => count + 1, { lasts: 'transcript' })
+    await $.store.set(countKey, pace.asked)
     const question = { journal: await kept.read(), batch, finishedStepId }
     const reply = await $.model.complete(labelRequest(question), { signal })
     const labels = reply.isAnswered && askedIn === chat ? labelsFrom(reply.text, question, await kept.read()) : null
@@ -48,7 +49,7 @@ async function ask($: EngineInterface, kept: Kept, now: number): Promise<void> {
             misses: signal.aborted ? pace.misses : pace.misses + 1,
             batch: [...batch, ...pace.batch],
             milestoneAt: pace.milestoneAt ?? milestoneAt,
-            finishedStepId: pace.finishedStepId || finishedStepId,
+            finishedStepId: pace.finishedStepId || (askedAbout === request ? finishedStepId : ''),
           }
     }
   }
@@ -81,7 +82,10 @@ export function wordAfter($: EngineInterface, event: JournalEvent, earlier: Jour
   if (event.kind === 'labelled') return
   const finishedStepId = finishedIn(earlier, later)
   const isMilestone = later.ask !== earlier.ask || finishedStepId !== '' || isReplanned(earlier, later)
-  if (later.ask !== earlier.ask) pace = { ...pace, misses: 0 }
+  if (later.ask !== earlier.ask) {
+    pace = { ...pace, misses: 0, finishedStepId: '' }
+    request += 1
+  }
   if (event.kind === 'actionEnded') pace = queued(pace, event.id)
   if (!isMilestone && event.kind !== 'actionEnded' && event.kind !== 'turnStarted') return
   inBackground($, async () => {
@@ -93,7 +97,11 @@ export function wordAfter($: EngineInterface, event: JournalEvent, earlier: Jour
   })
 }
 
-export function turnOpens(): void {
+/** Reads the chat's own count at each turn, because a chat can be resumed after it was closed in the middle of one. */
+export async function turnOpens($: EngineInterface): Promise<void> {
+  countKey = `asked:${await $.session.id()}`
+  const asked = Number((await $.store.get(countKey)) ?? 0)
+  pace = { ...pace, asked }
   isTurnRunning = true
 }
 
@@ -102,10 +110,6 @@ export function turnCloses(): void {
   isTurnRunning = false
   asking.abort()
   stopWaiting()
-}
-
-export async function resumePace($: EngineInterface): Promise<void> {
-  pace = { ...pace, asked: await read($, asked) }
 }
 
 export function forgetPace(): void {
