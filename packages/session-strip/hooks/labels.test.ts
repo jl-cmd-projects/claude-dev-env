@@ -52,6 +52,37 @@ test('words that name nothing are dropped, and the row keeps its own', () => {
   expect(journal.steps.map(step => step.short)).toEqual(['', '', ''])
 })
 
+test('no filler, chat or first person reaches the row', () => {
+  const chat = ["I'll need more information first", 'Thanks, that looks good', 'We should look again']
+  const filler = 'Making changes|Running checks|Checking results|Writing code|Editing files|Fixing it|Planning steps|Finishing up|Preparing|Unknown|Not known|Nothing yet|None|Continuing work|Working on request|Understanding the request'.split('|')
+  for (const said of [...chat, ...filler]) {
+    const journal = worded(PLAN, { ...WORDS, adds: said, now: said, moves: WORDS.moves.map(move => ({ ...move, label: said })), steps: [{ number: 2, label: said }], group: said })
+    expect([said, goalOf(journal), doingOf(journal), movesOf(journal, true), journal.steps]).toEqual([said, goalOf(PLAN), doingOf(PLAN), movesOf(PLAN, true), PLAN.steps])
+  }
+  expect(doingOf(worded(PLAN, { ...WORDS, now: 'The sign in page' }))).toBe(doingOf(PLAN))
+})
+
+test('a finished plan is left out of the next request, whose moves need no steps', () => {
+  const done = record(PLAN, { kind: 'planned', items: PLAN.steps.map(({ title }) => ({ title, status: 'completed' })) })
+  const next = record(done, asked('Write the release notes for the new version'))
+  expect(String(labelRequest(questionOn(next)).prompt).includes('Steps:\nSteps to label: none')).toBe(true)
+  const working = record(next, { kind: 'actionStarted', id: 'one', shape: 'look', label: 'Read the notes', place: '', attempt: '' })
+  const titled = { ...working, steps: working.steps.map(step => (step.origin === 'grouped' ? { ...step, title: 'Gather release news' } : step)) }
+  const labels = ['Gather release news', 'Write version notes', 'Proofread the page']
+  const journal = worded(titled, { ...WORDS, moves: labels.map(label => ({ label, steps: [1] })) })
+  expect(movesOf(journal, true).map(move => move.label)).toEqual(['Gather release news', 'Write version notes', 'Proofread page'])
+})
+
+test('move names outlive the next update of a plan that replaced another', () => {
+  const worked = record(PLAN, { kind: 'actionStarted', id: 'one', shape: 'look', label: 'Read the page', place: '', attempt: '' })
+  const plan = planned('Extend the session cookie', 'Rewrite the login form', 'Run the login tests', 'Publish the page')
+  const replaced = record(worked, plan)
+  expect(replaced.steps.map(step => step.origin)).toEqual(['past', 'plan', 'plan', 'plan', 'plan'])
+  const steps = [[1], [2, 3], [4, 5]]
+  const journal = worded(replaced, { ...WORDS, moves: WORDS.moves.map((move, at) => ({ ...move, steps: steps[at] })) })
+  for (const held of [journal, record(journal, plan)]) expect(movesOf(held, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try signing in'])
+})
+
 test('words once given stay, and moves come whole or not at all', () => {
   const journal = worded(PLAN, WORDS)
   const renamed = { ...WORDS, steps: [{ number: 2, label: 'Lengthen the visit' }], moves: WORDS.moves.map(move => ({ ...move, label: 'Mend the visits' })) }

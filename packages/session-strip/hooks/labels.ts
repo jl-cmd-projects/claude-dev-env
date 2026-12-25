@@ -4,9 +4,10 @@ import type { Journal, Move, RecordStep } from '../types'
 import { LABEL_LIMIT, LEARNED_LIMIT } from './calls.ts'
 import type { Labels, ShortStep } from './journal.ts'
 import { MOVES, isPlanned, needsMoves } from './moves.ts'
-import { bigPicture, fewWords, specific } from './plain.ts'
+import { doing, isVague } from './plain.ts'
+import { isLeftOver } from './steps.ts'
 import { safeLine } from './text.ts'
-import { ADDS_WORDS, NOW_WORDS, STEP_WORDS } from './view.ts'
+import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName, isPlanStep } from './view.ts'
 
 const MODEL = 'haiku'
 const ANSWER_TOKENS = 600
@@ -47,7 +48,7 @@ const SCHEMA = {
 
 type LabelQuestion = { journal: Journal; batch: readonly string[]; finishedStepId: string }
 
-const namedSteps = (journal: Journal): RecordStep[] => journal.steps.filter(step => step.title !== '')
+const namedSteps = (journal: Journal): RecordStep[] => journal.steps.filter(step => step.title !== '' && !isLeftOver(step))
 
 export function labelRequest({ journal, batch, finishedStepId }: LabelQuestion): ModelCompleteRequest {
   const actions = journal.actions.filter(action => batch.includes(action.id)).slice(-BATCH_LIMIT)
@@ -93,23 +94,33 @@ function shortSteps(listed: unknown, journal: Journal): ShortStep[] {
   const steps = namedSteps(journal)
   return recordsIn(listed).flatMap(entry => {
     const step = steps[Number(entry['number']) - 1]
-    const short = shortLabel(entry['label'], STEP_WORDS)
+    const short = labelIn(entry['label'], STEP_WORDS)
     return step?.short === '' && short ? [{ stepId: step.id, short }] : []
   })
 }
 
 const lineOf = (said: unknown, limit: number): string => (typeof said === 'string' ? safeLine(said, limit) : '')
 
-const shortLabel = (said: unknown, words: number): string => specific(fewWords(lineOf(said, LABEL_LIMIT), words))
+const FIRST_PERSON = /^(?:i|we|you)\b/i
+const FILLER = /\b(?:changes|checks|details|edits|everything|fixes|information|known|none|not|nothing|now|requests?|results?|unknown|updates|yet)\b/gi
 
-const bigLabel = (said: unknown, words: number): string => specific(bigPicture(lineOf(said, LABEL_LIMIT), words))
+function labelIn(said: unknown, words: number): string {
+  const label = givenName(lineOf(said, LABEL_LIMIT), words)
+  const named = doing(label) ? label.replace(/^\S+/, '') : label
+  return FIRST_PERSON.test(label) || isVague(named.replace(FILLER, '')) ? '' : label
+}
+
+function workNow(said: unknown): string {
+  const label = labelIn(said, NOW_WORDS)
+  return /^[a-z]+ing\b/i.test(label) ? label : ''
+}
 
 function movesFrom(listed: unknown, journal: Journal): Move[] {
   if (!needsMoves(journal)) return []
   const steps = namedSteps(journal)
   const read = recordsIn(listed).slice(0, MOVES).map(entry => {
     const numbers = Array.isArray(entry['steps']) ? entry['steps'] : []
-    return { label: bigLabel(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => steps[Number(number) - 1]?.id ?? []) }
+    return { label: labelIn(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => steps[Number(number) - 1] ?? []).filter(isPlanStep).map(step => step.id) }
   })
   const isWhole = read.length > 0 && read.every(move => move.label !== '') && (isPlanned(journal) ? read.some(move => move.stepIds.length > 0) : read.length === MOVES)
   return isWhole ? read : []
@@ -123,12 +134,12 @@ export function labelsFrom(reply: string, { journal, batch, finishedStepId }: La
     ask: journal.ask,
     batch,
     learnedStepId: finishedStepId,
-    adds: bigLabel(read['adds'], ADDS_WORDS),
+    adds: labelIn(read['adds'], ADDS_WORDS),
     moves: movesFrom(read['moves'], journal),
     shortSteps: shortSteps(read['steps'], journal),
     askedInStepId: journal.currentStepId,
-    doing: bigLabel(read['now'], NOW_WORDS),
-    title: shortLabel(read['group'], STEP_WORDS),
+    doing: workNow(read['now']),
+    title: labelIn(read['group'], STEP_WORDS),
     isNewStep: read['isNewGroup'] === true,
     learned: lineOf(read['learned'], LEARNED_LIMIT),
   }

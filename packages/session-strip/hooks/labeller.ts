@@ -27,7 +27,7 @@ async function ask($: EngineInterface, kept: Kept, now: number): Promise<void> {
     const question = { journal: await kept.read(), batch, finishedStepId }
     const reply = await $.model.complete(labelRequest(question))
     const labels = reply.isAnswered && askedIn === chat ? labelsFrom(reply.text, question) : null
-    if (labels) await kept.write(labels)
+    if (labels) await kept.write(isReplanned(question.journal, await kept.read()) ? { ...labels, moves: [], shortSteps: [] } : labels)
     isWorded = labels !== null
   } finally {
     if (askedIn === chat) pace = { ...pace, isBusy: false, misses: isWorded ? 0 : pace.misses + 1 }
