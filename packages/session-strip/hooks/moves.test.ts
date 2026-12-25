@@ -16,7 +16,7 @@ const asked = (said: string, isCommand = false): JournalEvent => {
   const words = requestWords(said, isCommand)
   return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
-const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })) })
+const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })), isTodoList: false })
 const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
 const labels = (journal: Journal): string[] => movesOf(journal, true).map(move => move.label)
 const marks = (journal: Journal, isWorking = true): string[] => movesOf(journal, isWorking).map(move => move.mark)

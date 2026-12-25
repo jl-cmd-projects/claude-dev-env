@@ -1,12 +1,13 @@
 import type { State, Status, Step } from '../types'
-import type { PlanItem } from './calls.ts'
+import type { Listed } from './calls.ts'
 import { HIDDEN, closingPart, redact } from './redact.ts'
+import { isFromApp } from './steps.ts'
 import { clip } from './text.ts'
 
 export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
 
 export type Event =
-  | { kind: 'listed'; items: readonly PlanItem[] }
+  | { kind: 'listed'; items: readonly Listed[] }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'replied' }
@@ -63,23 +64,23 @@ function onlyCurrent(steps: readonly Step[]): Step[] {
   return steps.map(step => (step.status === 'in_progress' && step.id !== kept ? { ...step, status: 'pending' } : step))
 }
 
-function listed(items: readonly PlanItem[]): Step[] {
-  const steps = items.map((item, index): Step => {
+function listed(items: readonly Listed[]): Step[] {
+  const steps = items.map((item): Step => {
     const content = item.status === 'deleted' ? '' : clean(item.title)
-    return { id: String(index + 1), content, status: content && isStatus(item.status) ? item.status : 'pending' }
+    return { id: item.id, content, status: content && isStatus(item.status) ? item.status : 'pending' }
   })
   return onlyCurrent(steps)
 }
 
 const unfinished = (steps: readonly Step[]): Step[] => steps.filter(step => step.content && step.status !== 'completed')
 
-function isOnLastStep(steps: readonly Step[]): boolean {
+function isOnLastPlanStep(steps: readonly Step[]): boolean {
   const rest = unfinished(steps)
-  return rest.length === 1 && rest[0]!.status === 'in_progress'
+  return rest.length === 1 && rest[0]!.status === 'in_progress' && isFromApp(rest[0]!)
 }
 
 const checkedOff = (steps: readonly Step[]): readonly Step[] =>
-  isOnLastStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
+  isOnLastPlanStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
 
 export const isAllDone = (state: State): boolean => state.outcome === 'done' && unfinished(state.steps).length === 0
 
@@ -150,7 +151,7 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
   const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
-  if (unfinished(state.steps).length > 0 && !(isUndecided && isOnLastStep(state.steps))) return 'left'
+  if (unfinished(state.steps).length > 0 && !(isUndecided && isOnLastPlanStep(state.steps))) return 'left'
   return state.outcome
 }
 
