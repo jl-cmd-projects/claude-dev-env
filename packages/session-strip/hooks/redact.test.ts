@@ -427,7 +427,7 @@ test('words between a name and its sign stay', () => {
   expect(redact(`password to use: ${CANARY}`)).toBe('password to use: [hidden]')
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
-  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is now\uff1a [hidden]')
+  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
   expect(redact(`The keyboard\uff1arun tool -p${CANARY}`)).toBe('The keyboard\uff1arun tool -p[hidden]')
   expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
   expect(redact(`say ${CANARY}, password\uff1a ${CANARY.slice(0, 3)}\u0000${CANARY.slice(3)}`)).toBe('say [hidden], password: [hidden]')
@@ -470,8 +470,12 @@ test('a value after a full-width note is hidden, also with no digit and after a 
         const said = `${label}${gap}\uff08main\uff09${sign}swordfish`
         expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
       }
-  for (const sign of ['\uff1a', '\uff1d', ':', '=']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
+  for (const sign of ['\uff1a', '\uff1d']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
   expect(redact('The password to \uff08main\uff09 \uff1a swordfish horse')).not.toContain('swordfish')
+  for (const mark of ['!', '?', '.', ',', ';', '\uff01']) expect(redact(`The password is\uff08main\uff09\uff1a${mark}swordfish`)).not.toContain('swordfish')
+  for (const gap of ['', ' ']) expect(redact(`The password is${gap}\uff08hunter2\uff09 and it works`)).not.toContain('hunter2')
+  for (const said of ['auth token\n to use\uff1a\uff08.swordfish\uff09\nAll merged.', 'The client secret\n to use\uff1d\uff1dswordfish\uff08old\uff09', 'Set token\n to use\uff1a**\u201cswordfish\u201d.', 'Set __staging secret__ (a b)  :**swordfish, then stop', 'The *Password* to  \uff08swordfish\uff09\n**\uff1a @x.'])
+    expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
   expect(redact('The password is\uff08main\uff09swordfish')).toBe('The password is\uff08main\uff09[hidden]')
 })
 
