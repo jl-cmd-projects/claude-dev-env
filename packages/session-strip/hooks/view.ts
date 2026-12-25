@@ -11,6 +11,7 @@ export const ADDS_WORDS = 6
 export const STEP_WORDS = 3
 const GOAL_WORDS = 8
 const LINE_WORDS = 60
+const CUT = '…'
 
 const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
@@ -62,8 +63,11 @@ export function doingOf(journal: Journal): string {
   const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step) && !step.isFromLastAsk)
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
   const plan = planOf(journal)
-  if (!title && journal.asked && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
+  if (!title && journal.asked && plan.some(step => !step.isFromLastAsk) && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
-  const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
-  return said.map(words => bigPicture(words, LINE_WORDS)).find(Boolean) ?? WORKING
+  const line = (words: string, said: string): string => {
+    const short = bigPicture(words, LINE_WORDS)
+    return short && said.endsWith(CUT) ? `${short}${CUT}` : short
+  }
+  return line(unspoken(journal.doing), journal.doing) || line(doing(title) || title, title) || line(doing(asked), asked) || WORKING
 }

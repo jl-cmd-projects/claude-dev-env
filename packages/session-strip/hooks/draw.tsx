@@ -5,7 +5,7 @@ import { isOpen, pageSize, pressClose, pressMove, showMore, shownOf } from './dr
 import type { Shown } from './drill.ts'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
-import { clip, rowsTaken } from './text.ts'
+import { cellsOf, clipCells, rowsTaken } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -38,7 +38,7 @@ function goalIn({ journal }: Scene): string {
   return goal === doingOf(journal) ? '' : goal
 }
 
-const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
+const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, cellsOf(words)) + LABEL_ROOM
 const cellsNeeded = (moves: readonly MoveView[]): number => moves.reduce((sum, move) => sum + roomFor(move.label) + GAP, 0)
 const isBeside = (goal: string, moves: readonly MoveView[], columns: number): boolean => cellsNeeded(moves) + roomFor(goal) <= columns
 
@@ -73,7 +73,7 @@ function marked({ Box, Text }: Table, gap: number, { glyph, ink }: Sign, name: R
   )
 }
 
-const nameOf = (words: string, width: number, isShown: boolean): string => `${clip(words, width - LABEL_ROOM)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
+const nameOf = (words: string, width: number, isShown: boolean): string => `${clipCells(words, width - LABEL_ROOM)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
 
 function moveButton(table: Table, scene: Scene, move: MoveView, width: number): RenderElement {
   const { Button } = table
