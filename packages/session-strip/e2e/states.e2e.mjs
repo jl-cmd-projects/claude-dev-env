@@ -245,6 +245,13 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.left} ▶ Report`)
   })
 
+  test('moving the plan on leaves a todo that came after it open', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), calls(todos(['Wait for the worker', 'in_progress'])), plan({ advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
+    await set.session.reads(`${ROW.left} ▶ Wait for the worker`)
+  })
+
   test('tasks made before the strip loaded are on the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task' })
     await reload(set, CURRENT)
@@ -298,14 +305,26 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.left} ○ Build it`)
   })
 
-  test('a task the strip has not seen joins the list when the agent moves it', async t => {
-    const refusedOnce = {
-      'refuse.cjs': "const fs = require('fs'); const isFirst = !fs.existsSync('refused'); fs.writeFileSync('refused', ''); process.exit(isFirst ? 2 : 0)",
+  async function afterRefusedRead(t, code) {
+    const files = {
+      'refuse.cjs': `const fs = require('fs'); const code = ${code}; fs.writeFileSync('refused', ''); process.exit(code)`,
       '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'TaskList', hooks: [{ type: 'command', command: 'node refuse.cjs' }] }] } }),
     }
-    const set = await turn(t, [calls(createTask('Build it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task', files: refusedOnce })
+    const set = await turn(t, [calls(createTask('Build it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task', files })
     await reload(set, CURRENT)
     await until('refused', () => fs.existsSync(set.file('refused')))
+    return set
+  }
+
+  test('a task the agent renames joins the list when a hook never lets the tasks be read', async t => {
+    const set = await afterRefusedRead(t, '2')
+    set.model.script('#again', [calls(updateTask('1', 'in_progress', { subject: 'Build it now' })), says('Merged.')])
+    await set.session.ask('now build it #again')
+    await set.session.reads(`${ROW.left} ▶ Build it now`)
+  })
+
+  test('a task the strip has not seen joins the list when the agent moves it', async t => {
+    const set = await afterRefusedRead(t, 'fs.existsSync(\'refused\') ? 0 : 2')
     set.model.script('#again', [calls(updateTask('1', 'in_progress')), says('Merged.')])
     await set.session.ask('now build it #again')
     await set.session.reads(`${ROW.left} ▶ Build it`)

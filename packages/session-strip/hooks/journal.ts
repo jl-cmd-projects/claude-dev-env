@@ -110,12 +110,12 @@ function tasksFound(journal: Journal, found: readonly Listed[]): Journal {
 }
 
 function moved(journal: Journal, change: Extract<PlanChange, { kind: 'moved' }>): Journal {
-  const plan = listOf(journal)
+  const plan = listOf(journal).filter(isFromApp)
   const isTaskCurrent = isTask({ id: journal.currentStepId })
   const isCurrent = (step: RecordStep): boolean => isInHand(journal, step) || (isTaskCurrent && step.status === 'paused')
   const doneIds = new Set(plan.filter((step, index) => change.done.includes(index + 1) || (change.isAdvance && isCurrent(step))).map(step => step.id))
   const steps = journal.steps.map((step): RecordStep => (doneIds.has(step.id) ? { ...step, status: 'completed' } : step))
-  const following = change.isAdvance ? steps.find(step => isUnfinishedPlan(step) && !isTask(step)) : undefined
+  const following = change.isAdvance ? steps.find(step => isUnfinishedPlan(step) && isFromApp(step)) : undefined
   const named = plan[change.start - 1]
   const nextId = (named?.title ? named : following)?.id
   return nextId ? enter({ ...journal, steps }, nextId) : { ...journal, steps }

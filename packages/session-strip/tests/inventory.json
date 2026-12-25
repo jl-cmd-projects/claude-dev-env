@@ -17,7 +17,8 @@
   { "behaviour": "an open task or todo is never checked off by the closing message", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "a task still in progress keeps the strip off green when the closing message reads finished",
     "a todo still in progress keeps the strip off green when the closing message reads finished",
-    "a todo with the words of a plan step stays open when the closing message reads finished"
+    "a todo with the words of a plan step stays open when the closing message reads finished",
+    "moving the plan on leaves a todo that came after it open"
   ] },
   { "behaviour": "a plan and tasks are listed together, and neither replaces the other", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
     "an open task beside a plan on its last step keeps the strip off green",
@@ -48,6 +49,7 @@
     "a plan from an older version on its last step is checked off by the next finished turn",
     "tasks from an older version finished during a slow read end on fully done",
     "a task the strip has not seen joins the list when the agent moves it",
+    "a task the agent renames joins the list when a hook never lets the tasks be read",
     "a helper's task joins the list when the agent moves it"
   ] },
   { "behaviour": "the check shows while pending, and no answer reads could not tell", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [

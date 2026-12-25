@@ -30,10 +30,8 @@ let reading: Promise<void> = Promise.resolve()
 async function follow($: EngineInterface, change: PlanChange, seen: number): Promise<void> {
   const isStale = change.kind === 'tasksFound' && seen !== changes
   if (change.kind !== 'tasksFound') changes += 1
-  if (isStale || (await isUnknownTask($, change))) {
-    reading = findTasks($)
-    return
-  }
+  if (isStale || (await isUnknownTask($, change))) reading = findTasks($)
+  if (isStale) return
   await note($, change)
   await relist($)
 }
@@ -85,7 +83,8 @@ export const register: Register = on => {
     const { steps } = await read($, state)
     const isRecorded = (await plannedSteps($)).length > 0
     reading = findTasks($)
-    if (!isRecorded) reading = reading.then(() => restorePlan($, steps)).then(() => relist($)).then(() => undefined)
+    if (!isRecorded) reading = reading.then(() => restorePlan($, steps))
+    reading = reading.then(() => relist($)).then(() => undefined)
     return next(e)
   })
 
