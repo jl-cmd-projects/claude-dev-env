@@ -238,15 +238,20 @@ def _is_plain_path(path: str) -> bool:
 
     ::
 
-        ./rows/draw.ts, ./rows//draw.ts                       -> True
-        ./rows//../draw.ts, where Node keeps the empty folder -> False
+        ./rows/draw.ts, ./rows//draw.ts, ./rows//b/../draw.ts -> True
+        ./rows//../draw.ts, which Node reads as rows/draw.ts  -> False
         ./rows/a.ts?b/../../draw.ts                           -> False
         node:path                                             -> False
     """
-    _, _, after_doubled_slash = path.partition("//")
-    return screen_constants.PLAIN_PATH_PATTERN.fullmatch(
-        path
-    ) is not None and ".." not in after_doubled_slash.split("/")
+    if not screen_constants.PLAIN_PATH_PATTERN.fullmatch(path):
+        return False
+    all_folders: list[str] = []
+    for each_folder in path.split("/"):
+        if each_folder not in (".", ".."):
+            all_folders.append(each_folder)
+        elif each_folder == ".." and all_folders and not all_folders.pop():
+            return False
+    return True
 
 
 def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:

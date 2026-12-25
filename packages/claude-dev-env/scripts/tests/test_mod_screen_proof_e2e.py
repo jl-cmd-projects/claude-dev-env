@@ -152,6 +152,7 @@ _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "import './rows/a.ts#b/../../marked-off.ts'",
     "import './rows/%2e%2e/../../coded-dots.ts'",
     "import './rows//../doubled.ts'",
+    "import './rows//nested/../../doubled-twice.ts'",
 )
 _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
@@ -171,6 +172,7 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import cafe\u0301, { nai\u0308ve } from './marked.ts'",
     "import type\u0301 from './marked-type.ts'",
     "import './/two-slashes.ts'",
+    "import './/nested/../stepped.ts'",
 )
 _FILES_THAT_LOAD_NO_FILE = (
     "export default {}\nfrom\n'./default.ts'",
