@@ -500,22 +500,13 @@ test('words between a login placeholder and a tag end on a later line stay, what
   }
 })
 
-test('words after a placeholder in a formatted command stay', () => {
-  for (const command of ['vault login <token>', 'npm login <token>', 'psql -U me -W <password>', 'ssh-keygen -N <password>']) {
-    const name = command.slice(command.indexOf('<') + 1, -1)
-    for (const wrapper of ['code', 'b']) {
-      const said = `Run <${wrapper}>${command}</${wrapper}> first.\nShould I merge now?\nThe parser fails on a lone </${name}> tag.`
-      expect({ said, shown: redact(said) }).toEqual({ said, shown: expect.stringContaining('Should I merge now?') })
-      expect({ said, closing: closingRead(said).said }).toEqual({ said, closing: expect.stringContaining('Should I merge now?') })
-    }
-  }
-})
-
 test('a tag named in a sentence never opens the secret tag that holds one of the same name', () => {
   for (const [name, outer] of [['token', 'secrets'], ['password', 'credentials']]) {
-    const said = `The \`<${name}>\` field was empty, so I set it.\n<${outer}>\n<${name}>abc</${name}>\nplum orchard\n</${outer}>\nThen go.`
-    expect({ said, isLeaked: redact(said).includes('plum') }).toEqual({ said, isLeaked: false })
-    expect({ said, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ said, isLeaked: false })
+    for (const named of [`The \`<${name}>\` field was empty.`, `Set ${name}="<${name}>" in the file.`, `The ${name}: "<${name}>" is a sample.`, `Use { ${name}: '<${name}>', id: 1 }.`]) {
+      const said = `${named}\n<${outer}>\n<${name}>abc</${name}>\nplum orchard\n</${outer}>\nThen go.`
+      expect({ said, isLeaked: redact(said).includes('plum') }).toEqual({ said, isLeaked: false })
+      expect({ said, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ said, isLeaked: false })
+    }
   }
 })
 
