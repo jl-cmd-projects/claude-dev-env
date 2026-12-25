@@ -133,6 +133,7 @@ const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|s(?=[\\s.,;:
 const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
 const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
 const ANY_TAG_END = new RegExp(`${CLOSES_A_TAG}([^<>]*)>`, 'g')
+const TAG_OR_ITS_END = new RegExp(`${SECRET_TAG}|${CLOSES_A_TAG}([^<>]*)>`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -204,7 +205,31 @@ function holdsMoreThanAValue(covered: string): boolean {
 type Masked = { text: string; wordCuts: readonly number[] }
 type Covered = 'plain' | 'value' | 'words'
 
+const tagNames = (name: string): readonly string[] => [name, name.split(' ')[0]!]
+
+function tagEndsIn(text: string): (start: number, end: number) => string {
+  let tags: RegExpMatchArray[] | undefined
+  let next = 0
+  const open = new Set<string>()
+  return (start, end) => {
+    if (!text.slice(start, end).includes('</')) return ''
+    tags ??= [...text.matchAll(TAG_OR_ITS_END)]
+    for (; tags[next] !== undefined && tags[next]!.index! < start; next += 1) {
+      const [, opened, closed] = tags[next]!
+      if (opened !== undefined) tagNames(opened).forEach(name => open.add(name))
+      else tagNames(closed!.trimEnd()).forEach(name => open.delete(name))
+    }
+    const taken = new Set<string>()
+    for (let at = next; tags[at] !== undefined && tags[at]!.index! < end; at += 1) {
+      const closed = tags[at]![2]?.trimEnd()
+      if (closed !== undefined && open.has(closed)) taken.add(`</${closed}>`)
+    }
+    return [...taken].join('')
+  }
+}
+
 function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): Masked {
+  const tagEnds = tagEndsIn(held.text)
   const wordCuts: number[] = []
   let next = 0
   let grown = 0
@@ -221,8 +246,9 @@ function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered): M
     const isOverACut = held.wordCuts[next]! < end
     while (held.wordCuts[next]! < end) next += 1
     if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
-    grown += HIDDEN.length - (end - start)
-    return `${kept}${HIDDEN}`
+    const shown = `${HIDDEN}${tagEnds(start, end)}`
+    grown += shown.length - (end - start)
+    return `${kept}${shown}`
   })
   keepCutsBefore(Infinity)
   return { text, wordCuts }
@@ -265,16 +291,12 @@ function hidden(text: string): Masked {
 }
 
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
+  const opened = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)]
+  if (opened.length === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
   const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(ANY_TAG_END), ([, name]) => name!.trimEnd()))
-  const endings = (name: string): string[] => [name, name.split(' ')[0]!].filter(each => closedLater.has(each))
-  const opened = Array.from(joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT), ([, name]) => name!).filter(name => endings(name).length > 0)
-  const closings = Array.from(new Set(opened.toReversed().flatMap(endings)), name => `</${name}>`).join('')
-  const shown = hidden(`${text}${closings}`)
-  const lost = [...shown.text.matchAll(OPEN_AT_THE_CUT)].find(([, name]) => opened.includes(name!))
-  if (lost === undefined) return shown
-  const at = lost.index + lost[0].length
-  return { text: `${shown.text.slice(0, at)}${HIDDEN}`, wordCuts: [...shown.wordCuts.filter(each => each < at), at] }
+  const names = new Set(opened.reverse().flatMap(([, name]) => tagNames(name!)))
+  return hidden(`${text}${Array.from(names, name => (closedLater.has(name) ? `\n</${name}>` : '')).join('')}`)
 }
 
 export function redact(text: string): string {
