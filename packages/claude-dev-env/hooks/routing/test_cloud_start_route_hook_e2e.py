@@ -117,7 +117,7 @@ def test_should_read_the_declaration_of_the_session_project(tmp_path: Path) -> N
     declared = _checkout(tmp_path / "declared")
     bare = _checkout(tmp_path / "bare", "")
     assert _note(declared, project=str(bare)) is None
-    assert _note(bare, project=str(declared)) is not None
+    assert COMMAND in _note(bare, project=str(declared))
 
 
 def test_should_read_the_declaration_of_a_worktree_of_the_project(tmp_path: Path) -> None:
@@ -129,4 +129,4 @@ def test_should_read_the_declaration_of_a_worktree_of_the_project(tmp_path: Path
     worktree = tmp_path / "caf\u00e9"
     _git(main_checkout, "worktree", "add", "-q", "-b", "side-task", str(worktree))
     _declare(worktree, json.dumps(DECLARED))
-    assert _note(worktree, project=str(main_checkout)) is not None
+    assert COMMAND in _note(worktree, project=str(main_checkout))
