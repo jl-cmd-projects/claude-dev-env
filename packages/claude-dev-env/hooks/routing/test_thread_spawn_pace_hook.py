@@ -147,6 +147,66 @@ def test_only_a_user_prompt_starting_with_the_flag_skips_usage(
     ))
 
 
+def _queued_prompt(record_updates: dict[str, object], attachment_updates: dict[str, object]) -> dict[str, object]:
+    return {
+        "type": "attachment",
+        "sessionId": "chat-a",
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "humanTurn": True,
+            "origin": {"kind": "human"},
+            "prompt": "--ignore-usage",
+            **attachment_updates,
+        },
+        **record_updates,
+    }
+
+
+def _run_hook_over_pace(tmp_path: Path, record: dict[str, object]) -> str:
+    transcript = tmp_path / "chat.jsonl"
+    _write_transcript(transcript, record)
+    return _run_hook(
+        _write_pace_stub(tmp_path, 0, {"over_pace": True}),
+        SPAWN_INPUT,
+        session_id="chat-a",
+        transcript_path=str(transcript),
+    )
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "--ignore-usage",
+        [{"type": "text", "text": "<system-reminder>Note.</system-reminder>"}, {"type": "text", "text": "--ignore-usage"}],
+    ],
+)
+def test_a_flag_typed_while_the_chat_works_skips_usage(tmp_path: Path, prompt: object) -> None:
+    assert _run_hook_over_pace(tmp_path, _queued_prompt({}, {"prompt": prompt})) == ""
+
+
+@pytest.mark.parametrize(
+    ("record_updates", "attachment_updates"),
+    [
+        ({"sessionId": "chat-b"}, {}),
+        ({"forkedFrom": {"sessionId": "parent-chat", "messageUuid": "copied-message"}}, {}),
+        ({"isSidechain": True}, {}),
+        ({}, {"origin": {"kind": "peer"}, "humanTurn": None}),
+        ({}, {"origin": {"kind": "peer"}}),
+        ({}, {"origin": None}),
+        ({}, {"humanTurn": None}),
+        ({}, {"commandMode": "task-notification", "origin": {"kind": "task-notification"}, "humanTurn": None}),
+        ({}, {"type": "hook_additional_context"}),
+        ({}, {"prompt": "Explain --ignore-usage"}),
+        ({}, {"prompt": [{"type": "tool_result", "content": "--ignore-usage"}]}),
+    ],
+)
+def test_a_queued_flag_no_person_typed_in_this_chat_reads_usage(
+    tmp_path: Path, record_updates: dict[str, object], attachment_updates: dict[str, object]
+) -> None:
+    _assert_reshaped(_run_hook_over_pace(tmp_path, _queued_prompt(record_updates, attachment_updates)))
+
+
 def test_should_pass_the_spawn_through_unchanged_when_usage_is_under_pace(
     tmp_path: Path,
 ) -> None:

@@ -11,8 +11,8 @@ import { EMPTY_JOURNAL, planIn } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
 import { safeLine } from './text.ts'
 
-type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: unknown; turnId?: string }
-type Held = { text: string; request: JournalEvent | null }
+type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: { args: string }; turnId?: string }
+type Held = { text: string; args?: string; request: JournalEvent | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
 type Task = { id: string; type?: string; description?: string; command?: string }
@@ -24,7 +24,7 @@ const HELPER_NAME_LIMIT = 90
 const LEARNED_LIMIT = 140
 const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
 const SHELL_OUTPUT = '<bash-'
-const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\s*<command-name>([^<]+)<\/command-name>(?:\s*<command-args>([\s\S]*)<\/command-args>)?/
+const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
 const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
 const wordsRead = new Set<string>()
 let entering: Held | null = null
@@ -62,7 +62,7 @@ function requestIn(prompt: Prompt): JournalEvent | null {
 }
 
 export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
-  const held = { text: prompt.text, request: requestIn(prompt) }
+  const held = { text: prompt.text, args: prompt.command?.args, request: requestIn(prompt) }
   if (prompt.turnId === undefined) entering = held
   else queued = [...queued, held]
   const entered = await enter()
@@ -74,21 +74,14 @@ export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prom
   return entered
 }
 
-const inOneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')
-
-function asTyped(text: string): string {
-  const [, name, given = ''] = COMMAND_TURN.exec(text) ?? []
-  return inOneLine(name === undefined ? text : `${name} ${given}`)
-}
-
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
-  const typed = asTyped(text)
-  const isTyped = (held: Held | null): boolean => held !== null && inOneLine(held.text) === typed
-  const isWrapped = text.startsWith(SHELL_OUTPUT) || COMMAND_TURN.test(text)
-  const sent = isWrapped && !isTyped(entering) ? null : entering
-  const started = sent ?? queued.findLast(isTyped)
+  const command = COMMAND_TURN.exec(text)
+  const isWrapped = command !== null || text.startsWith(SHELL_OUTPUT)
+  const isIts = (held: Held | null): boolean => held?.text === text || (command !== null && held?.args === (command[1] ?? ''))
+  const sent = isWrapped && !isIts(entering) ? null : entering
+  const started = sent ?? queued.findLast(isIts)
   entering = null
-  if (started) queued = queued.slice(queued.indexOf(started) + 1)
+  queued = queued.filter(held => held !== started)
   if (started?.request) await note($, started.request)
   await note($, { kind: 'turnStarted' })
 }

@@ -359,9 +359,9 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
     for (const held of [CANARY, `\n  ${CANARY}\n`, `my ${CANARY}`, `<![CDATA[a<${CANARY}]]>`]) expect(redact(`<user>bob</user>${open}${held}${close} and restart`)).toBe(`<user>bob</user>${open}[hidden]${close} and restart`)
   for (const cut of ['', '</pass', '</user>']) expect(redact(`<password>${CANARY}${cut}`)).toBe(`<password>[hidden]${cut}`)
   for (const held of [`<b>${CANARY}</b>`, `<value>\n  ${CANARY}\n</value>`]) expect(redact(`<password>${held}</password> and restart`)).toBe('<password>[hidden]</password> and restart')
-  for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
+  for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b', '*abc def', '&abcdef', '**abcdef**', '_abcdef', 'sesame']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
   for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
-  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now']) expect(redact(said)).toBe(said)
+  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Should I fill in the <password>s now?', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
 })
 
 test('a value in a secret tag that a cut runs through is hidden', () => {
