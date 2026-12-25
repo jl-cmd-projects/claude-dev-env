@@ -28,8 +28,9 @@ const RULES = [
   'CurrentStepShown',
 ]
 
-const items = [...TEXTS, ''].flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
-const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))]
+const made = (source, titles, statuses) => titles.flatMap(title => statuses.map(status => ({ source, title, status })))
+const items = [...made('plan', [...TEXTS, ''], [...STATUSES, 'deleted', 'paused']), ...made('task', TEXTS, STATUSES)]
+const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))].map(list => list.map(({ source, title, status }, index) => ({ id: `${source}:${index + 1}`, title, status })))
 
 const stepEvents = itemLists.map(list => ({ kind: 'listed', items: list }))
 
@@ -43,7 +44,7 @@ function moves(node) {
     const rest = open.filter(q => q !== question)
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
-  for (const outcome of ['left', 'unknown', 'done']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const outcome of ['left', 'unknown', 'done', 'none']) out.push({ event: { kind: 'judged', outcome }, open, owed })
   for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })
   if (open.length === 0) {
     out.push({ event: { kind: 'replied' }, open, owed: false })
@@ -97,7 +98,7 @@ function walk() {
       if (seen.has(to)) continue
       seen.set(to, { from, event, note })
       queue.push(next)
-      if (seen.size > 20000) throw new Error('The reducer reaches far more states than the model allows.')
+      if (seen.size > 60000) throw new Error('The reducer reaches far more states than the model allows.')
     }
   }
   const trace = last => {

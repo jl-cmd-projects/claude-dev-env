@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { startModel } from './model.mjs'
-import { cleanups, sandbox } from './session.mjs'
-import { ask, bash, calls, stage, todos } from './stage.mjs'
+import { gate, startModel } from './model.mjs'
+import { cleanups, sandbox, sleep, textIn } from './session.mjs'
+import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
 const WORKING = { isWorking: true }
@@ -44,6 +44,66 @@ describe('live now line', { concurrency: 8 }, () => {
     await set.session.ask('Rebuild the checkout page. #old')
     set.session.say('/fix the signup form. #go')
     await set.session.reads('⚙️ I am working Fixing signup form', WORKING)
+  })
+
+  for (const next of ['/fix the signup form. #go', 'Fix the signup form. #go'])
+    test(`until the turn of "${next}" starts no row shows the old request`, async t => {
+      const slow = { hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'sleep 1' }] }] } }
+      const set = await stage(t, { files: { '.claude/commands/fix.md': 'Fix this: $ARGUMENTS', '.claude/settings.json': JSON.stringify(slow) } })
+      set.model.script('#go', [set.held().reply])
+      await set.session.ask('Rebuild the checkout page. #old')
+      await set.session.drawn(words => !words.includes('Rebuilding'), WORKING)
+      set.session.say(next)
+      const rows = new Set()
+      await set.session.drawn(words => rows.add(words) && words.includes('Fixing signup form'), WORKING)
+      assert.deepEqual([...rows], ['⚙️ I am working', '⚙️ I am working Fixing signup form'])
+    })
+
+  test('a command that starts no turn shows no old request', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 100, rows: 40 })
+    model.script('#old', [says('The page is rebuilt.')])
+    await terminal.type('Rebuild the checkout page. #old')
+    await terminal.shows(/The page is rebuilt/)
+    await terminal.shows(/I could not tell|Ready for your message|Not done|Fully done/)
+    const summary = gate()
+    defer(summary.open)
+    model.script('summary of', [{ hold: summary.wait, say: 'Rebuilt.' }])
+    await terminal.type('/compact')
+    await terminal.shows(/Compacting/)
+    for (let look = 0; look < 20; look += 1) {
+      assert.match(terminal.screen(), /I am working/)
+      assert.doesNotMatch(terminal.screen(), /Rebuilding/)
+      await sleep(50)
+    }
+  })
+
+  test('a long line is cut to one row', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 40, rows: 40 })
+    model.script('#go', [calls(todos(['Investigate intermittently disconnecting authentication notifications', 'in_progress'])), calls(bash('sleep 100', 'Build the site'))])
+    await terminal.type(REQUEST)
+    await terminal.shows(/I am working.*\n *Investigating intermittently.*\n *▶ Investigate/)
+  })
+
+  test('a count never reaches the line', async t => {
+    const step = await working(t, [calls(todos(['Fix the 3 failing tests', 'in_progress']))])
+    await step.session.reads('⚙️ I am working Fixing failing tests ▶ Fix the 3 failing tests', WORKING)
+    const share = await working(t, [calls(todos(['Fix 3 of 7 tests', 'in_progress']))])
+    await share.session.reads('⚙️ I am working Fixing signup form on phones ▶ Fix 3 of 7 tests', WORKING)
+    const asked = await working(t, [], { say: 'Fix the 14 broken links in the docs. #go' })
+    await asked.session.reads('⚙️ I am working Fixing broken links in docs', WORKING)
+  })
+
+  test('in a short window the line goes before the current step does', async t => {
+    const set = await working(t, [calls(todos(...PLAN))])
+    await set.session.reads(`⚙️ I am working Finding bug ${STEPS}`, WORKING)
+    const rowsAt = async rows => (await set.session.render({ ...WORKING, rows })).children.map(textIn).filter(Boolean)
+    assert.deepEqual(await rowsAt(2), ['⚙️ I am working', '▶ Find the bug'])
+    assert.deepEqual(await rowsAt(3), ['⚙️ I am working', 'Finding bug', '▶ Find the bug'])
+    assert.deepEqual(await rowsAt(4), ['⚙️ I am working', 'Finding bug', '▶ Find the bug', '+3 more'])
   })
 
   test('a chat message is never the line', async t => {

@@ -16,7 +16,7 @@ const asked = (said: string, isCommand = false): JournalEvent => {
   const words = requestWords(said, isCommand)
   return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
-const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })) })
+const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })), isTodoList: false })
 const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
 const labels = (journal: Journal): string[] => movesOf(journal, true).map(move => move.label)
 const marks = (journal: Journal, isWorking = true): string[] => movesOf(journal, isWorking).map(move => move.mark)
@@ -82,7 +82,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
-  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
+  const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the 3 failing tests': 'Fix failing tests', 'Read the 2 notes on pricing': 'Read notes', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
 })
@@ -178,7 +178,7 @@ test('with no plan the moves are three different actions that follow the work', 
 
 test('with no plan each move holds only its own steps, named by their most common work, and a new turn or request starts clean', () => {
   const start = run([asked('Fix the signup form'), acted('look', 'a')])
-  const nextTurn = run([{ kind: 'turnEnded', isAnswered: true, question: '' }, { kind: 'turnStarted' }], start)
+  const nextTurn = run([{ kind: 'turnEnded', isAnswered: true, isStopped: false, question: '' }, { kind: 'turnStarted' }], start)
   expect(movesOf(nextTurn, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])
   const changed = run([acted('change', 'b'), acted('change', 'c'), acted('look', 'd')], nextTurn)
   expect(movesOf(changed, true).map(move => move.steps.map(step => step.title))).toEqual([['Reading'], ['Making changes'], []])
