@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
+import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -23,7 +24,7 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
-  if (isCurrent()) await apply($, { kind: 'judged', outcome })
+  if (isCurrent() && isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -49,16 +50,21 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.end', async ($, e, next) => {
+    if (e.reason !== 'unload') await forget($)
+    return next(e)
+  })
+
   on('tool.call', async ($, e, next) => {
     const call = e as unknown as ToolCall
     const question = questionAsked(call)
     if (question) {
       await apply($, { kind: 'asked', question })
-      const answered = await next(e)
+      const answered = await noteCall($, call, () => next(e))
       await apply($, { kind: 'answered' })
       return answered
     }
-    const ran = await next(e)
+    const ran = await noteCall($, call, () => next(e))
     const event = isRefused(ran) ? null : taskEvent(call, ran.result)
     if (event) await apply($, event)
     return ran
@@ -66,28 +72,36 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind)) await apply($, { kind: 'replied' })
-    return next(e)
+    return holdPrompt(e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await apply($, { kind: 'started' })
+      await noteTurn($, e.text)
       await update($, notice, () => '')
     }
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
+    await noteEnding($, e)
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
     }
     return next(e)
   })
 
   on('classic.Stop', async ($, e, next) => {
     await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
+    await noteHelpers($, e.background_tasks)
+    return next(e)
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    if (e.agentId === undefined) await noteWords($, e)
     return next(e)
   })
 

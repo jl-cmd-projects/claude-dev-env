@@ -439,7 +439,7 @@ test('the repository marketplace no longer lists a retired plugin', () => {
     for (const eachRetiredSpec of ALL_RETIRED_PLUGIN_SPECS) {
         assert.equal(allListedNames.includes(eachRetiredSpec.name), false, `${eachRetiredSpec.name} is retired`);
     }
-    assert.deepEqual(ALL_RETIRED_PLUGIN_SPECS.map(spec => spec.pluginIdentifier), ['deepen-first-prompt@claude-dev-env']);
+    assert.deepEqual(ALL_RETIRED_PLUGIN_SPECS.map(spec => spec.pluginIdentifier), ['html-plan@claude-community', 'deepen-first-prompt@claude-dev-env']);
     for (const eachReplacedSpec of ALL_REPLACED_PLUGIN_SPECS) {
         assert.equal(allListedNames.includes(eachReplacedSpec.name), false, `${eachReplacedSpec.name} moved out`);
     }
