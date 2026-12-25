@@ -482,3 +482,56 @@ test('a new request closes the move that was open', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
   await ui.unmount()
 })
+
+test('a tight panel keeps Later reachable and pages through hidden steps', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = Array.from({ length: 30 }, (_, index) => ({
+    content: `Check page ${index + 1}`,
+    status: index === 0 ? 'in_progress' : 'pending',
+  }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 41, bodyColumns: 140 } })
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Button', key: 'later:steps' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Check page 10$/ })).toBe(undefined)
+  await ui.press({ key: 'later:steps' })
+  await ui.press({ key: 'later:steps' })
+  expect(await ui.find({ type: 'Text', text: /^Check page 10$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'earlier:steps' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('replacing an open move with a new plan closes its panel', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't' })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:1' })
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Rebuild the form', status: 'pending' },
+      { content: 'Test on phones', status: 'pending' },
+      { content: 'Tell the team', status: 'pending' },
+    ],
+  } as never)
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Rebuild form')
+  await ui.unmount()
+})

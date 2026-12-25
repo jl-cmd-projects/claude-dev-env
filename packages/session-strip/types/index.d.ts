@@ -56,7 +56,7 @@ export type Journal = {
   ending: Ending
   serial: number
 }
-export type Drill = { moveId: string; pages: number }
+export type Drill = { moveId: string; moveLabel?: string; pages: number; shift?: number }
 
 declare module 'claude-code' {
   interface PluginState {
