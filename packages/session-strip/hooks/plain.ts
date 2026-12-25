@@ -206,6 +206,7 @@ function untechnical(said: string): string[] {
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
+  if (technicalAt !== -1 && SWEEPING.test(said)) return []
   if (technicalAt === -1) return COUNT.test(said) && isHanging(words.at(-1)) ? [] : words
   const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
   while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
@@ -222,10 +223,12 @@ function isTurned(said: string, short: string): boolean {
   return TURNING.test(said) && length < all.length && !isFaultNamed
 }
 
+const isWider = (said: string, short: string): boolean => isTurned(said, short) || (SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short))
+
 export function bigPicture(said: string, most: number): string {
   const title = said.replace(PLACE_IN_PLAN, '')
   const short = fewWords(untechnical(title).join(' '), most)
-  return isTurned(title, short) || (SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short)) ? '' : short
+  return isWider(title, short) ? '' : short
 }
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
@@ -340,5 +343,5 @@ export function wantedSentence(said: string, limit: number): string {
 export function shortRequest(said: string, most: number): string {
   const asked = instruction(said)
   const short = cutToFit(untechnical(asked), most)
-  return isTurned(asked, short) ? '' : short
+  return isWider(asked, short) ? '' : short
 }

@@ -174,6 +174,8 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Remove old accounts from the shop but keep the admins', 'Removing old accounts from shop but keep admins'],
       ['Delete customers with 0 orders', 'Fixing signup form on phones'],
       ['Delete customers with fewer than 2 orders', 'Fixing signup form on phones'],
+      ['Delete all files in dist/', 'Fixing signup form on phones'],
+      ['Drop all tables in the shop_test database', 'Fixing signup form on phones'],
       ["Make sure users can't log in without a password", "Making sure users can't log in without password"],
       ['Stop the server from deleting old uploads by mistake', 'Stopping server from deleting old uploads by mistake'],
       ['Keep duplicate rows from being added to the sheet', 'Keeping duplicate rows from being added to sheet'],
@@ -189,6 +191,7 @@ describe('live now line', { concurrency: 8 }, () => {
     for (const [say, line] of [
       ['Delete all my photos from 2019 except the wedding.', 'Deleting all photos from 2019 except wedding'],
       ['Delete the customers with 0 orders.', 'Working on your request'],
+      ['Delete all files in dist/.', 'Working on your request'],
       ["Please make sure the form can't be submitted without an email.", "Making sure form can't be submitted without email"],
     ]) {
       const asked = await working(t, [], { say: `${say} #go` })
@@ -221,6 +224,7 @@ describe('live now line', { concurrency: 8 }, () => {
     for (const [replies, rows] of [
       [[calls({ name: 'TaskList', input: {} })], '▶ Rebuild the checkout page'],
       [[task('Fix the signup form'), move('2', 'in_progress'), move('2', 'completed')], '▶ Rebuild the checkout page ✓ Fix the signup form'],
+      [[move('1', 'completed'), calls(bash('ls', 'List the pages')), calls({ name: 'TaskList', input: {} })], '✓ Rebuild the checkout page'],
     ]) {
       const set = await stage(t, { tasks: 'task', allow: 'TaskCreate,TaskUpdate,TaskList' })
       set.model.script('#old', [task('Rebuild the checkout page'), move('1', 'in_progress'), says('I got half way.')])
@@ -229,6 +233,18 @@ describe('live now line', { concurrency: 8 }, () => {
       set.session.say(REQUEST)
       await set.reaches(replies.length)
       await set.session.reads(`⚙️ I am working Fixing signup form on phones ${rows}`, WORKING)
+    }
+  })
+
+  test('a new request of three words or fewer is named while an old step is still open', async t => {
+    for (const [say, line] of [['Fix the header', 'Fixing header'], ['Rename the shop', 'Renaming shop']]) {
+      const set = await stage(t)
+      set.model.script('#old', [calls(todos(['Rebuild the checkout page', 'in_progress'])), says('I got half way.')])
+      set.model.script(say, [calls(bash('ls', 'List the pages')), set.held().reply])
+      await set.session.ask('Rebuild the shop. #old')
+      set.session.say(say)
+      await set.reaches(1, say)
+      await set.session.reads(`⚙️ I am working ${line} ▶ Rebuild the checkout page`, WORKING)
     }
   })
 

@@ -102,6 +102,7 @@ function planStep(id: string, { title, status }: PlanItem, before: RecordStep | 
     origin: 'plan',
     learned: before?.learned ?? '',
     ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
+    ...(isSame && before.isFromLastAsk ? { isFromLastAsk: true } : {}),
   }
 }
 
@@ -206,7 +207,7 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
 function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompted' }>): Journal {
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
-  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return { ...journal, asked: isFollowUp(event.goal) ? '' : event.goal, question: '' }
+  if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) return isFollowUp(event.goal) ? { ...journal, asked: '', question: '' } : { ...journal, asked: event.goal, question: '', steps: journal.steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step)) }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
   const keptIds = new Set(isMidPlan ? steps.map(step => step.id) : [])

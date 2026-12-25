@@ -587,3 +587,10 @@ test('the steps of a finished plan never name the moves of the next request', ()
   const again = run([{ kind: 'taskChanged', id: '1', title: '', status: 'pending' }, { kind: 'taskChanged', id: '1', title: '', status: 'completed' }], tasks)
   expect([labels(again), doingOf(again)]).toEqual([['Fix signup form'], 'Finishing up'])
 })
+
+test('a request that was cut short ends with the mark that says so', () => {
+  const said = `Remove the accounts from the customer list on the old website ${'that belong to people who left '.repeat(4)}but keep the staff ones`
+  const line = doingOf(run([{ kind: 'prompted', request: said, goal: `${said.slice(0, 129)}…`, isCommand: false }]))
+  expect(line.startsWith('Removing accounts')).toBe(true)
+  expect(line.endsWith('…')).toBe(true)
+})
