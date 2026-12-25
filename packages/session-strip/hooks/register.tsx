@@ -225,6 +225,7 @@ export const register: Register = on => {
       journal,
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
+      isUnfinished: stands === 'stopped' || stands === 'waiting' || stands === 'left',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
     }

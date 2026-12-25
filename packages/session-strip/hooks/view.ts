@@ -37,7 +37,13 @@ export function stepsOf(journal: Journal, actions: readonly Action[] = journal.a
   })
 }
 
-export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && isOnShow(step)
+const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && isOnShow(step)
+
+export function planOf(journal: Journal): RecordStep[] {
+  const stopped = journal.steps.findLastIndex(step => step.aside === 'before')
+  const isLive = journal.steps.some((step, index) => isPlanStep(step) && (step.status !== 'completed' || index > stopped))
+  return isLive ? journal.steps.filter(isPlanStep) : []
+}
 
 export function givenName(said: string, most: number): string {
   const words = said.replace(CURLY_APOSTROPHE, "'").replace(PLACE_IN_PLAN, '')
@@ -55,7 +61,7 @@ export const isMidTurn = (journal: Journal): boolean => hasWork(journal) && jour
 export function doingOf(journal: Journal): string {
   const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
-  const plan = journal.steps.filter(isPlanStep)
+  const plan = planOf(journal)
   if (!title && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
   const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]

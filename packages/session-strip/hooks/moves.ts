@@ -1,6 +1,6 @@
 import type { Action, Journal } from '../types'
 import { specificWords } from './plain.ts'
-import { STEP_WORDS, actionsOf, givenName, isPlanStep, stepsOf } from './view.ts'
+import { STEP_WORDS, actionsOf, givenName, planOf, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
@@ -14,14 +14,14 @@ const WHOLE = 'The whole job'
 const PARTS = ['First part', 'Next part', 'Last part'] as const
 export const MOVES = ACTS.length
 
-export const isPlanned = (journal: Journal): boolean => journal.steps.some(isPlanStep)
+export const isPlanned = (journal: Journal): boolean => planOf(journal).length > 0
 
 const movedIds = (journal: Journal): Set<string> => new Set(journal.moves.flatMap(move => move.stepIds))
 
 export function needsMoves(journal: Journal): boolean {
   if (!isPlanned(journal)) return journal.moves.length === 0
   const moved = movedIds(journal)
-  return journal.steps.some(step => isPlanStep(step) && !moved.has(step.id))
+  return planOf(journal).some(step => !moved.has(step.id))
 }
 
 function currentIn(steps: readonly StepView[]): number {
@@ -70,7 +70,7 @@ const partName = (index: number, count: number): string => (count === 1 ? WHOLE 
 function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal)
   const moved = movedIds(journal)
-  const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
+  const planIds = new Set(planOf(journal).map(step => step.id))
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const inOrder = spans.flatMap(span => span.steps)
   const current = inOrder.at(currentIn(inOrder))
@@ -98,22 +98,27 @@ function actNames(journal: Journal): readonly string[] {
   return named.length === MOVES && isEachWordNew(named) ? named : ACTS
 }
 
-function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
+const isBroken = (action: Action | undefined): boolean => action?.outcome === 'failed' || action?.outcome === 'stopped'
+
+const leftOpen = (steps: readonly StepView[]): StepView[] => steps.map((step, index) => (index === steps.length - 1 ? { ...step, status: 'pending' } : step))
+
+function unplannedMoves(journal: Journal, isWorking: boolean, isUnfinished: boolean): MoveView[] {
   const held: Action[][] = ACTS.map(() => [])
   let now = UNDERSTAND
-  for (const action of actionsOf(journal)) {
+  for (const action of actionsOf(journal).filter(({ ask }) => ask === journal.ask)) {
     now = actAfter(now, action)
     held[now]?.push(action)
   }
   return actNames(journal).map((label, index) => {
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
-    const mark: Mark = isWorking && index === now ? 'now' : index <= now && steps.length > 0 ? 'done' : 'planned'
-    return { id: String(index), label, mark, steps }
+    if (index === now && isWorking) return { id: String(index), label, mark: 'now', steps }
+    if (index === now && (isUnfinished || isBroken(held[index]?.at(-1)))) return { id: String(index), label, mark: 'planned', steps: leftOpen(steps) }
+    return { id: String(index), label, mark: index <= now && steps.length > 0 ? 'done' : 'planned', steps }
   })
 }
 
-export const movesOf = (journal: Journal, isWorking: boolean): MoveView[] =>
-  isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking)
+export const movesOf = (journal: Journal, isWorking: boolean, isUnfinished = false): MoveView[] =>
+  isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking, isUnfinished)
 
 export function stepMarksOf(move: MoveView): Mark[] {
   if (move.steps.length === 0 || move.mark === 'done') return Array.from({ length: Math.max(1, move.steps.length) }, () => move.mark)

@@ -8,7 +8,7 @@ import { doingOf, goalOf } from './view.ts'
 import type { Mark } from './view.ts'
 
 export type Table = Pick<Elements['terminal'], 'Box' | 'Text'>
-export type Scene = { journal: Journal; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean }
+export type Scene = { journal: Journal; isWorking: boolean; isDone: boolean; isUnfinished: boolean; columns: number; isTerminal: boolean }
 
 const GAP = 1
 const GOAL_GLYPH = '⚑'
@@ -23,8 +23,8 @@ const MARKS: Record<Mark, { glyph: string; ink: string }> = {
   planned: { glyph: '○', ink: 'inactive' },
 }
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone, isUnfinished }: Scene): MoveView[] =>
+  movesOf(journal, isWorking, isUnfinished).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)

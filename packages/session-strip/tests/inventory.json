@@ -202,7 +202,9 @@
     "a turn that background news starts does not bring the old request back",
     "control characters, a command and a file name never reach the line or the moves",
     "a password in a step and in a request never reaches the moves",
-    "a plan you stopped gives way to the moves of the next request"
+    "a plan you stopped gives way to the moves of the next request",
+    "a finished step of a plan you stopped is no part of the next request (${next})",
+    "with no plan, work that was cut off, failed or still runs is not checked off"
   ] },
   { "behaviour": "a number that names something stays in the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["a number that names something stays in the line"] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
