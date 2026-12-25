@@ -5,7 +5,7 @@ import { CLOSED, showMore, shownOf } from '../hooks/drill.ts'
 import { record } from '../hooks/journal.ts'
 import { isPlanned, movesOf, stepMarksOf } from '../hooks/moves.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
-import { doingOf, stepsOf } from '../hooks/view.ts'
+import { doingOf, planOf, stepsOf } from '../hooks/view.ts'
 import { event } from './record-events.mjs'
 
 const RUNS = { numRuns: 3000 }
@@ -16,7 +16,10 @@ holds('while working, only the move that holds the current step is marked', jour
   const marked = movesOf(journal, true).filter(move => move.mark === 'now')
   const current = stepsOf(journal).find(step => step.status === 'in_progress')
   assert.ok(marked.length <= 1)
-  if (isPlanned(journal) && current) assert.ok(marked[0]?.steps.some(step => step.id === current.id))
+  const plan = planOf(journal)
+  const isBesideOldPlan = plan.length > 0 && plan.every(step => step.isFromLastAsk) && !plan.some(step => step.id === current?.id)
+  if (isBesideOldPlan) assert.equal(marked.length, 0)
+  else if (isPlanned(journal) && current) assert.ok(marked[0]?.steps.some(step => step.id === current.id))
   if (!isPlanned(journal)) assert.equal(marked.length, 1)
 })
 
