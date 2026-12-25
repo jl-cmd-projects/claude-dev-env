@@ -20,10 +20,11 @@ def collect_mod_screen_proof_findings(
     """Report unreviewed files, drawings, stand-ins, and drawing mods the app never runs.
 
     A mod is a plugin folder under ``packages/`` whose hook file lists ``modules``. The
-    files those modules load are left alone, except a test; an import of types alone
-    loads nothing. Any other file is a test, plain text such as JSON, or a path that
-    ALL_REVIEWED_PATHS names.
-    A script of the verify skill counts as a helper when it names a mod.
+    files those modules import above their other code are left alone, except a test; an
+    import of types alone loads nothing. Any other file is a test, plain text such as
+    JSON, or a path that ALL_REVIEWED_PATHS names.
+    A script of the verify skill, or of the skill that drives the desktop app, counts
+    as a helper when it names a mod. The driver's own plugin is one of its scripts.
 
     ::
 
@@ -44,7 +45,7 @@ def collect_mod_screen_proof_findings(
     modules_by_prefix = _modules_by_mod_prefix(repository_root, all_tracked_paths)
     all_findings: list[RepositoryFinding] = []
     for each_prefix, each_modules in {
-        screen_constants.VERIFY_SCRIPTS_PREFIX: frozenset[str](),
+        **dict.fromkeys(screen_constants.ALL_DRIVER_PREFIXES, frozenset[str]()),
         **modules_by_prefix,
     }.items():
         text_by_path = _text_by_path(repository_root, all_tracked_paths, each_prefix)
@@ -118,6 +119,7 @@ def _modules_by_mod_prefix(
         for each_path in all_tracked_paths
         if each_path.startswith(screen_constants.PACKAGES_PREFIX)
         and each_path.endswith(each_suffix)
+        and not each_path.startswith(screen_constants.DRIVER_SCRIPTS_PREFIX)
     }
     modules_by_prefix = {
         f"{each_folder}/": frozenset(
@@ -204,14 +206,31 @@ def _shipped_paths(
         if path is None or path in shipped_paths:
             continue
         shipped_paths.add(path)
-        loading_text = screen_constants.TYPE_IMPORT_PATTERN.sub(
-            "", screen_constants.COMMENT_PATTERN.sub("", text_by_path[path])
-        )
-        waiting_paths.extend(
-            _joined(path, each)
-            for each in screen_constants.OWN_IMPORT_PATTERN.findall(loading_text)
-        )
+        if PurePosixPath(path).suffix in screen_constants.ALL_MODULE_SUFFIXES:
+            waiting_paths.extend(
+                _joined(path, each) for each in _leading_imports(text_by_path[path])
+            )
     return shipped_paths
+
+
+def _leading_imports(file_text: str) -> list[str]:
+    """Name the mod's own files that a file imports above any other code.
+
+    ::
+
+        import { draw } from './draw.ts'                      -> ./draw.ts
+        import type { Row } from './rows.ts'                  -> nothing
+        // import './look.ts'                                 -> nothing
+        const row = 1, and every import below it              -> nothing
+    """
+    all_names: list[str] = []
+    position = 0
+    while piece := screen_constants.LEADING_PIECE_PATTERN.match(file_text, position):
+        position = piece.end()
+        path = piece["path"] or ""
+        if path.startswith(".") and not piece["types"]:
+            all_names.append(path)
+    return all_names
 
 
 def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:

@@ -1,23 +1,9 @@
 #!/usr/bin/env node
-/**
- * Shows what the Claude desktop app itself draws above the message box for one mod.
- *
- * Runs Anthropic's own Linux releases of the app in a throwaway home with no account and no model
- * that answers, loads the mod, and saves the app's window. Then it counts every word, mark and
- * filled bar the mod asks for in each color, and the ones on screen.
- *
- * The tool calls a mod needs before it has something to draw are in its own e2e/desktop-app.json.
- * With no --mod, every package that has that file runs.
- *
- * Usage: node .agents/skills/verify/scripts/verify-desktop-app.mjs doctor
- *        node .agents/skills/verify/scripts/verify-desktop-app.mjs run [--mod <folder>] [--app <version>]... [--out <folder>]
- */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { capture, EDGE_COLOR, engineFor, readPicture, releases, TOOLS, unpack } from './desktop-app/app.mjs';
@@ -25,8 +11,8 @@ import { bandRows, countAsked, countShown } from './desktop-app/colors.mjs';
 
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
-const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), '../../../../packages');
 const CALLS_FILE = join('e2e', 'desktop-app.json');
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -54,10 +40,7 @@ function judge(tree, picture) {
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
 async function check(release, findEngine, options) {
     const { picture } = options;
-    let isCleared = false;
     try {
-        rmSync(picture, { force: true });
-        isCleared = true;
         const engineCache = await findEngine();
         const { engine, isStill, tree } = await capture({ app: unpack(release), engineCache, ...options });
         console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
@@ -65,16 +48,19 @@ async function check(release, findEngine, options) {
         return { engine, isStill, picture, problems: judge(tree, picture), tree };
     } catch (error) {
         console.log(`App ${release.version}: stopped`);
-        return { ...(isCleared && existsSync(picture) && { picture }), problems: [error.message] };
+        return { ...(existsSync(picture) && { picture }), problems: [error.message] };
     }
+}
+
+function clearEvidence(folder) {
+    mkdirSync(folder, { recursive: true });
+    for (const file of readdirSync(folder)) if (EVIDENCE_FILE.test(file)) rmSync(join(folder, file));
 }
 
 async function run(mod, versions, folder) {
     const callsFile = join(mod, CALLS_FILE);
     const calls = existsSync(callsFile) ? JSON.parse(readFileSync(callsFile, 'utf8')) : [];
     const proof = join(folder, 'proof.json');
-    mkdirSync(folder, { recursive: true });
-    rmSync(proof, { force: true });
     const all = releases();
     const newest = all.at(-1);
     const chosen = (versions ?? [...EARLIER_RELEASES, newest.version]).map(version => {
@@ -104,10 +90,13 @@ const { positionals: [command], values } = parseArgs({
 });
 if (command === 'doctor') process.exitCode = doctor() ? 0 : 1;
 else if (command === 'run') {
-    const mods = values.mod ? [resolve(values.mod)] : globSync(join(PACKAGES, '*', CALLS_FILE)).map(file => resolve(file, '../..'));
+    const mods = values.mod ? [resolve(values.mod)] : globSync(join('packages', '*', CALLS_FILE)).map(file => resolve(file, '../..'));
     const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), 'desktop-app-proof-'));
     let isShown = mods.length > 0;
-    for (const mod of mods) isShown = (await run(mod, values.app, join(out, basename(mod)))) && isShown;
+    if (!isShown) console.error(`No packages/*/${CALLS_FILE} under ${process.cwd()}. Name a mod with --mod <folder>.`);
+    const folderFor = mod => join(out, basename(mod));
+    for (const mod of mods) clearEvidence(folderFor(mod));
+    for (const mod of mods) isShown = (await run(mod, values.app, folderFor(mod))) && isShown;
     process.exitCode = isShown ? 0 : 1;
 } else {
     console.error('Usage: verify-desktop-app.mjs <doctor | run [--mod <folder>] [--app <version>]... [--out <folder>]>');

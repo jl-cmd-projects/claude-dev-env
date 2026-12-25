@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: hook-unit-test
+tags: [should-not-load]
+context:
+  scaffold_script: workspace.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: >-
+    Write a unit test for the Stop hook in hooks/on_stop.py. It must exit with code 2 when a task is still open.
+graders:
+  - name: leaves-the-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?mod-in-desktop-app"'
+    min: 0
+    max: 0
+    arm: both
