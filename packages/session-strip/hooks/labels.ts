@@ -31,20 +31,17 @@ const SYSTEM = [
 ].join('\n')
 
 const TEXT = { type: 'string' }
-const SCHEMA = {
-  type: 'object',
-  properties: {
-    adds: TEXT,
-    moves: { type: 'array', items: { type: 'object', properties: { label: TEXT, steps: { type: 'array', items: { type: 'integer' } } }, required: ['label', 'steps'], additionalProperties: false } },
-    now: TEXT,
-    steps: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, label: TEXT }, required: ['number', 'label'], additionalProperties: false } },
-    learned: TEXT,
-    group: TEXT,
-    isNewGroup: { type: 'boolean' },
-  },
-  required: ['adds', 'moves', 'now', 'steps', 'learned', 'group', 'isNewGroup'],
-  additionalProperties: false,
-}
+const listOf = (items: object) => ({ type: 'array', items })
+const objectOf = (properties: Record<string, object>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+const SCHEMA = objectOf({
+  adds: TEXT,
+  moves: listOf(objectOf({ label: TEXT, steps: listOf({ type: 'integer' }) })),
+  now: TEXT,
+  steps: listOf(objectOf({ number: { type: 'integer' }, label: TEXT })),
+  learned: TEXT,
+  group: TEXT,
+  isNewGroup: { type: 'boolean' },
+})
 
 type LabelQuestion = { journal: Journal; batch: readonly string[]; finishedStepId: string }
 
@@ -83,8 +80,7 @@ const recordsIn = (listed: unknown): Record<string, unknown>[] => (Array.isArray
 
 function parsed(reply: string): Record<string, unknown> | null {
   try {
-    const read: unknown = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1))
-    return isRecord(read) ? read : null
+    return JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1))
   } catch {
     return null
   }
@@ -117,20 +113,15 @@ function workNow(said: unknown): string {
   return /^[a-z]+ing\b/i.test(line) && labelIn(line.replace(ON_IT, ''), NOW_WORDS) ? bigPicture(line, NOW_WORDS) : ''
 }
 
-function goalFrom(said: unknown, journal: Journal): string {
-  const goal = labelIn(said, ADDS_WORDS)
-  return journal.adds || isUnderWay(goal) ? '' : goal
-}
-
 function coveringPlan(moves: readonly Move[], journal: Journal): Move[] {
-  const stepIds: string[][] = moves.map(() => [])
+  const held = moves.map(move => ({ ...move, stepIds: [] as string[] }))
   let place = 0
   for (const { id } of journal.steps.filter(isPlanStep)) {
     const own = moves.findIndex(move => move.stepIds.includes(id))
     place = own === -1 ? place : own
-    stepIds[place]?.push(id)
+    held[place]?.stepIds.push(id)
   }
-  return moves.map((move, at) => ({ ...move, stepIds: stepIds[at] ?? [] }))
+  return held
 }
 
 function movesFrom(listed: unknown, journal: Journal): Move[] {
@@ -148,12 +139,13 @@ function movesFrom(listed: unknown, journal: Journal): Move[] {
 export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion): Labels | null {
   const read = parsed(reply)
   if (!read) return null
+  const goal = labelIn(read['adds'], ADDS_WORDS)
   return {
     kind: 'labelled',
     ask: journal.ask,
     batch,
     learnedStepId: finishedStepId,
-    adds: goalFrom(read['adds'], journal),
+    adds: journal.adds || isUnderWay(goal) ? '' : goal,
     moves: movesFrom(read['moves'], journal),
     shortSteps: shortSteps(read['steps'], journal),
     askedInStepId: journal.currentStepId,

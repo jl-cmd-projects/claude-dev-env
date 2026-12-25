@@ -38,6 +38,7 @@ test('a change waits for its words to settle, and for ten seconds since the last
 })
 
 test('actions wait for words only while the model is still asked', () => {
-  expect(queued(FRESH_PACE, 'one').batch).toEqual(['one'])
+  expect(waitBeforeLabel({ ...FRESH_PACE, batch: ['1', '2', '3', '4'] }, 0)).toBe(null)
+  expect(waitBeforeLabel({ ...FRESH_PACE, batch: ['1', '2', '3', '4', '5'] }, 0)).toBe(0)
   for (const spent of [{ ...FRESH_PACE, asked: 60 }, { ...FRESH_PACE, misses: 4 }]) expect(queued(spent, 'one').batch).toEqual([])
 })

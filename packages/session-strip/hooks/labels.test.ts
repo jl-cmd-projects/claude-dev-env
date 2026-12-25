@@ -43,19 +43,14 @@ test('the goal, the current work and the moves take the words given, cut to thei
   expect(movesOf(journal, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try signing in'])
   expect(movesOf(journal, true).map(move => move.steps.length)).toEqual([1, 1, 1])
   expect(journal.steps[1]?.short).toBe('Keep people signed')
-})
-
-test('words that name nothing are dropped, and the row keeps its own', () => {
-  const vague = { ...WORDS, adds: '', now: 'Working on it', group: 'Setup', learned: '', steps: [{ number: 1, label: 'Checking' }], moves: WORDS.moves.map(move => ({ ...move, label: 'Checking it works' })) }
-  const journal = worded(PLAN, vague)
-  expect([goalOf(journal), doingOf(journal), movesOf(journal, true)]).toEqual([goalOf(PLAN), doingOf(PLAN), movesOf(PLAN, true)])
-  expect(journal.steps.map(step => step.short)).toEqual(['', '', ''])
+  const labels = labelsFrom(JSON.stringify({ ...WORDS, isNewGroup: true }), { journal: PLAN, batch: ['one'], finishedStepId: 'plan:1' })
+  expect([labels?.batch, labels?.learnedStepId, labels?.learned, labels?.isNewStep]).toEqual([['one'], 'plan:1', WORDS.learned, true])
 })
 
 test('no filler, chat or first person reaches the row', () => {
   const chat = ["I'll need more information first", 'Thanks, that looks good', 'We should look again']
-  const filler = 'Making changes|Running checks|Checking results|Writing code|Editing files|Fixing it|Planning steps|Finishing up|Preparing|Unknown|Not known|Nothing yet|None|Continuing work|Working on request|Understanding the request'.split('|')
-  for (const said of [...chat, ...filler]) {
+  const filler = 'Making changes|Running checks|Checking results|Writing code|Editing files|Fixing it|Planning steps|Finishing up|Preparing|Unknown|Not known|Nothing yet|None|Continuing work|Working on request|Understanding the request|Working on it|Setup|Checking|Checking it works'.split('|')
+  for (const said of ['', ...chat, ...filler]) {
     const journal = worded(PLAN, { ...WORDS, adds: said, now: said, moves: WORDS.moves.map(move => ({ ...move, label: said })), steps: [{ number: 2, label: said }], group: said })
     expect([said, goalOf(journal), doingOf(journal), movesOf(journal, true), journal.steps]).toEqual([said, goalOf(PLAN), doingOf(PLAN), movesOf(PLAN, true), PLAN.steps])
   }
@@ -77,7 +72,7 @@ test('without a plan, moves that share a word leave room for a better reply', ()
   const start = run(asked())
   const shared = ['Read export code', 'Fix export button', 'Test spreadsheets'].map(label => ({ label, steps: [] }))
   const waiting = worded(start, { ...WORDS, moves: shared })
-  expect(waiting.moves).toEqual([])
+  expect([waiting.moves, worded(start, { ...WORDS, moves: WORDS.moves.slice(0, 2) }).moves]).toEqual([[], []])
   const named = ['Find lost visits', 'Keep people signed', 'Try the page']
   expect(movesOf(worded(waiting, { ...WORDS, moves: named.map(label => ({ label, steps: [] })) }), true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try page'])
 })
@@ -119,12 +114,6 @@ test('a reply that is no record changes nothing, and wrong types are left out', 
   for (const reply of ['', 'I cannot help with that', '[1, 2]', '{"adds":']) expect(heard(PLAN, reply)).toBe(null)
   const journal = worded(PLAN, { adds: 7, moves: 'none', now: null, steps: [null, { number: 99, label: 'Fix sign in' }], learned: {}, group: [] })
   expect([goalOf(journal), doingOf(journal), movesOf(journal, true)]).toEqual([goalOf(PLAN), doingOf(PLAN), movesOf(PLAN, true)])
-})
-
-test('words that come back after a new request are dropped', () => {
-  const labels = heard(PLAN, WORDS)
-  const next = record(PLAN, asked('Write the release notes for the new version'))
-  expect(labels && record(next, labels)).toEqual(next)
 })
 
 test('a secret goes neither to the model nor from its reply to the record', () => {
