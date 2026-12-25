@@ -224,10 +224,8 @@ def _leading_imports(file_text: str) -> list[str]:
     position = 0
     while piece := screen_constants.LEADING_PIECE_PATTERN.match(file_text, position):
         position = piece.end()
-        imported_names = screen_constants.COMMENT_PATTERN.sub(" ", piece["names"] or "")
-        is_type_only = screen_constants.TYPE_NAMES_PATTERN.match(imported_names)
         path = piece["path"] or ""
-        if path.startswith(".") and not is_type_only:
+        if path.startswith(".") and not piece["types"]:
             all_names.append(path)
     return all_names
 

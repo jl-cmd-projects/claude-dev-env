@@ -36,18 +36,28 @@ ALL_IMPORT_ENDINGS = (
     "/index.js",
 )
 BUILT_SUFFIX = ".js"
-COMMENT_PATTERN = re.compile(r"//[^\n]*(?:\n|\Z)|/\*(?:[^*]|\*(?!/))*\*/")
-LEADING_PIECE_PATTERN = re.compile(
-    rf"\A\ufeff?#![^\n]*|[\s;\ufeff]+|{COMMENT_PATTERN.pattern}|'use \w+'|\"use \w+\""
-    r"|(?:import|export)\b"
-    rf"(?:(?P<names>(?:{COMMENT_PATTERN.pattern}"
-    r"|(?!\b(?:import|export)\b)[^'\"`;()=/<>])*?)\bfrom\b)?"
-    rf"(?:\s|{COMMENT_PATTERN.pattern})*(?P<quote>['\"])(?P<path>[^'\"\n]+)(?P=quote)"
-    r"(?:\s*with\s*\{\s*type\s*:\s*(?:'\w+'|\"\w+\")(?:\s*,)?\s*\})?"
+_REST_OF_LINE = r"[^\r\n\u2028\u2029]*+"
+_COMMENT = rf"//{_REST_OF_LINE}|/\*(?:[^*]|\*(?!/))*+\*/"
+_GAP = rf"(?:[\s\ufeff]|{_COMMENT})*+"
+_KEYWORD_END = r"(?![\w$])"
+_WORD = r"[\w$]++"
+_STRING = r"""(?:'(?:[^'\\\r\n]|\\.)*+'|"(?:[^"\\\r\n]|\\.)*+")"""
+_NAME = rf"(?:{_WORD}|{_STRING})"
+_RENAME = rf"(?:{_GAP}as{_KEYWORD_END}{_GAP}{_NAME})?+"
+_BRACES = rf"\{{(?:[\s\ufeff:,\w$]|{_COMMENT}|{_STRING})*+\}}"
+_ALL_OR_BRACES = rf"(?:\*{_RENAME}|{_BRACES})"
+_TYPE = rf"type{_KEYWORD_END}{_GAP}"
+_TYPES = (
+    rf"{_TYPE}(?:{_ALL_OR_BRACES}|{_WORD})"
+    rf"|\{{{_GAP}(?:{_TYPE}{_NAME}{_RENAME}{_GAP}(?:,{_GAP}|(?=\}})))++\}}"
 )
-TYPE_NAMES_PATTERN = re.compile(
-    r"\s+type\s*(?:[{*]|\s[\w$])"
-    r"|\s*\{(?:\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?\s*(?:,|(?=\})))+\s*\}\s*\Z"
+_FROM = rf"{_GAP}from{_KEYWORD_END}{_GAP}"
+LEADING_PIECE_PATTERN = re.compile(
+    rf"\A\ufeff?#!{_REST_OF_LINE}|[\s;\ufeff]++|{_COMMENT}|'use \w+'|\"use \w+\""
+    rf"|(?:(?:import|export){_KEYWORD_END}{_GAP}(?:(?P<types>{_TYPES})|{_ALL_OR_BRACES}){_FROM}"
+    rf"|import{_KEYWORD_END}{_GAP}(?:{_WORD}{_GAP}(?:,{_GAP})?+{_ALL_OR_BRACES}?+{_FROM})?+)"
+    rf"(?P<quote>['\"])(?P<path>[^'\"\\\r\n]++)(?P=quote)"
+    rf"(?:{_GAP}with{_KEYWORD_END}{_GAP}{_BRACES})?+"
 )
 
 PICTURE_TOOL_PATTERN = re.compile(

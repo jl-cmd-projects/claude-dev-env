@@ -142,7 +142,9 @@ _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "import { size, // from './half.ts'\n} from 'sizes'",
     "/*\n * import './blocked.ts'\n */",
     "import 'marks'; /* import './inner.ts'\n import './below.ts' **/",
-    "import words from 'words' with { type: 'json' }",
+    "import words from 'words' with { /* } */ 'type': 'json', // }\n}",
+    "import { type 'a-row' as Row, type as } from './quoted-type.ts'",
+    "// a row\u2028/*\nimport './separated.ts'\n*/",
 )
 _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
@@ -152,8 +154,12 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import /* marks */ './noted-mark.ts'; import\"./close.ts\"",
     "export { rows } from './passed-on.ts'",
     "export * from './spread-on.ts'",
+    "export * as 'all rows' from './spread-as.ts'",
+    "import { 'draw-row' as row, default as line, } from './quoted-name.ts'",
+    "import bar, * as bars from './starred.ts'",
 )
 _LINES_BELOW_CODE = (
+    "export default {}\nfrom\n'./default.ts'",
     "import marks from 'marks' with {\n  type: 'json', // } import './clause.ts'\n}",
     "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
     "/* import './closed.ts' */",
