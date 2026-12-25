@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.226.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.225.0...claude-dev-env-v8.226.0) (2026-12-25)
+
+
+### Features
+
+* **session-strip:** show plain headlines from small model under cap (step 10) ([#3320](https://github.com/jl-cmd-projects/claude-dev-env/issues/3320)) ([6f5ffd8](https://github.com/jl-cmd-projects/claude-dev-env/commit/6f5ffd873d91e1a9d5c2aed3c7f9b7b108de03f2))
+
 ## [8.225.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.224.0...claude-dev-env-v8.225.0) (2026-12-25)
 
 
