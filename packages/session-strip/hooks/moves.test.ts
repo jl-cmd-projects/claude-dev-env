@@ -540,6 +540,7 @@ test('the goal is the sentence that asks for work, wherever it stands in the mes
     ['The checkout page crashes when I press pay. Explain why.', ''],
     ['My shop needs a login page. Use Google sign in. Keep the styles.', ''],
     ['Login page is broken on phones. Check the console. Fix the layout.', ''],
+    ['Make the changes. Add dark mode', 'Add dark mode'],
     ['Check the logs. Then fix the crash in checkout.', 'fix the crash in checkout'],
     ['Restart the server. Then fix the crash in checkout.', 'fix the crash in checkout'],
     ['Add dark mode. The toggle should sit in the header.', 'Add dark mode'],
