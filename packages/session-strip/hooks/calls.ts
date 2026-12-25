@@ -142,7 +142,6 @@ export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | nul
   }
   if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']) }
   if (tool === 'TaskUpdate') {
-    if (record(answer.result)['success'] === false) return null
     return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']) }
   }
   if (tool === 'TaskCreate') {
