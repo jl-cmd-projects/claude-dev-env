@@ -153,6 +153,7 @@ _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "import './rows/%2e%2e/../../coded-dots.ts'",
     "import './rows//../doubled.ts'",
     "import './rows//nested/../../doubled-twice.ts'",
+    "import './\t./../tabbed.ts'",
 )
 _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
