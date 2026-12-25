@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.219.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.2...claude-dev-env-v8.219.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **installer:** remove the html-plan plugin and its page template ([#3244](https://github.com/jl-cmd-projects/claude-dev-env/issues/3244)) ([7237341](https://github.com/jl-cmd-projects/claude-dev-env/commit/7237341272aae25f7e5280537c1f0dd2eabb3cd9))
+
 ## [8.219.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.1...claude-dev-env-v8.219.2) (2026-12-25)
 
 
