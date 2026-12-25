@@ -122,11 +122,13 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
-  { "behaviour": "the waiting line follows background work the person stops or that outlives /clear", "sources": ["hook:session.append", "hook:classic.SessionStart"], "file": "e2e/user.e2e.mjs", "tests": [
+  { "behaviour": "the waiting line follows background work the person stops or that outlives /clear, /resume or /branch", "sources": ["hook:session.append", "hook:classic.SessionStart"], "file": "e2e/user.e2e.mjs", "tests": [
     "stopping the background work in /tasks ends the waiting line",
     "stopping the background work ends the waiting line when the agent ended without a word",
     "stopping one of two background jobs leaves the other on the waiting line",
     "background work that outlives /clear stays on the waiting line",
+    "background work that outlives /resume stays on the waiting line until it is stopped",
+    "background work that outlives /branch stays on the waiting line",
     "a scheduled check the person cancelled does not come back after /clear",
     "a job that ended while a Stop hook kept the agent going does not come back after /clear",
     "a job that ended in a turn the person stopped does not come back after /clear"
@@ -156,7 +158,8 @@
     "a report to a session that did earlier work is not waited on",
     "a report to a session named by its link or as code is not waited on",
     "stopping the background work leaves work in another session on the waiting line",
-    "work in another session is still waited on in the turns after /clear"
+    "work in another session is still waited on in the turns after /clear",
+    "work in another session is not waited on in a different chat opened with /resume"
   ] },
   { "behaviour": "a message from another session is not the person's answer", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a message from another session leaves an open question up"] },
   { "behaviour": "a session title that looks secret is not shown", "sources": [], "file": "hooks/sessions.test.tsx", "kitOnlyBecause": "the tools that start and message other sessions exist only in the cloud, and a server that answers for them would be a stand-in", "tests": ["a session title that looks secret is not shown"] },
