@@ -130,24 +130,23 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 Nonblank == {n \in DOMAIN steps : steps[n].text # ""}
-Representative(t) ==
-  LET Current(s) == s.text = t /\ InProgress(s)
-      Waiting(s) == s.text = t /\ s.status = "pending"
-      Same(s) == s.text = t
-  IN IF FirstWith(steps, Current) # 0 THEN FirstWith(steps, Current)
-     ELSE IF FirstWith(steps, Waiting) # 0 THEN FirstWith(steps, Waiting)
-     ELSE FirstWith(steps, Same)
-Shown == {Representative(steps[n].text) : n \in Nonblank}
+Moves == Nonblank
+Repeats(n) == \E m \in Moves : m < n /\ steps[m].text = steps[n].text
+Label(n) == IF Repeats(n) THEN <<"part", n>> ELSE <<"named", steps[n].text>>
+Marked ==
+  LET UnderWay(s) == s.text # "" /\ InProgress(s)
+      Open(s) == s.text # "" /\ s.status # "completed"
+  IN IF FirstWith(steps, UnderWay) # 0 THEN FirstWith(steps, UnderWay) ELSE FirstWith(steps, Open)
 
-Done == ask = "" /\ waits = 0 /\ outcome = "done" /\ \A n \in Shown : steps[n].status = "completed"
+Done == ask = "" /\ waits = 0 /\ outcome = "done" /\ \A n \in Moves : steps[n].status = "completed"
 AllFinished == \A n \in Nonblank : steps[n].status = "completed"
 HasCurrent == \E n \in DOMAIN steps : InProgress(steps[n])
-CurrentOnScreen == \E n \in Shown : InProgress(steps[n])
+CurrentMarked == Marked \in Moves /\ InProgress(steps[Marked])
 
 QuestionNeverHidden == owed => ask # ""
-NothingShownTwice == \A m, n \in Shown : m # n => steps[m].text # steps[n].text
+NothingShownTwice == \A m, n \in Moves : m # n => Label(m) # Label(n)
 DoneNeverWithUnfinished == Done => AllFinished
 DoneOnlyWhenJudged == Done => waits = 0 /\ outcome = "done"
 OneCurrentStep == Cardinality({n \in DOMAIN steps : InProgress(steps[n])}) <= 1
-CurrentStepShown == HasCurrent => CurrentOnScreen
+CurrentStepShown == HasCurrent => CurrentMarked
 ====

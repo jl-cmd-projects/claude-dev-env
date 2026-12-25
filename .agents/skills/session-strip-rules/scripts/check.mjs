@@ -14,6 +14,11 @@ if (!existsSync(jar)) {
   process.exit(2)
 }
 const { reduce, view, EMPTY, HEADLINES } = await import(pathToFileURL(stripPath).href)
+const { movesOf } = await import(pathToFileURL(join(dirname(stripPath), 'moves.ts')).href)
+const { record } = await import(pathToFileURL(join(dirname(stripPath), 'journal.ts')).href)
+const { EMPTY_JOURNAL } = await import(pathToFileURL(join(dirname(stripPath), 'steps.ts')).href)
+
+const recordOf = steps => record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(step => ({ title: step.content, status: step.status })) })
 
 const maxOpen = values.overlap ? 2 : 1
 const IDS = ['1', '2']
@@ -73,20 +78,19 @@ function broken({ strip, owed }) {
   const named = strip.steps.filter(s => s.content !== '')
   const current = strip.steps.filter(s => s.status === 'in_progress').length
   if (current > 1) out.add('OneCurrentStep')
-  for (const rows of [2, 3, 4, 6]) {
-    for (const isWorking of [false, true]) {
-      const lines = view(strip, isWorking, rows)
-      const texts = lines.map(line => line.text)
-      if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
-      if (new Set(texts).size !== texts.length) out.add('NothingShownTwice')
-      if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
-        out.add('DoneNeverWithUnfinished')
-      if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
-      const currentLines = lines.filter(line => line.tone === 'current').length
-      if (currentLines > 1) out.add('OneCurrentStep')
-      if (rows >= 3 && current > 0 && currentLines === 0)
-        out.add('CurrentStepShown')
-    }
+  for (const isWorking of [false, true]) {
+    const lines = view(strip, isWorking)
+    const texts = lines.map(line => line.text)
+    const moves = movesOf(recordOf(named), isWorking)
+    const labels = moves.map(move => move.label)
+    const marked = moves.filter(move => move.mark === 'now')
+    if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+    if (new Set(texts).size !== texts.length || new Set(labels).size !== labels.length) out.add('NothingShownTwice')
+    if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
+      out.add('DoneNeverWithUnfinished')
+    if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
+    if (marked.length > 1) out.add('OneCurrentStep')
+    if (isWorking && current > 0 && !marked[0]?.steps.some(step => step.status === 'in_progress')) out.add('CurrentStepShown')
   }
   return out
 }
@@ -180,7 +184,7 @@ for (const rule of RULES) {
   hit.path.forEach((step, index) => console.log(`  ${index + 1}. ${describe(step)}`))
   const [steps, ask, waits, outcome] = JSON.parse(hit.at)
   const strip = { steps: steps.map(([id, content, status]) => ({ id, content, status })), ask, waits, outcome }
-  console.log(`  strip then shows: ${view(strip, false, 6).map(line => line.text).join(' | ')}`)
+  console.log(`  strip then shows: ${view(strip, false).map(line => line.text).join(' | ')}`)
 }
 
 const missing = [...code.edges].filter(edge => !spec.edges.has(edge))

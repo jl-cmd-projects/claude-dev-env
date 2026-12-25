@@ -42,9 +42,10 @@ export type Journal = {
   ending: Ending
   serial: number
 }
+export type Drill = { moveId: string; pages: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; canArchive: boolean; notice: string }
+    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; drill: Drill; canArchive: boolean; notice: string }
   }
 }

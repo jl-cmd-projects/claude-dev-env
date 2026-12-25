@@ -2,7 +2,7 @@ import type { State, Status, Step } from '../types'
 import { HIDDEN, closingPart, redact } from './redact.ts'
 import { clip } from './text.ts'
 
-export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
+export type Line = { text: string; tone: 'headline' | 'ask' }
 export type Listed = { content: string; status: string }
 
 export type Event =
@@ -54,8 +54,6 @@ const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate' }
 const OTHER_TASK = 'a background task'
-const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
-const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
 export const clean = (value: unknown): string => (typeof value === 'string' ? clip(redact(value), TEXT_LIMIT) : '')
 
@@ -150,30 +148,6 @@ export function reduce(state: State, event: Event): State {
   }
 }
 
-const HAS_A_MASK = /\[(?:hidden\]|h?i?d?d?e?n?…$)/
-
-function shownSteps(steps: readonly Step[]): Step[] {
-  const byName = new Map<string, Step>()
-  for (const step of steps) {
-    const name = HAS_A_MASK.test(step.content) ? `${HIDDEN} ${step.id}` : step.content
-    const seen = byName.get(name)
-    if (step.content && (!seen || URGENCY[step.status] > URGENCY[seen.status])) byName.set(name, step)
-  }
-  return [...byName.values()]
-}
-
-const stepLine = (step: Step): Line => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })
-
-function fitted(steps: readonly Step[], room: number): Line[] {
-  if (steps.length <= room) return steps.map(stepLine)
-  if (room <= 0) return []
-  const current = Math.max(0, steps.findIndex(step => step.status === 'in_progress'))
-  if (room === 1) return [stepLine(steps[current]!)]
-  const size = room - 1
-  const from = Math.min(current, steps.length - size)
-  return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
-}
-
 export const carried = (old: State | OldState): State | null =>
   'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
@@ -230,12 +204,10 @@ function headline(state: State, isWorking: boolean): string {
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number): Line[] {
+export function view(saved: State, isWorking: boolean): Line[] {
   const state = hiddenAgain(saved)
-  const steps = shownSteps(state.steps)
-  const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
-  return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
+  const status: Line = { text: headline(state, isWorking), tone: 'headline' }
+  return state.ask ? [status, { text: `→ ${state.ask}`, tone: 'ask' }] : [status]
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])

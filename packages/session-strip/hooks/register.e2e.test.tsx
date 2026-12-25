@@ -21,8 +21,10 @@ test('the desktop task list shows step by step, then the question, on every surf
   await $.turn.complete({ answer: 'Done.\nShip it?', reason: 'answer' } as never)
   for (const surface of ['desktop', 'terminal', 'mobile', 'vscode'] as const) {
     const ui = await $.ui.mount(band(surface))
-    expect(await ui.find({ type: 'Text', text: /✓ Build it/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /▶ Test it/ })).toBeDefined()
+    expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Build it')
+    expect(await ui.find({ type: 'Text', text: /^✓$/ })).toBeDefined()
+    expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Test it')
+    expect(await ui.find({ type: 'Text', text: /^▶$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /I need you/ })).toBeDefined()
     await ui.unmount()
   }
@@ -38,7 +40,8 @@ test('the cloud task tools fill the same list', async ($, on) => {
   await $.tool.call({ tool: 'TaskCreate', subject: 'Ship it' } as never)
   await $.tool.call({ tool: 'TaskUpdate', taskId: '7', status: 'in_progress' } as never)
   const ui = await $.ui.mount(band('desktop'))
-  expect(await ui.find({ type: 'Text', text: /▶ Ship it/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Ship it')
+  expect(await ui.find({ type: 'Text', text: /^▶$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -70,11 +73,13 @@ test('green shows only once the closing answer is judged finished', async ($, on
   await $.turn.complete({ answer: 'Nothing is needed from you, but I am not done.', reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
   expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /▶ Merge it/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Merge it')
+  expect(await ui.find({ type: 'Text', text: /^○$/ })).toBeDefined()
   label = 'done'
   await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
   expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /✓ Merge it/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Merge it')
+  expect(await ui.find({ type: 'Text', text: /^✓$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -101,7 +106,8 @@ test('Archive shows only when done, fits the rows and shows what the app answers
   expect(await ui.find({ type: 'Button', key: 'archive' })).toBe(undefined)
   label = 0
   await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
-  expect((await ui.findAll({ type: 'Text' })).length).toBe(3)
+  expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBeDefined()
   await ui.press({ key: 'archive' })
   expect(calls).toContain(archive)
   expect(await ui.find({ type: 'Text', text: /This session is pinned/ })).toBeDefined()
@@ -157,6 +163,7 @@ test('a secret in a step and in the closing message reaches neither the strip no
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: step, status: 'in_progress' }] } as never)
   await $.turn.complete({ answer: `${'a line of work\n'.repeat(900)}I ran ${step}\nThe deploy is still open.`, reason: 'answer' } as never)
   const ui = await $.ui.mount(idle)
+  await ui.press({ key: 'move:0' })
   expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
   expect(asked.length).toBe(1)
@@ -206,7 +213,6 @@ test('secrets an earlier version saved are hidden on the row and rewritten at se
   stored.set('state', { ...state, value: JSON.parse(JSON.stringify(state.value).replace('PLANTED', 'log in with password=Zq7canary')) })
   stored.set('notice', { value: 'Not archived: token=Zq7canary', version: 1 })
   const ui = await $.ui.mount(idle)
-  expect(await ui.find({ type: 'Text', text: /log in with password=\[hidden\]/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Not archived: token=\[hidden\]/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
   expect(JSON.stringify([...stored])).toContain('Zq7canary')
@@ -312,7 +318,53 @@ test('a refused step call leaves the list as it was', async ($, on) => {
     await $.tool.call({ tool: 'TodoWrite', todos: 'all' } as never)
   }
   const ui = await $.ui.mount(band('desktop'))
-  expect(await ui.find({ type: 'Text', text: /▶ Build it/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Build it')
+  expect(await ui.find({ type: 'Text', text: /^▶$/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Ship it')
+  expect(await ui.find({ type: 'Text', text: /^○$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a press opens a move onto its steps, a second press or Close shuts it, and no word on the row goes', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }] } as never)
+  for (const surface of ['desktop', 'terminal', 'mobile', 'vscode'] as const) {
+    const ui = await $.ui.mount(band(surface))
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:0' })
+    expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Build it ▾')
+    expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Ship it')
+    expect(await ui.find({ type: 'Text', text: /^Build it$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+    await ui.press({ key: 'move:0' })
+    expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+    await ui.press({ key: 'move:1' })
+    expect(await ui.find({ type: 'Text', text: /^Ship it$/ })).toBeDefined()
+    await ui.press({ key: 'close' })
+    expect(await ui.find({ type: 'Text', text: /^Ship it$/ })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
+test('before any step an opened move says Nothing yet', async ($, on) => {
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't' })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:1' })
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
   await ui.unmount()
 })

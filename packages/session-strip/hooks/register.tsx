@@ -3,7 +3,10 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, unwrapped, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
-import { movesRow, rowsOf } from './draw.tsx'
+import type { Drill } from '../types'
+import { movesRow, openMove, rowsOf } from './draw.tsx'
+import type { Table } from './draw.tsx'
+import { CLOSED } from './drill.ts'
 import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, recorded } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { doingOf, hasWork } from './view.ts'
@@ -12,8 +15,7 @@ const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { 
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
-
-const FEWEST_OTHER_ROWS = 3
+const drill = atom({ plugin: 'session-strip', key: 'drill' } as const, CLOSED)
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
@@ -111,18 +113,26 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const table = $.ui.resolve(e) as Table
+    const { Box, Button, Text } = table
     const current = await read($, state)
     const stands = standing(current, e.props.isWorking)
     const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
     const work = await recorded($)
     const doing = stands === 'working' && hasWork(work) ? unwrapped(doingOf(work)) : ''
-    const scene = { journal: work, isWorking: e.props.isWorking, isDone: stands === 'done', columns: e.props.bodyColumns, isTerminal: e.surface === 'terminal' }
-    const room = e.props.maxRows - [isArchivable, told, doing].filter(Boolean).length
-    const movesRoom = hasWork(work) && rowsOf(scene) + FEWEST_OTHER_ROWS <= room ? rowsOf(scene) : 0
-    const [status, ...lines] = view(current, e.props.isWorking, room - movesRoom)
-    const question = lines.find(line => line.tone === 'ask')
+    const scene = {
+      journal: work,
+      drill: await read($, drill),
+      isWorking: e.props.isWorking,
+      isDone: stands === 'done',
+      columns: e.props.bodyColumns,
+      isTerminal: e.surface === 'terminal',
+      press: (change: (current: Drill) => Drill) => () => update($, drill, change),
+    }
+    const [status, question] = view(current, e.props.isWorking)
+    const otherRows = [status, question, doing, isArchivable, told].filter(Boolean).length
+    const isMovesShown = hasWork(work) && rowsOf(scene) + otherRows <= e.props.maxRows
     const below = await next(e)
 
     return (
@@ -130,10 +140,8 @@ export const register: Register = on => {
         <Text bold>{status?.text}</Text>
         {doing && <Text wrap="truncate-end">{doing}</Text>}
         {question && <Text>{question.text}</Text>}
-        {movesRoom > 0 && movesRow({ Box, Text }, scene)}
-        {lines.filter(line => line !== question).map(line => (
-          <Text dimColor={line.tone === 'step'}>{line.text}</Text>
-        ))}
+        {isMovesShown && movesRow(table, scene)}
+        {isMovesShown && openMove(table, scene)}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
         {told && <Text color="warning">{told}</Text>}
         {below}

@@ -1,0 +1,61 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fc from 'fast-check'
+import { CLOSED, showMore, shownOf } from '../hooks/drill.ts'
+import { record } from '../hooks/journal.ts'
+import { isPlanned, movesOf, stepMarksOf } from '../hooks/moves.ts'
+import { EMPTY_JOURNAL } from '../hooks/steps.ts'
+import { doingOf, stepsOf } from '../hooks/view.ts'
+import { event } from './record-events.mjs'
+
+const RUNS = { numRuns: 3000 }
+const history = fc.array(event, { maxLength: 30 })
+const holds = (name, check) => test(name, () => fc.assert(fc.property(history, events => check(events.reduce(record, EMPTY_JOURNAL))), RUNS))
+
+holds('while working, only the move that holds the current step is marked', journal => {
+  const marked = movesOf(journal, true).filter(move => move.mark === 'now')
+  const current = stepsOf(journal).find(step => step.status === 'in_progress')
+  assert.ok(marked.length <= 1)
+  if (isPlanned(journal) && current) assert.ok(marked[0]?.steps.some(step => step.id === current.id))
+  if (!isPlanned(journal)) assert.equal(marked.length, 1)
+})
+
+holds('once work stops no move is marked as under way', journal => {
+  const moves = movesOf(journal, false)
+  assert.ok(moves.every(move => move.mark !== 'now' && !stepMarksOf(move).includes('now')))
+})
+
+holds('every step of a plan is in one move', journal => {
+  if (!isPlanned(journal)) return
+  assert.deepEqual(movesOf(journal, true).flatMap(move => move.steps.map(step => step.id)).sort(), stepsOf(journal).map(step => step.id).sort())
+})
+
+holds('there are one to three moves, each with its own id, words, and a bar piece for each step', journal => {
+  const moves = movesOf(journal, true)
+  assert.ok(moves.length >= 1 && moves.length <= 3)
+  assert.equal(new Set(moves.map(move => move.id)).size, moves.length)
+  for (const move of moves) {
+    assert.ok(move.label.trim() !== '')
+    assert.equal(stepMarksOf(move).length, Math.max(1, move.steps.length))
+  }
+  assert.ok(doingOf(journal).trim() !== '')
+})
+
+test('an open move shows its current step, and presses for more bring back every step', () => {
+  const steps = fc.array(fc.constantFrom('pending', 'completed'), { minLength: 1, maxLength: 40 })
+  fc.assert(
+    fc.property(steps, fc.nat(39), (statuses, at) => {
+      const held = statuses.map((status, index) => ({ id: String(index), status: index === at ? 'in_progress' : status }))
+      let drill = CLOSED
+      let shown = shownOf(held, drill.pages)
+      if (at < held.length) assert.ok(shown.steps.some(step => step.status === 'in_progress'))
+      while (shown.hasEarlier || shown.hasLater) {
+        assert.ok(shown.steps.length < held.length)
+        drill = showMore(drill)
+        shown = shownOf(held, drill.pages)
+      }
+      assert.deepEqual(shown.steps, held)
+    }),
+    RUNS,
+  )
+})

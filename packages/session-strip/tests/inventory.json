@@ -19,12 +19,12 @@
     "a verdict the classifier cannot give reads could not tell"
   ] },
   { "behaviour": "a verdict that arrives after a new turn began is dropped", "sources": [], "file": "tests/strip.property.test.mjs", "tests": ["a verdict that lands after a new turn began is dropped"], "kitOnlyBecause": "a headless session holds the next prompt until the check answers, so no late verdict can be produced live" },
-  { "behaviour": "a reload or new code keeps steps and questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
+  { "behaviour": "a reload or new code keeps questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
     "code saved during the check reloads and reads could not tell",
-    "steps and a question kept by an earlier copy are carried over"
+    "a question kept by an earlier copy is carried over"
   ] },
-  { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
-    "the todo list shows each step with its mark",
+  { "behaviour": "the moves follow every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "the todo list fills the moves with their marks",
     "the task tools fill and move the list",
     "the desktop plan tool fills and advances the list"
   ] },
@@ -34,8 +34,7 @@
     "a task a hook refuses to complete stays open",
     "a plan call the desktop refuses moves no step"
   ] },
-  { "behaviour": "a long list fits its rows and counts the rest", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a long list keeps the current step and counts the rest"] },
-  { "behaviour": "a helper's calls never change the step list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a helper's steps stay off the list"] },
+  { "behaviour": "a helper's calls never change the moves", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a helper's steps stay off the list"] },
   { "behaviour": "Archive shows when done, archives, and says what the app answered", "sources": ["key:archive"], "file": "e2e/states.e2e.mjs", "tests": [
     "Archive shows when done, calls the tool and keeps the words",
     "a refused Archive says why",
@@ -75,13 +74,14 @@
     "the line under working says what the current step is on ${surface}",
     "with no plan and no answer from the small model the line comes from the request",
     "with every step finished the line says it is finishing up",
-    "in the terminal the line and the moves stay readable, wide and narrow"
+    "in the terminal a person can open and close every move at every width"
   ] },
   { "behaviour": "an old request, a chat message, a control character, a command, a file name or a secret never reaches the line, the moves or the goal", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "after a slash command nothing shows the old request",
     "a chat message is never the goal or the line",
     "control characters, a command and a file name never reach the line or the moves",
-    "a password in a step and in a request never reaches the moves"
+    "a password in a step and in a request never reaches the moves",
+    "control characters never reach an opened move"
   ] },
   { "behaviour": "clearing the chat takes the line, the moves and the goal away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line, the moves and the goal away"] },
   { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
@@ -91,7 +91,14 @@
   { "behaviour": "three moves show the current one, the goal and one bar piece for each step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "three moves show the current one and the goal, with one bar piece for each step on ${surface}",
     "a finished verdict marks every move done, with or without a plan",
-    "the moves leave the row before a step does when rows run out"
+    "the moves give way to the status and the line when rows run out"
+  ] },
+  { "behaviour": "a press opens a move onto its steps and closes it, and no word on the row is lost", "sources": ["key:move", "key:close"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "every move opens and closes at every width and the row keeps its words on ${surface}",
+    "before any step exists an opened move says Nothing yet"
+  ] },
+  { "behaviour": "a long plan opens around the current step, and Earlier and Later bring back the rest", "sources": ["key:earlier", "key:later"], "file": "e2e/moves.e2e.mjs", "tests": [
+    "a long plan opens around the current step and Earlier and Later bring back the rest"
   ] },
   { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",

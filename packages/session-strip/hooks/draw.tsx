@@ -1,24 +1,29 @@
 import type { Elements, RenderElement } from 'claude-code'
 
-import type { Journal } from '../types'
+import type { Drill, Journal } from '../types'
+import { isOpen, pressClose, pressMove, showMore, shownOf } from './drill.ts'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { unwrapped } from './strip.ts'
 import { clip } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
-import type { Mark } from './view.ts'
+import type { Mark, StepView } from './view.ts'
 
-export type Table = Pick<Elements['terminal'], 'Box' | 'Text'>
-export type Scene = { journal: Journal; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean }
+export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
+export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press }
+type Sign = { glyph: string; ink: string }
 
 const GAP = 1
 const GOAL_GLYPH = '⚑'
+const OPEN_GLYPH = '▾'
+const INDENT = 2
 const LABEL_ROOM = 4
 const FEWEST_LABEL_CELLS = 14
 const NARROW = 72
 const CELLS_PER_GAPPED_SEGMENT = 2
 const BAR_HEIGHT = 0.3
-const MARKS: Record<Mark, { glyph: string; ink: string }> = {
+const MARKS: Record<Mark, Sign> = {
   done: { glyph: '✓', ink: 'success' },
   now: { glyph: '▶', ink: 'suggestion' },
   planned: { glyph: '○', ink: 'inactive' },
@@ -58,12 +63,46 @@ function bar({ Box }: Table, { isTerminal }: Scene, marks: readonly Mark[], widt
   )
 }
 
-function moveName({ Box, Text }: Table, move: MoveView, width: number): RenderElement {
-  const { glyph, ink } = MARKS[move.mark]
+function marked({ Box, Text }: Table, gap: number, { glyph, ink }: Sign, name: RenderElement): RenderElement {
   return (
-    <Box gap={GAP}>
+    <Box gap={gap}>
       <Text color={ink}>{glyph}</Text>
-      <Text dimColor={move.mark === 'planned'}>{clip(unwrapped(move.label), width - LABEL_ROOM)}</Text>
+      {name}
+    </Box>
+  )
+}
+
+const nameOf = (words: string, width: number, isShown: boolean): string => `${clip(unwrapped(words), width - LABEL_ROOM)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
+
+function moveButton(table: Table, scene: Scene, move: MoveView, width: number): RenderElement {
+  const { Button } = table
+  const { drill, isTerminal, press } = scene
+  const label = nameOf(move.label, width, isOpen(drill, move.id))
+  return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
+}
+
+export function openMove(table: Table, scene: Scene): RenderElement | null {
+  const { Box, Button, Text } = table
+  const { drill, isWorking, isDone, press } = scene
+  const move = movesIn(scene).find(each => isOpen(drill, each.id))
+  if (!move) return null
+  const markOf = (step: StepView): Mark => (isDone || step.status === 'completed' ? 'done' : isWorking && step.status === 'in_progress' ? 'now' : 'planned')
+  const { steps, hasEarlier, hasLater } = shownOf(move.steps, drill.pages)
+  return (
+    <Box flexDirection="column" paddingLeft={INDENT}>
+      {hasEarlier && <Button key="earlier:steps" plain dimColor label="Earlier" onPress={press(showMore)} />}
+      {steps.map(step => {
+        const mark = markOf(step)
+        const title = (
+          <Text dimColor={mark === 'planned'} wrap="wrap">
+            {unwrapped(step.title)}
+          </Text>
+        )
+        return marked(table, GAP, MARKS[mark], title)
+      })}
+      {steps.length === 0 && <Text dimColor>Nothing yet</Text>}
+      {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(showMore)} />}
+      <Button key="close" plain dimColor label="✕ Close" onPress={press(pressClose)} />
     </Box>
   )
 }
@@ -81,7 +120,7 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
   if (columns < NARROW) {
     return (
       <Box key="moves" flexDirection="column">
-        {moves.map(move => moveName(table, move, columns))}
+        {moves.map(move => moveButton(table, scene, move, columns))}
         {goalWords}
       </Box>
     )
@@ -95,7 +134,7 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
         {moves.map(move => (
           <Box flexDirection="column" width={cellsFor(move.label)}>
             {bar(table, scene, stepMarksOf(move), cellsFor(move.label))}
-            {moveName(table, move, cellsFor(move.label))}
+            {moveButton(table, scene, move, cellsFor(move.label))}
           </Box>
         ))}
         {isGoalBeside && goalWords}

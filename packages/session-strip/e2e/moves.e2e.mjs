@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 
 import { startModel } from './model.mjs'
 import { FINISHED } from '../hooks/strip.ts'
-import { cleanups, movesIn, nodesOf, sandbox, textIn } from './session.mjs'
+import { cleanups, movesIn, nodesOf, restIn, sandbox, textIn } from './session.mjs'
 import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
@@ -12,7 +12,8 @@ const REQUEST = 'Fix the signup form on phones. #go'
 const GOAL = '⚑ Fix the signup form on phones'
 const ACTS = '▶ Understand the request ○ Make the change ○ Check it works'
 const PLAN = [['Find the bug', 'in_progress'], ['Rebuild the form', 'pending'], ['Test on phones', 'pending'], ['Tell the team', 'pending']]
-const STEPS = '▶ Find the bug ○ Rebuild the form ○ Test on phones ○ Tell the team'
+const SURFACES = ['desktop', 'vscode', 'mobile']
+const WIDTHS = [140, 100, 71, 46, 30]
 
 async function working(t, replies, { say = REQUEST, marker = '#go', ...options } = {}) {
   const set = await stage(t, options)
@@ -23,13 +24,19 @@ async function working(t, replies, { say = REQUEST, marker = '#go', ...options }
 }
 
 const barsIn = tree => nodesOf(tree).flatMap(node => (node.type === 'Box' && node.props?.backgroundColor) || [])
+const unmarked = words => words.replace(/ ▾/g, '')
+
+async function opened(set, index, options = WORKING) {
+  await set.session.drawn((_, tree) => movesIn(tree).includes('▶'), options)
+  return set.session.pressKey('move:', index, options)
+}
 
 describe('live moves', { concurrency: 8 }, () => {
   for (const surface of ['desktop', 'vscode', 'mobile'])
     test(`the line under working says what the current step is on ${surface}`, async t => {
       const set = await working(t, [calls(todos(...PLAN))], { surface })
-      await set.session.reads(`⚙️ I am working Finding bug ${STEPS}`, WORKING)
-      assert.equal(await set.session.row({ ...WORKING, columns: 30 }), `⚙️ I am working Finding bug ${STEPS}`)
+      await set.session.reads('⚙️ I am working Finding bug', WORKING)
+      assert.equal(await set.session.row({ ...WORKING, columns: 30 }), '⚙️ I am working Finding bug')
     })
 
   for (const surface of ['desktop', 'vscode', 'mobile'])
@@ -40,11 +47,10 @@ describe('live moves', { concurrency: 8 }, () => {
       for (const columns of [140, 71, 46, 30]) assert.equal(movesIn(await set.session.render({ ...WORKING, columns })), row)
     })
 
-  test('the moves leave the row before a step does when rows run out', async t => {
+  test('the moves give way to the status and the line when rows run out', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
     await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
-    const short = await set.session.render({ ...WORKING, rows: 5 })
-    assert.equal(textIn(short), '⚙️ I am working Finding bug ▶ Find the bug ○ Rebuild the form +2 more')
+    assert.equal(textIn(await set.session.render({ ...WORKING, rows: 3 })), '⚙️ I am working Finding bug')
   })
 
   test('a finished verdict marks every move done, with or without a plan', async t => {
@@ -64,7 +70,8 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('with every step finished the line says it is finishing up', async t => {
     const set = await working(t, [calls(todos(['Find the bug', 'completed']))])
-    await set.session.reads('⚙️ I am working Finishing up ✓ Find the bug', WORKING)
+    await set.session.reads('⚙️ I am working Finishing up', WORKING)
+    await set.session.moves(`▶ Find bug ${GOAL}`, WORKING)
   })
 
   test('after a slash command nothing shows the old request', async t => {
@@ -117,19 +124,72 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('nothing is drawn under a survey while the moves are there', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
-    await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+    await opened(set, 0)
     assert.equal(await set.session.row({ ...WORKING, props: { hasSurvey: true } }), '')
+    assert.equal(await set.session.row({ props: { hasSurvey: true } }), '')
   })
 
-  test('in the terminal the line and the moves stay readable, wide and narrow', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+  for (const surface of SURFACES)
+    test(`every move opens and closes at every width and the row keeps its words on ${surface}`, async t => {
+      const set = await working(t, [calls(todos(...PLAN))], { surface })
+      await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+      for (const columns of WIDTHS) {
+        const options = { ...WORKING, columns }
+        const closed = textIn(await set.session.render(options))
+        for (const [index, step] of ['▶ Find the bug', '○ Rebuild the form ○ Test on phones', '○ Tell the team'].entries()) {
+          const open = await set.session.pressKey('move:', index, options)
+          assert.equal(unmarked(textIn(open)), `${closed} ${step} ✕ Close`, `${columns} columns, move ${index}`)
+          const shut = index === 1 ? set.session.pressKey('close', 0, options) : set.session.pressKey('move:', index, options)
+          assert.equal(textIn(await shut), closed, `${columns} columns, move ${index} closed`)
+        }
+      }
+    })
+
+  test('a long plan opens around the current step and Earlier and Later bring back the rest', async t => {
+    const names = [...'abcdefghijklmnopqrstuvwxyzABCD']
+    const steps = names.map((name, index) => [`Check page ${name}`, index < 5 ? 'completed' : index === 5 ? 'in_progress' : 'pending'])
+    const set = await working(t, [calls(todos(...steps))])
+    const window = '✓ Check page c ✓ Check page d ✓ Check page e ▶ Check page f ○ Check page g ○ Check page h'
+    const whole = names.slice(0, 10).map((name, index) => `${index < 5 ? '✓' : index === 5 ? '▶' : '○'} Check page ${name}`).join(' ')
+    for (const more of ['earlier:', 'later:']) {
+      assert.ok(restIn(await opened(set, 0)).endsWith(`Earlier ${window} Later ✕ Close`))
+      assert.ok(restIn(await set.session.pressKey(more, 0, WORKING)).endsWith(`${whole} ✕ Close`))
+      await set.session.pressKey('close', 0, WORKING)
+    }
+  })
+
+  test('before any step exists an opened move says Nothing yet', async t => {
+    const set = await working(t, [])
+    assert.ok(restIn(await opened(set, 1)).endsWith('Nothing yet ✕ Close'))
+  })
+
+  test('control characters never reach an opened move', async t => {
+    const set = await working(t, [calls(todos(['Build\u0007 the \u001b[31mform', 'in_progress']))])
+    const tree = await opened(set, 0)
+    assert.ok(restIn(tree).endsWith('▶ Build the form ✕ Close'), restIn(tree))
+  })
+
+  test('in the terminal a person can open and close every move at every width', { skip: !hasTmux(), timeout: 240_000 }, async t => {
     const defer = cleanups(t)
     const model = await startModel(defer)
     const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 100, rows: 40 })
-    model.script('#go', [calls(todos(...PLAN)), calls(bash('sleep 100', 'Build the site'))])
+    model.script('#go', [calls(todos(...PLAN)), calls(bash('sleep 200', 'Build the site'))])
     await terminal.type(REQUEST)
-    terminal.resize(100)
-    await terminal.shows(/I am working.*\n *Finding bug *\n.*\n *▶ Find bug +○ Rebuild form +○ Tell team +⚑ Fix the signup form on phones *\n *▶ Find the bug/)
-    terminal.resize(30)
-    await terminal.shows(/I am working.*\n *Finding bug *\n *▶ Find bug *\n *○ Rebuild form *\n *○ Tell team *\n *⚑ Fix the signup form.*\n *▶ Find the bug/)
+    const kept = [/I am working/, /Finding bug/, /▶ Find bug/, /○ Rebuild form/, /○ Tell team/, /⚑ Fix the signup form/]
+    const stays = what => kept.forEach(words => assert.match(terminal.screen(), words, what))
+    for (const columns of WIDTHS) {
+      terminal.resize(columns)
+      await terminal.shows(new RegExp(`^─{${columns}}$`, 'm'))
+      await terminal.shows(columns >= 100 ? /▶ Find bug +○ Rebuild form/ : /▶ Find bug *$/m)
+      for (const [move, step] of [['Find bug', /▶ Find the bug/], ['Rebuild form', /○ Rebuild the form/], ['Tell team', /○ Tell the team/]]) {
+        await terminal.click(move)
+        await terminal.shows(step)
+        await terminal.shows(/✕ Close/)
+        stays(`${columns} columns, ${move} open`)
+        await terminal.click(move === 'Tell team' ? '✕ Close' : move)
+        await terminal.gone(/✕ Close/)
+        stays(`${columns} columns, ${move} closed`)
+      }
+    }
   })
 })
