@@ -336,9 +336,8 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'asked':
       return { ...journal, question: event.question }
     case 'answered':
-      return { ...journal, question: '', doing: '', steps: heldBack(journal.steps) }
     case 'refused':
-      return { ...journal, doing: '', steps: heldBack(journal.steps) }
+      return { ...journal, question: event.kind === 'refused' ? journal.question : '', doing: '', steps: heldBack(journal.steps) }
     case 'waited':
       return { ...journal, waitingFor: event.on }
     case 'said':
