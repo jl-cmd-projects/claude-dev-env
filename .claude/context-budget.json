@@ -140,6 +140,19 @@
       "char_limit": 700
     },
     {
+      "name": "child session logs prompt",
+      "command": [
+        "python3",
+        "packages/claude-dev-env/hooks/session/child_session_logs_prompt.py"
+      ],
+      "stdin": {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Where are we?",
+        "transcript_path": "packages/claude-dev-env/hooks/test_files/context_budget/child_session_transcript.jsonl"
+      },
+      "char_limit": 700
+    },
+    {
       "name": "closing question gate bypass",
       "command": [
         "python3",
