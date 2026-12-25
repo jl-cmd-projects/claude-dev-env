@@ -97,7 +97,7 @@ const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 
 const PREPOSITIONS = new Set(['at', 'by', 'for', 'from', 'in', 'into', 'on', 'to', 'with'])
 
 const FEWEST_KEPT = 2
-const HALF_SAID = /^(?:all|any|every|never|no|none|not|nothing|\w+n't)$/i
+const HALF_SAID = /^(?:all|any|both|every|never|no|none|not|nothing|\w+n't)$/i
 
 const isJoining = (word = ''): boolean => CONNECTORS.has(word.toLowerCase()) || ARTICLES.has(word.toLowerCase())
 const isHanging = (word = ''): boolean => isJoining(word) || SUBCLAUSE.has(word.toLowerCase()) || word.toLowerCase() === 'it'
@@ -113,7 +113,7 @@ function cutToFit(words: readonly string[], most: number): string {
 }
 
 const COUNTED = /^[~≈<>]?\d[\d,]*(?:(?:\.\d+)?[km]|[-\u2013]\d+)?\+?$/i
-const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|ms|px|[kmg]b|pixel|point|percent)s?\W*$/i
+const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|ms|px|[kmg]b|pixel|point|percent|am|pm|cent|dollar|euro|pound)s?\W*$/i
 const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
 const COUNT_NAMES = `two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:${TENS})(?:-\\w+)?|dozens?|hundreds?|thousands?|millions?`
 const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
@@ -121,9 +121,9 @@ const ROUGHLY = /^(?:about|around|almost|nearly|roughly|approximately|exactly|ov
 const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first|top)$/i
 const LINK = /^(?:and|or|to|&)$/i
 const NEAR = 4
-const YEAR = /^20[2-4]\d$/
+const YEAR = /^20(?:1[5-9]|[2-4]\d)$/
 const WEB_ERROR = /^[45]\d\d (?:(?:and|or) [45]\d\d )?(?:error|page|response)s?\b/i
-const NUMBERED = /^(?:iphone|ipad|ios|macos|android|bug|build|case|chapter|day|error|issue|java|level|milestone|node|option|page|part|phase|port|python|release|request|round|section|slide|sprint|stage|status|step|task|ticket|version|week|windows)s?$/i
+const NUMBERED = /^(?:iphone|ipad|ios|macos|android|angular|appendix|bug|build|case|chapter|column|day|episode|error|figure|invoice|issue|java|lesson|level|line|milestone|node|option|order|page|paragraph|part|phase|php|port|postgres|python|question|react|release|request|room|round|row|ruby|rule|section|slide|sprint|stage|status|step|table|task|ticket|unit|version|vue|week|windows)s?$/i
 const PROPER_NAME = /^\p{Lu}[\p{L}\d]+$/u
 
 const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
@@ -138,12 +138,12 @@ function countsMany(words: readonly string[]): boolean {
 function isNamed(words: readonly string[], index: number): boolean {
   const before = words[index - 1] ?? ''
   if (LINK.test(before) && isNumber(words[index - 2])) return isNamed(words, index - 2)
-  return NUMBERED.test(before) || (index > 1 && PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before) && !AMOUNT_LEFT.test(before))
+  return (NUMBERED.test(before) && !(index === 1 && /^order$/i.test(before))) || (index > 1 && PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before) && !AMOUNT_LEFT.test(before))
 }
 
 function isValue(words: readonly string[], index: number): boolean {
   const [word = '', next = ''] = words.slice(index)
-  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && !isNumber(words[index - 2]) && (next === '' || isJoining(next))
+  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && !isNumber(words[index - 2]) && (next === '' || (isJoining(next) && !LINK.test(next)))
   return isSetting || MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(words.slice(index, index + 4).join(' ')) || isNamed(words, index)
 }
 
@@ -177,6 +177,7 @@ const RUNNABLE = /^(?:audits?|benchmarks?|campaigns?|checks?|demos?|evals?|exper
 const COUNT = new RegExp(`(?:[,;:(]|\\bout of|\\s[-\\u2013\\u2014]{1,2})\\s+~?(?:\\d[\\d,]*|${COUNT_NAMES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:(?:out )?of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
+const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
 
@@ -193,11 +194,11 @@ function isBareCommand([verb = '', next = '', ...others]: readonly string[]): bo
 function untechnical(said: string): string[] {
   const words = (redact(said).replace(AT_LEAST, '').split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
-  if (isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
+  if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
   if (technicalAt === -1) return words
-  const opening = words.slice(0, technicalAt)
-  while (isHanging(opening.at(-1))) opening.pop()
+  const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
+  while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
   return opening.length < FEWEST_KEPT || isHollow(opening) ? [] : opening
 }
 
