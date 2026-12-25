@@ -30,22 +30,29 @@ __all__ = ["gh_api_method", "gh_command_words", "gh_command_words_and_options"]
 
 
 def gh_api_method(all_gh_arguments: list[str]) -> str | None:
-    """Return the HTTP method a ``gh api`` call names, uppercased, or None when it names none.
+    """Return the HTTP method a ``gh api`` call sends, uppercased, or None when it names none.
+
+    ::
+
+        gh api -X POST repos/o/r/pulls -X GET     GET, since gh keeps the last method
 
     Args:
         all_gh_arguments: The tokens after the ``gh`` program name.
     """
     all_unquoted_arguments = [unquoted_token(each) for each in all_gh_arguments]
+    method: str | None = None
     for each_previous_argument, each_argument in pairwise(["", *all_unquoted_arguments]):
         if each_previous_argument in ALL_GH_API_METHOD_OPTIONS:
-            return each_argument.upper()
+            method = each_argument.upper()
+            continue
         option, separator, attached_method = each_argument.partition(GH_OPTION_VALUE_SEPARATOR)
         if option in ALL_GH_API_METHOD_OPTIONS and separator:
-            return attached_method.upper()
+            method = attached_method.upper()
+            continue
         is_glued_short_method = each_argument.startswith(GH_API_SHORT_METHOD_OPTION)
         if is_glued_short_method and len(each_argument) > GH_SHORT_OPTION_LENGTH:
-            return each_argument[GH_SHORT_OPTION_LENGTH:].upper()
-    return None
+            method = each_argument[GH_SHORT_OPTION_LENGTH:].upper()
+    return method
 
 
 def gh_command_words_and_options(all_arguments: list[str]) -> tuple[list[str], list[str]]:

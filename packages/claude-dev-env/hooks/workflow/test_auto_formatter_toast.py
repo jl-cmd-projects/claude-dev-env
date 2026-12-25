@@ -55,7 +55,7 @@ def test_successful_format_opens_no_desktop_toast(monkeypatch: pytest.MonkeyPatc
     )
 
     def report_formatter_success(
-        command: list[str], _file_path: str, _timeout_seconds: int
+        command: list[str], _file_path: str, _timeout_seconds: int, **_options: object
     ) -> tuple[subprocess.CompletedProcess[str], bool]:
         return subprocess.CompletedProcess(command, 0, "", ""), False
 

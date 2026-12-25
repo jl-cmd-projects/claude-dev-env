@@ -17,7 +17,6 @@ _hooks_directory = str(Path(__file__).resolve().parent.parent)
 try:
     from project_roots import enclosing_project_root
     from pyproject_config_discovery import (
-        ancestor_directories,
         find_mypy_config,
     )
 except ModuleNotFoundError:
@@ -25,7 +24,6 @@ except ModuleNotFoundError:
         sys.path.insert(0, _validators_directory)
     from project_roots import enclosing_project_root
     from pyproject_config_discovery import (
-        ancestor_directories,
         find_mypy_config,
     )
 
@@ -50,7 +48,6 @@ except ModuleNotFoundError:
 
 __all__ = [
     "MypyResult",
-    "ancestor_directories",
     "check_mypy_available",
     "find_module_resolution_root",
     "find_mypy_config",

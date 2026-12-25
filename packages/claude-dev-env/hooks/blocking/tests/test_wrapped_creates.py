@@ -18,7 +18,7 @@ def _unplaced_create_arguments(
 def test_should_give_each_unplaced_create_the_words_of_the_command_that_runs_it() -> None:
     command = 'bash -c "cd sub && gh -R o/r pr create --repo a/b"'
     assert unplaced_creates(command, []) == [
-        (("--repo", "a/b", "-R", "o/r"), ("gh", "-R", "o/r", "pr", "create", "--repo", "a/b"))
+        (("--repo", "a/b"), ("gh", "-R", "o/r", "pr", "create", "--repo", "a/b"))
     ]
 
 

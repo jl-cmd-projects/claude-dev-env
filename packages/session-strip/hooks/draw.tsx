@@ -5,7 +5,8 @@ import { isOpen, pageSize, pressClose, pressMove, showMore, shownOf } from './dr
 import type { Shown } from './drill.ts'
 import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
-import { cellsOf, clipCells, rowsTaken } from './text.ts'
+import { rowsWanted } from './strip.ts'
+import { cellsOf, clipCells } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -81,7 +82,7 @@ function moveButton(table: Table, scene: Scene, move: MoveView, width: number): 
   return marked(table, isTerminal ? GAP : 0, MARKS[move.mark], <Button key={`move:${move.id}`} plain label={label} dimColor={move.mark === 'planned'} onPress={press(pressMove(move.id))} />)
 }
 
-const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + rowsTaken(step.title, width), 0)
+const heightOf = (steps: readonly StepView[], width: number): number => steps.reduce((sum, step) => sum + rowsWanted({ text: step.title, tone: 'step' }, width), 0)
 
 type Fitting = Shown & { isCut: boolean }
 
@@ -148,12 +149,15 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
   return (
     <Box key="moves" flexDirection="column">
       <Box gap={GAP} alignItems="flex-end">
-        {moves.map(move => (
-          <Box flexDirection="column" width={cellsFor(move.label)}>
-            {bar(table, scene, stepMarksOf(move), cellsFor(move.label))}
-            {moveButton(table, scene, move, cellsFor(move.label))}
-          </Box>
-        ))}
+        {moves.map(move => {
+          const width = cellsFor(move.label)
+          return (
+            <Box flexDirection="column" width={width}>
+              {bar(table, scene, stepMarksOf(move), width)}
+              {moveButton(table, scene, move, width)}
+            </Box>
+          )
+        })}
         {isGoalBeside && goalWords}
       </Box>
       {!isGoalBeside && goalWords}
