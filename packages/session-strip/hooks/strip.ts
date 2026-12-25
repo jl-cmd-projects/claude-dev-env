@@ -220,7 +220,7 @@ function headline(state: State, isWorking: boolean): string {
 
 const MOST_TOLD_ROWS = 3
 const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive']
-const WIDE = /[\u2e80-\ud7ff\uf900-\uffef]|\p{Extended_Pictographic}/u
+const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}/u
 const ZERO = /[\p{Mn}\ufe0f\u200d]/u
 
 const cellWidth = (char: string): number => (ZERO.test(char) ? 0 : WIDE.test(char) ? 2 : 1)
@@ -283,8 +283,8 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
 
 export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
   const state = hiddenAgain(saved)
-  const top: Words[] = [{ text: headline(state, isWorking), tone: 'headline' }]
-  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  const top: Words[] = maxRows === 1 && state.ask ? [{ text: `→ ${state.ask}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
+  if (state.ask && maxRows !== 1) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
   const bottom: Words[] = []
   if (isArchivable) bottom.push({ text: 'Archive', tone: 'archive' })
   if (told) bottom.push({ text: told, tone: 'told' })

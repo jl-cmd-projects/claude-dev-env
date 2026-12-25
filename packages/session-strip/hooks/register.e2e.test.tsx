@@ -327,10 +327,16 @@ test('a wrapped question gets enough maxLines at 35 and 45 columns', async ($, o
   })
   const todos = [1, 2, 3, 4].map(n => ({ content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending', activeForm: `Step ${n}` }))
   await $.tool.call({ tool: 'TodoWrite', todos } as never)
-  await $.turn.complete({ answer: 'Which configuration authentication architecture middleware?', reason: 'answer' } as never)
-  const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 5, bodyColumns: 35 } })
-  const askNode = await ui.find({ type: 'Text', text: /Which configuration/ })
-  expect(askNode).toBeDefined()
-  expect(Number(askNode?.props?.maxLines)).toBeGreaterThanOrEqual(3)
-  await ui.unmount()
+  const cases = [
+    [35, 'Which configuration authentication architecture middleware?', /Which configuration/],
+    [45, 'Should we migrate configuration authentication architecture middleware deployment?', /Should we migrate/],
+  ] as const
+  for (const [bodyColumns, answer, pattern] of cases) {
+    await $.turn.complete({ answer, reason: 'answer' } as never)
+    const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 5, bodyColumns } })
+    const askNode = await ui.find({ type: 'Text', text: pattern })
+    expect(askNode).toBeDefined()
+    expect(Number(askNode?.props?.maxLines)).toBeGreaterThanOrEqual(3)
+    await ui.unmount()
+  }
 })

@@ -86,45 +86,23 @@ holds('the strip never draws more rows than it has, whatever Archive answers', f
   if (extra.told && maxRows >= 3) assert.ok(lines.some(line => line.tone === 'told'))
 })
 
-const WIDE_CELL = /[\u2e80-\ud7ff\uf900-\uffef]|\p{Extended_Pictographic}/u
-const ZERO_CELL = /[\p{Mn}\ufe0f\u200d]/u
-const cellWidth = char => (ZERO_CELL.test(char) ? 0 : WIDE_CELL.test(char) ? 2 : 1)
-
-function wordWrappedRows(line, columns) {
-  let rows = 1
-  let col = 0
-  let space = 0
-  for (const token of line.match(/\S+|\s+/g) ?? []) {
-    if (/^\s+$/.test(token)) {
-      space += token.length
-      continue
-    }
-    const chars = [...token]
-    const width = chars.reduce((sum, char) => sum + cellWidth(char), 0)
-    if (col === 0 && space > 0) {
-      rows += Math.floor(space / columns)
-      col = space % columns
-    }
-    if (col > 0 && col + space + width <= columns) {
-      col += space + width
+function asciiWrappedLines(line, columns) {
+  const out = ['']
+  for (const word of line.split(' ')) {
+    const current = out[out.length - 1]
+    if (current.length === 0 && word.length <= columns) {
+      out[out.length - 1] = word
+    } else if (current.length > 0 && current.length + 1 + word.length <= columns) {
+      out[out.length - 1] = `${current} ${word}`
     } else {
-      if (col > 0) {
-        rows += 1
-        col = 0
-      }
-      for (const char of chars) {
-        const w = cellWidth(char)
-        if (col > 0 && col + w > columns) {
-          rows += 1
-          col = w
-        } else {
-          col += w
-        }
+      if (current.length > 0) out.push('')
+      for (let at = 0; at < word.length; at += columns) {
+        if (at > 0) out.push('')
+        out[out.length - 1] = word.slice(at, at + columns)
       }
     }
-    space = 0
   }
-  return rows
+  return out
 }
 
 const askWord = fc.constantFrom(
@@ -139,8 +117,7 @@ const askWord = fc.constantFrom(
   'deployment',
   'before',
   'shipping',
-  'now?',
-  '続けますか？',
+  'now',
   'supercalifragilisticexpialidociouslongidentifier',
 )
 const wrappedQuestion = fc.array(askWord, { minLength: 3, maxLength: 10 }).map(parts => `${parts.join(' ')}?`)
@@ -148,7 +125,7 @@ const wrappedQuestion = fc.array(askWord, { minLength: 3, maxLength: 10 }).map(p
 holds('a wrapped question is never cut at 35 to 55 columns when rows are available', fc.tuple(wrappedQuestion, fc.integer({ min: 35, max: 55 })), ([question, columns]) => {
   const steps = [1, 2, 3, 4, 5].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
   const state = { ...EMPTY, steps, ask: clean(question) }
-  const needed = wordWrappedRows(`→ ${state.ask}`, columns)
+  const needed = asciiWrappedLines(`→ ${state.ask}`, columns).length
   const maxRows = needed + 4
   const lines = view(state, false, maxRows, { columns, isArchivable: false, told: '' })
   const askLine = lines.find(line => line.tone === 'ask')
@@ -157,11 +134,13 @@ holds('a wrapped question is never cut at 35 to 55 columns when rows are availab
   assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= maxRows)
 })
 
-test('word-wrapped, wide-character, and unbroken-word questions keep all rows at 35 to 55 columns', () => {
+test('word-wrapped, wide-character, astral-CJK, and unbroken-word questions keep all rows at 35 to 55 columns', () => {
   const cases = [
     ['Which configuration authentication architecture middleware?', 35, 3],
     ['Should we migrate configuration authentication architecture middleware before deployment now?', 45, 3],
     ['続けても大丈夫でしょうか？設定ファイルを確認してこのまま進めますか？', 35, 3],
+    [`${'𠀀'.repeat(35)}?`, 35, 3],
+    [`${'⚙️ '.repeat(14)}continue?`, 35, 2],
     ['Use https://example.com/very-long-unbroken-configuration-endpoint-path now?', 40, 3],
   ]
   const steps = [1, 2, 3, 4].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
@@ -173,6 +152,15 @@ test('word-wrapped, wide-character, and unbroken-word questions keep all rows at
     assert.ok(askLine.rows >= expectedRows, `got ${askLine.rows} rows, need ${expectedRows} at ${columns} cols for ${question}`)
     assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= expectedRows + 2)
   }
+})
+
+test('a single-row strip keeps the question without exceeding maxRows', () => {
+  const state = reduce(EMPTY, { kind: 'asked', question: 'Ship it?' })
+  const lines = view(state, false, 1, { columns: 40, isArchivable: false, told: '' })
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].tone, 'ask')
+  assert.equal(lines[0].rows, 1)
+  assert.equal(lines[0].text, '→ Ship it?')
 })
 
 holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {

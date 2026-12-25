@@ -454,8 +454,11 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a refused Archive says why', refused)
 
-  const rowsDrawn = tree =>
-    buttonsIn(tree).length + nodesOf(tree).filter(node => node.type === 'Text').reduce((rows, node) => rows + Math.min(node.props?.maxLines ?? Infinity, node.children.join('').split('\n').length), 0)
+  const rowsDrawn = tree => {
+    const texts = nodesOf(tree).filter(node => node.type === 'Text')
+    assert.ok(texts.every(node => Number.isInteger(node.props?.maxLines) && node.props.maxLines >= 1))
+    return buttonsIn(tree).length + texts.reduce((rows, node) => rows + node.props.maxLines, 0)
+  }
 
   const finishedSteps = async (t, archiveTool) => {
     const steps = calls(todos(['Build it', 'completed'], ['Test it', 'completed'], ['Ship it', 'completed']))
