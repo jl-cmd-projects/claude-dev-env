@@ -28,8 +28,9 @@ const RULES = [
   'CurrentStepShown',
 ]
 
-const items = [...TEXTS, ''].flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
-const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))]
+const made = (source, titles, statuses) => titles.flatMap(title => statuses.map(status => ({ source, title, status })))
+const items = [...made('plan', [...TEXTS, ''], [...STATUSES, 'deleted', 'paused']), ...made('task', TEXTS, STATUSES)]
+const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))].map(list => list.map(({ source, title, status }, index) => ({ id: `${source}:${index + 1}`, title, status })))
 
 const stepEvents = itemLists.map(list => ({ kind: 'listed', items: list }))
 
@@ -97,7 +98,7 @@ function walk() {
       if (seen.has(to)) continue
       seen.set(to, { from, event, note })
       queue.push(next)
-      if (seen.size > 20000) throw new Error('The reducer reaches far more states than the model allows.')
+      if (seen.size > 60000) throw new Error('The reducer reaches far more states than the model allows.')
     }
   }
   const trace = last => {

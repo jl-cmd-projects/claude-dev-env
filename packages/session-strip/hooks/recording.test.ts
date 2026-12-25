@@ -75,7 +75,7 @@ test('the task tools and the desktop plan tool are recorded as steps', async ($,
   expect(steps(now())).toEqual([['Ship it', 'in_progress']])
   await call($, { tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
   await call($, { tool: 'mcp__ccd_turn__update_plan', advance: true })
-  expect(steps(now())).toEqual([['Build it', 'completed'], ['Test it', 'in_progress']])
+  expect(steps(now())).toEqual([['Build it', 'completed'], ['Test it', 'in_progress'], ['Ship it', 'paused']])
 })
 
 test('a refused step call leaves the recorded steps as they were', async ($, on) => {
@@ -309,7 +309,7 @@ test('a last step ticked off because the turn reads done is ticked in the record
       return written
     }) as never)
   })
-  await plan($, ['Build it', 'in_progress'])
+  await call($, { tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }] })
   await endTurn($, 'Everything is built.')
   await ticked
   expect(steps(now())).toEqual([['Build it', 'completed']])

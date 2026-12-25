@@ -7,12 +7,14 @@ import { clip } from './text.ts'
 export type ToolCall = { tool?: unknown; tool_use_id?: unknown; agentId?: unknown } & Record<string, unknown>
 export type ToolAnswer = { deny?: string; result?: unknown; text?: string; isError?: boolean; isReadOnly?: boolean }
 export type PlanItem = { title: string; status: string }
+export type Listed = PlanItem & { id: string }
 
 export type PlanChange =
-  | { kind: 'planned'; items: readonly PlanItem[] }
+  | { kind: 'planned'; items: readonly PlanItem[]; isTodoList: boolean }
   | { kind: 'moved'; isAdvance: boolean; done: readonly number[]; start: number }
   | { kind: 'taskAdded'; id: string; title: string }
-  | { kind: 'taskChanged'; id: string; title: string; status: string }
+  | { kind: 'taskChanged'; id: string; title: string; status: string; isHelper: boolean }
+  | { kind: 'tasksFound'; tasks: readonly Listed[] }
 
 type Shape = { kind: ActionKind | 'by answer'; verb: string; target: string }
 
@@ -38,6 +40,7 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
 }
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion'])
 const PLAN_TOOL = '__update_plan'
+const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
 const FIELDS_LEFT_OUT = new Set(['tool', 'tool_use_id', 'agentId', 'description'])
 const ATTEMPT_KEPT = 15_000
@@ -132,17 +135,24 @@ export function questionOf(call: ToolCall): string {
 const planItems = (listed: readonly unknown[]): PlanItem[] =>
   listed.map(entry => ({ title: shown(record(entry)['content'], TITLE_LIMIT), status: text(record(entry)['status']) }))
 
+const tasksIn = (listed: readonly unknown[]): Listed[] =>
+  listed.map(record).map(task => ({ id: text(task['id']), title: shown(task['subject'], TITLE_LIMIT), status: text(task['status']) }))
+
 export function planChange(call: ToolCall, answer: ToolAnswer): PlanChange | null {
-  if (call.agentId !== undefined || isRefused(answer)) return null
   const tool = text(call.tool)
+  if (isRefused(answer) || (call.agentId !== undefined && !HELPERS_SHARE.has(tool))) return null
   if (tool.endsWith(PLAN_TOOL)) {
-    if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']) }
+    if (Array.isArray(call['items'])) return { kind: 'planned', items: planItems(call['items']), isTodoList: false }
     const done = Array.isArray(call['done']) ? call['done'].filter((position): position is number => typeof position === 'number') : []
     return { kind: 'moved', isAdvance: call['advance'] === true, done, start: typeof call['start'] === 'number' ? call['start'] : 0 }
   }
-  if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']) }
+  if (tool === 'TodoWrite' && Array.isArray(call['todos'])) return { kind: 'planned', items: planItems(call['todos']), isTodoList: true }
   if (tool === 'TaskUpdate') {
-    return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']) }
+    return { kind: 'taskChanged', id: text(call['taskId']), title: shown(call['subject'], TITLE_LIMIT), status: text(call['status']), isHelper: call.agentId !== undefined }
+  }
+  if (tool === 'TaskList') {
+    const { tasks } = record(answer.result)
+    return Array.isArray(tasks) ? { kind: 'tasksFound', tasks: tasksIn(tasks) } : null
   }
   if (tool === 'TaskCreate') {
     const task = record(record(answer.result)['task'])

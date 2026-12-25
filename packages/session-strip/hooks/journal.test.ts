@@ -12,7 +12,7 @@ const FAKE = 'FAKE-not-a-secret-0000'
 const run = (events: readonly JournalEvent[], from: Journal = EMPTY_JOURNAL): Journal => events.reduce(record, from)
 
 const asked = (goal: string, isCommand = false): JournalEvent => ({ kind: 'prompted', goal, request: goal, isCommand })
-const planned = (...statuses: string[]): JournalEvent => ({ kind: 'planned', items: statuses.map((status, index) => ({ title: `Step ${'ABCDEFGH'[index]}`, status })) })
+const planned = (...statuses: string[]): JournalEvent => ({ kind: 'planned', items: statuses.map((status, index) => ({ title: `Step ${'ABCDEFGH'[index]}`, status })), isTodoList: false })
 const started = (id: string, shape: 'look' | 'run' | 'change' | 'helper' = 'look', label = id): JournalEvent => ({ kind: 'actionStarted', id, shape, label, place: 'Code', attempt: label })
 const ended = (id: string, outcome: 'passed' | 'failed' = 'passed', shape: 'look' | 'run' | 'change' | 'helper' = 'look', helperId = ''): JournalEvent => ({ kind: 'actionEnded', id, shape, outcome, helperId })
 const task = (id: string, status: string): JournalEvent => ({ kind: 'taskChanged', id, title: '', status })
@@ -70,8 +70,8 @@ test('work done after a step completes and before the next starts gets a group o
 
 test('the same plan sent twice keeps the same step under way, steps without words included', () => {
   const items = [{ title: 'Drop it', status: 'deleted' }, { title: '', status: 'in_progress' }, { title: '', status: 'in_progress' }]
-  const once = run([{ kind: 'planned', items }])
-  expect(steps(run([{ kind: 'planned', items }], once))).toEqual(steps(once))
+  const once = run([{ kind: 'planned', items, isTodoList: false }])
+  expect(steps(run([{ kind: 'planned', items, isTodoList: false }], once))).toEqual(steps(once))
 })
 
 test('bug 6: one task at a time is under way', () => {
@@ -217,7 +217,7 @@ test('a call that failed stays failed when its helper passes later', () => {
 test('the desktop plan tool moves steps by place, and old work stays when the plan is replaced', () => {
   const advanced = run([planned('in_progress', 'pending'), started('make', 'run'), { kind: 'moved', isAdvance: true, done: [], start: 0 }])
   expect(steps(advanced)).toEqual(['completed Step A', 'in_progress Step B'])
-  const replaced = run([{ kind: 'planned', items: [{ title: 'Write the notes', status: 'in_progress' }] }], advanced)
+  const replaced = run([{ kind: 'planned', items: [{ title: 'Write the notes', status: 'in_progress' }], isTodoList: false }], advanced)
   expect(steps(replaced)).toEqual(['completed Step A', 'in_progress Write the notes'])
   expect(replaced.steps[0]?.origin).toBe('past')
 })
@@ -249,7 +249,7 @@ test('the record hides every text it is handed, task ids used as words included'
   const said = `password=${FAKE}`
   const journal = run([
     { kind: 'prompted', goal: said, request: said, isCommand: false },
-    { kind: 'planned', items: [{ title: said, status: said }] },
+    { kind: 'planned', items: [{ title: said, status: said }], isTodoList: false },
     { kind: 'taskAdded', id: said, title: said },
     { kind: 'taskChanged', id: said, title: said, status: 'in_progress' },
     { kind: 'actionStarted', id: 'a', shape: 'run', label: said, place: said, attempt: said },
