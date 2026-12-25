@@ -234,8 +234,8 @@ def file_findings(
         text: Current file text.
         ratchet_prior_text: Prior text when the CI ratchet applies, else None.
             A changed file reports only the prose findings its prior text
-            lacked. A reworded line that holds no more words than the line it
-            replaces is not reported. An unchanged or new file reports every
+            lacked. A reworded line that holds no more words than the prior
+            line is not reported. An unchanged or new file reports every
             prose finding.
 
     Returns:
