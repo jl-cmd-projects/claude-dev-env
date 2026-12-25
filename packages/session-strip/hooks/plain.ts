@@ -99,6 +99,7 @@ const DROPPED = new Set([...ARTICLES, 'just', 'please'])
 const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
 const FEWEST_KEPT = 2
+const HALF_SAID = /^(?:all|any|every|never|no|none|not|nothing|\w+n't)$/i
 
 const isJoining = (word = ''): boolean => CONNECTORS.has(word.toLowerCase()) || ARTICLES.has(word.toLowerCase())
 const isHanging = (word = ''): boolean => isJoining(word) || SUBCLAUSE.has(word.toLowerCase()) || word.toLowerCase() === 'it'
@@ -109,7 +110,7 @@ function cutToFit(words: readonly string[], most: number): string {
   const cut = words.slice(0, most)
   const joint = cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase()))
   const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
-  while (kept.length > 1 && isHanging(kept.at(-1))) kept.pop()
+  while (kept.length > 1 && (isHanging(kept.at(-1)) || HALF_SAID.test(kept.at(-1) ?? ''))) kept.pop()
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
@@ -155,7 +156,7 @@ const CARRY_ON = `^(?:please )?(?:(?:continue|proceed|carry on|go on|keep (?:goi
 const NUDGE = new RegExp(`${CARRY_ON}[.!]*$`, 'i')
 const PAST_NUDGE = new RegExp(String.raw`${CARRY_ON}(?:[.,;!]+\s+|\s+(?=(?:then|and|also)\b))(?:(?:then|and|also|now)\s+)*`, 'i')
 
-export const isFollowUp = (said: string): boolean => wordCount(said) < FEWEST_WORDS || NUDGE.test(said.trim())
+export const isFollowUp = (said: string): boolean => (wordCount(said) < FEWEST_WORDS && !instruction(said)) || NUDGE.test(said.trim())
 
 const EMPTY_WORDS = new Set(
   'a an the it its this that these those and or to of in on for with how up is are be if into out about find finding found check checking checked make making made build building change changing setup set read reading look looking understand understanding get getting do doing start starting started work working works task tasks thing things stuff job code file files project feature features step steps test testing tests done sure new more some helper helpers'.split(' '),
