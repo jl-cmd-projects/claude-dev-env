@@ -152,7 +152,7 @@ function enabledCodexPlugins(configText) {
     return [...pluginsByKey.values()];
 }
 
-function parseSemver(versionName) {
+export function parseSemver(versionName) {
     const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/u.exec(versionName);
     if (!match) return null;
     return {
@@ -161,7 +161,7 @@ function parseSemver(versionName) {
     };
 }
 
-function compareVersions(left, right) {
+export function compareVersions(left, right) {
     const leftSemver = parseSemver(left);
     const rightSemver = parseSemver(right);
     if (leftSemver && rightSemver) {

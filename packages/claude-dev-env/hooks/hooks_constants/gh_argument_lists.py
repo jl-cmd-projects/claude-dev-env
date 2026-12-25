@@ -27,6 +27,7 @@ from hooks_constants.gh_api_budget_gate_constants import (
     OPTION_PREFIX,
     POWERSHELL_ASSIGNMENT_PREFIX_LENGTH,
     POWERSHELL_VARIABLE_PATTERN,
+    SUBSHELL_END_CHARACTER,
     WATCH_DEFAULT_INTERVAL_SECONDS,
     WATCH_LONG_INTERVAL_OPTION_PREFIX,
     WATCH_PROGRAM_NAME,
@@ -104,8 +105,38 @@ def _brace_split_tokens(token: str) -> list[str]:
     ]
 
 
+def _split_after_subshell_close(all_tokens: list[str]) -> list[list[str]]:
+    all_expanded_tokens = [
+        each_part
+        for each_token in all_tokens
+        for each_part in (
+            [SUBSHELL_END_CHARACTER] * len(each_token)
+            if each_token and not each_token.strip(SUBSHELL_END_CHARACTER)
+            else [each_token]
+        )
+    ]
+    if SUBSHELL_END_CHARACTER not in all_expanded_tokens:
+        return [all_expanded_tokens]
+    all_segments: list[list[str]] = []
+    start_index = 0
+    index = 0
+    while index < len(all_expanded_tokens):
+        if all_expanded_tokens[index] == SUBSHELL_END_CHARACTER:
+            while (
+                index + 1 < len(all_expanded_tokens)
+                and all_expanded_tokens[index + 1] == SUBSHELL_END_CHARACTER
+            ):
+                index += 1
+            all_segments.append(all_expanded_tokens[start_index : index + 1])
+            start_index = index + 1
+        index += 1
+    if start_index < len(all_expanded_tokens):
+        all_segments.append(all_expanded_tokens[start_index:])
+    return all_segments
+
+
 def brace_split_segments(all_segment_tokens: list[str]) -> list[list[str]]:
-    """Return one segment split at each glued ``{``, so ``{gh run view 1}`` runs gh.
+    """Return one segment split at each glued ``{`` and trailing ``)`` before another command.
 
     Each new segment starts with its ``{``, the way a ``{`` the pipeline
     parser splits at opens the next segment in ``gh_shell_loop_scan``.
@@ -120,7 +151,12 @@ def brace_split_segments(all_segment_tokens: list[str]) -> list[list[str]]:
         if each_part == BLOCK_START_CHARACTER:
             all_segments.append([])
         all_segments[-1].append(each_part)
-    return [each_segment for each_segment in all_segments if each_segment]
+    return [
+        each_split
+        for each_segment in all_segments
+        if each_segment
+        for each_split in _split_after_subshell_close(each_segment)
+    ]
 
 
 def all_gh_call_argument_lists(command: str, is_inside_watch: bool = False) -> list[list[str]]:
@@ -133,7 +169,7 @@ def all_gh_call_argument_lists(command: str, is_inside_watch: bool = False) -> l
     ]
 
 
-def _tokens_past_assignment(all_segment_tokens: list[str]) -> list[str]:
+def tokens_past_assignment(all_segment_tokens: list[str]) -> list[str]:
     """Return a segment's tokens past a leading PowerShell ``$name =`` prefix.
 
     ::
@@ -158,7 +194,7 @@ def _segment_gh_argument_lists(
 ) -> list[list[str]]:
     """Return the arguments of the gh call one segment runs, directly, as an assigned value, or through ``watch``."""
     program_name, all_arguments = segment_program_and_arguments(
-        _tokens_past_assignment(all_segment_tokens)
+        tokens_past_assignment(all_segment_tokens)
     )
     normalized_program_name = program_name.lower()
     if normalized_program_name == GH_PROGRAM_NAME:

@@ -45,22 +45,6 @@ export function clipCells(said: string, cells: number): string {
   return `${kept.join('').trimEnd()}…`
 }
 
-export function rowsTaken(said: string, columns: number): number {
-  let rows = 1
-  let filled = 0
-  for (const word of said.split(' ')) {
-    const cells = cellsOf(word)
-    if (filled > 0 && filled + 1 + cells > columns) {
-      rows += 1
-      filled = 0
-    }
-    filled += cells + (filled > 0 ? 1 : 0)
-    rows += Math.ceil(filled / columns) - 1
-    filled = filled > columns ? filled % columns || columns : filled
-  }
-  return rows
-}
-
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
 const FEWEST_WORDS = 6

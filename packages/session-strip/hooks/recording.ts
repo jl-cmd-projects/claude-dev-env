@@ -37,6 +37,10 @@ export async function recorded($: EngineInterface): Promise<Journal> {
   return read($, journal)
 }
 
+export async function recorded($: EngineInterface): Promise<Journal> {
+  return read($, journal)
+}
+
 async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
   await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
 }
