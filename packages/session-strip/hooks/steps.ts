@@ -54,11 +54,21 @@ function onlyUnderWay(step: RecordStep, stepId: string): RecordStep {
   return { ...step, status: step.origin === 'grouped' ? 'completed' : 'paused' }
 }
 
+function interruptedBy(journal: Journal, step: RecordStep, stepId: string): boolean {
+  if (stepId !== '' && !isTask({ id: stepId })) return false
+  const isPutDown = step.id === journal.currentStepId && step.origin === 'plan' && !isTask(step) && isInHand(journal, step)
+  return step.isInterrupted === true || (stepId !== '' && isPutDown)
+}
+
+function withInterrupted({ isInterrupted: _, ...step }: RecordStep, isInterrupted: boolean): RecordStep {
+  return isInterrupted ? { ...step, isInterrupted } : step
+}
+
 export function enter(journal: Journal, stepId: string): Journal {
   const isStale = stepId !== journal.currentStepId && journal.now.age > 0
   return {
     ...journal,
-    steps: journal.steps.map(step => onlyUnderWay(step, stepId)),
+    steps: journal.steps.map(step => withInterrupted(onlyUnderWay(step, stepId), interruptedBy(journal, step, stepId))),
     currentStepId: stepId,
     now: isStale ? EMPTY_JOURNAL.now : journal.now,
     doing: stepId === journal.currentStepId ? journal.doing : '',
