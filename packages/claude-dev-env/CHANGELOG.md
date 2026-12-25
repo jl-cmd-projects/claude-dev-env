@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.222.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.2...claude-dev-env-v8.222.0) (2026-12-25)
+
+
+### Features
+
+* **skills:** give every session the command that shows a mod in the desktop app ([#3270](https://github.com/jl-cmd-projects/claude-dev-env/issues/3270)) ([8c2476b](https://github.com/jl-cmd-projects/claude-dev-env/commit/8c2476b6b3bffb4ccde7ce888cba86d5625eea84))
+
 ## [8.221.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.1...claude-dev-env-v8.221.2) (2026-12-25)
 
 
