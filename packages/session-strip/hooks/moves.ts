@@ -1,4 +1,5 @@
 import type { Action, Journal } from '../types'
+import { specificWords } from './plain.ts'
 import { STEP_WORDS, actionsOf, givenName, isPlanStep, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -87,9 +88,14 @@ function actAfter(act: number, action: Action): number {
   return action.kind === 'run' && act !== UNDERSTAND ? CHECK : act
 }
 
+function isEachWordNew(names: readonly string[]): boolean {
+  const words = names.flatMap(name => [...new Set(specificWords(name))])
+  return new Set(words).size === words.length
+}
+
 function actNames(journal: Journal): readonly string[] {
   const named = journal.moves.filter(move => move.stepIds.length === 0).map(move => givenName(move.label, STEP_WORDS)).filter(Boolean)
-  return named.length === MOVES && new Set(named).size === MOVES ? named : ACTS
+  return named.length === MOVES && isEachWordNew(named) ? named : ACTS
 }
 
 function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {

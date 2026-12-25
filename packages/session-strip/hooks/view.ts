@@ -12,7 +12,7 @@ const GOAL_WORDS = 8
 
 const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
-const STATUS_WORD = /^(?:\d|(?:none|nothing|no|yes|thanks|thank you|let me|let's see|ok(?:ay)?|sounds good|ready|i'm|i've|we're|it's|that's|all|\w+(?: \w+)? (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b)/i
+const STATUS_WORD = /^(?:\d|(?:none|nothing|no|yes|thanks|thank you|let me|let's see|ok(?:ay)?|sounds good|ready|i'm|i've|we're|it's|that's|all|(?!(?:check|confirm|ensure|make|see|test|verify) )\w+(?: \w+)? (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b)/i
 const FINISHING = 'Finishing up'
 const WORKING = 'Working on your request'
 

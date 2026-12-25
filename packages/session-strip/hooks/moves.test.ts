@@ -81,7 +81,24 @@ test('a command, a file, a count or a chat message never names a move or the goa
   }
   expect(labels(run([planned(['Tests: 3 of 5', 'in_progress'])]))).toEqual(['Tests'])
   expect(labels(run([planned(['Run security checks', 'in_progress'])]))).toEqual(['Run security checks'])
+  expect(labels(run([planned(['Fix 3 failing tests', 'in_progress'])]))).toEqual(['Fix failing tests'])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
+})
+
+test('a check that something works keeps its name', () => {
+  for (const title of ['Verify tests pass', 'Check login works', 'Make tests pass', 'Make login work']) expect(labels(run([planned([title, 'in_progress'])]))).toEqual([title])
+  for (const said of ['Make sure the login page works on mobile', 'Make sure users can log in', 'Verify the login form works', 'Continue working on the pricing page']) expect(goalOf(run([asked(said)]))).toBe(said)
+})
+
+test('a cut never leaves a name that says nothing', () => {
+  for (const title of ['Set up Next.js project', 'Set up docker', 'Clean up package.json', 'Take a look at src/auth.ts', 'Check if it works', 'Find out why login failed']) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, 'The whole job'])
+  expect(labels(run([planned(['Fix the page that is broken', 'in_progress'])]))).toEqual(['Fix page'])
+})
+
+test('a noun with news about it never becomes the goal', () => {
+  for (const news of ['Build takes forever now', 'Profile page crashes on load', 'Search returns nothing at all', 'Deploy took too long', 'Query takes ten seconds', 'Review came back clean'])
+    expect([news, goalOf(run([asked(news)]))]).toEqual([news, ''])
+  for (const said of ['Update dependencies to latest versions', 'Build signup pages for shops', 'Search for cheap flights']) expect(goalOf(run([asked(said)]))).toBe(said)
 })
 
 test('a message that only says to carry on keeps the goal, and small talk never becomes one', () => {
@@ -165,12 +182,14 @@ test('with no plan each move holds only its own steps, named by their most commo
   expect(marks(run([asked('Rebuild the page footer today')], changed))).toEqual(['now', 'planned', 'planned'])
 })
 
-test('names from the small model replace the three actions only when all three differ and name no file', () => {
+test('names from the small model replace the three actions only when they share no word and name no file', () => {
   const withNames = (...names: string[]): string[] => labels({ ...run([asked('Fix the signup form')]), moves: names.map(label => ({ label, stepIds: [] })) })
-  expect(withNames('Find the bug', 'Fix the form', 'Try the form')).toEqual(['Find bug', 'Fix form', 'Try form'])
+  expect(withNames('Find the bug', 'Fix the form', 'Try on phone')).toEqual(['Find bug', 'Fix form', 'Try on phone'])
+  expect(withNames('Read signup form', 'Fix signup form', 'Test signup form')).toEqual(ACTS)
+  expect(withNames('Fix login page', 'Fix signup form', 'Fix home screen')).toEqual(ACTS)
   expect(withNames('Fix it', 'Fix it', 'Fix it')).toEqual(ACTS)
-  expect(withNames('Find bug', 'Fix form', 'Try form', 'Find bug')).toEqual(ACTS)
-  expect(withNames('Read a.ts', 'Fix the form', 'Try the form')).toEqual(ACTS)
+  expect(withNames('Find bug', 'Fix form', 'Try on phone', 'Ship page')).toEqual(ACTS)
+  expect(withNames('Read a.ts', 'Fix the form', 'Try on phone')).toEqual(ACTS)
   expect(withNames('Fix the form')).toEqual(ACTS)
 })
 
