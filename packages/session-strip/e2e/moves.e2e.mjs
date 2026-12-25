@@ -95,6 +95,8 @@ describe('live now line', { concurrency: 8 }, () => {
     await share.session.reads('⚙️ I am working Fixing signup form on phones ▶ Fix 3 of 7 tests', WORKING)
     for (const [title, line] of [
       ['Check the last 20 commits', 'Checking last commits'],
+      ['Fix the 1 failing test', 'Fixing failing test'],
+      ['Fix three of the seven bugs', 'Fixing signup form on phones'],
       ['Fix the remaining 7 errors', 'Fixing remaining errors'],
       ['Fix the 2 bugs and 3 typos', 'Fixing bugs and typos'],
       ['Delete 1,200 rows', 'Deleting rows'],

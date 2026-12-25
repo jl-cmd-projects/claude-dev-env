@@ -114,7 +114,8 @@ function cutToFit(words: readonly string[], most: number): string {
 
 const COUNTED = /^\d[\d,]*[km]?\+?$/i
 const MEASURE = /^(?:second|minute|hour|day|week|month|year|pixel|point|percent)s?\W*$/i
-const COUNT_WORD = /^(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen)$/i
+const COUNT_NAMES = 'two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen'
+const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
 
 const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
 
@@ -127,7 +128,8 @@ function isCount(words: readonly string[], index: number): boolean {
   const word = words[index] ?? ''
   if (index === words.length - 1 || MEASURE.test(words[index + 1] ?? '') || !(COUNTED.test(word) || COUNT_WORD.test(word))) return false
   const isAfterVerb = COUNTED.test(word) && isVerb(words[words[index - 1] === 'all' ? index - 2 : index - 1])
-  return isAfterVerb || countsMany(words.slice(index + 1))
+  const isOnlyOne = word === '1' && DETERMINER.test(words[index - 1] ?? '')
+  return isAfterVerb || isOnlyOne || countsMany(words.slice(index + 1))
 }
 
 export function fewWords(said: string, most: number): string {
@@ -141,7 +143,7 @@ const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|d
 const NAMED_FILE = /^["'“(]*(?:(?:[Bb]rew|[Cc]addy|[Dd]ocker|[Gg]em|[Jj]enkins|[Mm]ake|[Pp]ip|[Pp]roc|[Rr]ake|[Vv]agrant)file|README|CHANGELOG|LICENSE)["'”).,;:!]*$/
 const RUNS = /^(?:run|rerun|execute|invoke|running|executing|invoking)$/i
 const RUNNABLE = /^(?:audits?|benchmarks?|campaigns?|checks?|demos?|evals?|experiments?|jobs?|migrations?|models?|payroll|reports?|reviews?|scripts?|suites?|surveys?|tests)\W*$/i
-const COUNT = /(?<![\p{L}\p{N}])\d+\s*(?:of|\/)\s*(?:(?:the|my|our|your|these|those)\s+)?\d+(?![\p{L}\p{N}])/iu
+const COUNT = new RegExp(`(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
 
 function isBareCommand([verb = '', next = '', ...others]: readonly string[]): boolean {
