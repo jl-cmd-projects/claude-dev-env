@@ -1,6 +1,6 @@
 import type { State, Status, Step } from '../types'
 import type { Listed } from './calls.ts'
-import { HIDDEN, closingPart, redact } from './redact.ts'
+import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
@@ -43,7 +43,6 @@ const NAMES_SHOWN = 2
 const FAILING_LIMIT = 80
 const SCHEDULED = 'a scheduled check'
 const SCANNED = 400
-const SECRET_LIKE = /(?<![a-z])(?:pin|pass|auth)(?![a-z])|password|passwd|passphrase|passcode|pwd|secret|token|credential|cookie|bearer|authorization|private[ _-]?key|api[ _-]?key|access[ _-]?key|:\/\/\S{0,200}@|:\/\/[^\s/:]{0,200}:(?!\d)|(?:^|\s)-(?:u|p)(?!\s)\S|(?:^|\s)--?user\b|(?:sshpass|mysql\w{0,8}|mariadb)\b.{0,200}\s-p|\s-u\s{1,8}\S{1,100}:|\b(?:sk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{8}|(?=[A-Za-z0-9+_=]{0,19}\d)[A-Za-z0-9+_=]{20}|\w\s?=\s?\S/i
 const TERMINAL_CODE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g
 const STRING_CODE = /(?:\u001bP|\u0090)[^\u001b\u009c]*|\u001b(?:[$-/]+[0-~]?|\\)/g
 const WRAPPED_FOR_TMUX = /(?:\u001bP|\u0090)tmux;(?:[^\u001b\u0090\u009c]|\u001b\u001b)*(?:\u001b\\|\u009c|$)/g
@@ -192,9 +191,8 @@ const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE,
 const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
 const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
 const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
-const looksSecret = (name: string): boolean => SECRET_LIKE.test(name) || redact(name) !== name
 
-export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(looksSecret) ? '' : unwrapped(saved))
+export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
 
 const MOST_REMEMBERED = 500
 
@@ -228,13 +226,15 @@ function headline(state: State, isWorking: boolean): string {
   return now === 'waiting' && state.waitingOn ? `⏳ Waiting on: ${state.waitingOn}` : HEADLINES[now]
 }
 
+export const FEWEST_ROWS = 2
+
 export function view(saved: State, isWorking: boolean, maxRows: number): Line[] {
   const state = hiddenAgain(saved)
   const steps = shownSteps(state.steps)
   const top: Line[] = [{ text: headline(state, isWorking), tone: 'headline' }]
   const asked = askedOf(state)
   if (asked) top.push({ text: `→ ${asked}`, tone: 'ask' })
-  return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
+  return [...top, ...fitted(steps, Math.max(FEWEST_ROWS, maxRows) - top.length)]
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])
@@ -250,7 +250,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function shortName(safe: string): string {
   let limit = NAME_LIMIT
-  while (looksSecret(clip(safe, limit))) limit -= 1
+  while (mayHoldASecret(clip(safe, limit))) limit -= 1
   return clip(safe, limit)
 }
 
@@ -268,7 +268,7 @@ export function nameFrom(said: string, command: string): string {
     repeats(plain(said), ranPlain) ||
     repeats(uncoloured(said), uncoloured(command.replace(TITLE_START, ' '))) ||
     repeats(visible(said), visible(command))
-  return isFromCommand || readings(said).some(looksSecret) ? '' : unwrapped(said)
+  return isFromCommand || readings(said).some(mayHoldASecret) ? '' : unwrapped(said)
 }
 
 function taskName(task: unknown): string {

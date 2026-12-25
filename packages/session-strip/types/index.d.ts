@@ -33,6 +33,7 @@ export type RecordStep = {
   learned: string
   isFromBefore?: boolean
   isInterrupted?: boolean
+  isFromLastAsk?: boolean
   aside?: '' | 'now' | 'before'
 }
 export type Now = { sentence: string; age: number }
@@ -41,6 +42,8 @@ export type Journal = {
   ask: number
   request: string
   goal: string
+  isGoalUnclear?: boolean
+  asked: string
   adds: string
   moves: readonly Move[]
   now: Now
@@ -55,9 +58,10 @@ export type Journal = {
   serial: number
   actionBefore?: string
 }
+export type Drill = { moveId: string; stepId: string; partId: string; runId: string; actionId: string; pages: number; dotPages: number; isAskOpen: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; canArchive: boolean; notice: string; sessions: Shaped<readonly OtherSession[]> }
+    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; drill: Drill; canArchive: boolean; notice: string; sessions: Shaped<readonly OtherSession[]> }
   }
 }

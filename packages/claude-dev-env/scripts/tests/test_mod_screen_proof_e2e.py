@@ -147,6 +147,13 @@ _LEADING_LINES_THAT_LOAD_NO_FILE = (
     "import words from 'words' with { /* } */ 'type': 'json', // }\n}",
     "import { type 'a-row' as Row, type as } from './quoted-type.ts'",
     "// a row\u2028/*\nimport './separated.ts'\n*/",
+    "import './rows\\u002fa/../escaped-slash.ts'",
+    "import './rows/a.ts?b/../../asked.ts'",
+    "import './rows/a.ts#b/../../marked-off.ts'",
+    "import './rows/%2e%2e/../../coded-dots.ts'",
+    "import './rows//../doubled.ts'",
+    "import './rows//nested/../../doubled-twice.ts'",
+    "import './\t./../tabbed.ts'",
 )
 _LEADING_LINES_THAT_LOAD_A_FILE = (
     "import type from './named-type.ts'",
@@ -161,6 +168,12 @@ _LEADING_LINES_THAT_LOAD_A_FILE = (
     "export * as 'all rows' from './spread-as.ts'",
     "import { 'draw-row' as row, default as line, } from './quoted-name.ts'",
     "import bar, * as bars from './starred.ts'",
+    "import { join } from 'node:p\\u0061th'\nimport './escaped-path.ts'",
+    "import { 'a\\\nrow' as cell } from './continued.ts'",
+    "import cafe\u0301, { nai\u0308ve } from './marked.ts'",
+    "import type\u0301 from './marked-type.ts'",
+    "import './/two-slashes.ts'",
+    "import './/nested/../stepped.ts'",
 )
 _FILES_THAT_LOAD_NO_FILE = (
     "export default {}\nfrom\n'./default.ts'",
@@ -168,6 +181,8 @@ _FILES_THAT_LOAD_NO_FILE = (
     "const quoted = (text) => `'${text.replace(/'/g, `'\\\\''`)}'`\n// import './quoted.ts'",
     "/* import './closed.ts' */",
     "export {}\n'./bare.ts'",
+    "import t\\u0079pe { Row } from './escaped-type.ts'",
+    "import { t\\u0079pe Row } from './escaped-row-type.ts'",
 )
 _TEXT_FILE = "import './worded.ts'"
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"
@@ -224,7 +239,9 @@ def test_should_refuse_an_unreviewed_file_and_a_test_that_draws_or_stands_in(
 
 
 def _files_named_in(all_lines: tuple[str, ...]) -> dict[str, str]:
-    all_names = re.findall(r"['\"]\./([\w-]+\.ts)['\"]", "\n".join(all_lines))
+    all_names = re.findall(
+        r"['\"]\./(?:[^'\"]*/)?([\w-]+\.ts)['\"]", "\n".join(all_lines)
+    )
     return {
         f"packages/strip/hooks/{each}": "createCanvas(320, 40)" for each in all_names
     }

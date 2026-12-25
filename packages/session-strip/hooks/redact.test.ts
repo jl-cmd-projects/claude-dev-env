@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, redact, redactHead, redactUpTo } from './redact.ts'
+import { closingPart, closingRead, mayHoldASecret, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
-import { clip } from './text.ts'
+import { clip, closingSentences } from './text.ts'
 
 const joined = (...parts: string[]): string => parts.join('')
 const MIXED = 'a1B2c3D4e5'
@@ -217,12 +217,82 @@ const SYMBOL_KEYS = [
   `config[:password]: ${CANARY}`,
 ]
 
+const TAGS_CALLS_AND_KEYS = [
+  `<wsse:Password Type="text">\n  ${CANARY}\n</wsse:Password>`,
+  `user.set_password(encode('bob'), '${CANARY}')`,
+  `setPassword(a(b(c(d(e(f()))))), '${CANARY}')`,
+  `tool -p'my ${CANARY}' main`,
+  `<password auth="x">my ${CANARY}</password>`,
+  `<password token: a>\n  ${CANARY}\n</password>`,
+  `7z x backup.7z -o"/tmp/out/" -p"\\"my ${CANARY}"`,
+  `The password is staging\uff1a abcdef12" "-cache_key2=x+=${CANARY}`,
+  ...["don't", "users'", "'tis"].map(word => `${word} 7z x -p'/a1b2c3 ${CANARY}'`),
+  `24 " 7z x -p"/a1b2c3 ${CANARY}"`,
+  `ssh_key=abc,${CANARY}`,
+  ...['The password is staging\uff1a ', 'deploy --token \uff1a ', 'The token is \uff1d '].map(before => `${before}${CANARY}`),
+  `key\uff1d${CANARY}`,
+  `tool -password2 ${CANARY}`,
+  `tool -port5${CANARY}`,
+  `key=abc123,token: ${CANARY}`,
+  `key=value1${CANARY}`,
+  `key="abc123 ${CANARY}"`,
+  `key = \`abc123 ${CANARY}\``,
+  ...[`"my ${CANARY}"`, `'my ${CANARY}'`, `\`my ${CANARY}\``, `\u201cmy ${CANARY}\u201d`, `\u2018my ${CANARY}\u2019`, `\\"my ${CANARY}\\"`, `"my \\"${CANARY}\\""`].map(value => `key=${value}`),
+  ...['-ubob', '-sSubob', '-su bob', '--proxy-user bob', '--proxy-user=bob'].map(login => `fetch ${login}\uff1a${CANARY} a.test`),
+  ...[`/* ${'x'.repeat(1020)} */`, `// ${'x'.repeat(1020)}\n`, 'user, '.repeat(200)].map(first => `setPassword(${first} "${CANARY}")`),
+  `token:  see\n${CANARY}`,
+  `token: a\n\n  ${CANARY}`,
+  `24"-p"/a1b2c3 ${CANARY}`,
+  `24"-p", ${CANARY}`,
+  `["\\"-p\\"/a1b2c3 ${CANARY}"]`,
+  `tool " -p"/'my ${CANARY}`,
+  `tool '-p'/'${CANARY} main`,
+  `tool "a -p"/"${CANARY}\\"`,
+  `tool \\"-p\\"'my ${CANARY}\\"`,
+  `tool \\"-p\\"'my ${CANARY}'`,
+  ...["'a -p':", "'a -p'=", "\u2014'-p'+"].map(flag => `${flag}'my ${CANARY}'`),
+  `tool "-p"${CANARY}`,
+  ...[`/"${CANARY}"`, `',${CANARY}'`, `/"-m"|\`-n\`:\\"--model\\"${CANARY}`, `'my ${CANARY}'`, `"my ${CANARY}"`, `'my\n${CANARY}'`, `'my'"${CANARY}"`, `"my\n${CANARY}"`, `"a\\" ${CANARY}"`, `\\ ${CANARY}`].map(rest => `tool "-p"${rest} main`),
+  `setPassword(\n  encode('bob'),\n\n  '${CANARY}',\n)`,
+  `setPassword("bob",\n  "${CANARY}"`,
+  `setPassword(user, // the user :)\n  "${CANARY}")`,
+  `setPassword(user, /* a\n b) */\n  "${CANARY}")`,
+  ...['// the user', ', role\nother,'].map(rest => `setPassword(user ${rest}\n  "${CANARY}"`),
+  `setPassword(env, // was "${CANARY}"\n)`,
+  `setPassword(src/*, "${CANARY}")`,
+  `setPassword(#) ${CANARY}"`,
+  `setPassword(\\"\\"") ${CANARY}`,
+  `setPassword('a\n') ${CANARY}`,
+  `setPassword(user# the user :)\n  , "${CANARY}")`,
+  `setPassword(\n  "${'x'.repeat(3000)}",\n  ${'user, '.repeat(400)}\n  "${CANARY}"\n)`,
+  `say ${CANARY}, password\uff1a${CANARY}\u0000 b`,
+  ...['password\uff08main\uff09', '**password\uff08main\uff09**', '**password**\uff08main\uff09', '`password`\uff08main\uff09', '`password\uff08main\uff09`', '"password\uff08main\uff09"', '"password"\uff08main\uff09', '\u201cpassword\uff08main\uff09\u201d', '\u201cpassword\u201d\uff08main\uff09', 'token \uff08main\uff09     ', '**password** (main)', '`password` (main)', '"password" (main)', '"password (main)"', '__password\uff08main\uff09__']
+    .flatMap(label => ['\uff1a', ':', ' \uff1d ', '='].map(sign => `Set ${label}${sign}my ${CANARY}`.replace('=my ', '=').replace('\uff1d my ', '\uff1d '))),
+  `passphrase\uff08main\uff09\n\uff1amy ${CANARY}`,
+  `password\uff1dabc\uff08${CANARY}\uff09`,
+  `tool "-p""!my ${CANARY}`,
+  `tool '-p''$${CANARY} main`,
+  `The password to use\uff1acorrect horse ${CANARY}`,
+  `tool '-p'\\'${CANARY}'`,
+  `tool "-p"|"\\"${CANARY}"`,
+  `fetch -u bob\uff1a${CANARY} x`,
+  ...['key', 'token'].flatMap(name => ['', ' done', '> in', 'x'].map(rest => `<li ${name}={Abc123${CANARY}}${rest}`)),
+  ...[`key={9bc.${CANARY}}`, `key={${CANARY} x}`, `key={a.Abc123${CANARY}}x`, `tool -p\u5bc6${CANARY}`, `\u4f7f\u7528-p\u5bc69${CANARY}`],
+  ...['-p\u5bc6', '-p\uac00', '-p\uff21', '"-p"\u5bc6', "'-p'\u5bc6"].flatMap(flag => [`tool ${flag}Abc123${CANARY}`, `\u4f7f\u7528 tool ${flag}Abc123${CANARY} main`, `\u4f7f\u7528${flag}Abc123${CANARY} main`]),
+  `The token is \uff1d ${CANARY}`,
+  `The bypass phrase is: ${CANARY} two\n${'a line of work\n'.repeat(70)}Fixed the token bug.`,
+  ...["'bob', -- the user :)\n", 'user, #admin)\n', '#admin)\n', 'user -- the :)\n  , ', '{user:// the user :)\n b: ', 'x.replace(/\\)/g, ""), ', "the user's "].map(first => `setPassword(${first}'my ${CANARY}')`),
+  ...['\u201c \u201d', '\u2018 \u2019', "b' '", '\\" \\"'].map(quotes => `setPassword(\n${quotes.replace(' ', `my) ${CANARY}`)}\n)`),
+  ...['\\"-p\\"\\" \\"', '-p\\" \\"', "-p$' '"].map(quotes => `tool ${quotes.replace(' ', `my ${CANARY}`)} main`),
+  `${`${'aB3d'.repeat(16)}\n`.repeat(40)}password=${CANARY}`,
+]
+
 const SPAN_THEN_MORE = [
   ...['`whoami`', '`id -un`', '\u201cbob\u201d', '\u2018bob\u2019'].flatMap(user => ['-u ', '-u', '--user ', '-su '].flatMap(flag => [`fetch ${flag}${user}:"my ${CANARY}" a.test`, `fetch ${flag}${user}:'my ${CANARY}' a.test`, `fetch ${flag}${user}:my\\ ${CANARY} a.test`])),
   ...['deploy --password ', 'mysql -p', 'docker login -p ', 'sshpass -p ', 'password=', 'The password is '].flatMap(before => [`${before}\`a\`"my ${CANARY}" main`, `${before}\`a\`\`b ${CANARY}\` main`, `${before}\u201ca\u201d'my ${CANARY}' main`]),
 ]
 
-for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBOL_KEYS, ...SPAN_THEN_MORE])
+for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBOL_KEYS, ...TAGS_CALLS_AND_KEYS, ...SPAN_THEN_MORE])
   test(`hides the secret in ${JSON.stringify(said)}`, () => {
     const shown = redact(said)
     expect({ shown, isLeaked: shown.includes(CANARY) }).toEqual({ shown, isLeaked: false })
@@ -231,6 +301,22 @@ for (const said of [...NAME_SIGN_VALUE, ...LOGINS, ...ABOUT_THEN_VALUE, ...SYMBO
 
 const KEPT = [
   'Second pass: fix the lint errors',
+  'Run the app with -p8080:80/udp.',
+  ...['80', '8080:80', '"8080:80"', '53:53/udp', '127.0.0.1:8080:80', '127.0.0.1::80', '8080-8089:80-89', '127.0.0.1:8080-8089:80-89/tcp', '[::1]:8080:80'].map(ports => `Run docker run "-p"${ports} alpine`),
+  'Set key="row 12" in it',
+  'Serve with `-p8080:80/udp` first',
+  'Use -python3.12, then -project2 now',
+  '\u4f7f\u7528"-p"\u53c2\u6570\uff0c\u7528-p\u53c2\u6570\u65f6\u7528Node18',
+  "Renamed getToken(the user's id) to getId in \"main\"",
+  'Merged fix-token(#3260). The "main" build passes.',
+  'Use <li key={item.id1}> in it',
+  'Use <Row key={rows1?.item.id2} /> in it',
+  ...["`'-p'`.", "'claude -p'.", "('claude -p') and", "['claude','-p',prompt].", 'a\u2192\'-p\'/"-p".'].map(flag => `Use ${flag} The deploy is open for the users' group.`),
+  ...['"-p"/--print', '"claude -p"\u2192"print"', '"-p"s, then', '"-p"s\u2192"main"'].map(flag => `Use ${flag} on the 5" screen.`),
+  'Renamed getToken(id -- the old one) in "main"',
+  'Merged fix-token(#main). The "main" build passes.',
+  'The token is\uff08design\uff09\u3002 Still open',
+  ...['**Second pass**\uff08lint\uff09\uff1a', '`pass`\uff08lint\uff09\uff1a', '**Tokens** (design): '].map(label => `${label}update the colours`),
   "Second pass: don't break the lint",
   '**Second pass:** fix the lint errors',
   'First-pass: re-run the tests, then ship',
@@ -271,7 +357,51 @@ const KEPT = [
   'Set cache_key=users and PUBLIC_KEY=none',
   'const [token, setToken] = useState()',
   'Make validateToken(req) => boolean',
+  'Make getToken(a(b(c(d())))) work in "main"',
+  'Call getToken(this.#user) in "main"',
+  `Call getToken(${'user, '.repeat(60)}role) in "main"`,
   'Call hf_hub_download first',
+  'Set key = production, key = 20261224',
+  'Set key="row_12" and key=item-3, then go',
+  'Run it with -python3.12 -preset4 now',
+  'Rename getUserByEmailAndTenantV2Id first',
+  'Open build20261224deployment first',
+  'Fix parseToken(req, res\nThen say hi',
+  'Call getToken(https://a.test/x) in "main"',
+  'Call getToken(user, // the user\n  role) in "main"',
+  'Run it with -c"claude -p", then stop',
+  'Press the key\uff1aEnter',
+  'Set sort key = created2024 and monkey=created2024',
+  'Fix <PasswordInput> focus in the <b>form</b>',
+  'Run the app with -p8080:80/udp',
+  'Serve it with -port=8080',
+  'List them with find -print0',
+  "Pass ['claude','-p','--model','opus5'] to the runner",
+  'Say \'claude "-p"\' or ["claude \'-p\'","opus5"], never "-p".',
+  'Accept "-p"|"--print" and \'claude -p\'/"-m"',
+  "Bob's team can't use '-p': it's gone",
+  'I fixed **"-p"**. All merged and tests pass.',
+  'Pass ["claude","-p",prompt] to the runner. Next, tests.',
+  'The flag "-p"\u2014print mode\u2014is on. Tests are left.',
+  'if (args.includes("-p")&&x) go',
+  'Use "-p"! Then fix the 5" screen',
+  'Use \\"-p\\"! Then fix the 5\\" screen',
+  'Send [\\"claude\\",\\"-p\\",\\"opus5\\"] on',
+  'Open "step-p"/"x" now',
+  'Say "run -p" on a 5" screen',
+  'Join "-p"\'=\' and "-p""=" first',
+  "List the re-do's in '-p'/'-m' mode, don't stop",
+  'Accept "-p"/"-m"\nFix the 5" screen',
+  'Accept "-p"/"-m" in {\\"a\\":1}',
+  'Say "use \'-p\'", then "stop"',
+  'Send "-p"$\'s use of it, don\'t stop',
+  'The "-p"\'s use',
+  'Both "-p"s are gone',
+  'Map "-p"" on',
+  'Map "-p"\' on',
+  'Pass "-p"-8080:80 and "-p"-a1',
+  'Send "-p now "-p"]',
+  'Say aLtErNaTiNgCaSeLeTtErS first',
 ]
 
 for (const said of KEPT)
@@ -302,6 +432,128 @@ test('words between a name and its sign stay', () => {
   expect(redact(`password to use: ${CANARY}`)).toBe('password to use: [hidden]')
   expect(redact(`token for CI=${CANARY} then ship it`)).toBe('token for CI=[hidden] then ship it')
   expect(redact(`fetch -u \`whoami\`:"my ${CANARY}" a.test`)).toBe('fetch -u [hidden] a.test')
+  expect(redact('x\u0000password is now\uff1a correct')).toBe('xpassword is [hidden] [hidden]')
+  expect(redact(`The keyboard\uff1arun tool -p${CANARY}`)).toBe('The keyboard\uff1arun tool -p[hidden]')
+  expect(redact('password\uff1a "my password"')).toBe('password: [hidden]')
+  expect(redact(`say ${CANARY}, password\uff1a ${CANARY.slice(0, 3)}\u0000${CANARY.slice(3)}`)).toBe('say [hidden], password: [hidden]')
+})
+
+test('a call named after a secret keeps the words after it, also when a comment or a string in it holds a quote or a bracket', () => {
+  for (const note of ["// don't :)", "/* don't\n :) */", "'a\\') b',", '`a\\`)\n`,', '\\"it\'s :)\\",', 'x.replace(/\\)/g, 1),', '\u201ca) b\u201d,', '\u2018a) b\u2019,']) expect(redact(`I ran setPassword(user, ${note}\n  "${CANARY}") first.`)).toBe('I ran setPassword([hidden]) first.')
+})
+
+test('a call that ends before a later comment keeps the words between them', () => {
+  expect(redact(`I ran setPassword(/* a */ "${CANARY}") in "main" /* b */) first.`)).toBe('I ran setPassword([hidden]) in "main" /* b */) first.')
+})
+
+test('a value is hidden whole when a control character joins its flag to the word before', () => {
+  expect(redact('run\u0007-p"my cat" ok')).toBe('run-p"[hidden]" ok')
+  expect(redact('run\u0007-pabcdefgh1 run\u0007-pabcdefgh1xyz9 ok')).toBe('run-p[hidden] run-p[hidden] ok')
+})
+
+test('a task name that may hold a secret is known by its words and by its shape', () => {
+  for (const name of ['Reset the password', `Run tool "-p"${CANARY}`]) expect(mayHoldASecret(name)).toBe(true)
+  expect(mayHoldASecret('Check the page')).toBe(false)
+})
+
+test('a quoted password with no digit beside a quoted flag is hidden and the words after it stay', () => {
+  expect(redact(`tool '-p'"sesame" main`)).toBe(`tool '-p'[hidden] main`)
+  expect(redact('tool "-p""correct horse" main')).toBe('tool "-p"[hidden] main')
+  expect(redact(`tool "-p"'my horse' main`)).toBe('tool "-p"[hidden] main')
+  expect(redact('5" tool "-p"sesame main')).toBe('5" tool "-p"[hidden] main')
+  expect(redact("tool '-p'12345678")).toBe("tool '-p'[hidden]")
+  expect(redact('tool "-p"a1b2')).toBe('tool "-p"[hidden]')
+  expect(redact(`Run 'tool "-p"a1b2' first`)).toBe(`Run 'tool "-p"[hidden]' first`)
+  expect(redact(`\\"-p\\"${CANARY}\`a1 24\\"`)).toBe('\\"-p\\"[hidden]`a1 24\\"')
+})
+
+test('a quoted password beside a quoted flag is hidden inside another quote or after a sign', () => {
+  for (const said of [`Pass '"-p""swordfish"' to the tool`, `Pass "'-p''my swordfish'" to the tool`, `Use ['"-p""swordfish"'] here`, 'run tool;"-p""swordfish" now', String.raw`, \"a -p\"'my''my swordfish', \"x\"`, `\n'a -p'-'swordfish"] to go`, 'My `Password` is now\uff1a "my swordfish\nnext: y']) expect(redact(said)).not.toContain('swordfish')
+})
+
+test('a number or a dash that opens a comment in a call is read as one, and a quote that closes early counts as missing words', () => {
+  expect(redact(`setPassword(#12, "${CANARY}") first.`)).toBe('setPassword([hidden]) first.')
+  expect(redact('fixToken(#12, main) the "main" build.')).toBe('fixToken(#12, main) the "main" build.')
+  expect(redact(`setPassword(-- the :) note "${CANARY}"`)).not.toContain(CANARY)
+  expect(closingRead('All merged. I ran setPassword(", pending').isMissingWords).toBe(true)
+  expect(closingRead('Set password="alpha. bravo" and deployed.').isMissingWords).toBe(false)
+  expect(closingRead('Set password="alpha! bravo" and deployed.').isMissingWords).toBe(false)
+})
+
+test('a port or a long flag before full-width punctuation, and a quoted pair of ports, keep the sentence', () => {
+  for (const said of ['\u4f7f\u7528 -python3.12\uff0c\u7136\u540e\u505c\u6b62', '\u4f7f\u7528 -port5\uff0c\u7136\u540e', 'Run it with -port\uff1a8080\uff0c then stop', 'Run docker with -p"8080:80" first', "podman run -p'53:53/udp' x", 'docker run -p"80" alpine', 'docker run -p"127.0.0.1:8080:80" alpine', 'docker run -p"8080-8089:80-89" alpine']) expect(redact(said)).toBe(said)
+  for (const hiding of [`run tool -p"8080:80" first`, `docker run -p"8080:80/swordfish" x`, `\u4f7f\u7528 -port5\uff0c${CANARY}`, `Run -port\uff1a8080\uff0c${CANARY} now`, `Run -port\uff1a8080${CANARY} now`]) expect({ hiding, shown: redact(hiding) }).toEqual({ hiding, shown: expect.stringMatching(/-p\[hidden\](?: first| x| now)?$/) })
+  for (const login of ['docker login "-p"1234:5678 registry.test', 'podman login "-p"1234:5678 registry.test', 'nerdctl login "-p"1234:5678 registry.test', 'docker login "-p""1234:5678" registry.test', 'docker login -u bob "-p"80 registry.test', 'docker run alpine && mysql "-p"1234:5678'])
+    expect(redact(login)).not.toMatch(/1234:5678|"-p"80/)
+  expect(redact(`\u4f7f\u7528 -p${CANARY}\uff0c\u7136\u540e`)).not.toContain(CANARY)
+})
+
+test('a value after a full-width note is hidden, also with no digit and after a verb', () => {
+  const labels = ['password', '**password**', '`password`', '"password"', 'The password is', 'The **password** was', 'The staging secret is now', 'The token is set to', 'The passphrase is']
+  for (const label of labels)
+    for (const sign of ['\uff1a', ' \uff1a ', '\uff1d', ':', '=', '**\uff1a'])
+      for (const gap of ['', ' ']) {
+        const said = `${label}${gap}\uff08main\uff09${sign}swordfish`
+        expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
+      }
+  for (const sign of ['\uff1a', '\uff1d', ':', '=']) expect(redact(`The password is${sign}swordfish`)).not.toContain('swordfish')
+  for (const value of ['"my swordfish horse"', "'my swordfish'", '`my swordfish`', '\u201cmy swordfish\u201d', '"my swordfish']) expect(redact(`The password is\uff08main\uff09\uff1a${value}`)).not.toContain('swordfish')
+  for (const said of ['**password** {main}: my swordfish', '"password" (main)     : swordfish', '"password" (main) ?= swordfish', '**token** (main) ||= swordfish', '__token__ (main)+=swordfish', '`password` <main>: swordfish'])
+    expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
+  expect(redact("**token**\uff08main\uff09\uff1a**\n'my (swordfish'; token: x")).not.toContain('swordfish')
+  expect(redact('The password is Zq7canary : all merged')).toBe('The password is [hidden] : all merged')
+  expect(redact('The password to \uff08main\uff09 \uff1a swordfish horse')).not.toContain('swordfish')
+  for (const mark of ['!', '?', '.', ',', ';', '\uff01']) expect(redact(`The password is\uff08main\uff09\uff1a${mark}swordfish`)).not.toContain('swordfish')
+  for (const gap of ['', ' ']) expect(redact(`The password is${gap}\uff08hunter2\uff09 and it works`)).not.toContain('hunter2')
+  for (const said of ['auth token\n to use\uff1a\uff08.swordfish\uff09\nAll merged.', 'The client secret\n to use\uff1d\uff1dswordfish\uff08old\uff09', 'Set token\n to use\uff1a**\u201cswordfish\u201d.', 'Set __staging secret__ (a b)  :**swordfish, then stop', 'The *Password* to  \uff08swordfish\uff09\n**\uff1a @x.'])
+    expect({ said, isLeaked: redact(said).includes('swordfish') }).toEqual({ said, isLeaked: false })
+  expect(redact('The password is\uff08main\uff09swordfish')).toBe('The password is\uff08main\uff09[hidden]')
+})
+
+test('a password joined to a quoted flag is hidden when it starts with a symbol or an accented letter', () => {
+  for (const start of ['', '_', '@', '$', '%', '#', '^', '+', '~', '!', '*', '\u00e9', '\u043f', 's@', 's_', 'ed_', 'ing!', '!!!!', '_-', '!.'])
+    for (const flag of ['"-p"', "'-p'", '\\"-p\\"']) expect(redact(`tool ${flag}${start}sesame main`)).toBe(`tool ${flag}[hidden] main`)
+})
+
+test('a word that is also a value after a wide sign stays in the rest of the message', () => {
+  expect(redact('All merged. password\uff1a open\nThe deploy is still open.')).toBe('All merged. password: [hidden]\nThe deploy is still open.')
+  expect(redact('password\uff1atest\nFixed the latest tests.')).toBe('password:[hidden]\nFixed the latest tests.')
+})
+
+test('a line that hides nothing keeps its wide signs when a newer rule hides another line', () => {
+  const asked = [
+    'Should I rotate the token next, or pick\uff1akeep or drop?',
+    '\u8981\u66f4\u6362\u8fd9\u4e2a token \u5417\uff1a\u73b0\u5728\u8fd8\u662f\u4ee5\u540e\uff1f',
+    '\u8981\u5220\u9664\u65e7\u7684 token \u5417\uff1f\u9009\u9879\uff1a\u662f\u6216\u5426\uff1f',
+    '\u8981\u6309 key\uff1aEnter \u5417\uff1f',
+    'Did the token change, and is mode\uff1ddark fine?',
+  ]
+  const above = ['password\uff1ahunter22', '\u5bc6\u7801\u5df2\u5199\u5165 password\uff1ahunter22\u3002', 'Run tool -phunter22x first.', 'The build id is Zip7Kq3Rat9Xw5Tub2Vm8Fog4.', 'password\uff1ahunter22\nThe build passes.\npassword:hunter22x', 'Run tool -phunter22x first.\nShould I pick the token:keep or drop?']
+  for (const question of asked)
+    for (const first of above) {
+      const said = `${first}\n\n${question}`
+      expect({ said, shown: questionIn(said) }).toEqual({ said, shown: question })
+      expect(redact(said).split('\n').at(-1)).toBe(question)
+      expect(redact(said)).not.toMatch(/hunter22|Zip7Kq3/)
+      expect(closingSentences(said).join(' ')).toContain(question)
+    }
+  expect(questionIn(`Run tool -phunter22x first.\n\nIs password\uff1ahunter22 right?`)).toBe('Is password:[hidden]')
+  expect(redact('Press the key\uff1aEnter\nPress the key:Enter')).toBe('Press the key\uff1aEnter\nPress the key:Enter')
+  expect(redact('password\uff1ahunter2\nPress the key\uff1aEnter\nPress the key:Enter')).toBe('password:[hidden]\nPress the key\uff1aEnter\nPress the key:Enter')
+  expect(redact('password\uff1ahunter2\nPress the key:Enter\nPress the key\uff1aEnter')).toBe('password:[hidden]\nPress the key:Enter\nPress the key\uff1aEnter')
+  expect(redact('setPassword(\n  "hunter2"\n)\nPress the key\uff1aEnter\nPress the key:Enter')).toBe('setPassword([hidden])\nPress the key\uff1aEnter\nPress the key:Enter')
+})
+
+test('the rest of a password joined to -p is hidden when a part of it is hidden first', () => {
+  for (const known of ['aB3dE6gH9jK2mN5pQ8sT1vW4xY7zA0cD3fG6', `sk-${'Ab3'.repeat(8)}`]) {
+    for (const flag of ['-p', '"-p"', "'-p'", '\\"-p\\"']) expect(redact(`tool ${flag}"${known}!tail" main`)).toBe(`tool ${flag}[hidden] main`)
+    for (const rest of ['!tail', "'my tail'", '"tail"']) expect(redact(`tool "-p"${known}${rest} main`)).toBe('tool "-p"[hidden] main')
+    for (const open of [`-p"${known}!tail`, `"-p"${known}'my tail`, `"-p"/${known}!tail`, `x"-p"${known}!tail`]) expect(redact(`tool ${open}`)).not.toContain('tail')
+  }
+})
+
+test('a long run that mixes letters and digits is hidden unless it is spelled in words', () => {
+  for (const run of ['Zip7Kq3Rat9Xw5Tub2Vm8Fog4', 'PasscodePasscodeA1b2C3d4E5f6', 'Qrst7Xvbn9Mklp2Zfgh5Wrtz']) expect(redact(`Find id ${run}`)).toBe('Find id [hidden]')
 })
 
 const PASSPHRASE_NAMES = ['passphrase', 'SSH_PASSPHRASE', 'sshPassphrase', 'Pass phrase', '**passphrase**', '"passphrase"', 'bearer passphrase']
@@ -369,6 +621,119 @@ test('a value after a secret flag is hidden when it starts like the word key', (
   expect(redact('deploy --secret keyboardcat --port 80')).toBe('deploy --secret [hidden] --port 80')
 })
 
+test('a secret tag that ends in a hidden command hides its first line and keeps the words after it', () => {
+  for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc', 'token=abc', '"password": abc']) {
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      expect({ last, shown: redact(`<password>\nplum orchard\n${last}</password>\nThen go.\n${more}`) }).toEqual({ last, shown: expect.stringMatching(/^<password>\[hidden\](?:<\/password>)?\nThen go\./) })
+    }
+  }
+})
+
+test('a tag that opens and closes inside a hidden command closes no tag before it', () => {
+  for (const command of ['curl -u admin:<token>abc</token> https://a.test', 'mysql -u root -p<token>abc</token>', 'git clone https://bot:<token>abc</token>@a.test/o/r.git', 'DB_PASSWORD=<token>abc</token>']) {
+    const said = `The <token> field is empty.\nShould I merge the cart fix now?\nTo retry, run: ${command}`
+    expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringContaining('The <token> field is empty.\nShould I merge the cart fix now?\n') })
+    expect(redact(`<token>\nplum\n${command}\ngrape\n</token>\nAll done.`)).toMatch(/^<token>\[hidden\](?:<\/token>)?(?:\nAll done\.)?$/)
+  }
+  expect(redact('<secret>\nplum\n<secret key>abc</secret key>\ncurl -u admin:pw</secret>\nAll done.')).not.toContain('plum')
+})
+
+test('a login command that ends in a nested tag leaves no line of the outer tag in view', () => {
+  for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc']) {
+    for (const outerEnd of ['</password>', 'curl -u admin:pw</password>']) {
+      const said = `<password>\na\n<password>\nb\n${last}</password>\nplum orchard\n${outerEnd}\nThen go.`
+      expect({ last, shown: redact(said) }).toEqual({ last, shown: expect.stringMatching(/^<password>\[hidden\](?:<\/password>)?\nThen go\.$/) })
+    }
+  }
+})
+
+test('a secret tag that starts where a hidden command ends stays hidden', () => {
+  for (const command of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc']) {
+    for (const [open, close] of [['<password>\n', '\n</password>'], ['<token type="x">', '</token>'], ['<api key>', '</api key>']]) {
+      const shown = redact(`<password>${command}</password>${open}plum orchard${close}\nThen go.`)
+      expect({ command, open, isLeaked: shown.includes('plum') }).toEqual({ command, open, isLeaked: false })
+    }
+  }
+})
+
+test('a tag end inside a quoted login value never closes the secret tag around it', () => {
+  for (const command of [`mysql -p'x</password>y'`, `mysql -p"</password>"`, `curl -u 'admin:x</password>y'`]) {
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      const said = `<password>\nfig\n${command}\nplum orchard\n</password>\nThen go.\n${more}`
+      expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>\nThen go\./) })
+      expect({ command, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ command, isLeaked: false })
+    }
+  }
+})
+
+test('a quoted tag end leaves the secret tag open when its own end is in a later command or the name is said again', () => {
+  for (const [said, shown] of [
+    [`<secret>\n<password>\nmysql -p'x</secret>y'\nplum\n</password>\ncurl -u admin:pw</secret>\nThen go.`, 'Then go.'],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\ncurl -u admin:pw</password>\nThen <password>abc</password>.`, ''],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\nSet <password> here\n</password>\nThen go.`, 'Then go.'],
+    [`<password>\nfig\nmysql -p'x</password>y'\nmysql -p'x</password>z'\nplum\nSet <password> here\n</password>\nThen go.`, 'Then go.'],
+    [`<password>\nfig\ncurl -H "Authorization: Basic x</password>" https://a.test\nplum\nSet <password> here\n</password>\nThen go.`, 'Then go.'],
+    [`Set <password> in the file.\n<token>\nmysql -p'x</token>y'\n<password>\ncurl -u admin:pw</password>\nplum\n</token>\nThen go.`, 'Then go.'],
+    ['<password>\nplum\ncurl -u admin:pw</password>;\nmysql -p<password>abc</password>\nThen go.', 'Then go.'],
+    [`<password>\nfig\nmysql -p'x</password>y'\nplum\ncurl -u admin:pw</password>\n<password>\ncurl -u 'admin:x</password>y'\n</password>\nThen go.`, 'Then go.'],
+  ]) {
+    for (const more of ['', `\n${'All merged.\n'.repeat(1500)}`]) {
+      const all = `${said}${more}`
+      for (const read of [redact(all), redactHead(all, 9000), redactUpTo(all, 4000, 30000), closingRead(all).said]) expect({ said, isLeaked: read.includes('plum') }).toEqual({ said, isLeaked: false })
+      expect(redact(all)).toContain(shown!)
+    }
+  }
+})
+
+test('words between two secret tags stay when each tag ends in a command', () => {
+  for (const after of [', and it worked.', ';', ')', '. It works.', '']) {
+    const said = `I ran <password>curl -u admin:pw</password>${after}\nShould I merge the cart fix?\nThen I ran <password>curl -u admin:pw2</password>\nDone.`
+    expect({ after, shown: redact(said) }).toEqual({ after, shown: expect.stringContaining('\nShould I merge the cart fix?\nThen I ran ') })
+  }
+})
+
+test('words after a quoted secret tag stay', () => {
+  for (const mark of ['`', '"', "'"]) {
+    const [first, last] = ['abc', 'def'].map(value => `${mark}<password>${value}</password>${mark}`)
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      const said = `I set ${first} in the config.\nShould I merge the cart fix now?\n${more}The new file has ${last} in it.\nWhich store is next?`
+      expect({ mark, shown: redact(said) }).toEqual({ mark, shown: expect.stringContaining('Should I merge the cart fix now?\n') })
+      expect({ mark, read: closingRead(said) }).toEqual({ mark, read: { said: expect.stringContaining('Which store is next?'), isMissingWords: false } })
+    }
+    const nearTheCut = `${'All merged.\n'.repeat(660)}Use ${first} here. Should I merge now?\n${'All merged.\n'.repeat(800)}`
+    expect({ mark, shown: redact(nearTheCut) }).toEqual({ mark, shown: expect.stringContaining('Should I merge now?') })
+    const mentioned = `The parser reads ${first} fine.\nShould I merge the cart fix now?\nIt still fails on a lone ${mark}</password>${mark} tag.`
+    expect({ mark, shown: redact(mentioned) }).toEqual({ mark, shown: expect.stringContaining('Should I merge the cart fix now?') })
+  }
+})
+
+test('a placeholder with a space in a login command takes no words of a long message with it', () => {
+  for (const [placeholder, name] of [['password here', 'password'], ['token from the vault', 'token'], ['api key', 'api key'], ['password name="x"', 'password']]) {
+    for (const command of ['curl -u admin:', 'mysql -u root -p', 'docker login -u me -p ']) {
+      const said = `Run ${command}<${placeholder}> first.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}The file has <${name}>abc</${name}> in it.\nWhich store is next?`
+      expect({ placeholder, command, shown: redact(said) }).toEqual({ placeholder, command, shown: expect.stringContaining('Then fix the cart test.\nAll merged.') })
+      expect({ placeholder, command, read: closingRead(said) }).toEqual({ placeholder, command, read: { said: expect.stringContaining('Which store is next?'), isMissingWords: false } })
+    }
+  }
+})
+
+test('a secret tag with a hidden attribute stays hidden when a cut runs through its last command', () => {
+  for (const open of ['<password key="abc123xyz">', '<token secret="abc123xyz">']) {
+    for (const last of ['mysql -p"abc', 'Authorization: abc']) {
+      const name = open.slice(1, open.indexOf(' '))
+      const cut = `${open}\nplum orchard\n${'y'.repeat(7998 - open.length - 14 - last.length)}\n${last} https://a.test\n</${name}>`
+      expect({ open, last, isLeaked: redact(cut).includes('plum') }).toEqual({ open, last, isLeaked: false })
+    }
+  }
+})
+
+test('a tag name said earlier never opens the secret tag around a hidden command', () => {
+  for (const name of ['token', 'password', 'x:password']) {
+    const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`
+    expect(redact(said)).toBe(`Replace <${name}> in the file:\n<secret>[hidden]</secret>\nThen go.`)
+  }
+})
+
 test('a value in a secret tag that a cut runs through is hidden', () => {
   const long = `${CANARY} line\n`.repeat(2500)
   for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {
@@ -382,6 +747,33 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect({ name, inside, isLeaked: shown.includes(CANARY) }).toEqual({ name, inside, isLeaked: false })
   }
   for (const [open, close] of [['<secret key>', '</secret>'], ['<secret keys>', '</secret keys>'], ['<secret key-1>', '</secret key-1>'], ['<aws_secret_access key>', '</aws_secret_access key>'], ['<token_signing key>', '</token_signing key>'], ['<api key> <password>', '</password></api>']]) expect(redact(`${open}\n${long}${close}`)).not.toContain(CANARY)
+  expect(redact(`<password>\n<api-key>\n${long}</api-key></password>`)).toBe('<password>[hidden]</password>')
+  for (const [open, close] of [['<api key>', '<password>'], ['<password>', '<api key>']].map(([outer, inner]) => [`${outer}\n${inner}\nplum orchard\n`, `${inner}${outer}`.replaceAll('<', '</')])) {
+    for (const last of ['curl -u admin:pw', 'mysql -pabc', 'Authorization: abc', 'x\u001b[']) {
+      const cut = `${open}${'y'.repeat(7999 - open!.length - last.length)}\n${last} https://a.test\n${close}`
+      expect({ open, last, isLeaked: redact(cut).includes('plum') }).toEqual({ open, last, isLeaked: false })
+    }
+  }
+  for (const said of ['Replace <token>. It returns Promise<Password>.\nsecret: |\n  <token>abc</token>\n  plum orchard\n', 'Replace <token> here: mysql -p"<token>abc</token> plum" and set <password>.\n']) {
+    expect(redact(`${said}${'All merged.\n'.repeat(1500)}`)).not.toContain('plum')
+  }
+  for (const command of ['mysql -u root -p<password>', 'docker login -u me -p <token>', 'curl -u admin:<password> https://a.test', 'git clone https://bot:<token>@a.test/o/r.git']) {
+    const said = `Run ${command} first.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}<password>abc</password> <token>abc</token>\n`
+    expect(redact(said)).toContain('Then fix the cart test.\nAll merged.')
+  }
+  const answer = `${'All merged.\n'.repeat(300)}Run mysql -u root -p<password> first.\n${'All merged.\n'.repeat(1500)}<password>abc</password>\nWhich store is next?`
+  expect(closingRead(answer)).toMatchObject({ isMissingWords: false, said: expect.stringContaining('Which store is next?') })
+  for (const held of ['curl -u admin:pw', 'Authorization: Bearer abc', 'mysql -pabc', 'abc']) {
+    for (const later of ['', 'Run docker login -u me -p <token> first.\n']) {
+      const closed = `The old file had <password>${held}</password> in it.\nThen fix the cart test.\n${later}${'All merged.\n'.repeat(1500)}<password>abc</password> <token>abc</token>\nWhich store is next?`
+      expect({ held, later, shown: redact(closed) }).toMatchObject({ shown: expect.stringContaining('Then fix the cart test.\n') })
+      expect({ held, later, said: closingRead(closed).said }).toMatchObject({ said: expect.stringContaining('Which store is next?') })
+    }
+  }
+  for (const [placeholder, later] of [['<license key>', '<license>MIT</license>'], ['<api key>', '<api>v2</api>'], ['<secret key>abc</secret key>', '<secret>abc</secret>']]) {
+    const said = `Replace ${placeholder} in the file.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}${later}\n`
+    expect(redact(said)).toContain('Then fix the cart test.\nAll merged.')
+  }
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
@@ -435,6 +827,7 @@ test('a title cut to length keeps its words when it is read again', () => {
 
 test('a value in backticks leaves the words around it', () => {
   expect(redact('Set `token=abc` and `run`')).toBe('Set `token=[hidden] and `run`')
+  expect(redact('`token:```')).toBe('`token:`[hidden]')
   expect(redact('password=`my own` then `run`')).toBe('password=[hidden] then `run`')
   expect(redact('`password=` is required, see `docs`')).toBe('`password=[hidden] is required, see `docs`')
 })
@@ -529,6 +922,11 @@ const AROUND: [string, string][] = [
   ['deploy --auth-token ', ''],
   ['https://admin:', '@a.test/path'],
   ['Authorization: Bearer ', ''],
+  ['key = ', ''],
+  ['tool -p', ''],
+  ['<password>', '</password>'],
+  ['SetPassword("', '")'],
+  ['password\uff1a', ''],
 ]
 const VALUE = 'Zq7Xw9Kp4Lm2'
 const HALVES = ['Zq7Xw9', 'Kp4Lm2']
@@ -695,13 +1093,19 @@ test('a value that looks like a block header is still hidden', () => {
 
 test('empty names, padded gaps and unclosed quotes over many lines are masked quickly', () => {
   const pad = ' '.repeat(190)
-  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
+  const units = [`token:${pad}\n${pad}"x`, `token${pad}:${pad}\n${pad}"x`, `token${pad}=${pad}\n${pad}'x`, `token:${pad}|\n`, `token${pad}`, 'token:\n"', 'token:\n', 'token: |', 'token: !a ', '!token: ', '&a ', 'token: # ', '- token:\n', 'token: x ', 'token: "a" ', 'token.', '--token ', 'token is ', '\\"-p\\"|', '-- ', 'token(# a\n', 'token: x\n\n\n', '\u0000"a', 'token:\u0000"[hid\u0000den]\u0000][hi ', ' \n', '\u200d', '\u200b', 'token is now ', 'passphrase is now set to ', 'passphrase is a1 b2 ', 'passphrase ', 'passphrase:', 'passphrase=\n', 'passphrase a: `b ', 'passphrase a = \u2018b\n', 'passphrase\n', 'pass\n', 'token <a ', 'token: <a>\n', 'token <a></a> ', 'token `a ', 'authorization: `', 'docker login ', 'redis-cli ', '-uuuu ', 'auth ', 'auth.', '-auth', '-u=\\\n', '-u="', '-u ', '-U:', 'docker login \\\n', 'mysql \\\n', 'token=`', 'token=``a ', '`token: ` ', 'token=\u201c', 'a[token', "['a']['token']", 'token (', `token (x)${pad}`, 'pass: a b ', 'pass: a b\n', 'pass-a-', 'A_KEY: a b ', 'jwt', 'signing key ', '?a%5Bpass%5D=', 'password for ', 'password for a b c d ', 'token #2', 'token for a: ', 'token to use ', 'password a b c d ', 'pass: abcd ', 'pass: abcd efgh ijkl ', 'pass: abc-', 'a[:token', '-u `a b`:', '-u`a', '-u “a”', '--token `a`"b', '--token `a``', 'hvs.', '<token>', '<token a', 'token("a', 'token(f(', 'token(', 'token(f()', 'token("a\\', 'token(\n', 'token(a,\n', 'token(\n"a",', 'token(//', 'token(/*', 'token(# a\n', 'token(a /* b */ ', 'token(a, // "b\n', 'token(f(\n`', '"-p"\'', '"-p"/"-m"', '"-p"\'a', '"-p"a1', 'a', 'key', 'key = a1', '-pa1', 'a1', 'token\uff1a', `${DASHES}BEGIN PGP PRIVATE KEY BLOCK`]
   for (const unit of units)
     for (const said of [unit.repeat(Math.ceil(8000 / unit.length)), `password:${unit.repeat(Math.ceil(7900 / unit.length))}\n"x`]) {
       const started = Date.now()
       redact(said)
       expect({ unit: JSON.stringify(unit), isQuick: Date.now() - started < 250 }).toEqual({ unit: JSON.stringify(unit), isQuick: true })
     }
+})
+
+test('a call with many comment lines is masked quickly', () => {
+  const started = Date.now()
+  redact(`set_password(\n${'  # note\n  a,\n'.repeat(23)}  "main",\n)`)
+  expect(Date.now() - started).toBeLessThan(250)
 })
 
 const ZERO_WIDTH = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u00ad', '\u061c', '\u180e', '\u200e', '\u202e', '\u2063', '\u2069', '\ufff9', '\u{e0061}', '\u200d\u00ad\u200d', '\u200b\u200d', '\u0085\u200d\u0085']

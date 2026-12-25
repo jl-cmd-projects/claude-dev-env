@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
+import { SETTINGS_FILE_NAME } from './install-constants.mjs';
 import { hostConfigurationIndent } from './merge_profile_settings.mjs';
 import { isPlainObject, loadClaudeSettingsObject, readClaudeSettingsText } from './merge_settings_defaults.mjs';
 import { writeFileAtomically } from './write-file-atomically.mjs';
@@ -693,9 +694,52 @@ function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
     };
 }
 
+/**
+ * Run a plugin removal and put back each saved plugin option it dropped.
+ *
+ * `claude plugin uninstall` and `claude plugin marketplace remove` both delete
+ * the `pluginConfigs` entry of every plugin they take out. Every dropped entry
+ * comes back, including one for a plugin this run does not install again. When
+ * the entries cannot be put back, a warning names the settings file and the
+ * caller goes on, so the plugin is still installed again.
+ *
+ * @template Outcome
+ * @param {string|undefined} homeDirectory The Claude home, which holds the settings file. Without one, only the removal runs.
+ * @param {() => Outcome} runRemoval The step that runs the removal commands.
+ * @returns {Outcome} What the removal step returned.
+ */
+function keepPluginOptions(homeDirectory, runRemoval) {
+    if (!homeDirectory) return runRemoval();
+    const settingsPath = join(homeDirectory, SETTINGS_FILE_NAME);
+    const { pluginConfigs: savedConfigs } = loadClaudeSettingsObject(settingsPath);
+    try {
+        return runRemoval();
+    } finally {
+        if (isPlainObject(savedConfigs)) {
+            try {
+                restorePluginConfigs(settingsPath, savedConfigs);
+            } catch (error) {
+                console.warn(`Could not put saved plugin options back in ${settingsPath}: ${error.message}`);
+            }
+        }
+    }
+}
+
+function restorePluginConfigs(settingsPath, savedConfigs) {
+    const settingsText = readClaudeSettingsText(settingsPath);
+    const settings = loadClaudeSettingsObject(settingsPath, settingsText);
+    const remainingConfigs = settings.pluginConfigs ?? {};
+    if (Object.keys(savedConfigs).every(eachIdentifier => Object.hasOwn(remainingConfigs, eachIdentifier))) return;
+    settings.pluginConfigs = { ...savedConfigs, ...remainingConfigs };
+    const indentation = hostConfigurationIndent(settingsText, '    ');
+    writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
+}
+
 function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, environment, runCommand) {
     if (allSyncedSpecs.length === 0) return;
-    removeRetiredMarketplacePlugins(allSyncedSpecs, { claudeRoot: homeDirectory, environment }, { runCommand });
+    keepPluginOptions(homeDirectory, () => removeRetiredMarketplacePlugins(
+        allSyncedSpecs, { claudeRoot: homeDirectory, environment }, { runCommand },
+    ));
 }
 
 function identifiersLeftToAccountSync(allRequestedSpecs, host, homeDirectory, environment) {
@@ -770,12 +814,13 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
             );
         }
     }
-    for (const commandArguments of plan.removalCommands) {
-        const outcome = runCommand(executable, [...commandArguments], {
+    const claudeHomeDirectory = host === 'claude' ? homeDirectory : undefined;
+    const isHostAbsent = keepPluginOptions(claudeHomeDirectory, () => plan.removalCommands.some(
+        eachCommand => namesAnAbsentCommand(runCommand(executable, [...eachCommand], {
             environment: commandEnvironment,
-        });
-        if (namesAnAbsentCommand(outcome)) return absentHostOutcome(allSpecs, host, executable);
-    }
+        })),
+    ));
+    if (isHostAbsent) return absentHostOutcome(allSpecs, host, executable);
     if (staleCloneDirectory && homeDirectory) {
         removeStaleMarketplaceClone(staleCloneDirectory(homeDirectory, allSpecs[0]));
     }
@@ -823,7 +868,8 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * host reads either from the failing refresh command's output, then falls
  * back to the clean install Codex always runs: it removes every plugin in the
  * set and then the marketplace, so an older version never survives beside the
- * new one, and adds them again. A removal that finds nothing to remove exits
+ * new one, and adds them again. Plugin options saved in the Claude settings
+ * file are put back after the removal. A removal that finds nothing to remove exits
  * non-zero on a fresh home, and the install goes on. A spec that marks its
  * marketplace as shared skips the rebuild, because removing that marketplace
  * would uninstall plugins this run does not own. When the shared marketplace

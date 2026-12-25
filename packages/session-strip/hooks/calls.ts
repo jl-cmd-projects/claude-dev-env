@@ -22,7 +22,7 @@ export const LABEL_LIMIT = 90
 const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
 export const LEARNED_LIMIT = 140
-const QUESTION_LIMIT = 200
+export const QUESTION_LIMIT = 500
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
   Read: { kind: 'look', verb: 'Read', target: 'file_path' },
@@ -41,6 +41,7 @@ const SHAPE_BY_TOOL: Record<string, Shape> = {
   Workflow: { kind: 'helper', verb: 'Helpers:', target: 'description' },
 }
 const UNDRAWN_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMode'])
+const RUNS_CHECKS = /\b(?:jest|lint|mypy|pytest|tests?|tsc|typecheck|vitest)\b(?![./])/i
 const PLAN_TOOL = '__update_plan'
 const HELPERS_SHARE = new Set(['TaskCreate', 'TaskUpdate'])
 const PATH_FIELDS = new Set(['file_path', 'notebook_path'])
@@ -76,7 +77,7 @@ export function labelOf(call: ToolCall): string {
   const description = text(call['description'])
   const name = nameFrom(description, text(call['command']))
   if (shape.kind === 'by answer' && name) return shown(name, LABEL_LIMIT)
-  if (shape.target === '') return shown(shape.verb, LABEL_LIMIT)
+  if (shape.target === '') return shown(RUNS_CHECKS.test(text(call['command'])) ? 'Run the checks' : shape.verb, LABEL_LIMIT)
   const target = shape.target === 'description' ? redact(name) || (description && HIDDEN) : redact(text(call[shape.target]))
   const named = PATH_FIELDS.has(shape.target) ? baseName(target) : (target.split('\n')[0] ?? '')
   return shown(`${shape.verb} ${named}`, LABEL_LIMIT)
@@ -140,6 +141,10 @@ export function outcomeOf(answer: ToolAnswer): ActionOutcome {
   if (answer.isError && text(answer.text).trimEnd().split('\n').at(-1)?.startsWith(INTERRUPTED)) return 'stopped'
   return answer.deny !== undefined || answer.isError ? 'failed' : 'passed'
 }
+
+const RAN_AND_FAILED = /^\s*(?:Exit code|<tool_use_error>)/
+
+export const isTurnedDown = (answer: ToolAnswer): boolean => answer.deny !== undefined || (answer.isError === true && !RAN_AND_FAILED.test(text(answer.text)))
 
 export function helperStarted(answer: ToolAnswer): string {
   const launched = record(answer.result)

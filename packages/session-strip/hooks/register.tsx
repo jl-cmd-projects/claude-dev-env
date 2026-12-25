@@ -1,19 +1,27 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import { EMPTY, FEWEST_ROWS, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, ToolCall, Work } from './strip'
+import type { Drill } from '../types'
+import { moveIdOf, movesRow, openMove, rowsOf } from './draw.tsx'
+import type { Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteTurn, noteWaiting, noteWords, plannedSteps, restorePlan } from './recording.ts'
+import { CLOSED, drillFrom, pressNeeds, pressStuck } from './drill.ts'
+import { stuckOn } from './journal.ts'
+import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteTurn, noteWaiting, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
+import { rowsTaken } from './text.ts'
+import { doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
+const drill = atom({ plugin: 'session-strip', key: 'drill' } as const, CLOSED)
 const sessions = atom({ plugin: 'session-strip', key: 'sessions' } as const, [] as readonly OtherSession[], { shape: 'sessions-1' })
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
@@ -152,14 +160,17 @@ export const register: Register = on => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
       await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
     } else await track($, held => heard(held, e.text))
-    return holdPrompt(e, () => next(e))
+    return holdPrompt($, e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       isInterrupted = false
       await apply($, { kind: 'started' })
+      const { ask } = await recorded($)
       await noteTurn($, e.text)
+      if ((await recorded($)).ask !== ask) await update($, drill, () => CLOSED)
+      else await update($, drill, saved => (saved.isAskOpen ? { ...drillFrom(saved), isAskOpen: false } : saved))
       await relist($)
       await update($, notice, () => '')
     }
@@ -224,7 +235,7 @@ export const register: Register = on => {
   })
 
   on('classic.PermissionRequest', async ($, e, next) => {
-    const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? ''
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
     noteRequest({ ...(e.tool_input as Record<string, unknown>), tool: e.tool_name, agentId: e.agent_id }, { working: e.cwd, home })
     await rehold($)
     return next(e)
@@ -232,20 +243,60 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const table = $.ui.resolve(e) as Table
+    const { Box, Button, Text } = table
     const current = await read($, state)
-    const isArchivable = standing(current, e.props.isWorking) === 'done' && (await read($, canArchive))
+    const stands = standing(current, e.props.isWorking)
+    const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
-    const lines = view(current, e.props.isWorking, e.props.maxRows - (isArchivable ? 1 : 0) - (told ? 1 : 0))
+    const journal = await recorded($)
+    const room = e.props.maxRows - [isArchivable, told].filter(Boolean).length
+    const hasRoom = room > Math.min(FEWEST_ROWS, view(current, e.props.isWorking, room).length)
+    const doing = stands === 'working' && hasRoom && isMidTurn(journal) ? doingOf(journal) : ''
+    const [status, ...lines] = view(current, e.props.isWorking, doing ? room - 1 : room)
+    const question = lines.find(line => line.tone === 'ask')
+    const scene = {
+      journal,
+      drill: drillFrom(await read($, drill)),
+      isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
+      isDone: stands === 'done',
+      columns: e.props.bodyColumns,
+      isTerminal: e.surface === 'terminal',
+      press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
+    }
+    const wholeAsk = stands === 'needs' && scene.drill.isAskOpen ? redact(journal.question || current.ask || current.waitingFor || '') : ''
+    const askLine = wholeAsk ? `→ ${wholeAsk}` : (question?.text ?? '')
+    const failing = stands === 'stuck' ? stuckOn(journal) : null
+    const failingMove = failing ? moveIdOf(scene, failing.id) : ''
+    const headline =
+      stands === 'needs' && status ? (
+        <Button key="needs" plain label={status.text} onPress={scene.press(pressNeeds)}>
+          <Text bold>{status.text}</Text>
+        </Button>
+      ) : stands === 'stuck' && status && failing && failingMove ? (
+        <Button key="stuck" plain label={status.text} onPress={scene.press(pressStuck(failingMove, failing.id))}>
+          <Text bold>{status.text}</Text>
+        </Button>
+      ) : (
+        <Text bold>{status?.text}</Text>
+      )
+    const shownLines = [status, ...lines].map(line => (line === question ? { ...line, text: askLine } : line))
+    const rowsHeld = shownLines.reduce((sum, line) => sum + rowsTaken(line?.text ?? '', e.props.bodyColumns), doing ? 1 : 0)
+    const free = room - rowsHeld
+    const hasMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) && rowsOf(scene) <= free
+    const opening = { ...scene, openRows: free - rowsOf(scene) }
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
-        {lines.map(line => (
-          <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'}>
-            {line.text}
-          </Text>
+        {headline}
+        {doing && <Text wrap="truncate-end">{doing}</Text>}
+        {askLine && <Text wrap={wholeAsk ? 'wrap' : undefined}>{askLine}</Text>}
+        {hasMoves && movesRow(table, opening)}
+        {lines.filter(line => line !== question).map(line => (
+          <Text dimColor={line.tone === 'step'}>{line.text}</Text>
         ))}
+        {hasMoves && openMove(table, opening)}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
         {told && <Text color="warning">{told}</Text>}
         {below}

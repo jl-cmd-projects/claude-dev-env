@@ -228,9 +228,30 @@ def _leading_imports(file_text: str) -> list[str]:
     while piece := screen_constants.LEADING_PIECE_PATTERN.match(file_text, position):
         position = piece.end()
         path = piece["path"] or ""
-        if path.startswith(".") and not piece["types"]:
+        if _is_plain_path(path) and not piece["types"]:
             all_names.append(path)
     return all_names
+
+
+def _is_plain_path(path: str) -> bool:
+    """Tell whether every loader finds the same file of the mod at a path.
+
+    ::
+
+        ./rows/draw.ts, ./rows//draw.ts, ./rows//b/../draw.ts -> True
+        ./rows//../draw.ts, which Node reads as rows/draw.ts  -> False
+        ./rows/a.ts?b/../../draw.ts                           -> False
+        node:path                                             -> False
+    """
+    if not screen_constants.PLAIN_PATH_PATTERN.fullmatch(path):
+        return False
+    all_folders: list[str] = []
+    for each_folder in path.split("/"):
+        if each_folder not in (".", ".."):
+            all_folders.append(each_folder)
+        elif each_folder == ".." and all_folders and not all_folders.pop():
+            return False
+    return True
 
 
 def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:

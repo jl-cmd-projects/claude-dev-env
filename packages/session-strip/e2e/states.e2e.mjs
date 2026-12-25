@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL } from '../hooks/steps.ts'
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { PLUGIN, buttonsIn, cleanups, sleep, textIn, until } from './session.mjs'
+import { PLUGIN, buttonsIn, cleanups, movesIn, restIn, sleep, until } from './session.mjs'
 import { agent, ask, bash, calls, read, says, write, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
@@ -94,7 +94,7 @@ export const register: Register = on => {
 const oldRecord = (...steps) => {
   const planned = record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(([title, status]) => ({ title, status })), isTodoList: false })
   return oldSteps(...steps)
-    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-1' })\nconst steps`)
+    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-2' })\nconst steps`)
     .replace('    return next(e)', `    await update($, journal, () => (${JSON.stringify(planned)}))\n    return next(e)`)
 }
 
@@ -116,7 +116,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const stop = set.held()
     set.model.script('#go', [stop.reply])
     set.session.say(REQUEST)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
     stop.open()
     await set.session.turnEnds(1)
   })
@@ -134,6 +134,20 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(ROW.unknown)
   })
 
+  test('pressing I need you shows the whole question and pressing it again folds it back', async t => {
+    const set = await stage(t)
+    const question = 'Before we ship the updated checkout flow to everyone, should I keep the older summary banner visible for people who still use the saved draft link?'
+    set.model.script('#go', [calls(ask(question))])
+    set.session.say(REQUEST)
+    await until('the question', () => set.session.permissions[0])
+    const clipped = restIn(await set.session.drawn((_, tree) => restIn(tree).startsWith(`${ROW.needs} → `), WORKING))
+    assert.ok(!clipped.includes(question), clipped)
+    const opened = restIn(await set.session.pressKey('needs', 0, WORKING))
+    assert.equal(opened, `${ROW.needs} → ${question}`)
+    const closed = restIn(await set.session.pressKey('needs', 0, WORKING))
+    assert.equal(closed, clipped)
+  })
+
   test('a closing question stays through background news and clears on a reply', async t => {
     const set = await stage(t)
     const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done'
@@ -144,7 +158,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('a permission box reads I need you and names the action until it is answered', async t => {
@@ -201,9 +215,11 @@ describe('live strip', { concurrency: 8 }, () => {
   const accept = (set, permission, extra = {}) => set.session.respond(permission, { behavior: 'allow', updatedInput: { ...permission.request.input, ...extra } })
 
   test('the box left open is named while the accepted command still runs', async t => {
-    const set = await boxesAtOnce(t, bash('sleep 60; touch first', 'Make the first'), write('made.txt'))
+    const untilReleased = 'for i in $(seq 600); do [ -e release ] && break; sleep 0.05; done; touch first'
+    const set = await boxesAtOnce(t, bash(untilReleased, 'Make the first'), write('made.txt'))
     accept(set, boxOn(set, 'Bash'))
     await set.session.reads(`${ROW.needs} → Permission needed: Write made.txt`, WORKING)
+    fs.writeFileSync(set.file('release'), '')
   })
 
   test('the box left open is named once a file given by a short path is written', async t => {
@@ -231,7 +247,8 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a command refused twice reads working again once it is allowed and passes', async t => {
     const set = await stage(t, { allow: 'Edit' })
-    const look = bash('cat /etc/hostname', 'Look at the host name')
+    fs.writeFileSync(set.file('../home/notes.txt'), 'notes')
+    const look = bash('cat ../home/notes.txt', 'Look at the host name')
     set.model.script('#go', [calls(look), calls(look), calls(look), set.held().reply])
     set.session.say(REQUEST)
     for (const [at, answer] of ['deny', 'deny', 'allow'].entries()) {
@@ -240,7 +257,7 @@ describe('live strip', { concurrency: 8 }, () => {
       set.session.respond(permission, answer === 'allow' ? { behavior: 'allow', updatedInput: permission.request.input } : { behavior: 'deny', message: 'Not now' })
     }
     await set.reaches(3)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('a look refused twice reads working again once another look passes', async t => {
@@ -254,7 +271,7 @@ describe('live strip', { concurrency: 8 }, () => {
       set.session.respond(permission, { behavior: 'deny', message: 'Not now' })
     }
     await set.reaches(3)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('a box keeps its name while an allowed call on a file of the same name runs', async t => {
@@ -288,7 +305,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('one failure still reads working', async t => {
     const { set } = await stuckAfter(t, failing)
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('the same command failing twice reads stuck on it until the turn ends', async t => {
@@ -299,6 +316,16 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(ROW.unknown)
   })
 
+  test('pressing Stuck opens the failing action and pressing it again closes it', async t => {
+    const { set } = await stuckAfter(t, failing, failing)
+    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    const opened = restIn(await set.session.pressKey('stuck', 0, WORKING))
+    assert.ok(opened.includes('✕ Run the tests failed'), opened)
+    assert.ok(opened.includes('✕ Close'), opened)
+    const closed = restIn(await set.session.pressKey('stuck', 0, WORKING))
+    assert.equal(closed, `${STUCK} Run the tests`)
+  })
+
   test('the same command failing again after another run passed reads stuck', async t => {
     const { set } = await stuckAfter(t, failing, bash('touch made', 'Make the marker'), failing)
     await set.session.reads(`${STUCK} Run the tests`, WORKING)
@@ -306,23 +333,23 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a run that passes after two failures reads working again', async t => {
     const { set } = await stuckAfter(t, failing, failing, bash('touch made', 'Make the marker'))
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('two different things failing once each reads working', async t => {
     const { set } = await stuckAfter(t, failing, bash('ls /no/other/place', 'Run the build'))
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('two tools failing once each on the same thing reads working', async t => {
     const { set } = await stuckAfter(t, { name: 'Grep', input: { pattern: 'x', path: '/no/such/folder' } }, { name: 'Glob', input: { pattern: 'x', path: '/no/such/folder' } })
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('a file that could not be read reads working again once another is read', async t => {
     const missing = read('/no/such/file')
     const { set } = await stuckAfter(t, missing, missing, bash('echo found', 'Look elsewhere'))
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('a failure from the last turn never reads stuck in the next', async t => {
@@ -394,7 +421,18 @@ describe('live strip', { concurrency: 8 }, () => {
   test('the todo list shows each step with its mark', async t => {
     const long = 'Read the notes on how people sign in and list every page that still links to the old form'
     const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`)
+    await set.session.reads(`${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`, WORKING)
+  })
+
+  test('the todo list fills the moves with their marks, and an opened move shows a long step whole', async t => {
+    const long = 'Read the notes on how people sign in and list every page that still links to the old form'
+    const set = await stage(t)
+    set.model.script('#go', [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending'])), set.held().reply])
+    set.session.say(REQUEST)
+    await set.reaches(1, '#go')
+    await set.session.drawn((_, tree) => movesIn(tree).startsWith('✓ Read notes ▶ Build it ○ Ship it'), WORKING)
+    const open = restIn(await set.session.pressKey('move:', 0, WORKING))
+    assert.ok(open.endsWith(`✓ ${long} ✕ Close`), open)
   })
 
   const createTask = subject => ({ name: 'TaskCreate', input: { subject, description: subject } })
@@ -402,7 +440,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the task tools fill and move the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Ship it`)
+    await set.session.reads(`${ROW.working} ✓ Build it ▶ Ship it`, WORKING)
   })
 
   test('the task tools rename and delete steps and keep one under way', async t => {
@@ -576,7 +614,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ advance: true })], { side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ✓ Build it ▶ Test it`)
+    await set.session.reads(`${ROW.working} ✓ Build it ▶ Test it`, WORKING)
   })
 
   const refusals = set => set.session.messages.flatMap(message => (message.type === 'user' && Array.isArray(message.message.content) ? message.message.content : [])).filter(block => block.is_error).length
@@ -612,7 +650,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a long list keeps the current step and counts the rest', async t => {
     const set = await turn(t, [calls(todos(...[1, 2, 3, 4, 5, 6].map(n => [`Step ${n}`, n === 4 ? 'in_progress' : 'pending'])))])
-    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} ▶ Step 4 ○ Step 5 +4 more`)
+    await set.session.reads(`${ROW.working} ▶ Step 4 ○ Step 5 +4 more`, { ...WORKING, rows: 4 })
   })
 
   test("a helper's steps stay off the list", async t => {
@@ -621,7 +659,7 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('SUB1', [calls(todos(['A step of the helper', 'in_progress'])), says('Traced.')])
     await set.session.ask(REQUEST)
     assert.ok(set.model.asked.some(request => /SUB1.*Todos have been modified/.test(JSON.stringify(request.messages))), 'the helper wrote its own list')
-    assert.equal(await set.session.row(WORKING), `${ROW.working} ▶ Build it`)
+    await set.session.reads(`${ROW.working} ▶ Build it`, WORKING)
   })
 
   const done = async (t, options = {}) => {
@@ -632,7 +670,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('Archive shows when done, calls the tool and keeps the words', async t => {
     const set = await done(t, { archiveTool: 'accepts' })
-    const pressed = textIn(await set.session.pressKey('archive'))
+    const pressed = restIn(await set.session.pressKey('archive'))
     assert.ok(pressed.startsWith(`${ROW.done} Archive`), pressed)
     await set.session.reads(`${ROW.done} Archive Archived self`)
   })
@@ -650,7 +688,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await refused(t)
     set.model.script('#again', [set.held().reply])
     set.session.say('one more thing #again')
-    await set.session.reads(ROW.working, WORKING)
+    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
   })
 
   test('there is no Archive button without the archive tool', async t => {

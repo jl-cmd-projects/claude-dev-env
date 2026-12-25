@@ -41,6 +41,7 @@ ALLOWED_MISSING_PATHS: frozenset[str] = frozenset(
         ".claude/hooks/efficient_review_model_gate.sh",
         ".claude/hooks/request_section_gate.py",
         ".claude/hooks/request_section_gate_body.py",
+        ".claude/cloud-start.json",
         ".claude/edit-lint.json",
         ".claude/local-gate.json",
         ".claude/orchestrator-standards/standards.md",

@@ -42,12 +42,14 @@ BUILT_SUFFIX = ".js"
 _REST_OF_LINE = r"[^\r\n\u2028\u2029]*+"
 _COMMENT = rf"//{_REST_OF_LINE}|/\*(?:[^*]|\*(?!/))*+\*/"
 _GAP = rf"(?:[\s\ufeff]|{_COMMENT})*+"
-_KEYWORD_END = r"(?![\w$])"
-_WORD = r"[\w$]++"
-_STRING = r"""(?:'(?:[^'\\\r\n]|\\.)*+'|"(?:[^"\\\r\n]|\\.)*+")"""
+_ESCAPE = r"\\[\s\S]"
+_LETTER = r"[^\x00-#%-/:-@\[-^`{-\x7f\s\ufeff]"
+_KEYWORD_END = rf"(?!{_LETTER})"
+_WORD = rf"{_LETTER}++"
+_STRING = rf"""(?:'(?:[^'\\\r\n]|{_ESCAPE})*+'|"(?:[^"\\\r\n]|{_ESCAPE})*+")"""
 _NAME = rf"(?:{_WORD}|{_STRING})"
 _RENAME = rf"(?:{_GAP}as{_KEYWORD_END}{_GAP}{_NAME})?+"
-_BRACES = rf"\{{(?:[\s\ufeff:,\w$]|{_COMMENT}|{_STRING})*+\}}"
+_BRACES = rf"\{{(?:[\s\ufeff:,]|{_WORD}|{_COMMENT}|{_STRING})*+\}}"
 _ALL_OR_BRACES = rf"(?:\*{_RENAME}|{_BRACES})"
 _TYPE = rf"type{_KEYWORD_END}{_GAP}"
 _TYPES = (
@@ -59,9 +61,10 @@ LEADING_PIECE_PATTERN = re.compile(
     rf"\A\ufeff?#!{_REST_OF_LINE}|[\s;\ufeff]++|{_COMMENT}|'use [\w ]+'|\"use [\w ]+\""
     rf"|(?:(?:import|export){_KEYWORD_END}{_GAP}(?:(?P<types>{_TYPES})|{_ALL_OR_BRACES}){_FROM}"
     rf"|import{_KEYWORD_END}{_GAP}(?:{_WORD}{_GAP}(?:,{_GAP})?+{_ALL_OR_BRACES}?+{_FROM})?+)"
-    rf"(?P<quote>['\"])(?P<path>[^'\"\\\r\n]++)(?P=quote)"
+    rf"(?P<quote>['\"])(?P<path>(?:(?!(?P=quote))[^\\\r\n]|{_ESCAPE})++)(?P=quote)"
     rf"(?:{_GAP}with{_KEYWORD_END}{_GAP}{_BRACES})?+"
 )
+PLAIN_PATH_PATTERN = re.compile(r"\.[^\\?#%\x00-\x1f]*+(?<! )")
 
 PICTURE_TOOL_PATTERN = re.compile(
     r"""(?:(?:\b(?:from|import|require|resolve)|\))\s*(?:\(\s*)?['"`]"""
@@ -110,6 +113,7 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         f"{DRIVER_SCRIPTS_PREFIX}desktop-app/observer/hooks/register.tsx",
         ".agents/skills/verify/scripts/verify-session-plugins.mjs",
         "packages/session-strip/e2e/before-after.mjs",
+        "packages/session-strip/e2e/moves.e2e.mjs",
         "packages/session-strip/e2e/processes.mjs",
         "packages/session-strip/e2e/secrets.e2e.mjs",
         "packages/session-strip/e2e/session.mjs",
@@ -121,6 +125,7 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/terminal.mjs",
         "packages/session-strip/e2e/user.e2e.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",
+        "packages/session-strip/tests/record-events.mjs",
         "packages/session-strip/hooks/labels.ts",
         "packages/session-strip/hooks/moves.ts",
         "packages/session-strip/hooks/pace.ts",
