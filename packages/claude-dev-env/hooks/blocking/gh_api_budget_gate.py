@@ -19,7 +19,11 @@ glued to a word, as in ``{gh run view 1}``, counts as its own token. An
 endless loop such as ``while :`` or
 ``for (;;)``, or a ``while`` or ``until`` loop whose condition calls gh, is
 refused when it calls gh with no sleep. Any other loop with no sleep passes,
-and so does a loop whose sleep is a variable.
+and so does a loop whose sleep is a variable. A call to a function defined
+earlier in the command counts as the gh calls and sleeps in its body. A Bash
+``for`` loop over a written-out list passes when it makes at most ten gh calls
+and all of them are searches, such as ``for q in a b; do gh search prs $q;
+sleep 2; done``.
 
 A gh read on the core REST limit is refused while ``used * 5 >= limit * 4``.
 The reads are the ``gh api`` calls with no write method and no field or input
