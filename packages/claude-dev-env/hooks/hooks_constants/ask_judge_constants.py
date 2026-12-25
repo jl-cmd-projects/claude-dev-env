@@ -5,7 +5,6 @@ from __future__ import annotations
 from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_ASK_EXAMPLES
 
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
-QUESTION_TOOL_NAME = "AskUserQuestion"
 QUESTIONS_KEY = "questions"
 QUESTION_TEXT_KEY = "question"
 ANSWERS_KEY = "answers"

@@ -1,5 +1,3 @@
-"""A question in a session that another session started goes to that session, and Jon's own sessions stay as they are."""
-
 import json
 import os
 import subprocess
@@ -17,49 +15,49 @@ QUESTION = "Red or blue?"
 CARD = {"questions": [{"question": QUESTION, "header": "Colour", "options": [], "multiSelect": False}]}
 
 
-def _transcript(folder: Path, origin: str, text: str, session_id: str | None = SESSION_ID) -> str:
+def _transcript(
+    folder: Path, origin: str, text: str, session_id: str | None = SESSION_ID, all_later_records: tuple[object, ...] = ()
+) -> str:
     path = folder / "session.jsonl"
     all_records = [
         {"type": "agent-setting"},
+        [],
         {
             "type": "user",
             "sessionId": session_id,
             "turnOrigin": origin,
             "message": {"role": "user", "content": text},
         },
+        *all_later_records,
     ]
     path.write_text("\n".join(map(json.dumps, all_records)) + "\n", encoding="utf-8")
     return str(path)
 
 
-def _printed(folder: Path, script: str, payload: dict[str, object]) -> dict[str, object]:
+def _printed(folder: Path, script: str, hook_input: str) -> dict[str, object]:
     completed = subprocess.run(
         [sys.executable, str(HOOKS_ROOT / "blocking" / script)],
-        input=json.dumps({"session_id": SESSION_ID, **payload}),
+        input=hook_input,
         capture_output=True,
         text=True,
         check=True,
         env={
             **os.environ,
             "PATH": sys.base_prefix,
-            "HOME": str(folder),
-            "USERPROFILE": str(folder),
-            "TEMP": str(folder),
-            "TMP": str(folder),
-            "TMPDIR": str(folder),
+            **dict.fromkeys(("HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR"), str(folder)),
         },
     )
     return json.loads(completed.stdout)["hookSpecificOutput"] if completed.stdout else {}
 
 
 def _ask(folder: Path, transcript: str, **extra: object) -> dict[str, object]:
-    call = {"tool_name": "AskUserQuestion", "tool_input": CARD, "transcript_path": transcript}
-    return _printed(folder, "ask_judge.py", {**call, **extra})
+    call = {"session_id": SESSION_ID, "tool_name": "AskUserQuestion", "tool_input": CARD, "transcript_path": transcript}
+    return _printed(folder, "ask_judge.py", json.dumps({**call, **extra}))
 
 
 def _stop(folder: Path, transcript: str, reply: str, is_active: bool = False) -> dict[str, object]:
     stop = {"transcript_path": transcript, "last_assistant_message": reply, "stop_hook_active": is_active}
-    return _printed(folder, "final_reply_gate.py", {"hook_event_name": "Stop", **stop})
+    return _printed(folder, "final_reply_gate.py", json.dumps({"session_id": SESSION_ID, **stop}))
 
 
 @pytest.mark.parametrize(
@@ -82,12 +80,31 @@ def test_a_started_session_gets_the_route_as_its_answer(
 
 
 @pytest.mark.parametrize(
-    ("origin", "text"), [("human", OPENING + FOLDER), ("human", "Pick a colour."), ("sdk", "Pick a colour.")]
+    ("origin", "text"), [("human", OPENING + FOLDER), ("host_synthetic", "Pick a colour.")]
 )
 def test_a_session_a_person_opened_keeps_its_question(tmp_path: Path, origin: str, text: str) -> None:
     transcript = _transcript(tmp_path, origin, text)
     assert "updatedInput" not in _ask(tmp_path, transcript)
     assert _stop(tmp_path, transcript, QUESTION) == {}
+
+
+@pytest.mark.parametrize("content", [None, "", "not json"])
+def test_a_transcript_with_no_opening_record_keeps_the_question(tmp_path: Path, content: str | None) -> None:
+    transcript = tmp_path / "session.jsonl"
+    if content is not None:
+        transcript.write_text(content, encoding="utf-8")
+    assert "updatedInput" not in _ask(tmp_path, str(transcript))
+
+
+@pytest.mark.parametrize("call", [{"tool_name": "request_user_input"}, {"tool_input": {}}, {"tool_input": None}])
+def test_another_call_in_a_started_session_goes_to_the_judge(tmp_path: Path, call: dict[str, object]) -> None:
+    transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER)
+    assert "additionalContext" in _ask(tmp_path, transcript, **call)
+
+
+@pytest.mark.parametrize("hook_input", ["not json", "[" * 200_000], ids=["not json", "too deep"])
+def test_an_unreadable_payload_goes_to_the_judge(tmp_path: Path, hook_input: str) -> None:
+    assert "additionalContext" in _printed(tmp_path, "ask_judge.py", hook_input)
 
 
 def test_a_fork_a_person_opened_from_a_started_session_keeps_its_question(tmp_path: Path) -> None:
@@ -107,3 +124,10 @@ def test_a_started_session_that_ends_on_a_question_carries_on_once(tmp_path: Pat
     assert _stop(tmp_path, transcript, QUESTION, is_active=True) == {}
     assert _stop(tmp_path, transcript, "The label is red.") == {}
     assert _stop(tmp_path, transcript, f"Question for the starting session: {QUESTION}") == {}
+
+
+def test_a_started_session_that_asks_in_its_wrap_up_carries_on(tmp_path: Path) -> None:
+    wrap_up = {"type": "tool_use", "id": "t1", "name": "mcp__ccd_turn__wrap_up", "input": {"ask": QUESTION}}
+    record = {"type": "assistant", "message": {"role": "assistant", "content": [wrap_up]}}
+    transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, all_later_records=(record,))
+    assert STARTER in str(_stop(tmp_path, transcript, "The label is done.")["additionalContext"])

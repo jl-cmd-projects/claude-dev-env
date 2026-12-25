@@ -10,10 +10,7 @@ STARTED_BRIEF_OPENING = "Background (from the session that started this one)"
 STARTER_ID_PATTERN = re.compile(r"side-session-notes[\\/]+(local_[0-9a-f-]{36})")
 RECORD_TYPE_KEY = "type"
 USER_RECORD_TYPE = "user"
-AGENT_ID_KEY = "agent_id"
-SESSION_ID_KEY = "session_id"
 RECORD_SESSION_ID_KEY = "sessionId"
-TRANSCRIPT_PATH_KEY = "transcript_path"
 
 LAST_MESSAGE_MARKER = "Question for the starting session:"
 LAST_MESSAGE_ROUTE = f"on a line that starts with `{LAST_MESSAGE_MARKER}` in your last message"

@@ -9,11 +9,9 @@ command hook asks the same two questions of the ``claude`` judge and answers::
     no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
     ask passes, claim passes or has no verdict -> no output
 
-In a session that another session started, an AskUserQuestion call is answered
-before any judge runs, so no card reaches the user. Each answer holds the note
-from ``started_session``::
-
-    AskUserQuestion in a started session -> allow, with that note as every answer
+In a session that another session started, an AskUserQuestion call gets the note
+from ``started_session`` as every answer before any judge runs, so no card
+reaches the user.
 """
 
 from __future__ import annotations
@@ -41,7 +39,6 @@ from hooks_constants.ask_judge_constants import (
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
     QUESTION_TEXT_KEY,
-    QUESTION_TOOL_NAME,
     QUESTIONS_KEY,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
@@ -49,6 +46,7 @@ from hooks_constants.ask_judge_constants import (
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
 from started_session import question_route_note
 
 
@@ -96,7 +94,7 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     """Return the answer to a question tool call in a session another session started, else None."""
     try:
         all_hook_fields = json.loads(hook_input)
-        if all_hook_fields["tool_name"] != QUESTION_TOOL_NAME:
+        if all_hook_fields["tool_name"] != ASK_USER_QUESTION_TOOL_NAME:
             return None
         question_input = all_hook_fields["tool_input"]
         all_question_texts = [each_question[QUESTION_TEXT_KEY] for each_question in question_input[QUESTIONS_KEY]]
