@@ -189,6 +189,9 @@ const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^-
 const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
 const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
 const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
+const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
+const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
+const SECRET_VALUE = /\b(?:pass(?:word|code|phrase)|pin|api key|secret|token|credential)s?\b.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)/i
 const TURNING = /\b(?:not|never|no|none|nobody|nothing|cannot|only|unless|until|without|except|excluding|besides|(?:other|apart|less|fewer|more) (?:than|from)|at most|up to|or (?:fewer|less|more)|(?:above|below|over|under) \d+|instead of|keep(?:ing)?\b.* from|zero|0|stop(?:ping)?|avoid(?:ing)?|prevent(?:ing)?)\b|n['\u2019]t\b|^block(?:ing)?\b/i
 const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
 const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
@@ -208,7 +211,7 @@ function untechnical(said: string): string[] {
   if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (ALL_BUT.test(said) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
-  if (technicalAt !== -1 && SWEEPING.test(said)) return []
+  if (SECRET_VALUE.test(said) || (technicalAt !== -1 && SWEEPING.test(said))) return []
   if (technicalAt === -1) return COUNT.test(said) && isHanging(words.at(-1)) ? [] : words
   const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
   while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
@@ -223,6 +226,19 @@ function isTurned(said: string, short: string): boolean {
   const { length } = kept(short)
   const isFaultNamed = /^fix(?:ing)?$/i.test(all[0] ?? '') && /^(?:not|\w+n['\u2019]t)$/i.test(all[length] ?? '') && !TURNING.test(short)
   return TURNING.test(said) && length < all.length && !isFaultNamed
+}
+
+const unopened = (said: string): string => said.trim().replace(PAST_NUDGE, '').replace(OPENING_WORD, '')
+
+const isHarmless = (said: string): boolean => {
+  const [verb = ''] = plainWords(unopened(said)).map(word => word.toLowerCase())
+  return (HARMLESS.has(verb) || HARMLESS_UNDER_WAY.has(verb)) && !/\b(?:all|any|every\w*|each)\b/i.test(said)
+}
+
+export function losesMeaning(whole: string, short: string): boolean {
+  const kept = (words: string): string[] => plainWords(words).filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !isSmall(word, index, all) && !isAmount(all, index))
+  const isCut = kept(short).length < kept(unopened(whole)).length
+  return isCut && (!isHarmless(whole) || isTurned(whole, short) || LIMITED.test(whole) || !/\s/.test(short))
 }
 
 const isWider = (said: string, short: string): boolean => isTurned(said, short) || (SWEEPING.test(said) && LIMITED.test(said) && !LIMITED.test(short))
@@ -320,7 +336,7 @@ function startsWork(said: string): boolean {
   return thing !== '' && !isNounPair && !CONNECTORS.has(thing) && !CHAT_OBJECTS.has(thing)
 }
 
-const isNudge = (said: string): boolean => NUDGE.test(said.trim())
+export const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
 const SAME_WORK = new Set('a all and another any approach best both change changes closer code commit deeper different done else first fix fixes further idea implementation into it last look main merge more my next on one option our out plan please push second something start started step steps that the them these thing things this those to try two up way why work your'.split(' '))
 
@@ -330,6 +346,8 @@ function isSameWork(said: string): boolean {
 }
 
 export const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
+
+export const isOtherWork = (said: string): boolean => VERBS.has(said.trim().split(/\W/)[0]?.toLowerCase() ?? '') && !isNudge(said) && !/^(?:continue|resume)\b/i.test(said.trim())
 
 export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
 
@@ -346,6 +364,7 @@ export function wantedSentence(said: string, limit: number): string {
 
 export function shortRequest(said: string, most: number): string {
   const asked = instruction(said)
-  const short = cutToFit(uncounted(untechnical(asked)), most)
-  return isWider(asked, short) ? '' : short
+  const words = uncounted(untechnical(asked))
+  const whole = words.join(' ')
+  return [cutToFit(words, most), whole].find(short => short && !isWider(asked, short) && !losesMeaning(said, short)) ?? ''
 }

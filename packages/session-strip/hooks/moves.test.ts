@@ -200,7 +200,7 @@ test('names from the small model replace the three actions only when they share 
 
 const GOALS: Record<string, string> = {
   'Fix the signup form': 'Fix the signup form',
-  'Can you make the whole checkout page load much faster for people on phones?': 'make the whole checkout page load much faster',
+  'Can you make the whole checkout page load much faster for people on phones?': 'make the whole checkout page load much faster for people on phones',
   'Fix the login page, it is broken': 'Fix the login page',
   'Add red, green and blue buttons': 'Add red, green and blue buttons',
   'Find what is slow on the home page': 'Find what is slow on the home page',

@@ -13,6 +13,7 @@ const CHECK = 2
 const WHOLE = 'The whole job'
 const PARTS = ['First part', 'Next part', 'Last part'] as const
 const CHECKS = /\b(?:audit|check|lint|mypy|prove|pytest|screenshot|smoke|spec|suite|test|tsc|typecheck|validate|verify|vitest)(?:s|e?d|ing)?\b/i
+const LOOKS = /^(?:compare|count|describe|examine|explain|fetch|find|get|inspect|list|look|measure|open|print|query|read|search|see|show|view|wait|watch)\b/i
 const SENDS = /^(?:commit|deploy|install|merge|publish|push|send)\b/i
 export const MOVES = ACTS.length
 
@@ -76,8 +77,7 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const steps = stepsOf(journal).filter(step => !givenUpIds.has(step.id))
   const spans = steps.some(step => moved.has(step.id)) ? namedSpans(journal, steps) : evenSpans(steps, planIds)
   const oldIds = new Set(journal.steps.filter(step => step.isFromLastAsk).map(step => step.id))
-  const isAllOld = [...planIds].every(id => oldIds.has(id))
-  const isOwn = (step: StepView): boolean => !isAllOld || planIds.has(step.id)
+  const isOwn = (step: StepView): boolean => oldIds.size === 0 || planIds.has(step.id)
   const inOrder = spans.flatMap(span => span.steps).filter(step => isOwn(step) && (step.status === 'in_progress' || !oldIds.has(step.id)))
   const current = inOrder.at(currentIn(inOrder))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, planIds, taken) || partName(index, spans.length)], [])
@@ -91,8 +91,8 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
 
 function actAfter(act: number, action: Action): number {
   if (action.kind === 'change') return MAKE
-  if (action.kind !== 'run' || act === CHECK) return act
-  if (SENDS.test(action.label) || !CHECKS.test(`${action.label} ${action.attempt}`)) return MAKE
+  if (action.kind !== 'run' || act === CHECK || LOOKS.test(action.label)) return act
+  if (SENDS.test(action.label) || !CHECKS.test(action.label)) return MAKE
   return act === UNDERSTAND ? act : CHECK
 }
 
@@ -108,6 +108,7 @@ function actNames(journal: Journal): readonly string[] {
 
 const isBroken = ({ outcome }: Action): boolean => outcome === 'failed' || outcome === 'stopped'
 
+const isFailed = (act: number, actions: readonly Action[]): boolean => (act === CHECK ? actions.length > 0 && isBroken(actions.at(-1)!) : act === MAKE && actions.every(isBroken))
 const allOpen = (steps: readonly StepView[]): StepView[] => steps.map(step => ({ ...step, status: 'pending' }))
 const leftOpen = (steps: readonly StepView[]): StepView[] => steps.map((step, index) => (index === steps.length - 1 ? { ...step, status: 'pending' } : step))
 
@@ -123,7 +124,7 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   return actNames(journal).map((label, index) => {
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
     if (index === now && isWorking) return { id: String(index), label, mark: 'now', steps }
-    if (index > now || (index === MAKE && held[index]?.every(isBroken))) return { id: String(index), label, mark: 'planned', steps: allOpen(steps) }
+    if (index > now || isFailed(index, held[index] ?? [])) return { id: String(index), label, mark: 'planned', steps: allOpen(steps) }
     if (index === now) return { id: String(index), label, mark: 'planned', steps: leftOpen(steps) }
     return { id: String(index), label, mark: steps.length > 0 ? 'done' : 'planned', steps }
   })
@@ -131,6 +132,12 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
 
 export const movesOf = (journal: Journal, isWorking: boolean): MoveView[] =>
   isPlanned(journal) ? plannedMoves(journal, isWorking) : unplannedMoves(journal, isWorking)
+
+export const finishedMoves = (journal: Journal): MoveView[] =>
+  movesOf(journal, false).flatMap((move, index): MoveView[] => {
+    const isLeftOut = move.steps.length === 0 || (!isPlanned(journal) && isFailed(index, move.steps.flatMap(step => step.actions)))
+    return isLeftOut ? [] : [{ ...move, mark: 'done' }]
+  })
 
 export function stepMarksOf(move: MoveView): Mark[] {
   if (move.steps.length === 0 || move.mark === 'done') return Array.from({ length: Math.max(1, move.steps.length) }, () => move.mark)
