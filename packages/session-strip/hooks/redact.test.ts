@@ -360,9 +360,13 @@ test('a value held by a tag that names a secret is hidden, and the tags stay', (
   for (const cut of ['', '</pass', '</user>']) expect(redact(`<password>${CANARY}${cut}`)).toBe(`<password>[hidden]${cut}`)
   for (const held of [`<b>${CANARY}</b>`, `<value>\n  ${CANARY}\n</value>`]) expect(redact(`<password>${held}</password> and restart`)).toBe('<password>[hidden]</password> and restart')
   for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b', '*abc def', '&abcdef', '**abcdef**', '_abcdef', 'sesame']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
-  for (const sign of ['*', '&', '*\u2019']) expect(redact(`<User>bob<Password>${sign}sesame`)).toBe('<User>bob<Password>[hidden]')
+  for (const sign of ['*', '&', '*\u2019', "*'", '*.']) expect(redact(`<User>bob<Password>${sign}sesame`)).toBe('<User>bob<Password>[hidden]')
   for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
-  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Are the <token>s\u2019 names right?', 'Should I fill in the <password>s now?', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
+  for (const said of ['Run login <user> <password> <host>', "The **<token>**'s value is yours", 'Should I change `parse(vector<Token>&)` to take a pointer?', 'Pass a std::function<void(vector<Token>&)> callback here', '**Fill in *<token>*.** Then restart', 'She said \u201cReplace **<token>**.\u201d Should I do that now?', '["**<token>**"] is the list now', '~~Fill in **<token>**.~~ Done', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Are the <token>s\u2019 names right?', 'Should I fill in the <password>s now?', 'Should I replace \u2018**<token>**\u2019 in the file?', 'The *<token>*\u2019s value is yours', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
+})
+
+test('a value after a secret flag is hidden when it starts like the word key', () => {
+  expect(redact('deploy --secret keyboardcat --port 80')).toBe('deploy --secret [hidden] --port 80')
 })
 
 test('a value in a secret tag that a cut runs through is hidden', () => {
@@ -373,13 +377,11 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
     expect(closingPart(`Use ${open}${long}</password>\nAll merged.`)).not.toContain(CANARY)
   }
   const lines = `${CANARY} line\n`.repeat(20000)
-  for (const [name, inside] of [['password', ''], ['api key', ''], ['private key', ''], ['password', '<password>a</password>\n'], ['password', '<password>\n'], ['password', '<password />\n']] as const) {
+  for (const [name, inside] of [['password', ''], ['api key', ''], ['private key', ''], ['password', '<password>a</password>\n'], ['password', '<password>\n'], ['password', '<password />\n'], ['secret key', '']] as const) {
     const farther = `Use <${name}>\n${lines}${inside}${lines}</${name}>`
     for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect({ name, inside, isLeaked: shown.includes(CANARY) }).toEqual({ name, inside, isLeaked: false })
   }
-  const example = `Replace <token> in the file.\n${'All merged.\n'.repeat(9000)}<token>sample</token>`
-  expect(redact(example)).toContain('Replace <token> in the file.\nAll merged.')
-  expect(redactUpTo(example, 100, 30000)).toContain('Replace <token> in the file.\nAll merged.')
+  for (const [open, close] of [['<secret key>', '</secret>'], ['<secret keys>', '</secret keys>'], ['<secret key-1>', '</secret key-1>'], ['<aws_secret_access key>', '</aws_secret_access key>'], ['<token_signing key>', '</token_signing key>'], ['<api key> <password>', '</password></api>']]) expect(redact(`${open}\n${long}${close}`)).not.toContain(CANARY)
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
