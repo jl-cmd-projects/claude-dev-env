@@ -264,13 +264,19 @@ const TAGS_CALLS_AND_KEYS = [
   `setPassword(\n  "${'x'.repeat(3000)}",\n  ${'user, '.repeat(400)}\n  "${CANARY}"\n)`,
   `say ${CANARY}, password\uff1a${CANARY}\u0000 b`,
   `password\uff08main\uff09\uff1a${CANARY}`,
+  `password\uff1dabc\uff08${CANARY}\uff09`,
+  `tool "-p""!my ${CANARY}`,
+  `tool '-p''$${CANARY} main`,
+  `The password to use\uff1acorrect horse ${CANARY}`,
+  `tool '-p'\\'${CANARY}'`,
+  `tool "-p"|"\\"${CANARY}"`,
   `fetch -u bob\uff1a${CANARY} x`,
   ...['key', 'token'].flatMap(name => ['', ' done', '> in', 'x'].map(rest => `<li ${name}={Abc123${CANARY}}${rest}`)),
   ...[`key={9bc.${CANARY}}`, `key={${CANARY} x}`, `key={a.Abc123${CANARY}}x`, `tool -p\u5bc6${CANARY}`, `\u4f7f\u7528-p\u5bc69${CANARY}`],
   ...['-p\u5bc6', '-p\uac00', '-p\uff21', '"-p"\u5bc6', "'-p'\u5bc6"].flatMap(flag => [`tool ${flag}Abc123${CANARY}`, `\u4f7f\u7528 tool ${flag}Abc123${CANARY} main`, `\u4f7f\u7528${flag}Abc123${CANARY} main`]),
   `The token is \uff1d ${CANARY}`,
   `The bypass phrase is: ${CANARY} two\n${'a line of work\n'.repeat(70)}Fixed the token bug.`,
-  ...["'bob', -- the user :)\n", '{user:// the user :)\n b: ', 'x.replace(/\\)/g, ""), ', "the user's "].map(first => `setPassword(${first}'my ${CANARY}')`),
+  ...["'bob', -- the user :)\n", 'user, #admin)\n', '#admin)\n', 'user -- the :)\n  , ', '{user:// the user :)\n b: ', 'x.replace(/\\)/g, ""), ', "the user's "].map(first => `setPassword(${first}'my ${CANARY}')`),
   ...['\u201c \u201d', '\u2018 \u2019', "b' '", '\\" \\"'].map(quotes => `setPassword(\n${quotes.replace(' ', `my) ${CANARY}`)}\n)`),
   ...['\\"-p\\"\\" \\"', '-p\\" \\"', "-p$' '"].map(quotes => `tool ${quotes.replace(' ', `my ${CANARY}`)} main`),
   `${`${'aB3d'.repeat(16)}\n`.repeat(40)}password=${CANARY}`,
@@ -298,6 +304,10 @@ const KEPT = [
   'Merged fix-token(#3260). The "main" build passes.',
   'Use <li key={item.id1}> in it',
   'Use <Row key={rows1?.item.id2} /> in it',
+  ...["`'-p'`.", "'claude -p'.", "('claude -p') and", "['claude','-p',prompt].", 'a\u2192\'-p\'/"-p".'].map(flag => `Use ${flag} The deploy is open for the users' group.`),
+  ...['"-p"/--print', '"claude -p"\u2192"print"', '"-p"s, then', '"-p"s\u2192"main"'].map(flag => `Use ${flag} on the 5" screen.`),
+  'Renamed getToken(id -- the old one) in "main"',
+  'Merged fix-token(#main). The "main" build passes.',
   "Second pass: don't break the lint",
   '**Second pass:** fix the lint errors',
   'First-pass: re-run the tests, then ship',
@@ -449,7 +459,7 @@ test('a quoted password with no digit beside a quoted flag is hidden and the wor
 })
 
 test('a password joined to a quoted flag is hidden when it starts with a symbol or an accented letter', () => {
-  for (const start of ['', '_', '@', '$', '%', '#', '^', '+', '~', '!', '*', '\u00e9', '\u043f'])
+  for (const start of ['', '_', '@', '$', '%', '#', '^', '+', '~', '!', '*', '\u00e9', '\u043f', 's@', 's_', 'ed_', 'ing!', '!!!!', '_-', '!.'])
     for (const flag of ['"-p"', "'-p'", '\\"-p\\"']) expect(redact(`tool ${flag}${start}sesame main`)).toBe(`tool ${flag}[hidden] main`)
 })
 

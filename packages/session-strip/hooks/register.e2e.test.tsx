@@ -231,6 +231,7 @@ const WORDS_CUT = [
   `password: Zq7canary\u2014pending`,
   'my\u0007passphrase is Zq7canary deploy pending',
   'password\uff1apending\nStatus: pending',
+  "Ran tool x'-p'. The deploy is pending for the users' group.",
   `token: "refresh" bug, "deploy" pending`,
   'The token is not refreshed yet.',
   'Tests pass: 3 of 131.',

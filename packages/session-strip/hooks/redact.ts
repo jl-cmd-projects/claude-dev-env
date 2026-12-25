@@ -41,7 +41,7 @@ const SAID_WORDS = [...SECRET_WORDS.filter(word => !NAMES_NOT_SAID_IN_PROSE.incl
 const SAID_NAME = `(?:\\b${anyCase(`(?:${SAID_WORDS.join('|')})`)}|${SHORT_NAME})`
 
 const STILL = `(?:${anyCase('(?:now|still|currently)')}|${anyCase('(?:set|changed|reset)')}\\s+${anyCase('to')})`
-const SAYS = `(?!${anyCase('to')}\\s+${anyCase('use')}\\s*[:=])(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
+const SAYS = `(?!${anyCase('to')}\\s+${anyCase('use')}\\s*[:=\\uff1a\\uff1d])(?:${anyCase('is|was|to')}):?(?:\\s+${STILL}:?){0,3}`
 const PROSE = anyCase('(?:a|an|the|and|or|but|so|for|from|of|on|in|at|by|to|as|if|with|when|while|until|before|after|because|then|than|that|this|it|we|you|they|is|was|are|be|not)')
 
 const GAP = '[^\\S\\n]'
@@ -112,7 +112,7 @@ const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 const CALL_DEPTH = 4
 const LONGEST_CALL = 1000
 const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\)){0,${LONGEST_CALL}}`, `(?:${piece}){0,${LONGEST_CALL}}`)
-const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?![\\w-]{1,80}[),])|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s))'
+const LINE_COMMENT = '(?:(?<!:)//|(?<=:)//(?=\\s)|(?<![\\w.])#(?!\\d{1,9}[),]|(?<=\\(#)[\\w-]{1,80}\\)(?!\\n))|(?<=[\\w.])#(?=\\s)|(?<=[,(]\\s{0,20})--(?=\\s)|(?<=\\s)--(?=\\s[^\\n]*\\n))'
 const APOSTROPHE = "(?<=\\w)(?<!(?<!\\w)[bfruBFRU]{1,2})'(?=[a-z])"
 const PLAIN_IN_A_CALL = `\\\\[()]|${APOSTROPHE}`
 const STARTS_A_COMMENT = `(?:${LINE_COMMENT}|/\\*)`
@@ -134,7 +134,7 @@ const PROSE_WITH_NO_SPACES = `(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${AFTER_A_COMMA
 const PORTS_OR_LONG_FLAG = `(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|arams?|ath|lugin|ort|reset|rofile|roject|rompt|thread|ython)[\\d.]*)(?=[.,;:!?)\\]}"'\`*]*(?:\\s|$))|[a-z]+=|${PROSE_WITH_NO_SPACES})`
 const CLOSED_BEFORE_A_HIDDEN_VALUE = '(?:(?<="-p)\\\\?"|(?<=\'-p)\')\\[hidden\\](?=[\\s`]|$)'
 const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=(?:\\$|\\\\)?["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
-const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2013\\u2014${NO_SPACES_BETWEEN_WORDS}])`
+const AFTER_A_GAP = `(?<![^\\s([{=:,|/\`*_~>\\u2010-\\u2bff${NO_SPACES_BETWEEN_WORDS}])`
 const OPENS_A_STRING = `(?:${AFTER_A_GAP}|(?<=(?<![\\w-])-[A-Za-z]{1,8}))`
 const STRINGS_AND_STRAYS = [
   { quote: '\\\\"', inside: '(?!\\\\")[^\\n]', stray: '\\\\"' },
@@ -142,25 +142,26 @@ const STRINGS_AND_STRAYS = [
   { quote: "'", inside: "[^'\\n]", stray: "(?<!\\w)'|'(?!\\w)" },
 ].map(({ quote, inside, stray }) => new RegExp(`${OPENS_A_STRING}${quote}(?=\\S)(?:${inside})*${quote}|(?<stray>${stray})`, 'g'))
 const FLAG_AT_THE_END = /(?<![\w-])-(?=p\\?["']$)/
-const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|--?[a-z][a-z-]*\\\\?["\'])'
-const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*[A-Za-z\\d])(?:(?!\\\\")[^\\n])+\\\\"|"${NOT_A_VALUE}(?=[^"\\n]*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
-const VALUE_LEFT_OPEN = '(?:"(?=[A-Za-z\\d])(?![^\\n]*")|\\\\"(?=[A-Za-z\\d])(?![^\\n]*\\\\")|\'(?!s\\s)(?=[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
+const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|[-\ue001]-?[a-z][a-z-]*\\\\?["\'])'
+const VALUE_IN_QUOTES = `(?:\\\\"${NOT_A_VALUE}(?=(?:(?!\\\\")[^\\n])*[A-Za-z\\d])(?:(?!\\\\")[^\\n])+\\\\"|(?<!\\\\)"${NOT_A_VALUE}(?=(?:\\\\.|[^"\\\\\\n])*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
+const VALUE_LEFT_OPEN = '(?:"(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*")|\\\\"(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*\\\\")|\'(?!s\\s)(?=[_@$%#^+~!*]*[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
 const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*(?:["'](?=[A-Za-z\\d])(?!s\\s)[\\s\\S]*)?`
 const IN_A_VALUE = '[A-Za-z\\d\\u00c0-\\u024f\\u0370-\\u052f]'
-const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?!${IN_A_VALUE}))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
-const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:-[A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
-const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}(?<!\\\\)${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${PROSE_WITH_NO_SPACES})(?=${LETTERS_AND_DIGITS})|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
+const WORD_OR_HIDDEN_VALUE = `(?!(?:s|ed|ing)(?:[\\u2010-\\u2bff]|[.,;:!?)\\]}*/|-]*(?:[\\s"'\`]|$)))(?=[_@$%#^+~!*]{0,3}${IN_A_VALUE}|[_@$%#^+~!][^\\s"'\`]{0,200}${IN_A_VALUE}|[^\\s"'\`]{0,200}\\[hidden\\])`
+const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:[-\ue001][A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
+const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:[/|.:=+]{0,3}${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:@%#^~!\\\\-]{0,20}${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=[${NO_SPACES_BETWEEN_WORDS}])(?!${PROSE_WITH_NO_SPACES})(?=${LETTERS_AND_DIGITS})|(?![${NO_SPACES_BETWEEN_WORDS}])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
 const QUOTED_PASSWORD_FLAG = new RegExp(`((?:${SET_ASIDE}p\\\\?["']|${AFTER_A_GAP}(\\\\?["'])-p\\2))${JOINED_VALUE}`, 'g')
-const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}\\\\?(["']))-(?=p\\\\?\\2[.,;:!?)\\]}*]*(?:\\s|$))`, 'g')
+const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}(\\\\?["']))-(?=p\\2)`, 'g')
+const AFTER_A_CLOSING_QUOTE = /^(?:[.,;:!?)\]}*]*(?:\s|$)|[,)\]}`|\u2010-\u2bff]|\/-)/
 const asideInALine = (line: string): string =>
   STRINGS_AND_STRAYS.reduce((text, parts) => {
     const lastStray = [...text.matchAll(parts)].filter(({ groups }) => groups?.stray).at(-1)?.index ?? -1
-    return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
+    return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray && !AFTER_A_CLOSING_QUOTE.test(text.slice(at + part.length)) ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
   }, line)
 const withQuotedFlagsAside = (said: string): string => (said.includes('-p') ? said.replace(PLAINLY_QUOTED_FLAG, `$1${SET_ASIDE}`).replace(/[^\n]+/g, asideInALine) : said)
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY}|(?<![\\w-])-(?:u|-user)\\b)[^\\n]*`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
-const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=').replace(/\s?\uff08([^\uff08\uff09]*)\uff09/g, ' ($1)')) : said)
+const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=').replace(/\s?\uff08([^\uff08\uff09]*)\uff09(?=\s{0,3}[:=])/, ' ($1)')) : said)
 const MAY_HOLD_A_SECRET = new RegExp(
   [
     '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
@@ -278,12 +279,13 @@ const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{
 const BETWEEN_WORDS = /[\s\u2013\u2014\u2026]+/
 const IN_A_WORD = /[^\p{P}|~<>+=$^`]/u
 const NEVER_IN_A_VALUE = /[^\u0000-\u024f\u2000-\u206f]|^(?:not|no|never)$/i
+const RUNS_INTO_WORDS = /[.!?]["'`)]*\s+["'`(]*\p{L}|^\\?["'][.,;:!?)\]}`*]*\s/u
 
 function holdsMoreThanAValue(covered: string): boolean {
   const said = covered.trim()
   if (WHOLE_KEY.test(said) || PLAIN_COUNT.test(said)) return false
   const rest = said.replace(LOGIN_SCHEME, '').replace(QUOTED_VALUE, 'x')
-  return NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
+  return RUNS_INTO_WORDS.test(said) || NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
 }
 
 type Masked = { text: string; wordCuts: readonly number[] }
