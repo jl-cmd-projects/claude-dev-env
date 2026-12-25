@@ -40,6 +40,7 @@ Preconditions:
 ## Gotchas
 
 - The two pink lines are the driver's own. They mark where the mod's row begins and ends.
+- The newest app asks a new user what work they do. The throwaway home holds a settings file like the one an earlier run leaves, so the app opens a session at once.
 - The driver reads only the row above the message box. For a pane, a status line or a message row, teach the driver to read that place first.
 - The prompt goes to an address where nothing answers, so the turn stays in progress. The mod, Claude Code and the app are the shipped ones, and no reply is made up. A state that needs a finished reply is out of reach.
 - Releases before the newest run on the Claude Code build that the newest one downloads. The proof names it.

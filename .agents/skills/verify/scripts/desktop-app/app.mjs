@@ -89,7 +89,7 @@ function writeJson(path, content) {
     writeFileSync(path, JSON.stringify(content));
 }
 
-/** Makes a throwaway home whose app has no account, a model address where nothing answers, letters with gray edges in place of colored ones, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
+/** Makes a throwaway home whose app has an earlier run on record, no account, a model address where nothing answers, letters with gray edges in place of colored ones, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
 function makeHome(home, mod, calls, isOnline) {
     const environment = cleanEnvironment(home, isOnline);
     mkdirSync(environment.XDG_RUNTIME_DIR, { mode: 0o700 });
@@ -102,6 +102,7 @@ function makeHome(home, mod, calls, isOnline) {
     const settings = randomUUID();
     const appData = join(home, '.config', 'Claude-3p');
     writeJson(join(appData, 'claude_desktop_config.json'), { deploymentMode: '3p' });
+    writeJson(join(appData, 'local-agent-mode-sessions', randomUUID(), randomUUID(), 'cowork_account_settings.json'), { __created_at: new Date().toISOString() });
     writeJson(join(appData, 'configLibrary', '_meta.json'), { appliedId: settings, entries: [{ id: settings, name: 'capture' }] });
     writeJson(join(appData, 'configLibrary', `${settings}.json`), {
         inferenceProvider: 'gateway', inferenceGatewayBaseUrl: CLOSED_PORT, inferenceGatewayApiKey: 'placeholder', inferenceModels: ['claude-sonnet-5'],
