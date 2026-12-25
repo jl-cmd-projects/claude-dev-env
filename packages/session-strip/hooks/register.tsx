@@ -1,8 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, verdictFrom, view, waitingOn, waitsIn } from './strip'
+import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
+import { planChange } from './calls.ts'
+import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
@@ -14,6 +16,13 @@ const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
 
+let relisted: Promise<unknown> = Promise.resolve()
+
+function relist($: EngineInterface): Promise<unknown> {
+  relisted = relisted.catch(() => undefined).then(async () => apply($, { kind: 'listed', items: await plannedSteps($) }))
+  return relisted
+}
+
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const { said, isMissingWords } = closingRead(answer)
   const label = said.trim() ? await $.model.classify(said, [FINISHED, LEFT]).catch(() => undefined) : undefined
@@ -23,7 +32,7 @@ async function judge($: EngineInterface, answer: string, isCurrent: () => boolea
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
-  if (isCurrent()) await apply($, { kind: 'judged', outcome })
+  if (isCurrent() && isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -44,8 +53,14 @@ export const register: Register = on => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
+    await restorePlan($, (await read($, state)).steps)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })
+    return next(e)
+  })
+
+  on('session.end', async ($, e, next) => {
+    if (e.reason !== 'unload') await forget($)
     return next(e)
   })
 
@@ -54,40 +69,47 @@ export const register: Register = on => {
     const question = questionAsked(call)
     if (question) {
       await apply($, { kind: 'asked', question })
-      const answered = await next(e)
+      const answered = await noteCall($, call, () => next(e))
       await apply($, { kind: 'answered' })
       return answered
     }
-    const ran = await next(e)
-    const event = isRefused(ran) ? null : taskEvent(call, ran.result)
-    if (event) await apply($, event)
+    const ran = await noteCall($, call, () => next(e))
+    if (planChange(call, ran)) await relist($)
     return ran
   })
 
   on('prompt.submit', async ($, e, next) => {
     if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind)) await apply($, { kind: 'replied' })
-    return next(e)
+    return holdPrompt(e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await apply($, { kind: 'started' })
+      await noteTurn($, e.text)
       await update($, notice, () => '')
     }
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
+    await noteEnding($, e)
     if (e.agentId === undefined) {
       const turn = ++turns
       await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns)
+      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
     }
     return next(e)
   })
 
   on('classic.Stop', async ($, e, next) => {
     await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
+    await noteHelpers($, e.background_tasks)
+    return next(e)
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    if (e.agentId === undefined) await noteWords($, e)
     return next(e)
   })
 

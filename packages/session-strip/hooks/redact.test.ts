@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, redact, redactHead } from './redact.ts'
+import { closingPart, mayHoldASecret, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
 import { clip } from './text.ts'
 
@@ -232,6 +232,7 @@ const TAGS_CALLS_AND_KEYS = [
   ...['The password is staging\uff1a ', 'deploy --token \uff1a ', 'The token is \uff1d '].map(before => `${before}${CANARY}`),
   `key\uff1d${CANARY}`,
   `tool -password2 ${CANARY}`,
+  `tool -port5${CANARY}`,
   `key=abc123,token: ${CANARY}`,
   `key=value1${CANARY}`,
   `key="abc123 ${CANARY}"`,
@@ -358,6 +359,7 @@ const KEPT = [
   'Say "use \'-p\'", then "stop"',
   'Send "-p"$\'s use of it, don\'t stop',
   'The "-p"\'s use',
+  'Both "-p"s are gone',
   'Map "-p"" on',
   'Map "-p"\' on',
   'Pass "-p"-8080:80 and "-p"-a1',
@@ -403,10 +405,37 @@ test('a call named after a secret keeps the words after it, also when a comment 
   for (const note of ["// don't :)", "/* don't\n :) */", "'a\\') b',", '`a\\`)\n`,', '\\"it\'s :)\\",']) expect(redact(`I ran setPassword(user, ${note}\n  "${CANARY}") first.`)).toBe('I ran setPassword([hidden]) first.')
 })
 
+test('a call that ends before a later comment keeps the words between them', () => {
+  expect(redact(`I ran setPassword(/* a */ "${CANARY}") in "main" /* b */) first.`)).toBe('I ran setPassword([hidden]) in "main" /* b */) first.')
+})
+
+test('a value is hidden whole when a control character joins its flag to the word before', () => {
+  expect(redact('run\u0007-p"my cat" ok')).toBe('run-p"[hidden]" ok')
+  expect(redact('run\u0007-pabcdefgh1 run\u0007-pabcdefgh1xyz9 ok')).toBe('run-p[hidden] run-p[hidden] ok')
+})
+
+test('a task name that may hold a secret is known by its words and by its shape', () => {
+  for (const name of ['Reset the password', `Run tool "-p"${CANARY}`]) expect(mayHoldASecret(name)).toBe(true)
+  expect(mayHoldASecret('Check the page')).toBe(false)
+})
+
 test('a quoted password with no digit beside a quoted flag is hidden and the words after it stay', () => {
   expect(redact(`tool '-p'"sesame" main`)).toBe(`tool '-p'[hidden] main`)
   expect(redact('tool "-p""correct horse" main')).toBe('tool "-p"[hidden] main')
+  expect(redact(`tool "-p"'my horse' main`)).toBe('tool "-p"[hidden] main')
+  expect(redact('5" tool "-p"sesame main')).toBe('5" tool "-p"[hidden] main')
+  expect(redact("tool '-p'12345678")).toBe("tool '-p'[hidden]")
+  expect(redact('tool "-p"a1b2')).toBe('tool "-p"[hidden]')
+  expect(redact(`Run 'tool "-p"a1b2' first`)).toBe(`Run 'tool "-p"[hidden]' first`)
   expect(redact(`\\"-p\\"${CANARY}\`a1 24\\"`)).toBe('\\"-p\\"[hidden]`a1 24\\"')
+})
+
+test('the rest of a password joined to -p is hidden when a part of it is hidden first', () => {
+  for (const known of ['aB3dE6gH9jK2mN5pQ8sT1vW4xY7zA0cD3fG6', `sk-${'Ab3'.repeat(8)}`]) {
+    for (const flag of ['-p', '"-p"', "'-p'", '\\"-p\\"']) expect(redact(`tool ${flag}"${known}!tail" main`)).toBe(`tool ${flag}[hidden] main`)
+    for (const rest of ['!tail', "'my tail'", '"tail"']) expect(redact(`tool "-p"${known}${rest} main`)).toBe('tool "-p"[hidden] main')
+    for (const open of [`-p"${known}!tail`, `"-p"${known}'my tail`, `"-p"/${known}!tail`, `x"-p"${known}!tail`]) expect(redact(`tool ${open}`)).not.toContain('tail')
+  }
 })
 
 test('a long run that mixes letters and digits is hidden unless it is spelled in words', () => {
@@ -461,6 +490,33 @@ test('a tag or a fence that opens after a secret name hides what it holds', () =
     for (const open of ['<code>', '<details><summary>Show</summary>', '```', '````text', '~~~'])
       expect({ before, open, isLeaked: redact(`${before}${open}\n${CANARY}\n`).includes(CANARY) }).toEqual({ before, open, isLeaked: false })
   expect(redact('port: 80\npassword: <code>abc</code>\nhost: a')).toBe('port: 80\npassword: [hidden]')
+})
+
+test('a value held by a tag that names a secret is hidden, and the tags stay', () => {
+  for (const [open, close] of [['<password>', '</password>'], ['<api_key type="live">', '</api_key>'], ['<wsse:Password>', '</wsse:Password>']] as const)
+    for (const held of [CANARY, `\n  ${CANARY}\n`, `my ${CANARY}`, `<![CDATA[a<${CANARY}]]>`]) expect(redact(`<user>bob</user>${open}${held}${close} and restart`)).toBe(`<user>bob</user>${open}[hidden]${close} and restart`)
+  for (const cut of ['', '</pass', '</user>']) expect(redact(`<password>${CANARY}${cut}`)).toBe(`<password>[hidden]${cut}`)
+  for (const held of [`<b>${CANARY}</b>`, `<value>\n  ${CANARY}\n</value>`]) expect(redact(`<password>${held}</password> and restart`)).toBe('<password>[hidden]</password> and restart')
+  for (const open of [`\n${CANARY}`, `\n  ${CANARY}`, `!${CANARY}`, `(${CANARY}`, `my ${CANARY}`, '-abcdef', '-12', '-a b', '*abc def', '&abcdef', '**abcdef**', '_abcdef', 'sesame']) expect(redact(`<password>${open}\nnext`)).toBe('<password>[hidden]\nnext')
+  for (const sign of ['*', '&']) expect(redact(`<User>bob<Password>${sign}sesame`)).toBe('<User>bob<Password>[hidden]')
+  for (const held of [`DB_PASSWORD=Zq7<9${CANARY}`, `set password: "Zq7<${CANARY}"`]) expect(redact(`Replace <token>, then ${held}`)).not.toContain(CANARY)
+  for (const said of ['Run login <user> <password> <host>', 'The <password> part is yours to fill in, then <b>save</b>', '<password></password> is empty', '<password> </password> is empty', 'Should I return `Promise<Token>`, or keep the string?', 'It reads <password>. All merged.', 'A <token>-based login works', 'Should I replace **<token>** now?', 'Replace \u201c<token>\u201d now', 'It takes a vector<Token>& now', 'Are the <token>s\u2019 names right?', 'Should I fill in the <password>s now?', 'Replace _<token>_ and ~~<token>~~ now']) expect(redact(said)).toBe(said)
+})
+
+test('a value in a secret tag that a cut runs through is hidden', () => {
+  const long = `${CANARY} line\n`.repeat(2500)
+  for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {
+    expect(redact(`Use ${open}${long}</password>`)).not.toContain(CANARY)
+    expect(redactUpTo(`Use ${open}${long}</password>`, 100, 30000)).not.toContain(CANARY)
+    expect(closingPart(`Use ${open}${long}</password>\nAll merged.`)).not.toContain(CANARY)
+  }
+  const farther = `Use <password>\n${`${CANARY} line\n`.repeat(20000)}</password>`
+  for (const shown of [redact(farther), redactUpTo(farther, 100, 30000), redactUpTo(farther, 15000, 80000)]) expect(shown).not.toContain(CANARY)
+  for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
+    const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
+    expect(redact(said)).toContain(`${placeholder}All merged.`)
+    expect(closingPart(said)).toContain('All merged.')
+  }
 })
 
 const COMPOSED_NAMES = ['password', 'token', 'DB_PASSWORD', 'client secret', '**password**', '"password"', 'Authorization']
@@ -690,7 +746,7 @@ test('the start of a long text shows no part of a secret that the cut runs throu
 const HOSTILE = ['\u001b]', '\u009d', '\u001b[', '\u009b0', '\u001b\u001b[31m[', '\u001b[\u001b[31m32m', '\u0000', '\r', '\u0000--token\u0000', 'password:\r', 'TOKEN=a\u0000', '\u001b]8;;', 'a\u0000b ']
 
 test('runs of openers, nested codes and control characters are masked quickly', () => {
-  for (const unit of [...HOSTILE, `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
+  for (const unit of [...HOSTILE, '<token>', '<token> a', '<token b', '<token>x ', '<token>\n', `${'\u001b['.repeat(2000)}${'m'.repeat(2000)}`]) {
     const started = Date.now()
     redact(unit.repeat(Math.ceil(9000 / unit.length)))
     expect({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: Date.now() - started < 1000 }).toEqual({ unit: JSON.stringify(unit.slice(0, 20)), isQuick: true })

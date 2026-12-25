@@ -229,6 +229,7 @@ const WORDS_CUT = [
   `Cookies:\n- fixed the banner\n\n${OPEN}`,
   `password: Zq7canary. ${OPEN}`,
   `password: Zq7canary\u2014pending`,
+  'my\u0007passphrase is Zq7canary deploy pending',
   `token: "refresh" bug, "deploy" pending`,
   'The token is not refreshed yet.',
   'Tests pass: 3 of 131.',

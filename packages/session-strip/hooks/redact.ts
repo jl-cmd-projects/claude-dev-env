@@ -11,6 +11,7 @@ const LONGEST_PLAIN_RUN = 20
 const LEAST_SWITCHING = 0.4
 const MOST_BESIDE_WORDS = 0.6
 const LONGEST_CUT_SECRET = 1000
+const LONGEST_CLOSING_TAG = 100
 
 const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g
 const ORPHAN_KEY_END = /^[\s\S]*-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/
@@ -108,7 +109,6 @@ const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PL
 const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
-const NAMED_TAG = new RegExp(`(<((?:[\\w.-]{1,40}:)?${NAMED})(?:\\s[^<>]{0,200}?)?(?:>|(?<=\\[hidden\\])\\s{0,200}))[\\s\\S]+?(?=</\\2\\s*>)`, 'g')
 const CALL_DEPTH = 4
 const LONGEST_CALL = 1000
 const withNestedCalls = (piece: string): string => Array.from({ length: CALL_DEPTH }).reduce<string>(inner => `(?:${piece}|\\(${inner}\\)){0,${LONGEST_CALL}}`, `(?:${piece}){0,${LONGEST_CALL}}`)
@@ -125,7 +125,8 @@ const BARE_KEY = `(?<![A-Za-z]|${anyCase('(?:public|primary|foreign|cache|sort|p
 const NUMBERED_WORD = '(["\'`]?)(?:value|item|row|col|column|index|section|step|page|tab|field|node|name|key|lambda)[_-]?\\d{1,4}\\2[,;)]?(?:\\s|$)'
 const KEY_BY_EQUALS = new RegExp(`(${BARE_KEY}${EQUALS})(?!${NUMBERED_WORD})(?=${LETTERS_AND_DIGITS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g')
 const PORTS_OR_LONG_FLAG = '(?:(?:[\\d.:-]+(?:/\\w+)?|(?:arallel|ort|reset|rofile|thread|ython)[\\d.]*)(?!\\S)|[a-z]+=)'
-const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|\\\\?["']\\[hidden\\])(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
+const CLOSED_BEFORE_A_HIDDEN_VALUE = '(?:(?<="-p)\\\\?"|(?<=\'-p)\')\\[hidden\\](?=[\\s`]|$)'
+const ATTACHED_PASSWORD_FLAG = new RegExp(`((?<![\\w-])-p)(?!${PORTS_OR_LONG_FLAG}|${CLOSED_BEFORE_A_HIDDEN_VALUE})(?=["'][^\\s"']|${LETTERS_AND_DIGITS})${SHELL_VALUE}`, 'g')
 const AFTER_A_GAP = '(?<![^\\s([{=:,|/`*_~>\\u2013\\u2014])'
 const OPENS_A_STRING = `(?:${AFTER_A_GAP}|(?<=(?<![\\w-])-[A-Za-z]{1,8}))`
 const STRINGS_AND_STRAYS = [
@@ -138,9 +139,10 @@ const SET_ASIDE = '\ue001'
 const NOT_A_VALUE = '(?!\\s|s\\s|[.,;:!?)\\]}]+[\\s"\'`]|--?[a-z][a-z-]*["\'])'
 const VALUE_IN_QUOTES = `(?:"${NOT_A_VALUE}(?=[^"\\n]*[A-Za-z\\d])(?:\\\\.|[^"\\\\\\n])+"|'${NOT_A_VALUE}(?=[^'\\n]*[A-Za-z\\d])[^'\\n]+')`
 const VALUE_LEFT_OPEN = '(?:"(?=[A-Za-z\\d])(?![^\\n]*")|\'(?!s\\s)(?=[A-Za-z\\d])(?![^\\n]*\'))[\\s\\S]*'
-const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*`
+const REST_OF_THE_WORD = `(?:${QUOTED}|\\\\[^\\n]|[^\\s"'\`\\\\])*(?:["'](?=[A-Za-z\\d])(?!s\\s)[\\s\\S]*)?`
+const WORD_OR_HIDDEN_VALUE = '(?!(?:s|ed|ing)(?![A-Za-z\\d]))(?=[A-Za-z\\d]|[^\\s"\'`]{0,200}\\[hidden\\])'
 const FLAGS_BESIDE_IT = '(?:[:.|/]\\\\?["\'`](?:-[A-Za-z]|--[a-z][a-z-]*)\\\\?["\'`]){0,20}'
-const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}${VALUE_IN_QUOTES}|(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
+const JOINED_VALUE = `${FLAGS_BESIDE_IT}(?:${VALUE_LEFT_OPEN}|(?:[\\w$/.|+=:\\\\-]{0,20}${VALUE_IN_QUOTES}|${WORD_OR_HIDDEN_VALUE}|(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}[A-Za-z])(?=(?:\\\\\\s)?[^\\s"'\`]{0,200}\\d)(?=(?:\\\\\\s)?[^\\s"'\`]{6}))${REST_OF_THE_WORD})`
 const QUOTED_PASSWORD_FLAG = new RegExp(`((?:${SET_ASIDE}p\\\\?["']|${AFTER_A_GAP}(\\\\?["'])-p\\2))${JOINED_VALUE}`, 'g')
 const PLAINLY_QUOTED_FLAG = new RegExp(`(${AFTER_A_GAP}\\\\?(["']))-(?=p\\\\?\\2[.,;:!?)\\]}*]*(?:\\s|$))`, 'g')
 const asideInALine = (line: string): string =>
@@ -188,6 +190,13 @@ const ALL_AFTER_OPEN_WORDS = new RegExp(
 )
 const ALL_AFTER_A_PASSPHRASE = new RegExp(`(${anyCase('pass')}[ _-]?(?:\\n${GAP}*)?${anyCase('phrase')}(?:(?!<[A-Za-z])[^\\n:=]|${WRAP})*(?:[:=][:=>*]*|(?=<[A-Za-z]))\\s*)(?![\\s:=>*])[\\s\\S]+`)
 const PASSPHRASE_IN_WORDS = new RegExp(`(\\b${anyCase('passphrase')}[*\`]{0,3}\\s+${SAYS}\\s+)(?!${STILL}\\b|\\[hidden\\]|\`)\\S+(?:(?<![.,;!?])${GAP}+(?!${PROSE}\\b|\\[hidden\\])\\S+){1,23}`, 'g')
+const SECRET_TAG = `<(?:[\\w-]{1,40}:)?(${NAMED})(?:\\s[^<>]{0,200})?>`
+const CLOSES_A_TAG = '</(?:[\\w-]{1,40}:)?'
+const INSIDE_A_TAG = new RegExp(`(${SECRET_TAG})(?!\\s*</)[\\s\\S]+?(?=${CLOSES_A_TAG}\\2\\s*>)`, 'g')
+const NO_VALUE = '(?:[.,;:!?()[\\]{}"\'`|@/=>\\u2019\\u201d\\u2026]|(?:s|[*&_~]{1,3})(?=[\\s.,;:!?)"\'\\u2019]|$)|-(?:based|like|style|only|protected|free|related)\\b)'
+const BESIDE_AN_OPEN_TAG = new RegExp(`(${SECRET_TAG})(?!\\[hidden\\])(?:(?!${NO_VALUE})[^\\s<][^\\n<]*|\\s*(?=[^\\s<]{0,200}[A-Za-z])(?=[^\\s<]{0,200}\\d)[^\\s<]{6,})`, 'g')
+const OPEN_AT_THE_CUT = new RegExp(`${SECRET_TAG}(?![\\s\\S]*${CLOSES_A_TAG}\\1\\s*>)`, 'g')
+const SECRET_TAG_END = new RegExp(`${CLOSES_A_TAG}(${NAMED})\\s*>`, 'g')
 const LIKELY_VALUE = `(?=[^\\s?!,;'"]{0,200}[A-Za-z])(?=[^\\s?!,;'"]{0,200}\\d)[^\\s?!,;'"]{6,}`
 const VALUE_AFTER_A_SIGN = `(?:(?<=[:=])${GAP}{1,3}${NO_NAME}(?:${LIKELY_VALUE}|\\S+(?=${GAP}*(?:\\n|$))))?`
 const NAMED_IN_WORDS = new RegExp(`(${SAID_NAME}[*\`]{0,3}\\s+${SAYS}\\s+)(?:${WORD_FROM_A_SPAN}|\\S+${VALUE_AFTER_A_SIGN})`, 'g')
@@ -233,7 +242,7 @@ const STAGES: readonly Stage[] = [
   ['all', [PRIVATE_KEY, ORPHAN_KEY_END]],
   ['names', [ALL_AFTER_AN_OPEN_VALUE, ALL_AFTER_OPEN_WORDS, ALL_AFTER_A_PASSPHRASE]],
   ['all', [BARE_BASE64_LINE, PASSWORD_IN_ADDRESS, LOGIN_IN_ADDRESS, AUTHORIZATION_IN_QUOTES, AUTHORIZATION, BEARER, LOGIN_FLAG, ATTACHED_LOGIN_FLAG, PASSWORD_FLAG]],
-  ['names', [NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE]],
+  ['names', [INSIDE_A_TAG, NAMED_IN_A_QUERY, NAMED_BY_EQUALS, QUOTED_NAME_BY_COLON, NAMED_BY_COLON, NAMED_BY_FLAG, PASSPHRASE_IN_WORDS, NAMED_IN_WORDS, NAMED_BEFORE_A_VALUE, BESIDE_AN_OPEN_TAG]],
   ['all', [KNOWN_TOKEN, CLOUD_KEY]],
 ]
 const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
@@ -243,7 +252,7 @@ const STAGES_ONCE_THE_REST_IS_HIDDEN: readonly Stage[] = [
 
 type Layer = { stages: readonly Stage[]; run: RegExp; isGenerated: (run: string) => boolean; last: readonly Stage[] }
 const BY_NAME: Layer = { stages: STAGES, run: LONG_RUN, isGenerated: looksGenerated, last: STAGES_ONCE_THE_REST_IS_HIDDEN }
-const BY_SHAPE: Layer = { stages: [['names', [NAMED_TAG]], ['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], ['names', [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
+const BY_SHAPE: Layer = { stages: [['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]], ['names', [NAMED_CALL]]], run: MIXED_RUN, isGenerated: switchesOften, last: [] }
 
 function withoutCodes(text: string): string {
   let held = text
@@ -359,9 +368,12 @@ function afterWideSigns(original: Readings, first: Readings): Readings {
   return isDivided || hunted.joined.text !== read[0]!.text ? layered(hunted, BY_NAME) : { joined: hunted.joined, spaced: hunted.joined }
 }
 
+const uncodedIn = (text: string): string => withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
+const joinedIn = (uncoded: string): string => withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+
 function hidden(text: string): Masked {
-  const uncoded = withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
-  const plain = withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+  const uncoded = uncodedIn(text)
+  const plain = joinedIn(uncoded)
   const original = { joined: { text: plain, wordCuts: [] }, spaced: { text: uncoded.replace(CONTROL, ' '), wordCuts: [] } }
   const first = layered(original, BY_NAME)
   const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, first) : first
@@ -370,14 +382,27 @@ function hidden(text: string): Masked {
   return joined.text === withPlainSigns(first.joined.text) ? first.joined : joined
 }
 
-export const redact = (text: string): string => hidden(boundedHead(text)).text
+function hiddenWhenCut(text: string, whole: string, end: number): Masked {
+  const opened = [...joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT)]
+  if (opened.length === 0) return hidden(text)
+  const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
+  const closedLater = new Set(Array.from(joinedIn(uncodedIn(rest)).matchAll(SECRET_TAG_END), ([, name]) => name))
+  const open = opened.find(([, name]) => closedLater.has(name))
+  return hidden(open ? `${text}</${open[1]}>` : text)
+}
+
+export function redact(text: string): string {
+  const head = boundedHead(text)
+  return (text.length > SCAN_LIMIT ? hiddenWhenCut(head, text, head.length) : hidden(text)).text
+}
 
 export const mayHoldASecret = (name: string): boolean => MAY_HOLD_A_SECRET.test(name) || redact(name) !== name
 
 export function redactHead(text: string, limit: number): string {
   const head = boundedHead(text, limit)
-  if (text.length <= limit || head.length >= limit - LONGEST_CUT_SECRET) return hidden(head).text
-  return hidden(text.slice(0, limit)).text.slice(0, -LONGEST_CUT_SECRET)
+  if (text.length <= limit) return hidden(head).text
+  if (head.length >= limit - LONGEST_CUT_SECRET) return hiddenWhenCut(head, text, head.length).text
+  return hiddenWhenCut(text.slice(0, limit), text, limit).text.slice(0, -LONGEST_CUT_SECRET)
 }
 
 export function redactUpTo(text: string, kept: number, limit: number, read = kept + 2 * LONGEST_CUT_SECRET): string {
@@ -394,10 +419,10 @@ const MARKER = `x${MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)}`
 
 const markedAt = (text: string, at: number): string => `${text.slice(0, at)}${MARKER}${text.slice(at)}`
 
-const isOpenAtItsEnd = (part: string): boolean => !hidden(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`).text.includes(MARKER)
+const isOpenAtItsEnd = (part: string, answer: string, end: number): boolean => !hiddenWhenCut(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`, answer, end).text.includes(MARKER)
 
 function isInsideAValue(answer: string, at: number): boolean {
-  for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end))) return true
+  for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end), answer, end)) return true
   return false
 }
 

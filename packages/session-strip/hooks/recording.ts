@@ -1,0 +1,142 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
+
+import type { Journal, Step } from '../types'
+import { SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, planChange, questionOf } from './calls.ts'
+import type { PlanItem, ToolAnswer, ToolCall } from './calls.ts'
+import { record } from './journal.ts'
+import type { JournalEvent } from './journal.ts'
+import { closingQuestion, finding, firstSentence, intention, requestWords } from './plain.ts'
+import { EMPTY_JOURNAL, planIn } from './steps.ts'
+import { isFromPerson, nameFrom } from './strip.ts'
+import { safeLine } from './text.ts'
+
+type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; command?: { args: string }; turnId?: string }
+type Held = { text: string; args?: string; request: JournalEvent | null }
+type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
+type Ending = { answer: string; reason: string; agentId?: string }
+type Task = { id: string; type?: string; description?: string; command?: string }
+
+const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, EMPTY_JOURNAL, { shape: 'journal-1' })
+
+const REQUEST_LIMIT = 500
+const HELPER_NAME_LIMIT = 90
+const LEARNED_LIMIT = 140
+const NOT_A_REQUEST = new Set(['auto-continuation', 'observer', 'observer-activity'])
+const SHELL_OUTPUT = '<bash-'
+const COMMAND_TURN = /^<command-message>[^<]*<\/command-message>\n<command-name>[^<]*<\/command-name>(?:\n<command-args>([\s\S]*)<\/command-args>)?$/
+const TASKS_WITHOUT_HELPERS = new Set(['shell', 'monitor', 'MCP task'])
+const wordsRead = new Set<string>()
+let entering: Held | null = null
+let queued: readonly Held[] = []
+
+async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
+  await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
+}
+
+export async function note($: EngineInterface, event: JournalEvent): Promise<void> {
+  await save($, current => record(current, event))
+}
+
+export async function plannedSteps($: EngineInterface): Promise<PlanItem[]> {
+  return planIn(await read($, journal))
+}
+
+export async function restorePlan($: EngineInterface, steps: readonly Step[]): Promise<void> {
+  if ((await plannedSteps($)).length > 0) return
+  for (const { id, content, status } of steps) await note($, { kind: 'taskChanged', id, title: content, status })
+}
+
+export async function forget($: EngineInterface): Promise<void> {
+  entering = null
+  queued = []
+  await save($, () => EMPTY_JOURNAL)
+}
+
+function requestIn(prompt: Prompt): JournalEvent | null {
+  const origin = prompt.origin?.kind
+  if (!isFromPerson(origin) || NOT_A_REQUEST.has(origin ?? '') || prompt.isMeta) return null
+  const isCommand = prompt.command !== undefined
+  const words = requestWords(prompt.text, isCommand)
+  return { kind: 'prompted', goal: firstSentence(words, SENTENCE_LIMIT), request: safeLine(words, REQUEST_LIMIT), isCommand }
+}
+
+export async function holdPrompt<Entered extends { drop?: string }>(prompt: Prompt, enter: () => Promise<Entered>): Promise<Entered> {
+  const held = { text: prompt.text, args: prompt.command?.args, request: requestIn(prompt) }
+  if (prompt.turnId === undefined) entering = held
+  else queued = [...queued, held]
+  const entered = await enter()
+  if (entering === held) {
+    entering = null
+    queued = [...queued, held]
+  }
+  if (entered.drop !== undefined) queued = queued.filter(waiting => waiting !== held)
+  return entered
+}
+
+export async function noteTurn($: EngineInterface, text: string): Promise<void> {
+  const command = COMMAND_TURN.exec(text)
+  const isWrapped = command !== null || text.startsWith(SHELL_OUTPUT)
+  const isIts = (held: Held | null): boolean => held?.text === text || (command !== null && held?.args === (command[1] ?? ''))
+  const sent = isWrapped && !isIts(entering) ? null : entering
+  const started = sent ?? queued.findLast(isIts)
+  entering = null
+  queued = queued.filter(held => held !== started)
+  if (started?.request) await note($, started.request)
+  await note($, { kind: 'turnStarted' })
+}
+
+export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
+  const isAnswered = reason === 'answer'
+  if (agentId !== undefined) await note($, { kind: 'helperEnded', helperId: agentId, outcome: isAnswered ? 'passed' : 'stopped' })
+  else await note($, { kind: 'turnEnded', isAnswered, question: isAnswered ? closingQuestion(answer, SENTENCE_LIMIT) : '' })
+}
+
+function withLostHelpersEnded(current: Journal): Journal {
+  const running = current.actions.flatMap(action => action.helpers.filter(helper => helper.isRunning))
+  return running.reduce((held, { id }) => record(held, { kind: 'helperEnded', helperId: id, outcome: 'stopped' }), current)
+}
+
+export async function noteHelpers($: EngineInterface, tasks: readonly Task[] | undefined): Promise<void> {
+  if (!tasks) return
+  if (tasks.every(task => TASKS_WITHOUT_HELPERS.has(task.type ?? ''))) await save($, withLostHelpersEnded)
+  for (const task of tasks) {
+    const name = safeLine(nameFrom(task.description ?? '', task.command ?? ''), HELPER_NAME_LIMIT)
+    if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
+  }
+}
+
+export async function noteWords($: EngineInterface, { uuid, message }: Row): Promise<void> {
+  if (wordsRead.has(uuid)) return
+  wordsRead.add(uuid)
+  const said = message.content.map(block => (block.type === 'text' ? String(block.text) : '')).join('\n')
+  const event = { kind: 'said', intention: intention(said, SENTENCE_LIMIT), learned: finding(said, LEARNED_LIMIT) } as const
+  if (event.intention || event.learned) await note($, event)
+}
+
+export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, call: ToolCall, run: () => Promise<Answer>): Promise<Answer> {
+  const question = questionOf(call)
+  if (question) {
+    await note($, { kind: 'asked', question })
+    return run().finally(() => note($, { kind: 'answered' }))
+  }
+  if (!isDrawn(call)) {
+    const answer = await run()
+    const change = planChange(call, answer)
+    if (change) await note($, change)
+    return answer
+  }
+  const helperId = helperOf(call)
+  if (helperId) {
+    await note($, { kind: 'helperCalled', helperId })
+    return run()
+  }
+  const id = String(call.tool_use_id)
+  await note($, { kind: 'actionStarted', id, shape: kindAtStart(call), label: labelOf(call), place: placeOf(call), attempt: attemptOf(call) })
+  const answer = await run().catch(async (error: unknown) => {
+    await note($, { kind: 'actionEnded', id, shape: kindAtStart(call), outcome: 'stopped', helperId: '' })
+    throw error
+  })
+  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome: outcomeOf(answer), helperId: helperStarted(answer) })
+  return answer
+}

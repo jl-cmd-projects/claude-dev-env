@@ -22,7 +22,7 @@ export type Action = {
   helperCalls: number
   setbacks: readonly Setback[]
 }
-export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string }
+export type RecordStep = { id: string; title: string; short: string; status: RecordStatus; origin: StepOrigin; learned: string; isFromBefore?: boolean }
 export type Now = { sentence: string; age: number }
 export type Move = { label: string; stepIds: readonly string[] }
 export type Journal = {
@@ -45,6 +45,6 @@ export type Journal = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-strip': { state: Shaped<State>; canArchive: boolean; notice: string }
+    'session-strip': { state: Shaped<State>; journal: Shaped<Journal>; canArchive: boolean; notice: string }
   }
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bigPicture, closingQuestion, doing, fewWords, finding, intention, openingWords, requestWords } from './plain.ts'
+import { bigPicture, closingQuestion, doing, fewWords, finding, intention, requestWords } from './plain.ts'
 
 const LIMIT = 130
 
@@ -106,13 +106,17 @@ test('a secret whose name holds marks and opens long before the closing question
 })
 
 test('the words after a slash command are the request', () => {
-  expect(requestWords('/review the login page for bugs', true)).toBe('the login page for bugs')
-  expect(requestWords('/deploy now', true)).toBe('Run /deploy now')
+  expect(requestWords('/careful-mode the login page for bugs', true)).toBe('the login page for bugs')
+  expect(requestWords('/careful-mode fix login', true)).toBe('fix login')
+  expect(requestWords('/fix the signup form', true)).toBe('fix the signup form')
+  expect(requestWords('/tools:fix the signup form', true)).toBe('fix the signup form')
+  expect(requestWords('/status now', true)).toBe('Run /status now')
+  expect(requestWords('/review', true)).toBe('Run /review')
   expect(requestWords('/home/me/notes.md is out of date', false)).toBe('/home/me/notes.md is out of date')
 })
 
 test('a secret is hidden before the words around it are cut away', () => {
   const said = 'log in with password FAKE-not-a-secret-0000 now'
   expect(requestWords('/set-password FAKE-not-a-secret-0000 for the site now', true)).toBe('[hidden] for the site now')
-  for (const read of [requestWords(said, false), doing(said), fewWords(said, 5), bigPicture(said, 5), openingWords(said, 5), openingWords(said, 9)]) expect(read).not.toContain('FAKE')
+  for (const read of [requestWords(said, false), doing(said), fewWords(said, 5), bigPicture(said, 5)]) expect(read).not.toContain('FAKE')
 })
