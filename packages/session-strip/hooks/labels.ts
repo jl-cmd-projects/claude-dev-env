@@ -91,7 +91,7 @@ function shortSteps(listed: unknown, journal: Journal): ShortStep[] {
   const steps = namedSteps(journal)
   return recordsIn(listed).flatMap(entry => {
     const step = steps[Number(entry['number']) - 1]
-    const short = labelIn(entry['label'], STEP_WORDS)
+    const short = wholeLabel(entry['label'], STEP_WORDS)
     return step?.short === '' && short ? [{ stepId: step.id, short }] : []
   })
 }
@@ -110,6 +110,13 @@ function labelIn(said: unknown, words: number): string {
   return FIRST_PERSON.test(label) || isVague(named.replace(FILLER, '')) ? '' : label
 }
 
+const endOf = (said: string): string => said.toLowerCase().split(/[^\p{L}\p{N}]+/u).findLast(Boolean) ?? ''
+
+function wholeLabel(said: unknown, words: number): string {
+  const label = labelIn(said, words)
+  return label === labelIn(said, Number.POSITIVE_INFINITY) && endOf(label) === endOf(lineOf(said, LABEL_LIMIT)) ? label : ''
+}
+
 function workNow(said: unknown): string {
   const line = lineOf(said, LABEL_LIMIT)
   return /^[a-z]+ing\b/i.test(line) && labelIn(line.replace(ON_IT, ''), NOW_WORDS) ? bigPicture(line, NOW_WORDS) : ''
@@ -118,7 +125,7 @@ function workNow(said: unknown): string {
 function unplannedMoves(listed: readonly Record<string, unknown>[]): Move[] {
   const labels: string[] = []
   for (const entry of listed) {
-    const label = labelIn(entry['label'], STEP_WORDS)
+    const label = wholeLabel(entry['label'], STEP_WORDS)
     labels.push(label && isEachWordNew([...labels, label]) ? label : (ACTS[labels.length] ?? ''))
   }
   const isNamed = labels.length === MOVES && labels.filter((label, at) => label !== ACTS[at]).length >= FEWEST_NAMED
@@ -126,55 +133,58 @@ function unplannedMoves(listed: readonly Record<string, unknown>[]): Move[] {
 }
 
 function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journal): Move[] {
-  const steps = namedSteps(journal)
-  const ids = steps.map(step => step.id)
-  const plan = steps.filter(isPlanStep).map(step => step.id)
+  const ids = namedSteps(journal).map(step => step.id)
   const inOrder = (move: Move): Move => ({ ...move, stepIds: ids.filter(id => move.stepIds.includes(id)) })
   const isHeld = (move: Move): boolean => move.stepIds.length > 0
   const given = journal.moves.map(inOrder).filter(isHeld)
-  const cited = new Set<string>()
   const read = listed.map((entry): Move => {
     const numbers = Array.isArray(entry['steps']) ? entry['steps'] : []
-    const move = inOrder({ label: labelIn(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => ids[Number(number) - 1] ?? []) })
-    move.stepIds.forEach(id => cited.add(id))
-    return move
+    return inOrder({ label: wholeLabel(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => ids[Number(number) - 1] ?? []) })
   }).filter(isHeld)
+  const cited = new Set(read.flatMap(move => move.stepIds))
   const startOf = (move: Move): number => ids.indexOf(move.stepIds[0] ?? '')
   const moves = [...given.filter(move => !move.stepIds.some(id => cited.has(id))), ...read].sort((one, other) => startOf(one) - startOf(other))
-  if (!plan.some(id => cited.has(id)) || moves.length > MOVES) return []
+  if (read.length === 0 || moves.length > MOVES) return []
   let place = 0
-  const placeOf = new Map(plan.map(id => {
+  const placeOf = new Map(ids.map(id => {
     const own = moves.findIndex(move => move.stepIds.includes(id))
     place = own === -1 ? place : own
     return [id, place]
   }))
-  const covering = moves.map((move, at) => ({ ...move, stepIds: plan.filter(id => placeOf.get(id) === at) }))
-  const named = covering.map(move => given.find(held => held.stepIds.join() === move.stepIds.join()) ?? move)
-  return named.every(move => move.label !== '') ? named : []
+  const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
+  const planIds = new Set(journal.steps.filter(isPlanStep).map(step => step.id))
+  const givenIds = new Set(given.flatMap(move => move.stepIds))
+  const workOf = ({ stepIds }: Move): string => stepIds.filter(id => planIds.has(id)).join() || stepIds.filter(id => givenIds.has(id)).join()
+  const givenLike = (move: Move): Move | undefined => given.find(held => workOf(held) === workOf(move))
+  const named = covering.map((move, at) => ({ ...move, label: (givenLike(moves[at] ?? move) ?? givenLike(move) ?? move).label }))
+  return named.every(move => move.label !== '' && isHeld(move)) ? named : []
 }
 
 function movesFrom(said: unknown, journal: Journal): Move[] {
   if (!needsMoves(journal)) return []
-  const listed = recordsIn(said).slice(0, MOVES)
+  const listed = recordsIn(said)
   return isPlanned(journal) ? plannedMoves(listed, journal) : unplannedMoves(listed)
 }
 
-export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion): Labels | null {
+const planWords = (journal: Journal): string => JSON.stringify(journal.steps.filter(isPlanStep).map(step => [step.id, step.title]))
+
+export function labelsFrom(reply: string, { journal, batch, finishedStepId }: LabelQuestion, later: Journal): Labels | null {
   const read = parsed(reply)
   if (!read) return null
+  const isSamePlan = planWords(later) === planWords(journal)
   const learned = lineOf(read['learned'], LEARNED_LIMIT)
-  const goal = labelIn(lineOf(read['adds'], LABEL_LIMIT).replace(GOAL_OPENING, ''), ADDS_WORDS)
+  const goal = wholeLabel(lineOf(read['adds'], LABEL_LIMIT).replace(GOAL_OPENING, ''), ADDS_WORDS)
   return {
     kind: 'labelled',
     ask: journal.ask,
     batch,
     learnedStepId: finishedStepId,
     adds: journal.adds || isUnderWay(goal) ? '' : goal,
-    moves: movesFrom(read['moves'], journal),
-    shortSteps: shortSteps(read['steps'], journal),
+    moves: isSamePlan ? movesFrom(read['moves'], journal) : [],
+    shortSteps: isSamePlan ? shortSteps(read['steps'], journal) : [],
     askedInStepId: journal.currentStepId,
     doing: workNow(read['now']),
-    title: labelIn(read['group'], STEP_WORDS),
+    title: wholeLabel(read['group'], STEP_WORDS),
     isNewStep: read['isNewGroup'] === true,
     learned: /[\p{L}\d]/u.test(learned) ? learned : '',
   }

@@ -261,6 +261,24 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it`)
   })
 
+  test('a task gives the mark back only to the plan step it interrupted', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const settings = { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' }
+    const tested = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), calls(updateTask('1', 'completed')), says('Merged.')]
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
+    const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), ...tested], settings)
+    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it ✓ Test it`)
+  })
+
+  test('moving the plan on during a task checks off only the step the task interrupted', async t => {
+    const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
+    const settings = { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' }
+    const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Check it', status: 'pending' }, { content: 'Ship it', status: 'pending' }]
+    const during = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), plan({ advance: true }), calls(updateTask('1', 'completed')), says('Merged.')]
+    const set = await turn(t, [plan({ items }), plan({ start: 3 }), ...during], settings)
+    await set.session.reads(`${ROW.left} ▶ Build it ○ Check it ✓ Ship it ✓ Test it`)
+  })
+
   test('moving the plan on leaves a todo that came after it open', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]

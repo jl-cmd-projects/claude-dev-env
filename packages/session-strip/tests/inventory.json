@@ -19,7 +19,9 @@
     "a todo still in progress keeps the strip off green when the closing message reads finished",
     "a todo with the words of a plan step stays open when the closing message reads finished",
     "reading the task list leaves a plan step the agent left open unmarked",
-    "moving the plan on leaves a todo that came after it open"
+    "moving the plan on leaves a todo that came after it open",
+    "a task gives the mark back only to the plan step it interrupted",
+    "moving the plan on during a task checks off only the step the task interrupted"
   ] },
   { "behaviour": "a plan and tasks are listed together, and neither replaces the other", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
     "an open task beside a plan on its last step keeps the strip off green",
@@ -134,6 +136,8 @@
     "useful words that open like filler get through",
     "a step the reply leaves out joins the move before it, so no later reply renames the moves",
     "a move with no steps is left out, and names already given stay when the plan grows",
+    "a reply names no steps once the plan changed while it was out",
+    "side work done before a plan grows changes no name already given",
     "words the row would refuse leave room for a better reply",
     "without a plan, a move that repeats a word or names nothing takes the plain name of its place",
     "work added to a plan goes under the move the reply names for it",
