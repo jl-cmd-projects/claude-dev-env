@@ -39,7 +39,7 @@ export const withAction = (journal: Journal, isMeant: (action: Action) => boolea
 })
 
 function onlyUnderWay(step: RecordStep, stepId: string): RecordStep {
-  if (step.id === stepId) return { ...step, status: 'in_progress', ...(step.isFromBefore ? { isFromBefore: false } : {}) }
+  if (step.id === stepId) return { ...step, status: 'in_progress' }
   if (step.status !== 'in_progress') return step
   return { ...step, status: step.origin === 'grouped' ? 'completed' : 'paused' }
 }
