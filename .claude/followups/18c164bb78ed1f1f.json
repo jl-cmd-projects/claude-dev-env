@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/session-strip/e2e/moves.e2e.mjs",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "7da1a73e5f3a2fa0bbf7d7e4539c16a50008bf68"
+}

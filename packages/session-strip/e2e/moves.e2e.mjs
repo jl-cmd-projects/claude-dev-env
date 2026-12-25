@@ -112,6 +112,10 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Fix failing tests - 5 left', 'Fixing failing tests'],
       ['Address 6 review comments', 'Address review comments'],
       ['Fix three of the failing tests', 'Fixing failing tests'],
+      ['Fix the 3 eslint errors', 'Fixing signup form on phones'],
+      ['Fix all 3 eslint errors', 'Fixing signup form on phones'],
+      ['Fix bugs in 2 docker images', 'Fixing bugs'],
+      ['Remove all but 2 backups', 'Fixing signup form on phones'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
       await counted.session.reads(`⚙️ I am working ${line} ▶ ${title}`, WORKING)
@@ -149,6 +153,7 @@ describe('live now line', { concurrency: 8 }, () => {
       ['Review PR 412 comments', 'Reviewing PR 412 comments'],
       ['Fix error 404 pages', 'Fixing error 404 pages'],
       ['Fix port 8080 conflicts', 'Fixing port 8080 conflicts'],
+      ['Send invoice 1042 to the shop', 'Sending invoice 1042 to shop'],
       ['Set retries to 3 times', 'Setting retries to 3 times'],
     ]) {
       const named = await working(t, [calls(todos([title, 'in_progress']))])
