@@ -10,6 +10,7 @@ export const NOW_WORDS = 6
 export const ADDS_WORDS = 6
 export const STEP_WORDS = 3
 const GOAL_WORDS = 8
+const LINE_WORDS = 60
 
 const WORK_BY_KIND: Record<ActionKind, string> = { look: 'Reading', change: 'Making changes', run: 'Running checks', helper: 'Helpers at work' }
 const KINDS = Object.keys(WORK_BY_KIND) as ActionKind[]
@@ -57,5 +58,5 @@ export function doingOf(journal: Journal): string {
   if (!title && journal.asked && plan.length > 0 && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
   const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
-  return said.map(words => bigPicture(words, NOW_WORDS)).find(Boolean) ?? WORKING
+  return said.map(words => bigPicture(words, LINE_WORDS)).find(Boolean) ?? WORKING
 }
