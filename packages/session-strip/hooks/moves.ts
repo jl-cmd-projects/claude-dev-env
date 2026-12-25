@@ -88,7 +88,7 @@ function actAfter(act: number, action: Action): number {
   return action.kind === 'run' && act !== UNDERSTAND ? CHECK : act
 }
 
-function isEachWordNew(names: readonly string[]): boolean {
+export function isEachWordNew(names: readonly string[]): boolean {
   const words = names.flatMap(name => [...new Set(specificWords(name))])
   return new Set(words).size === words.length
 }

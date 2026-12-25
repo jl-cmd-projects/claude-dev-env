@@ -62,6 +62,26 @@ test('no filler, chat or first person reaches the row', () => {
   expect(doingOf(worded(PLAN, { ...WORDS, now: 'The sign in page' }))).toBe(doingOf(PLAN))
 })
 
+test('useful words that open like filler get through', () => {
+  for (const [said, shown] of [['Working out why exports come out empty', 'Working out why exports come out'], ['Working on the checkout page', 'Working on checkout page']]) expect(worded(PLAN, { ...WORDS, now: said }).doing).toBe(shown)
+  for (const label of ['Export code checks', 'Search results', 'Design changes']) expect(heard(PLAN, { ...WORDS, group: label })?.title).toBe(label)
+})
+
+test('a step the reply leaves out joins the move before it, so no later reply renames the moves', () => {
+  const journal = worded(PLAN, { ...WORDS, moves: WORDS.moves.slice(0, 2) })
+  expect(journal.moves.map(move => move.stepIds.length)).toEqual([1, 2])
+  expect(worded(journal, WORDS).moves).toEqual(journal.moves)
+})
+
+test('without a plan, moves that share a word leave room for a better reply', () => {
+  const start = run(asked())
+  const shared = ['Read export code', 'Fix export button', 'Test spreadsheets'].map(label => ({ label, steps: [] }))
+  const waiting = worded(start, { ...WORDS, moves: shared })
+  expect(waiting.moves).toEqual([])
+  const named = ['Find lost visits', 'Keep people signed', 'Try the page']
+  expect(movesOf(worded(waiting, { ...WORDS, moves: named.map(label => ({ label, steps: [] })) }), true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try page'])
+})
+
 test('a finished plan is left out of the next request, whose moves need no steps', () => {
   const done = record(PLAN, { kind: 'planned', items: PLAN.steps.map(({ title }) => ({ title, status: 'completed' })) })
   const next = record(done, asked('Write the release notes for the new version'))
@@ -78,6 +98,7 @@ test('move names outlive the next update of a plan that replaced another', () =>
   const plan = planned('Extend the session cookie', 'Rewrite the login form', 'Run the login tests', 'Publish the page')
   const replaced = record(worked, plan)
   expect(replaced.steps.map(step => step.origin)).toEqual(['past', 'plan', 'plan', 'plan', 'plan'])
+  expect(worded(replaced, { ...WORDS, moves: WORDS.moves.map(move => ({ ...move, steps: [1] })) }).moves).toEqual([])
   const steps = [[1], [2, 3], [4, 5]]
   const journal = worded(replaced, { ...WORDS, moves: WORDS.moves.map((move, at) => ({ ...move, steps: steps[at] })) })
   for (const held of [journal, record(journal, plan)]) expect(movesOf(held, true).map(move => move.label)).toEqual(['Find lost visits', 'Keep people signed', 'Try signing in'])
@@ -88,6 +109,8 @@ test('words once given stay, and moves come whole or not at all', () => {
   const renamed = { ...WORDS, steps: [{ number: 2, label: 'Lengthen the visit' }], moves: WORDS.moves.map(move => ({ ...move, label: 'Mend the visits' })) }
   const again = worded(journal, renamed)
   expect([again.moves, again.steps]).toEqual([journal.moves, journal.steps])
+  expect(goalOf(worded(journal, { ...WORDS, adds: 'A longer visit' }))).toBe(goalOf(journal))
+  expect(worded(PLAN, { ...WORDS, adds: 'Fixing the sign in page' }).adds).toBe('')
   const partly = { ...WORDS, moves: WORDS.moves.map((move, at) => (at === 1 ? { ...move, label: '' } : move)) }
   expect(worded(PLAN, partly).moves).toEqual([])
 })
