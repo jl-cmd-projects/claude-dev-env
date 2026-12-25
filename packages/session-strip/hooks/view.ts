@@ -3,7 +3,7 @@ import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isU
 import { isLeftOver } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
-export type StepView = { id: string; title: string; status: RecordStatus; actions: readonly Action[] }
+export type StepView = { id: string; title: string; status: RecordStatus; learned: string; actions: readonly Action[] }
 export type Mark = 'done' | 'now' | 'planned'
 
 export const NOW_WORDS = 6
@@ -35,7 +35,7 @@ export function stepsOf(journal: Journal, actions: readonly Action[] = journal.a
   const isShown = (step: RecordStep): boolean => !isLeftOver(step) && (step.title !== '' || step.origin === 'grouped')
   return journal.steps.filter(isShown).map(step => {
     const held = actions.filter(action => action.stepId === step.id)
-    return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, actions: held }
+    return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, learned: step.learned, actions: held }
   })
 }
 

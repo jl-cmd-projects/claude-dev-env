@@ -7,7 +7,7 @@ import type { Drill } from '../types'
 import { movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Table } from './draw.tsx'
 import { planChange } from './calls.ts'
-import { CLOSED } from './drill.ts'
+import { CLOSED, drillFrom } from './drill.ts'
 import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { doingOf, hasWork } from './view.ts'
@@ -133,12 +133,12 @@ export const register: Register = on => {
     const doing = stands === 'working' && hasWork(work) ? unwrapped(doingOf(work)) : ''
     const scene = {
       journal: work,
-      drill: await read($, drill),
+      drill: drillFrom(await read($, drill)),
       isWorking: e.props.isWorking,
       isDone: stands === 'done',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
-      press: (change: (current: Drill) => Drill) => () => update($, drill, change),
+      press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const [status, question] = view(current, e.props.isWorking)
     const otherRows = [status, question, doing, isArchivable, told].filter(Boolean).length
