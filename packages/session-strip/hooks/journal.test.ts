@@ -222,6 +222,16 @@ test('the desktop plan tool moves steps by place, and old work stays when the pl
   expect(replaced.steps[0]?.origin).toBe('past')
 })
 
+test('a task gives the mark back only to the plan step it interrupted', () => {
+  const lint: JournalEvent = { kind: 'taskChanged', id: '1', title: 'Fix the lint', status: 'in_progress' }
+  const startShip: JournalEvent = { kind: 'moved', isAdvance: false, done: [], start: 3 }
+  const beside = run([planned('in_progress', 'pending', 'pending'), startShip, { ...startShip, done: [3], start: 0 }, lint, task('1', 'completed')])
+  expect(steps(beside)).toEqual(['paused Step A', 'pending Step B', 'completed Step C', 'completed Fix the lint'])
+  expect(beside.currentStepId).toBe('task:1')
+  const during = run([planned('in_progress', 'pending', 'pending'), startShip, lint, { kind: 'moved', isAdvance: true, done: [], start: 0 }])
+  expect(steps(during).slice(0, 3)).toEqual(['in_progress Step A', 'pending Step B', 'completed Step C'])
+})
+
 test('a deleted plan step is never started', () => {
   const plan = run([planned('in_progress', 'deleted', 'pending')])
   expect(steps(run([{ kind: 'moved', isAdvance: false, done: [], start: 2 }], plan))).toEqual(['in_progress Step A', 'pending ', 'pending Step C'])
