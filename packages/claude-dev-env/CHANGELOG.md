@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.221.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.220.0...claude-dev-env-v8.221.0) (2026-12-25)
+
+
+### Features
+
+* **repository-policy:** refuse a mod's look that the desktop app did not prove ([#3247](https://github.com/jl-cmd-projects/claude-dev-env/issues/3247)) ([2861f0f](https://github.com/jl-cmd-projects/claude-dev-env/commit/2861f0f10faca5ebe711b630e482f20106b34fe4))
+
 ## [8.220.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.219.3...claude-dev-env-v8.220.0) (2026-12-25)
 
 
