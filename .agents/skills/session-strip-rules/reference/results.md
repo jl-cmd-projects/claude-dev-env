@@ -16,8 +16,7 @@ Read each TLC violation with the pstack `/statechart` skill. It shows the shorte
 | Code in `packages/session-strip` | Model | Walk in `scripts/check.mjs` |
 | --- | --- | --- |
 | `listed()`, `onlyCurrent()` | `FromItems`, `OnlyCurrent` | `items`, `itemLists` |
-| `moved()` | `Moved`, `PlanMoved` | `stepEvents` |
-| `changed()`, the `created` case | `Changed`, `TaskCreated` | `stepEvents` |
+| `planIn()` in `steps.ts` | The item lists in `ItemLists` | `itemLists` |
 | The other `reduce()` cases | `QuestionAsked` to `AnswerJudged` | `moves` |
 | `view()`, `shownSteps()`, `fitted()` | `Shown`, `Done`, the invariants | `broken` |
 | `State` in `types/index.d.ts` | `vars` | `key`, `fromTla` |

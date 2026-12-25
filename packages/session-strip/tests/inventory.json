@@ -21,11 +21,14 @@
   { "behaviour": "a verdict that arrives after a new turn began is dropped", "sources": [], "file": "tests/strip.property.test.mjs", "tests": ["a verdict that lands after a new turn began is dropped"], "kitOnlyBecause": "a headless session holds the next prompt until the check answers, so no late verdict can be produced live" },
   { "behaviour": "a reload or new code keeps steps and questions and ends a cut-off check", "sources": ["hook:session.start"], "file": "e2e/states.e2e.mjs", "tests": [
     "code saved during the check reloads and reads could not tell",
-    "steps and a question kept by an earlier copy are carried over"
+    "steps and a question kept by an earlier copy are carried over",
+    "a step kept by an earlier copy can still be finished"
   ] },
   { "behaviour": "the step list follows every task tool", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the todo list shows each step with its mark",
     "the task tools fill and move the list",
+    "the task tools rename and delete steps and keep one under way",
+    "steps ticked off when it read done stay ticked through thanks and new work",
     "the desktop plan tool fills and advances the list"
   ] },
   { "behaviour": "a refused step call changes no step, so it cannot read done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
@@ -61,6 +64,7 @@
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",
     "a password held by its own tag is hidden on the row and from the small model",
+    "a very long secret in its own tag is hidden from its first line",
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
     "a description only the hider knows as secret gives way to the task type",
