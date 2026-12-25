@@ -487,6 +487,13 @@ test('a placeholder in a login command opens no secret tag for a tag end named l
   }
 })
 
+test('words between a login placeholder and a tag end on the same line stay', () => {
+  for (const command of ['mysql -u root -p', 'curl -u admin:']) {
+    const said = `Run ${command}<password> first. Should I merge now? The parser fails on a lone </password> tag.`
+    expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringContaining('Should I merge now? The parser fails on a lone ') })
+  }
+})
+
 test('words between a login placeholder and a tag end on a later line stay, whatever follows the placeholder', () => {
   for (const [name, login] of [
     ['token', '`curl -u <token>:x-oauth-basic https://api.a.test/user`'],
