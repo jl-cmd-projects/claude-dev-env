@@ -414,6 +414,16 @@ test('a tag that a hidden command covers comes back with its name alone', () => 
   expect(redact(`<password>\nfig\nmysql -p"a</password><token v='plum it'>x" orchard</token>\nThen go.`)).toBe('<password>[hidden]</password><token>[hidden]</token>\nThen go.')
 })
 
+test('a tag end inside a quoted login value never closes the secret tag around it', () => {
+  for (const command of [`mysql -p'x</password>y'`, `mysql -p"</password>"`, `curl -u 'admin:x</password>y'`]) {
+    for (const more of ['', 'All merged.\n'.repeat(1500)]) {
+      const said = `<password>\nfig\n${command}\nplum orchard\n</password>\nThen go.\n${more}`
+      expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringMatching(/^<password>\[hidden\]<\/password>\nThen go\./) })
+      expect({ command, isLeaked: closingRead(said).said.includes('plum') }).toEqual({ command, isLeaked: false })
+    }
+  }
+})
+
 test('a tag name said earlier never opens the secret tag around a hidden command', () => {
   for (const name of ['token', 'password', 'x:password']) {
     const said = `Replace <${name}> in the file:\n<secret>\n<${name}>curl -u admin:pw</${name}>\nplum orchard\n</secret>\nThen go.`
