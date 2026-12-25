@@ -1,5 +1,5 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
-import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, shortRequest } from './plain.ts'
+import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNews, isStatement, isUnderWay, losesMeaning, shortRequest } from './plain.ts'
 import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
@@ -57,7 +57,7 @@ export function givenName(said: string, most: number): string {
 
 const gainOf = ({ adds }: Journal): string => (isUnderWay(adds) ? '' : givenName(adds, ADDS_WORDS))
 
-export const goalOf = (journal: Journal): string => gainOf(journal) || shortRequest(journal.goal || journal.request, GOAL_WORDS)
+export const goalOf = (journal: Journal): string => gainOf(journal) || (journal.isGoalUnclear ? '' : shortRequest(journal.goal || journal.request, GOAL_WORDS))
 
 export const hasWork = (journal: Journal): boolean => journal.request !== '' || journal.steps.length > 0 || journal.actions.length > 0
 
@@ -67,11 +67,12 @@ export function doingOf(journal: Journal): string {
   const current = journal.steps.find(step => step.id === journal.currentStepId && isInHand(journal, step) && !isSetAside(step) && !step.isFromLastAsk)
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
   const plan = planOf(journal)
-  if (!title && journal.asked && plan.some(step => !step.isFromLastAsk) && plan.every(step => step.status === 'completed')) return FINISHING
+  if (!title && journal.asked && plan.some(step => step.isFromLastAsk === undefined) && plan.every(step => step.status === 'completed')) return FINISHING
   const asked = instruction(journal.asked)
   const line = (words: string, said: string): string => {
     const short = bigPicture(words, LINE_WORDS)
+    if (losesMeaning(said, short)) return ''
     return short && said.endsWith(CUT) ? `${short}${CUT}` : short
   }
-  return line(unspoken(journal.doing), journal.doing) || line(doing(title) || title, title) || line(doing(asked), asked) || WORKING
+  return line(unspoken(journal.doing), unspoken(journal.doing)) || line(doing(title) || title, title) || line(doing(asked), journal.asked) || WORKING
 }

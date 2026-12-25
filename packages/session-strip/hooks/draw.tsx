@@ -3,7 +3,7 @@ import type { Elements, RenderElement } from 'claude-code'
 import type { Action, ActionOutcome, Drill, Journal } from '../types'
 import { isOpen, pageSize, pressAction, pressClose, pressMove, showMore, shownOf } from './drill.ts'
 import type { Shown } from './drill.ts'
-import { movesOf, stepMarksOf } from './moves.ts'
+import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { DOTS_SHOWN, newest } from './ribbon.ts'
 import { cellsOf, clipCells, rowsTaken } from './text.ts'
@@ -42,8 +42,7 @@ const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
   stopped: { glyph: '⊘', ink: 'inactive', word: 'stopped' },
 }
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
+const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
 
 function goalIn({ journal }: Scene): string {
   const goal = goalOf(journal)
