@@ -228,7 +228,7 @@ def _leading_imports(file_text: str) -> list[str]:
     while piece := screen_constants.LEADING_PIECE_PATTERN.match(file_text, position):
         position = piece.end()
         path = piece["path"] or ""
-        if path.startswith(".") and not piece["types"]:
+        if screen_constants.PLAIN_PATH_PATTERN.fullmatch(path) and not piece["types"]:
             all_names.append(path)
     return all_names
 

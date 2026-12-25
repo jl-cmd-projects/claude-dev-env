@@ -43,10 +43,7 @@ _REST_OF_LINE = r"[^\r\n\u2028\u2029]*+"
 _COMMENT = rf"//{_REST_OF_LINE}|/\*(?:[^*]|\*(?!/))*+\*/"
 _GAP = rf"(?:[\s\ufeff]|{_COMMENT})*+"
 _ESCAPE = r"\\(?:\r\n|[\s\S])"
-_LETTER = (
-    r"(?:[^\x00-#%-/:-@\[-^`{-\x7f\s\ufeff]"
-    r"|\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]+\}))"
-)
+_LETTER = r"[^\x00-#%-/:-@\[-^`{-\x7f\s\ufeff]"
 _KEYWORD_END = rf"(?!{_LETTER})"
 _WORD = rf"{_LETTER}++"
 _STRING = rf"""(?:'(?:[^'\\\r\n]|{_ESCAPE})*+'|"(?:[^"\\\r\n]|{_ESCAPE})*+")"""
@@ -67,6 +64,7 @@ LEADING_PIECE_PATTERN = re.compile(
     rf"(?P<quote>['\"])(?P<path>(?:(?!(?P=quote))[^\\\r\n]|{_ESCAPE})++)(?P=quote)"
     rf"(?:{_GAP}with{_KEYWORD_END}{_GAP}{_BRACES})?+"
 )
+PLAIN_PATH_PATTERN = re.compile(r"\.(?:/?[^/\\?#%]++)*+/?+")
 
 PICTURE_TOOL_PATTERN = re.compile(
     r"""(?:(?:\b(?:from|import|require|resolve)|\))\s*(?:\(\s*)?['"`]"""
