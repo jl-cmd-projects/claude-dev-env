@@ -93,6 +93,8 @@
     "no filler, chat or first person reaches the row",
     "useful words that open like filler get through",
     "a step the reply leaves out joins the move before it, so no later reply renames the moves",
+    "a move with no steps is left out, and names already given stay when the plan grows",
+    "words the row would refuse leave room for a better reply",
     "without a plan, moves that share a word leave room for a better reply",
     "a finished plan is left out of the next request, whose moves need no steps",
     "move names outlive the next update of a plan that replaced another",
