@@ -1020,6 +1020,27 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
 });
 
+test('saved options stay when the marketplace copy beside an account-synced plugin is uninstalled', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155'), { recursive: true });
+    const settingsPath = join(claudeRoot, 'settings.json');
+    const pluginConfigs = { [PSTACK_PLUGIN_IDENTIFIER]: { options: { theme: 'dark' } } };
+    writeFileSync(settingsPath, JSON.stringify({ model: 'opus', pluginConfigs }));
+    const runner = recordingRunner((executable, commandArguments) => {
+        if (commandArguments[1] === 'uninstall') {
+            writeFileSync(settingsPath, JSON.stringify({ model: 'opus', pluginConfigs: {} }));
+        }
+        return { status: 0, stderr: '' };
+    });
+    installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(runner.calls.length, 1);
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { model: 'opus', pluginConfigs });
+});
+
 test('should leave pstack to the account sync in a cloud session that holds only an orphaned copy', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
     const orphanedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.55');
