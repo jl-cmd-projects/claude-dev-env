@@ -128,6 +128,8 @@
     "a task with no description of its own is a command",
     "past two names the rest are counted",
     "a helper is named by its task",
+    "two helpers are both named until their reports arrive",
+    "in the terminal both helpers stay named through a narrow window and a question, and the one left is named after an interrupt",
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
@@ -199,6 +201,15 @@
     "a finished list with a question in it asks for nothing"
   ] },
   { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
+  { "behaviour": "a helper is one action in the record, with its own calls counted under it", "sources": ["hook:agent.spawn"], "file": "hooks/helpers.e2e.test.tsx", "tests": [
+    "a helper run in place never counts its calls as the agent's own",
+    "two helpers each keep their own calls, whichever reports first",
+    "a helper woken by a message keeps its own name and calls",
+    "a stopped helper runs again when it is woken, then passes",
+    "a helper first seen by its call takes its name when it is woken",
+    "a helper's own helper counts under the helper that started it",
+    "a helper started outside any call is named by its task, unless the name looks secret or it never started"
+  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",

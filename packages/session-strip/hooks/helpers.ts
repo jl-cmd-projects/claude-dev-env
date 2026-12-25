@@ -53,22 +53,26 @@ export function withHelper(journal: Journal, starter: Action, helperId: string):
   return { ...joined, actions: joined.actions.filter(action => action !== noted) }
 }
 
+const atWork = (journal: Journal, helperId: string, calls: number): Journal =>
+  withAction(journal, isHelpedBy(helperId), action => ({
+    ...action,
+    helpers: withRunning(action.helpers, helperId, true),
+    helperCalls: action.helperCalls + calls,
+    setbacks: setbacksBeside(action, helperId),
+    outcome: 'running',
+  }))
+
 export function helperStarted(journal: Journal, event: HelperStarted): Journal {
+  const isMet = journal.actions.some(isHelpedBy(event.helperId))
+  if (isMet && !event.callId) return atWork(helperNamed(journal, { ...event, kind: 'helperNamed' }), event.helperId, 0)
   const starter = journal.actions.find(action => (event.parentId ? isHelpedBy(event.parentId)(action) : action.id === event.callId))
   if (starter) return withHelper(journal, starter, event.helperId)
-  const isMet = journal.actions.some(isHelpedBy(event.helperId))
   return isMet ? helperNamed(journal, { ...event, kind: 'helperNamed' }) : addAction(journal, loneHelper(event.helperId, event.name))
 }
 
 export function helperCalled(journal: Journal, event: HelperCalled): Journal {
   const isKnown = journal.actions.some(isHelpedBy(event.helperId))
-  return withAction(isKnown ? journal : addAction(journal, loneHelper(event.helperId, '')), isHelpedBy(event.helperId), action => ({
-    ...action,
-    helpers: withRunning(action.helpers, event.helperId, true),
-    helperCalls: action.helperCalls + 1,
-    setbacks: setbacksBeside(action, event.helperId),
-    outcome: 'running',
-  }))
+  return atWork(isKnown ? journal : addAction(journal, loneHelper(event.helperId, '')), event.helperId, 1)
 }
 
 export const helperNamed = (journal: Journal, event: HelperNamed): Journal =>

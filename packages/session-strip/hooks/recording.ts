@@ -15,6 +15,7 @@ type Prompt = { text: string; origin?: { kind?: string }; isMeta?: boolean; comm
 type Held = { text: string; args?: string; request: Extract<JournalEvent, { kind: 'prompted' }> | null }
 type Row = { uuid: string; message: { content: readonly { type: string; text?: unknown }[] } }
 type Ending = { answer: string; reason: string; agentId?: string }
+type Spawn = { tool_use_id: string; description: string; parentAgentId?: string; resume?: object }
 type Request = { asker: string; tool: string; label: string; target: string; folders: Folders }
 type Task = { id: string; type?: string; description?: string; command?: string }
 
@@ -172,11 +173,17 @@ function withLostHelpersEnded(current: Journal): Journal {
   return running.reduce((held, { id }) => record(held, { kind: 'helperEnded', helperId: id, outcome: 'stopped' }), current)
 }
 
+const helperName = (description = '', command = ''): string => safeLine(nameFrom(description, command), HELPER_NAME_LIMIT)
+
+export async function noteSpawn($: EngineInterface, spawn: Spawn, helperId: string | undefined): Promise<void> {
+  if (helperId) await note($, { kind: 'helperStarted', helperId, callId: spawn.resume ? '' : spawn.tool_use_id, parentId: spawn.parentAgentId ?? '', name: helperName(spawn.description) })
+}
+
 export async function noteHelpers($: EngineInterface, tasks: readonly Task[] | undefined): Promise<void> {
   if (!tasks) return
   if (tasks.every(task => TASKS_WITHOUT_HELPERS.has(task.type ?? ''))) await save($, withLostHelpersEnded)
   for (const task of tasks) {
-    const name = safeLine(nameFrom(task.description ?? '', task.command ?? ''), HELPER_NAME_LIMIT)
+    const name = helperName(task.description, task.command)
     if (name) await note($, { kind: 'helperNamed', helperId: task.id, name })
   }
 }

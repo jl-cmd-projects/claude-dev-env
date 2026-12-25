@@ -850,3 +850,43 @@ test('pressing I need you shows the whole question and pressing Stuck opens the 
   expect(await working.find({ type: 'Button', key: 'close' })).toBe(undefined)
   await working.unmount()
 })
+
+test("two spawned helpers are both named in Waiting and each keeps its calls under its own action", async ($, on) => {
+  on('agent.spawn', (_, e) => ({ model: 'haiku', agentId: `agent-of-${e.tool_use_id}` }) as never)
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('tool.call', async (_, e) => {
+    if (e.tool !== 'Agent') return { result: {} }
+    await $.agent.spawn({ tool_use_id: e.tool_use_id, prompt: 'x', description: e.description, subagentType: 'Explore' } as never)
+    return { result: { status: 'async_launched', agentId: `agent-of-${e.tool_use_id}` } }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'Read', tool_use_id: 'own', file_path: '/work/own.ts' } as never)
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'one', description: 'Trace the triggers', prompt: 'x' } as never)
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'two', description: 'Review the design', prompt: 'x' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r1', file_path: '/work/a.ts', agentId: 'agent-of-one' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r2', file_path: '/work/b.ts', agentId: 'agent-of-two' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r3', file_path: '/work/c.ts', agentId: 'agent-of-two' } as never)
+  await $.classic.Stop({
+    background_tasks: [
+      { id: 'agent-of-one', type: 'subagent', status: 'running', description: 'Trace the triggers' },
+      { id: 'agent-of-two', type: 'subagent', status: 'running', description: 'Review the design' },
+    ],
+    session_crons: [],
+  } as never)
+  await $.turn.complete({ answer: 'Both helpers are away.', reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Waiting on: Trace the triggers · Review the design/ })).toBeDefined()
+  await ui.press({ key: 'move:0' })
+  const dots = (await ui.findAll({ type: 'Button' })).filter(each => String(each.key).startsWith('dot:'))
+  expect(dots.length).toBe(3)
+  await ui.press({ key: String(dots[1]?.key) })
+  expect(await ui.find({ type: 'Text', text: /Helper: Trace the triggers/ })).toBeDefined()
+  await ui.press({ key: String(dots[2]?.key) })
+  expect(await ui.find({ type: 'Text', text: /Helper: Review the design/ })).toBeDefined()
+  await ui.unmount()
+})
