@@ -51,7 +51,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `I ran ${step}\nThe deploy is still open.` })
     set.model.script('#go', [calls(todos([step, 'in_progress'])), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))

@@ -228,7 +228,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a long list keeps the current step and counts the rest', async t => {
     const set = await turn(t, [calls(todos(...[1, 2, 3, 4, 5, 6].map(n => [`Step ${n}`, n === 4 ? 'in_progress' : 'pending'])))])
-    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} Working on your request ▶ Step 4 +5 more`)
+    assert.equal(await set.session.row({ ...WORKING, rows: 4 }), `${ROW.working} Rebuilding checkout go ▶ Step 4 +5 more`)
   })
 
   test("a helper's steps stay off the list", async t => {

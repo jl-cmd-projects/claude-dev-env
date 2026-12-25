@@ -70,7 +70,23 @@
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
   { "behaviour": "a live test run leaves no background command running","sources": [], "file": "e2e/teardown.e2e.mjs", "tests": ["teardown stops a detached background command"] },
-  { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append", "hook:session.end"], "file": "hooks/recording.test.ts", "tests": [
+  { "behaviour": "the line under working says what is being done, from the step or the request", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "the line under working says what the current step is on ${surface}",
+    "with no plan and no answer from the small model the line comes from the request",
+    "with every step finished the line says it is finishing up",
+    "in the terminal the line stays readable, wide and narrow"
+  ] },
+  { "behaviour": "an old request, a chat message, a control character, a command or a file name never reaches the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "after a slash command nothing shows the old request",
+    "a chat message is never the line",
+    "control characters, a command and a file name never reach the line"
+  ] },
+  { "behaviour": "clearing the chat takes the line away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line away"] },
+  { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "while a question waits the strip does not say it is working on something",
+    "nothing is drawn under a survey while the line is there"
+  ] },
+  { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",
     "the task tools and the desktop plan tool are recorded as steps",
     "a refused step call leaves the recorded steps as they were",
@@ -82,5 +98,5 @@
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
-  ], "kitOnlyBecause": "nothing on screen reads the record yet, so a live session has no row to check" }
+  ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" }
 ]
