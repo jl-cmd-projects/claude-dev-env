@@ -478,7 +478,7 @@ test('a secret tag with a hidden attribute stays hidden when a cut runs through 
 test('a placeholder in a login command opens no secret tag for a tag end named later', () => {
   for (const name of ['password', 'token', 'api key']) {
     for (const command of ['mysql -u root -p', 'curl -u admin:', 'docker login -u me -p ']) {
-      for (const [before, after] of [['Run ', ' first.\n'], ['Run `', '` first.\n'], ['Run:\n', '\n']]) {
+      for (const [before, after] of [['Run ', ' first.\n'], ['Run `', '` first.\n'], ['Run `', '`. '], ['Run ', ', please. '], ['Run:\n', '\n']]) {
         const said = `${before}${command}<${name}>${after}Should I merge now?\nThe parser fails on a lone </${name}> tag.`
         expect({ said, shown: redact(said) }).toEqual({ said, shown: expect.stringContaining('Should I merge now?\nThe parser fails on a lone ') })
         expect({ said, read: closingRead(said) }).toEqual({ said, read: { said: expect.stringContaining('Should I merge now?'), isMissingWords: false } })
@@ -489,8 +489,10 @@ test('a placeholder in a login command opens no secret tag for a tag end named l
 
 test('a value with a space in a tag inside a login command is hidden', () => {
   for (const command of ['mysql -u root -p', 'curl -u admin:', 'curl -u admin:pw']) {
-    const said = `Run ${command}<password>plum orchard</password> now.`
-    expect({ command, isLeaked: /plum|orchard/.test(redact(said)) }).toEqual({ command, isLeaked: false })
+    for (const first of ['', '!', '.', '$', '(', '"', '\u00e9']) {
+      const said = `Run ${command}<password>${first}plum orchard</password> now.`
+      expect({ said, isLeaked: /plum|orchard/.test(redact(said)) }).toEqual({ said, isLeaked: false })
+    }
   }
 })
 
