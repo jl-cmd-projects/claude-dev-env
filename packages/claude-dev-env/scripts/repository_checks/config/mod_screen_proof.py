@@ -109,7 +109,9 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
         "packages/session-strip/e2e/teardown.e2e.mjs",
         "packages/session-strip/e2e/terminal.mjs",
         "packages/session-strip/e2e/waiting.e2e.mjs",
+        "packages/session-strip/hooks/labels.ts",
         "packages/session-strip/hooks/moves.ts",
+        "packages/session-strip/hooks/pace.ts",
         "packages/session-strip/hooks/view.ts",
     }
 )
