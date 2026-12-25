@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+const HELD = { plugin: 'session-strip', key: 'sessions' } as const
 const DONE = 'Fully done'
 const ANOTHER = 'Waiting on: another session'
 const DOCS = 'Waiting on: Fix the docs'
@@ -30,6 +31,20 @@ function strip([$, on]: Kit) {
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
+  let isCleared = false
+  on('session.end', (_, e) => {
+    isCleared = true
+    return { sessionId: e.sessionId }
+  })
+  on('state.get', HELD, async (_, e, next) => {
+    const held = await next(e)
+    return isCleared ? { value: { ...held.value, value: undefined } } : held
+  })
+  on('state.set', HELD, (_, e, next) => {
+    isCleared = false
+    return next(e)
+  })
+  on('classic.SessionStart' as never, (() => ({})) as never)
   on('classic.Stop' as never, (() => ({})) as never)
   on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
   on('ui.render', ($, e) => {
@@ -38,7 +53,7 @@ function strip([$, on]: Kit) {
     return <Box />
   })
   return {
-    async turn(said: string, calls: readonly Call[]) {
+    async turn(said: string, calls: readonly Call[], running: readonly object[] = []) {
       await $.prompt.submit({ text: said } as never)
       await $.turn.start({ turnId: 't1', text: said } as never)
       for (const call of calls) {
@@ -46,7 +61,7 @@ function strip([$, on]: Kit) {
         await $.tool.call({ tool: call.name === 'ReadNotifications' ? call.name : `mcp__remote_sessions__${call.name}`, ...call.input } as never)
       }
       await $.turn.complete({ answer: 'Everything is finished.', reason: 'answer' } as never)
-      await $.classic.Stop({ background_tasks: [], session_crons: [] } as never)
+      await $.classic.Stop({ background_tasks: running, session_crons: [] } as never)
     },
     async shows(words: string) {
       const ui = await $.ui.mount(idle)
@@ -215,5 +230,27 @@ test('a report to a session named by its link or as code is not waited on', asyn
   await turn(`rebuild checkout, then report to [the lead](https://claude.ai/code/${LEAD})`, [send(LEAD)])
   await shows(DONE)
   await turn(`rebuild checkout and tell \`${OTHER}\` when it is merged`, [send(OTHER)])
+  await shows(DONE)
+})
+
+test('stopping the background work leaves work in another session on the waiting line', async (...kit) => {
+  const { turn, shows } = strip(kit)
+  const [$] = kit
+  await turn('fix it all', [create('Fix the docs')], [{ id: 'b1', type: 'shell', status: 'running', description: 'Run the slow build' }])
+  await shows('Waiting on: Run the slow build · Fix the docs')
+  const text = '<task-notification>\n<task-id>b1</task-id>\n<status>killed</status>\n</task-notification>'
+  await $.session.append({ origin: { kind: 'engine' }, message: { role: 'user', content: [{ type: 'text', text }] } } as never)
+  await shows(DOCS)
+})
+
+test('work in another session is still waited on in the turns after /clear', async (...kit) => {
+  const { turn, shows } = strip(kit)
+  const [$] = kit
+  await turn('fix it all', [create('Fix the docs')])
+  await $.session.end({ reason: 'clear', sessionId: 's' } as never)
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  await turn('add two and two', [])
+  await shows(DOCS)
+  await turn(from(CHILD, 'The docs are merged.'), [])
   await shows(DONE)
 })
