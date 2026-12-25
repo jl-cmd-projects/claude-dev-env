@@ -15,7 +15,7 @@ export const hasTmux = () => {
 
 const quoted = text => `'${text.replace(/'/g, `'\\''`)}'`
 
-export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sandbox(defer), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite' }) {
+export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sandbox(defer), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite', tasks }) {
   const config = path.join(box.home, '.claude', '.claude.json')
   fs.writeFileSync(
     config,
@@ -32,7 +32,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
     fs.cpSync(folder, copy, { recursive: true, filter: source => path.basename(source) !== 'node_modules' })
     return copy
   })
-  const variables = Object.entries(environment(box, model)).map(([name, held]) => `${name}=${quoted(held)}`)
+  const variables = Object.entries(environment(box, model, tasks)).map(([name, held]) => `${name}=${quoted(held)}`)
   const command = ['exec', 'env', '-i', 'TERM=xterm-256color', 'COLORTERM=truecolor', ...variables, 'claude', '--permission-mode', 'default', ...copies.flatMap(each => ['--plugin-dir', quoted(each)]), '--allowedTools', quoted(allow)]
   const pid = Number(tmux('new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', 'main', '-x', String(columns), '-y', String(rows), '-c', box.work, command.join(' ')))
   box.owns(pid)
@@ -80,12 +80,22 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       await sleep(250)
       tmux('send-keys', '-t', 'main', 'Enter')
     },
+    press: (...keys) => tmux('send-keys', '-t', 'main', ...keys),
     async click(text, { from = 0, last = false } = {}) {
-      await terminal.shows(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-      const lines = screen().split('\n')
-      const found = lines.map((line, row) => ({ row, column: line.indexOf(text, from) })).filter(each => each.column >= 0)
-      const at = last ? found.at(-1) : found[0]
-      const column = [...lines[at.row].slice(0, at.column)].length + 1
+      const words = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      const place = async () => {
+        await terminal.shows(words)
+        const lines = screen().split('\n')
+        const found = lines.map((line, row) => ({ line, row, column: line.indexOf(text, from) })).filter(each => each.column >= 0)
+        return last ? found.at(-1) : found[0]
+      }
+      let at = await place()
+      for (let tries = 0, before; tries < 20 && !(at && before && before.row === at.row && before.column === at.column); tries += 1) {
+        before = at
+        await sleep(200)
+        at = await place()
+      }
+      const column = [...at.line.slice(0, at.column)].length + 1
       tmux('send-keys', '-t', 'main', '-l', `\u001b[<0;${column};${at.row + 1}M\u001b[<0;${column};${at.row + 1}m`)
       await sleep(600)
     },

@@ -5,11 +5,11 @@
 | Rule | Plain sentence |
 | --- | --- |
 | `QuestionNeverHidden` | While a question waits for the person, the strip shows a question. |
-| `NothingShownTwice` | No line appears twice, and no two moves share a name. |
+| `NothingShownTwice` | No line appears twice. |
 | `DoneNeverWithUnfinished` | The strip does not say done while a named step is unfinished. |
 | `DoneOnlyWhenJudged` | The strip says done only after the closing message is judged finished and nothing still runs. |
 | `OneCurrentStep` | At most one step is current. |
-| `CurrentStepShown` | While the agent works, the move that holds the current step is the one marked. |
+| `CurrentStepShown` | When a step is current, the strip shows it. |
 
 ## Findings at the sync commit
 

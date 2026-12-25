@@ -14,11 +14,6 @@ if (!existsSync(jar)) {
   process.exit(2)
 }
 const { reduce, view, EMPTY, HEADLINES } = await import(pathToFileURL(stripPath).href)
-const { movesOf } = await import(pathToFileURL(join(dirname(stripPath), 'moves.ts')).href)
-const { record } = await import(pathToFileURL(join(dirname(stripPath), 'journal.ts')).href)
-const { EMPTY_JOURNAL } = await import(pathToFileURL(join(dirname(stripPath), 'steps.ts')).href)
-
-const recordOf = steps => record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(step => ({ title: step.content, status: step.status })) })
 
 const maxOpen = values.overlap ? 2 : 1
 const TEXTS = ['A', 'B']
@@ -33,8 +28,9 @@ const RULES = [
   'CurrentStepShown',
 ]
 
-const items = [...TEXTS, ''].flatMap(title => [...STATUSES, 'deleted', 'paused'].map(status => ({ title, status })))
-const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))]
+const made = (source, titles, statuses) => titles.flatMap(title => statuses.map(status => ({ source, title, status })))
+const items = [...made('plan', [...TEXTS, ''], [...STATUSES, 'deleted', 'paused']), ...made('task', TEXTS, STATUSES)]
+const itemLists = [[], ...items.map(a => [a]), ...items.flatMap(a => items.map(b => [a, b]))].map(list => list.map(({ source, title, status }, index) => ({ id: `${source}:${index + 1}`, title, status })))
 
 const stepEvents = itemLists.map(list => ({ kind: 'listed', items: list }))
 
@@ -48,7 +44,7 @@ function moves(node) {
     const rest = open.filter(q => q !== question)
     out.push({ event: { kind: 'answered' }, open: rest, owed: rest.length > 0, note: `call ${question}` })
   }
-  for (const outcome of ['left', 'unknown', 'done']) out.push({ event: { kind: 'judged', outcome }, open, owed })
+  for (const outcome of ['left', 'unknown', 'done', 'none']) out.push({ event: { kind: 'judged', outcome }, open, owed })
   for (const count of [0, 1]) out.push({ event: { kind: 'waiting', count }, open, owed })
   if (open.length === 0) {
     out.push({ event: { kind: 'replied' }, open, owed: false })
@@ -68,19 +64,20 @@ function broken({ strip, owed }) {
   const named = strip.steps.filter(s => s.content !== '')
   const current = strip.steps.filter(s => s.status === 'in_progress').length
   if (current > 1) out.add('OneCurrentStep')
-  for (const isWorking of [false, true]) {
-    const lines = view(strip, isWorking)
-    const texts = lines.map(line => line.text)
-    const moves = movesOf(recordOf(named), isWorking)
-    const labels = moves.map(move => move.label)
-    const marked = moves.filter(move => move.mark === 'now')
-    if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
-    if (new Set(texts).size !== texts.length || new Set(labels).size !== labels.length) out.add('NothingShownTwice')
-    if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
-      out.add('DoneNeverWithUnfinished')
-    if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
-    if (marked.length > 1) out.add('OneCurrentStep')
-    if (isWorking && current > 0 && !marked[0]?.steps.some(step => step.status === 'in_progress')) out.add('CurrentStepShown')
+  for (const rows of [2, 3, 4, 6]) {
+    for (const isWorking of [false, true]) {
+      const lines = view(strip, isWorking, rows)
+      const texts = lines.map(line => line.text)
+      if (owed && !lines.some(line => line.tone === 'ask')) out.add('QuestionNeverHidden')
+      if (new Set(texts).size !== texts.length) out.add('NothingShownTwice')
+      if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
+        out.add('DoneNeverWithUnfinished')
+      if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
+      const currentLines = lines.filter(line => line.tone === 'current').length
+      if (currentLines > 1) out.add('OneCurrentStep')
+      if (rows >= 3 && current > 0 && currentLines === 0)
+        out.add('CurrentStepShown')
+    }
   }
   return out
 }
@@ -101,7 +98,7 @@ function walk() {
       if (seen.has(to)) continue
       seen.set(to, { from, event, note })
       queue.push(next)
-      if (seen.size > 20000) throw new Error('The reducer reaches far more states than the model allows.')
+      if (seen.size > 60000) throw new Error('The reducer reaches far more states than the model allows.')
     }
   }
   const trace = last => {
@@ -174,7 +171,7 @@ for (const rule of RULES) {
   hit.path.forEach((step, index) => console.log(`  ${index + 1}. ${describe(step)}`))
   const [steps, ask, waits, outcome] = JSON.parse(hit.at)
   const strip = { steps: steps.map(([id, content, status]) => ({ id, content, status })), ask, waits, outcome }
-  console.log(`  strip then shows: ${view(strip, false).map(line => line.text).join(' | ')}`)
+  console.log(`  strip then shows: ${view(strip, false, 6).map(line => line.text).join(' | ')}`)
 }
 
 const missing = [...code.edges].filter(edge => !spec.edges.has(edge))

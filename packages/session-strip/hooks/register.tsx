@@ -1,26 +1,33 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, questionAsked, reduce, standing, unwrapped, verdictFrom, view, waitingOn, waitsIn } from './strip'
-import type { Event, ToolCall } from './strip'
+import { EMPTY, FEWEST_ROWS, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import type { Event, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
 import { movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Table } from './draw.tsx'
 import { planChange } from './calls.ts'
+import type { PlanChange } from './calls.ts'
 import { CLOSED } from './drill.ts'
-import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
+import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
-import { doingOf, hasWork } from './view.ts'
+import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
+import type { OtherSession } from '../types'
+import { doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
 const drill = atom({ plugin: 'session-strip', key: 'drill' } as const, CLOSED)
+const sessions = atom({ plugin: 'session-strip', key: 'sessions' } as const, [] as readonly OtherSession[], { shape: 'sessions-1' })
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
+const track = ($: EngineInterface, change: (held: readonly OtherSession[]) => readonly OtherSession[]) => update($, sessions, change, { lasts: 'transcript' })
+
 const apply = ($: EngineInterface, event: Event) => update($, state, current => reduce(current, event))
+const count = ($: EngineInterface) => apply($, { kind: 'waiting', count: waitsIn(work), on: waitingOn(work) })
 
 let relisted: Promise<unknown> = Promise.resolve()
 
@@ -29,16 +36,54 @@ function relist($: EngineInterface): Promise<unknown> {
   return relisted
 }
 
+let turns = 0
+let closing = ''
+let work: Work = {}
+let beforeClear: readonly OtherSession[] = []
+let changes = 0
+let isInterrupted = false
+let reading: Promise<void> = Promise.resolve()
+
+async function follow($: EngineInterface, change: PlanChange, seen: number): Promise<void> {
+  const isStale = change.kind === 'tasksFound' && seen !== changes
+  if (change.kind !== 'tasksFound') changes += 1
+  if (isStale || (await isUnknownTask($, change))) reading = findTasks($)
+  if (isStale) return
+  await note($, change)
+  await relist($)
+}
+
+async function findTasks($: EngineInterface): Promise<void> {
+  const seen = changes
+  const call = { tool: 'TaskList' } as const
+  const ran = await $.tool.call(call).catch(() => null)
+  const found = ran && planChange(call, ran)
+  if (seen !== changes) return findTasks($)
+  if (!found) return
+  await note($, found)
+  await relist($)
+}
+
 async function judge($: EngineInterface, answer: string, isCurrent: () => boolean): Promise<void> {
   const { said, isMissingWords } = closingRead(answer)
   const label = said.trim() ? await $.model.classify(said, [FINISHED, LEFT]).catch(() => undefined) : undefined
+  await reading
   if (!isCurrent()) return
-  const outcome = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
+  const verdict = isMissingWords && label === FINISHED ? 'unknown' : verdictFrom(label)
+  const outcome = verdict === 'done' && (await hasSetAside($)) ? 'none' : verdict
   if (outcome === 'done') {
     const tools = await $.tool.list().catch(() => [])
     await update($, canArchive, () => tools.some(tool => tool.name === ARCHIVE_TOOL))
   }
   if (isCurrent() && isAllDone(await apply($, { kind: 'judged', outcome }))) await note($, { kind: 'moved', isAdvance: true, done: [], start: 0 })
+}
+
+async function check($: EngineInterface): Promise<void> {
+  const turn = turns
+  const isChecking = async () => turn === turns && standing(await read($, state), false) === 'checking'
+  const settle = () => judge($, closing, () => turn === turns)
+  if (await isChecking()) void settle().catch(() => undefined)
+  else void reading.then(isChecking).then(isLate => isLate && settle()).catch(() => undefined)
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -53,20 +98,31 @@ async function archive($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = on => {
-  let turns = 0
-
   on('session.start', async ($, e, next) => {
     const old = carried(await read($, before))
     if (old) await update($, state, () => old)
     await update($, state, hiddenAgain)
-    await restorePlan($, (await read($, state)).steps)
     await update($, notice, redact)
     await apply($, { kind: 'judged', outcome: 'unknown' })
+    const { steps } = await read($, state)
+    const isRecorded = (await plannedSteps($)).length > 0
+    reading = findTasks($)
+    if (!isRecorded) reading = reading.then(() => restorePlan($, steps))
+    reading = reading.then(() => relist($)).then(() => undefined)
     return next(e)
   })
 
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    reading = findTasks($)
+    return loaded
+  })
+
   on('session.end', async ($, e, next) => {
-    if (e.reason !== 'unload') await forget($)
+    if (e.reason !== 'unload') {
+      beforeClear = await read($, sessions)
+      await forget($)
+    }
     return next(e)
   })
 
@@ -79,40 +135,77 @@ export const register: Register = on => {
       await apply($, { kind: 'answered' })
       return answered
     }
+    const seen = changes
     const ran = await noteCall($, call, () => next(e))
-    if (planChange(call, ran)) await relist($)
+    if (!isRefused(ran)) await track($, held => afterCall(held, call, ran.text ?? ''))
+    const change = planChange(call, ran)
+    if (change) await follow($, change, seen)
     return ran
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind)) await apply($, { kind: 'replied' })
+    if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
+      await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
+    } else await track($, held => heard(held, e.text))
     return holdPrompt(e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      isInterrupted = false
       await apply($, { kind: 'started' })
       const { ask } = await recorded($)
       await noteTurn($, e.text)
       if ((await recorded($)).ask !== ask) await update($, drill, () => CLOSED)
+      await relist($)
       await update($, notice, () => '')
     }
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    await noteEnding($, e)
+    const isStopped = e.agentId === undefined && isInterrupted
+    const reason = isStopped ? 'aborted' : e.reason
+    await noteEnding($, { ...e, reason })
     if (e.agentId === undefined) {
-      const turn = ++turns
-      await apply($, { kind: 'finished', answer: e.answer, reason: e.reason })
-      if (standing(await read($, state), false) === 'checking') void judge($, e.answer, () => turn === turns).catch(() => undefined)
+      turns += 1
+      closing = e.answer
+      if (reason !== 'answer') work = {}
+      await relist($)
+      await apply($, { kind: 'finished', answer: e.answer, reason })
+      await check($)
     }
     return next(e)
   })
 
+  on('classic.Interrupt', async (_, e, next) => {
+    isInterrupted = true
+    return next(e)
+  })
+
   on('classic.Stop', async ($, e, next) => {
-    await apply($, { kind: 'waiting', count: waitsIn(e), on: waitingOn(e) })
+    work = { ...e, background_tasks: withSessions(e.background_tasks ?? [], await read($, sessions)) }
+    await count($)
     await noteHelpers($, e.background_tasks)
+    return next(e)
+  })
+
+  on('session.append', async ($, e, next) => {
+    const left = withoutStopped(work, e)
+    if (left !== work) {
+      work = left
+      await count($)
+      await check($)
+    }
+    return next(e)
+  })
+
+  on('classic.SessionStart', async ($, e, next) => {
+    if (e.source === 'clear') await track($, () => beforeClear)
+    if (e.source !== 'compact') {
+      work = { background_tasks: withSessions(work.background_tasks ?? [], await read($, sessions)) }
+      await count($)
+    }
     return next(e)
   })
 
@@ -129,20 +222,24 @@ export const register: Register = on => {
     const stands = standing(current, e.props.isWorking)
     const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
-    const work = await recorded($)
-    const doing = stands === 'working' && hasWork(work) ? unwrapped(doingOf(work)) : ''
+    const journal = await recorded($)
+    const room = e.props.maxRows - [isArchivable, told].filter(Boolean).length
+    const hasRoom = room > Math.min(FEWEST_ROWS, view(current, e.props.isWorking, room).length)
+    const doing = stands === 'working' && hasRoom && isMidTurn(journal) ? doingOf(journal) : ''
+    const [status, ...lines] = view(current, e.props.isWorking, doing ? room - 1 : room)
+    const question = lines.find(line => line.tone === 'ask')
     const scene = {
-      journal: work,
+      journal,
       drill: await read($, drill),
-      isWorking: e.props.isWorking,
+      isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
       isDone: stands === 'done',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
       press: (change: (current: Drill) => Drill) => () => update($, drill, change),
     }
-    const [status, question] = view(current, e.props.isWorking)
-    const otherRows = [status, question, doing, isArchivable, told].filter(Boolean).length
-    const isMovesShown = hasWork(work) && rowsOf(scene) + otherRows <= e.props.maxRows
+    const free = room - [status, doing, ...lines].filter(Boolean).length
+    const hasMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) && rowsOf(scene) <= free
+    const opening = { ...scene, openRows: free - rowsOf(scene) }
     const below = await next(e)
 
     return (
@@ -150,8 +247,11 @@ export const register: Register = on => {
         <Text bold>{status?.text}</Text>
         {doing && <Text wrap="truncate-end">{doing}</Text>}
         {question && <Text>{question.text}</Text>}
-        {isMovesShown && movesRow(table, scene)}
-        {isMovesShown && openMove(table, scene)}
+        {hasMoves && movesRow(table, opening)}
+        {lines.filter(line => line !== question).map(line => (
+          <Text dimColor={line.tone === 'step'}>{line.text}</Text>
+        ))}
+        {hasMoves && openMove(table, opening)}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
         {told && <Text color="warning">{told}</Text>}
         {below}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { buttonsIn, movesIn, restIn, until } from './session.mjs'
+import { until } from './session.mjs'
 import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 
 const CANARY = 'Zq7canary'
@@ -11,14 +11,6 @@ const sent = request => JSON.stringify(request)
 const isSmall = request => (request.tools?.length ?? 0) <= 1
 const isJudging = request => isSmall(request) && sent(request).includes(LEFT)
 
-async function openedReads(set, words, move = 0) {
-  const options = { isWorking: true }
-  await set.session.drawn((_, tree) => buttonsIn(tree, 'move:').length > move && movesIn(tree).includes('▶'), options)
-  await set.session.drawn(() => set.model.asked.some(request => sent(request).includes('Todos have been modified')), options)
-  const opened = restIn(await set.session.pressKey('move:', move, options))
-  assert.ok(opened.includes(words), opened)
-}
-
 async function askedOfTheSmallModel(set) {
   await until('the small model to read the closing message', () => set.model.asked.some(isJudging))
   return set.model.asked.filter(isSmall).map(sent)
@@ -26,15 +18,16 @@ async function askedOfTheSmallModel(set) {
 
 describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
   test('a password in a step and in the closing message reaches neither the row nor the small model', async t => {
-    const set = await stage(t, { allow: 'TodoWrite' })
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    const plan = { name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: STEP, status: 'in_progress' }] } }
     const closing = set.held({ say: `I ran ${STEP}\nThe deploy is still open.` })
-    set.model.script('#go', [calls(todos([STEP, 'in_progress'])), closing.reply])
+    set.model.script('#go', [calls(plan), closing.reply])
     set.session.say('sign in #go')
-    await openedReads(set, '▶ log in with password=[hidden]')
+    await set.session.reads('⚙️ I am working Working on your request ▶ log in with password=[hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
-    await set.session.drawn((_, tree) => restIn(tree).startsWith('❔ I stopped. I could not tell whether I am done ') && restIn(tree).includes('log in with password=[hidden]'))
+    await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden]')
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
   })
@@ -54,15 +47,29 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
   })
 
   test('a password held by its own tag is hidden on the row and from the small model', async t => {
-    const set = await stage(t, { allow: 'TodoWrite' })
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     const step = `sign in with <password>${CANARY}</password> and restart`
     const closing = set.held({ say: `I ran ${step}\nThe deploy is still open.` })
-    set.model.script('#go', [calls(todos([step, 'in_progress'])), closing.reply])
+    set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await openedReads(set, '▶ sign in with <password>[hidden]</password> and restart')
+    await set.session.reads('⚙️ I am working Working on your request ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
+  })
+
+  test('a tag that ends in a login command hides its first line and keeps the words after it', async t => {
+    const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
+    const step = 'use <password>fig curl -u admin:pw</password> and restart'
+    const closing = set.held({ say: `Saved it.\n<password>\nplum orchard\ncurl -u admin:pw</password>\nThe deploy is still open.` })
+    set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads('⚙️ I am working Working on your request ▶ use <password>[hidden]', { isWorking: true })
+    closing.open()
+    await set.session.turnEnds(1)
+    const asked = await askedOfTheSmallModel(set)
+    assert.ok(asked.some(words => words.includes('The deploy is still open.')))
+    assert.ok(!asked.some(words => words.includes('plum orchard')))
   })
 
   test('a very long secret in its own tag is hidden from its first line', async t => {
@@ -70,7 +77,14 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const step = `sign in with <password>\n${'sesame opens\n'.repeat(8000)}</password>`
     set.model.script('#go', [calls(todos([step, 'in_progress']))])
     set.session.say('sign in #go')
-    await openedReads(set, '▶ sign in with <password>[hidden]</password>')
+    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password>', { isWorking: true })
+  })
+
+  test('a password that starts with a sign and a curly quote is hidden', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    set.model.script('#go', [calls(todos(['sign in with <password>*\u2019sesame', 'in_progress']))])
+    set.session.say('sign in #go')
+    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]', { isWorking: true })
   })
 
   test('a description only the hider knows as secret gives way to the task type', async t => {
@@ -114,8 +128,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: 'All merged.' })
     set.model.script('#go', [calls(todos([`Rotate password: ${CANARY}1`, 'in_progress'], [`Rotate password: ${CANARY}2`, 'pending'])), closing.reply])
     set.session.say('rotate #go')
-    await openedReads(set, '▶ Rotate password: [hidden]')
-    await openedReads(set, '○ Rotate password: [hidden]', 1)
+    await set.session.reads('⚙️ I am working Rotate password ▶ Rotate password: [hidden] ○ Rotate password: [hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
   })
