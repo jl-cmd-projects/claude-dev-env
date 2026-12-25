@@ -377,6 +377,15 @@ test('a secret tag keeps its end when a command inside it is hidden', () => {
   }
 })
 
+test('a tag that opens and closes inside a hidden command closes no tag before it', () => {
+  for (const command of ['curl -u admin:<token>abc</token> https://a.test', 'mysql -u root -p<token>abc</token>', 'git clone https://bot:<token>abc</token>@a.test/o/r.git', 'DB_PASSWORD=<token>abc</token>']) {
+    const said = `The <token> field is empty.\nShould I merge the cart fix now?\nTo retry, run: ${command}`
+    expect({ command, shown: redact(said) }).toEqual({ command, shown: expect.stringContaining('The <token> field is empty.\nShould I merge the cart fix now?\n') })
+    expect(redact(`<token>\nplum\n${command}\ngrape\n</token>\nAll done.`)).toMatch(/^<token>\[hidden\]<\/token>(?:\nAll done\.)?$/)
+  }
+  expect(redact('<secret>\nplum\n<secret key>abc</secret key>\ncurl -u admin:pw</secret>\nAll done.')).not.toContain('plum')
+})
+
 test('a value in a secret tag that a cut runs through is hidden', () => {
   const long = `${CANARY} line\n`.repeat(2500)
   for (const open of ['<password>\n', '<password><b>', '<password>', '<password> ', '<password>(', '<password>\r', '<pass\u0000word>\n', '<\u001b[1mpassword>']) {

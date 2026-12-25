@@ -207,22 +207,30 @@ type Covered = 'plain' | 'value' | 'words'
 
 const tagNames = (name: string): readonly string[] => [name, name.split(' ')[0]!]
 
+function closedOne(open: string[], end: string): boolean {
+  const at = open.findLastIndex(name => tagNames(name).includes(end))
+  if (at !== -1) open.splice(at, 1)
+  return at !== -1
+}
+
 function tagEndsIn(text: string): (start: number, end: number) => string {
   let tags: RegExpMatchArray[] | undefined
   let next = 0
-  const open = new Set<string>()
+  const open: string[] = []
   return (start, end) => {
     if (!text.slice(start, end).includes('</')) return ''
     tags ??= [...text.matchAll(TAG_OR_ITS_END)]
     for (; tags[next] !== undefined && tags[next]!.index! < start; next += 1) {
       const [, opened, closed] = tags[next]!
-      if (opened !== undefined) tagNames(opened).forEach(name => open.add(name))
-      else tagNames(closed!.trimEnd()).forEach(name => open.delete(name))
+      if (opened !== undefined) open.push(opened)
+      else closedOne(open, closed!.trimEnd())
     }
+    const openedInside: string[] = []
     const taken = new Set<string>()
     for (let at = next; tags[at] !== undefined && tags[at]!.index! < end; at += 1) {
-      const closed = tags[at]![2]?.trimEnd()
-      if (closed !== undefined && open.has(closed)) taken.add(`</${closed}>`)
+      const [, opened, closed] = tags[at]!
+      if (opened !== undefined) openedInside.push(opened)
+      else if (!closedOne(openedInside, closed!.trimEnd()) && open.some(name => tagNames(name).includes(closed!.trimEnd()))) taken.add(`</${closed!.trimEnd()}>`)
     }
     return [...taken].join('')
   }
