@@ -63,7 +63,7 @@ async function run(mod, versions, folder) {
     const proof = join(folder, 'proof.json');
     const all = releases();
     const newest = all.at(-1);
-    const chosen = (versions ?? [...EARLIER_RELEASES, newest.version]).map(version => {
+    const chosen = [...new Set(versions ?? [...EARLIER_RELEASES, newest.version])].map(version => {
         const release = all.find(each => each.version === version);
         if (!release) throw new Error(`${version} is not in the package index`);
         return release;

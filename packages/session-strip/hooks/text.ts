@@ -18,9 +18,41 @@ export function clip(text: string, limit: number): string {
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
 
+export const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
+const SENTENCE_BREAK = /(?<=[.!?。！？])(?<!\b(?:e\.g|i\.e|vs|etc)\.)\s+/i
+const MORE = '(?:any|some)thing (?:else|more)'
+const HELP = '(?:help|assist)(?: you)?(?: with)?'
+const OFFERS = [
+  `(?:is there )?${MORE}(?: (?:that )?(?:i can (?:${HELP}|do(?: for you| to help)?)|you(?:['\u2019]d| would) like(?: me to (?:do|look at|check|${HELP}))?|you (?:want|need)(?: ${HELP})?))?`,
+  `(?:would you like|do you (?:need|want)|need|want)(?: me to)?(?: (?:do|${HELP}))? ${MORE}`,
+  `can i (?:do|${HELP}) ${MORE}(?: for you)?`,
+  `(?:what|how) (?:else )?can i (?:do(?: for you)?|${HELP})`,
+]
+const OFFER = new RegExp(`^(?:(?:so|and|now|well|ok|okay|great)[, ]+)?(?:${OFFERS.join('|')})(?: today| next| for now| right now)?(?:,? or (?:are we|is that) (?:done|all|it|everything))?\\?+$`, 'i')
+
+export const withoutOffers = (line: string): string => line.split(SENTENCE_BREAK).filter(sentence => !(ASKS.test(sentence) && OFFER.test(sentence))).join(' ')
+
 export const safeLine = (said: string, limit: number): string => clip(unspoken(redact(said)), limit)
 
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
+
+const FEWEST_WORDS = 6
+
+export function clipQuestion(text: string, limit: number): string {
+  const whole = text.replace(/\s+/g, ' ').trim()
+  if ([...whole].length <= limit) return whole
+  const said = whole.split(SENTENCE_BREAK)
+  const asked = said.findLastIndex(sentence => ASKS.test(sentence))
+  let from = Math.max(0, said.findIndex(sentence => ASKS.test(sentence)))
+  while (from > 0 && wordCount(said.slice(from, asked + 1).join(' ')) < FEWEST_WORDS) from -= 1
+  const points = [...(asked < 0 ? whole : said.slice(from, asked + 1).join(' '))]
+  if (points.length <= limit) return points.join('')
+  const room = limit - 2
+  const tail = Math.ceil(room * 0.6)
+  const start = points.slice(0, room - tail).join('').replace(/\s+\S*$/, '')
+  const end = points.slice(-tail).join('').replace(/^\S*\s+/, '')
+  return `${start}… ${end}`
+}
 
 const undecorated = (said: string, decoration = DECORATION): string => said.replace(FENCED, '\n').replace(MARKUP, '\n').replace(decoration, '')
 
