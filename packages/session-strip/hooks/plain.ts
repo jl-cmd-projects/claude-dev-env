@@ -112,13 +112,8 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
-const isVerbWord = (word = ''): boolean => VERBS.has(word.toLowerCase())
-
-function isCount(words: readonly string[], index: number): boolean {
-  if (!/^\d+$/.test(words[index] ?? '') || index >= words.length - 1) return false
-  const verbAt = words[index - 1] === 'all' ? index - 2 : index - 1
-  return isVerbWord(words[verbAt]) && (verbAt === 0 || !isVerbWord(words[0]) || /s$/i.test(words[index + 1] ?? ''))
-}
+const isCount = (words: readonly string[], index: number): boolean =>
+  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[words[index - 1] === 'all' ? index - 2 : index - 1]?.toLowerCase() ?? '')
 
 export function fewWords(said: string, most: number): string {
   const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
