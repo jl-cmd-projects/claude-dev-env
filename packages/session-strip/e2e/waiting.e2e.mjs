@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { gate, startModel } from './model.mjs'
-import { cleanups, textIn, until } from './session.mjs'
+import { cleanups, restIn, until } from './session.mjs'
 import { agent, ask, bash, calls, says, stage } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 
@@ -12,7 +12,7 @@ async function waitingAfter(t, turns) {
   const set = await stage(t, { allow: 'Bash,Agent,CronCreate,ToolSearch' })
   set.model.script('#go', [...turns, says('Started.'), says('Noted.')])
   await set.session.ask('rebuild checkout #go')
-  return { set, row: textIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
+  return { set, row: restIn(await set.session.drawn(words => words.includes('⏳'), {}, 'a row with the waiting mark ⏳')) }
 }
 
 describe('live desktop: the waiting line says what is waited on', { concurrency: 8 }, () => {
@@ -145,7 +145,7 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#again', [stop.reply])
     set.session.say('check the sign in page #again')
     await set.reaches(0, '#again')
-    assert.equal(await set.session.row({ isWorking: true }), '⚙️ I am working')
+    await set.session.reads('⚙️ I am working Checking sign in page again', { isWorking: true })
     assert.equal(await set.session.row(), '💬 Ready for your message')
   })
 })

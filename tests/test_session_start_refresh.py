@@ -287,6 +287,29 @@ def should_reinstall_from_the_home_directory_when_the_registry_is_ahead(
         )
 
 
+def should_allow_the_downgrade_only_when_the_registry_is_behind(
+    tmp_path: Path,
+) -> None:
+    behind = tmp_path / "behind"
+    ahead = tmp_path / "ahead"
+    behind.mkdir()
+    ahead.mkdir()
+    behind_log = run_hook(
+        behind,
+        remote=True,
+        installed_version="2.12.0",
+        registry_version="2.9.0",
+    )
+    ahead_log = run_hook(
+        ahead,
+        remote=True,
+        installed_version="2.9.0",
+        registry_version="2.12.0",
+    )
+    assert "npx -y claude-dev-env@2.9.0 --allow-downgrade" in behind_log
+    assert "--allow-downgrade" not in ahead_log
+
+
 def should_leave_a_current_install_in_place(tmp_path: Path) -> None:
     tool_log = run_hook(
         tmp_path, remote=True, installed_version="2.12.0", registry_version="2.12.0"

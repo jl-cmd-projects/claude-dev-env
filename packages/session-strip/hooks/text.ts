@@ -34,6 +34,17 @@ export const withoutOffers = (line: string): string => line.split(SENTENCE_BREAK
 
 export const safeLine = (said: string, limit: number): string => clip(unspoken(redact(said)), limit)
 
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f300}-\u{1faff}]/gu
+
+export const cellsOf = (said: string): number => said.length + (said.match(WIDE) ?? []).length
+
+export function clipCells(said: string, cells: number): string {
+  if (cellsOf(said) <= cells) return said
+  const kept = [...said]
+  while (kept.length > 0 && cellsOf(kept.join('')) >= cells) kept.pop()
+  return `${kept.join('').trimEnd()}…`
+}
+
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
 const FEWEST_WORDS = 6

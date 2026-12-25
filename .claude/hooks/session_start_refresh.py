@@ -68,7 +68,9 @@ from typing import NamedTuple
 
 try:
     from config.session_start_refresh_constants import (
+        ALLOW_DOWNGRADE_FLAG,
         CLAUDE_HOME_DIRECTORY_NAME,
+        COMMAND_ARGUMENT_SEPARATOR,
         CONFIG_DIR_OVERRIDE_VARIABLE_NAME,
         FAILED_INSTALL_RECORD_FILE_NAME,
         IN_PROGRESS_INSTALL_RECORD_FILE_NAME,
@@ -79,11 +81,11 @@ try:
         MESSAGE_LINE_SEPARATOR,
         NO_INSTALLED_VERSION_TEXT,
         PACKAGE_NAME,
+        PROCESS_STATUS_PATH_TEMPLATE,
         REGISTRY_PROBE_TIMEOUT_SECONDS,
         REGISTRY_VERSION_PATTERN,
         REMOTE_SESSION_ACTIVE_VALUE,
         REMOTE_SESSION_VARIABLE_NAME,
-        PROCESS_STATUS_PATH_TEMPLATE,
         VERSION_ORDER_PATTERN,
         ZOMBIE_PROCESS_STATE,
         RefreshOutcome,
@@ -92,7 +94,9 @@ except ImportError:
     sys.modules.pop("config", None)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from config.session_start_refresh_constants import (
+        ALLOW_DOWNGRADE_FLAG,
         CLAUDE_HOME_DIRECTORY_NAME,
+        COMMAND_ARGUMENT_SEPARATOR,
         CONFIG_DIR_OVERRIDE_VARIABLE_NAME,
         FAILED_INSTALL_RECORD_FILE_NAME,
         IN_PROGRESS_INSTALL_RECORD_FILE_NAME,
@@ -103,11 +107,11 @@ except ImportError:
         MESSAGE_LINE_SEPARATOR,
         NO_INSTALLED_VERSION_TEXT,
         PACKAGE_NAME,
+        PROCESS_STATUS_PATH_TEMPLATE,
         REGISTRY_PROBE_TIMEOUT_SECONDS,
         REGISTRY_VERSION_PATTERN,
         REMOTE_SESSION_ACTIVE_VALUE,
         REMOTE_SESSION_VARIABLE_NAME,
-        PROCESS_STATUS_PATH_TEMPLATE,
         VERSION_ORDER_PATTERN,
         ZOMBIE_PROCESS_STATE,
         RefreshOutcome,
@@ -214,19 +218,22 @@ def reinstall(registry_version: str) -> subprocess.CompletedProcess[str] | None:
         environment[CONFIG_DIR_OVERRIDE_VARIABLE_NAME] = str(claude_config_directory())
     return _run_tool_from_home(
         "npx",
-        ["-y", _package_at(registry_version)],
+        _install_arguments(registry_version),
         INSTALL_TIMEOUT_SECONDS,
         capture=False,
         all_environment_variables=environment,
     )
 
 
-def _package_at(registry_version: str) -> str:
-    return PACKAGE_NAME + "@" + registry_version
+def _install_arguments(version: str) -> list[str]:
+    all_arguments = ["-y", PACKAGE_NAME + "@" + version]
+    if _is_at_or_above(read_installed_version(), version):
+        all_arguments.append(ALLOW_DOWNGRADE_FLAG)
+    return all_arguments
 
 
 def _install_command(version: str) -> str:
-    return "npx -y " + _package_at(version)
+    return COMMAND_ARGUMENT_SEPARATOR.join(["npx", *_install_arguments(version)])
 
 
 def _record_path(record_file_name: str) -> Path:

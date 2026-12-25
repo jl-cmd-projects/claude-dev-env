@@ -51,13 +51,15 @@ The installer reads only flags. A bare path argument such as `npx claude-dev-env
 carries no meaning: the run lands in `~/.claude` the same way. Select another root
 with `--target DIR`, `--profile ID`, or the `CLAUDE_CONFIG_DIR` environment variable.
 
+An installer older than the installed version stops before it changes anything. Add `--allow-downgrade` to go back to an older version on purpose.
+
 ### Verify
 
 Start a new Claude Code session. You should see hook activity on your first prompt (code-rules-reminder, hook-structure-context). Run `/sr-loop` to confirm commands loaded.
 
 In native Codex, start a session after installing the core package. In `/hooks` (desktop Settings → Hooks), inspect `open_tasks_stop_gate.py` under both `Stop` and `SubagentStop`. Review each definition the client marks for trust. For work already in progress, save the session, then resume it in a freshly started client to load the installed registrations.
 
-When closing prose reports unfinished work, the hook asks once for a check against the user's assignment. A worker can take an authorized next action, report the specific decision it needs, or close a completed task. The [phrase list](packages/claude-dev-env/hooks/hooks_constants/codex_continuation_constants.py) and [completion receipts](tests/behavior/codex_stop_continuation/README.md) cover both events. To roll back, install the previous package version with `npx claude-dev-env@<previous-version> --only core` and resume in a fresh client. [Codex hook events and trust](https://learn.chatgpt.com/docs/hooks)
+When closing prose reports unfinished work, the hook asks once for a check against the user's assignment. A worker can take an authorized next action, report the specific decision it needs, or close a completed task. The [phrase list](packages/claude-dev-env/hooks/hooks_constants/codex_continuation_constants.py) and [completion receipts](tests/behavior/codex_stop_continuation/README.md) cover both events. To roll back, install the previous package version with `npx claude-dev-env@<previous-version> --only core --allow-downgrade` and resume in a fresh client. [Codex hook events and trust](https://learn.chatgpt.com/docs/hooks)
 
 For ChatGPT Work Cloud, use the [cloud pstack startup verification](docs/references/cloud-pstack-startup.md).
 The local installer does not register skills with the cloud catalog or enable
@@ -286,6 +288,7 @@ Automated enforcement that runs on Claude Code events. The installer detects you
 | Task\|Agent | `parallel-task-blocker` | Limits concurrent Task/Agent delegations |
 | AskUserQuestion | `attention-needed-notify` | Desktop notification when Claude needs your input |
 | mcp__hearthbot__start_thread_session | `thread_spawn_pace_hook` | When the five-hour (if the account has one) or seven-day usage window runs ahead of its clock after its first 10%, or usage cannot be read, moves the thread to Opus 5.6 at low effort |
+| mcp__ccd_session__start_session | `cloud_start_route_hook` | Adds a note to a desktop cloud start that names no environment, with the start command the checkout declares in `.claude/cloud-start.json` |
 | Agent\|Task\|mcp__hearthbot__start_thread_session\|multi_agent_v1__spawn_agent\|Workflow\|mcp__github__actions_run_trigger | `spawn_readiness_hook` | Adds a reminder to an agent spawn when the transcript shows no read step since the request or no answer to an interactive question (AskUserQuestion, a decision card, or a widget). The spawn runs with its normal permission flow. A brief line that starts `Scope settled:` passes the interview check, and the hook logs it. A workflow dispatch counts when its inputs carry a `prompt`. A Codex spawn gets one reminder, because Codex documents its transcript format as unstable for hooks |
 | Artifact\|Skill\|mcp__claude-artifacts__guide | `artifact_template_pointer` | Adds one paragraph routing by scope: a self-updating page for work someone watches, a fresh drawing for a status or progress report, one flow, one comparison or an explainer unless the person asks for another shape, the decision page for questions, and the template README for any other page, when a session starts an artifact page (an `Artifact` quickstart, the artifacts guide tool or the `artifact-design` skill) |
 | Bash\|PowerShell | `npx_pele_guidance` | When a command runs `npx pele`, which fails because pele is a library with no command, adds a Node snippet that renders with the installed copy, or points to the pele.run playground when no copy is installed. The command runs with its normal permission flow |
@@ -303,7 +306,6 @@ Start a prompt in a Claude cloud chat with `--ignore-usage` to skip usage-based 
 | Stop | `hedging-language-blocker` | Blocks responses with hedging language (anti-hallucination) |
 | SessionEnd | `session-end-cleanup` | Cleans temporary state on session end |
 | ConfigChange | `config-change-guard` | Guards against accidental settings changes |
-| PostToolUse (Write\|Edit) | `mypy_validator` | Runs mypy type checking after file writes |
 | PostToolUse (Write\|Edit) | `auto-formatter` | Auto-formats Python (ruff/black) and JS (prettier) on write |
 | Notification | `claude-notification-handler` | Routes Claude Code notifications to desktop |
 

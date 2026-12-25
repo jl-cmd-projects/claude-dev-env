@@ -21,6 +21,7 @@ const DETERMINER = new RegExp(`^${OBJECT}`, 'i')
 const COMMAND = new RegExp(`^[a-z]+ ${OBJECT}`, 'i')
 const JOINED_VERB = /\b((?:and )?then|and) ([a-z]+)\b/g
 const JOINED_NAME = new RegExp(`\\b(?:(?:and )?then|and) ([a-z]+) (?!${OBJECT})`, 'g')
+const NAMES_FIRST = /^an? [a-z]+ and [a-z]+$| and (?:image|label|link|list|map)$/
 const PURPOSE = /\s(?:to|so|because|since|before|after|that)\s/
 
 const capitalized = (said: string): string => said.charAt(0).toUpperCase() + said.slice(1)
@@ -44,10 +45,20 @@ function underWay(phrase: string): string {
   const rest = others.join(' ')
   const purpose = PURPOSE.exec(` ${rest}`)?.index ?? rest.length
   const planned = rest.slice(0, purpose)
-  const unsure = [...planned.matchAll(JOINED_NAME)].find(([, next = '']) => VERBS.has(next))
+  const isList = NAMES_FIRST.test(planned) || VERBS.has(/^([a-z]+) and\b/.exec(planned)?.[1] ?? '')
+  const unsure = isList ? undefined : [...planned.matchAll(JOINED_NAME)].find(([, next = '']) => VERBS.has(next))
   if (unsure) return capitalized(`${ongoing(verb)} ${planned.slice(0, unsure.index)}`.replace(TRAILING_MARK, ''))
-  const joined = planned.replace(JOINED_VERB, (whole, join: string, next: string) => (VERBS.has(next) ? `${join} ${ongoing(next)}` : whole))
+  const joined = isList ? planned : planned.replace(JOINED_VERB, (whole, join: string, next: string) => (VERBS.has(next) ? `${join} ${ongoing(next)}` : whole))
   return capitalized(`${ongoing(verb)} ${joined}${rest.slice(purpose)}`.trim())
+}
+
+const THINGS = new Set('action api app balancer banner bar box bug button card column dialog endpoint error event field flag flow form function handler header icon image job key label letter line link list menu message method modal option page panel popup prompt query request row route screen section service setup state switch tab table test tool version view widget'.split(' '))
+const NAMES_THINGS = new Set('cancel close copy delete download edit export filter import monitor open print record reset review save search share show sort submit upload view'.split(' '))
+const ALSO_NAMES = new Set('cover duplicate kill load mock polish restart'.split(' '))
+
+export function isNamedThing(title: string): boolean {
+  const [verb = '', next = ''] = title.toLowerCase().split(/\s+/)
+  return !DETERMINER.test(next) && (ALSO_NAMES.has(verb) || (NAMES_THINGS.has(verb) && THINGS.has(next)))
 }
 
 export const doing = (instruction: string): string => underWay(redact(instruction).replace(TRAILING_MARK, ''))
@@ -77,6 +88,11 @@ export const closingQuestion = (answer: string, limit: number): string =>
 
 const COMMAND_NAME = /^\s*\/(?:[\w.-]+:)*([\w.-]+)\s*/
 
+export const isNamedAfterItsWork = (said: string): boolean => {
+  const name = COMMAND_NAME.exec(said)?.[1]?.toLowerCase() ?? ''
+  return VERBS.has(name) || /-mode$/.test(name)
+}
+
 export function requestWords(said: string, isCommand: boolean): string {
   const safe = redact(said)
   if (!isCommand) return safe
@@ -92,12 +108,12 @@ const PLEASANTRY = /^(?:(?:please|also|just|let'?s(?! (?:see|go|wait|talk|try|no
 const ASKED_FOR = /^(?:(?:also|just),?\s+)*(?:please|can you|could you|would you|go ahead and|help me|i(?:'d like| need| want) you to)\s/i
 const ARTICLES = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'its', 'this', 'these', 'those'])
 const DROPPED = new Set([...ARTICLES, 'just', 'please'])
-const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
+const CONNECTORS = new Set(['and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'by', 'at', 'from', 'as', 'so', 'but', 'then', 'into', 'without', 'via', 'because', 'if', 'is', 'are', 'which', 'where', 'when', 'while', 'who', 'how'])
 
 const PREPOSITIONS = new Set(['at', 'by', 'for', 'from', 'in', 'into', 'on', 'to', 'with'])
 
 const FEWEST_KEPT = 2
-const HALF_SAID = /^(?:all|any|every|never|no|none|not|nothing|\w+n't)$/i
+const HALF_SAID = /^(?:all|any|both|every|never|no|none|not|nothing|\w+n't)$/i
 
 const isJoining = (word = ''): boolean => CONNECTORS.has(word.toLowerCase()) || ARTICLES.has(word.toLowerCase())
 const isHanging = (word = ''): boolean => isJoining(word) || SUBCLAUSE.has(word.toLowerCase()) || word.toLowerCase() === 'it'
@@ -107,46 +123,172 @@ function cutToFit(words: readonly string[], most: number): string {
   if (words.length <= most) return words.join(' ').replace(TRAILING_MARK, '')
   const cut = words.slice(0, most)
   const joint = cut.findLastIndex(word => CONNECTORS.has(word.toLowerCase()))
-  const kept = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
+  const whole = joint >= FEWEST_KEPT ? cut.slice(0, joint) : cut
+  const from = whole.findIndex(word => /^from$/i.test(word))
+  const isHalfMove = from !== -1 && words.slice(whole.length).some(word => /^to$/i.test(word))
+  const kept = isHalfMove ? whole.slice(0, from) : whole
   while (kept.length > 1 && (isHanging(kept.at(-1)) || HALF_SAID.test(kept.at(-1) ?? ''))) kept.pop()
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
-const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[words[index - 1] === 'all' ? index - 2 : index - 1]?.toLowerCase() ?? '')
+const VERSION = /^v?\d+(?:\.\d+)+$/i
+const COUNTED = /^[~≈<>]?\d[\d,]*(?:(?:\.\d+)?[km]|[-\u2013]\d+)?\+?$/i
+const MEASURE = /^(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year|time|ms|px|[kmg]b|pixel|point|percent|am|pm|cent|dollar|euro|pound)s?\W*$/i
+const TENS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+const COUNT_NAMES = `two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:${TENS})(?:-\\w+)?|dozens?|hundreds?|thousands?|millions?`
+const COUNT_WORD = new RegExp(`^(?:${COUNT_NAMES})$`, 'i')
+const ROUGHLY = /^(?:about|around|almost|nearly|roughly|approximately|exactly|over|only)$/i
+const AMOUNT_LEFT = /^(?:all|remaining|other|last|next|first|top)$/i
+const LINK = /^(?:and|or|to|&)$/i
+const NEAR = 4
+const YEAR = /^20(?:1[5-9]|[2-4]\d)$/
+const WEB_ERROR = /^[45]\d\d (?:(?:and|or) [45]\d\d )?(?:error|page|response)s?\b/i
+const NUMBERED = /^(?:iphone|ipad|ios|macos|android|angular|appendix|bug|build|case|chapter|column|day|episode|error|figure|invoice|issue|java|lesson|level|line|milestone|node|option|order|page|paragraph|part|phase|php|port|postgres|python|question|react|release|request|room|round|row|ruby|rule|section|slide|sprint|stage|status|step|table|task|ticket|unit|version|vue|week|windows)s?$/i
+const PROPER_NAME = /^\p{Lu}[\p{L}\d]+$/u
 
-export function fewWords(said: string, most: number): string {
-  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
-    .filter((word, index, all) => word && !isCount(all, index) && !(word === 'of' && isCount(all, index - 1)) && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
-  return capitalized(cutToFit(words, most))
+const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
+
+const isNumber = (word = ''): boolean => COUNTED.test(word) || COUNT_WORD.test(word)
+
+function countsMany(words: readonly string[]): boolean {
+  const end = words.findIndex(isJoining)
+  return words.slice(0, end === -1 ? NEAR : Math.min(end, NEAR)).some(word => /(?:[^su]s|people|children)\W*$/i.test(word))
 }
 
+function isNamed(words: readonly string[], index: number): boolean {
+  const before = words[index - 1] ?? ''
+  if (LINK.test(before) && isNumber(words[index - 2])) return isNamed(words, index - 2)
+  return (NUMBERED.test(before) && !(index === 1 && /^order$/i.test(before))) || (index > 1 && PROPER_NAME.test(before) && !isVerb(before) && !DETERMINER.test(before) && !AMOUNT_LEFT.test(before))
+}
+
+function isValue(words: readonly string[], index: number): boolean {
+  const [word = '', next = ''] = words.slice(index)
+  const isSetting = /^(?:to|at|from)$/i.test(words[index - 1] ?? '') && (!isNumber(words[index - 2]) || /^from$/i.test(words[index - 3] ?? '')) && (next === '' || (isJoining(next) && !LINK.test(next)) || isNumber(words[index + 2]) && /^from$/i.test(words[index - 1] ?? '') && /^to$/i.test(next))
+  return isSetting || MEASURE.test(next) || YEAR.test(word) || WEB_ERROR.test(words.slice(index, index + 4).join(' ')) || isNamed(words, index)
+}
+
+function isCount(words: readonly string[], index: number): boolean {
+  const word = words[index] ?? ''
+  const before = words[index - 1] ?? ''
+  if (/^(?:1|one)$/i.test(word) && (DETERMINER.test(before) || isVerb(before)) && !isValue(words, index)) return index < words.length - 1 && !isJoining(words[index + 1])
+  if (!isNumber(word) || isValue(words, index)) return false
+  if (index === words.length - 1) return AMOUNT_LEFT.test(before) || (LINK.test(before) && isCount(words, index - 2))
+  return COUNTED.test(word) || words[index + 1] === 'of' || countsMany(words.slice(index + 1))
+}
+
+function isAmount(words: readonly string[], index: number): boolean {
+  const word = words[index] ?? ''
+  const isAfter = isCount(words, index - 1)
+  const isBefore = isCount(words, index + 1)
+  return isCount(words, index) || (word === 'of' && isAfter) || (ROUGHLY.test(word) && isBefore) || (LINK.test(word) && isAfter && isBefore)
+}
+
+const uncounted = (words: readonly string[]): string[] => words.filter((_, index) => !isAmount(words, index))
+const rawWords = (said: string): string[] => said.replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
+const isSmall = (word: string, index: number, all: readonly string[]): boolean => word === '' || (index < all.length - 1 && DROPPED.has(word.toLowerCase()))
+const fewWordsOf = (said: string, most: number): string => capitalized(cutToFit(rawWords(said).filter((word, index, all) => !isSmall(word, index, all) && !isAmount(all, index)), most))
+export const fewWords = (said: string, most: number): string => fewWordsOf(redact(said), most)
+
 const BRAND = /^(?:i(?:Phone|Pad|OS|Cloud|Message)|macOS|GitHub|GitLab|YouTube|LinkedIn|PayPal|WhatsApp|TikTok|OpenAI|JavaScript|TypeScript|PowerPoint)s?(?![\w/\\-]|\.\w)/
-const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|docker|docker-compose|eslint|gcloud|gh|git|gradle|grep|helm|kubectl|mvn|mypy|npm|npx|pip3?|pnpm|poetry|pytest|python3?|rm|rsync|ruff|sed|ssh|sudo|terraform|tsc|uv|yarn)["'”).,;:!]*)$/
+const COMMAND_TOOL = /^(?:.*`.*|["'“(]*(?:aws|bash|brew|bun|cargo|chmod|curl|docker|docker-compose|eslint|gcloud|gh|git|gradle|grep|helm|jest|kubectl|mkdir|mvn|mypy|npm|npx|pip3?|pnpm|poetry|pytest|python3?|rm|rsync|ruff|sed|ssh|sudo|terraform|tsc|uv|vitest|yarn)["'”).,;:!]*)$/
 const NAMED_FILE = /^["'“(]*(?:(?:[Bb]rew|[Cc]addy|[Dd]ocker|[Gg]em|[Jj]enkins|[Mm]ake|[Pp]ip|[Pp]roc|[Rr]ake|[Vv]agrant)file|README|CHANGELOG|LICENSE)["'”).,;:!]*$/
 const RUNS = /^(?:run|rerun|execute|invoke|running|executing|invoking)$/i
 const RUNNABLE = /^(?:audits?|benchmarks?|campaigns?|checks?|demos?|evals?|experiments?|jobs?|migrations?|models?|payroll|reports?|reviews?|scripts?|suites?|surveys?|tests)\W*$/i
-const COUNT = /(?<![\p{L}\p{N}])\d+\s*(?:of|\/)\s*(?:(?:the|my|our|your|these|those)\s+)?\d+(?![\p{L}\p{N}])/iu
+const COUNT = new RegExp(`(?:[,;:(]|\\bout of|\\s[-\\u2013\\u2014]{1,2})\\s+~?(?:\\d[\\d,]*|${COUNT_NAMES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:\\d+|${COUNT_NAMES})\\s*(?:(?:out )?of|/)\\s*(?:(?:the|my|our|your|these|those)\\s+)?(?:\\d+|${COUNT_NAMES})(?![\\p{L}\\p{N}])`, 'iu')
 const TECHNICAL_WORD = /[/\\_$={}<>()[\]]|[\p{L}\p{N}]\.[\p{L}\p{N}]|^\.\p{L}|^--?\w|\p{Ll}\p{Lu}/u
+
+const ALL_BUT = /\b(?:all|any|every\w*)(?: \w+)? (?:but|except)\b/i
+const SWEEPING = /\b(?:all|any|every\w*|each|clear|delete|deleting|drop|erase|purge|remove|removing|wipe)\b/i
+const LIMITED = /\b(?:but|except|excluding|besides|unless|not|never|keep|only|other than|apart from)\b|n't\b/i
+const CONDITION = /\b(?:if|when|unless|after|before|until)\b/i
+const HARMLESS = new Set('add analyze audit build check create debug describe design diagnose document draft edit evaluate examine explain explore find fix gather identify improve inspect investigate learn list look optimize outline plan polish proofread read rebuild redesign refactor repair research review search show study summarize test tidy trace translate update validate verify view write rewrite'.split(' '))
+const HARMLESS_UNDER_WAY = new Set([...HARMLESS].map(ongoing))
+const SECRET = String.raw`\b(?:pass(?:word|code|phrase)|pin|pwd?|ssn|(?:recovery|seed) phrase|api ?key|(?:access|encryption|license|private|secret) key|secret|token|cred|credential|passkey|psk)s?\b`
+const SECRETS = [
+  new RegExp(String.raw`${SECRET}.*\b(?:to|as|is|with)\s+(?:\S*\d\S*|\S+\W*$)`, 'i'),
+  new RegExp(String.raw`${SECRET} (?!(?:and|as|at|before|box|bug|change|check|email|error|expiry|field|flow|for|form|hint|in|input|is|length|limit|link|manager|of|on|or|page|policy|prompt|refresh|reset|rotation|rules?|screen|settings?|strength|tests?|to|validation|when|with|without)\b)\S`, 'i'),
+  new RegExp(String.raw`^(?:chang(?:e|ing)|mak(?:e|ing)|reset(?:ting)?|rotat(?:e|ing)|set(?:ting)?|updat(?:e|ing)|us(?:e|ing))\b.*${SECRET}.*\b(?:to|as|is|it) \S`, 'i'),
+  new RegExp(String.raw`^(?=.*${SECRET}).*\b(?:use|using|make it|making it|set it) \S`, 'i'),
+  /\b(?:account|card|code|cvv)\b.*\b\d{3,}\b/i,
+]
+const RESIZING = /^(?:chang|cut|decreas|grow|increas|limit|lower|rais|reduc|resiz|shrink)/i
+const HIDDEN_SECRET = new RegExp(String.raw`(${SECRET}):? \[hidden\]`, 'gi')
+const NOT_CHOSEN_BY = /^(?:about|all|almost|and|another|around|first|last|latest|nearly|new|next|old|or|other|remaining|roughly|to|top)$/i
+const TURNING = /\b(?:not|never|no|none|nobody|nothing|cannot|only|unless|until|without|except|excluding|besides|(?:other|apart|less|fewer|more) (?:than|from)|at most|up to|or (?:fewer|less|more)|(?:above|below|over|under) \d+|instead of|keep(?:ing)?\b.* from|zero|0|stop(?:ping)?|avoid(?:ing)?|prevent(?:ing)?)\b|n['\u2019]t\b|^block(?:ing)?\b/i
+const AT_LEAST = /\b(?:up to|at least|at most|(?:more|less|fewer) than)\s+(?=~?\d)/gi
+const TOOL_USE = /^(?:run|rerun|execute|invoke|running|with|via|using)$/i
+
+function isToolCall(words: readonly string[], index: number): boolean {
+  const [word = '', next = ''] = words.slice(index)
+  if (/^(?:go|make|node)$/.test(word) && TOOL_USE.test(words[index - 1] ?? '')) return true
+  return (/^go$/i.test(word) && /^(?:build|fmt|generate|mod|run|test|vet)\b/.test(next)) || (index === 0 && /^mak(?:e|ing) (?:all|build|check|clean|install|lint|test)$/i.test(words.join(' ')))
+}
 
 function isBareCommand([verb = '', next = '', ...others]: readonly string[]): boolean {
   return RUNS.test(verb) && next !== '' && !DETERMINER.test(next) && ![next, ...others].some(word => RUNNABLE.test(word))
 }
 
-function untechnical(said: string): string[] {
-  const words = (redact(said).split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
-  if (COUNT.test(said) && words.length < FEWEST_KEPT && VERBS.has(words[0]?.toLowerCase() ?? '')) return []
-  if (isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
-  const technicalAt = words.findIndex(word => COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
-  if (technicalAt === -1) return words
-  const opening = words.slice(0, technicalAt)
-  while (isHanging(opening.at(-1))) opening.pop()
+function untechnical(safe: string, raw: string): string[] {
+  const words = (safe.replace(AT_LEAST, '').split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
+  if (COUNT.test(raw) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
+  if (ALL_BUT.test(raw) || isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
+  const technicalAt = words.findIndex((word, index) => isToolCall(words, index) || COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word) && !VERSION.test(word)))
+  if (SECRETS.some(rule => rule.test(unopened(raw).replace(HIDDEN_SECRET, '$1'))) || (technicalAt !== -1 && SWEEPING.test(raw))) return []
+  if (technicalAt === -1) return COUNT.test(raw) && isHanging(words.at(-1)) ? [] : words
+  const opening = words.slice(0, technicalAt).filter((_, index) => !isAmount(words, index))
+  while (isHanging(opening.at(-1)) || HALF_SAID.test(opening.at(-1) ?? '')) opening.pop()
   return opening.length < FEWEST_KEPT || isHollow(opening) ? [] : opening
+}
+
+export function plainOnly(said: string): string {
+  const safe = redact(said)
+  const words = safe.split(/\s+/).filter(Boolean)
+  const isPlain = untechnical(safe, said).join(' ') === words.join(' ') && uncounted(words).length === words.length
+  return isPlain ? safe : ''
 }
 
 export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
 
-export const bigPicture = (said: string, most: number): string => fewWords(untechnical(said.replace(PLACE_IN_PLAN, '')).join(' '), most)
+function isTurned(safeSaid: string, safeShort: string, rawSaid: string): boolean {
+  if (!TURNING.test(rawSaid)) return false
+  const kept = (words: string): string[] => rawWords(words).filter((word, index, all) => !isSmall(word, index, all))
+  const all = kept(safeSaid)
+  const { length } = kept(safeShort)
+  return length < all.length && !(/^fix(?:ing)?$/i.test(all[0] ?? '') && /^(?:not|\w+n['\u2019]t)$/i.test(all[length] ?? '') && !TURNING.test(safeShort))
+}
+
+const unopened = (said: string): string => said.trim().replace(PAST_NUDGE, '').replace(OPENING_WORD, '')
+
+function dropsNeededCount(words: readonly string[], short: string, harmless: boolean): boolean {
+  let kept: Set<string> | undefined
+  return words.some((word, index) => {
+    if (!isCount(words, index)) return false
+    const before = words[index - 1] ?? ''
+    if (index === 1 || DETERMINER.test(before) || isAmount(words, index - 1) || (harmless && NOT_CHOSEN_BY.test(before) && !RESIZING.test(words[0] ?? ''))) return false
+    kept ??= new Set(short.toLowerCase().split(/\s+/))
+    return !kept.has(word.toLowerCase()) && kept.has((words[index + 1] ?? '').toLowerCase())
+  })
+}
+
+export function losesMeaning(whole: string, short: string): boolean {
+  const openWords = rawWords(redact(unopened(whole)))
+  const verb = (openWords[0] ?? '').toLowerCase()
+  const harmless = (HARMLESS.has(verb) || HARMLESS_UNDER_WAY.has(verb)) && !/\b(?:all|any|every\w*|each)\b/i.test(whole)
+  if (dropsNeededCount(openWords, short, harmless)) return true
+  const safeShort = redact(short)
+  const count = (words: readonly string[]): number => words.filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !word.includes('[hidden]') && !isSmall(word, index, all) && !isAmount(all, index)).length
+  return count(rawWords(safeShort)) < count(openWords) && (!harmless || (TURNING.test(whole) && isTurned(redact(whole), safeShort, whole)) || LIMITED.test(whole) || (CONDITION.test(whole) && !CONDITION.test(short)) || !/\s/.test(short))
+}
+
+const isWider = (safeSaid: string, rawSaid: string, safeShort: string): boolean => isTurned(safeSaid, safeShort, rawSaid) || (SWEEPING.test(rawSaid) && LIMITED.test(rawSaid) && !LIMITED.test(safeShort))
+
+export function bigPicture(said: string, most: number): string {
+  if (!said) return ''
+  const title = said.replace(PLACE_IN_PLAN, '')
+  const safe = redact(title)
+  const short = fewWordsOf(untechnical(safe, title).join(' '), most)
+  return short && !isWider(safe, title, short) ? short : ''
+}
 
 const REFERRING = String.raw`(?:(?:\d+|[a-z]|again|all|as|at|been|current|detail|doing|earlier|first|five|four|from|going|here|in|it|jobs?|later|last|left|list|more|my|next|of|off|on|once|ones?|other|our|parts?|phases?|plan|planned|please|previous|remaining|rest|same|second|started|steps?|stopped|tasks?|that|the|them|then|there|things?|third|this|three|time|to|today|tomorrow(?: morning)?|tonight|two|was|we|were|what|where|which|with|work|working|you|your)(?![\w'-]))`
 const CLAUSE = String.raw`(?:(?!\b(?:then|and|also)\b)(?:[^,;:.!?\n]|[.:](?=\S)))+`
@@ -203,13 +345,15 @@ function isReport(said: string): boolean {
 
 export const isNews = (said: string): boolean => NUDGE.test(said) || isReport(said)
 
+const FOR_ME = /^((?:build|compile|create|design|draft|draw|find|generate|make|prepare|write) )(?:me|us) (?=(?:a|an|some|the)\b)(?!an? (?:\w+ )?(?:admin|administrator|editor|member|moderator|owner|user)\b)/i
+
 type Order = { asked: string; object: readonly string[]; isClear: boolean }
 
 function orderIn(said: string): Order | null {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().replace(PAST_NUDGE, '').split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
-  const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
+  const asked = (isStatement(others.join(', ')) ? head : [head, ...others].join(', ')).replace(FOR_ME, '$1')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
   const isPolite = PLEASANTRY.test(body)
   const isTold = !ASKED_FOR.test(body) && ALSO_NOUNS.has(verb.toLowerCase()) && !DETERMINER.test(object[0] ?? '') && HAPPENS.test(asked)
@@ -218,22 +362,20 @@ function orderIn(said: string): Order | null {
   return isOrder ? { asked, object, isClear: isVerb && (body === opening || isPolite || COMMAND.test(asked)) } : null
 }
 
-export function instruction(said: string): string {
-  const order = orderIn(said)
-  const isNamed = !isVague((order?.object ?? []).filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' '))
-  return order?.isClear && isNamed && order.object[0] !== 'again' ? order.asked : ''
-}
+const instructionOf = (order: Order | null): string =>
+  order?.isClear && order.object[0] !== 'again' && !isVague(order.object.filter(word => !CHAT_OBJECTS.has(word.toLowerCase())).join(' ')) ? order.asked : ''
+export const instruction = (said: string): string => instructionOf(orderIn(said))
 
-function startsWork(said: string): boolean {
-  if (instruction(said)) return true
-  const { asked, object } = orderIn(said) ?? { asked: '', object: [] }
+function startsWorkOf(order: Order | null): boolean {
+  if (instructionOf(order)) return true
+  const { asked, object } = order ?? { asked: '', object: [] }
   const [next = '', ...others] = object.map(word => word.toLowerCase().replace(/\W+$/, ''))
   const thing = PREPOSITIONS.has(next) ? (others[0] ?? '') : next
   const isNounPair = object.length === 1 && ALSO_NOUNS.has(asked.split(/\s/)[0]?.toLowerCase() ?? '') && !/[^s]s$/.test(next)
   return thing !== '' && !isNounPair && !CONNECTORS.has(thing) && !CHAT_OBJECTS.has(thing)
 }
 
-const isNudge = (said: string): boolean => NUDGE.test(said.trim())
+export const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
 const SAME_WORK = new Set('a all and another any approach best both change changes closer code commit deeper different done else first fix fixes further idea implementation into it last look main merge more my next on one option our out plan please push second something start started step steps that the them these thing things this those to try two up way why work your'.split(' '))
 
@@ -244,7 +386,50 @@ function isSameWork(said: string): boolean {
 
 export const isLong = (said: string): boolean => wordCount(said) >= FEWEST_WORDS
 
-export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWork(said) || isSameWork(said)))
+export const isFollowUp = (said: string): boolean => isNudge(said) || (!isLong(said) && (!startsWorkOf(orderIn(said)) || isSameWork(said)))
+
+const COURTESY = /^(?:cheers|go|good (?:afternoon|evening|morning)|great|hello|hey|hi|many thanks|ok|okay|perfect|sure|thank you|thanks|yep|yes)(?:[ ,]+(?:a lot|again|all|claude|everyone|good|great|in advance|ok|perfect|please|so much|sure|team|thank you|thanks|there|very much|yes))*[.!, ]*$/i
+
+export const isGoAhead = (said: string): boolean => isNudge(said) || COURTESY.test(said.trim())
+
+export function isUnclearAsk(said: string, wanted: string): boolean {
+  const others = sentencesWithCode(said).filter(sentence => !isGoAhead(sentence))
+  return !isPlainOrder(wanted) || others.length > 1 || (others.length === 1 && !others[0]!.startsWith(wanted.replace(/\u2026$/, '')))
+}
+
+const POLITE = /^(?:please|(?:can|could) you|i(?:'d like| want| need) you to|let's|go ahead and|now)\s+/i
+const ASKS_WHETHER = /^(?:please\s+)?(?:can|could) you\b/i
+const DEFINITE = /^(?:the|this|these|those|my|our)$/i
+const POINTS_AT = /^(?:a|all|an|another|each|every|my|our|the|these|this|those)$/i
+const OFTEN_ASKED = new Set('add build change clean create delete fix improve make move rebuild redesign refactor remove rename replace rewrite update write'.split(' '))
+const HOLDS_VALUES = new Set('change connect log reset set sign'.split(' '))
+const ONE_WORD_VALUE = /\b(?:as|is|to|with)\s+\S+$/i
+const HAPPENED = /\s(?:\w+[^\Ws]s|\w+ed)\s(?:a|an|her|his|its?|my|our|the|their|them|this)\b/i
+const BREAKS_OFF = /[,;:()[\]"\u201c\u201d\u2013\u2014\u2026?]|\s-+\s|\.{2}/
+const HOLDS_BACK = /\b(?:after|before|called|first|if|just|later|named|never|next|not|once|only|or|someday|then|till|tomorrow|unless|until|wait|when|two|three|four|five|six|seven|eight|nine|ten|without|worth|\w+n't)\b/i
+const TALKS = new Set('ask be call cut explain get give keep let remember say show skip talk tell use'.split(' '))
+const ABOUT_SECRETS = new RegExp(String.raw`${SECRET}|\b(?:codes?|keys?|pass|phrases?|login|security|social security)\b`, 'i')
+const SECRET_PART = /\b(?:login|password) (?:bug|button|field|form|page|policy|reset|rules|screen)\b/i
+const NOT_A_VALUE = /\b(?:as|to|with)\b.*\d|\d.*\bas\b/i
+
+function isPlainOrder(goal: string): boolean {
+  const said = goal.replace(CURLY_APOSTROPHE, "'").trim()
+  const isQuestion = ASKS_WHETHER.test(said)
+  let order = said.replace(isQuestion ? /[?.!\s]+$/ : /[.!\s]+$/, '')
+  while (POLITE.test(order)) order = order.replace(POLITE, '')
+  const words = order.split(/\s+/)
+  const [verb = '', object = ''] = words
+  const isKnown = VERBS.has(verb.toLowerCase()) && !TALKS.has(verb.toLowerCase()) && !HOLDS_VALUES.has(verb.toLowerCase()) && POINTS_AT.test(object) && (!isQuestion || (OFTEN_ASKED.has(verb.toLowerCase()) && DEFINITE.test(object)))
+  const isWhole = !BREAKS_OFF.test(order) && !HOLDS_BACK.test(order) && !HAPPENED.test(order)
+  const isSafe = !ONE_WORD_VALUE.test(order) && (!ABOUT_SECRETS.test(order) || (SECRET_PART.test(order) && !NOT_A_VALUE.test(order)))
+  const isJoinSound = words.every((word, index) => {
+    const after = (words[index + 1] ?? '').toLowerCase()
+    const then = (words[index + 2] ?? '').toLowerCase()
+    return !/^and$/i.test(word) || (index > 1 && VERBS.has((words[index - 1] ?? '').toLowerCase()) ? false : VERBS.has(after)) || then === '' || PREPOSITIONS.has(then)
+  })
+  const isCountSound = words.every((word, index) => !/\d/.test(word) || YEAR.test(word) || (DEFINITE.test(words[index - 1] ?? '') && index + 1 < words.length && !PREPOSITIONS.has(words[index + 1]!.toLowerCase())))
+  return isKnown && isWhole && isSafe && isJoinSound && isCountSound
+}
 
 export function wantedSentence(said: string, limit: number): string {
   const all = sentencesWithCode(said)
@@ -252,9 +437,18 @@ export function wantedSentence(said: string, limit: number): string {
   const own = questionAt === -1 ? all : all.slice(0, questionAt + 1)
   const longAt = own.findIndex(sentence => isLong(sentence) && !isNudge(sentence))
   const opening = longAt === -1 ? own : own.slice(0, longAt)
-  const isNewWork = (sentence: string): boolean => startsWork(sentence) && !isFollowUp(sentence)
-  const wanted = own.find(sentence => isLong(sentence) && instruction(sentence)) ?? opening.find(sentence => isNewWork(sentence) && instruction(sentence)) ?? opening.find(isNewWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
+  const orders = new Map<string, Order | null>()
+  const orderOf = (sentence: string): Order | null => (orders.has(sentence) ? orders.get(sentence)! : orders.set(sentence, orderIn(sentence)).get(sentence)!)
+  const isNewWork = (sentence: string): boolean => !isNudge(sentence) && startsWorkOf(orderOf(sentence)) && (isLong(sentence) || !isSameWork(sentence))
+  const wanted = own.find(sentence => isLong(sentence) && instructionOf(orderOf(sentence))) ?? opening.find(sentence => isNewWork(sentence) && instructionOf(orderOf(sentence))) ?? opening.find(isNewWork) ?? own.find(sentence => isLong(sentence) && !isNudge(sentence)) ?? own.find(isLong) ?? own[0]
   return clip(wanted ?? '', limit)
 }
 
-export const shortRequest = (said: string, most: number): string => cutToFit(untechnical(instruction(said)), most)
+export function shortRequest(said: string, most: number): string {
+  const asked = instruction(said)
+  if (!asked) return ''
+  const safe = redact(asked)
+  const words = uncounted(untechnical(safe, asked))
+  const whole = words.join(' ')
+  return [cutToFit(words, most), whole].find(short => short && !isWider(safe, asked, short) && !losesMeaning(said, short)) ?? ''
+}

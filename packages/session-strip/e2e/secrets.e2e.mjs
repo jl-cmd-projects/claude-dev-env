@@ -7,6 +7,25 @@ import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 
 const CANARY = 'Zq7canary'
 const STEP = `log in with password=${CANARY}`
+const WRITTEN = [
+  [`Set key = ${CANARY}`, 'Set key = [hidden]'],
+  [`Export TOKEN+=${CANARY}`, 'Export TOKEN+=[hidden]'],
+  [`Send <password>${CANARY}</password>`, 'Send <password>[hidden]</password>'],
+  [`Call SetPassword("${CANARY}")`, 'Call SetPassword([hidden])'],
+  [`Try password=abc;${CANARY}`, 'Try password=[hidden]'],
+  [`Use password=abc&${CANARY}`, 'Use password=[hidden]'],
+  [`Read password: abc,${CANARY}`, 'Read password: [hidden]'],
+  [`Run tool -p${CANARY}`, 'Run tool -p[hidden]'],
+  [`Find id ${CANARY}A1b2C3d4E5f6`, 'Find id [hidden]'],
+  [`Run docker login -p ${CANARY}`, 'Run docker login -p [hidden]'],
+  [`Check password\uff1a${CANARY}`, 'Check password:[hidden]'],
+  [`Set key="my ${CANARY}"`, 'Set key=[hidden]'],
+  [`Run curl -ubob\uff1a${CANARY} https://a.test`, 'Run curl -u[hidden] https://a.test'],
+  [`Check passphrase\uff1a${CANARY}`, 'Check passphrase:[hidden]'],
+]
+const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Run docker run "-p"8080:80 alpine', 'Add shouldRetryWhenHttp2Fails']
+const finished = titles => calls(todos(...titles.map(title => [title, 'completed'])))
+const drawn = titles => ['⚙️ I am working', ...titles.map(title => `✓ ${title}`)].join(' ')
 const sent = request => JSON.stringify(request)
 const isSmall = request => (request.tools?.length ?? 0) <= 1
 const isJudging = request => isSmall(request) && sent(request).includes(LEFT)
@@ -23,13 +42,33 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `I ran ${STEP}\nThe deploy is still open.` })
     set.model.script('#go', [calls(plan), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ log in with password=[hidden]', { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request ▶ log in with password=[hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
     await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden]')
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
+  test('every way of writing a secret is hidden on the row and from the small model', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    const written = WRITTEN.map(([title]) => title)
+    const closing = set.held({ say: written.join('\n') })
+    set.model.script('#go', [finished(written), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads(drawn(WRITTEN.map(([, shown]) => shown)), { isWorking: true })
+    closing.open()
+    const asked = await askedOfTheSmallModel(set)
+    assert.ok(asked.some(words => WRITTEN.every(([, shown]) => words.includes(shown))))
+    assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
+  test('ordinary step titles that look like code stay whole', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    set.model.script('#go', [finished(PLAIN), set.held().reply])
+    set.session.say('tidy up #go')
+    await set.session.reads(drawn(PLAIN), { isWorking: true })
   })
 
   test('a password in a question is hidden and the question stays', async t => {
@@ -46,13 +85,21 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.reads('✋ I need you → Is password=[hidden] right?')
   })
 
+  test('a closing question with a wide colon still asks when a password above it is hidden', async t => {
+    const asked = 'Should I rotate the token next, or pick\uff1akeep or drop?'
+    const set = await stage(t)
+    set.model.script('#go', [says(`password\uff1a${CANARY}\n\n${asked}`)])
+    await set.session.ask('sign in #go')
+    await set.session.reads(`✋ I need you → ${asked}`)
+  })
+
   test('a password held by its own tag is hidden on the row and from the small model', async t => {
     const set = await stage(t, { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     const step = `sign in with <password>${CANARY}</password> and restart`
     const closing = set.held({ say: `I ran ${step}\nThe deploy is still open.` })
     set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
@@ -64,7 +111,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `Saved it.\n<password>\nplum orchard\ncurl -u admin:pw</password>\nThe deploy is still open.` })
     set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ use <password>[hidden]', { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request ▶ use <password>[hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
@@ -111,6 +158,20 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     assert.ok(asked.every(words => words.includes('Fixed the token [hidden]') && !words.includes('still open')))
   })
 
+  test('a secret joined to a quoted flag, in a call over many lines or after a wide sign is hidden', async t => {
+    const set = await stage(t, { allow: 'TodoWrite', side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
+    const step = `Run tool '-p'"my ${CANARY}"`
+    const closing = set.held({ say: `I ran setPassword(user, // don't log\n  "${CANARY}"\n) first.\nCheck password\uff1a${CANARY}. The deploy is still open.\nThen setPassword(/* ${'x'.repeat(1020)} */ "${CANARY}")` })
+    set.model.script('#go', [calls(todos([step, 'completed'])), closing.reply])
+    set.session.say('sign in #go')
+    await set.session.reads(drawn(["Run tool '-p'[hidden]"]), { isWorking: true })
+    closing.open()
+    const asked = await askedOfTheSmallModel(set)
+    await set.session.reads("❔ I stopped. I could not tell whether I am done ✓ Run tool '-p'[hidden]")
+    assert.ok(asked.some(words => words.includes('setPassword([hidden]) first.')))
+    assert.ok(!asked.some(words => words.includes(CANARY)))
+  })
+
   test('the last lines of a long open secret reach neither the row nor the small model', async t => {
     const set = await stage(t, { side: request => ({ text: isJudging(request) ? FINISHED : '{}' }) })
     const block = `password: |\n${'  a line of the value\n'.repeat(900)}  ${CANARY}`
@@ -128,7 +189,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: 'All merged.' })
     set.model.script('#go', [calls(todos([`Rotate password: ${CANARY}1`, 'in_progress'], [`Rotate password: ${CANARY}2`, 'pending'])), closing.reply])
     set.session.say('rotate #go')
-    await set.session.reads('⚙️ I am working ▶ Rotate password: [hidden] ○ Rotate password: [hidden]', { isWorking: true })
+    await set.session.reads('⚙️ I am working Rotate password ▶ Rotate password: [hidden] ○ Rotate password: [hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
   })
