@@ -84,6 +84,7 @@ function planned(journal: Journal, items: readonly PlanItem[]): Journal {
       status: statusFrom(planItem.status, 'pending'),
       origin: 'plan',
       learned: before?.learned ?? '',
+      ...(isSame && before.isFromBefore ? { isFromBefore: true } : {}),
     }
   })
   const listed = withLiveNames(journal, { ...journal, serial: journal.serial + items.length, steps: besideHistory(journal, plan) })
@@ -243,7 +244,7 @@ function withWordsHidden(event: JournalEvent): JournalEvent {
   return safe.kind === 'taskAdded' || safe.kind === 'taskChanged' ? { ...safe, id: stepIdHidden(safe.id) } : safe
 }
 
-export function record(journal: Journal, handed: JournalEvent): Journal {
+function applied(journal: Journal, handed: JournalEvent): Journal {
   const event = withWordsHidden(handed)
   switch (event.kind) {
     case 'planned':
@@ -283,4 +284,11 @@ export function record(journal: Journal, handed: JournalEvent): Journal {
     case 'labelled':
       return labelled(journal, event)
   }
+}
+
+const isReopened = (step: RecordStep): boolean => step.isFromBefore === true && step.status !== 'completed'
+
+export function record(journal: Journal, handed: JournalEvent): Journal {
+  const next = applied(journal, handed)
+  return next.steps.some(isReopened) ? { ...next, steps: next.steps.map(step => (isReopened(step) ? { ...step, isFromBefore: false } : step)) } : next
 }
