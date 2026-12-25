@@ -354,6 +354,16 @@
         ]
       },
       {
+        "matcher": "mcp__ccd_session__start_session",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/routing/cloud_start_route_hook.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
         "matcher": "mcp__hearthbot__start_rc_session|mcp__hearthbot__start_remote_control",
         "hooks": [
           {

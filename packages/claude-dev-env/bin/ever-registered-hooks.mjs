@@ -158,6 +158,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'observability/test_failure_recorder.py',
     'policy/guards/git_find_handle_guard.py',
     'routing/agent_quota_throttle_hook.py',
+    'routing/cloud_start_route_hook.py',
     'routing/spawn_oversight_hook.py',
     'routing/spawn_readiness_hook.py',
     'routing/subagent_effort_route_hook.py',
