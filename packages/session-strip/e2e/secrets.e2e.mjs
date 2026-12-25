@@ -66,6 +66,13 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password>', { isWorking: true })
   })
 
+  test('a password that starts with a sign and a curly quote is hidden', async t => {
+    const set = await stage(t, { allow: 'TodoWrite' })
+    set.model.script('#go', [calls(todos(['sign in with <password>*\u2019sesame', 'in_progress']))])
+    set.session.say('sign in #go')
+    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]', { isWorking: true })
+  })
+
   test('a description only the hider knows as secret gives way to the task type', async t => {
     const set = await stage(t, { allow: 'Bash' })
     set.model.script('#go', [calls(bash('sleep 60', `Unlock with otp ${CANARY}`, { run_in_background: true })), says('Started.'), says('Noted.')])
