@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { closingPart, redact, redactHead, redactUpTo } from './redact.ts'
+import { closingPart, closingRead, redact, redactHead, redactUpTo } from './redact.ts'
 import { EMPTY, clean, questionIn, view } from './strip.ts'
 import { clip } from './text.ts'
 
@@ -392,6 +392,12 @@ test('a value in a secret tag that a cut runs through is hidden', () => {
   for (const said of ['Replace <token>. It returns Promise<Password>.\nsecret: |\n  <token>abc</token>\n  plum orchard\n', 'Replace <token> here: curl -u "admin:<token>abc</token> plum" https://a.test and set <password>.\n']) {
     expect(redact(`${said}${'All merged.\n'.repeat(1500)}`)).not.toContain('plum')
   }
+  for (const command of ['mysql -u root -p<password>', 'docker login -u me -p <token>', 'curl -u admin:<password> https://a.test', 'git clone https://bot:<token>@a.test/o/r.git']) {
+    const said = `Run ${command} first.\nThen fix the cart test.\n${'All merged.\n'.repeat(1500)}<password>abc</password> <token>abc</token>\n`
+    expect(redact(said)).toContain('Then fix the cart test.\nAll merged.')
+  }
+  const answer = `${'All merged.\n'.repeat(300)}Run mysql -u root -p<password> first.\n${'All merged.\n'.repeat(1500)}<password>abc</password>\nWhich store is next?`
+  expect(closingRead(answer)).toMatchObject({ isMissingWords: false, said: expect.stringContaining('Which store is next?') })
   for (const placeholder of ['Replace <token> in the file.\n', 'Run login <user> <token>\n', 'Fill in <token><b>now</b>\n']) {
     const said = `${placeholder}${'All merged.\n'.repeat(1500)}`
     expect(redact(said)).toContain(`${placeholder}All merged.`)
