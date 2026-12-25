@@ -48,7 +48,6 @@ async function opened(set, index, options = TALL) {
   await set.session.drawn((_, tree) => movesIn(tree).includes('▶'), options)
   return set.session.pressKey('move:', index, options)
 }
-
 describe('live moves', { concurrency: 8 }, () => {
   for (const surface of ['desktop', 'vscode', 'mobile'])
     test(`the line under working says what the current step is on ${surface}`, async t => {

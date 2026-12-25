@@ -1,13 +1,14 @@
 import { createInterface } from 'node:readline'
 
 const isRefusing = process.argv[2] === 'refuses'
+const LONG_ANSWER = process.argv[2] === 'rambles' ? Array.from({ length: 200 }, (_, line) => `Reason ${line + 1}`).join('\n') : ''
 
 const RESULTS = {
   initialize: request => ({ protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'ccd_session_mgmt', version: '1.0.0' } }),
   'tools/list': () => ({ tools: [{ name: 'archive_session', description: 'Archive a session', inputSchema: { type: 'object' } }] }),
   'tools/call': request => ({
     isError: isRefusing,
-    content: [{ type: 'text', text: isRefusing ? 'This session is pinned' : `Archived ${request.params.arguments.session_id}` }],
+    content: [{ type: 'text', text: isRefusing ? 'This session is pinned' : LONG_ANSWER || `Archived ${request.params.arguments.session_id}` }],
   }),
 }
 

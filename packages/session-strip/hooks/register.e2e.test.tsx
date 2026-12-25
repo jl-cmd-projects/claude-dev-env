@@ -334,6 +334,89 @@ test('a refused step call leaves the list as it was', async ($, on) => {
   await ui.unmount()
 })
 
+test('the now line falls back on conditional steps, strips spelled-out one, and finishes a completed plan', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.' } as never)
+  await $.turn.start({ turnId: 't1', text: 'Fix the signup form on phones.' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix the login button if api.test.ts passes', status: 'in_progress', activeForm: 'Fix the login button if api.test.ts passes' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'in_progress', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing bug/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'completed', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Finishing up/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a wrapped question gets enough maxLines at 35 and 45 columns', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = [1, 2, 3, 4].map(n => ({ content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending', activeForm: `Step ${n}` }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const cases = [
+    [35, 'Which configuration authentication architecture middleware?', /Which configuration/],
+    [45, 'Should we migrate configuration authentication architecture middleware deployment?', /Should we migrate/],
+  ] as const
+  for (const [bodyColumns, answer, pattern] of cases) {
+    await $.turn.complete({ answer, reason: 'answer' } as never)
+    const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 5, bodyColumns } })
+    const askNode = await ui.find({ type: 'Text', text: pattern })
+    expect(askNode).toBeDefined()
+    expect(Number(askNode?.props?.maxLines)).toBeGreaterThanOrEqual(3)
+    await ui.unmount()
+  }
+})
+
+test('three moves and the goal draw when rows allow, make way when tight, and drop multi-sentence limits', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const text = 'Fix the signup form on phones.'
+  await $.prompt.submit({ text } as never)
+  await $.turn.start({ text, turnId: 't1' } as never)
+  const todos = [
+    { content: 'Find the bug', status: 'in_progress', activeForm: 'Finding the bug' },
+    { content: 'Rebuild the form', status: 'pending', activeForm: 'Rebuilding the form' },
+    { content: 'Test on phones', status: 'pending', activeForm: 'Testing on phones' },
+    { content: 'Tell the team', status: 'pending', activeForm: 'Telling the team' },
+  ]
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const wide = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect((await wide.find({ key: 'move:0' }))?.props.label).toBe('Find bug')
+  expect((await wide.find({ key: 'move:1' }))?.props.label).toBe('Rebuild form')
+  expect((await wide.find({ key: 'move:2' }))?.props.label).toBe('Tell team')
+  expect(await wide.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
+  await wide.unmount()
+  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 7, bodyColumns: 120 } })
+  expect(await tight.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeUndefined()
+  expect(await tight.find({ type: 'Text', text: /Tell the team/ })).toBeDefined()
+  await tight.unmount()
+  const constrained = "Delete all the test users. Don't touch the admin account."
+  await $.prompt.submit({ text: constrained } as never)
+  await $.turn.start({ text: constrained, turnId: 't2' } as never)
+  const limited = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect(await limited.find({ type: 'Text', text: /⚑/ })).toBeUndefined()
+  await limited.unmount()
+})
+
 test('a press opens a move onto its steps, a second press or Close shuts it, and no word on the row goes', async ($, on) => {
   on('tool.call', () => ({ result: {} }))
   on('ui.render', ($, e) => {
@@ -397,5 +480,84 @@ test('a new request closes the move that was open', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
   await $.prompt.submit({ text: 'Rebuild the checkout page', wait: false, origin: { kind: 'composer' } } as never)
   expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a tight panel keeps Later reachable and pages through hidden steps', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = Array.from({ length: 30 }, (_, index) => ({
+    content: `Check page ${index + 1}`,
+    status: index === 0 ? 'in_progress' : 'pending',
+  }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 41, bodyColumns: 140 } })
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Button', key: 'later:steps' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Check page 10$/ })).toBe(undefined)
+  await ui.press({ key: 'later:steps' })
+  await ui.press({ key: 'later:steps' })
+  expect(await ui.find({ type: 'Text', text: /^Check page 10$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'earlier:steps' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('replacing an open move with a new plan closes its panel', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', async (_, e) => {
+    await $.turn.start({ text: e.text, turnId: 't' })
+    return { text: e.text }
+  })
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:1' })
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Rebuild the form', status: 'pending' },
+      { content: 'Test on phones', status: 'pending' },
+      { content: 'Tell the team', status: 'pending' },
+    ],
+  } as never)
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  expect((await ui.find({ key: 'move:1' }))?.props.label).toBe('Rebuild form')
+  await ui.unmount()
+})
+
+test('opening a move shows read, edit and run colored dots and pressing a dot reveals its label', async ($, on) => {
+  on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, isError: true } : { result: {} }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Find the bug', status: 'in_progress' }, { content: 'Rebuild the form', status: 'pending' }] } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 't-read', file_path: 'form.ts' } as never)
+  await $.tool.call({ tool: 'Edit', tool_use_id: 't-edit', file_path: 'form.ts', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 't-run', command: 'npm test', description: 'Run the tests' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:0' })
+  expect((await ui.find({ key: 'dot:t-read' }))?.props.label).toBe('⌕')
+  expect((await ui.find({ key: 'dot:t-edit' }))?.props.label).toBe('✎')
+  expect((await ui.find({ key: 'dot:t-run' }))?.props.label).toBe('✕')
+  await ui.press({ key: 'dot:t-read' })
+  expect(await ui.find({ type: 'Text', text: /^Read form\.ts$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+  await ui.press({ key: 'dot:t-run' })
+  expect(await ui.find({ type: 'Text', text: /^Run the tests failed$/ })).toBeDefined()
+  await ui.press({ key: 'dot:t-run' })
+  expect(await ui.find({ type: 'Text', text: /^Run the tests failed$/ })).toBe(undefined)
   await ui.unmount()
 })

@@ -610,3 +610,10 @@ test('a second sentence that limits a request drops the goal instead of showing 
   expect(isUnclearAsk(words, goal)).toBe(false)
   expect(goalOf(run([{ kind: 'prompted', goal, request: words, isCommand: false, isUnclear: isUnclearAsk(words, goal) }]))).toBe('Remove all the old users but keep the admins')
 })
+
+test('conditional step shortening falls back and spelled-out one is stripped', () => {
+  const conditional = run([asked('Fix the signup form on phones.'), planned(['Fix the login button if api.test.ts passes', 'in_progress'])])
+  expect(doingOf(conditional)).toBe('Fixing signup form on phones')
+  const oneBug = run([asked('Fix the signup form on phones.'), planned(['Fix one bug', 'in_progress'])])
+  expect(doingOf(oneBug)).toBe('Fixing bug')
+})

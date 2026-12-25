@@ -12,6 +12,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 import types
 
@@ -1256,3 +1257,107 @@ def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
     headroom = nested_project_hooks.GATE_START_HEADROOM_SECONDS
     assert all_seconds_left["beta"] == run_budget - started_gate_timeout - headroom
+
+
+def test_should_run_start_hooks_once_when_a_prompt_arrives_during_startup(
+    tmp_path: pathlib.Path,
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    record_path = tmp_path / "record.txt"
+    start_command = f'echo start >> "{record_path}"; sleep 3; echo end >> "{record_path}"'
+    _make_checkout(
+        session_directory, "alpha", {"SessionStart": [_command_group("startup", start_command)]}
+    )
+    startup_thread = threading.Thread(
+        target=_start_session, args=(session_directory, home_directory, "session-overlap")
+    )
+    startup_thread.start()
+    deadline = time.monotonic() + 30
+    while not record_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    prompt_event = _run_hook_with_home(
+        session_directory,
+        {**_user_prompt_submit_payload("hi"), "session_id": "session-overlap"},
+        home_directory,
+    )
+    startup_thread.join()
+
+    assert record_path.read_text(encoding="utf-8").splitlines() == ["start", "end"]
+    assert "attached after SessionStart" not in prompt_event.stdout
+
+
+def test_should_leave_a_checkout_to_the_event_that_claimed_it_before_startup(
+    tmp_path: pathlib.Path,
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    record_path = tmp_path / "record.txt"
+    _make_checkout(
+        session_directory,
+        "alpha",
+        {"SessionStart": [_command_group("startup", f'echo ran >> "{record_path}"')]},
+    )
+    _run_hook_with_home(session_directory, _tool_payload("session-early"), home_directory)
+
+    _start_session(session_directory, home_directory, "session-early")
+
+    assert record_path.read_text(encoding="utf-8").splitlines() == ["ran"]
+
+
+def test_should_catch_up_a_checkout_whose_start_hook_startup_cut_off(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    record_path = tmp_path / "record.txt"
+    _make_checkout(
+        session_directory,
+        "alpha",
+        {"SessionStart": [_command_group("startup", f'echo ran >> "{record_path}"')]},
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", lambda *_: None)
+    nested_project_hooks.forward_nested_hooks(
+        session_directory,
+        json.dumps({**_session_start_payload(), "session_id": "session-released"}),
+    )
+
+    _run_hook_with_home(session_directory, _tool_payload("session-released"), home_directory)
+
+    assert record_path.read_text(encoding="utf-8").splitlines() == ["ran"]
+
+
+def test_should_not_take_over_a_checkout_that_waits_its_turn_at_startup(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    _make_checkout(
+        session_directory, "alpha", {"SessionStart": [_timed_command_group("", "true", 1200)]}
+    )
+    beta_checkout = _make_checkout(
+        session_directory,
+        "beta",
+        {"SessionStart": [_timed_command_group("", "true", 1)]},
+    )
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    payload = _tool_payload("session-turn")
+    nested_project_hooks_catch_up.claim_startup_checkouts(payload, [beta_checkout])
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-turn")
+    old_time = time.time() - 600
+    os.utime(state_directory / "beta.claimed", (old_time, old_time))
+    all_spawned: list[str] = []
+    monkeypatch.setattr(
+        nested_project_hooks_catch_up,
+        "_spawn_runner",
+        lambda _directory, _session_id, checkout: all_spawned.append(checkout.name),
+    )
+
+    nested_project_hooks_catch_up.start_late_checkouts(
+        session_directory, payload, wait_seconds=0
+    )
+
+    assert "beta" not in all_spawned

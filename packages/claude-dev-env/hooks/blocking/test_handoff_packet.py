@@ -209,6 +209,31 @@ def test_should_refuse_a_file_inside_a_git_checkout(project_files: Path, tmp_pat
         handoff_packet.packet_on_this_machine(text)
 
 
+def test_should_accept_a_repository_path_found_through_the_working_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "app-checkout/.git").mkdir(parents=True)
+    write(tmp_path / "app-checkout/docs/contract.md", "# Contract\n")
+    write(tmp_path / "loose-notes/today.md", "Not in any repository.\n")
+    monkeypatch.chdir(tmp_path)
+    text = handoff("Edit `app-checkout/docs/contract.md` on main. See `loose-notes/today.md`.")
+    assert [
+        (each.reference, each.kind) for each in handoff_packet.findings_on_this_machine(text)
+    ] == [("loose-notes/today.md", NOT_INLINED_KIND)]
+
+
+def test_should_leave_git_files_out_of_a_named_folder(project_files: Path) -> None:
+    write(project_files / "bundle/plan.md", "# Plan\n")
+    for each_index in range(MAXIMUM_DIRECTORY_FILES + 1):
+        write(project_files / f"bundle/nested/.git/objects/{each_index}", "x")
+    write(project_files / "bundle/nested/notes/a.md", "a\n")
+    all_findings = handoff_packet.findings_on_this_machine(handoff("See `./bundle/`."))
+    assert [each.reference for each in all_findings] == [
+        "./bundle/nested/notes/a.md",
+        "./bundle/plan.md",
+    ]
+
+
 def test_should_refuse_binary_large_and_crowded_files(project_files: Path) -> None:
     (project_files / "shot.png").write_bytes(b"\x89PNG\x00\x00")
     write(project_files / "big.log", "x" * (MAXIMUM_FILE_BYTES + 1))
@@ -306,6 +331,25 @@ def test_gate_should_deny_writing_a_handoff_file_without_a_fold(
     assert "ci-10x/plan.md" in (
         denied_reason(run_gate(monkeypatch, capsys, "Write", tool_input)) or ""
     )
+
+
+@pytest.mark.parametrize("tool_name", ["Write", "Edit", "MultiEdit"])
+def test_gate_should_allow_a_script_under_a_handoff_folder(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    project_files: Path,
+    tool_name: str,
+) -> None:
+    notes = write(project_files / "notes.md", "notes\n")
+    script = write(project_files / "handoff-tool/read_notes.py", "NOTES = None\n")
+    edit = {"old_string": "None", "new_string": f"'{notes.as_posix()}'"}
+    tool_input = {
+        "file_path": str(script),
+        "content": f"NOTES = '{notes.as_posix()}'\n",
+        "edits": [edit],
+        **edit,
+    }
+    assert denied_reason(run_gate(monkeypatch, capsys, tool_name, tool_input)) is None
 
 
 def test_gate_should_deny_an_edit_that_drops_the_contents(

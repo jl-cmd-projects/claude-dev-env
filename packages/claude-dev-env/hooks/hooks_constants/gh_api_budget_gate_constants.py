@@ -29,6 +29,14 @@ __all__ = [
     "COUNTED_LOOP_KEYWORD",
     "LOOP_BODY_KEYWORD",
     "LOOP_END_KEYWORD",
+    "LOOP_WORD_LIST_KEYWORD",
+    "ALL_GLOB_CHARACTERS",
+    "ALL_BRACE_EXPANSION_CHARACTERS",
+    "FUNCTION_KEYWORD",
+    "FUNCTION_PARENTHESES",
+    "SUBSHELL_START_CHARACTER",
+    "SUBSHELL_END_CHARACTER",
+    "PARAMETER_LIST_END_CHARACTER",
     "BLOCK_START_CHARACTER",
     "BLOCK_END_CHARACTER",
     "ALL_QUOTE_CHARACTERS",
@@ -60,6 +68,11 @@ __all__ = [
     "POWERSHELL_ASSIGNMENT_PREFIX_LENGTH",
     "ALL_GH_READ_SUBCOMMANDS_BY_COMMAND_GROUP",
     "ALL_GH_READ_COMMAND_GROUPS",
+    "GH_SEARCH_COMMAND_GROUP",
+    "GH_SEARCH_ENDPOINT_PREFIX",
+    "ALL_GH_SEARCHABLE_LIST_COMMAND_WORDS",
+    "ALL_GH_SEARCH_OPTIONS",
+    "MAXIMUM_SHORT_SEARCH_LOOP_CALLS",
     "ALL_GH_API_METHOD_OPTIONS",
     "GH_API_SHORT_METHOD_OPTION",
     "ALL_GH_API_READ_METHODS",
@@ -111,6 +124,14 @@ ALL_LEADING_SHELL_KEYWORDS: frozenset[str] = frozenset({"then", "else", "elif", 
 COUNTED_LOOP_KEYWORD: str = "for"
 LOOP_BODY_KEYWORD: str = "do"
 LOOP_END_KEYWORD: str = "done"
+LOOP_WORD_LIST_KEYWORD: str = "in"
+ALL_GLOB_CHARACTERS: tuple[str, ...] = ("*", "?", "[")
+ALL_BRACE_EXPANSION_CHARACTERS: tuple[str, ...] = ("{",)
+FUNCTION_KEYWORD: str = "function"
+FUNCTION_PARENTHESES: str = "()"
+SUBSHELL_START_CHARACTER: str = "("
+SUBSHELL_END_CHARACTER: str = ")"
+PARAMETER_LIST_END_CHARACTER: str = ")"
 BLOCK_START_CHARACTER: str = "{"
 BLOCK_END_CHARACTER: str = "}"
 ALL_QUOTE_CHARACTERS: str = "\"'"
@@ -165,6 +186,13 @@ ALL_GH_READ_SUBCOMMANDS_BY_COMMAND_GROUP: dict[str, frozenset[str]] = {
     "project": frozenset({"view", "list", "field-list", "item-list"}),
 }
 ALL_GH_READ_COMMAND_GROUPS: frozenset[str] = frozenset({"search", "status"})
+GH_SEARCH_COMMAND_GROUP: str = "search"
+GH_SEARCH_ENDPOINT_PREFIX: str = "search/"
+ALL_GH_SEARCHABLE_LIST_COMMAND_WORDS: frozenset[tuple[str, ...]] = frozenset(
+    {("issue", "list"), ("pr", "list")}
+)
+ALL_GH_SEARCH_OPTIONS: frozenset[str] = frozenset({"-S", "--search"})
+MAXIMUM_SHORT_SEARCH_LOOP_CALLS: int = 10
 ALL_GH_API_METHOD_OPTIONS: frozenset[str] = frozenset({"-X", "--method"})
 GH_API_SHORT_METHOD_OPTION: str = "-X"
 ALL_GH_API_READ_METHODS: frozenset[str] = frozenset({"GET", "HEAD"})
