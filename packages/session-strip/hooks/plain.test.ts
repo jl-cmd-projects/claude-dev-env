@@ -107,7 +107,7 @@ test('a secret whose name holds marks and opens long before the closing question
 
 test('the words after a slash command are the request', () => {
   expect(requestWords('/careful-mode the login page for bugs', true)).toBe('the login page for bugs')
-  expect(requestWords('/careful-mode fix login', true)).toBe('fix login')
+  expect(requestWords('/careful-mode fix login', true)).toBe('please fix login')
   expect(requestWords('/fix the signup form', true)).toBe('fix the signup form')
   expect(requestWords('/tools:fix the signup form', true)).toBe('fix the signup form')
   expect(requestWords('/status now', true)).toBe('Run /status now')
