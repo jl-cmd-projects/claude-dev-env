@@ -203,13 +203,15 @@ function isReport(said: string): boolean {
 
 export const isNews = (said: string): boolean => NUDGE.test(said) || isReport(said)
 
+const FOR_ME = /^(\S+ )(?:me|us) (?=(?:a|an|some|the)\b)/i
+
 type Order = { asked: string; object: readonly string[]; isClear: boolean }
 
 function orderIn(said: string): Order | null {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().replace(PAST_NUDGE, '').split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
-  const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
+  const asked = (isStatement(others.join(', ')) ? head : [head, ...others].join(', ')).replace(FOR_ME, '$1')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
   const isPolite = PLEASANTRY.test(body)
   const isTold = !ASKED_FOR.test(body) && ALSO_NOUNS.has(verb.toLowerCase()) && !DETERMINER.test(object[0] ?? '') && HAPPENS.test(asked)

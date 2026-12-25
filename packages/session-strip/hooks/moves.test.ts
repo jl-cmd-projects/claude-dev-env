@@ -85,6 +85,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
+  expect(['Build me a pricing page', 'Write us the landing page'].map(said => goalOf(run([asked(said)])))).toEqual(['Build a pricing page', 'Write the landing page'])
 })
 
 test('a check that something works keeps its name', () => {
