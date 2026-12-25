@@ -7,7 +7,7 @@ import { ACTS, MOVES, isEachWordNew, isPlanned, needsMoves } from './moves.ts'
 import { bigPicture, doing, isUnderWay, isVague } from './plain.ts'
 import { isLeftOver } from './steps.ts'
 import { safeLine } from './text.ts'
-import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName, isPlanStep } from './view.ts'
+import { ADDS_WORDS, NOW_WORDS, STEP_WORDS, givenName } from './view.ts'
 
 const MODEL = 'haiku'
 const ANSWER_TOKENS = 600
@@ -110,6 +110,11 @@ function labelIn(said: unknown, words: number): string {
   return FIRST_PERSON.test(label) || isVague(named.replace(FILLER, '')) ? '' : label
 }
 
+function wholeLabel(said: unknown, words: number): string {
+  const label = labelIn(said, words)
+  return label === labelIn(said, Number.POSITIVE_INFINITY) ? label : ''
+}
+
 function workNow(said: unknown): string {
   const line = lineOf(said, LABEL_LIMIT)
   return /^[a-z]+ing\b/i.test(line) && labelIn(line.replace(ON_IT, ''), NOW_WORDS) ? bigPicture(line, NOW_WORDS) : ''
@@ -118,7 +123,7 @@ function workNow(said: unknown): string {
 function unplannedMoves(listed: readonly Record<string, unknown>[]): Move[] {
   const labels: string[] = []
   for (const entry of listed) {
-    const label = labelIn(entry['label'], STEP_WORDS)
+    const label = wholeLabel(entry['label'], STEP_WORDS)
     labels.push(label && isEachWordNew([...labels, label]) ? label : (ACTS[labels.length] ?? ''))
   }
   const isNamed = labels.length === MOVES && labels.filter((label, at) => label !== ACTS[at]).length >= FEWEST_NAMED
@@ -126,36 +131,33 @@ function unplannedMoves(listed: readonly Record<string, unknown>[]): Move[] {
 }
 
 function plannedMoves(listed: readonly Record<string, unknown>[], journal: Journal): Move[] {
-  const steps = namedSteps(journal)
-  const ids = steps.map(step => step.id)
-  const plan = steps.filter(isPlanStep).map(step => step.id)
+  const ids = namedSteps(journal).map(step => step.id)
   const inOrder = (move: Move): Move => ({ ...move, stepIds: ids.filter(id => move.stepIds.includes(id)) })
   const isHeld = (move: Move): boolean => move.stepIds.length > 0
   const given = journal.moves.map(inOrder).filter(isHeld)
-  const cited = new Set<string>()
   const read = listed.map((entry): Move => {
     const numbers = Array.isArray(entry['steps']) ? entry['steps'] : []
-    const move = inOrder({ label: labelIn(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => ids[Number(number) - 1] ?? []) })
-    move.stepIds.forEach(id => cited.add(id))
-    return move
+    return inOrder({ label: wholeLabel(entry['label'], STEP_WORDS), stepIds: numbers.flatMap(number => ids[Number(number) - 1] ?? []) })
   }).filter(isHeld)
+  const cited = new Set(read.flatMap(move => move.stepIds))
   const startOf = (move: Move): number => ids.indexOf(move.stepIds[0] ?? '')
   const moves = [...given.filter(move => !move.stepIds.some(id => cited.has(id))), ...read].sort((one, other) => startOf(one) - startOf(other))
-  if (!plan.some(id => cited.has(id)) || moves.length > MOVES) return []
+  if (read.length === 0 || moves.length > MOVES) return []
   let place = 0
-  const placeOf = new Map(plan.map(id => {
+  const placeOf = new Map(ids.map(id => {
     const own = moves.findIndex(move => move.stepIds.includes(id))
     place = own === -1 ? place : own
     return [id, place]
   }))
-  const covering = moves.map((move, at) => ({ ...move, stepIds: plan.filter(id => placeOf.get(id) === at) }))
-  const named = covering.map(move => given.find(held => held.stepIds.join() === move.stepIds.join()) ?? move)
-  return named.every(move => move.label !== '') ? named : []
+  const covering = moves.map((move, at) => ({ ...move, stepIds: ids.filter(id => placeOf.get(id) === at) }))
+  const givenLike = ({ stepIds }: Move): Move | undefined => given.find(held => held.stepIds.join() === stepIds.join())
+  const named = covering.map((move, at) => ({ ...move, label: (givenLike(moves[at] ?? move) ?? givenLike(move) ?? move).label }))
+  return named.every(move => move.label !== '' && isHeld(move)) ? named : []
 }
 
 function movesFrom(said: unknown, journal: Journal): Move[] {
   if (!needsMoves(journal)) return []
-  const listed = recordsIn(said).slice(0, MOVES)
+  const listed = recordsIn(said)
   return isPlanned(journal) ? plannedMoves(listed, journal) : unplannedMoves(listed)
 }
 
@@ -163,7 +165,7 @@ export function labelsFrom(reply: string, { journal, batch, finishedStepId }: La
   const read = parsed(reply)
   if (!read) return null
   const learned = lineOf(read['learned'], LEARNED_LIMIT)
-  const goal = labelIn(lineOf(read['adds'], LABEL_LIMIT).replace(GOAL_OPENING, ''), ADDS_WORDS)
+  const goal = wholeLabel(lineOf(read['adds'], LABEL_LIMIT).replace(GOAL_OPENING, ''), ADDS_WORDS)
   return {
     kind: 'labelled',
     ask: journal.ask,

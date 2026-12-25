@@ -67,8 +67,9 @@ function besideHistory(journal: Journal, plan: readonly RecordStep[]): RecordSte
 }
 
 function withLiveNames(before: Journal, after: Journal): Journal {
-  const titles = new Map(before.steps.map(step => [step.id, step.title]))
-  const sameIds = new Set(after.steps.filter(step => step.origin !== 'past' && titles.get(step.id) === step.title).map(step => step.id))
+  const earlier = new Map(before.steps.map(step => [step.id, step]))
+  const isSame = ({ id, title, origin }: RecordStep): boolean => earlier.get(id)?.title === title && earlier.get(id)?.origin === origin
+  const sameIds = new Set(after.steps.filter(isSame).map(step => step.id))
   return after.moves.every(move => move.stepIds.every(id => sameIds.has(id))) ? after : { ...after, moves: [] }
 }
 
