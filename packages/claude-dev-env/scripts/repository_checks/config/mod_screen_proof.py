@@ -36,28 +36,18 @@ ALL_IMPORT_ENDINGS = (
     "/index.js",
 )
 BUILT_SUFFIX = ".js"
-OWN_IMPORT_PATTERN = re.compile(
-    r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
+COMMENT_PATTERN = re.compile(r"//[^\n]*(?:\n|\Z)|/\*(?:[^*]|\*(?!/))*\*/")
+LEADING_PIECE_PATTERN = re.compile(
+    rf"[\s;]+|#![^\n]*|{COMMENT_PATTERN.pattern}|['\"]use \w+['\"]"
+    r"|(?:import|export)\b"
+    rf"(?:(?P<names>(?:{COMMENT_PATTERN.pattern}"
+    r"|(?!\b(?:import|export)\b)[^'\"`;()=/])*?)\bfrom\b)?"
+    rf"(?:\s|{COMMENT_PATTERN.pattern})*['\"](?P<path>[^'\"\n]+)['\"]"
+    r"(?:\s*with\s*\{[^{}]*\})?"
 )
-STRING_PATTERN = (
-    r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]?|[^`\\])*(?:`|\Z)"""
-)
-SEARCH_LITERAL_PATTERN = (
-    r"(?:(?<=[(,=:\[!&|?;])|(?<=[(,=:\[!&|?;]\s)|(?<==>\s)|(?<=\n\s\s)|(?<=\breturn\s))"
-    r"/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/"
-)
-LITERAL_OR_COMMENT_PATTERN = re.compile(
-    rf"({STRING_PATTERN}|{SEARCH_LITERAL_PATTERN})"
-    r"|(?<![^\s;,{}()])(?://.*|/\*[\s\S]*?(?:\*/|\Z))"
-)
-TYPE_IMPORT_PATTERN = re.compile(
-    r"\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
-    r"|\s+[\w$]+)"
-    r"|\s*\{\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?"
-    r"(?:\s*,\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?)*(?:\s*,)?\s*\})"
-    r"\s*from\s*['\"][^'\"\n]+['\"]"
-    r"|\btypeof\s+import\s*\([^()]*\)"
-    r"|\bimport\s*\([^()]*\)\s*\.\s*(?!catch\b|finally\b|then\b|\s)"
+TYPE_NAMES_PATTERN = re.compile(
+    r"\s+type\s*(?:[{*]|\s[\w$])"
+    r"|\s*\{(?:\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?\s*(?:,|(?=\})))+\s*\}\s*\Z"
 )
 
 PICTURE_TOOL_PATTERN = re.compile(
@@ -133,8 +123,9 @@ FALSE_MATCH_ADVICE = (
 )
 UNREVIEWED_FILE_MESSAGE = (
     "defect: this check finds no module of the mod that loads this file; if it shows how the "
-    f"mod looks, delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; if it "
-    f"does not, or the mod ships it, add its path to ALL_REVIEWED_PATHS in {CONSTANTS_PATH}, "
+    f"mod looks, delete it and run `{SCREEN_COMMAND}`, which saves the app's own window; if the "
+    "mod ships it, import it at the top of the file that uses it, above any other code; if "
+    f"neither fits, add its path to ALL_REVIEWED_PATHS in {CONSTANTS_PATH}, "
     "where a reviewer sees it"
 )
 DRAWING_HELPER_MESSAGE = (

@@ -20,9 +20,9 @@ def collect_mod_screen_proof_findings(
     """Report unreviewed files, drawings, stand-ins, and drawing mods the app never runs.
 
     A mod is a plugin folder under ``packages/`` whose hook file lists ``modules``. The
-    files those modules load are left alone, except a test; an import of types alone
-    loads nothing. Any other file is a test, plain text such as JSON, or a path that
-    ALL_REVIEWED_PATHS names.
+    files those modules import above their other code are left alone, except a test; an
+    import of types alone loads nothing. Any other file is a test, plain text such as
+    JSON, or a path that ALL_REVIEWED_PATHS names.
     A script of the verify skill counts as a helper when it names a mod.
 
     ::
@@ -204,17 +204,32 @@ def _shipped_paths(
         if path is None or path in shipped_paths:
             continue
         shipped_paths.add(path)
-        text_without_comments = screen_constants.LITERAL_OR_COMMENT_PATTERN.sub(
-            r"\1", text_by_path[path]
-        )
-        loading_text = screen_constants.TYPE_IMPORT_PATTERN.sub(
-            "", text_without_comments
-        )
         waiting_paths.extend(
-            _joined(path, each)
-            for each in screen_constants.OWN_IMPORT_PATTERN.findall(loading_text)
+            _joined(path, each) for each in _leading_imports(text_by_path[path])
         )
     return shipped_paths
+
+
+def _leading_imports(file_text: str) -> list[str]:
+    """Name the mod's own files that a file imports above any other code.
+
+    ::
+
+        import { draw } from './draw.ts'                      -> ./draw.ts
+        import type { Row } from './rows.ts'                  -> nothing
+        // import './look.ts'                                 -> nothing
+        const row = 1, and every import below it              -> nothing
+    """
+    all_names: list[str] = []
+    position = 0
+    while piece := screen_constants.LEADING_PIECE_PATTERN.match(file_text, position):
+        position = piece.end()
+        imported_names = screen_constants.COMMENT_PATTERN.sub(" ", piece["names"] or "")
+        is_type_only = screen_constants.TYPE_NAMES_PATTERN.match(imported_names)
+        path = piece["path"] or ""
+        if path.startswith(".") and not is_type_only:
+            all_names.append(path)
+    return all_names
 
 
 def _imported_file(named_path: str, text_by_path: dict[str, str]) -> str | None:
