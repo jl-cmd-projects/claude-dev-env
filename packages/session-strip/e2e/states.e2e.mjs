@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { PLUGIN, buttonsIn, cleanups, textIn, until } from './session.mjs'
+import { PLUGIN, buttonsIn, cleanups, restIn, until } from './session.mjs'
 import { agent, ask, bash, calls, says, stage, todos } from './stage.mjs'
 import { hasTmux, startTerminal } from './terminal.mjs'
 import { gate, startModel } from './model.mjs'
@@ -248,7 +248,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('Archive shows when done, calls the tool and keeps the words', async t => {
     const set = await done(t, { archiveTool: 'accepts' })
-    const pressed = textIn(await set.session.pressKey('archive'))
+    const pressed = restIn(await set.session.pressKey('archive'))
     assert.ok(pressed.startsWith(`${ROW.done} Archive`), pressed)
     await set.session.reads(`${ROW.done} Archive Archived self`)
   })

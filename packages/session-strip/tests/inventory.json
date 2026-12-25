@@ -74,17 +74,23 @@
     "the line under working says what the current step is on ${surface}",
     "with no plan and no answer from the small model the line comes from the request",
     "with every step finished the line says it is finishing up",
-    "in the terminal the line stays readable, wide and narrow"
+    "in the terminal the line and the moves stay readable, wide and narrow"
   ] },
-  { "behaviour": "an old request, a chat message, a control character, a command or a file name never reaches the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+  { "behaviour": "an old request, a chat message, a control character, a command, a file name or a secret never reaches the line, the moves or the goal", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "after a slash command nothing shows the old request",
-    "a chat message is never the line",
-    "control characters, a command and a file name never reach the line"
+    "a chat message is never the goal or the line",
+    "control characters, a command and a file name never reach the line or the moves",
+    "a password in a step and in a request never reaches the moves"
   ] },
-  { "behaviour": "clearing the chat takes the line away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line away"] },
+  { "behaviour": "clearing the chat takes the line, the moves and the goal away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line, the moves and the goal away"] },
   { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "while a question waits the strip does not say it is working on something",
-    "nothing is drawn under a survey while the line is there"
+    "nothing is drawn under a survey while the moves are there"
+  ] },
+  { "behaviour": "three moves show the current one, the goal and one bar piece for each step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
+    "three moves show the current one and the goal, with one bar piece for each step on ${surface}",
+    "a finished verdict marks every move done, with or without a plan",
+    "the moves leave the row before a step does when rows run out"
   ] },
   { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",

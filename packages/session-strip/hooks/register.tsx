@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { EMPTY, FINISHED, LEFT, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, taskEvent, unwrapped, verdictFrom, view, waitingOn, waitsIn } from './strip'
 import type { Event, ToolCall } from './strip'
+import { movesRow, rowsOf } from './draw.tsx'
 import { forget, holdPrompt, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, recorded } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { doingOf, hasWork } from './view.ts'
@@ -11,6 +12,8 @@ const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { 
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
 const canArchive = atom({ plugin: 'session-strip', key: 'canArchive' } as const, false)
 const notice = atom({ plugin: 'session-strip', key: 'notice' } as const, '')
+
+const FEWEST_OTHER_ROWS = 3
 
 const ARCHIVE_TOOL = 'mcp__ccd_session_mgmt__archive_session'
 
@@ -115,14 +118,20 @@ export const register: Register = on => {
     const told = redact(await read($, notice))
     const work = await recorded($)
     const doing = stands === 'working' && hasWork(work) ? unwrapped(doingOf(work)) : ''
-    const [status, ...lines] = view(current, e.props.isWorking, e.props.maxRows - [isArchivable, told, doing].filter(Boolean).length)
+    const scene = { journal: work, isWorking: e.props.isWorking, isDone: stands === 'done', columns: e.props.bodyColumns, isTerminal: e.surface === 'terminal' }
+    const room = e.props.maxRows - [isArchivable, told, doing].filter(Boolean).length
+    const movesRoom = hasWork(work) && rowsOf(scene) + FEWEST_OTHER_ROWS <= room ? rowsOf(scene) : 0
+    const [status, ...lines] = view(current, e.props.isWorking, room - movesRoom)
+    const question = lines.find(line => line.tone === 'ask')
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
         <Text bold>{status?.text}</Text>
         {doing && <Text wrap="truncate-end">{doing}</Text>}
-        {lines.map(line => (
+        {question && <Text>{question.text}</Text>}
+        {movesRoom > 0 && movesRow({ Box, Text }, scene)}
+        {lines.filter(line => line !== question).map(line => (
           <Text dimColor={line.tone === 'step'}>{line.text}</Text>
         ))}
         {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
