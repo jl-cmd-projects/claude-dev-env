@@ -7,6 +7,7 @@ started, and a subagent's hook payload carries its id::
     payload: agent_id "a1"                                                         -> the main session
     opening record: turnOrigin human                                               -> None
     opening record copied from another session, as in a fork a person opened       -> None
+    payload with no session_id                                                     -> None
 """
 
 from __future__ import annotations
@@ -56,7 +57,8 @@ def question_route_note(all_hook_fields: dict[str, object]) -> str | None:
         return QUESTION_ROUTE_NOTE.format(route=SUBAGENT_ROUTE)
     record = _opening_record(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
     opening_text = json.dumps(record.get("message"), ensure_ascii=False)
-    if record.get(RECORD_SESSION_ID_KEY) != all_hook_fields.get(SESSION_ID_KEY):
+    session_id = all_hook_fields.get(SESSION_ID_KEY)
+    if not session_id or record.get(RECORD_SESSION_ID_KEY) != session_id:
         return None
     if record.get(TURN_ORIGIN_KEY) != STARTED_TURN_ORIGIN or STARTED_BRIEF_OPENING not in opening_text:
         return None

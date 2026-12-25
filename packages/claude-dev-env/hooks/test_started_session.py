@@ -17,7 +17,7 @@ QUESTION = "Red or blue?"
 CARD = {"questions": [{"question": QUESTION, "header": "Colour", "options": [], "multiSelect": False}]}
 
 
-def _transcript(folder: Path, origin: str, text: str, session_id: str = SESSION_ID) -> str:
+def _transcript(folder: Path, origin: str, text: str, session_id: str | None = SESSION_ID) -> str:
     path = folder / "session.jsonl"
     all_records = [
         {"type": "agent-setting"},
@@ -94,6 +94,11 @@ def test_a_fork_a_person_opened_from_a_started_session_keeps_its_question(tmp_pa
     transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, session_id="the-forked-session")
     assert "updatedInput" not in _ask(tmp_path, transcript)
     assert _stop(tmp_path, transcript, QUESTION) == {}
+
+
+def test_a_session_with_no_id_keeps_its_question(tmp_path: Path) -> None:
+    transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER, session_id=None)
+    assert "updatedInput" not in _ask(tmp_path, transcript, session_id=None)
 
 
 def test_a_started_session_that_ends_on_a_question_carries_on_once(tmp_path: Path) -> None:
