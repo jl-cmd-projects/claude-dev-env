@@ -178,9 +178,15 @@
     "a password that starts with a sign and a curly quote is hidden",
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
+    "a closing question with a wide colon still asks when a password above it is hidden",
     "a description only the hider knows as secret gives way to the task type",
     "a finished message that names a password is still judged done",
     "a finished verdict reads could not tell when words after a secret were hidden"
+  ] },
+  { "behaviour": "a secret is hidden however it is written, and ordinary titles stay whole", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
+    "every way of writing a secret is hidden on the row and from the small model",
+    "a secret joined to a quoted flag, in a call over many lines or after a wide sign is hidden",
+    "ordinary step titles that look like code stay whole"
   ] },
   { "behaviour": "a secret left open in a long closing message hides its last lines from the row and the small model", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["the last lines of a long open secret reach neither the row nor the small model"] },
   { "behaviour": "steps that differ only in their secret each keep a row", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": ["two steps that differ only in their secret stay two rows"] },
