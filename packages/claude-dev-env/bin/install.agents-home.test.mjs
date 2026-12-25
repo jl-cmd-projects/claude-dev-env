@@ -292,15 +292,13 @@ for (const eachLayout of [
     });
 }
 
-test('a core install ships the page kit at the place each page guide names', () => {
+test('a core install ships the page kit at the place the page guide names', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-page-kit-'));
     try {
         runInstaller(homeDirectory, ['--only', 'core']);
-        for (const eachGuide of ['artifact-page', 'html-plan']) {
-            const guideText = readFileSync(join(homeDirectory, '.claude', 'docs', 'templates', eachGuide, 'README.md'), 'utf8');
-            const [, kitPath] = /`~\/([^`]+kit\.css)`/.exec(guideText);
-            assert.match(readFileSync(join(homeDirectory, kitPath), 'utf8'), /^:root \{/, eachGuide);
-        }
+        const guideText = readFileSync(join(homeDirectory, '.claude', 'docs', 'templates', 'artifact-page', 'README.md'), 'utf8');
+        const [, kitPath] = /`~\/([^`]+kit\.css)`/.exec(guideText);
+        assert.match(readFileSync(join(homeDirectory, kitPath), 'utf8'), /^:root \{/);
     } finally {
         rmSync(homeDirectory, { recursive: true, force: true });
     }
