@@ -15,7 +15,7 @@ export const hasTmux = () => {
 
 const quoted = text => `'${text.replace(/'/g, `'\\''`)}'`
 
-export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sandbox(defer), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite' }) {
+export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sandbox(defer), columns = 120, rows = 45, allow = 'Bash,Read,Edit,Write,TodoWrite', tasks }) {
   const config = path.join(box.home, '.claude', '.claude.json')
   fs.writeFileSync(
     config,
@@ -32,7 +32,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
     fs.cpSync(folder, copy, { recursive: true, filter: source => path.basename(source) !== 'node_modules' })
     return copy
   })
-  const variables = Object.entries(environment(box, model)).map(([name, held]) => `${name}=${quoted(held)}`)
+  const variables = Object.entries(environment(box, model, tasks)).map(([name, held]) => `${name}=${quoted(held)}`)
   const command = ['exec', 'env', '-i', 'TERM=xterm-256color', 'COLORTERM=truecolor', ...variables, 'claude', '--permission-mode', 'default', ...copies.flatMap(each => ['--plugin-dir', quoted(each)]), '--allowedTools', quoted(allow)]
   const pid = Number(tmux('new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', 'main', '-x', String(columns), '-y', String(rows), '-c', box.work, command.join(' ')))
   box.owns(pid)
@@ -80,6 +80,7 @@ export async function startTerminal({ defer, model, plugins = [PLUGIN], box = sa
       await sleep(250)
       tmux('send-keys', '-t', 'main', 'Enter')
     },
+    press: (...keys) => tmux('send-keys', '-t', 'main', ...keys),
     async click(text, { from = 0, last = false } = {}) {
       const words = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
       const place = async () => {

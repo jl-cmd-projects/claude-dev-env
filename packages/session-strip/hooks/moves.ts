@@ -6,7 +6,7 @@ import type { Mark, StepView } from './view.ts'
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[] }
 type Span = { label: string; steps: readonly StepView[] }
 
-const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as const
+export const ACTS = ['Understand the request', 'Make the change', 'Check it works'] as const
 const UNDERSTAND = 0
 const MAKE = 1
 const CHECK = 2
@@ -88,13 +88,13 @@ function actAfter(act: number, action: Action): number {
   return action.kind === 'run' && act !== UNDERSTAND ? CHECK : act
 }
 
-function isEachWordNew(names: readonly string[]): boolean {
+export function isEachWordNew(names: readonly string[]): boolean {
   const words = names.flatMap(name => [...new Set(specificWords(name))])
   return new Set(words).size === words.length
 }
 
 function actNames(journal: Journal): readonly string[] {
-  const named = journal.moves.filter(move => move.stepIds.length === 0).map(move => givenName(move.label, STEP_WORDS)).filter(Boolean)
+  const named = journal.moves.filter(move => move.stepIds.length === 0).map(({ label }) => ACTS.find(act => act === label) ?? givenName(label, STEP_WORDS)).filter(Boolean)
   return named.length === MOVES && isEachWordNew(named) ? named : ACTS
 }
 

@@ -112,12 +112,24 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
-const isCount = (words: readonly string[], index: number): boolean =>
-  /^\d+$/.test(words[index] ?? '') && index < words.length - 1 && VERBS.has(words[words[index - 1] === 'all' ? index - 2 : index - 1]?.toLowerCase() ?? '')
+const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
+
+function countsMany(words: readonly string[]): boolean {
+  const end = words.findIndex(isJoining)
+  return /[^su]s\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
+}
+
+function isCount(words: readonly string[], index: number): boolean {
+  if (!/^\d+$/.test(words[index] ?? '') || index === words.length - 1) return false
+  const isAfterArticle = ARTICLES.has(words[index - 1]?.toLowerCase() ?? '')
+  return isAfterArticle ? countsMany(words.slice(index + 1)) : isVerb(words[words[index - 1] === 'all' ? index - 2 : index - 1])
+}
+
+const uncounted = (words: readonly string[]): string[] => words.filter((word, index) => !isCount(words, index) && !(word === 'of' && isCount(words, index - 1)))
 
 export function fewWords(said: string, most: number): string {
-  const words = redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
-    .filter((word, index, all) => word && !isCount(all, index) && !(word === 'of' && isCount(all, index - 1)) && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
+  const words = uncounted(redact(said).replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/))
+    .filter((word, index, all) => word && (index === all.length - 1 || !DROPPED.has(word.toLowerCase())))
   return capitalized(cutToFit(words, most))
 }
 
@@ -135,7 +147,7 @@ function isBareCommand([verb = '', next = '', ...others]: readonly string[]): bo
 
 function untechnical(said: string): string[] {
   const words = (redact(said).split(COUNT)[0] ?? '').split(/\s+/).filter(Boolean)
-  if (COUNT.test(said) && words.length < FEWEST_KEPT && VERBS.has(words[0]?.toLowerCase() ?? '')) return []
+  if (COUNT.test(said) && words.length < FEWEST_KEPT && isVerb(words[0])) return []
   if (isBareCommand(words) || !words.some(word => /\p{L}/u.test(word))) return []
   const technicalAt = words.findIndex(word => COMMAND_TOOL.test(word) || NAMED_FILE.test(word) || (TECHNICAL_WORD.test(word) && !BRAND.test(word)))
   if (technicalAt === -1) return words
@@ -259,4 +271,4 @@ export function wantedSentence(said: string, limit: number): string {
   return clip(wanted ?? '', limit)
 }
 
-export const shortRequest = (said: string, most: number): string => cutToFit(untechnical(instruction(said)), most)
+export const shortRequest = (said: string, most: number): string => cutToFit(uncounted(untechnical(instruction(said))), most)

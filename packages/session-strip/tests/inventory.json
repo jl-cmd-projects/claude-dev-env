@@ -13,7 +13,49 @@
     "steps left read not done even under a finished verdict",
     "a closing message judged unfinished reads not done"
   ] },
-  { "behaviour": "a closing message judged finished reads done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a closing message judged finished reads fully done and checks off the last step"] },
+  { "behaviour": "a closing message judged finished reads done", "sources": [], "file": "e2e/states.e2e.mjs", "tests": ["a closing message judged finished reads fully done and checks off the last plan step"] },
+  { "behaviour": "an open task or todo is never checked off by the closing message", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "a task still in progress keeps the strip off green when the closing message reads finished",
+    "a todo still in progress keeps the strip off green when the closing message reads finished",
+    "a todo with the words of a plan step stays open when the closing message reads finished",
+    "reading the task list leaves a plan step the agent left open unmarked",
+    "moving the plan on leaves a todo that came after it open",
+    "a task gives the mark back only to the plan step it interrupted",
+    "moving the plan on during a task checks off only the step the task interrupted"
+  ] },
+  { "behaviour": "a plan and tasks are listed together, and neither replaces the other", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
+    "an open task beside a plan on its last step keeps the strip off green",
+    "a task under way beside a plan takes the mark from the plan step",
+    "a plan whose tasks are finished is checked off by the closing message",
+    "reading the tasks keeps every plan step",
+    "reading the tasks keeps a plan step with the same words as a task",
+    "a new plan keeps an open task"
+  ] },
+  { "behaviour": "what a helper does to a task shows on the strip", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": [
+    "a task a helper left open keeps the strip off green",
+    "a task a helper finished is finished on the strip",
+    "a helper's own task leaves the agent's task under way",
+    "a step the agent finishes is ticked off while a helper's task is under way",
+    "a step the agent finishes is ticked off while its own task is under way",
+    "a finished plan gives the mark back to the task under way",
+    "a finished plan leaves a task nobody started unmarked",
+    "a task a helper left open shows when a hook refuses to read the tasks",
+    "an older list that lands late does not drop a task a helper just made",
+    "a task a helper finishes during the read after an older list stays finished"
+  ] },
+  { "behaviour": "an earlier session brings back its open tasks", "sources": ["hook:session.load"], "file": "e2e/tasks.e2e.mjs", "tests": ["going back to an earlier session with /resume shows its open task"] },
+  { "behaviour": "reading the tasks never holds up a turn", "sources": [], "file": "e2e/tasks.e2e.mjs", "tests": ["a slow hook on reading tasks holds up neither the first turn nor a helper"] },
+  { "behaviour": "a task the strip did not see made joins the list", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
+    "tasks made before the strip loaded are on the list",
+    "a slow read of earlier tasks keeps the strip checking until it lands",
+    "a plan from an older version stays beside a finished task, and still gets checked off",
+    "a plan from an older version on its last step is checked off by the next finished turn",
+    "a plan the last version recorded is checked off by the next finished turn",
+    "tasks from an older version finished during a slow read end on fully done",
+    "a task the strip has not seen joins the list when the agent moves it",
+    "a task the agent renames joins the list when a hook never lets the tasks be read",
+    "a helper's task joins the list when the agent moves it"
+  ] },
   { "behaviour": "the check shows while pending, and no answer reads could not tell", "sources": [], "file": "e2e/states.e2e.mjs", "tests": [
     "the strip says it is checking until the verdict lands",
     "a verdict the classifier cannot give reads could not tell"
@@ -59,12 +101,81 @@
     "a scheduled check is named",
     "the next turn clears the line"
   ] },
+  { "behaviour": "the waiting line follows background work the person stops or that outlives /clear, /resume or /branch", "sources": ["hook:session.append", "hook:classic.SessionStart"], "file": "e2e/user.e2e.mjs", "tests": [
+    "stopping the background work in /tasks ends the waiting line",
+    "stopping the background work ends the waiting line when the agent ended without a word",
+    "stopping one of two background jobs leaves the other on the waiting line",
+    "background work that outlives /clear stays on the waiting line",
+    "background work that outlives /resume stays on the waiting line until it is stopped",
+    "background work that outlives /branch stays on the waiting line",
+    "a scheduled check the person cancelled does not come back after /clear",
+    "a job that ended while a Stop hook kept the agent going does not come back after /clear",
+    "a job that ended in a turn the person stopped does not come back after /clear"
+  ] },
+  { "behaviour": "work handed to another session is waited on until that session is over", "sources": [], "file": "hooks/sessions.test.tsx", "kitOnlyBecause": "the tools that start and message other sessions exist only in the cloud, and a server that answers for them would be a stand-in", "tests": [
+    "a session this one started is named by its title",
+    "work sent to a session is waited on",
+    "the wait ends when that session answers, and starts again with more work",
+    "the wait lasts through a message from somewhere else",
+    "the wait ends when its status says it is over",
+    "the wait ends when the session is archived",
+    "a report to the session that asked for the work is not waited on",
+    "a report to the session that started this one is not waited on",
+    "a report the person asks for is not waited on",
+    "a report the person asks for in other words is not waited on",
+    "work sent to a session another one only mentioned is waited on",
+    "work sent to the parent of a session it looked up is waited on",
+    "the wait ends when the answer arrives among the notifications",
+    "the wait ends when the session is interrupted",
+    "the wait follows the status in a list of sessions",
+    "work a session was refused is not waited on",
+    "work handed to a session next to the word report is waited on",
+    "a session told what to do is waited on",
+    "a session that got a report is waited on once the person has it do work",
+    "a session started with nothing to do is not waited on",
+    "an answer the person asks for goes to a session that wrote first, and is not waited on",
+    "a report to a session that did earlier work is not waited on",
+    "a report to a session named by its link or as code is not waited on",
+    "stopping the background work leaves work in another session on the waiting line",
+    "work in another session is still waited on in the turns after /clear",
+    "work in another session is not waited on in a different chat opened with /resume"
+  ] },
+  { "behaviour": "a message from another session is not the person's answer", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a message from another session leaves an open question up"] },
+  { "behaviour": "a session title that looks secret is not shown", "sources": [], "file": "hooks/sessions.test.tsx", "kitOnlyBecause": "the tools that start and message other sessions exist only in the cloud, and a server that answers for them would be a stand-in", "tests": ["a session title that looks secret is not shown"] },
+  { "behaviour": "a stopped turn shows no step as running, and its plan leaves the row until the agent picks it up", "sources": ["hook:classic.Interrupt"], "file": "e2e/user.e2e.mjs", "tests": [
+    "Escape in the middle of a plan leaves no step marked as running",
+    "a question answered after a stopped plan reads ready without the old plan",
+    "stopping the next request does not bring the old plan back",
+    "Escape on a permission dialog reads stopped",
+    "a stopped plan comes back when the agent picks it up again",
+    "a stopped desktop plan moves on from the step it stopped at",
+    "moving a stopped plan on leaves a step the agent had left open",
+    "a new task after a stopped plan leaves the old steps off the row and never reads fully done",
+    "a new list after a stopped one reads fully done when it is finished",
+    "a plan stays on the row after a failed request",
+    "a plan stopped while a task held it finishes when the agent goes on",
+    "a stopped plan finishes when the agent checks off its last step first"
+  ] },
+  { "behaviour": "a question stays on the row until it is answered, whole enough to read, and an offer of help is none", "sources": [], "file": "e2e/user.e2e.mjs", "tests": [
+    "a question stays on the row when the person asks something else",
+    "a reply that sounds like a question and holds an answer clears the question",
+    "a question with an offer in it still asks",
+    "a question is found above the choices it offers",
+    "a question above its choices is found when the agent adds which one it would pick",
+    "a question the report answers itself asks for nothing",
+    "an offer of more help is no question",
+    "a long question keeps the part that asks",
+    "the question shows when more is said after it",
+    "a finished list with a question in it asks for nothing"
+  ] },
   { "behaviour": "a helper's own turns never change the headline", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a helper's own turns leave the line alone"] },
   { "behaviour": "the waiting line hides a description that looks secret", "sources": [], "file": "e2e/waiting.e2e.mjs", "tests": ["a description that looks secret is not shown"] },
   { "behaviour": "a secret is hidden on every row and from the small model, and the status still reads", "sources": [], "file": "e2e/secrets.e2e.mjs", "tests": [
     "a password in a step and in the closing message reaches neither the row nor the small model",
     "a password held by its own tag is hidden on the row and from the small model",
+    "a tag that ends in a login command hides its first line and keeps the words after it",
     "a very long secret in its own tag is hidden from its first line",
+    "a password that starts with a sign and a curly quote is hidden",
     "a password in a question is hidden and the question stays",
     "a closing question that names a password is hidden and still asks",
     "a description only the hider knows as secret gives way to the task type",
@@ -78,14 +189,20 @@
     "the line under working says what the current step is on ${surface}",
     "with no plan and no answer from the small model the line comes from the request",
     "with every step finished the line says it is finishing up",
-    "in the terminal the line and the moves stay readable, wide and narrow"
+    "in the terminal the line and the moves stay readable, wide and narrow",
+    "a long line is cut to one row"
   ] },
   { "behaviour": "an old request, a chat message, a control character, a command, a file name or a secret never reaches the line, the moves or the goal", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "after a slash command nothing shows the old request",
+    "until the turn of \"${next}\" starts no row shows the old request",
+    "a command that starts no turn shows no old request",
+    "a count never reaches the line or the goal",
     "a chat message is never the goal or the line",
     "control characters, a command and a file name never reach the line or the moves",
-    "a password in a step and in a request never reaches the moves"
+    "a password in a step and in a request never reaches the moves",
+    "a plan you stopped gives way to the moves of the next request"
   ] },
+  { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },
   { "behaviour": "clearing the chat takes the line, the moves and the goal away", "sources": ["hook:session.end"], "file": "e2e/moves.e2e.mjs", "tests": ["clearing the chat takes the line, the moves and the goal away"] },
   { "behaviour": "a question or a survey takes the place of the line", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "while a question waits the strip does not say it is working on something",
@@ -93,8 +210,9 @@
   ] },
   { "behaviour": "three moves show the current one, the goal and one bar piece for each step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "three moves show the current one and the goal, with one bar piece for each step on ${surface}",
-    "a finished verdict marks every move done, with or without a plan",
-    "the moves leave the row before a step does when rows run out"
+    "a finished verdict marks the moves that had work done, and no others",
+    "the current move stays marked while a question waits after the turn",
+    "the moves show only when no step makes way for them"
   ] },
   { "behaviour": "a record of the turn is kept: requests, steps, actions, helpers and questions", "sources": ["hook:session.append"], "file": "hooks/recording.test.ts", "tests": [
     "a turn is recorded: the request, each step, each action, what it said and how it ended",
@@ -108,5 +226,29 @@
     "an interrupted turn is recorded as interrupted, and the end of the session empties the record",
     "a record kept by an earlier shape is read as empty",
     "a secret never reaches the kept record"
-  ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" }
+  ], "kitOnlyBecause": "the row shows only part of the record, so these tests read the kept value" },
+  { "behaviour": "the small model's words are cut to size, and empty words are dropped", "sources": [], "file": "hooks/labels.test.ts", "tests": [
+    "the goal, the current work and the moves take the words given, cut to their limits",
+    "no filler, chat or first person reaches the row",
+    "useful words that open like filler get through",
+    "a step the reply leaves out joins the move before it, so no later reply renames the moves",
+    "a move with no steps is left out, and names already given stay when the plan grows",
+    "a reply names no steps once the plan changed while it was out",
+    "side work done before a plan grows changes no name already given",
+    "words the row would refuse leave room for a better reply",
+    "without a plan, a move that repeats a word or names nothing takes the plain name of its place",
+    "work added to a plan goes under the move the reply names for it",
+    "a finished plan is left out of the next request, whose moves need no steps",
+    "move names outlive the next update of a plan that replaced another",
+    "words once given stay, and moves come whole or not at all",
+    "a reply that is no record changes nothing, and wrong types are left out",
+    "a secret goes neither to the model nor from its reply to the record",
+    "only steps with no short words yet are sent to be named"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  { "behaviour": "the small model is asked at most once a minute between changes and 60 times a chat", "sources": [], "file": "hooks/pace.test.ts", "tests": [
+    "a day of steady work asks at most once a minute and at most 60 times",
+    "a model that keeps failing is asked less and less, then never again",
+    "a change waits for its words to settle, and for ten seconds since the last question",
+    "actions wait for words only while the model is still asked"
+  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" }
 ]

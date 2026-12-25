@@ -3,7 +3,6 @@ import type { Elements, RenderElement } from 'claude-code'
 import type { Journal } from '../types'
 import { movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
-import { unwrapped } from './strip.ts'
 import { clip } from './text.ts'
 import { doingOf, goalOf } from './view.ts'
 import type { Mark } from './view.ts'
@@ -25,11 +24,11 @@ const MARKS: Record<Mark, { glyph: string; ink: string }> = {
 }
 
 const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] =>
-  movesOf(journal, isWorking).map(move => (isDone ? { ...move, mark: 'done' } : move))
+  movesOf(journal, isWorking).flatMap((move): MoveView[] => (!isDone ? [move] : move.steps.length > 0 ? [{ ...move, mark: 'done' }] : []))
 
 function goalIn({ journal }: Scene): string {
-  const goal = unwrapped(goalOf(journal))
-  return goal === unwrapped(doingOf(journal)) ? '' : goal
+  const goal = goalOf(journal)
+  return goal === doingOf(journal) ? '' : goal
 }
 
 const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, words.length) + LABEL_ROOM
@@ -63,7 +62,7 @@ function moveName({ Box, Text }: Table, move: MoveView, width: number): RenderEl
   return (
     <Box gap={GAP}>
       <Text color={ink}>{glyph}</Text>
-      <Text dimColor={move.mark === 'planned'}>{clip(unwrapped(move.label), width - LABEL_ROOM)}</Text>
+      <Text dimColor={move.mark === 'planned'}>{clip(move.label, width - LABEL_ROOM)}</Text>
     </Box>
   )
 }

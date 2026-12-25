@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
 import { record, stuckOn } from '../hooks/journal.ts'
-import { EMPTY_JOURNAL } from '../hooks/steps.ts'
+import { EMPTY_JOURNAL, isSetAside, planIn } from '../hooks/steps.ts'
 
 const RUNS = { numRuns: 3000 }
 
@@ -16,13 +16,14 @@ const position = fc.integer({ min: -2, max: 8 })
 const of = (kind, fields = {}) => fc.record({ kind: fc.constant(kind), ...fields })
 
 const event = fc.oneof(
-  of('planned', { items: fc.array(fc.record({ title: words, status }), { maxLength: 6 }) }),
+  of('planned', { items: fc.array(fc.record({ title: words, status }), { maxLength: 6 }), isTodoList: fc.boolean() }),
   of('moved', { isAdvance: fc.boolean(), done: fc.array(position, { maxLength: 3 }), start: position }),
   of('taskAdded', { id, title: words }),
-  of('taskChanged', { id, title: words, status }),
+  of('taskChanged', { id, title: words, status, isHelper: fc.boolean() }),
+  of('tasksFound', { tasks: fc.array(fc.record({ id, title: words, status }), { maxLength: 4 }) }),
   of('prompted', { goal: words, request: words, isCommand: fc.boolean() }),
   of('turnStarted'),
-  of('turnEnded', { isAnswered: fc.boolean(), question: words }),
+  of('turnEnded', { isAnswered: fc.boolean(), isStopped: fc.boolean(), question: words }),
   of('actionStarted', { id, shape, label: words, place: words, attempt: id }),
   of('actionEnded', { id, shape, outcome, helperId: id }),
   of('helperStarted', { helperId: id, callId: id, parentId: id, name: words }),
@@ -66,6 +67,9 @@ test('any run of events keeps one step under way, unique ids and the record it w
         assert.ok(isUnique(journal.actions.flatMap(action => action.helpers.map(helper => helper.id))))
         assert.ok(journal.actions.every(action => action.outcome === 'running' || action.helpers.every(helper => !helper.isRunning)))
         if (each.kind === 'actionStarted') assert.notEqual(journal.steps.find(step => step.id === journal.actions.at(-1).stepId).status, 'completed')
+        const aside = journal.steps.filter(isSetAside)
+        assert.ok(aside.every(step => step.origin === 'plan' && (step.status === 'pending' || step.status === 'paused')))
+        if (each.kind === 'turnEnded' && each.isStopped) assert.ok(planIn(journal).every(step => step.status !== 'in_progress' || !step.title))
         stuckOn(journal)
       }
     }),
