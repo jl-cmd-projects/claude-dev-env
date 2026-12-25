@@ -138,6 +138,8 @@ _LINES_THAT_LOAD_NO_FILE = (
     "import {\n  type Row as Cell, // a row, then { a mark }\n  type Mark as Dot,\n} from './explained.ts'",
     "// import './noted.ts'",
     "draw() // import './trailing.ts'",
+    "import type /* a row */ { Row as Bar } from './described.ts'",
+    "function rest() { /* import './inner.ts' */ }",
     "/*\n * import './blocked.ts'\n */",
 )
 _LINES_THAT_LOAD_A_FILE = (
@@ -149,6 +151,8 @@ _LINES_THAT_LOAD_A_FILE = (
     "export { rows } from './after-type.ts'",
     "import('./later.ts').then(show)",
     "const site = 'https://a.example'; import './linked.ts'",
+    "const label = 'Tasks // Today'; import './labelled.ts'",
+    "const glob = `\n/*.ts`\nimport './globbed.ts'",
     "const all = 'src/**'; import './starred.ts'; const end = '**/'",
 )
 _UNREVIEWED = "defect: this check finds no module of the mod that loads this file"

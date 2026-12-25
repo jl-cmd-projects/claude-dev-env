@@ -204,8 +204,11 @@ def _shipped_paths(
         if path is None or path in shipped_paths:
             continue
         shipped_paths.add(path)
+        text_without_comments = screen_constants.STRING_OR_COMMENT_PATTERN.sub(
+            r"\1 ", text_by_path[path]
+        )
         loading_text = screen_constants.TYPE_IMPORT_PATTERN.sub(
-            "", screen_constants.COMMENT_PATTERN.sub("", text_by_path[path])
+            "", text_without_comments
         )
         waiting_paths.extend(
             _joined(path, each)

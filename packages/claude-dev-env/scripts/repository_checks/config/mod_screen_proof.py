@@ -39,8 +39,9 @@ BUILT_SUFFIX = ".js"
 OWN_IMPORT_PATTERN = re.compile(
     r"""\b(?:from|import)\s*(?:\(\s*)?['"](\.[^'"\n]+)['"]"""
 )
-COMMENT_PATTERN = re.compile(
-    r"(?<![^\s;,{}()])//.*|^[ \t]*/\*[\s\S]*?(?:\*/|\Z)", re.MULTILINE
+STRING_OR_COMMENT_PATTERN = re.compile(
+    r"""('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]?|[^`\\])*(?:`|\Z))"""
+    r"|//.*|/\*[\s\S]*?(?:\*/|\Z)"
 )
 TYPE_IMPORT_PATTERN = re.compile(
     r"\b(?:import|export)(?:\s+type(?:\s*\{[^{}]*\}|\s*\*(?:\s*as\s+[\w$]+)?"
