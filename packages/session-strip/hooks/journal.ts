@@ -26,7 +26,8 @@ export type JournalEvent =
   | PlanChange
   | HelperEvent
   | Labels
-  | { kind: 'prompted'; goal: string; request: string; isCommand: boolean }
+  | { kind: 'prompted'; goal: string; request: string; isCommand: boolean; isUnclear?: boolean }
+  | { kind: 'interjected'; goal: string }
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
@@ -209,7 +210,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
   if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) {
     const steps = isOtherWork(event.goal) ? journal.steps.map(step => (step.origin === 'plan' ? { ...step, isFromLastAsk: true } : step)) : journal.steps
-    return { ...journal, asked: isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
+    return { ...journal, asked: event.isUnclear || isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
   }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
@@ -220,7 +221,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
     serial: journal.serial,
     request: event.request,
     goal: event.goal,
-    asked: event.goal,
+    asked: event.isUnclear ? '' : event.goal,
     steps: carried,
     actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
     currentStepId: keptIds.has(journal.currentStepId) ? journal.currentStepId : '',
@@ -311,6 +312,8 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
       return taskChanged(journal, event)
     case 'prompted':
       return prompted(journal, event)
+    case 'interjected':
+      return isFollowUp(event.goal) ? journal : { ...journal, asked: '', doing: '' }
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':

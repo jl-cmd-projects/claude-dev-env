@@ -209,6 +209,38 @@ describe('live now line', { concurrency: 8 }, () => {
     }
   })
 
+  test('a request that is not one clear order shows no line of its own', async t => {
+    for (const [say, line] of [
+      ['Proofread this email:\nHi team,\nPlease remove the old banner from the site.\nThanks', 'Working on your request'],
+      ['Review this plan:\n1. Delete the old accounts table\n2. Create the new table', 'Working on your request'],
+      ['My boss wrote this. Please delete the old accounts by Friday. How should I reply?', 'Working on your request'],
+      ['Delete all my old photos. Keep the wedding ones.', 'Working on your request'],
+      ['Delete the old branches. Actually, wait, just list them.', 'Working on your request'],
+      ['Remove the users with 2 accounts.', 'Working on your request'],
+      ['Reduce checkout from 5 steps to 3 steps.', 'Working on your request'],
+      ['Create a user jane with password bluebird', 'Working on your request'],
+      ['Change the password for Jane to bluebird today', 'Working on your request'],
+      ['Add a password reset link to the login page.', 'Adding password reset link to login page'],
+      ['The form is broken. Please fix the signup form on phones.', 'Fixing signup form on phones'],
+    ]) {
+      const asked = await working(t, [], { say: `${say} #go` })
+      await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
+    }
+  })
+
+  test('a message sent while Claude works takes the old request off the line', { skip: !hasTmux(), timeout: 120_000 }, async t => {
+    const defer = cleanups(t)
+    const model = await startModel(defer)
+    const terminal = await startTerminal({ defer, model, box: sandbox(defer), columns: 100, rows: 40 })
+    const last = gate()
+    defer(last.open)
+    model.script('#go', [calls(bash('sleep 8', 'Wait a bit')), { hold: last.wait, say: 'ok' }])
+    await terminal.type('Rebuild the checkout page for phones. #go')
+    await terminal.shows(/Rebuilding checkout page/)
+    await terminal.type('Stop that, please fix the login form instead')
+    await terminal.shows(/Working on your request/)
+  })
+
   test('a reply after a finished plan does not say it is finishing up', async t => {
     const set = await stage(t)
     set.model.script('#go', [calls(todos(['Fix the bug', 'completed'])), says('The bug is fixed. Shall I also rebuild the checkout page?')])
