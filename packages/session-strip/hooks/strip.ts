@@ -16,7 +16,7 @@ export type Event =
   | { kind: 'waiting'; count: number; on?: string }
   | { kind: 'judged'; outcome: Verdict }
 
-export type Verdict = 'left' | 'unknown' | 'done'
+export type Verdict = 'left' | 'unknown' | 'done' | 'none'
 export type ToolCall = { tool?: unknown; agentId?: unknown } & Record<string, unknown>
 
 export type OldState = { steps: readonly Step[]; ask: string; isStopped: boolean }

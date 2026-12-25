@@ -6,7 +6,7 @@ One event is one step. That matches the code, where each event is one `update()`
 
 ## Bounds
 
-At most two steps, each from the desktop plan (`plan:1`, `plan:2`) or the task tools (`task:1`, `task:2`, only with a name and a plain status), names `A`, `B` and none, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown` and `done`. The walk calls `view()` with 2, 3, 4 and 6 rows.
+At most two steps, each from the desktop plan (`plan:1`, `plan:2`) or the task tools (`task:1`, `task:2`, only with a name and a plain status), names `A`, `B` and none, questions `q1?` and `q2?`, finish reasons `answer` and `aborted`, waiting counts 0 and 1, and the verdicts `left`, `unknown`, `done` and `none`. The walk calls `view()` with 2, 3, 4 and 6 rows.
 
 ## Assumptions
 
@@ -17,6 +17,7 @@ These mirror `register.tsx` by hand.
 - After each plan change, one `listed` event carries every planned step of the record.
 - A TodoWrite step (`todo:`) behaves as a task here, since a verdict checks off only a plan step.
 - When the verdict reads done and every step is finished, the record finishes its last step too.
+- The verdict `none` stands for a finished answer beside a plan the person stopped. The record keeps that plan and hands the strip none of its open steps.
 
 ## Not covered
 
