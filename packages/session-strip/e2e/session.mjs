@@ -101,14 +101,14 @@ export function nodesOf(node, found = []) {
 }
 
 export const buttonsIn = (tree, prefix = '') => nodesOf(tree).filter(node => node.type === 'Button' && String(node.props?.key ?? '').startsWith(prefix))
-export async function startSession({ defer, model, plugins = [PLUGIN], box = sandbox(defer), surface = 'desktop', tasks = 'todo', env = {}, allow = 'Bash,Read,Edit,Write,Grep,Glob,TodoWrite,TaskCreate,TaskUpdate,Agent,Task,Skill' }) {
+export async function startSession({ defer, model, plugins = [PLUGIN], box = sandbox(defer), surface = 'desktop', tasks = 'todo', env = {}, resume, allow = 'Bash,Read,Edit,Write,Grep,Glob,TodoWrite,TaskCreate,TaskUpdate,Agent,Task,Skill' }) {
   const messages = []
   const waiting = new Map()
   const permissions = []
   const debugFile = path.join(box.root, 'debug.log')
   const child = spawn(
     'claude',
-    ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...plugins.flatMap(each => ['--plugin-dir', each]), '--allowedTools', allow, '--permission-prompt-tool', 'stdio', '--debug-file', debugFile],
+    ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...plugins.flatMap(each => ['--plugin-dir', each]), '--allowedTools', allow, '--permission-prompt-tool', 'stdio', '--debug-file', debugFile, ...(resume ? ['--resume', resume] : [])],
     { cwd: box.work, env: { ...environment(box, model, tasks), ...env } },
   )
   box.owns(child.pid)
@@ -173,6 +173,10 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
   const session = {
     messages,
     permissions,
+    async killed() {
+      child.kill('SIGKILL')
+      await exited
+    },
     debug: () => fs.readFileSync(debugFile, 'utf8'),
     say: text => write({ type: 'user', message: { role: 'user', content: text } }),
     async turnEnds(count = results() + 1) {

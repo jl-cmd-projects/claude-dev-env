@@ -37,6 +37,12 @@ test('a change waits for its words to settle, and for ten seconds since the last
   expect(waitBeforeLabel({ ...changed, asked: 60 }, 2 * MINUTE)).toBe(null)
 })
 
+test('a change whose question failed is asked about again only after a minute, doubled for each failure', () => {
+  const failed = { ...FRESH_PACE, milestoneAt: MINUTE, askedAt: MINUTE + SECOND, misses: 1 }
+  expect(waitBeforeLabel(failed, MINUTE + SECOND)).toBe(2 * MINUTE)
+  expect(waitBeforeLabel({ ...failed, milestoneAt: MINUTE + 2 * SECOND }, MINUTE + 2 * SECOND)).toBe(19 * SECOND)
+})
+
 test('actions wait for words only while the model is still asked', () => {
   expect(waitBeforeLabel({ ...FRESH_PACE, batch: ['1', '2', '3', '4'] }, 0)).toBe(null)
   expect(waitBeforeLabel({ ...FRESH_PACE, batch: ['1', '2', '3', '4', '5'] }, 0)).toBe(0)

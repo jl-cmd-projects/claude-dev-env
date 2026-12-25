@@ -340,13 +340,22 @@
     "a reply that is no record changes nothing, and wrong types are left out",
     "a secret goes neither to the model nor from its reply to the record",
     "only steps with no short words yet are sent to be named"
-  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  ], "kitOnlyBecause": "the row does not draw these words yet, so a live session shows none to check" },
   { "behaviour": "the small model is asked at most once a minute between changes and 60 times a chat", "sources": [], "file": "hooks/pace.test.ts", "tests": [
     "a day of steady work asks at most once a minute and at most 60 times",
     "a model that keeps failing is asked less and less, then never again",
     "a change waits for its words to settle, and for ten seconds since the last question",
+    "a change whose question failed is asked about again only after a minute, doubled for each failure",
     "actions wait for words only while the model is still asked"
-  ], "kitOnlyBecause": "nothing asks the small model for words yet, so a live session has none to check" },
+  ], "kitOnlyBecause": "a chat reaches these limits only after hours" },
+  { "behaviour": "asking for plain words never holds up the next message, and a change is worded soon", "sources": [], "file": "e2e/labels.e2e.mjs", "tests": [
+    "plain words from the small model appear on the strip",
+    "a question for plain words that is never answered does not hold up the next message",
+    "a failed question for plain words leaves the turn and the row alone",
+    "a finished step is worded soon even while a slower question waits",
+    "a chat closed in the middle of a turn keeps its count of questions when resumed",
+    "a cleared chat starts its own count of questions, and /resume goes back to the old one"
+  ] },
   { "behaviour": "a press opens a move onto its steps and closes it, and no word on the row is lost", "sources": ["key:move", "key:close"], "file": "e2e/moves.e2e.mjs", "tests": [
     "every move opens and closes at every width and the row keeps its words on ${surface}",
     "before any step exists an opened move says Nothing yet",

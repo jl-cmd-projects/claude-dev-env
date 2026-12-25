@@ -6,6 +6,7 @@ import { LEARNED_LIMIT, QUESTION_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, hel
 import type { Folders, Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
+import { forgetPace, turnCloses, turnOpens, wordAfter } from './labeller.ts'
 import { closingQuestion, finding, intention, isNamedAfterItsWork, isUnclearAsk, requestWords, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL, isSetAside, isTask, planIn, taskStepId } from './steps.ts'
 import { isFromPerson, nameFrom } from './strip.ts'
@@ -38,16 +39,14 @@ export async function recorded($: EngineInterface): Promise<Journal> {
   return read($, journal)
 }
 
-export async function recorded($: EngineInterface): Promise<Journal> {
-  return read($, journal)
-}
-
-async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<void> {
-  await update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
+async function save($: EngineInterface, next: (current: Journal) => Journal): Promise<Journal | void> {
+  return update($, journal, next).catch((error: unknown) => $.ui.log(`record: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
 }
 
 export async function note($: EngineInterface, event: JournalEvent): Promise<void> {
-  await save($, current => record(current, event))
+  let earlier = EMPTY_JOURNAL
+  const later = await save($, current => record((earlier = current), event))
+  if (later) wordAfter($, event, earlier, later, { read: () => read($, journal), write: labels => note($, labels) })
 }
 
 export async function plannedSteps($: EngineInterface): Promise<Listed[]> {
@@ -125,6 +124,7 @@ export async function forget($: EngineInterface): Promise<void> {
   entering = null
   queued = []
   await save($, () => EMPTY_JOURNAL)
+  forgetPace()
 }
 
 function requestIn(prompt: Prompt): Held['request'] {
@@ -151,6 +151,7 @@ export async function holdPrompt<Entered extends { drop?: string }>($: EngineInt
 }
 
 export async function noteTurn($: EngineInterface, text: string): Promise<void> {
+  await turnOpens($).catch((error: unknown) => $.ui.log(`labels: ${error instanceof Error ? error.name : typeof error}`, { to: 'debug' }))
   const command = COMMAND_TURN.exec(text)
   const isWrapped = command !== null || text.startsWith(SHELL_OUTPUT)
   const isIts = (held: Held | null): boolean => held?.text === text || (command !== null && held?.args === (command[1] ?? ''))
@@ -164,6 +165,7 @@ export async function noteTurn($: EngineInterface, text: string): Promise<void> 
 
 export async function noteEnding($: EngineInterface, { answer, reason, agentId }: Ending): Promise<void> {
   const isAnswered = reason === 'answer'
+  if (agentId === undefined) turnCloses()
   if (agentId !== undefined) await note($, { kind: 'helperEnded', helperId: agentId, outcome: isAnswered ? 'passed' : 'stopped' })
   else await note($, { kind: 'turnEnded', isAnswered, isStopped: reason === 'aborted', question: isAnswered ? closingQuestion(answer, QUESTION_LIMIT) : '' })
 }

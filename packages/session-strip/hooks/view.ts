@@ -54,7 +54,7 @@ export function stepsOf(journal: Journal, actions: readonly Action[] = journal.a
   })
 }
 
-const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && isOnShow(step)
+export const isPlanStep = (step: RecordStep): boolean => step.origin === 'plan' && step.title !== '' && isOnShow(step)
 
 export function planOf(journal: Journal): RecordStep[] {
   const stopped = journal.steps.findLastIndex(step => step.aside === 'before')

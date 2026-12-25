@@ -10,6 +10,8 @@ Press a step title to open its detail under the step: the whole title, what was 
 
 The words for an action never carry a file name, a command or a count; where its own words do, it reads as `Reading`, `Making changes`, `Running checks` or `Helpers at work`, and a finding that carries one is left out.
 
+While a turn runs, the small model is also asked for plain words about the work, at most 60 times a chat. It gets your request, the step names, what the recent actions were and what the agent last said it was doing and found.
+
 Passwords, keys and tokens in steps, questions, the closing message and the Archive answer become `[hidden]` before they are shown, saved or sent to the small model. When words around a secret had to be hidden from the small model too, the strip never shows green; it says it could not tell. A background task whose description looks secret shows as its type, such as "a command".
 
 Work you hand to another Claude Code session counts as running too. The strip waits on a session it started, by title, and on a session it sent work to. The wait ends when that session writes back, is archived or interrupted, or a status check says it is over. A message to a session that wrote first, or a report you ask for, is not waited on. An answer that never comes keeps the line up until the next status check.
