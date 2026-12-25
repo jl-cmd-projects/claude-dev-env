@@ -52,9 +52,12 @@ async function check(release, findEngine, options) {
     }
 }
 
-async function run(mod, versions, folder) {
+function clearEvidence(folder) {
     mkdirSync(folder, { recursive: true });
     for (const file of readdirSync(folder)) if (EVIDENCE_FILE.test(file)) rmSync(join(folder, file));
+}
+
+async function run(mod, versions, folder) {
     const callsFile = join(mod, CALLS_FILE);
     const calls = existsSync(callsFile) ? JSON.parse(readFileSync(callsFile, 'utf8')) : [];
     const proof = join(folder, 'proof.json');
@@ -91,7 +94,9 @@ else if (command === 'run') {
     const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), 'desktop-app-proof-'));
     let isShown = mods.length > 0;
     if (!isShown) console.error(`No packages/*/${CALLS_FILE} under ${process.cwd()}. Name a mod with --mod <folder>.`);
-    for (const mod of mods) isShown = (await run(mod, values.app, join(out, basename(mod)))) && isShown;
+    const folderFor = mod => join(out, basename(mod));
+    for (const mod of mods) clearEvidence(folderFor(mod));
+    for (const mod of mods) isShown = (await run(mod, values.app, folderFor(mod))) && isShown;
     process.exitCode = isShown ? 0 : 1;
 } else {
     console.error('Usage: verify-desktop-app.mjs <doctor | run [--mod <folder>] [--app <version>]... [--out <folder>]>');
