@@ -92,7 +92,11 @@ def test_edit_that_grows_or_adds_a_section_is_reported_without_a_policy_file() -
     prior_text = section_text("Alpha", 9) + "\n" * 220
     grown = edit_findings(default_policy(), SKILL_PATH, prior_text, prior_text + "x\n", True)
     added = edit_findings(
-        default_policy(), SKILL_PATH, prior_text, section_text("Beta", 7) + "\n" * 200, True
+        default_policy(),
+        SKILL_PATH,
+        prior_text,
+        section_text("Alpha", 9) + section_text("Beta", 7) + "\n" * 200,
+        True,
     )
 
     assert [each.scope for each in grown] == ["file"]
@@ -193,6 +197,32 @@ def test_changed_file_reports_only_prose_findings_its_prior_text_lacked() -> Non
     assert [
         each.scope for each in file_findings(policy, AGENT_PATH, prior_text, prior_text)
     ] == long_line_scopes
+
+
+def test_changed_file_may_reword_or_shorten_a_long_line_its_prior_text_held() -> None:
+    policy = parse_policy(policy_text())
+    prior_text = f"{POINTER_LINE}\n{LONG_LINE}\n{words_text(34)}\n"
+    reworded_line = words_text(33) + " changed"
+    reworded_text = f"{POINTER_LINE}\n{LONG_LINE}\n{reworded_line}\n"
+    shortened_text = f"{POINTER_LINE}\n{LONG_LINE}\n{words_text(30)}\n"
+
+    assert file_findings(policy, AGENT_PATH, reworded_text, prior_text) == ()
+    assert file_findings(policy, AGENT_PATH, shortened_text, prior_text) == ()
+
+
+def test_reordered_and_reworded_long_lines_are_each_held_to_a_prior_line() -> None:
+    policy = parse_policy(policy_text())
+    prior_text = f"{POINTER_LINE}\n{words_text(34)}\n{LONG_LINE}\n"
+    reworded_short = words_text(25) + " changed"
+    reworded_long = words_text(33) + " changed"
+    reordered_text = f"{POINTER_LINE}\n{reworded_short}\n{reworded_long}\n"
+    extra_line = words_text(27) + " extra"
+
+    assert edit_findings(policy, AGENT_PATH, prior_text, reordered_text, False) == ()
+    introduced = edit_findings(
+        policy, AGENT_PATH, prior_text, f"{reordered_text}{extra_line}\n", False
+    )
+    assert len(introduced) == 1
 
 
 def test_claude_file_that_only_imports_agents_md_passes_the_pointer_rule() -> None:

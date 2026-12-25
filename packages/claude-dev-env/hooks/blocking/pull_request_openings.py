@@ -19,7 +19,7 @@ from pathlib import Path
 from blocking import followup_pr_dedupe as dedupe
 from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
-from blocking.merge_review_gate_parts.create_options import all_option_values
+from blocking.merge_review_gate_parts.create_options import last_option_value
 from blocking.merge_review_gate_parts.open_request import (
     OpenRequest,
     ToolOpenCall,
@@ -924,16 +924,20 @@ def opening_from_words(
     folder: str | None,
     command: str,
     all_command_words: tuple[str, ...] = (),
+    exported_repository: str = "",
 ) -> Opening:
     """Return the pull request the options of one create name.
 
+    The last ``--repo``, ``--head`` or ``--base`` counts, as gh reads them. With no
+    ``--repo``, the repository is the exported ``GH_REPO``.
     With no ``--base``, the base is the head branch's ``gh-merge-base`` setting, as gh reads it.
     A ``--body-file`` is read here alone, so a tool or workflow field never names a local file.
     """
-    head = next(iter(all_option_values(all_words, "--head", "H")), "")
-    base = next(iter(all_option_values(all_words, "--base", "B")), "")
+    head = last_option_value(all_words, "--head", "H")
+    base = last_option_value(all_words, "--base", "B")
+    repository = last_option_value(all_words, "--repo", "R") or exported_repository
     all_fields = {
-        "repo": _repository_name(dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS) or ""),
+        "repo": _repository_name(repository),
         "base": base or _merge_base_setting(head, folder),
         "head": head,
         "title": dedupe.title_from_arguments(all_words),
@@ -1079,6 +1083,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
             each_create.folder,
             command,
             each_create.all_command_words,
+            each_create.exported_repository,
         )
         is_readable = each_create.is_head_settled or not moves_branch(command)
         yield opening_in_head_worktree(replace(opening, is_readable=is_readable))

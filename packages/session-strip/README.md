@@ -26,3 +26,5 @@ cd packages/session-strip
 npm install
 npm test
 ```
+
+Each new behaviour adds its events to the random run (`hooks/property.test.tsx`) and its presses to the chaos run (`e2e/chaos.e2e.mjs`).

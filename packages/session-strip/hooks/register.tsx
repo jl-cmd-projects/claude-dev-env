@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FEWEST_ROWS, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
-import type { Event, ToolCall, Work } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import type { Event, Line, ToolCall, Work } from './strip'
 import { movesRow, rowsOf } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
@@ -217,11 +217,9 @@ export const register: Register = on => {
     const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
     const journal = await recorded($)
-    const room = e.props.maxRows - [isArchivable, told].filter(Boolean).length
-    const hasRoom = room > Math.min(FEWEST_ROWS, view(current, e.props.isWorking, room).length)
-    const doing = stands === 'working' && hasRoom && isMidTurn(journal) ? doingOf(journal) : ''
-    const [status, ...lines] = view(current, e.props.isWorking, doing ? room - 1 : room)
-    const question = lines.find(line => line.tone === 'ask')
+    const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
+    const extras = { columns: e.props.bodyColumns, isArchivable, told, doing }
+    const full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const scene = {
       journal,
       isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
@@ -229,22 +227,26 @@ export const register: Register = on => {
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
     }
-    const rowsHeld = [status, ...lines].reduce((sum, line) => sum + rowsTaken(line?.text ?? '', e.props.bodyColumns), doing ? 1 : 0)
-    const free = room - rowsHeld
-    const hasMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) && rowsOf(scene) <= free
+    const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
+    const rowsHeld = full.reduce((sum, line) => sum + (line.tone === 'doing' || line.tone === 'archive' ? 1 : rowsTaken(line.text, e.props.bodyColumns)), 0)
+    const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
+    const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
+    const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
+    const drawLine = (line: Line) =>
+      line.tone === 'archive' ? (
+        <Button key="archive" label={line.text} onPress={() => archive($)} />
+      ) : (
+        <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
+          {line.text}
+        </Text>
+      )
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
-        <Text bold>{status?.text}</Text>
-        {doing && <Text wrap="truncate-end">{doing}</Text>}
-        {question && <Text>{question.text}</Text>}
+        {lines.filter(line => isHeader(line.tone)).map(drawLine)}
         {hasMoves && movesRow({ Box, Text }, scene)}
-        {lines.filter(line => line !== question).map(line => (
-          <Text dimColor={line.tone === 'step'}>{line.text}</Text>
-        ))}
-        {isArchivable && <Button key="archive" label="Archive" onPress={() => archive($)} />}
-        {told && <Text color="warning">{told}</Text>}
+        {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
         {below}
       </Box>
     )

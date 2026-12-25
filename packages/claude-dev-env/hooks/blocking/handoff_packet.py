@@ -21,9 +21,11 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
@@ -152,12 +154,17 @@ def _expanded(reference: str, home: Path) -> Path:
 
 
 def _resolve(reference: str, all_local_roots: Sequence[Path], home: Path) -> Path | None:
+    """Return where a reference sits on this machine, or None when it names no local file.
+
+    A relative path that lands in a git checkout is a repository name and path,
+    so it names no local file.
+    """
     candidate = _expanded(reference, home)
     if candidate.is_absolute():
         return candidate if candidate.exists() else None
     for each_root in all_local_roots:
         rooted = each_root / candidate
-        if rooted.exists():
+        if rooted.exists() and not _is_inside_checkout(rooted):
             return rooted
     return None
 
@@ -184,14 +191,25 @@ def _file_text(location: Path) -> tuple[str | None, str | None]:
     return decoded_text, None
 
 
+def _files_in_directory(directory: str, all_file_names: list[str]) -> Iterator[Path]:
+    for each_name in all_file_names:
+        each_path = Path(directory, each_name)
+        if each_name != GIT_DIRECTORY_NAME and each_path.is_file():
+            yield each_path
+
+
+def _files_under(folder: Path) -> Iterator[Path]:
+    for each_directory, each_folder_names, each_file_names in os.walk(folder):
+        each_folder_names[:] = [
+            each_name for each_name in each_folder_names if each_name != GIT_DIRECTORY_NAME
+        ]
+        yield from _files_in_directory(each_directory, each_file_names)
+
+
 def _named_files(reference: str, location: Path) -> tuple[list[LocalFile], Finding | None]:
     if location.is_file():
         return [LocalFile(reference, location)], None
-    all_files = sorted(
-        each_path
-        for each_path in location.rglob("*")
-        if each_path.is_file() and GIT_DIRECTORY_NAME not in each_path.parts
-    )
+    all_files = sorted(islice(_files_under(location), MAXIMUM_DIRECTORY_FILES + 1))
     if len(all_files) > MAXIMUM_DIRECTORY_FILES:
         return [], Finding(reference, TOO_MANY_FILES_KIND)
     folder_reference = reference.rstrip("/")

@@ -77,7 +77,9 @@ def git_repository() -> Generator[Path]:
     force_rmtree(str(repository_path))
 
 
-def _run_hook(tool_name: str, file_path: Path) -> subprocess.CompletedProcess[str]:
+def _run_hook(
+    tool_name: str, file_path: Path, session_directory: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, HOOK_SCRIPT_PATH],
         input=build_dispatcher_payload(tool_name, file_path),
@@ -85,6 +87,7 @@ def _run_hook(tool_name: str, file_path: Path) -> subprocess.CompletedProcess[st
         text=True,
         timeout=HOOK_RUN_TIMEOUT_SECONDS,
         check=False,
+        cwd=session_directory,
         env=build_fixture_git_environment(),
     )
 
@@ -143,6 +146,79 @@ class TestRuffFixOnNewFiles:
         assert "import os" in tracked_file.read_text(encoding="utf-8")
 
 
+def test_write_outside_any_repository_keeps_the_file_as_written(git_repository: Path) -> None:
+    scratch_file = Path(tempfile.mkdtemp(dir=git_repository.parent)) / "scratch.py"
+    scratch_file.write_text(UNUSED_IMPORT_SOURCE, encoding="utf-8")
+
+    completed_hook = _run_hook("Write", scratch_file)
+
+    assert completed_hook.returncode == 0
+    assert scratch_file.read_text(encoding="utf-8") == UNUSED_IMPORT_SOURCE
+
+
+def test_changed_file_is_reported_to_the_agent(git_repository: Path) -> None:
+    new_file = git_repository / "reported.py"
+    new_file.write_text(UNUSED_IMPORT_SOURCE, encoding="utf-8")
+
+    completed_hook = _run_hook("Write", new_file)
+
+    hook_output = json.loads(completed_hook.stdout)["hookSpecificOutput"]
+    assert hook_output["hookEventName"] == "PostToolUse"
+    assert str(new_file) in hook_output["additionalContext"]
+
+
+def test_file_the_formatter_leaves_alone_adds_no_note(git_repository: Path) -> None:
+    clean_file = git_repository / "clean.py"
+    clean_file.write_text("VALUE = 1\n", encoding="utf-8")
+
+    assert _run_hook("Write", clean_file).stdout == ""
+
+
+@pytest.mark.parametrize("session_folder", [".", "web"])
+@pytest.mark.parametrize("config_folder", [".", "web", "web/source"])
+def test_prettier_runs_from_the_project_that_holds_the_ignore_file(
+    git_repository: Path, session_folder: str, config_folder: str
+) -> None:
+    project_folder = git_repository / "web"
+    source_file = project_folder / "source" / "module.ts"
+    source_file.parent.mkdir(parents=True)
+    source_file.write_text("const a = 1\n", encoding="utf-8")
+    (project_folder / ".prettierignore").write_text("generated/\n", encoding="utf-8")
+    (project_folder / "package.json").write_text("{}", encoding="utf-8")
+    (git_repository / config_folder / ".prettierrc").write_text("{}", encoding="utf-8")
+    bin_folder = project_folder / "node_modules" / ".bin"
+    bin_folder.mkdir(parents=True)
+    project_prettier = bin_folder / "prettier"
+    project_prettier.write_text('#!/bin/sh\npwd -P > "$2"\n', encoding="utf-8")
+    project_prettier.chmod(0o755)
+    if os.name == "nt":
+        (bin_folder / "prettier.cmd").write_text('@echo off\r\ncd > "%~2"\r\n', encoding="utf-8")
+
+    _run_hook("Write", source_file, session_directory=git_repository / session_folder)
+
+    assert source_file.read_text(encoding="utf-8").strip() == str(project_folder.resolve())
+
+
+@pytest.mark.parametrize(
+    ("config_folder", "expected_folder"),
+    [("..", "."), (".", "."), ("web", "web")],
+)
+def test_prettier_folder_without_an_ignore_file_stays_inside_the_repository(
+    git_repository: Path, config_folder: str, expected_folder: str
+) -> None:
+    source_file = git_repository / "web" / "source" / "module.ts"
+    source_file.parent.mkdir(parents=True)
+    config_file = git_repository / config_folder / ".prettierrc"
+    config_file.write_text("{}", encoding="utf-8")
+
+    try:
+        chosen_folder = _load_auto_formatter_module().prettier_working_directory(str(source_file))
+    finally:
+        config_file.unlink()
+
+    assert chosen_folder == (git_repository / expected_folder).resolve()
+
+
 def test_tracked_write_leaves_unused_import_in_place(git_repository: Path) -> None:
     tracked_file = git_repository / "tracked_module.py"
     tracked_file.write_text(UNUSED_IMPORT_SOURCE, encoding="utf-8")
@@ -183,7 +259,7 @@ def test_successful_format_does_not_access_notifications(
     monkeypatch.setitem(sys.modules, "notification_utils", RecordingNotificationModule("notification_utils"))
 
     def report_formatter_success(
-        command: list[str], _file_path: str, _timeout_seconds: int
+        command: list[str], _file_path: str, _timeout_seconds: int, **_options: object
     ) -> tuple[subprocess.CompletedProcess[str], bool]:
         return subprocess.CompletedProcess(command, 0, "", ""), False
 
@@ -299,7 +375,7 @@ def test_prettier_command_uses_windows_npx_and_resolved_file_path(
     captured_commands: list[list[str]] = []
 
     def capture_formatter_command(
-        command: list[str], _file_path: str, _timeout_seconds: int
+        command: list[str], _file_path: str, _timeout_seconds: int, **_options: object
     ) -> tuple[subprocess.CompletedProcess[str], bool]:
         captured_commands.append(command)
         return subprocess.CompletedProcess(command, 0, "", ""), False

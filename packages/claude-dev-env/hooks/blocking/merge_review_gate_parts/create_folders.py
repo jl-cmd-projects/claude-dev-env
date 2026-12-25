@@ -37,7 +37,11 @@ if hooks_directory not in sys.path:
 
 from blocking.followup_pr_dedupe import create_arguments
 from blocking.merge_review_gate_parts.create_options import text_value_indexes
-from blocking.merge_review_gate_parts.folder_state import FolderState, state_after_folder_change
+from blocking.merge_review_gate_parts.folder_state import (
+    FolderState,
+    state_after_folder_change,
+    state_after_repository_export,
+)
 from blocking.merge_review_gate_parts.quoted_lines import (
     expansion_marked_line,
     holds_unquoted_expansion,
@@ -121,6 +125,7 @@ class PlacedCreate:
         is_head_settled: False unless every step before the create and its
             own words are shapes ``settled_steps`` counts as settled, so no
             step may move the head, branch or repository after the gate reads them.
+        exported_repository: The ``GH_REPO`` value the command exports before the create, or empty.
     """
 
     all_arguments: tuple[str, ...]
@@ -129,6 +134,7 @@ class PlacedCreate:
     all_command_words: tuple[str, ...] = field(default=(), compare=False)
     is_plain_words: bool = True
     is_head_settled: bool = True
+    exported_repository: str = ""
 
 
 @dataclass
@@ -441,9 +447,11 @@ def _segment_step(
     walk.is_in_create_words = is_outer_in_create_words
     next_state = _state_after_evaluation(walk, scope, all_readings, depth)
     _settle_segment(walk, scope, all_tokens, operator, create_index)
-    next_state = state_after_folder_change(_without_command_prefixes(all_tokens), next_state)
+    all_command_tokens = _without_command_prefixes(all_tokens)
+    next_state = state_after_folder_change(all_command_tokens, next_state)
+    next_state = state_after_repository_export(all_command_tokens, next_state)
     if (next_state != state and not is_modeled) or _has_unmodeled_folder_word(all_tokens):
-        return FolderState(None, False)
+        return FolderState(None, False, exported_repository=next_state.exported_repository)
     return next_state
 
 
@@ -459,6 +467,7 @@ def _placed_create_index(walk: _Walk, scope: _Scope, all_readings: list[list[str
                 scope.state.is_followed,
                 tuple(each_reading),
                 _are_plain_words(all_arguments, scope),
+                exported_repository=scope.state.exported_repository,
             )
         )
         return len(walk.all_creates) - 1

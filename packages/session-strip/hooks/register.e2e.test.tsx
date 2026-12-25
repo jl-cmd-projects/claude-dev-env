@@ -333,3 +333,86 @@ test('a refused step call leaves the list as it was', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /○ Ship it/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('the now line falls back on conditional steps, strips spelled-out one, and finishes a completed plan', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.' } as never)
+  await $.turn.start({ turnId: 't1', text: 'Fix the signup form on phones.' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix the login button if api.test.ts passes', status: 'in_progress', activeForm: 'Fix the login button if api.test.ts passes' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'in_progress', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Fixing bug/ })).toBeDefined()
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'completed', activeForm: 'Fix one bug' }] } as never)
+  expect(await ui.find({ type: 'Text', text: /Finishing up/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a wrapped question gets enough maxLines at 35 and 45 columns', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const todos = [1, 2, 3, 4].map(n => ({ content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending', activeForm: `Step ${n}` }))
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const cases = [
+    [35, 'Which configuration authentication architecture middleware?', /Which configuration/],
+    [45, 'Should we migrate configuration authentication architecture middleware deployment?', /Should we migrate/],
+  ] as const
+  for (const [bodyColumns, answer, pattern] of cases) {
+    await $.turn.complete({ answer, reason: 'answer' } as never)
+    const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 5, bodyColumns } })
+    const askNode = await ui.find({ type: 'Text', text: pattern })
+    expect(askNode).toBeDefined()
+    expect(Number(askNode?.props?.maxLines)).toBeGreaterThanOrEqual(3)
+    await ui.unmount()
+  }
+})
+
+test('three moves and the goal draw when rows allow, make way when tight, and drop multi-sentence limits', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const text = 'Fix the signup form on phones.'
+  await $.prompt.submit({ text } as never)
+  await $.turn.start({ text, turnId: 't1' } as never)
+  const todos = [
+    { content: 'Find the bug', status: 'in_progress', activeForm: 'Finding the bug' },
+    { content: 'Rebuild the form', status: 'pending', activeForm: 'Rebuilding the form' },
+    { content: 'Test on phones', status: 'pending', activeForm: 'Testing on phones' },
+    { content: 'Tell the team', status: 'pending', activeForm: 'Telling the team' },
+  ]
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const wide = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect(await wide.find({ type: 'Text', text: /Find bug/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /Rebuild form/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /Tell team/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
+  await wide.unmount()
+  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 7, bodyColumns: 120 } })
+  expect(await tight.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeUndefined()
+  expect(await tight.find({ type: 'Text', text: /Tell the team/ })).toBeDefined()
+  await tight.unmount()
+  const constrained = "Delete all the test users. Don't touch the admin account."
+  await $.prompt.submit({ text: constrained } as never)
+  await $.turn.start({ text: constrained, turnId: 't2' } as never)
+  const limited = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect(await limited.find({ type: 'Text', text: /⚑/ })).toBeUndefined()
+  await limited.unmount()
+})
