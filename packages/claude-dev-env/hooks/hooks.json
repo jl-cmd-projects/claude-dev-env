@@ -432,6 +432,11 @@
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/closing_question_gate_bypass.py",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/child_session_logs_prompt.py",
+            "timeout": 10
           }
         ]
       }
