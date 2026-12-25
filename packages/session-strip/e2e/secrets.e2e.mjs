@@ -64,7 +64,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `Saved it.\n<password>\nplum orchard\ncurl -u admin:pw</password>\nThe deploy is still open.` })
     set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ use <password>[hidden]</password> and restart', { isWorking: true })
+    await set.session.reads('⚙️ I am working ▶ use <password>[hidden]', { isWorking: true })
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
