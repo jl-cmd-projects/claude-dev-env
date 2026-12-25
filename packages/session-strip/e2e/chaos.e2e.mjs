@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 
 import { FINISHED, HEADLINES, LEFT } from '../hooks/strip.ts'
-import { until } from './session.mjs'
+import { restIn, until } from './session.mjs'
 import { CURRENT, agent, ask, bash, calls, read, reload, says, stage, todos, watched } from './stage.mjs'
 
 const REQUEST = 'rebuild checkout for phone shoppers #go'
@@ -13,9 +13,11 @@ const LONGEST_DRAWN = 102
 const BROKEN_CHARACTER = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
 const judged = label => () => ({ text: label })
 
-const linesIn = node => {
+const linesIn = (node, skipMoves = false) => {
   if (typeof node === 'string') return node ? [node] : []
-  return Array.isArray(node) ? node.flatMap(linesIn) : linesIn(node?.children ?? [])
+  if (Array.isArray(node)) return node.flatMap(child => linesIn(child, skipMoves))
+  if (skipMoves && node?.props?.key === 'moves') return []
+  return linesIn(node?.children ?? [], skipMoves)
 }
 
 describe('live desktop: things going wrong', { concurrency: 4 }, () => {
@@ -96,7 +98,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     const isWhole = tree => {
       const lines = linesIn(tree)
       assert.deepEqual(lines.filter(line => [...line].length > LONGEST_DRAWN || BROKEN_CHARACTER.test(line)), [])
-      return lines
+      return linesIn(tree, true)
     }
     await set.session.ask(`${REQUEST} ${'🚀 頁面 '.repeat(3000)}`)
     await set.reaches(0, 'SUB1')
@@ -130,7 +132,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     const { input } = permission.request
     set.session.respond(permission, { behavior: 'allow', updatedInput: { ...input, answers: { [input.questions[0].question]: 'Red' } } })
     await set.session.turnEnds(1)
-    assert.doesNotMatch(JSON.stringify(await set.session.drawn(words => words === `${HEADLINES.left} ${steps}`)), leak)
+    assert.doesNotMatch(JSON.stringify(await set.session.drawn((_, tree) => restIn(tree) === `${HEADLINES.left} ${steps}`)), leak)
     await until('the small model to read the closing message', () => set.model.asked.some(request => (request.tools?.length ?? 0) <= 1 && JSON.stringify(request).includes(LEFT)))
     const toldSmall = set.model.asked.filter(request => (request.tools?.length ?? 0) <= 1).map(request => JSON.stringify(request.messages))
     assert.ok(toldSmall.some(words => words.includes('All set, the secret is [hidden]')))

@@ -2,7 +2,7 @@ import type { Action, Journal, ActionKind, Move, ActionOutcome, RecordStatus, Re
 import type { Listed, PlanChange, PlanItem } from './calls.ts'
 import { helperCalled, helperEnded, helperNamed, helperStarted, outcomeWith, withEnd, withHelper } from './helpers.ts'
 import type { HelperEvent } from './helpers.ts'
-import { isFollowUp, isGoAhead, isLong } from './plain.ts'
+import { isFollowUp, isGoAhead, isLong, isNudge } from './plain.ts'
 import { IDENTIFIER, redact } from './redact.ts'
 import { APP_PLAN, EMPTY_JOURNAL, TODO_LIST, addAction, enter, isFromApp, isInHand, isSetAside, isTask, isUnfinishedPlan, openGrouped, taskStepId, withAction, withStep } from './steps.ts'
 
@@ -212,8 +212,9 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
   const isMidPlan = journal.steps.some(isUnfinishedPlan)
   const isSameWork = isFollowUp(event.goal) || (isMidPlan && !isLong(event.request) && !isLong(event.goal))
   if (!event.goal || (journal.goal && !event.isCommand && isSameWork)) {
-    const steps = isGoAhead(event.goal) ? journal.steps : heldBack(journal.steps)
-    return { ...journal, asked: event.isUnclear || isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
+    const steps = isGoAhead(event.goal) && isMidPlan ? journal.steps : heldBack(journal.steps)
+    const isNextTurn = !isMidPlan && journal.ending !== 'none' && !isNudge(event.goal)
+    return { ...journal, ask: journal.ask + Number(isNextTurn), asked: event.isUnclear || isFollowUp(event.goal) ? '' : event.goal, question: '', steps }
   }
   const steps = journal.steps.filter(step => step.origin === 'plan' || (isMidPlan && step.origin === 'past'))
   const carried = steps.map((step): RecordStep => (isMidPlan ? { ...step, isFromLastAsk: true } : { ...step, isFromBefore: true }))
@@ -224,6 +225,7 @@ function prompted(journal: Journal, event: Extract<JournalEvent, { kind: 'prompt
     serial: journal.serial,
     request: event.request,
     goal: event.goal,
+    ...(event.isUnclear ? { isGoalUnclear: true } : {}),
     asked: event.isUnclear ? '' : event.goal,
     steps: carried,
     actions: journal.actions.filter(action => keptIds.has(action.stepId) || action.outcome === 'running'),
@@ -316,7 +318,7 @@ function applied(journal: Journal, handed: JournalEvent): Journal {
     case 'prompted':
       return prompted(journal, event)
     case 'interjected':
-      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', steps: heldBack(journal.steps) }
+      return isGoAhead(event.goal) ? journal : { ...journal, asked: '', doing: '', isGoalUnclear: true, steps: heldBack(journal.steps) }
     case 'turnStarted':
       return turnStarted(journal)
     case 'turnEnded':

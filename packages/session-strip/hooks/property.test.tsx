@@ -118,12 +118,22 @@ async function anyEvent($: Engine, random: Random): Promise<void> {
   } else await $.tool.call(anyCall(random) as never)
 }
 
-function stringsIn(node: unknown): string[] {
+const isMoves = (node: unknown): boolean => typeof node === 'object' && node !== null && (node as Node).props?.['key'] === 'moves'
+
+function stringsIn(node: unknown, skipMoves = false): string[] {
   if (typeof node === 'string') return node ? [node] : []
-  if (Array.isArray(node)) return node.flatMap(stringsIn)
+  if (Array.isArray(node)) return node.flatMap(child => stringsIn(child, skipMoves))
   if (typeof node !== 'object' || node === null) return []
   const held = node as Node
-  return held.type === 'Button' ? [String(held.props?.['label'] ?? '')] : stringsIn(held.children ?? [])
+  if (skipMoves && isMoves(held)) return []
+  return held.type === 'Button' ? [String(held.props?.['label'] ?? '')] : stringsIn(held.children ?? [], skipMoves)
+}
+
+function movesIn(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(movesIn)
+  if (typeof node !== 'object' || node === null) return []
+  const held = node as Node
+  return isMoves(held) ? stringsIn(held) : movesIn(held.children ?? [])
 }
 
 const isHeadline = (line: string | undefined): boolean => (Object.values(HEADLINES) as unknown[]).includes(line) || /^⏳ Waiting on: \S/.test(line ?? '')
@@ -139,13 +149,17 @@ for (const seed of SEEDS)
       const props = { hasSurvey: false, isCollapsed: false, isWorking: random.below(3) === 0, maxRows, bodyColumns: 100, scroll: { offset: 0, bodyRows: maxRows }, view: {} }
       const ui = await $.ui.mount({ plugin: 'session-strip', component: 'AbovePrompt', surface: random.pick(SURFACES), props })
       const check = async (): Promise<void> => {
-        const lines = stringsIn(await ui.drawn())
-        const held = Object.entries({ screen: lines, saved: [...world.stored], record: journalOf(world), 'small model': world.asked })
+        const drawn = await ui.drawn()
+        const all = stringsIn(drawn)
+        const lines = stringsIn(drawn, true)
+        const moves = movesIn(drawn)
+        const held = Object.entries({ screen: all, saved: [...world.stored], record: journalOf(world), 'small model': world.asked })
         expect({ where, leaks: held.filter(([, kept]) => JSON.stringify(kept).includes(CANARY)).map(([place]) => place) }).toEqual({ where, leaks: [] })
         expect({ where, isHeadline: isHeadline(lines[0]), lines }).toEqual({ where, isHeadline: true, lines })
-        expect({ where, spoiled: lines.filter(line => SPOILED.test(line) || [...line].length > LONGEST_DRAWN) }).toEqual({ where, spoiled: [] })
+        expect({ where, spoiled: all.filter(line => SPOILED.test(line) || [...line].length > LONGEST_DRAWN) }).toEqual({ where, spoiled: [] })
         expect({ where, isFitting: lines.length <= maxRows, lines }).toEqual({ where, isFitting: true, lines })
         expect({ where, current: lines.filter(line => line.startsWith('▶')).length <= 1 }).toEqual({ where, current: true })
+        expect({ where, currentMove: moves.filter(line => line === '▶').length <= 1 }).toEqual({ where, currentMove: true })
       }
       await check()
       if (await ui.find({ key: 'archive' })) {

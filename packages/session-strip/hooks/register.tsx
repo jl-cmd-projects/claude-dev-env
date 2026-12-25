@@ -1,15 +1,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
-import type { Event, ToolCall, Work } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import type { Event, Line, ToolCall, Work } from './strip'
+import { movesRow, rowsOf } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
 import { forget, hasSetAside, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteTurn, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
-import { doingOf, isMidTurn } from './view.ts'
+import { doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
@@ -216,20 +217,35 @@ export const register: Register = on => {
     const told = redact(await read($, notice))
     const journal = await recorded($)
     const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
-    const lines = view(current, e.props.isWorking, e.props.maxRows, { columns: e.props.bodyColumns, isArchivable, told, doing })
+    const extras = { columns: e.props.bodyColumns, isArchivable, told, doing }
+    const full = view(current, e.props.isWorking, e.props.maxRows, extras)
+    const scene = {
+      journal,
+      isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
+      isDone: stands === 'done',
+      columns: e.props.bodyColumns,
+      isTerminal: e.surface === 'terminal',
+    }
+    const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
+    const rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
+    const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
+    const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
+    const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
+    const drawLine = (line: Line) =>
+      line.tone === 'archive' ? (
+        <Button key="archive" label={line.text} onPress={() => archive($)} />
+      ) : (
+        <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
+          {line.text}
+        </Text>
+      )
     const below = await next(e)
 
     return (
       <Box flexDirection="column">
-        {lines.map(line =>
-          line.tone === 'archive' ? (
-            <Button key="archive" label={line.text} onPress={() => archive($)} />
-          ) : (
-            <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
-              {line.text}
-            </Text>
-          ),
-        )}
+        {lines.filter(line => isHeader(line.tone)).map(drawLine)}
+        {hasMoves && movesRow({ Box, Text }, scene)}
+        {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
         {below}
       </Box>
     )

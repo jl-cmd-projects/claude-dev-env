@@ -82,7 +82,12 @@ function wordsOf(node) {
   return children.flatMap(wordsOf)
 }
 
+const isMoves = node => node?.type === 'Box' && node.props?.key === 'moves'
+const besideMoves = node => (Array.isArray(node) ? node.filter(each => !isMoves(each)).map(besideMoves) : node?.children ? { ...node, children: besideMoves(node.children) } : node)
+
 export const textIn = tree => wordsOf(tree).join(' ').replace(/\s+/g, ' ').trim()
+export const movesIn = tree => textIn(nodesOf(tree).filter(isMoves))
+export const restIn = tree => textIn(besideMoves(tree))
 
 export function nodesOf(node, found = []) {
   if (!node || typeof node !== 'object') return found
@@ -203,8 +208,9 @@ export async function startSession({ defer, model, plugins = [PLUGIN], box = san
       await session.press(button)
       return session.render(options)
     },
-    row: async options => textIn(await session.render(options)),
-    reads: (row, options) => session.drawn(words => words === row, options, `the row "${row}"`),
+    row: async options => restIn(await session.render(options)),
+    reads: (row, options) => session.drawn((_, tree) => restIn(tree) === row, options, `the row "${row}" beside the moves`),
+    moves: (row, options) => session.drawn((_, tree) => movesIn(tree) === row, options, `the moves "${row}"`),
     async drawn(predicate, options = {}, what = 'the drawing') {
       checkLoaded()
       let last = null

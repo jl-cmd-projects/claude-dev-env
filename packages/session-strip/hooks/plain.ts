@@ -183,6 +183,7 @@ function isAmount(words: readonly string[], index: number): boolean {
   return isCount(words, index) || (word === 'of' && isAfter) || (ROUGHLY.test(word) && isBefore) || (LINK.test(word) && isAfter && isBefore)
 }
 
+const uncounted = (words: readonly string[]): string[] => words.filter((_, index) => !isAmount(words, index))
 const rawWords = (said: string): string[] => said.replace(PLEASANTRY, '').replace(TRAILING_MARK, '').split(/\s+/)
 const isSmall = (word: string, index: number, all: readonly string[]): boolean => word === '' || (index < all.length - 1 && DROPPED.has(word.toLowerCase()))
 const fewWordsOf = (said: string, most: number): string => capitalized(cutToFit(rawWords(said).filter((word, index, all) => !isSmall(word, index, all) && !isAmount(all, index)), most))
@@ -337,13 +338,15 @@ function isReport(said: string): boolean {
 
 export const isNews = (said: string): boolean => NUDGE.test(said) || isReport(said)
 
+const FOR_ME = /^((?:build|compile|create|design|draft|draw|find|generate|make|prepare|write) )(?:me|us) (?=(?:a|an|some|the)\b)(?!an? (?:\w+ )?(?:admin|administrator|editor|member|moderator|owner|user)\b)/i
+
 type Order = { asked: string; object: readonly string[]; isClear: boolean }
 
 function orderIn(said: string): Order | null {
   const opening = redact(said).replace(CURLY_APOSTROPHE, "'").trim().replace(PAST_NUDGE, '').split(SENTENCE_END)[0] ?? ''
   const body = opening.replace(OPENING_WORD, '')
   const [head = '', ...others] = body.replace(PLEASANTRY, '').split(/,\s/)
-  const asked = isStatement(others.join(', ')) ? head : [head, ...others].join(', ')
+  const asked = (isStatement(others.join(', ')) ? head : [head, ...others].join(', ')).replace(FOR_ME, '$1')
   const [verb = '', ...object] = asked.split(/\s+/).filter(Boolean)
   const isPolite = PLEASANTRY.test(body)
   const isTold = !ASKED_FOR.test(body) && ALSO_NOUNS.has(verb.toLowerCase()) && !DETERMINER.test(object[0] ?? '') && HAPPENS.test(asked)
@@ -365,7 +368,7 @@ function startsWorkOf(order: Order | null): boolean {
   return thing !== '' && !isNounPair && !CONNECTORS.has(thing) && !CHAT_OBJECTS.has(thing)
 }
 
-const isNudge = (said: string): boolean => NUDGE.test(said.trim())
+export const isNudge = (said: string): boolean => NUDGE.test(said.trim())
 
 const SAME_WORK = new Set('a all and another any approach best both change changes closer code commit deeper different done else first fix fixes further idea implementation into it last look main merge more my next on one option our out plan please push second something start started step steps that the them these thing things this those to try two up way why work your'.split(' '))
 
@@ -438,6 +441,7 @@ export function shortRequest(said: string, most: number): string {
   const asked = instruction(said)
   if (!asked) return ''
   const safe = redact(asked)
-  const short = cutToFit(untechnical(safe, asked), most)
-  return short && !isWider(safe, asked, short) ? short : ''
+  const words = uncounted(untechnical(safe, asked))
+  const whole = words.join(' ')
+  return [cutToFit(words, most), whole].find(short => short && !isWider(safe, asked, short) && !losesMeaning(said, short)) ?? ''
 }

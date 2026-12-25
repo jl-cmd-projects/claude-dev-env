@@ -4,7 +4,7 @@ import type { ActionKind, Journal } from '../types'
 import { record } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
 import { movesOf, needsMoves, stepMarksOf } from './moves.ts'
-import { requestWords, wantedSentence } from './plain.ts'
+import { isUnclearAsk, requestWords, shortRequest, wantedSentence } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import { doingOf, goalOf } from './view.ts'
 
@@ -17,7 +17,7 @@ const asked = (said: string, isCommand = false): JournalEvent => {
   return { kind: 'prompted', goal: wantedSentence(words, LONGEST_GOAL), request: words, isCommand }
 }
 const planned = (...items: [string, string][]): JournalEvent => ({ kind: 'planned', items: items.map(([title, status]) => ({ title, status })), isTodoList: false })
-const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: 'Read login.ts', place: 'Code', attempt: id })
+const acted = (shape: ActionKind, id: string): JournalEvent => ({ kind: 'actionStarted', id, shape, label: shape === 'run' ? 'Run the tests' : 'Read login.ts', place: 'Code', attempt: id })
 const labels = (journal: Journal): string[] => movesOf(journal, true).map(move => move.label)
 const marks = (journal: Journal, isWorking = true): string[] => movesOf(journal, isWorking).map(move => move.mark)
 
@@ -85,6 +85,7 @@ test('a command, a file, a count or a chat message never names a move or the goa
   const named = { 'Fix 3 failing tests': 'Fix failing tests', 'Fix the last 20 commits': 'Fix last commits', 'Fix 2 bugs and 3 typos': 'Fix bugs', 'Fix the 3 failing tests': 'Fix failing tests', 'Read the 2 notes on pricing': 'Read notes', 'Spot check 10 rows': 'Spot check rows', 'Load test 4 servers': 'Load test servers', 'Then fix 3 tests': 'Then fix tests', 'Close 412': 'Close 412', 'Fix all 12 broken pages': 'Fix all broken', 'Run all 42 tests': 'Run all tests', 'Fix 12 of 40 links': 'The whole job', 'Close 5 of the 7 tickets': 'The whole job', 'Fix 3 of the failing tests': 'Fix failing tests', 'Task 1: Read signup code': 'Read signup code', 'Fix login - urgent': 'Fix login', 'Move to Python 3 now': 'Move to Python', 'Fix page not loading on phones': 'Fix page', 'Verify nothing is broken': 'The whole job', 'Remove all but the last entry': 'The whole job' }
   for (const [title, name] of Object.entries(named)) expect([title, ...labels(run([planned([title, 'in_progress'])]))]).toEqual([title, name])
   expect(goalOf(run([asked('Run a sale on the pricing page')]))).toBe('Run a sale on the pricing page')
+  expect(['Build me a pricing page', 'Write us the landing page'].map(said => goalOf(run([asked(said)])))).toEqual(['Build a pricing page', 'Write the landing page'])
 })
 
 test('a check that something works keeps its name', () => {
@@ -168,7 +169,7 @@ test('with no plan the moves are three different actions that follow the work', 
   expect(marks(changed)).toEqual(['done', 'now', 'planned'])
   const checked = run([acted('run', 'e')], changed)
   expect(marks(checked)).toEqual(['done', 'done', 'now'])
-  expect(marks(checked, false)).toEqual(['done', 'done', 'done'])
+  expect(marks(checked, false)).toEqual(['done', 'done', 'planned'])
   expect(movesOf(checked, true).map(move => move.steps.map(step => step.actions.map(action => action.id)))).toEqual([[['a', 'b']], [['c', 'd']], [['e']]])
   expect(movesOf(checked, true).map(stepMarksOf)).toEqual([['done'], ['done'], ['now']])
   expect(movesOf(start, true).map(stepMarksOf)).toEqual([['now'], ['planned'], ['planned']])
@@ -199,7 +200,7 @@ test('names from the small model replace the three actions only when they share 
 
 const GOALS: Record<string, string> = {
   'Fix the signup form': 'Fix the signup form',
-  'Can you make the whole checkout page load much faster for people on phones?': 'make the whole checkout page load much faster',
+  'Can you make the whole checkout page load much faster for people on phones?': 'make the whole checkout page load much faster for people on phones',
   'Fix the login page, it is broken': 'Fix the login page',
   'Add red, green and blue buttons': 'Add red, green and blue buttons',
   'Find what is slow on the home page': 'Find what is slow on the home page',
@@ -593,6 +594,21 @@ test('a request that was cut short ends with the mark that says so', () => {
   const line = doingOf(run([{ kind: 'prompted', request: said, goal: `${said.slice(0, 129)}…`, isCommand: false }]))
   expect(line.startsWith('Removing accounts')).toBe(true)
   expect(line.endsWith('…')).toBe(true)
+})
+
+test('a second sentence that limits a request drops the goal instead of showing only the first sentence', () => {
+  for (const said of ["Delete all the test users. Don't touch the admin account.", 'Delete the old invoices. Keep the ones from 2024.']) {
+    const words = requestWords(said, false)
+    const goal = wantedSentence(words, LONGEST_GOAL)
+    expect(isUnclearAsk(words, goal)).toBe(true)
+    expect(shortRequest(words, 8)).toBe('')
+    expect(goalOf(run([{ kind: 'prompted', goal, request: words, isCommand: false, isUnclear: isUnclearAsk(words, goal) }]))).toBe('')
+  }
+  const kept = 'Remove all the old users but keep the admins.'
+  const words = requestWords(kept, false)
+  const goal = wantedSentence(words, LONGEST_GOAL)
+  expect(isUnclearAsk(words, goal)).toBe(false)
+  expect(goalOf(run([{ kind: 'prompted', goal, request: words, isCommand: false, isUnclear: isUnclearAsk(words, goal) }]))).toBe('Remove all the old users but keep the admins')
 })
 
 test('conditional step shortening falls back and spelled-out one is stripped', () => {

@@ -379,3 +379,40 @@ test('a wrapped question gets enough maxLines at 35 and 45 columns', async ($, o
     await ui.unmount()
   }
 })
+
+test('three moves and the goal draw when rows allow, make way when tight, and drop multi-sentence limits', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const text = 'Fix the signup form on phones.'
+  await $.prompt.submit({ text } as never)
+  await $.turn.start({ text, turnId: 't1' } as never)
+  const todos = [
+    { content: 'Find the bug', status: 'in_progress', activeForm: 'Finding the bug' },
+    { content: 'Rebuild the form', status: 'pending', activeForm: 'Rebuilding the form' },
+    { content: 'Test on phones', status: 'pending', activeForm: 'Testing on phones' },
+    { content: 'Tell the team', status: 'pending', activeForm: 'Telling the team' },
+  ]
+  await $.tool.call({ tool: 'TodoWrite', todos } as never)
+  const wide = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect(await wide.find({ type: 'Text', text: /Find bug/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /Rebuild form/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /Tell team/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
+  await wide.unmount()
+  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 7, bodyColumns: 120 } })
+  expect(await tight.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeUndefined()
+  expect(await tight.find({ type: 'Text', text: /Tell the team/ })).toBeDefined()
+  await tight.unmount()
+  const constrained = "Delete all the test users. Don't touch the admin account."
+  await $.prompt.submit({ text: constrained } as never)
+  await $.turn.start({ text: constrained, turnId: 't2' } as never)
+  const limited = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 10, bodyColumns: 120 } })
+  expect(await limited.find({ type: 'Text', text: /⚑/ })).toBeUndefined()
+  await limited.unmount()
+})
