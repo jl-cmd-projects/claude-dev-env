@@ -23,7 +23,7 @@ You need 64-bit Ubuntu 24.04 or later, such as a cloud session, with `claude` an
 node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" doctor
 ```
 
-Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing. It does not check the app's libraries or the emoji font. [Install the programs](reference/driver.md#install-the-programs) gives the command that adds them all.
+Continue when it prints `Doctor command: ready`. It changes nothing, and it names each program that is missing. It does not check the app's libraries or the emoji font. The command in [Install the programs](reference/driver.md#install-the-programs) adds all of these except `claude`.
 
 ## Drive
 
