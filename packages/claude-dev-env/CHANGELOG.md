@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.223.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.0...claude-dev-env-v8.223.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **installer:** keep saved plugin options when a store is rebuilt ([#3257](https://github.com/jl-cmd-projects/claude-dev-env/issues/3257)) ([94cbbb1](https://github.com/jl-cmd-projects/claude-dev-env/commit/94cbbb1c7666b5a87de4b47ceaf80e024cf14a05))
+
 ## [8.223.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.222.5...claude-dev-env-v8.223.0) (2026-12-25)
 
 
