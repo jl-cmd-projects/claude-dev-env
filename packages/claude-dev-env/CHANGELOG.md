@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.221.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.1...claude-dev-env-v8.221.2) (2026-12-25)
+
+
+### Refactoring
+
+* **session-strip:** word the question for the small model and pace it ([#3271](https://github.com/jl-cmd-projects/claude-dev-env/issues/3271)) ([3d6eda1](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d6eda1206b902e328e417effdb3e11f752d6654))
+
 ## [8.221.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.221.0...claude-dev-env-v8.221.1) (2026-12-25)
 
 
