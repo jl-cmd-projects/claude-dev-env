@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.225.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.224.0...claude-dev-env-v8.225.0) (2026-12-25)
+
+
+### Features
+
+* **session-strip:** press a move to open its steps (step 06) ([#3315](https://github.com/jl-cmd-projects/claude-dev-env/issues/3315)) ([f027412](https://github.com/jl-cmd-projects/claude-dev-env/commit/f0274124bbd8f0ae39153a6ac023f2bfb5d2aac7))
+
 ## [8.224.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.223.6...claude-dev-env-v8.224.0) (2026-12-25)
 
 
