@@ -198,6 +198,7 @@
     "a command that starts no turn shows no old request",
     "a count never reaches the line",
     "a chat message is never the line",
+    "\"${said}\" after a request does not bring the old request back",
     "control characters, a command and a file name never reach the line"
   ] },
   { "behaviour": "in a short window the line goes before the current step does", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": ["in a short window the line goes before the current step does"] },

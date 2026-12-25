@@ -7,6 +7,7 @@ export const EMPTY_JOURNAL: Journal = {
   ask: 0,
   request: '',
   goal: '',
+  asked: '',
   adds: '',
   moves: [],
   now: { sentence: '', age: 0 },

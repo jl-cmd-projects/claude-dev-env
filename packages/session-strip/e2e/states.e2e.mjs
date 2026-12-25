@@ -93,7 +93,7 @@ export const register: Register = on => {
 const oldRecord = (...steps) => {
   const planned = record(EMPTY_JOURNAL, { kind: 'planned', items: steps.map(([title, status]) => ({ title, status })), isTodoList: false })
   return oldSteps(...steps)
-    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-1' })\nconst steps`)
+    .replace('const steps', `const journal = atom({ plugin: 'session-strip', key: 'journal' } as const, ${JSON.stringify(EMPTY_JOURNAL)}, { shape: 'journal-2' })\nconst steps`)
     .replace('    return next(e)', `    await update($, journal, () => (${JSON.stringify(planned)}))\n    return next(e)`)
 }
 

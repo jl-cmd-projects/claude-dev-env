@@ -54,7 +54,7 @@ export function doingOf(journal: Journal): string {
   if (journal.steps.some(isPlanStep) && journal.steps.every(step => step.status === 'completed')) return FINISHING
   const current = journal.steps.find(step => step.id === journal.currentStepId && step.status === 'in_progress')
   const title = unspoken(current?.title ?? '').replace(PLACE_IN_PLAN, '')
-  const asked = instruction(journal.goal || journal.request)
+  const asked = instruction(journal.asked)
   const said = [unspoken(journal.doing), doing(title) || title, doing(asked)]
   return said.map(words => bigPicture(words, NOW_WORDS)).find(Boolean) ?? WORKING
 }

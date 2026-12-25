@@ -112,17 +112,22 @@ function cutToFit(words: readonly string[], most: number): string {
   return isHollow(kept) ? '' : kept.join(' ').replace(TRAILING_MARK, '')
 }
 
+const COUNTED = /^\d[\d,]*[km]?\+?$/i
+const MEASURE = /^(?:second|minute|hour|day|week|month|year|pixel|point|percent)s?\W*$/i
+const COUNT_WORD = /^(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen)$/i
+
 const isVerb = (word = ''): boolean => VERBS.has(word.toLowerCase()) || isUnderWay(word)
 
 function countsMany(words: readonly string[]): boolean {
   const end = words.findIndex(isJoining)
-  return /[^su]s\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
+  return /(?:[^su]s|people|children)\W*$/i.test(words[(end === -1 ? words.length : end) - 1] ?? '')
 }
 
 function isCount(words: readonly string[], index: number): boolean {
-  if (!/^\d+$/.test(words[index] ?? '') || index === words.length - 1) return false
-  const isAfterArticle = ARTICLES.has(words[index - 1]?.toLowerCase() ?? '')
-  return isAfterArticle ? countsMany(words.slice(index + 1)) : isVerb(words[words[index - 1] === 'all' ? index - 2 : index - 1])
+  const word = words[index] ?? ''
+  if (index === words.length - 1 || MEASURE.test(words[index + 1] ?? '') || !(COUNTED.test(word) || COUNT_WORD.test(word))) return false
+  const isAfterVerb = COUNTED.test(word) && isVerb(words[words[index - 1] === 'all' ? index - 2 : index - 1])
+  return isAfterVerb || countsMany(words.slice(index + 1))
 }
 
 export function fewWords(said: string, most: number): string {
