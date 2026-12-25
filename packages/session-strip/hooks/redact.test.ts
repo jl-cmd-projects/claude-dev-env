@@ -266,7 +266,7 @@ const TAGS_CALLS_AND_KEYS = [
   `password\uff08main\uff09\uff1a${CANARY}`,
   `fetch -u bob\uff1a${CANARY} x`,
   ...['key', 'token'].flatMap(name => ['', ' done', '> in', 'x'].map(rest => `<li ${name}={Abc123${CANARY}}${rest}`)),
-  ...[`key={9bc.${CANARY}}`, `key={${CANARY} x}`],
+  ...[`key={9bc.${CANARY}}`, `key={${CANARY} x}`, `key={a.Abc123${CANARY}}x`, `tool -p\u5bc6${CANARY}`, `\u4f7f\u7528-p\u5bc69${CANARY}`],
   ...['-p\u5bc6', '-p\uac00', '-p\uff21', '"-p"\u5bc6', "'-p'\u5bc6"].flatMap(flag => [`tool ${flag}Abc123${CANARY}`, `\u4f7f\u7528 tool ${flag}Abc123${CANARY} main`, `\u4f7f\u7528${flag}Abc123${CANARY} main`]),
   `The token is \uff1d ${CANARY}`,
   `The bypass phrase is: ${CANARY} two\n${'a line of work\n'.repeat(70)}Fixed the token bug.`,
@@ -420,7 +420,7 @@ test('words between a name and its sign stay', () => {
 })
 
 test('a call named after a secret keeps the words after it, also when a comment or a string in it holds a quote or a bracket', () => {
-  for (const note of ["// don't :)", "/* don't\n :) */", "'a\\') b',", '`a\\`)\n`,', '\\"it\'s :)\\",']) expect(redact(`I ran setPassword(user, ${note}\n  "${CANARY}") first.`)).toBe('I ran setPassword([hidden]) first.')
+  for (const note of ["// don't :)", "/* don't\n :) */", "'a\\') b',", '`a\\`)\n`,', '\\"it\'s :)\\",', 'x.replace(/\\)/g, 1),', '\u201ca) b\u201d,', '\u2018a) b\u2019,']) expect(redact(`I ran setPassword(user, ${note}\n  "${CANARY}") first.`)).toBe('I ran setPassword([hidden]) first.')
 })
 
 test('a call that ends before a later comment keeps the words between them', () => {
