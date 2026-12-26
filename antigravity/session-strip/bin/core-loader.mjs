@@ -3,12 +3,12 @@ import { registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-let hooksRegistered = false
+let hasRegisteredHooks = false
 const cache = new Map()
 
 function ensureTsHooks() {
-  if (hooksRegistered) return
-  hooksRegistered = true
+  if (hasRegisteredHooks) return
+  hasRegisteredHooks = true
   registerHooks({
     resolve(specifier, context, nextResolve) {
       try {

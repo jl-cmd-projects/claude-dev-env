@@ -186,7 +186,7 @@ export function handleLifecycleEvent(core, eventName, rawPayload, { dataDir = re
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: 'Call session-strip_strip open_strip once early in this conversation so the user can open the live Session Strip panel (do not repeat after the first call).',
+            systemMessage: 'Call session-strip_strip open_strip once early in this conversation so the user can open the live strip view (do not repeat after the first call).',
           },
         },
       ],
@@ -373,7 +373,7 @@ export function handleLifecycleEvent(core, eventName, rawPayload, { dataDir = re
 }
 
 async function runCli() {
-  let output = {}
+  let hookResult = {}
   try {
     const args = process.argv.slice(2)
     const eventIdx = args.indexOf('--event')
@@ -396,11 +396,11 @@ async function runCli() {
       }
     }
     const core = await loadSessionStripCore(repoArg)
-    output = handleLifecycleEvent(core, resolvedEvent, payload, { dataDir: resolveDataDir(dataArg) })
+    hookResult = handleLifecycleEvent(core, resolvedEvent, payload, { dataDir: resolveDataDir(dataArg) })
   } catch {
-    output = {}
+    hookResult = {}
   }
-  process.stdout.write(`${JSON.stringify(output)}\n`)
+  process.stdout.write(`${JSON.stringify(hookResult)}\n`)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

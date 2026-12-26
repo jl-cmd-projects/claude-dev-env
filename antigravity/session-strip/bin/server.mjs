@@ -29,7 +29,7 @@ const TOOLS = [
   {
     name: 'open_strip',
     title: 'Session Strip',
-    description: 'Open the live Session Strip panel showing current conversation progress, moves, action dots, hover popovers, drill-down details, and all-session overview.',
+    description: 'Open the live strip view showing current conversation progress, moves, action dots, hover popovers, drill-down details, and all-session overview.',
     inputSchema: {
       type: 'object',
       properties: { conversationId: conversationIdProperty },
@@ -204,28 +204,28 @@ async function handleRequest(msg) {
       if (toolArgs.viewMode === 'single' || toolArgs.viewMode === 'overview') {
         updateUiPrefs(dataDir, { viewMode: toolArgs.viewMode })
       }
-      const data = buildPayload(conversationId)
-      return reply(id, jsonResult(data, `${data.current.headline}${data.current.goal ? ` — ${data.current.goal}` : ''}`))
+      const payload = buildPayload(conversationId)
+      return reply(id, jsonResult(payload, `${payload.current.headline}${payload.current.goal ? ` — ${payload.current.goal}` : ''}`))
     }
 
     if (name === 'session_strip_action') {
       if (toolArgs.action === 'setViewMode') {
         updateUiPrefs(dataDir, { viewMode: toolArgs.viewMode === 'overview' ? 'overview' : 'single' })
-        const data = buildPayload(conversationId)
-        return reply(id, jsonResult(data, `Switched to ${data.viewMode} view.`))
+        const payload = buildPayload(conversationId)
+        return reply(id, jsonResult(payload, `Switched to ${payload.viewMode} view.`))
       }
       if (toolArgs.action === 'selectConversation') {
         const picked = sanitizeConversationId(toolArgs.targetConversationId) ?? conversationId
         updateUiPrefs(dataDir, { viewMode: 'single', selectedConversationId: picked })
-        const data = buildPayload(picked)
-        return reply(id, jsonResult(data, `Selected conversation ${picked}.`))
+        const payload = buildPayload(picked)
+        return reply(id, jsonResult(payload, `Switched view to ${picked}.`))
       }
       updateSession(core, dataDir, conversationId, current => ({
         ...current,
         drill: applyDrillAction(core, current.drill, toolArgs),
       }))
-      const data = buildPayload(conversationId)
-      return reply(id, jsonResult(data, `Applied ${toolArgs.action}.`))
+      const payload = buildPayload(conversationId)
+      return reply(id, jsonResult(payload, `Applied ${toolArgs.action}.`))
     }
 
     if (name === 'session_strip_archive') {
@@ -241,8 +241,8 @@ async function handleRequest(msg) {
           notice: restore ? 'Session restored.' : 'Session archived.',
         }
       })
-      const data = buildPayload(conversationId)
-      return reply(id, jsonResult(data, data.current.notice))
+      const payload = buildPayload(conversationId)
+      return reply(id, jsonResult(payload, payload.current.notice))
     }
 
     return fail(id, -32601, `Unknown tool: ${name}`)

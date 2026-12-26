@@ -55,7 +55,7 @@ function copyBundle() {
 
 async function checkLiveServer() {
   const { ANTIGRAVITY_LS_ADDRESS: addr, ANTIGRAVITY_CSRF_TOKEN: csrf } = process.env
-  if (!addr || !csrf || skipLive) return { checked: false, loaded: false }
+  if (!addr || !csrf || skipLive) return { checked: false, loaded: false, plugins: [] }
   const rpc = (endpoint, body = {}) =>
     fetch(`http://${addr}/exa.language_server_pb.LanguageServerService/${endpoint}`, {
       method: 'POST',
@@ -85,8 +85,8 @@ if (uninstall) {
 const initial = statOf(targetDir)
 if (checkOnly) {
   const fail = msg => { console.error(`FAIL: ${msg}`); process.exit(1) }
-  if (!initial) fail(`${targetDir} does not exist. Run: node antigravity/session-strip/install.mjs`)
-  if (initial.isSymbolicLink()) fail(`${targetDir} is a symlink. Run node antigravity/session-strip/install.mjs to install a directory.`)
+  if (!initial) fail(`${targetDir} does not exist. Run the plugin installer first.`)
+  if (initial.isSymbolicLink()) fail(`${targetDir} is a symlink. Re-run the plugin installer to copy a directory.`)
   for (const rel of [...FILES, 'mcp_config.json']) {
     if (!existsSync(join(targetDir, rel))) fail(`missing ${rel} in ${targetDir}`)
   }

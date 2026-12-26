@@ -38,12 +38,12 @@ function readJson(file, fallback) {
 
 function writeJsonAtomic(file, value) {
   mkdirSync(resolve(file, '..'), { recursive: true })
-  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  const tempPath = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   try {
-    writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8')
-    renameSync(tmp, file)
+    writeFileSync(tempPath, JSON.stringify(value, null, 2), 'utf8')
+    renameSync(tempPath, file)
   } catch (error) {
-    try { unlinkSync(tmp) } catch {}
+    try { unlinkSync(tempPath) } catch {}
     throw error
   }
 }
@@ -53,23 +53,23 @@ function withFileLock(file, fn) {
   const lockPath = `${file}.lock`
   const owner = `${process.pid}:${randomBytes(8).toString('hex')}`
   const deadline = Date.now() + LOCK_TIMEOUT_MS
-  let acquired = false
-  while (!acquired) {
+  let hasLock = false
+  while (!hasLock) {
     try {
       const fd = openSync(lockPath, 'wx')
       try { writeFileSync(fd, owner, 'utf8') } finally { closeSync(fd) }
-      acquired = true
+      hasLock = true
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
       try {
         const stat = statSync(lockPath)
         const holder = readFileSync(lockPath, 'utf8')
         const holderPid = Number.parseInt(holder.split(':')[0] ?? '', 10)
-        let holderAlive = true
+        let isHolderAlive = true
         if (Number.isInteger(holderPid) && holderPid > 0) {
-          try { process.kill(holderPid, 0) } catch (killErr) { holderAlive = killErr?.code !== 'ESRCH' }
+          try { process.kill(holderPid, 0) } catch (killErr) { isHolderAlive = killErr?.code !== 'ESRCH' }
         }
-        if (!holderAlive || Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+        if (!isHolderAlive || Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
           if (readFileSync(lockPath, 'utf8') === holder) unlinkSync(lockPath)
           continue
         }
