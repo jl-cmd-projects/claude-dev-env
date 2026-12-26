@@ -104,11 +104,20 @@ const GROUP_LENGTHS = [4, 5, 6, 7, 8]
 const FOUR_EQUAL_GROUPS = `[^\\n]{0,400}?(?<!${LETTER})(?:${[3, ...GROUP_LENGTHS].map(length => equalGroups(length, 3)).join('|')})`
 const ONLY_EQUAL_GROUPS = `[*\`]{0,3}${GAP}{0,200}(?:${GROUP_LENGTHS.map(length => equalGroups(length, 2)).join('|')})[.,;!?)]{0,3}${GAP}{0,200}(?:\\n|$)`
 const PLAIN_WORDS = `(?=[*\`]{0,3}${GAP}{0,200}${PLAIN_WORD}(?:${GAP}{1,3}(?:[&\\u2013\\u2014-]${GAP}{1,3})?${PLAIN_WORD})+${GAP}{0,200}${CUT_SHORT}${GAP}{0,200}(?:\\n|$))`
-const PLAIN_PHRASE = `${AFTER_A_WEAK_NAME}${PLAIN_WORDS}(?!${FOUR_EQUAL_GROUPS}|${ONLY_EQUAL_GROUPS})`
+const PLAIN_PHRASE = `${PLAIN_WORDS}${AFTER_A_WEAK_NAME}(?!${FOUR_EQUAL_GROUPS}|${ONLY_EQUAL_GROUPS})`
 const QUOTED_NAME_BY_COLON = new RegExp(`(${NAMED}[*\`]{0,3}\\\\?["']${COLON})(?:${IN_TICKS_OR_CURLY_QUOTES}|${QUOTED}|[^\\r\\n"',}]|[,}](?=\\w))+`, 'g')
-const namedByColon = (name: string, kept: string): RegExp => new RegExp(`(${name}${BRACKETS}[*\`]{0,3}${COLON})(?!${kept})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
-const NAMED_BY_COLON = namedByColon(NAMED, `${AFTER_A_WEAK_OR_KEY_LIKE_NAME}${PLAIN_WORDS}`)
-const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT, PLAIN_PHRASE)
+const namedByColon = (name: string): RegExp => new RegExp(`(${name}${BRACKETS}[*\`]{0,3}${COLON})(?:${IN_TICKS_OR_CURLY_QUOTES}${TO_THE_NEXT_KEY}*|(?:${QUOTED})(?=${SAME_LINE}(?:[,}\\]]|\\r?\\n|$))|${TO_THE_NEXT_KEY}+)`, 'g')
+const namedByColonSimple = (name: string): RegExp => new RegExp(`(${name}${BRACKETS}[*\`]{0,3}${COLON})[^\\r\\n]+`, 'g')
+const NAMED_BY_COLON = namedByColon(NAMED)
+const NAMED_ABOUT_BY_COLON = namedByColon(NAMED_ABOUT)
+const NAMED_BY_COLON_SIMPLE = namedByColonSimple(NAMED)
+const NAMED_ABOUT_BY_COLON_SIMPLE = namedByColonSimple(NAMED_ABOUT)
+const KEPT_BY_COLON = new RegExp(`${PLAIN_WORDS}${AFTER_A_WEAK_OR_KEY_LIKE_NAME}`, 'y')
+const KEPT_ABOUT_BY_COLON = new RegExp(PLAIN_PHRASE, 'y')
+const RULE_KEPT = new Map<RegExp, RegExp>([
+  [NAMED_BY_COLON, KEPT_BY_COLON],
+  [NAMED_ABOUT_BY_COLON, KEPT_ABOUT_BY_COLON],
+])
 const SECRET_FLAG = `(?<![\\w-])--?[\\w-]{0,80}?${SECRET_NAME}[\\w-]{0,80}`
 const NAMED_BY_FLAG = new RegExp(`(${SECRET_FLAG}\\s+)${SHELL_VALUE}`, 'g')
 const NAMED_CALL_START = new RegExp(`${NAMED}\\(`, 'g')
@@ -159,14 +168,31 @@ const QUOTED_PASSWORD_FLAG = new RegExp(`(${SET_ASIDE}p\\\\?["'])(?!${CONTAINER_
 const PLAINLY_QUOTED_FLAG = new RegExp(`((?:${AFTER_A_GAP}|(?<!\\w)(?=\\\\?(["'])-p\\\\?\\2["'][^\\s"']))(\\\\?["']))-(?=p\\3)`, 'g')
 const AFTER_A_CLOSING_QUOTE = /^(?:[.,;:!?)\]}*]*(?:\s|$)|[,)\]}`|\u2010-\u2bff]|\/-)/
 const asideInALine = (line: string): string =>
-  STRINGS_AND_STRAYS.reduce((text, parts) => {
-    const lastStray = [...text.matchAll(parts)].filter(({ groups }) => groups?.stray).at(-1)?.index ?? -1
-    return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray && !AFTER_A_CLOSING_QUOTE.test(text.slice(at + part.length)) ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
-  }, line)
-const withQuotedFlagsAside = (said: string): string => (said.includes('-p') ? said.replace(PLAINLY_QUOTED_FLAG, `$1${SET_ASIDE}`).replace(/[^\n]+/g, asideInALine) : said)
+  QUOTED_PASSWORD_FLAG_HINT.test(line)
+    ? STRINGS_AND_STRAYS.reduce((text, parts) => {
+        const lastStray = [...text.matchAll(parts)].filter(({ groups }) => groups?.stray).at(-1)?.index ?? -1
+        return text.replace(parts, (part: string, _stray: string | undefined, at: number) => (at <= lastStray && !AFTER_A_CLOSING_QUOTE.test(text.slice(at + part.length)) ? part : part.replace(FLAG_AT_THE_END, SET_ASIDE)))
+      }, line)
+    : line
+const QUOTED_PASSWORD_FLAG_HINT = /-p\\?["']/
+const withQuotedFlagsAside = (said: string): string =>
+  said.includes('-p') && (PLAINLY_QUOTED_FLAG.test(said) || QUOTED_PASSWORD_FLAG_HINT.test(said))
+    ? said.replace(PLAINLY_QUOTED_FLAG, `$1${SET_ASIDE}`).replace(/[^\n]+/g, asideInALine)
+    : said
 const FROM_A_NAME = new RegExp(`(?:${ANY_NAME.source}|${BARE_KEY}|${LOGIN_FLAG_NAME}\\b|${ATTACHED_LOGIN_FLAG_NAME})[^\\n]*(?:\\n${GAP}*[\\uff1a\\uff1d][^\\n]*)?`, 'g')
 const WIDE_SIGN = /[\uff1a\uff1d]/
-const withPlainSigns = (said: string): string => (WIDE_SIGN.test(said) ? said.replace(FROM_A_NAME, words => words.replace(/\uff1a/g, ':').replace(/\uff1d/g, '=')) : said)
+const replaceWideSigns = (s: string): string => {
+  const col = s.includes('\uff1a') ? s.replace(/\uff1a/g, ':') : s
+  return col.includes('\uff1d') ? col.replace(/\uff1d/g, '=') : col
+}
+const withPlainSigns = (said: string): string => {
+  if (!WIDE_SIGN.test(said)) return said
+  if (!said.includes('\n')) {
+    const at = said.search(FROM_A_NAME)
+    return at === -1 ? said : said.slice(0, at) + replaceWideSigns(said.slice(at))
+  }
+  return said.replace(FROM_A_NAME, replaceWideSigns)
+}
 const MAY_HOLD_A_SECRET = new RegExp(
   [
     '(?<![a-z])(?:pin|pass|auth)(?![a-z])',
@@ -252,6 +278,92 @@ function lastLines(text: string, limit: number): string {
 const MOST_CODE_PASSES = 3
 const SHORTEST_VALUE_HUNTED = 4
 
+const HAS_CONTROL = /[\x00-\x08\x0e-\x1f\x7f-\x9f]/
+const HAS_SPECIAL = /[^\t\n -~]/
+const HAS_DIGIT = /\d/
+const HAS_SAYS = /\s(?:is|was|to)[:=*`\s\uff08\uff1a\uff1d]/i
+const HAS_ABOUT_IT = /(?:[^\S\n](?:for|of|to|on|in|at|from)[^\S\n]|(?:#|[^\S\n])\d)/i
+const HAS_PASS_FLAG_TOOL = new RegExp(`\\b(?:${DATABASE_TOOL}|sshpass|${LOGIN_TOOL}|redis-cli)\\b`)
+const SAID_NAME_HINT = /pass(?:word|phrase|code)|passwd|pswd|secret|token|cookie|api key|(?:pin|otp)s?/i
+const HAS_SAID_VALUE = new RegExp(`(?:${SAID_NAME_HINT.source})[*\`]{0,3}\\s+${LIKELY_VALUE}`, 'i')
+const HAS_SIGN_VALUE = new RegExp(`[:=][^\\S\\n]{0,3}["'\`]?${LIKELY_VALUE}`)
+const KNOWN_TOKEN_HINT = /(?:sk-|rk_|sk_|whsec_|gh[pousr]_|github_pat_|gl[a-z]{2,5}-|hf_|xox[a-z]-|xapp-|A[KS]IA|AIza|ya29\.|npm_|eyJ)/
+const HAS_ADDED_FORM = /[\uff08*_\u201d\u2019"'`\\]/
+const MAY_NAME = /p(?:ass|swd|wd?|in)|secret|token|cred|cookie|key|otp|auth|jwt|bearer|[m2t]fa/i
+const HAS_QUOTES_OR_SPANS = /["'`\u2018\u201c-\u201e]/
+const HAS_OPEN_VALUE_BODY = /[\n|<>!&#[{("'\\`~]/
+const HAS_HIDDEN_OPEN = /\[hidden\][^\s,;&|<>(){}\]\`.]/
+const HAS_MAY_NAME_COLON = new RegExp(`(?:${MAY_NAME.source})[\\w.-]{0,80}[^\\S\\r\\n]{0,200}:`, 'i')
+const HAS_WIDE_THEN_WORDS = new RegExp(`(?:${MAY_NAME.source})[^\\n=]{0,300}:[^\\S\\n]{0,3}["'\`]?${LIKELY_VALUE}`, 'i')
+const HAS_UNSAFE_OR_CTRL = /[\x00-\x08\x0e-\x1f\x7f-\x9f\r\p{Cf}\u200c\u200d\uff08\uff1a\uff1d\ue001]/u
+const withoutHidden = (t: string): string => (t.includes(HIDDEN) ? t.replaceAll(HIDDEN, '@') : t)
+const hasSign = (t: string): boolean => t.includes(':') || t.includes('=')
+const hasSaidAfterNote = (t: string): boolean => /[:=\uff08\uff1a\uff1d]/.test(t) && SAID_NAME_HINT.test(t) && HAS_SAYS.test(t)
+const hasRunOf = (text: string, min: number, extra = true): boolean => {
+  let run = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (extra && (c === 95 || c === 43 || c === 61 || c === 45 || c === 47))
+    if ((run = ok ? run + 1 : 0) >= min) return true
+  }
+  return false
+}
+const hasAnyCleanTrigger = (t: string): boolean =>
+  MAY_NAME.test(t) || t.includes('://') || t.includes('PRIVATE KEY') || t.includes('hvs.') || t.includes('hvb.') || t.includes('hvr.') ||
+  (t.includes('-') && (t.includes('-p') || t.includes('-a') || /-[A-Za-z0-9#]{0,8}[uU]|--(?:proxy-)?user/.test(t))) ||
+  (t.length >= 6 && KNOWN_TOKEN_HINT.test(t)) || (t.length >= 20 && HAS_DIGIT.test(t) && hasRunOf(t, 20)) || (t.length >= 32 && hasRunOf(t, 32))
+const BARE_COLON = `${SAME_LINE}:${SAME_LINE}`
+const NAMED_BY_COLON_BARE = new RegExp(`(${NAMED}${BARE_COLON})[^\\r\\n]+`, 'g')
+const EQUALS_SWAP = new Map<RegExp, readonly [RegExp, RegExp, RegExp]>([
+  [NAMED_BY_EQUALS, [new RegExp(`(${NAMED}${EQUALS})(?:${WORD_FROM_A_SPAN}|(?:${QUOTED}|\\S)+)`, 'g'), new RegExp(`(${NAMED}${EQUALS})\\S+`, 'g'), new RegExp(`(${NAMED}${SAME_LINE}={1,3}${SAME_LINE})\\S+`, 'g')]],
+])
+const COLON_SWAP = new Map<RegExp, readonly [RegExp, RegExp, RegExp]>([
+  [NAMED_BY_COLON, [NAMED_BY_COLON_SIMPLE, NAMED_BY_COLON_SIMPLE, NAMED_BY_COLON_BARE]],
+  [NAMED_ABOUT_BY_COLON, [NAMED_ABOUT_BY_COLON_SIMPLE, NAMED_BY_COLON_SIMPLE, NAMED_BY_COLON_BARE]],
+])
+const hasKeyMarker = (t: string): boolean => t.includes('PRIVATE KEY')
+const hasAddressMarker = (t: string): boolean => t.includes('://') && t.includes('@')
+const hasLoginFlag = (t: string): boolean => t.includes('-') && t.includes(':') && /[uU]/.test(t)
+const hasColon = (t: string): boolean => t.includes(':')
+const hasEquals = (t: string): boolean => t.includes('=')
+const RULE_GUARDS = new Map<RegExp, (t: string) => boolean>([
+  [PRIVATE_KEY, hasKeyMarker],
+  [ORPHAN_KEY_END, hasKeyMarker],
+  [ALL_AFTER_AN_OPEN_VALUE, t => (hasSign(t) || t.includes('-')) && (HAS_OPEN_VALUE_BODY.test(withoutHidden(t)) || HAS_HIDDEN_OPEN.test(t))],
+  [ALL_AFTER_OPEN_WORDS, t => /[\n"'`\u2018\u201c<~]/.test(t) && SAID_NAME_HINT.test(t)],
+  [ALL_AFTER_A_PASSPHRASE, t => (hasSign(t) || t.includes('<')) && /pass[ _-]?\s*phrase/i.test(t)],
+  [BARE_BASE64_LINE, t => t.length >= 40 && HAS_DIGIT.test(t) && hasRunOf(t, 40) && /[A-Za-z0-9+/]{40}/.test(t)],
+  [PASSWORD_IN_ADDRESS, hasAddressMarker],
+  [LOGIN_IN_ADDRESS, hasAddressMarker],
+  [AUTHORIZATION_IN_QUOTES, t => (t.includes('"') || t.includes("'")) && hasSign(t) && /authorization/i.test(t)],
+  [AUTHORIZATION, t => hasSign(t) && /authorization/i.test(t)],
+  [BEARER, t => /bearer/i.test(t)],
+  [LOGIN_FLAG, hasLoginFlag],
+  [ATTACHED_LOGIN_FLAG, hasLoginFlag],
+  [PASSWORD_FLAG, t => t.includes('-') && (t.includes('p') || t.includes('a')) && HAS_PASS_FLAG_TOOL.test(t)],
+  [INSIDE_A_TAG, t => t.includes('</')],
+  [NAMED_IN_A_QUERY, t => t.includes('=') && (t.includes('?') || t.includes('&')) && t.includes('/')],
+  [NAMED_BY_EQUALS, hasEquals],
+  [QUOTED_NAME_BY_COLON, t => t.includes(':') && (t.includes('"') || t.includes("'"))],
+  [NAMED_BY_COLON, hasColon],
+  [NAMED_BY_FLAG, t => t.includes('-')],
+  [PASSPHRASE_IN_WORDS, t => /passphrase/i.test(t) && HAS_SAYS.test(t)],
+  [NAMED_IN_WORDS, t => SAID_NAME_HINT.test(t) && HAS_SAYS.test(t)],
+  [NAMED_BEFORE_A_VALUE, t => t.length >= 10 && HAS_DIGIT.test(t) && HAS_SAID_VALUE.test(t)],
+  [BESIDE_AN_OPEN_TAG, t => t.includes('<') && t.includes('>')],
+  [KNOWN_TOKEN, t => t.length >= 6 && KNOWN_TOKEN_HINT.test(t)],
+  [CLOUD_KEY, t => t.length >= 40 && HAS_DIGIT.test(t) && hasRunOf(t, 40)],
+  [VAULT_TOKEN, t => t.length >= 12 && (t.includes('hvs.') || t.includes('hvb.') || t.includes('hvr.'))],
+  [NAMED_ABOUT_BY_COLON, hasColon],
+  [NAMED_THEN_WORDS, t => hasSign(t) && HAS_DIGIT.test(t) && HAS_SIGN_VALUE.test(t)],
+  [NAMED_ABOUT_BY_EQUALS, t => t.includes('=') && HAS_ABOUT_IT.test(t)],
+  [QUOTED_PASSWORD_FLAG, t => t.includes(SET_ASIDE)],
+  [ATTACHED_PASSWORD_FLAG, t => t.includes('-p')],
+  [KEY_BY_EQUALS, t => t.includes('=') && /key/i.test(t)],
+  [LONG_RUN, t => t.length >= 32 && hasRunOf(t, 32)],
+  [MIXED_RUN, t => t.length >= 20 && HAS_DIGIT.test(t) && hasRunOf(t, 20, false)],
+])
+
 type Stage = readonly [reads: 'all' | 'names', rules: readonly RegExp[]]
 const STAGES: readonly Stage[] = [
   ['all', [PRIVATE_KEY, ORPHAN_KEY_END]],
@@ -280,15 +392,34 @@ const WIDE_FORMS = [
   [`${NOTE_BEFORE_EQUALS})?[*\`]{0,3}`, `${NOTE_BEFORE_EQUALS})?${LABEL_ENDS}`],
   [`(${NAMED}[*\`]{0,3}\\\\?["']`, `(${NAMED}(?:${ANY_NOTE})?[*\`]{0,3}\\\\?["']`],
 ] as const
-const inWideForm = (rule: RegExp): RegExp => new RegExp(WIDE_FORMS.reduce((source, [plain, wide]) => source.replaceAll(plain, wide), rule.source), rule.flags)
+const widen = (rule: RegExp): RegExp => new RegExp(WIDE_FORMS.reduce((held, [plain, wide]) => held.replaceAll(plain, wide), rule.source), rule.flags)
+const inWideForm = (rule: RegExp): RegExp => {
+  const widened = widen(rule)
+  const guard = RULE_GUARDS.get(rule)
+  if (guard) RULE_GUARDS.set(widened, guard)
+  const kept = RULE_KEPT.get(rule)
+  if (kept) RULE_KEPT.set(widened, widen(kept))
+  const eq = EQUALS_SWAP.get(rule)
+  if (eq) EQUALS_SWAP.set(widened, [widen(eq[0]), widen(eq[1]), eq[2]])
+  const col = COLON_SWAP.get(rule)
+  if (col) {
+    const simple = widen(col[0])
+    COLON_SWAP.set(widened, [simple, col[1] === col[0] ? simple : widen(col[1]), col[2]])
+  }
+  return widened
+}
 const allInWideForm = (stages: readonly Stage[]): readonly Stage[] => stages.map(([reads, rules]) => [reads, rules.map(inWideForm)])
 const BY_WIDE_NAME: Layer = { ...BY_NAME, stages: allInWideForm(STAGES), last: [...allInWideForm(STAGES_ONCE_THE_REST_IS_HIDDEN), ['names', [SAID_AFTER_A_NOTE]]] }
+const BY_WIDE_PLAIN: Layer = { ...BY_NAME, last: [...STAGES_ONCE_THE_REST_IS_HIDDEN, ['names', [SAID_AFTER_A_NOTE]]] }
 const isWidened = (rule: RegExp): boolean => inWideForm(rule).source !== rule.source
 const onlyWidened = (stages: readonly Stage[]): readonly Stage[] => allInWideForm(stages.map(([reads, rules]) => [reads, rules.filter(isWidened)]))
 const BY_ADDED_FORMS: Layer = { ...BY_NAME, stages: onlyWidened(STAGES), last: [...onlyWidened(STAGES_ONCE_THE_REST_IS_HIDDEN), ['names', [SAID_AFTER_A_NOTE]]] }
+const BY_SAID_NOTE: Layer = { ...BY_NAME, stages: [], last: [['names', [SAID_AFTER_A_NOTE]]] }
 const BY_SHAPE: Layer = { stages: [['all', [QUOTED_PASSWORD_FLAG, ATTACHED_PASSWORD_FLAG, KEY_BY_EQUALS]]], run: MIXED_RUN, isGenerated: switchesOften, last: [], hidesCalls: true }
+RULE_GUARDS.set(SAID_AFTER_A_NOTE, hasSaidAfterNote)
 
 function withoutCodes(text: string): string {
+  if (!/[\u001b\u009b\u009d]/.test(text)) return text
   let held = text
   for (let pass = 0; pass < MOST_CODE_PASSES; pass += 1) {
     const stripped = held.replace(ANSI, '')
@@ -302,18 +433,31 @@ const WHOLE_KEY = /^-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----\S*(?:\n[ 
 const PLAIN_COUNT = /^(?:(\d+) of \1|\d+ (?:unit|live|tests?)(?:, \d+ (?:unit|live|tests?))*)[\s.,;:!)\]*`]*$/
 const LOGIN_SCHEME = /^(?:basic|bearer|token)\s+/i
 const QUOTED_VALUE = /^(?:[^\s"'`:]*:)?(?:\\?"[^"\n]*"|'[^'\n]*'|`{1,3}[^`\n]+`{1,3}|[\u201c-\u201e][^\u201c\u201d\n]*[\u201c\u201d]|\u2018[^\u2019\n]*\u2019)(?=[\s.,;:!?)\]}*\u2013\u2014\u2026]|$)/
-const BETWEEN_WORDS = /[\s\u2013\u2014\u2026]+/
 const IN_A_WORD = /[^\p{P}|~<>+=$^`]/u
 const NEVER_IN_A_VALUE = /[^\u0000-\u024f\u2000-\u206f]|^(?:not|no|never)$/i
 const CLOSING_QUOTE = /^\\?["'][.,;:!?)\]}`*]*\s/
 const RUNS_INTO_WORDS = /[.!?]["'`)]*\s+["'`(]*\p{L}/u
 
+const SIMPLE_ASCII_VALUE = /^[\x21-\x7e]+$/
+const NO_WORD = /^(?:not|no|never)$/i
+const WORD_TOKEN = /[^\s\u2013\u2014\u2026]+/g
+
+function hasTwoWords(rest: string): boolean {
+  let count = 0
+  WORD_TOKEN.lastIndex = 0
+  for (let m = WORD_TOKEN.exec(rest); m !== null; m = WORD_TOKEN.exec(rest)) {
+    if (IN_A_WORD.test(m[0]) && (count += 1) > 1) return true
+  }
+  return false
+}
+
 function holdsMoreThanAValue(covered: string): boolean {
   const said = covered.trim()
+  if (SIMPLE_ASCII_VALUE.test(said) && !NO_WORD.test(said)) return false
   if (WHOLE_KEY.test(said) || PLAIN_COUNT.test(said)) return false
   if (CLOSING_QUOTE.test(said)) return true
   const rest = said.replace(LOGIN_SCHEME, '').replace(QUOTED_VALUE, 'x')
-  return RUNS_INTO_WORDS.test(rest) || NEVER_IN_A_VALUE.test(rest) || rest.split(BETWEEN_WORDS).filter(word => IN_A_WORD.test(word)).length > 1
+  return hasTwoWords(rest) || RUNS_INTO_WORDS.test(rest) || NEVER_IN_A_VALUE.test(rest)
 }
 
 type Span = { from: number; to: number; cutTag?: number }
@@ -324,6 +468,7 @@ type Covered = 'plain' | 'value' | 'words'
 const endNames = (name: string): readonly string[] => [name, name.split(' ')[0]!].filter(each => each === name || ONLY_A_TAG.test(`<${each}>`))
 
 function secretsIn(text: string, saidTo: number): readonly Span[] {
+  if (!text.includes('</')) return []
   const spans: Span[] = []
   const open: { names: readonly string[]; tag: number; from: number }[] = []
   for (const { 0: tag, 1: name, 2: end, index: at } of text.matchAll(TAG_OR_ITS_END)) {
@@ -361,7 +506,9 @@ function moved(parts: readonly Part[], at: number, side: 'from' | 'to'): number 
   return side === 'from' ? part.shownFrom : part.shownTo
 }
 
-function withSecretsHidden({ text, wordCuts, secrets }: Masked): Masked {
+function withSecretsHidden(held: Masked): Masked {
+  const { text, wordCuts, secrets } = held
+  if (secrets.length === 0) return held
   const spans: Span[] = []
   for (const { from, to } of [...secrets].sort((one, other) => one.from - other.from)) {
     const last = spans.at(-1)
@@ -384,38 +531,78 @@ function withSecretsHidden({ text, wordCuts, secrets }: Masked): Masked {
   return { text: shown + text.slice(next), wordCuts: cuts.map(cut => moved(parts, cut, 'from')).sort((one, other) => one - other), secrets: [] }
 }
 
-function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered, from = 0): Masked {
+function hide(held: Masked, rule: RegExp, read: (covered: string) => Covered, from = 0, noBareColonText?: { text: string }): Masked {
+  const guard = RULE_GUARDS.get(rule)
+  const body = from === 0 ? held.text : held.text.slice(from)
+  if (guard && !guard(body)) return held
+  const eq = EQUALS_SWAP.get(rule)
+  const col = eq ? undefined : COLON_SWAP.get(rule)
+  let active = rule
+  if (eq && !body.includes('?') && !body.includes('&')) {
+    active = HAS_QUOTES_OR_SPANS.test(body) ? eq[0] : /[\[\](){}<>*`"'\\|%?+\u2018\u2019\u201c-\u201e\uff08\uff1a\uff1d]/.test(withoutHidden(body)) ? eq[1] : eq[2]
+  } else if (col && !HAS_QUOTES_OR_SPANS.test(body) && !/[,}]/.test(body)) {
+    if (HAS_ABOUT_IT.test(body)) active = col[0]
+    else if (/[\[\](){}<>*`\\|%\u2018\u2019\u201c-\u201e\uff08\uff1a\uff1d]/.test(withoutHidden(body))) active = col[1]
+    else if (!HAS_MAY_NAME_COLON.test(body)) return held
+    else active = col[2]
+  }
+  const isBareCol = col !== undefined && active === col[2]
+  if (noBareColonText && rule === NAMED_ABOUT_BY_COLON && isBareCol && noBareColonText.text === body) return held
+  const keptRule = RULE_KEPT.get(rule)
+  const hasCuts = held.wordCuts.length > 0
+  const hasSecrets = held.secrets.length > 0
   const wordCuts: number[] = []
   const parts: Part[] = []
   let next = 0
   let grown = 0
+  let cursor = 0
+  let out = ''
+  let didMatch = false
   const keepCutsBefore = (end: number): void => {
     for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
   }
-  const text = held.text.slice(from).replace(rule, (match: string, ...groups: unknown[]) => {
-    const kept = typeof groups[0] === 'string' ? groups[0] : ''
-    const covered = read(match.slice(kept.length))
-    if (covered === 'plain') return match
-    const end = from + (groups.at(-2) as number) + match.length
-    const start = end - match.length + kept.length
-    keepCutsBefore(start)
-    const isOverACut = held.wordCuts[next]! < end
-    while (held.wordCuts[next]! < end) next += 1
-    if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
-    parts.push({ start, end, shownFrom: start + grown, shownTo: start + grown + HIDDEN.length })
-    grown += HIDDEN.length - (end - start)
-    return `${kept}${HIDDEN}`
-  })
-  keepCutsBefore(Infinity)
-  return { text: held.text.slice(0, from) + text, wordCuts, secrets: held.secrets.flatMap(span => carried(parts, span)) }
+  active.lastIndex = 0
+  for (let matched = active.exec(body); matched !== null; matched = active.global ? active.exec(body) : null) {
+    didMatch = true
+    const match = matched[0]
+    const offset = matched.index
+    const kept = matched[1] ?? ''
+    const candidate = kept === '' ? match : match.slice(kept.length)
+    if (keptRule) {
+      keptRule.lastIndex = offset + kept.length
+      if (keptRule.test(body)) continue
+    }
+    if (candidate === HIDDEN && !hasCuts && !hasSecrets) continue
+    const covered = read(candidate)
+    if (covered === 'plain') continue
+    const start = from + offset + kept.length
+    const end = from + offset + match.length
+    if (hasCuts) {
+      keepCutsBefore(start)
+      const isOverACut = held.wordCuts[next]! < end
+      while (held.wordCuts[next]! < end) next += 1
+      if (covered === 'words' || isOverACut) wordCuts.push(start + grown)
+    } else if (covered === 'words') wordCuts.push(start + grown)
+    if (hasSecrets) parts.push({ start, end, shownFrom: start + grown, shownTo: start + grown + HIDDEN.length })
+    out += body.slice(cursor, offset + kept.length) + HIDDEN
+    cursor = offset + match.length
+    grown += HIDDEN.length - candidate.length
+  }
+  if (!out) {
+    if (!didMatch && noBareColonText && rule === NAMED_BY_COLON && isBareCol) noBareColonText.text = body
+    return held
+  }
+  if (hasCuts) keepCutsBefore(Infinity)
+  return { text: (from === 0 ? '' : held.text.slice(0, from)) + out + body.slice(cursor), wordCuts, secrets: hasSecrets ? held.secrets.flatMap(span => carried(parts, span)) : [] }
 }
 
 const FURTHEST_BEFORE_A_NAME = 1000
-const MAY_NAME = /p(?:ass|swd|wd?|in)|secret|token|cred|cookie|key|otp|auth|jwt|bearer|[m2t]fa/i
 
 function whereNamesStart(text: string): number {
-  const from = Math.max(0, text.search(MAY_NAME) - FURTHEST_BEFORE_A_NAME)
-  return ANY_NAME.test(text.slice(from)) ? from : text.length
+  const hit = text.search(MAY_NAME)
+  if (hit === -1) return text.length
+  const from = Math.max(0, hit - FURTHEST_BEFORE_A_NAME)
+  return ANY_NAME.test(from === 0 ? text : text.slice(from)) ? from : text.length
 }
 
 const QUOTE_IN_COMMENT = /["'`\u2018\u201c]/
@@ -484,6 +671,7 @@ function scanCall(text: string, start: number): { end: number; hasQuote: boolean
 
 function hideNamedCalls(held: Masked, read: (covered: string) => Covered, from: number): Masked {
   const { text } = held
+  if (from >= text.length || text.indexOf('(', from) === -1) return held
   NAMED_CALL_START.lastIndex = from
   const wordCuts: number[] = []
   const parts: Part[] = []
@@ -523,11 +711,19 @@ function hideNamedCalls(held: Masked, read: (covered: string) => Covered, from: 
 
 function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (shown: Masked) => Masked = shown => shown): Masked {
   const noted = (covered: string): Covered => {
+    if (SIMPLE_ASCII_VALUE.test(covered)) {
+      const first = covered.charCodeAt(0)
+      const last = covered.charCodeAt(covered.length - 1)
+      const stripped = first === 34 || first === 39 || first === 92 || last === 34 || last === 39 ? covered.replace(/^\\?["']|\\?["']$/g, '') : covered
+      found.add(stripped)
+      return NO_WORD.test(covered) ? 'words' : 'value'
+    }
     found.add(covered.trim().replace(/^\\?["']|\\?["']$/g, ''))
     return holdsMoreThanAValue(covered) ? 'words' : 'value'
   }
   let searched: string | undefined
   let namesFrom = 0
+  const noBareColonText = { text: '' }
   const applied = (stages: readonly Stage[], said: Masked): Masked =>
     stages.reduce((held, [reads, rules]) => {
       if (reads === 'names' && held.text !== searched) {
@@ -535,17 +731,67 @@ function masked(read: Masked, layer: Layer, found = new Set<string>(), hunt: (sh
         namesFrom = whereNamesStart(searched)
       }
       const from = reads === 'names' ? namesFrom : 0
-      return from < held.text.length ? rules.reduce((shown, rule) => hide(shown, rule, noted, from), held) : held
+      return from < held.text.length ? rules.reduce((shown, rule) => hide(shown, rule, noted, from, noBareColonText), held) : held
     }, said)
   const staged = applied(layer.stages, read)
-  const called = layer.hidesCalls ? hideNamedCalls(staged, noted, whereNamesStart(staged.text)) : staged
+  const called = layer.hidesCalls ? hideNamedCalls(staged, noted, staged.text === searched ? namesFrom : whereNamesStart(staged.text)) : staged
   const shown = hide(called, layer.run, run => (layer.isGenerated(run) ? noted(run) : 'plain'))
   return withSecretsHidden(applied(layer.last, hunt(shown)))
 }
 
+function hideLiterals(held: Masked, sorted: readonly string[], read: (value: string) => Covered): Masked {
+  const { text } = held
+  const wordCuts: number[] = []
+  const parts: Part[] = []
+  let next = 0
+  let grown = 0
+  let cursor = 0
+  let out = ''
+  const keepCutsBefore = (end: number): void => {
+    for (; held.wordCuts[next]! < end; next += 1) wordCuts.push(held.wordCuts[next]! + grown)
+  }
+  while (cursor < text.length) {
+    let bestAt = text.length
+    let bestLen = 0
+    for (const value of sorted) {
+      const at = text.indexOf(value, cursor)
+      if (at !== -1 && (at < bestAt || (at === bestAt && value.length > bestLen))) {
+        bestAt = at
+        bestLen = value.length
+      }
+    }
+    if (bestLen === 0) break
+    const end = bestAt + bestLen
+    const covered = read(text.slice(bestAt, end))
+    if (covered === 'plain') {
+      cursor = end
+      continue
+    }
+    keepCutsBefore(bestAt)
+    const isOverACut = held.wordCuts[next]! < end
+    while (held.wordCuts[next]! < end) next += 1
+    if (covered === 'words' || isOverACut) wordCuts.push(bestAt + grown)
+    parts.push({ start: bestAt, end, shownFrom: bestAt + grown, shownTo: bestAt + grown + HIDDEN.length })
+    out += text.slice(cursor, bestAt) + HIDDEN
+    grown += HIDDEN.length - bestLen
+    cursor = end
+  }
+  if (parts.length === 0) return held
+  keepCutsBefore(Infinity)
+  return { text: out + text.slice(cursor), wordCuts, secrets: held.secrets.length === 0 ? [] : held.secrets.flatMap(span => carried(parts, span)) }
+}
+
 function withoutFound(held: Masked, values: readonly string[], read: (value: string) => Covered, before = ''): Masked {
-  const hunted = values.filter(value => value.length >= SHORTEST_VALUE_HUNTED && !value.includes(HIDDEN)).sort((one, other) => other.length - one.length)
-  return hunted.length === 0 ? held : hide(held, new RegExp(`${before}(?:${hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})`, 'g'), read)
+  const checked = new Set<string>()
+  const unique = new Set<string>()
+  for (const value of values) {
+    if (value.length < SHORTEST_VALUE_HUNTED || checked.has(value)) continue
+    checked.add(value)
+    if (!value.includes(HIDDEN) && held.text.includes(value)) unique.add(value)
+  }
+  if (unique.size === 0) return held
+  const hunted = [...unique].sort((one, other) => other.length - one.length)
+  return before === '' ? hideLiterals(held, hunted, read) : hide(held, new RegExp(`${before}(?:${hunted.map(value => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})`, 'g'), read)
 }
 
 type Readings = { joined: Masked; spaced: Masked }
@@ -561,24 +807,43 @@ function layered({ joined, spaced }: Readings, layer: Layer): Readings {
   return { joined: masked(joined, layer, new Set(), shown => withoutFound(shown, words, () => (divided.wordCuts.length > 0 ? 'words' : 'value'))), spaced: divided }
 }
 
-const reworded = ({ joined, spaced }: Readings, change: (said: string) => string): Readings => ({ joined: { ...joined, text: change(joined.text) }, spaced: { ...spaced, text: change(spaced.text) } })
+const reworded = (readings: Readings, change: (said: string) => string): Readings => {
+  const joinedText = change(readings.joined.text)
+  const spacedText = readings.spaced.text === readings.joined.text ? joinedText : change(readings.spaced.text)
+  const joined = joinedText === readings.joined.text ? readings.joined : { ...readings.joined, text: joinedText }
+  const spaced = spacedText === readings.spaced.text ? readings.spaced : readings.spaced.text === readings.joined.text ? joined : { ...readings.spaced, text: spacedText }
+  return joined === readings.joined && spaced === readings.spaced ? readings : { joined, spaced }
+}
 
 const AFTER_A_SIGN_OR_HIDDEN = '(?<=(?:[:=]|\\[hidden\\])[\\s"\'`*]{0,20})'
+
+const sameMask = (one: Masked, other: Masked): boolean =>
+  one.text === other.text && one.wordCuts.length === other.wordCuts.length && one.wordCuts.every((cut, at) => cut === other.wordCuts[at])
+const canWideSignChange = (joined: string, spaced: string, origJoined: string, origSpaced: string): boolean => {
+  const hits = (t: string): boolean =>
+    /[\[\](){}<>*`\\|%\u2018\u2019\u201c-\u201e\uff08-]/.test(t) || HAS_ABOUT_IT.test(t) || HAS_SAYS.test(t) || HAS_MAY_NAME_COLON.test(t) || HAS_WIDE_THEN_WORDS.test(t)
+  return origJoined.includes('\uff1d') || origSpaced.includes('\uff1d') || HAS_QUOTES_OR_SPANS.test(joined) || HAS_OPEN_VALUE_BODY.test(joined) || hits(joined) || (spaced !== joined && hits(spaced))
+}
 
 function afterWideSigns(original: Readings, first: Readings): Readings {
   const { joined, spaced } = reworded(original, withPlainSigns)
   const isDivided = spaced.text !== joined.text
+  if (!canWideSignChange(joined.text, spaced.text, original.joined.text, original.spaced.text)) return first
+  const needsWide = (t: string): boolean => HAS_ADDED_FORM.test(t) || HAS_HIDDEN_OPEN.test(t)
+  const wideLayer = needsWide(joined.text) || (isDivided && needsWide(spaced.text)) ? BY_WIDE_NAME : BY_WIDE_PLAIN
   const found = new Set<string>()
-  const read = (isDivided ? [joined, spaced] : [joined]).map(reading => masked(reading, BY_WIDE_NAME, found))
+  const read = (isDivided ? [joined, spaced] : [joined]).map(reading => masked(reading, wideLayer, found))
   const isMissingWords = read.some(({ wordCuts }) => wordCuts.length > 0)
-  const signed = reworded(first, withPlainSigns)
+  const signed = first.joined.text === original.joined.text && first.spaced.text === original.spaced.text ? { joined, spaced } : reworded(first, withPlainSigns)
   const values = [...found].flatMap(value => [value, ...value.split(/[:=]\s*/).slice(-1), value.replace(/^\S+\s+/, ''), ...(isDivided ? value.split(/\s+/) : [])])
   const huntedIn = (held: Masked): Masked => {
     const seen = new Set<string>()
     return withoutFound(held, values, value => (isMissingWords || seen.size === seen.add(value).size ? 'words' : 'value'), isDivided ? '' : AFTER_A_SIGN_OR_HIDDEN)
   }
   const hunted = { joined: huntedIn(signed.joined), spaced: huntedIn(signed.spaced) }
-  return isDivided || hunted.joined.text !== read[0]!.text ? layered(hunted, BY_WIDE_NAME) : { joined: hunted.joined, spaced: hunted.joined }
+  if (sameMask(hunted.joined, read[0]!) && (!isDivided || sameMask(hunted.spaced, read[1]!))) return { joined: read[0]!, spaced: isDivided ? read[1]! : read[0]! }
+  const afterLayer = needsWide(hunted.joined.text) || needsWide(hunted.spaced.text) ? BY_WIDE_NAME : BY_WIDE_PLAIN
+  return isDivided || hunted.joined.text !== read[0]!.text ? layered(hunted, afterLayer) : { joined: hunted.joined, spaced: hunted.joined }
 }
 
 function withFirstSigns(text: string, first: string): string {
@@ -618,22 +883,39 @@ function withFirstSigns(text: string, first: string): string {
   return restored.join('\n')
 }
 
-const uncodedIn = (text: string): string => withoutCodes(text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '').replace(/\r\n/g, '\n').replace(/\r/g, ' '))
-const joinedIn = (uncoded: string): string => withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+const uncodedIn = (text: string): string => {
+  if (!HAS_SPECIAL.test(text)) return text
+  const cleaned = /[\p{Cf}\u200c\u200d]/u.test(text) ? text.replace(UNSEEN, '').replace(JOINER_BESIDE_PLAIN_TEXT, '') : text
+  return withoutCodes(cleaned.includes('\r') ? cleaned.replace(/\r\n/g, '\n').replace(/\r/g, ' ') : cleaned)
+}
+const joinedIn = (uncoded: string): string => {
+  if (!HAS_CONTROL.test(uncoded)) return uncoded
+  return withoutCodes(uncoded.replace(CONTROL_INSIDE_A_CODE, '')).replace(CONTROL, '')
+}
+const replaceSetAside = (said: string): string => (said.includes(SET_ASIDE) ? said.replaceAll(SET_ASIDE, '-') : said)
 
 function hidden(text: string, addedEnds = ''): Masked {
-  const uncoded = uncodedIn(`${text}${addedEnds}`)
+  const full = addedEnds ? `${text}${addedEnds}` : text
+  if (!HAS_SPECIAL.test(full) && !hasAnyCleanTrigger(full)) return { text: full, wordCuts: [], secrets: [] }
+  const uncoded = uncodedIn(full)
   const plain = joinedIn(uncoded)
-  const original = { joined: { text: plain, wordCuts: [], secrets: secretsIn(plain, plain.length - addedEnds.length) }, spaced: { text: uncoded.replace(CONTROL, ' '), wordCuts: [], secrets: [] } }
+  const spacedText = HAS_CONTROL.test(uncoded) ? uncoded.replace(CONTROL, ' ') : uncoded
+  const joinedMask: Masked = { text: plain, wordCuts: [], secrets: secretsIn(plain, plain.length - addedEnds.length) }
+  const original = spacedText === plain ? { joined: joinedMask, spaced: joinedMask } : { joined: joinedMask, spaced: { text: spacedText, wordCuts: [], secrets: [] } }
   const first = layered(original, BY_NAME)
-  const more = layered(first, BY_ADDED_FORMS)
+  const hasAdded = HAS_ADDED_FORM.test(first.joined.text) || (first.spaced !== first.joined && HAS_ADDED_FORM.test(first.spaced.text))
+  const hasSaidNote = hasSaidAfterNote(first.joined.text) || (first.spaced !== first.joined && hasSaidAfterNote(first.spaced.text))
+  const more = hasAdded ? layered(first, BY_ADDED_FORMS) : hasSaidNote ? layered(first, BY_SAID_NOTE) : first
   const named = WIDE_SIGN.test(plain) ? afterWideSigns(original, more) : more
   const shaped = layered(reworded(named, withQuotedFlagsAside), BY_SHAPE)
-  const { joined } = reworded(shaped, said => said.replaceAll(SET_ASIDE, '-'))
-  return joined.text === withPlainSigns(first.joined.text) ? first.joined : { ...joined, text: withFirstSigns(joined.text, first.joined.text) }
+  const { joined } = reworded(shaped, replaceSetAside)
+  if (joined.text === first.joined.text) return first.joined
+  const firstPlain = withPlainSigns(first.joined.text)
+  return joined.text === firstPlain ? first.joined : { ...joined, text: withFirstSigns(joined.text, first.joined.text) }
 }
 
 function hiddenWhenCut(text: string, whole: string, end: number): Masked {
+  if (!text.includes('<')) return hidden(text)
   const names = new Set(Array.from(joinedIn(uncodedIn(text)).matchAll(OPEN_AT_THE_CUT), ([, name]) => [name!, name!.split(' ')[0]!]).reverse().flat())
   if (names.size === 0) return hidden(text)
   const rest = whole.slice(Math.max(0, end - LONGEST_CLOSING_TAG))
@@ -669,7 +951,9 @@ const MARKER = `x${MARK_CHARACTER.repeat(SHORTEST_VALUE_HUNTED)}`
 
 const markedAt = (text: string, at: number): string => `${text.slice(0, at)}${MARKER}${text.slice(at)}`
 
-const isOpenAtItsEnd = (part: string, answer: string, end: number): boolean => !hiddenWhenCut(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`, answer, end).text.includes(MARKER)
+const isOpenAtItsEnd = (part: string, answer: string, end: number): boolean =>
+  (HAS_UNSAFE_OR_CTRL.test(part) || hasAnyCleanTrigger(part)) &&
+  !hiddenWhenCut(`${markedAt(part, part.length - SCAN_LIMIT / 2)}x\n\n${MARKER}`, answer, end).text.includes(MARKER)
 
 function isInsideAValue(answer: string, at: number): boolean {
   for (let end = at; end > SCAN_LIMIT; end -= SCAN_LIMIT) if (isOpenAtItsEnd(answer.slice(Math.max(0, end - 2 * SCAN_LIMIT), end), answer, end)) return true
@@ -677,14 +961,24 @@ function isInsideAValue(answer: string, at: number): boolean {
 }
 
 const endingIn = (said: string, { text, wordCuts }: Masked): Read => ({ said, isMissingWords: wordCuts.some(at => at >= text.length - said.length) })
+let lastClosingAnswer = ''
+let lastClosingRead: Read | null = null
 
 export function closingRead(answer: string): Read {
+  if (lastClosingRead !== null && answer === lastClosingAnswer) return lastClosingRead
+  const read = computeClosingRead(answer)
+  lastClosingAnswer = answer
+  lastClosingRead = read
+  return read
+}
+
+function computeClosingRead(answer: string): Read {
   if (answer.length > LONGEST_READ) return UNREAD
   if (answer.length <= 2 * SCAN_LIMIT) {
     const all = hidden(answer)
     return endingIn(lastLines(all.text, SCAN_LIMIT), all)
   }
-  const unmarked = answer.replaceAll(MARK_CHARACTER, ' ')
+  const unmarked = answer.includes(MARK_CHARACTER) ? answer.replaceAll(MARK_CHARACTER, ' ') : answer
   const shownFrom = unmarked.indexOf('\n', unmarked.length - SCAN_LIMIT - 1) + 1
   if (shownFrom === 0 || isInsideAValue(unmarked, shownFrom)) return UNREAD
   const read = unmarked.slice(shownFrom - SCAN_LIMIT)

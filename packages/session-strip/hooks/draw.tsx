@@ -16,7 +16,7 @@ import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['desktop'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
-export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean; doing?: string }
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean; doing?: string; moves?: readonly MoveView[] }
 type Sign = { glyph: string; ink: string }
 type Focus = 'none' | 'lit' | 'faded'
 
@@ -55,7 +55,7 @@ const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
 
 const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBackground' : 'promptBorder')
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
+const movesIn = (scene: Scene): readonly MoveView[] => scene.moves ?? (scene.isDone ? finishedMoves(scene.journal) : movesOf(scene.journal, scene.isWorking))
 
 export const hasOpenMove = (scene: Scene): boolean => movesIn(scene).some(each => isOpen(scene.drill, each.id, each.isPlan))
 
@@ -178,9 +178,10 @@ const grown = (actions: readonly Action[], pages: number, isUnfolded: (held: rea
 const cellsOfTile = (tile: Tile, isTerminal: boolean): number => (tile.kind === 'fold' ? FOLD.length : !isTerminal ? DOT_WIDTH : tile.kind === 'stack' ? 2 : 1)
 
 function ribbonHeight({ isTerminal }: Scene, { tiles, hasEarlier }: Ribbon, cells: number): number {
-  let rows = 0
-  let filled = 0
-  for (const width of [...(hasEarlier ? [EARLIER.length] : []), ...tiles.map(tile => cellsOfTile(tile, isTerminal))]) {
+  let rows = hasEarlier ? 1 : 0
+  let filled = hasEarlier ? EARLIER.length : 0
+  for (const tile of tiles) {
+    const width = cellsOfTile(tile, isTerminal)
     if (rows === 0 || filled + GAP + width > cells) {
       rows += 1
       filled = width
@@ -221,7 +222,19 @@ function layoutOf(scene: Scene, { steps, hasEarlier, hasLater }: Shown): Layout 
     const full = laid(step => grown(step.actions, pages, () => false))
     if (!fits(full)) continue
     const canGrow = pages === drill.dotPages && fits(laid(step => grown(step.actions, pages + 1, () => false)))
-    return canGrow ? full : laid(step => ({ ...grown(step.actions, pages, () => false), hasEarlier: false }))
+    if (canGrow) return full
+    let hasClearedEarlier = false
+    const noEarlier = new Map<string, Ribbon>()
+    for (const [id, ribbon] of full.ribbons) {
+      if (ribbon.hasEarlier) {
+        hasClearedEarlier = true
+        noEarlier.set(id, { ...ribbon, hasEarlier: false })
+      } else {
+        noEarlier.set(id, ribbon)
+      }
+    }
+    if (!hasClearedEarlier) return full
+    return { ...full, ribbons: noEarlier, taken: steps.reduce((sum, step) => sum + rowHeight(scene, step, noEarlier.get(step.id)!, shape), around) }
   }
   const short = laid(step => newestRow(scene, step, shape.dotCells))
   return fits(short) ? short : null
@@ -553,7 +566,8 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   const layout = layoutOf(scene, shown)
   const isLitDrawn = steps.some(step => step.actions.some(action => action.id === drill.actionId))
   const drawn: Scene = { ...scene, drill: { ...drill, actionId: isLitDrawn ? drill.actionId : '' } }
-  let pressed = layout ? steps.flatMap(step => step.actions).find(action => action.id === drill.actionId) : undefined
+  let pressed: Action | undefined
+  if (layout && drill.actionId !== '') for (const step of steps) if ((pressed = step.actions.find(action => action.id === drill.actionId))) break
   let spare = layout ? openRows - layout.taken : 0
   const ribbons = new Map(layout?.ribbons)
   for (const step of layout ? steps : []) {

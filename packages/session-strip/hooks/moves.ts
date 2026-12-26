@@ -1,7 +1,7 @@
 import type { Action, Journal } from '../types'
 import { specificWords } from './plain.ts'
 import { isSetAside } from './steps.ts'
-import { STEP_WORDS, actionsOf, givenName, planOf, stepsOf } from './view.ts'
+import { STEP_WORDS, actionsOf, givenName, isShownStep, planOf, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type MoveView = { id: string; label: string; mark: Mark; steps: readonly StepView[]; currentId: string; isFailed: boolean; isPlan: boolean }
@@ -127,7 +127,10 @@ function hasFailedCheck(actions: readonly Action[]): boolean {
   return [...last.values()].some(isBroken)
 }
 
-const hasFailedChange = (actions: readonly Action[]): boolean => actions.filter(action => actAfter(UNDERSTAND, action) === MAKE).every(isBroken)
+function hasFailedChange(actions: readonly Action[]): boolean {
+  for (const action of actions) if (actAfter(UNDERSTAND, action) === MAKE && !isBroken(action)) return false
+  return true
+}
 
 const allOpen = (steps: readonly StepView[]): StepView[] => steps.map(step => ({ ...step, status: 'pending' }))
 const leftOpen = (steps: readonly StepView[]): StepView[] => steps.map((step, index) => (index === steps.length - 1 ? { ...step, status: 'pending' } : step))
@@ -135,9 +138,8 @@ const leftOpen = (steps: readonly StepView[]): StepView[] => steps.map((step, in
 function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const held: Action[][] = ACTS.map(() => [])
   let now = UNDERSTAND
-  const shownIds = new Set(stepsOf(journal).map(step => step.id))
-  const isOwn = (action: Action): boolean => action.ask === journal.ask && shownIds.has(action.stepId)
-  const own = actionsOf(journal).filter(isOwn)
+  const shownIds = new Set(journal.steps.filter(isShownStep).map(step => step.id))
+  const own = actionsOf(journal).filter(action => action.ask === journal.ask && shownIds.has(action.stepId))
   for (const action of own) {
     now = actAfter(now, action)
     held[now]?.push(action)

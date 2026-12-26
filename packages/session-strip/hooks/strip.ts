@@ -109,20 +109,24 @@ const ASKS_FOR_A_CHOICE =
 
 const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]|^\s*#+\s/g, '').trim()).filter(Boolean)
 
-const endsAsking = (line: string): boolean => LEADS_TO_CHOICES.test(writtenLines(line)[0]!.split(/[?？]/).pop()!)
-const asksIn = (line: string): boolean => ASKS.test(withoutOffers(writtenLines(line)[0]!))
-const headsAList = (line: string, next = ''): boolean => !HEADING.test(line) && endsAsking(line) && ASKS_FOR_A_CHOICE.test(writtenLines(line)[0]!) && LIST_LINE.test(next) && asksIn(line)
+const endsAsking = (text: string): boolean => LEADS_TO_CHOICES.test(text.split(/[?？]/).pop()!)
+const asksIn = (text: string): boolean => ASKS.test(withoutOffers(text))
+const headsAList = (line: string, text: string, next = ''): boolean => !HEADING.test(line) && endsAsking(text) && ASKS_FOR_A_CHOICE.test(text) && LIST_LINE.test(next) && asksIn(text)
 
 export function questionIn(answer: string): string {
-  const lines = answer.replace(FENCED, '').split('\n').filter(line => writtenLines(line).length > 0)
-  const isHead = (line: string, index: number): boolean => headsAList(line, lines[index + 1])
-  const above = lines.slice(0, -CLOSING_LINES).findLastIndex((line, index) => !LIST_LINE.test(line) || isHead(line, index))
-  const isLeftOpen = above >= 0 && isHead(lines[above]!, above) && lines.slice(above + 1).every(line => LIST_LINE.test(line) || LEAVES_THE_CHOICE.test(line))
-  const found = lines.slice(-CLOSING_LINES).findLast(asksIn) ?? (isLeftOpen ? lines[above] : '')
+  const entries: { line: string; text: string }[] = []
+  for (const line of answer.replace(FENCED, '').split('\n')) {
+    const cleaned = writtenLines(line)
+    if (cleaned.length > 0) entries.push({ line, text: cleaned[0]! })
+  }
+  const isHead = (index: number): boolean => headsAList(entries[index]!.line, entries[index]!.text, entries[index + 1]?.line)
+  const above = entries.slice(0, -CLOSING_LINES).findLastIndex((entry, index) => !LIST_LINE.test(entry.line) || isHead(index))
+  const isLeftOpen = above >= 0 && isHead(above) && entries.slice(above + 1).every(entry => LIST_LINE.test(entry.line) || LEAVES_THE_CHOICE.test(entry.line))
+  const found = entries.slice(-CLOSING_LINES).findLast(entry => asksIn(entry.text)) ?? (isLeftOpen ? entries[above] : undefined)
   if (!found) return ''
-  const asked = writtenLines(found)[0]!
-  const isShownAsWritten = writtenLines(closingPart(answer)).includes(redact(asked))
-  return isShownAsWritten ? asking(withoutOffers(redact(asked))) : HIDDEN
+  const redacted = redact(found.text)
+  const isShownAsWritten = writtenLines(closingPart(answer)).includes(redacted)
+  return isShownAsWritten ? asking(withoutOffers(redacted)) : HIDDEN
 }
 
 export function reduce(state: State, event: Event): State {
@@ -192,13 +196,23 @@ export const LEFT = 'some work is unfinished, still running, waiting, blocked, u
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
-const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
-const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
-const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
-const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
-const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
-
-export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
+const CLEAN_VISIBLE = /^[\x20-\x7e]*$/
+const HAS_TERM = /[\u001b\u009b\u009d]/
+const HAS_STR = /[\u001b\u0090]/
+const stripTerm = (said: string): string => (HAS_TERM.test(said) ? said.replace(TERMINAL_CODE, '') : said)
+const visible = (said: string): string =>
+  CLEAN_VISIBLE.test(said) && !said.startsWith(' ') && !said.endsWith(' ') && !said.includes('  ') ? said : said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
+const uncoloured = (said: string): string => visible(stripTerm(said))
+const plain = (said: string): string => {
+  const step = stripTerm(said)
+  return visible(HAS_STR.test(step) ? step.replace(STRING_CODE, '') : step)
+}
+const unwrapped = (said: string): string => plain(HAS_STR.test(said) ? said.replace(WRAPPED_FOR_TMUX, '') : said)
+const readings = (said: string): string[] => [...new Set([unwrapped(said), plain(said), uncoloured(said), visible(said)])]
+export const safeName = (saved: string): string => {
+  const list = readings(saved)
+  return list.some(reading => reading.split(NAME_BREAK).some(mayHoldASecret)) ? '' : list[0]!
+}
 
 const MOST_REMEMBERED = 500
 
@@ -244,7 +258,7 @@ const graphemeWidth = (cluster: string): number => (cluster.length === 1 && clus
 function wrappedRows(line: string, columns: number): number {
   if (!Number.isFinite(columns)) return 1
   const width = Math.max(1, Math.floor(columns))
-  if (line.length <= width && !WIDE.test(line)) return 1
+  if (line.length <= width && (ASCII.test(line) || !WIDE.test(line))) return 1
   let rows = 1
   let col = 0
   let space = 0
