@@ -90,9 +90,11 @@ ALL_PRESCRIPTION_BLOAT_PATTERNS = (
 ALL_NON_REPO_FORBIDDEN_PATTERNS = (
     r"\bpull requests?\b",
     r"\bgit\b",
-    r"\bbranches?\b",
+    r"\bcommits?\b",
     r"\borigin/main\b",
-    r"\bmerge[sd]?\b",
+    r"\b(?:git|remote|feature|base|head|default|pushed|unpushed|main)\s+branch(?:es)?\b",
+    r"\bbranch(?:es)?\s+(?:pushed|created|merged|exist|exists)\b",
+    r"\bmerge[sd]?\s+(?:to|into|pull request|commit)\b",
 )
 HARD_BOUNDARIES_PATTERN = r"\bhard boundaries\b"
 ALL_HYGIENE_TERMS = (
@@ -102,7 +104,8 @@ ALL_HYGIENE_TERMS = (
     "no duplicate",
     "one shared",
     "one authoritative",
-    "conflicting",
+    "one canonical",
+    "conflicting copies",
 )
 ALL_LIVE_PROOF_TERMS = (
     "live",

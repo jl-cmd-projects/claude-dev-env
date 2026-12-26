@@ -120,6 +120,26 @@ def test_shipped_samples_pass_hardened_contract_and_packet_round_trip(tmp_path: 
     built_verdicts, _ = register.hardened_contract_findings(built_text, is_repository=False)
     assert all(built_verdicts.values()), built_verdicts
 
+    trailing_leak, _ = register.hardened_contract_findings(
+        built_text + "\nNo commits exist here.\n", is_repository=False
+    )
+    assert trailing_leak["no_repo_boilerplate"] is False
+
+    benign_prose = non_repo_sample.replace(
+        "Metro Movers", "our downtown branches to merge vendor sheets"
+    )
+    benign_verdicts, _ = register.hardened_contract_findings(benign_prose, is_repository=False)
+    assert benign_verdicts["no_repo_boilerplate"] is True
+
+    hygiene_missing = repo_sample.replace(
+        "- One shared upload path owns the behavior with zero duplicate or conflicting handlers or docs left in the repository.\n",
+        "",
+    ).replace("0 open pull requests.", "Two logs showed conflicting timestamps.")
+    hygiene_verdicts, _ = register.hardened_contract_findings(
+        hygiene_missing, is_repository=True, has_ui_surface=True
+    )
+    assert hygiene_verdicts["repo_hygiene"] is False
+
 
 def test_legacy_bloated_baseline_patterns_fail_hardened_contract() -> None:
     legacy_non_repo = (

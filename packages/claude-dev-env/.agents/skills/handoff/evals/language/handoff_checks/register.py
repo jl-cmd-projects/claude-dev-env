@@ -163,7 +163,6 @@ def register_findings(each_case: dict, expert_text: str) -> tuple[dict, dict]:
 
 
 def _scope_contract_findings(
-    authored_fold: str,
     authored_full: str,
     done_when_text: str,
     *,
@@ -172,7 +171,7 @@ def _scope_contract_findings(
 ) -> tuple[dict[str, bool], dict[str, object]]:
     if is_repository:
         verdicts = {
-            "repo_hygiene": names_any(list(ALL_HYGIENE_TERMS), authored_fold),
+            "repo_hygiene": names_any(list(ALL_HYGIENE_TERMS), done_when_text),
             "live_proof": names_any(list(ALL_LIVE_PROOF_TERMS), done_when_text),
         }
         if has_ui_surface:
@@ -209,27 +208,23 @@ def hardened_contract_findings(
         Verdict mapping by contract rule and diagnostic detail mapping.
     """
     body_text = unwrapped(handoff_text)
-    maybe_fold = re.search(
-        FOLD_PATTERN, body_text, re.DOTALL | re.IGNORECASE | re.MULTILINE
-    )
+    maybe_fold = re.search(FOLD_PATTERN, body_text, re.DOTALL | re.IGNORECASE | re.MULTILINE)
     fold_text = maybe_fold.group("body") if maybe_fold else body_text
     authored_fold = _without_appendix(fold_text)
-    authored_full = _without_appendix(body_text)
+    authored_full = (
+        body_text[: maybe_fold.start()] + authored_fold + body_text[maybe_fold.end() :]
+        if maybe_fold
+        else authored_fold
+    )
     goal_text = _section_text(authored_fold, GOAL_TITLE)
     done_when_text = _section_text(authored_fold, DONE_WHEN_TITLE)
     is_plain_fold, plain_fold_details = plain_fold_findings(fold_text)
     scope_verdicts, scope_details = _scope_contract_findings(
-        authored_fold,
-        authored_full,
-        done_when_text,
-        is_repository=is_repository,
-        has_ui_surface=has_ui_surface,
+        authored_full, done_when_text, is_repository=is_repository, has_ui_surface=has_ui_surface
     )
     verdict_by_rule = {
         "plain_fold": is_plain_fold,
-        "hard_boundaries": bool(
-            re.search(HARD_BOUNDARIES_PATTERN, goal_text, re.IGNORECASE)
-        ),
+        "hard_boundaries": bool(re.search(HARD_BOUNDARIES_PATTERN, goal_text, re.IGNORECASE)),
         **scope_verdicts,
     }
     return verdict_by_rule, {**plain_fold_details, **scope_details}

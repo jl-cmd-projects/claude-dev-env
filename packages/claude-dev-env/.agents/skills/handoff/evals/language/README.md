@@ -29,7 +29,7 @@ Pass only when all hold in the generated text:
 | --- | --- |
 | `run.py` | Runs `validate`, `live` and `replay`, and writes the result files. |
 | `test_run.py` | Tests the grader, the prompt, the control breaks, the runner, the cost cap, the settings limits and the report. |
-| `test_register.py` | Tests `plain_fold`, `hardened_contract_findings`, `invariants`, and `failure_modes`. |
+| `test_register.py` | Tests `plain_fold`, `invariants`, and `failure_modes`. |
 | `test_handoff_hardened_e2e.py` | End-to-end checks on the shipped single-source-of-truth skill, samples, contract rules, and `handoff_packet.py` round-trip. |
 | `cases.json` | Three session records with their labels. |
 | `controls/` | One passing handoff per case, written by the controller. |
@@ -93,7 +93,7 @@ From the repository root:
 ```powershell
 $suite = 'packages/claude-dev-env/.agents/skills/handoff/evals/language'
 python "$suite/run.py" validate
-python -m pytest "$suite/test_run.py" "$suite/test_register.py" -q
+python -m pytest "$suite/test_run.py" "$suite/test_register.py" "$suite/test_handoff_hardened_e2e.py" -q
 python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output eval-handoff-baseline-replay
 python "$suite/run.py" replay --arm short-top --responses "$suite/short-top-responses.json" --output eval-handoff-short-top-replay
 python "$suite/run.py" replay --arm register-draft --responses "$suite/register-draft-responses.json" --output eval-handoff-register-draft-replay
