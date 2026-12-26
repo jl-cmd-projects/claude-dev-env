@@ -365,7 +365,7 @@ export function handleLifecycleEvent(core, eventName, rawPayload, { dataDir = re
         state,
         journal,
       }
-    })
+    }, { prune: true })
     return {}
   }
 
@@ -383,8 +383,20 @@ async function runCli() {
     let raw = ''
     try { raw = readFileSync(0, 'utf8') } catch {}
     const payload = raw.trim() ? JSON.parse(raw) : {}
+    const resolvedEvent = eventName || payload.hookEventName || ''
+    if (resolvedEvent === 'PreInvocation' && Number.isFinite(payload.invocationNum) && payload.invocationNum > 0) {
+      process.stdout.write('{}\n')
+      return
+    }
+    if (resolvedEvent === 'PreToolUse' || resolvedEvent === 'PostToolUse') {
+      const normalized = normalizeToolCall(payload.toolCall)
+      if (normalized.ignored && !(resolvedEvent === 'PreToolUse' && normalized.isFocus)) {
+        process.stdout.write('{}\n')
+        return
+      }
+    }
     const core = await loadSessionStripCore(repoArg)
-    output = handleLifecycleEvent(core, eventName || payload.hookEventName || '', payload, { dataDir: resolveDataDir(dataArg) })
+    output = handleLifecycleEvent(core, resolvedEvent, payload, { dataDir: resolveDataDir(dataArg) })
   } catch {
     output = {}
   }

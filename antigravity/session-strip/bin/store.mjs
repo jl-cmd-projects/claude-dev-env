@@ -184,7 +184,7 @@ export function readSession(core, dataDir, conversationId) {
   return sanitizeRecord(core, readJson(file, null), safeId)
 }
 
-export function updateSession(core, dataDir, conversationId, updater) {
+export function updateSession(core, dataDir, conversationId, updater, { prune = false } = {}) {
   const safeId = sanitizeConversationId(conversationId)
   if (!safeId) return null
   const file = sessionPath(dataDir, safeId)
@@ -193,7 +193,7 @@ export function updateSession(core, dataDir, conversationId, updater) {
     const nextRaw = updater(current)
     const next = sanitizeRecord(core, { ...nextRaw, updatedAt: new Date().toISOString() }, safeId)
     writeJsonAtomic(file, next)
-    pruneSessions(dataDir)
+    if (prune) pruneSessions(dataDir)
     return next
   })
 }
@@ -202,18 +202,28 @@ export function listSessions(core, dataDir) {
   const dir = sessionsDir(dataDir)
   if (!existsSync(dir)) return []
   const now = Date.now()
-  const out = []
+  const candidates = []
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue
     const safeId = sanitizeConversationId(name.slice(0, -5))
     if (!safeId) continue
-    const rec = sanitizeRecord(core, readJson(join(dir, name), null), safeId)
+    try {
+      const file = join(dir, name)
+      const stat = statSync(file)
+      if (now - stat.mtimeMs > SESSION_TTL_MS) continue
+      candidates.push({ safeId, file, mtimeMs: stat.mtimeMs })
+    } catch {}
+  }
+  candidates.sort((left, right) => right.mtimeMs - left.mtimeMs)
+  const out = []
+  for (const item of candidates.slice(0, MAX_SESSIONS)) {
+    const rec = sanitizeRecord(core, readJson(item.file, null), item.safeId)
     const ts = Date.parse(rec.updatedAt)
     if (Number.isFinite(ts) && now - ts > SESSION_TTL_MS) continue
     out.push(rec)
   }
   out.sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-  return out.slice(0, MAX_SESSIONS)
+  return out
 }
 
 function pruneSessions(dataDir) {
