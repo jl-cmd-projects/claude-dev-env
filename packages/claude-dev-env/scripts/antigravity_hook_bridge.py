@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -62,9 +63,11 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
     TRANSCRIPT_COMPACT_NAME,
+    TRANSCRIPT_COPY_PREFIX,
     TRANSCRIPT_DONE_STATUS,
     TRANSCRIPT_FULL_NAME,
     TRANSCRIPT_MODEL_SOURCE,
+    TRANSCRIPT_PLANNER_TYPE,
     TRANSCRIPT_USER_SOURCE,
     TRANSCRIPT_USER_TYPE,
 )
@@ -694,6 +697,10 @@ def _claude_transcript_entries(
         step with tool_calls              -> one tool_use per call
         next MODEL step, status DONE      -> tool_result of the first open call
         next MODEL step, any other status -> the same, with is_error
+        next planner step                 -> calls still open get no result
+
+    A past file write keeps its name and drops its input, since translating an
+    append reads the file.
     """
     all_open_ids: list[str] = []
     call_count = 0
@@ -706,15 +713,16 @@ def _claude_transcript_entries(
         ):
             all_open_ids = []
             yield {"type": "user", "message": {"content": step_text}}
-        elif isinstance(all_calls, list) and all_calls:
+        elif each_step.get("type") == TRANSCRIPT_PLANNER_TYPE:
             all_open_ids = []
             all_blocks: list[dict[str, object]] = []
-            for each_call in all_calls:
+            for each_call in all_calls if isinstance(all_calls, list) else []:
                 call_count += 1
                 all_open_ids.append(str(call_count))
-                name, tool_input = translate_tool_call(
-                    each_call if isinstance(each_call, dict) else {}
-                )
+                past_call = each_call if isinstance(each_call, dict) else {}
+                if past_call.get("name") == "write_file":
+                    past_call = {"name": "write_file"}
+                name, tool_input = translate_tool_call(past_call)
                 all_blocks.append(
                     {"type": "tool_use", "id": str(call_count), "name": name, "input": tool_input}
                 )
@@ -740,28 +748,31 @@ def _transcript_steps(transcript_path: Path) -> Iterator[dict[str, object]]:
                 yield step
 
 
-def _claude_transcript_path(transcript_path: str, conversation_id: str) -> str:
+def _claude_transcript_path(transcript_path: str) -> str:
     """Write a copy of the transcript in Claude's layout and return its path.
 
     The compact transcript shortens arguments, so the full one is read when it
-    exists. A transcript that cannot be read keeps its own path.
+    exists. Only this user can read the copy, and it goes when the bridge
+    exits. A transcript that cannot be read keeps its own path.
     """
+    if not transcript_path:
+        return transcript_path
     source_path = Path(transcript_path)
     full_path = source_path.with_name(TRANSCRIPT_FULL_NAME)
-    claude_path = _STATE_ROOT / f"{_conversation_key(conversation_id)}-claude-transcript.jsonl"
     try:
-        claude_path.parent.mkdir(parents=True, exist_ok=True)
         all_steps = _transcript_steps(full_path if full_path.is_file() else source_path)
-        claude_path.write_text(
-            "".join(
-                json.dumps(each_entry) + "\n"
-                for each_entry in _claude_transcript_entries(all_steps)
-            ),
-            encoding="utf-8",
-        )
+        all_lines = [
+            json.dumps(each_entry) + "\n"
+            for each_entry in _claude_transcript_entries(all_steps)
+        ]
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix=TRANSCRIPT_COPY_PREFIX, delete=False
+        ) as claude_transcript:
+            atexit.register(Path(claude_transcript.name).unlink, missing_ok=True)
+            claude_transcript.writelines(all_lines)
     except OSError:
         return transcript_path
-    return str(claude_path)
+    return claude_transcript.name
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
@@ -1163,7 +1174,7 @@ def _dispatch_pre_tool_use(
         )
     ):
         claude_payload["transcript_path"] = _claude_transcript_path(
-            str(claude_payload["transcript_path"]), conversation_id
+            str(claude_payload["transcript_path"])
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     ask_reason = ""

@@ -190,6 +190,15 @@ def test_a_server_named_with_a_tool_word_still_reaches_the_gate(
     assert claude_name == f"mcp__github__{tool}"
 
 
+def _planner_step(arguments: dict[str, object]) -> dict[str, object]:
+    return {
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "tool_calls": [{"name": "call_mcp_tool", "args": arguments}],
+    }
+
+
 @pytest.mark.parametrize(
     ("reply_status", "comment_id", "expected_decision"),
     [("DONE", 9, "allow"), ("ERROR", 9, "deny"), ("DONE", 8, "deny")],
@@ -217,11 +226,11 @@ def test_a_thread_resolves_only_after_a_posted_reply(
     )
     all_steps = [
         {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "resolve it"},
-        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": read}]},
+        _planner_step(read),
         {"source": "MODEL", "status": "DONE", "content": "PRRT_a x#discussion_r9"},
-        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": reply}]},
+        _planner_step(reply),
         {"source": "MODEL", "status": reply_status, "content": "posted"},
-        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": resolve}]},
+        _planner_step(resolve),
     ]
     transcript = tmp_path / "transcript_full.jsonl"
     transcript.write_text("\n".join(map(json.dumps, all_steps)), encoding="utf-8")
