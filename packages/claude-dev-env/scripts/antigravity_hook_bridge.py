@@ -62,12 +62,15 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SWARM_ADD_ACTION,
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
+    TRANSCRIPT_COMMAND_EXIT_PATTERN,
     TRANSCRIPT_COMPACT_NAME,
     TRANSCRIPT_COPY_PREFIX,
     TRANSCRIPT_DONE_STATUS,
     TRANSCRIPT_FULL_NAME,
     TRANSCRIPT_MODEL_SOURCE,
     TRANSCRIPT_PLANNER_TYPE,
+    TRANSCRIPT_SYSTEM_SOURCE,
+    TRANSCRIPT_TASK_FINISHED_PATTERN,
     TRANSCRIPT_USER_SOURCE,
     TRANSCRIPT_USER_TYPE,
 )
@@ -685,56 +688,82 @@ def _base_claude_payload(
     return claude_payload
 
 
+def _claude_result_entry(
+    call_id: str, content: str, is_success: bool
+) -> dict[str, object]:
+    result_block = {
+        "type": "tool_result",
+        "tool_use_id": call_id,
+        "is_error": not is_success,
+        "content": content,
+    }
+    return {"type": "user", "message": {"content": [result_block]}}
+
+
+def _command_succeeded(result_text: str) -> bool:
+    """Read the exit code line, which Antigravity writes above the command's output."""
+    exit_line = TRANSCRIPT_COMMAND_EXIT_PATTERN.search(result_text)
+    return exit_line is not None and exit_line["code"] == "0"
+
+
 def _claude_transcript_entries(
     all_steps: Iterable[dict[str, object]],
 ) -> Iterator[dict[str, object]]:
     """Yield Antigravity transcript steps in the layout Claude hooks read.
 
-    Antigravity records the calls of a turn on one step and then one result
-    step per call, in the same order::
+    The calls of planner step 7 get their results on steps 8, 9 and so on, so a
+    step number names each call. A command that runs on in the background gets
+    a second result from the notice that it finished::
 
-        USER_INPUT from USER_EXPLICIT     -> user prompt
-        step with tool_calls              -> one tool_use per call
-        next MODEL step, status DONE      -> tool_result of the first open call
-        next MODEL step, any other status -> the same, with is_error
-        next planner step                 -> calls still open get no result
+        USER_INPUT from USER_EXPLICIT       -> user prompt
+        planner step 7 with two calls       -> tool_use 8 and tool_use 9
+        MODEL step 8, status DONE           -> tool_result 8
+        the same for a command, exit code 1 -> tool_result 8 with is_error
+        MODEL step 9, any other status      -> tool_result 9 with is_error
+        notice that task 9 exited with 0    -> tool_result 9
 
     A past file write keeps its name and drops its input, since translating an
     append reads the file.
     """
-    all_open_ids: list[str] = []
-    call_count = 0
+    all_command_ids: set[str] = set()
     for each_step in all_steps:
         step_text = _string_field(each_step, "content")
-        all_calls = each_step.get("tool_calls")
+        step_source = each_step.get("source")
+        step_index = each_step.get("step_index")
+        finished_task = TRANSCRIPT_TASK_FINISHED_PATTERN.match(step_text)
         if (
             each_step.get("type") == TRANSCRIPT_USER_TYPE
-            and each_step.get("source") == TRANSCRIPT_USER_SOURCE
+            and step_source == TRANSCRIPT_USER_SOURCE
         ):
-            all_open_ids = []
             yield {"type": "user", "message": {"content": step_text}}
+        elif step_source == TRANSCRIPT_SYSTEM_SOURCE and finished_task is not None:
+            yield _claude_result_entry(
+                finished_task["step"], step_text, _command_succeeded(step_text)
+            )
+        elif step_source != TRANSCRIPT_MODEL_SOURCE or not isinstance(step_index, int):
+            continue
         elif each_step.get("type") == TRANSCRIPT_PLANNER_TYPE:
-            all_open_ids = []
+            all_calls = each_step.get("tool_calls")
             all_blocks: list[dict[str, object]] = []
-            for each_call in all_calls if isinstance(all_calls, list) else []:
-                call_count += 1
-                all_open_ids.append(str(call_count))
+            for each_index, each_call in enumerate(
+                all_calls if isinstance(all_calls, list) else [], start=step_index + 1
+            ):
                 past_call = each_call if isinstance(each_call, dict) else {}
+                if past_call.get("name") == "run_command":
+                    all_command_ids.add(str(each_index))
                 if past_call.get("name") == "write_file":
                     past_call = {"name": "write_file"}
                 name, tool_input = translate_tool_call(past_call)
                 all_blocks.append(
-                    {"type": "tool_use", "id": str(call_count), "name": name, "input": tool_input}
+                    {"type": "tool_use", "id": str(each_index), "name": name, "input": tool_input}
                 )
             yield {"type": "assistant", "message": {"content": all_blocks}}
-        elif each_step.get("source") == TRANSCRIPT_MODEL_SOURCE and all_open_ids:
-            result_block = {
-                "type": "tool_result",
-                "tool_use_id": all_open_ids.pop(0),
-                "is_error": each_step.get("status") != TRANSCRIPT_DONE_STATUS,
-                "content": step_text,
-            }
-            yield {"type": "user", "message": {"content": [result_block]}}
+        else:
+            call_id = str(step_index)
+            is_success = each_step.get("status") == TRANSCRIPT_DONE_STATUS and (
+                call_id not in all_command_ids or _command_succeeded(step_text)
+            )
+            yield _claude_result_entry(call_id, step_text, is_success)
 
 
 def _transcript_steps(transcript_path: Path) -> Iterator[dict[str, object]]:
@@ -752,14 +781,12 @@ def _claude_transcript_path(transcript_path: str) -> str:
     """Write a copy of the transcript in Claude's layout and return its path.
 
     The compact transcript shortens arguments, so the full one is read when it
-    exists. Only this user can read the copy, and it goes when the bridge
-    exits. A transcript that cannot be read keeps its own path.
+    exists. The copy goes when the bridge exits. A transcript that cannot be
+    read keeps its own path.
     """
-    if not transcript_path:
-        return transcript_path
     source_path = Path(transcript_path)
-    full_path = source_path.with_name(TRANSCRIPT_FULL_NAME)
     try:
+        full_path = source_path.with_name(TRANSCRIPT_FULL_NAME)
         all_steps = _transcript_steps(full_path if full_path.is_file() else source_path)
         all_lines = [
             json.dumps(each_entry) + "\n"
@@ -770,7 +797,7 @@ def _claude_transcript_path(transcript_path: str) -> str:
         ) as claude_transcript:
             atexit.register(Path(claude_transcript.name).unlink, missing_ok=True)
             claude_transcript.writelines(all_lines)
-    except OSError:
+    except (OSError, ValueError):
         return transcript_path
     return claude_transcript.name
 

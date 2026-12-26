@@ -70,7 +70,15 @@ TRANSCRIPT_USER_TYPE = "USER_INPUT"
 TRANSCRIPT_USER_SOURCE = "USER_EXPLICIT"
 TRANSCRIPT_MODEL_SOURCE = "MODEL"
 TRANSCRIPT_PLANNER_TYPE = "PLANNER_RESPONSE"
+TRANSCRIPT_SYSTEM_SOURCE = "SYSTEM"
 TRANSCRIPT_DONE_STATUS = "DONE"
+TRANSCRIPT_COMMAND_EXIT_PATTERN = re.compile(
+    r"^Command exited with code (?P<code>-?\d+)", re.MULTILINE
+)
+TRANSCRIPT_TASK_FINISHED_PATTERN = re.compile(
+    r"[^\[]*\[Message\] timestamp=\S+ sender=(?P<task>\S+/task-(?P<step>\d+)) priority=\S+ "
+    r'content=Task id "(?P=task)" finished with result:'
+)
 TRANSCRIPT_COPY_PREFIX = "claude-transcript-"
 MCP_CLAUDE_TOOL_NAME_PREFIX = "mcp__"
 MCP_CLAUDE_TOOL_NAME_TEMPLATE = "mcp__{server}__{tool}"
