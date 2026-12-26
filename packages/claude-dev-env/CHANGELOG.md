@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.228.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.1...claude-dev-env-v8.228.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **git-hooks:** bound git timeouts and align push gate budgets ([#3351](https://github.com/jl-cmd-projects/claude-dev-env/issues/3351)) ([af496d8](https://github.com/jl-cmd-projects/claude-dev-env/commit/af496d8db777224a31bd2e114e6e8904faeb3c60))
+* **hooks:** isolate host git config and harden load and permission tests ([#3342](https://github.com/jl-cmd-projects/claude-dev-env/issues/3342)) ([7875297](https://github.com/jl-cmd-projects/claude-dev-env/commit/78752979a679a1b4841a93d364bf80ed2aedce76))
+* **hooks:** prevent nested catch-up runner crashes from deadlocking tool calls ([#3349](https://github.com/jl-cmd-projects/claude-dev-env/issues/3349)) ([7e20312](https://github.com/jl-cmd-projects/claude-dev-env/commit/7e20312af57c2cb9ed5bd6b43cf341bf6270c1fd))
+
 ## [8.228.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.0...claude-dev-env-v8.228.1) (2026-12-26)
 
 
