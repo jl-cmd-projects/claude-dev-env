@@ -1276,3 +1276,26 @@ test('desktop renders hover summary popups on moves, steps, dots, and stacked ru
   expect(hoverTextsFor(terminalTree, 'hover:move:1')).toBe(undefined)
   await terminal.unmount()
 })
+
+test('a completed unplanned move whose currentId points to a finished step shows done and learned instead of Now', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Inspect the config file and update the port.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Inspect the config file and update the port.', turnId: 't-done' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/work/config.json', tool_use_id: 'call-read-done' } as never)
+  await $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: 'u-done', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'The port is set to 8080.' }] } } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/config.json', old_string: '8080', new_string: '9090', tool_use_id: 'call-edit-now' } as never)
+
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 100 } })
+  const hover = hoverTextsFor(await ui.drawn(), 'hover:move:0')
+  expect(hover).toBeDefined()
+  expect(hover?.[0]).toBe('1 done')
+  expect(hover?.some(line => line.startsWith('Now:'))).toBe(false)
+  expect(hover?.some(line => line.includes('Learned: The port is set to 8080.'))).toBe(true)
+  await ui.unmount()
+})

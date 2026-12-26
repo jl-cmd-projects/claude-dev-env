@@ -249,7 +249,8 @@ async function clickAndCapture(environment, picture, treeFile, beforeTree, targe
     while (Date.now() < deadline) {
         const current = readTree();
         if (current && !isDeepStrictEqual(current, beforeTree)) {
-            await sleep(PAINT_MS);
+            run('xdotool', ['mousemove', '5', '5', 'click', '1'], { env: environment });
+            await sleep(300 + PAINT_MS);
             const saved = await savePicture(environment, outPicture, treeFile);
             return { ...saved, picture: outPicture };
         }

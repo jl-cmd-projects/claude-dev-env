@@ -303,7 +303,7 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
     if (mark === 'done') done += 1
     else if (mark === 'now') active += 1
     else if (mark === 'planned') planned += 1
-    if (step.id === move.currentId || (!activeStep && mark === 'now')) activeStep = step
+    if (move.mark === 'now' && mark === 'now' && (step.id === move.currentId || !activeStep)) activeStep = step
     const note = learnedNote(step)
     if (note) learned = note
     for (let j = step.actions.length - 1; j >= 0; j -= 1) {
