@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
-import type { Event, Line, ToolCall, Work } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, bottomAction, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import type { BottomAction, Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
 import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
@@ -42,6 +42,7 @@ const rehold = ($: EngineInterface) => inTurn(() => apply($, { kind: 'heldUp', w
 const recheck = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'failing', stuckOn: await failingNow($) }))
 
 let turns = 0
+let activeTurnId = ''
 let closing = ''
 let work: Work = {}
 let beforeClear: readonly OtherSession[] = []
@@ -91,6 +92,18 @@ async function check($: EngineInterface): Promise<void> {
   else void reading.then(isChecking).then(isLate => isLate && settle()).catch(() => undefined)
 }
 
+async function recordNotice($: EngineInterface, said: string): Promise<void> {
+  if (said) await update($, notice, () => redact(said))
+}
+
+async function submitPrompt($: EngineInterface, text: string, failurePrefix: string): Promise<void> {
+  const said = await $.prompt.submit({ text, asUser: true }).then(
+    ran => (ran?.drop ? `${failurePrefix}: ${ran.drop}` : ''),
+    (error: Error) => `${failurePrefix}: ${error.message}`,
+  )
+  await recordNotice($, said)
+}
+
 async function archive($: EngineInterface): Promise<void> {
   await update($, notice, () => '')
   const said = await $.tool
@@ -99,7 +112,68 @@ async function archive($: EngineInterface): Promise<void> {
       ran => (ran.deny ? `Not archived: ${ran.deny}` : (ran.text ?? '')),
       (error: Error) => `Not archived: ${error.message}`,
     )
-  if (said) await update($, notice, () => redact(said))
+  await recordNotice($, said)
+}
+
+async function continueWork($: EngineInterface): Promise<void> {
+  await update($, notice, () => '')
+  await submitPrompt($, 'Continue with the remaining work.', 'Not continued')
+}
+
+async function checkStatus($: EngineInterface): Promise<void> {
+  await update($, notice, () => '')
+  const busy = (await read($, sessions)).filter(each => each.isBusy)
+  if (busy.length > 0) {
+    const tools = await $.tool.list().catch(() => [])
+    const getSession = tools.find(tool => tool.name.endsWith('__get_session'))
+    const listSessions = tools.find(tool => tool.name.endsWith('__list_sessions'))
+    if (getSession || listSessions) {
+      const calls: ToolCall[] = getSession
+        ? busy.map(each => ({ tool: getSession.name, session_id: each.id }))
+        : [{ tool: listSessions!.name }]
+      let refused = ''
+      for (const call of calls) {
+        const outcome = await $.tool.call(call as never).then(
+          ran => ({ ran }),
+          (error: Error) => ({ error: error.message }),
+        )
+        if ('error' in outcome) {
+          refused ||= `Status check failed: ${outcome.error}`
+          continue
+        }
+        if (isRefused(outcome.ran)) {
+          const reason = outcome.ran.deny ?? (outcome.ran.text || 'refused')
+          refused ||= `Status check failed: ${reason}`
+          continue
+        }
+        await track($, held => afterCall(held, call, outcome.ran.text ?? ''))
+      }
+      const tasks = Array.isArray(work.background_tasks) ? work.background_tasks : []
+      work = { ...work, background_tasks: withSessions(tasks, await read($, sessions)) }
+      await count($)
+      if (waitsIn(work) === 0) await check($)
+      await recordNotice($, refused)
+      return
+    }
+  }
+  await submitPrompt($, 'Check the status of the running background work.', 'Status check failed')
+}
+
+async function steerStuck($: EngineInterface): Promise<void> {
+  await update($, notice, () => '')
+  const { stuckOn: failing } = await read($, state)
+  const text = failing ? `Stop retrying ${failing} and try a different approach.` : 'Stop retrying the failing approach and try a different way.'
+  if (activeTurnId) {
+    const aborted = await $.turn.abort({ turnId: activeTurnId }).then(
+      () => '',
+      (error: Error) => `Could not stop turn: ${error.message}`,
+    )
+    if (aborted) {
+      await recordNotice($, aborted)
+      return
+    }
+  }
+  await submitPrompt($, text, 'Could not steer')
 }
 
 export const register: Register = on => {
@@ -125,6 +199,7 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'unload') {
+      activeTurnId = ''
       beforeClear = await read($, sessions)
       await forget($)
     }
@@ -164,6 +239,7 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      activeTurnId = e.turnId
       isInterrupted = false
       await apply($, { kind: 'started' })
       const { ask } = await recorded($)
@@ -181,6 +257,7 @@ export const register: Register = on => {
     const reason = isStopped ? 'aborted' : e.reason
     await noteEnding($, { ...e, reason })
     if (e.agentId === undefined) {
+      activeTurnId = ''
       turns += 1
       closing = e.answer
       if (reason !== 'answer') work = {}
@@ -252,7 +329,7 @@ export const register: Register = on => {
     const { Box, Button, Text } = table
     const current = await read($, state)
     const stands = standing(current, e.props.isWorking)
-    const isArchivable = stands === 'done' && (await read($, canArchive))
+    const action = bottomAction(stands, stands === 'done' && (await read($, canArchive)))
     const told = redact(await read($, notice))
     const journal = await recorded($)
     const candidateDoing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
@@ -272,7 +349,7 @@ export const register: Register = on => {
     const doingForMoves = isDoingRepeated ? '' : rawDoing
     scene = { ...scene, doing: doingForMoves }
     let moveRows = wantsMoves ? rowsOf(scene) : 0
-    let extras = { columns: e.props.bodyColumns, isArchivable, told, doing: doingForMoves, wholeAsk }
+    let extras = { columns: e.props.bodyColumns, action, told, doing: doingForMoves, wholeAsk }
     let full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const failing = stands === 'stuck' ? stuckOn(journal) : null
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
@@ -305,9 +382,25 @@ export const register: Register = on => {
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
+    const renderAction = (item: BottomAction) => {
+      switch (item.kind) {
+        case 'archive':
+          return <Button key="archive" label={item.label} onPress={() => archive($)} />
+        case 'continue':
+          return <Button key="continue" label={item.label} onPress={() => continueWork($)} />
+        case 'check':
+          return <Button key="check" label={item.label} onPress={() => checkStatus($)} />
+        case 'steer':
+          return <Button key="steer" label={item.label} onPress={() => steerStuck($)} />
+        default: {
+          const _exhaustive: never = item.kind
+          return _exhaustive
+        }
+      }
+    }
     const drawLine = (line: Line) =>
-      line.tone === 'archive' ? (
-        <Button key="archive" label={line.text} onPress={() => archive($)} />
+      line.tone === 'action' ? (
+        renderAction(line.action)
       ) : line.tone === 'headline' && stands === 'needs' ? (
         <Button key="needs" plain label={line.text} onPress={scene.press(pressNeeds)}>
           <Text bold maxLines={line.rows}>

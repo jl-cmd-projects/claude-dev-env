@@ -107,7 +107,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const [permission] = set.session.permissions
     set.session.respond(permission, { behavior: 'allow', updatedInput: { ...permission.request.input, answers: { [question]: 'Red' } } })
     await set.session.turnEnds(1)
-    await set.session.reads(ROW.unknown)
+    await set.session.reads(`${ROW.unknown} Continue`)
   })
 
   test('pressing I need you shows the whole question and pressing it again folds it back', async t => {
@@ -146,7 +146,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const [permission] = set.session.permissions
     set.session.respond(permission, { behavior: 'allow', updatedInput: permission.request.input })
     await set.session.turnEnds(1)
-    await set.session.reads(ROW.unknown)
+    await set.session.reads(`${ROW.unknown} Continue`)
   })
 
   test("a helper's box names the helper's action while the agent runs its own", async t => {
@@ -286,25 +286,25 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the same command failing twice reads stuck on it until the turn ends', async t => {
     const { set, stop } = await stuckAfter(t, failing, failing)
-    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    await set.session.reads(`${STUCK} Run the tests Try another way`, WORKING)
     stop.open()
     await set.session.turnEnds(1)
-    await set.session.reads(ROW.unknown)
+    await set.session.reads(`${ROW.unknown} Continue`)
   })
 
   test('pressing Stuck opens the failing action and pressing it again closes it', async t => {
     const { set } = await stuckAfter(t, failing, failing)
-    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    await set.session.reads(`${STUCK} Run the tests Try another way`, WORKING)
     const opened = restIn(await set.session.pressKey('stuck', 0, WORKING))
     assert.ok(opened.includes('✕ Run the tests failed'), opened)
     assert.ok(opened.includes('✕ Close'), opened)
     const closed = restIn(await set.session.pressKey('stuck', 0, WORKING))
-    assert.equal(closed, `${STUCK} Run the tests`)
+    assert.equal(closed, `${STUCK} Run the tests Try another way`)
   })
 
   test('the same command failing again after another run passed reads stuck', async t => {
     const { set } = await stuckAfter(t, failing, bash('touch made', 'Make the marker'), failing)
-    await set.session.reads(`${STUCK} Run the tests`, WORKING)
+    await set.session.reads(`${STUCK} Run the tests Try another way`, WORKING)
   })
 
   test('a run that passes after two failures reads working again', async t => {
@@ -347,13 +347,13 @@ describe('live strip', { concurrency: 8 }, () => {
     set.session.say(REQUEST)
     await set.reaches(1)
     await set.session.interrupt()
-    await set.session.reads(ROW.stopped)
+    await set.session.reads(`${ROW.stopped} Continue`)
     await set.session.moves('○ Rebuild login')
   })
 
   test('a turn that ends on an error reads stopped', async t => {
     const set = await turn(t, [{ status: 400 }])
-    await set.session.reads(ROW.stopped)
+    await set.session.reads(`${ROW.stopped} Continue`)
   })
 
   async function drawerText(set, options = {}) {
@@ -367,13 +367,13 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('steps left read not done even under a finished verdict', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Ship it')
   })
 
   test('a closing message judged unfinished reads not done', async t => {
     const set = await turn(t, [says('The checks are still running.')], { side: judged(LEFT) })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
   })
 
   test('a closing message judged finished reads fully done and checks off the last plan step', async t => {
@@ -385,7 +385,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a verdict the classifier cannot give reads could not tell', async t => {
     const set = await turn(t, [says('Merged.')], { side: judged('perhaps') })
-    await set.session.reads(ROW.unknown)
+    await set.session.reads(`${ROW.unknown} Continue`)
   })
 
   test('the strip says it is checking until the verdict lands', async t => {
@@ -397,7 +397,7 @@ describe('live strip', { concurrency: 8 }, () => {
   test('code saved during the check reloads and reads could not tell', async t => {
     const { set } = await heldCheck(t, watched(CURRENT))
     await reload(set, `${CURRENT}\n`)
-    await set.session.reads(ROW.unknown)
+    await set.session.reads(`${ROW.unknown} Continue`)
   })
 
   test('steps and a question kept by an earlier copy are carried over', async t => {
@@ -445,7 +445,7 @@ describe('live strip', { concurrency: 8 }, () => {
   test('the task tools rename and delete steps and keep one under way', async t => {
     const steps = [createTask('Build it'), createTask('Test it'), createTask('Ship it'), updateTask('1', 'in_progress'), updateTask('2', 'in_progress', { subject: 'Test it twice' }), updateTask('3', 'deleted'), updateTask('9', 'in_progress', { subject: 'No such task' })]
     const set = await turn(t, steps.map(step => calls(step)), { tasks: 'task' })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Test it twice')
   })
 
@@ -459,7 +459,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.moves('✓ Build it')
     set.model.script('#next', [calls(createTask('Write the notes')), says('Started.')])
     await set.session.ask('write the release notes for Friday #next')
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Write notes')
   })
 
@@ -474,20 +474,20 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a task still in progress keeps the strip off green when the closing message reads finished', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Wait for the worker')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress')), says('Merged.')], { tasks: 'task' })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('✓ Build it ○ Wait for worker')
   })
 
   test('a todo still in progress keeps the strip off green when the closing message reads finished', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'completed'], ['Wait for the worker', 'in_progress'])), says('Merged.')])
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('✓ Build it ○ Wait for worker')
   })
 
   test('a todo with the words of a plan step stays open when the closing message reads finished', async t => {
     const plan = calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'Report', status: 'in_progress' }] } })
     const set = await turn(t, [plan, calls(todos(['Report', 'in_progress'])), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Report')
   })
 
@@ -495,7 +495,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), calls({ name: 'TaskList', input: {} }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskList' })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ✓ Ship it')
   })
 
@@ -505,7 +505,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const tested = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), calls(updateTask('1', 'completed')), says('Merged.')]
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), ...tested], settings)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     const open = await drawerText(set)
     assert.ok(open.includes('○ Build it'), open)
     assert.ok(open.includes('✓ Ship it'), open)
@@ -518,7 +518,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Check it', status: 'pending' }, { content: 'Ship it', status: 'pending' }]
     const during = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), plan({ advance: true }), calls(updateTask('1', 'completed')), says('Merged.')]
     const set = await turn(t, [plan({ items }), plan({ start: 3 }), ...during], settings)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     const open = await drawerText(set)
     assert.ok(open.includes('○ Build it'), open)
     assert.ok(open.includes('○ Check it'), open)
@@ -530,18 +530,18 @@ describe('live strip', { concurrency: 8 }, () => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]
     const set = await turn(t, [plan({ items }), calls(todos(['Wait for the worker', 'in_progress'])), plan({ advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Wait for worker')
   })
 
   test('tasks made before the strip loaded are on the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task' })
     await reload(set, CURRENT)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Ship it')
     set.model.script('#again', [calls(updateTask('1', 'completed')), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('✓ Build it ○ Ship it')
   })
 
@@ -549,7 +549,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const before = [calls(createTask('Test it')), calls(updateTask('1', 'completed')), says('Merged.')]
     const set = await turn(t, before, { ...watched(oldSteps(['Deploy it', 'in_progress'], ['Verify it', 'pending'])), tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' })
     await reload(set, CURRENT)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.drawn((_, drawn) => movesIn(drawn).includes('Deploy it') && movesIn(drawn).includes('Verify it'))
     const openBefore = await drawerText(set)
     assert.ok(openBefore.includes('○ Deploy it'), openBefore)
@@ -607,7 +607,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await sleep(2_000)
     assert.equal(await set.session.row(), ROW.checking)
     fs.rmSync(set.file('held'))
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it')
   })
 
@@ -626,7 +626,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await afterRefusedRead(t, '2')
     set.model.script('#again', [calls(updateTask('1', 'in_progress', { subject: 'Build it now' })), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it now')
   })
 
@@ -634,7 +634,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await afterRefusedRead(t, 'fs.existsSync(\'refused\') ? 0 : 2')
     set.model.script('#again', [calls(updateTask('1', 'in_progress')), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it')
   })
 
@@ -643,7 +643,7 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('#go', [calls(agent('Plan it', 'SUB1 plan', { run_in_background: false })), calls(updateTask('1', 'in_progress')), says('Merged.')])
     set.model.script('SUB1', [calls(createTask('Build it')), says('Planned.')])
     await set.session.ask(REQUEST)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it')
   })
 
@@ -660,7 +660,7 @@ describe('live strip', { concurrency: 8 }, () => {
   test('a step list Claude Code refuses keeps the steps and does not read done', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'in_progress'], ['Ship it', 'pending'])), calls({ name: 'TodoWrite', input: { todos: 'all' } }), says('Merged.')])
     assert.equal(refusals(set), 1)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Ship it')
   })
 
@@ -668,7 +668,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const broken = [updateTask('1', 'completed', { addBlocks: 'all' }), updateTask('2', 'deleted', { addBlocks: 'all' }), { name: 'TaskCreate', input: { subject: 7, description: 'Test it' } }]
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), ...broken.map(each => calls(each)), says('Merged.')], { tasks: 'task' })
     assert.equal(refusals(set), broken.length)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Ship it')
   })
 
@@ -677,7 +677,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const files = { 'refuse.cjs': "process.stderr.write('the tests are red')\nprocess.exit(2)\n", '.claude/settings.json': JSON.stringify({ hooks }) }
     const set = await turn(t, [calls(createTask('Build it')), calls(updateTask('1', 'completed')), says('Merged.')], { tasks: 'task', files })
     assert.ok(set.model.asked.some(request => JSON.stringify(request.messages).includes('the tests are red')), 'the hook refused')
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it')
   })
 
@@ -686,7 +686,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ items: 'all', advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     assert.equal(refusals(set), 1)
-    await set.session.reads(ROW.left)
+    await set.session.reads(`${ROW.left} Continue`)
     await set.session.moves('○ Build it ○ Test it')
   })
 

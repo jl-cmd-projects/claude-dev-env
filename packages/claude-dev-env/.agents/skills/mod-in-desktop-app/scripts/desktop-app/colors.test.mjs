@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import {
     findActionDotPoint,
     findActiveMovePoint,
+    findBottomActionPoint,
     findClickPoint,
     findClosePoint,
     findDoneMovePoint,
@@ -111,6 +112,16 @@ describe('desktop-app colors helpers', () => {
         paint(20, 20, 80, 28, [22, 22, 22]);
         paint(24, 60, 74, 68, [97, 97, 97]);
         assert.deepEqual(findClosePoint(image, EDGE), { x: 54, y: 64 });
+    });
+
+    test('findClosePoint skips a dark-text bottom action below Close and findBottomActionPoint targets it', () => {
+        const { image, paint } = makeImage(200, 90, [243, 243, 243]);
+        paint(20, 16, 80, 24, [22, 22, 22]);
+        paint(24, 48, 74, 56, [97, 97, 97]);
+        paint(16, 66, 96, 74, [22, 22, 22]);
+        assert.deepEqual(findClosePoint(image, EDGE), { x: 54, y: 52 });
+        assert.deepEqual(findBottomActionPoint(image, EDGE), { x: 46, y: 70 });
+        assert.deepEqual(findClickPoint('bottom-action', image, EDGE), { x: 46, y: 70 });
     });
 
     test('findDoneMovePoint targets the green checkmark on the moves row below the progress bar', () => {

@@ -1092,7 +1092,7 @@ test('pressing a move still opens its steps when status and moves exactly fill m
   await workingFit.press({ key: 'close' })
   await workingFit.unmount()
 
-  const idleFit = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 3, bodyColumns: 120 } })
+  const idleFit = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 4, bodyColumns: 120 } })
   expect((await idleFit.find({ key: 'move:0' }))?.props.label).toBe('Find bug')
   await idleFit.press({ key: 'move:0' })
   expect((await idleFit.find({ key: 'step:todo:1' }))?.props.label).toBe('Find the bug')
@@ -1385,7 +1385,7 @@ test('pressing Stuck keeps the failing step visible when the panel shrinks to th
   await $.tool.call(command('Run the login tests'))
   isError = false
   await $.tool.call({ tool: 'TodoWrite', todos: makeTodos(0) } as never)
-  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 9, bodyColumns: 120 } })
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 10, bodyColumns: 120 } })
   await ui.press({ key: 'stuck' })
   const stepKeys = (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith('step:'))
   expect(stepKeys.length).toBe(3)
@@ -1596,4 +1596,218 @@ test('idle and completed states omit doing, Now popovers, and duplicate goals ac
   expect(await idleUi.find({ type: 'Text', text: /⚑/ })).toBe(undefined)
   expect(hoverTextsFor(doneTree, 'hover:move:0')).toEqual(['1 done'])
   await idleUi.unmount()
+})
+
+test('Continue appears on left, stopped, and unknown states, preserves the goal, and redacts drop or error notices', async ($, on) => {
+  const submitted: string[] = []
+  let submitReply: (() => unknown) | undefined
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[1] })) as never)
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    return (submitReply ? submitReply() : { text: e.text }) as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Ship the checkout page.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Ship the checkout page.', turnId: 't-left' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Build the form', status: 'in_progress' },
+      { content: 'Test on phones', status: 'pending' },
+    ],
+  } as never)
+  await $.turn.complete({ answer: 'Still working.', reason: 'answer' } as never)
+  const ui = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 10, bodyColumns: 120 } })
+  expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⚑ Ship the checkout page/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'continue' }))?.props.label).toBe('Continue')
+  await ui.press({ key: 'continue' })
+  expect(submitted.at(-1)).toBe('Continue with the remaining work.')
+  expect(await ui.find({ type: 'Text', text: /⚑ Ship the checkout page/ })).toBeDefined()
+
+  await $.turn.complete({ answer: 'Stopped.', reason: 'aborted' } as never)
+  expect(await ui.find({ type: 'Text', text: /I stopped before finishing/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'continue' }))?.props.label).toBe('Continue')
+  submitReply = () => ({ drop: 'Busy with token=Zq7canary' })
+  await ui.press({ key: 'continue' })
+  expect(await ui.find({ type: 'Text', text: /Not continued: Busy with token=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build the form', status: 'completed' }, { content: 'Test on phones', status: 'completed' }] } as never)
+  await $.prompt.submit({ text: 'Check again.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Check again.', turnId: 't-unknown' } as never)
+  await $.turn.complete({ answer: '', reason: 'answer' } as never)
+  expect(await ui.find({ type: 'Text', text: /could not tell/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'continue' }))?.props.label).toBe('Continue')
+  submitReply = () => ({ drop: 'Failed for password=Zq7canary' })
+  await ui.press({ key: 'continue' })
+  expect(await ui.find({ type: 'Text', text: /Not continued: Failed for password=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('Check status refreshes delegated sessions via status tools, settles done when cleared, and falls back to prompt submit', async ($, on) => {
+  const CHILD = 'session_01Child123456789ABCDEFGH'
+  const called: Record<string, unknown>[] = []
+  const submitted: string[] = []
+  let tools: { name: string }[] = [{ name: 'mcp__remote_sessions__get_session' }]
+  let getSessionReply: () => unknown = () => ({
+    result: {},
+    text: `{"ccr":{"id":"${CHILD}","status_bucket":"SESSION_STATUS_BUCKET_COMPLETED"}}`,
+  })
+  let submitReply: (() => unknown) | undefined
+  on('tool.list' as never, (() => ({ value: tools })) as never)
+  on('tool.call', (_, e) => {
+    called.push(e as Record<string, unknown>)
+    if (String(e.tool).endsWith('__create_session')) {
+      return { result: {}, text: `{"ccr":{"id":"${CHILD}","status_bucket":"SESSION_STATUS_BUCKET_WORKING"}}` } as never
+    }
+    if (String(e.tool).endsWith('__get_session') || String(e.tool).endsWith('__list_sessions')) {
+      return getSessionReply() as never
+    }
+    return { result: {} } as never
+  })
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    return (submitReply ? submitReply() : { text: e.text }) as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Run delegated work', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Run delegated work', turnId: 't-wait' } as never)
+  await $.tool.call({ tool: 'mcp__remote_sessions__create_session', title: 'Check docs', prompt: 'Check docs' } as never)
+  await $.turn.complete({ answer: 'Everything is finished.', reason: 'answer' } as never)
+  await $.classic.Stop({ background_tasks: [], session_crons: [] } as never)
+
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Waiting on: Check docs/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'check' }))?.props.label).toBe('Check status')
+
+  getSessionReply = () => ({ deny: 'Denied with token=Zq7canary' })
+  await ui.press({ key: 'check' })
+  expect(await ui.find({ type: 'Text', text: /Status check failed: Denied with token=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /Waiting on: Check docs/ })).toBeDefined()
+
+  getSessionReply = () => ({
+    result: {},
+    text: `{"ccr":{"id":"${CHILD}","status_bucket":"SESSION_STATUS_BUCKET_COMPLETED"}}`,
+  })
+  await ui.press({ key: 'check' })
+  expect(called.some(call => call['tool'] === 'mcp__remote_sessions__get_session' && call['session_id'] === CHILD)).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'check' })).toBe(undefined)
+
+  await $.prompt.submit({ text: 'Watch list sessions', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Watch list sessions', turnId: 't-list' } as never)
+  await $.tool.call({ tool: 'mcp__remote_sessions__create_session', title: 'Build app', prompt: 'Build app' } as never)
+  await $.turn.complete({ answer: 'Everything is finished.', reason: 'answer' } as never)
+  await $.classic.Stop({ background_tasks: [], session_crons: [] } as never)
+  tools = [{ name: 'mcp__remote_sessions__list_sessions' }]
+  await ui.press({ key: 'check' })
+  expect(called.some(call => call['tool'] === 'mcp__remote_sessions__list_sessions')).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+
+  await $.classic.Stop({ background_tasks: [{ id: 'bg-1', type: 'shell', status: 'running', description: 'Run slow suite' }], session_crons: [] } as never)
+  expect(await ui.find({ type: 'Text', text: /Waiting on: Run slow suite/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'check' }))?.props.label).toBe('Check status')
+  submitReply = () => ({ drop: 'Blocked by password=Zq7canary' })
+  await ui.press({ key: 'check' })
+  expect(submitted.at(-1)).toBe('Check the status of the running background work.')
+  expect(await ui.find({ type: 'Text', text: /Status check failed: Blocked by password=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('Try another way aborts the active turnId, submits the steer prompt, and redacts abort or submit failures', async ($, on) => {
+  const aborted: string[] = []
+  const submitted: string[] = []
+  let abortDeny = ''
+  let submitDrop = ''
+  on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    return (submitDrop ? { drop: submitDrop } : { text: e.text }) as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.abort' as never, ((_: unknown, e: { turnId: string }) => {
+    if (abortDeny) return { deny: abortDeny }
+    aborted.push(e.turnId)
+    return { value: undefined }
+  }) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId ?? 's1' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Fix the tests', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Fix the tests', turnId: 'turn-main-42' } as never)
+  await $.turn.start({ text: 'Helper run', turnId: 'turn-helper-99', agentId: 'helper-1' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b2', command: 'npm test', description: 'Run the tests' } as never)
+
+  const ui = await $.ui.mount(band('desktop'))
+  expect((await ui.find({ type: 'Button', key: 'steer' }))?.props.label).toBe('Try another way')
+
+  abortDeny = 'Cannot abort with token=Zq7canary'
+  await ui.press({ key: 'steer' })
+  expect(aborted).toEqual([])
+  expect(submitted.length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /Could not stop turn:.*Cannot abort with token=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+
+  abortDeny = ''
+  await ui.press({ key: 'steer' })
+  expect(aborted).toEqual(['turn-main-42'])
+  expect(submitted.at(-1)).toBe('Stop retrying Run the tests and try a different approach.')
+
+  submitDrop = 'Submit failed for password=Zq7canary'
+  await ui.press({ key: 'steer' })
+  expect(await ui.find({ type: 'Text', text: /Could not steer: Submit failed for password=\[hidden\]/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
+
+  submitDrop = ''
+  await $.turn.complete({ answer: 'Stopped.', reason: 'aborted' } as never)
+  await $.prompt.submit({ text: 'Retry', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Retry', turnId: 'turn-main-43' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b3', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b4', command: 'npm test', description: 'Run the tests' } as never)
+  await $.session.end({ sessionId: 's1', reason: 'clear' } as never)
+  await ui.press({ key: 'steer' })
+  expect(aborted).toEqual(['turn-main-42', 'turn-main-42'])
+  expect(submitted.at(-1)).toBe('Stop retrying Run the tests and try a different approach.')
+  await ui.unmount()
+})
+
+test('Try another way records an error notice when turn.abort or prompt.submit has no implementation', async ($, on) => {
+  on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.turn.start({ text: 'Fix the tests', turnId: 'turn-err-1' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'be1', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'be2', command: 'npm test', description: 'Run the tests' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'steer' })
+  expect(await ui.find({ type: 'Text', text: /Could not stop turn:/ })).toBeDefined()
+  await ui.unmount()
 })

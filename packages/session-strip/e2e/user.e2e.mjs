@@ -287,7 +287,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     set.session.say(REQUEST)
     await set.reaches(3)
     await set.session.interrupt()
-    await set.session.reads('⏹️ I stopped before finishing')
+    await set.session.reads('⏹️ I stopped before finishing Continue')
     await set.session.moves('○ Build it ○ Ship it')
     return set
   }
@@ -299,7 +299,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     set.session.say('what time is it #aside')
     await set.session.reads('💬 Ready for your message')
     set.session.say('carry on with the plan #again')
-    await set.session.reads('⏸️ Not done. Work is left')
+    await set.session.reads('⏸️ Not done. Work is left Continue')
     await set.session.moves('○ Build it ○ Ship it ✓ Fix footer')
   })
 
@@ -314,7 +314,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     set.session.say(REQUEST)
     await set.reaches(1 + moves.length)
     await set.session.interrupt()
-    await set.session.reads('⏹️ I stopped before finishing')
+    await set.session.reads('⏹️ I stopped before finishing Continue')
     await set.session.moves('○ Build it ○ Test it ○ Ship it')
     return set
   }
@@ -324,7 +324,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     set.session.say('what time is it #aside')
     await set.session.reads('💬 Ready for your message')
     set.session.say('carry on with the plan #again')
-    await set.session.reads('⏸️ Not done. Work is left')
+    await set.session.reads('⏸️ Not done. Work is left Continue')
     await set.session.moves('✓ Build it ○ Test it ○ Ship it')
   })
 
@@ -336,7 +336,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     set.session.say(REQUEST)
     await set.reaches(1 + steps.length)
     await set.session.interrupt()
-    await set.session.reads('⏹️ I stopped before finishing')
+    await set.session.reads('⏹️ I stopped before finishing Continue')
     await set.session.moves(stopped)
     set.session.say('carry on with the plan #again')
     return set
@@ -357,7 +357,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
   test('moving a stopped plan on leaves a step the agent had left open', async t => {
     const set = await stoppedPlan(t, { start: 2 })
     set.session.say('carry on with the plan #again')
-    await set.session.reads('⏸️ Not done. Work is left')
+    await set.session.reads('⏸️ Not done. Work is left Continue')
     await set.session.moves('○ Build it ✓ Test it ○ Ship it')
   })
 

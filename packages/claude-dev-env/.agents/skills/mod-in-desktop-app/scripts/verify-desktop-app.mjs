@@ -74,12 +74,14 @@ function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
     const afterRaw = wordsIn(afterTree);
     const prevWords = prevRaw.filter(word => word !== '▾');
     const afterWords = afterRaw.filter(word => word !== '▾');
-    for (const word of missingWords(closedWords, afterWords)) {
-        problems.push(`${target}: word "${word}" disappeared after pressing ${target}`);
+    if (target !== 'bottom-action') {
+        for (const word of missingWords(closedWords, afterWords)) {
+            problems.push(`${target}: word "${word}" disappeared after pressing ${target}`);
+        }
     }
-    const expectsClose = target !== 'close';
+    const expectsClose = target !== 'close' && target !== 'bottom-action';
     if (expectsClose && !afterWords.includes('Close')) problems.push(`${target}: Close button not visible after pressing ${target}`);
-    if (!expectsClose && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
+    if (target === 'close' && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
     if (target === 'action-dot' && afterWords.length <= prevWords.length) {
         problems.push('action-dot: pressing action dot did not show an action label');
     } else if (target === 'step-title') {

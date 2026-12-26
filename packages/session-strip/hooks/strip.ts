@@ -4,10 +4,19 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'archive' | 'told'
-type Words = { text: string; tone: Tone }
+export type BottomActionKind = 'archive' | 'continue' | 'check' | 'steer'
+export type BottomAction = { kind: BottomActionKind; label: string }
+export const BOTTOM_ACTIONS = {
+  archive: { kind: 'archive', label: 'Archive' },
+  continue: { kind: 'continue', label: 'Continue' },
+  check: { kind: 'check', label: 'Check status' },
+  steer: { kind: 'steer', label: 'Try another way' },
+} as const satisfies Record<BottomActionKind, BottomAction>
+
+type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'action' | 'told'
+type Words = { text: string; tone: Exclude<Tone, 'action'> } | { text: string; tone: 'action'; action: BottomAction }
 export type Line = Words & { rows: number }
-export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string; wholeAsk?: string }
+export type Extras = { columns: number; action?: BottomAction | null; told: string; doing?: string; wholeAsk?: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
@@ -158,6 +167,30 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   return state.outcome
 }
 
+export function bottomAction(stands: keyof typeof HEADLINES, canArchive: boolean): BottomAction | null {
+  switch (stands) {
+    case 'done':
+      return canArchive ? BOTTOM_ACTIONS.archive : null
+    case 'left':
+    case 'stopped':
+    case 'unknown':
+      return BOTTOM_ACTIONS.continue
+    case 'waiting':
+      return BOTTOM_ACTIONS.check
+    case 'stuck':
+      return BOTTOM_ACTIONS.steer
+    case 'needs':
+    case 'working':
+    case 'checking':
+    case 'none':
+      return null
+    default: {
+      const _exhaustive: never = stands
+      return _exhaustive
+    }
+  }
+}
+
 export const FINISHED = 'everything the person asked for is finished, and nothing is left to do, merge, run, check or wait for'
 export const LEFT = 'some work is unfinished, still running, waiting, blocked, unmerged or planned for later'
 
@@ -204,7 +237,7 @@ function headline(state: State, isWorking: boolean): string {
 }
 
 const MOST_TOLD_ROWS = 3
-const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'archive', 'doing']
+const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'action', 'doing']
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
@@ -280,13 +313,13 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
   return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' || line.tone === 'doing' ? 0 : share) }))
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
+export function view(saved: State, isWorking: boolean, maxRows: number, { columns, action, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, action: null, told: '' }): Line[] {
   const state = hiddenAgain(saved)
   const asked = wholeAsk ? redact(wholeAsk) : askedOf(state)
   const top: Words[] = maxRows === 1 && asked ? [{ text: `→ ${asked}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
   if (asked && maxRows !== 1) top.push({ text: `→ ${asked}`, tone: 'ask' })
   const bottom: Words[] = []
-  if (isArchivable) bottom.push({ text: 'Archive', tone: 'archive' })
+  if (action) bottom.push({ text: action.label, tone: 'action', action })
   if (told) bottom.push({ text: told, tone: 'told' })
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
