@@ -5,12 +5,18 @@ import { installCloudPlugin } from './cloud-plugin.mjs';
 
 export async function setupCloudPlugin(args, root, collectFiles) {
     const [command, mode, output] = args;
+    const source = join(root, '.agents', 'skills');
+    if (command === '--cloud-plugin' && args.length === 3 && mode === '--read' && /^[a-z0-9][a-z0-9-]*$/.test(output)) {
+        const directory = join(source, output);
+        const instructions = readFileSync(join(directory, 'SKILL.md'), 'utf8');
+        process.stdout.write(directory + '\n' + instructions);
+        return;
+    }
     const exporting = args.length === 3 && mode === '--export' && output && !output.startsWith('-');
     if (command !== '--cloud-plugin' || (args.length !== 1 && !exporting)) {
-        throw new Error('Usage: claude-dev-env --cloud-plugin [--export NEW_DIRECTORY]');
+        throw new Error('Usage: claude-dev-env --cloud-plugin [--read SKILL | --export NEW_DIRECTORY]');
     }
     const { name, version, license } = JSON.parse(readFileSync(join(root, 'package.json')));
-    const source = join(root, '.agents', 'skills');
     const files = collectFiles(source);
     const names = [];
     for (const file of files) {

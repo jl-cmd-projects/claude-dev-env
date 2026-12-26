@@ -24,6 +24,24 @@ function sandbox(t) {
     return { home, run, env };
 }
 
+test('personal skills read their instructions and sibling files without installing anything', t => {
+    const { home, run } = sandbox(t);
+    for (const [name, support] of [
+        ['cleanup', 'reference/full-mode.md'],
+        ['target-sweep', 'scripts/classify_target.mjs'],
+    ]) {
+        const result = run('--read', name);
+        assert.equal(result.status, 0, result.stderr);
+        const directory = join(source, name);
+        assert.equal(result.stdout, directory + '\n' + readFileSync(join(directory, 'SKILL.md'), 'utf8'));
+        assert.ok(existsSync(join(result.stdout.split('\n')[0], support)));
+    }
+    for (const args of [[], ['missing'], ['../skills/cleanup'], ['cleanup', '--export', 'copy']]) {
+        assert.notEqual(run('--read', ...args).status, 0);
+    }
+    assert.deepEqual(readdirSync(home), []);
+});
+
 test('export builds a standalone plugin and leaves existing destinations and clients alone', t => {
     const { home, run } = sandbox(t);
     const plugin = join(home, 'plugin');
