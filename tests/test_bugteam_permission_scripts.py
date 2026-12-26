@@ -4,9 +4,7 @@ import json
 import os
 import subprocess
 import sys
-import unittest
 from pathlib import Path
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 _SHARED_PR_LOOP_SCRIPTS = (
@@ -29,6 +27,7 @@ def run_script(
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["HOME"] = str(home_directory)
+    environment["USERPROFILE"] = str(home_directory)
     return subprocess.run(
         [sys.executable, str(script_path)],
         cwd=str(working_directory),
@@ -39,71 +38,54 @@ def run_script(
     )
 
 
-class TestBugteamPermissionScripts(unittest.TestCase):
-    def test_grant_exits_when_not_project_root(self) -> None:
-        temporary_root = Path(__file__).resolve().parent / "_bugteam_perm_tmp"
-        temporary_root.mkdir(exist_ok=True)
-        fake_home = temporary_root / "home"
-        fake_home.mkdir(exist_ok=True)
-        (fake_home / ".claude").mkdir(parents=True)
-        (fake_home / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
-        not_a_repo = temporary_root / "not_a_project"
-        not_a_repo.mkdir(exist_ok=True)
-        try:
-            completed = run_script(
-                GRANT_SCRIPT,
-                working_directory=not_a_repo,
-                home_directory=fake_home,
-            )
-        finally:
-            import shutil
+def test_grant_exits_when_not_project_root(tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude").mkdir(parents=True)
+    (fake_home / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+    not_a_repo = tmp_path / "not_a_project"
+    not_a_repo.mkdir()
+    completed = run_script(
+        GRANT_SCRIPT,
+        working_directory=not_a_repo,
+        home_directory=fake_home,
+    )
+    assert completed.returncode != 0
+    assert "not a project root" in completed.stderr
 
-            shutil.rmtree(temporary_root, ignore_errors=True)
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("not a project root", completed.stderr)
 
-    def test_grant_then_revoke_round_trip(self) -> None:
-        temporary_root = Path(__file__).resolve().parent / "_bugteam_perm_tmp2"
-        temporary_root.mkdir(exist_ok=True)
-        fake_home = temporary_root / "home"
-        fake_home.mkdir(exist_ok=True)
-        (fake_home / ".claude").mkdir(parents=True)
-        settings_path = fake_home / ".claude" / "settings.json"
-        settings_path.write_text("{}", encoding="utf-8")
-        project = temporary_root / "myrepo"
-        project.mkdir()
-        (project / ".git").mkdir()
-        try:
-            first_grant = run_script(
-                GRANT_SCRIPT,
-                working_directory=project,
-                home_directory=fake_home,
-            )
-            self.assertEqual(first_grant.returncode, 0, first_grant.stderr)
-            second_grant = run_script(
-                GRANT_SCRIPT,
-                working_directory=project,
-                home_directory=fake_home,
-            )
-            self.assertEqual(second_grant.returncode, 0, second_grant.stderr)
-            self.assertIn("No changes needed", second_grant.stdout)
-            revoke = run_script(
-                REVOKE_SCRIPT,
-                working_directory=project,
-                home_directory=fake_home,
-            )
-            self.assertEqual(revoke.returncode, 0, revoke.stderr)
-            second_revoke = run_script(
-                REVOKE_SCRIPT,
-                working_directory=project,
-                home_directory=fake_home,
-            )
-            self.assertEqual(second_revoke.returncode, 0, second_revoke.stderr)
-            self.assertIn("No changes to revoke", second_revoke.stdout)
-            payload = json.loads(settings_path.read_text(encoding="utf-8"))
-            self.assertNotIn("permissions", payload)
-            self.assertNotIn("autoMode", payload)
-        finally:
-            import shutil
-
-            shutil.rmtree(temporary_root, ignore_errors=True)
+def test_grant_then_revoke_round_trip(tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude").mkdir(parents=True)
+    settings_path = fake_home / ".claude" / "settings.json"
+    settings_path.write_text("{}", encoding="utf-8")
+    project = tmp_path / "myrepo"
+    (project / ".git").mkdir(parents=True)
+    first_grant = run_script(
+        GRANT_SCRIPT,
+        working_directory=project,
+        home_directory=fake_home,
+    )
+    assert first_grant.returncode == 0, first_grant.stderr
+    second_grant = run_script(
+        GRANT_SCRIPT,
+        working_directory=project,
+        home_directory=fake_home,
+    )
+    assert second_grant.returncode == 0, second_grant.stderr
+    assert "No changes needed" in second_grant.stdout
+    revoke = run_script(
+        REVOKE_SCRIPT,
+        working_directory=project,
+        home_directory=fake_home,
+    )
+    assert revoke.returncode == 0, revoke.stderr
+    second_revoke = run_script(
+        REVOKE_SCRIPT,
+        working_directory=project,
+        home_directory=fake_home,
+    )
+    assert second_revoke.returncode == 0, second_revoke.stderr
+    assert "No changes to revoke" in second_revoke.stdout
+    payload = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert "permissions" not in payload
+    assert "autoMode" not in payload
