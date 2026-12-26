@@ -7,7 +7,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { capture, EDGE_COLOR, engineFor, readPicture, releases, TOOLS, unpack } from './desktop-app/app.mjs';
-import { bandRows, countAsked, countShown, wordsIn } from './desktop-app/colors.mjs';
+import { bandRows, countAsked, countShown, judgeDarkBand, wordsIn } from './desktop-app/colors.mjs';
 
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
@@ -64,9 +64,8 @@ function judgeOpen(closedTree, openTree, openPicture) {
     return problems;
 }
 
-function judgeDark(darkPicture) {
-    const band = bandRows(readPicture(darkPicture), EDGE_COLOR);
-    return band ? [] : ['dark: the app drew no band above the message box in dark mode'];
+function judgeDark(darkTree, darkPicture) {
+    return judgeDarkBand(darkTree, readPicture(darkPicture), EDGE_COLOR);
 }
 
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
@@ -85,10 +84,10 @@ async function check(release, findEngine, options) {
         }
         let darkResult;
         if (dark && darkPicture) {
-            await capture({ app: unpacked, engineCache, picture: darkPicture, dark: true, ...rest, press: undefined, openPicture: undefined });
+            const darkRun = await capture({ app: unpacked, engineCache, picture: darkPicture, dark: true, ...rest, press: undefined, openPicture: undefined });
             console.log(`  Dark theme: ${darkPicture}`);
-            problems.push(...judgeDark(darkPicture));
-            darkResult = { darkPicture };
+            problems.push(...judgeDark(darkRun.tree, darkPicture));
+            darkResult = { darkPicture, darkTree: darkRun.tree };
         }
         return { engine, isStill, picture, ...(open ? { openPicture: open.picture, openTree: open.tree } : {}), ...(darkResult ?? {}), problems, tree };
     } catch (error) {

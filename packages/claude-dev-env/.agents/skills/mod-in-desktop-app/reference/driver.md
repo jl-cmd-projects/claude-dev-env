@@ -48,6 +48,28 @@ A mark or bar beside the `Button`, outside it, shows in all three.
 5. `capture` starts the app with a `claude://code/new` link that opens a session and fills in the prompt. `sendPrompt` presses the keys.
 6. `savePicture` saves the window with `import` once the tree holds still.
 
+## Scenario file
+
+When a mod draws only after a tool call, define `e2e/desktop-app.json` inside the mod folder. Two forms are accepted:
+
+- **Plain call array:** `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. Uses the default prompt `"hello"` and captures `<release>.png`.
+- **Scenario object:**
+
+```json
+{
+  "prompt": "Ship the checkout page",
+  "files": { "notes.txt": "Notes\n" },
+  "allow": ["Read", "Bash(true)"],
+  "press": "active-move",
+  "dark": true,
+  "calls": [
+    { "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }
+  ]
+}
+```
+
+`files` seeds files in the throwaway workspace (`$WORK` expands to that path inside `calls`), `allow` merges permission rules into the throwaway `.claude/settings.json`, `press: "active-move"` clicks the active move button and captures `<release>-open.png`, and `dark: true` relaunches with `--force-dark-mode` to capture `<release>-dark.png`.
+
 ## Helpers
 
 - `scripts/verify-desktop-app.mjs` is the command. `doctor` and `run` are its two actions.
