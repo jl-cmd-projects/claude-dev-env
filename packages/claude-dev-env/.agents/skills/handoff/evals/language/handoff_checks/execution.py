@@ -1,23 +1,35 @@
 """Bounded headless Claude capture and stored-handoff replay."""
 
 import argparse
+import ctypes
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import IO
 
 from handoff_checks.config.constants import (
     ALL_ACCOUNT_BROKER_RELATIVE_PARTS,
     ALL_BROKER_RUN_ARGUMENTS,
     ALL_CLAUDE_ARGUMENTS,
+    ALL_WINDOWS_TREE_KILL_WORDS,
     ATTEMPT_SEPARATOR,
     BROKER_COMMAND_SEPARATOR,
     BROKER_MISSING_REASON,
     CLAUDE_HOME_PARENT_INDEX,
     ERROR_TAIL_LENGTH,
+    KERNEL32_LIBRARY_NAME,
     LATENCY_DECIMALS,
+    PIPE_DRAIN_GRACE_SECONDS,
+    PROCESS_HANDLE_ATTRIBUTE,
+    STOPPED_JOB_EXIT_CODE,
     SUITE_ROOT,
+    TREE_KILL_TIMEOUT_SECONDS,
+    WINDOWS_CHILD_CREATION_FLAGS,
+    WINDOWS_CREATE_NO_WINDOW,
     WORKSPACE_SUFFIX,
 )
 from handoff_checks.grading import (
@@ -122,20 +134,108 @@ def _score_capture(
     }
 
 
+def _kernel32() -> ctypes.CDLL:
+    kernel32 = ctypes.WinDLL(KERNEL32_LIBRARY_NAME, use_last_error=True)
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    kernel32.AssignProcessToJobObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    kernel32.TerminateJobObject.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    return kernel32
+
+
+def _job_holding(child: subprocess.Popen[str]) -> int | None:
+    if sys.platform != "win32":
+        return None
+    job = None
+    try:
+        kernel32 = _kernel32()
+        job = kernel32.CreateJobObjectW(None, None)
+        if job and kernel32.AssignProcessToJobObject(job, int(getattr(child, PROCESS_HANDLE_ATTRIBUTE))):
+            return int(job)
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        pass
+    if job:
+        _job_call_succeeded(job, "CloseHandle")
+    return None
+
+
+def _job_call_succeeded(job: int | None, call_name: str, *all_arguments: int) -> bool:
+    if job is None:
+        return False
+    try:
+        return bool(getattr(_kernel32(), call_name)(job, *all_arguments))
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        return False
+
+
+def _run_windows_taskkill(process_id: int) -> None:
+    try:
+        subprocess.run(
+            [*ALL_WINDOWS_TREE_KILL_WORDS, str(process_id)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False, timeout=TREE_KILL_TIMEOUT_SECONDS, creationflags=WINDOWS_CREATE_NO_WINDOW,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return
+
+
+def _stop_windows_tree(child: subprocess.Popen[str], job: int | None) -> None:
+    if not _job_call_succeeded(job, "TerminateJobObject", STOPPED_JOB_EXIT_CODE):
+        _run_windows_taskkill(child.pid)
+    if child.poll() is None:
+        child.kill()
+
+
+def _close_pipe(pipe: IO[str] | None) -> None:
+    if pipe is None:
+        return
+    try:
+        pipe.close()
+    except OSError:
+        return
+
+
+def _drain_pipes(child: subprocess.Popen[str]) -> None:
+    try:
+        child.communicate(timeout=PIPE_DRAIN_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        for each_pipe in (child.stdin, child.stdout, child.stderr):
+            _close_pipe(each_pipe)
+
+
+def _stop_process_tree(child: subprocess.Popen[str], job: int | None) -> None:
+    if sys.platform == "win32":
+        _stop_windows_tree(child, job)
+    else:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:
+            child.kill()
+    _drain_pipes(child)
+
+
 def _run_claude(
-    all_command: list[str], prompt_text: str, timeout_seconds: int, working_directory: Path
+    all_command: list[str], prompt_text: str, timeout_seconds: float, working_directory: Path
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    child = subprocess.Popen(
         all_command,
-        input=prompt_text,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        timeout=timeout_seconds,
-        check=False,
-        cwd=working_directory,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace", cwd=working_directory,
+        start_new_session=sys.platform != "win32",
+        creationflags=WINDOWS_CHILD_CREATION_FLAGS if sys.platform == "win32" else 0,
     )
+    did_complete = False
+    job = None
+    try:
+        job = _job_holding(child)
+        stdout_text, stderr_text = child.communicate(input=prompt_text, timeout=timeout_seconds)
+        did_complete = True
+    finally:
+        if not did_complete:
+            _stop_process_tree(child, job)
+        _job_call_succeeded(job, "CloseHandle")
+    return subprocess.CompletedProcess(all_command, child.returncode, stdout_text, stderr_text)
 
 
 def _capture(

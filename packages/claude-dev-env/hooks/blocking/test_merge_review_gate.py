@@ -2174,7 +2174,7 @@ def test_should_say_a_second_run_may_pass_when_a_git_read_ran_out_of_time(
 def test_should_say_a_second_run_may_pass_when_the_github_listing_was_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _git_on_path(tmp_path, monkeypatch, "exit 1")
+    _failing_git_on_path(tmp_path, monkeypatch)
     with read_deadlines_started(clock=_clock_past_the_read_deadline()):
         reason = _reason(_create_tool(tmp_path))
     assert reason == UNKNOWN_OPEN_TARGET_REASON + READS_RAN_OUT_SENTENCE
@@ -2630,19 +2630,36 @@ def test_should_allow_a_create_that_names_an_exempt_repository_with_its_own_repo
     assert _reason(_bash_in(folder, "gh pr create --head feature --repo acme/other")) is None
 
 
-def _git_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script_body: str) -> None:
+def _failing_git_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bin_folder = tmp_path / "fake-bin"
     bin_folder.mkdir()
     fake_git = bin_folder / "git"
-    fake_git.write_text("#!/bin/sh\n" + script_body + "\n", encoding="utf-8")
+    fake_git.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     fake_git.chmod(0o755)
+    (bin_folder / "git.cmd").write_text("@exit /b 1\r\n", encoding="utf-8", newline="\n")
+    monkeypatch.setenv("PATH", f"{bin_folder}{os.pathsep}{os.environ['PATH']}")
+
+
+def _git_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python_body: str) -> None:
+    bin_folder = tmp_path / "fake-bin"
+    bin_folder.mkdir()
+    fake_git_script = bin_folder / "fake_git.py"
+    fake_git_script.write_text(python_body + "\n", encoding="utf-8")
+    fake_git = bin_folder / "git"
+    fake_git.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" -S "{fake_git_script}" "$@"\n', encoding="utf-8"
+    )
+    fake_git.chmod(0o755)
+    (bin_folder / "git.cmd").write_text(
+        f'@"{sys.executable}" -S "{fake_git_script}" %*\r\n', encoding="utf-8", newline="\n"
+    )
     monkeypatch.setenv("PATH", f"{bin_folder}{os.pathsep}{os.environ['PATH']}")
 
 
 def test_should_say_a_second_run_may_pass_when_a_git_read_hits_its_own_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _git_on_path(tmp_path, monkeypatch, "exec sleep 30")
+    _git_on_path(tmp_path, monkeypatch, "import time\ntime.sleep(30)")
     monkeypatch.setattr(open_request, "GIT_TIMEOUT_SECONDS", 0.3)
     payload = _bash_in(tmp_path, "gh pr create --repo acme/tools --head feature --fill")
     assert _reason(payload) == UNKNOWN_OPEN_TARGET_REASON + READS_RAN_OUT_SENTENCE
@@ -2651,8 +2668,8 @@ def test_should_say_a_second_run_may_pass_when_a_git_read_hits_its_own_timeout(
 def test_should_not_say_a_second_run_may_pass_when_git_fails_fast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _git_on_path(tmp_path, monkeypatch, "exit 1")
-    monkeypatch.setattr(open_request, "GIT_TIMEOUT_SECONDS", 0.3)
+    _failing_git_on_path(tmp_path, monkeypatch)
+    monkeypatch.setattr(open_request, "GIT_TIMEOUT_SECONDS", 3.0)
     payload = _bash_in(tmp_path, "gh pr create --repo acme/tools --head feature --fill")
     assert _reason(payload) == UNKNOWN_OPEN_TARGET_REASON
 
@@ -2660,7 +2677,11 @@ def test_should_not_say_a_second_run_may_pass_when_git_fails_fast(
 def test_should_say_a_second_run_may_pass_when_the_tool_head_lookup_hits_its_own_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _git_on_path(tmp_path, monkeypatch, 'if [ "$1" = ls-remote ]; then exec sleep 30; fi\nexit 1')
+    _git_on_path(
+        tmp_path,
+        monkeypatch,
+        "import sys, time\nif sys.argv[1:2] == ['ls-remote']:\n    time.sleep(30)\nsys.exit(1)",
+    )
     monkeypatch.setattr(open_request, "REMOTE_LOOKUP_TIMEOUT_SECONDS", 0.3)
     reason = _reason(_create_tool(tmp_path))
     assert reason is not None
@@ -2668,6 +2689,11 @@ def test_should_say_a_second_run_may_pass_when_the_tool_head_lookup_hits_its_own
 
 
 def _is_running(process_id: int) -> bool:
+    if sys.platform == "win32":
+        tasklist = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {process_id}", "/NH"], capture_output=True, text=True, check=False
+        )
+        return str(process_id) in tasklist.stdout
     try:
         os.kill(process_id, 0)
     except ProcessLookupError:
@@ -2681,15 +2707,20 @@ def _is_running(process_id: int) -> bool:
 def test_should_leave_no_process_behind_when_the_tool_head_lookup_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    process_id_file = tmp_path / "grandchild.pid"
+    process_id_file, part_file = tmp_path / "grandchild.pid", tmp_path / "grandchild.pid.part"
     _git_on_path(
         tmp_path,
         monkeypatch,
-        'if [ "$1" = ls-remote ]; then\n'
-        f"  sleep 30 </dev/null >/dev/null 2>&1 & echo $! > {process_id_file}\n"
-        "  exec sleep 30\nfi\nexit 1",
+        "import os, subprocess, sys, time\n"
+        "if sys.argv[1:2] == ['ls-remote']:\n"
+        "    grandchild = subprocess.Popen([sys.executable, '-S', '-c', 'import time; time.sleep(30)'], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"    open({str(part_file)!r}, 'w', encoding='ascii').write(str(grandchild.pid))\n"
+        f"    os.replace({str(part_file)!r}, {str(process_id_file)!r})\n"
+        "    time.sleep(30)\n"
+        "sys.exit(1)",
     )
-    monkeypatch.setattr(open_request, "REMOTE_LOOKUP_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(open_request, "REMOTE_LOOKUP_TIMEOUT_SECONDS", 1.5)
     reason = _reason(_create_tool(tmp_path))
     assert reason is not None
     assert reason.endswith(READS_RAN_OUT_SENTENCE)
@@ -2699,8 +2730,8 @@ def test_should_leave_no_process_behind_when_the_tool_head_lookup_times_out(
 def test_should_not_say_a_second_run_may_pass_when_the_tool_head_lookup_fails_fast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _git_on_path(tmp_path, monkeypatch, "exit 1")
-    monkeypatch.setattr(open_request, "REMOTE_LOOKUP_TIMEOUT_SECONDS", 0.3)
+    _failing_git_on_path(tmp_path, monkeypatch)
+    monkeypatch.setattr(open_request, "REMOTE_LOOKUP_TIMEOUT_SECONDS", 3.0)
     reason = _reason(_create_tool(tmp_path))
     assert reason is not None
     assert READS_RAN_OUT_SENTENCE not in reason

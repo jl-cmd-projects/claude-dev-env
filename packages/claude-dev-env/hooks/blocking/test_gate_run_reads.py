@@ -55,7 +55,7 @@ GRANDCHILD_WAITS_FOR_RELEASE = (
 )
 CHILD_STARTS_A_GRANDCHILD = (
     "import subprocess, sys, time;"
-    " subprocess.Popen([sys.executable, '-c', *sys.argv[1:]]);"
+    " subprocess.Popen([sys.executable, '-S', '-c', *sys.argv[1:]]);"
     " time.sleep(30)"
 )
 GATE_COMMAND_SUFFIX = "hooks/blocking/pr_lifecycle_" + "skill_gate.py"
@@ -63,7 +63,7 @@ SHELL_DISPATCHER_COMMAND_SUFFIX = "hooks/blocking/bash_pre_tool_use_dispatcher.p
 GATES_WITH_READ_DEADLINES_IN_SHELL_DISPATCHER = 2
 CHILD_STARTS_A_SLEEPING_GRANDCHILD = (
     "import subprocess, sys, time;"
-    " subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]]);"
+    " subprocess.Popen([sys.executable, '-S', '-c', sys.argv[1], sys.argv[2]]);"
     " time.sleep(60)"
 )
 GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS = (
@@ -83,7 +83,7 @@ EXPECTED_DRAIN_GRACE_SECONDS = (
 )
 CHILD_STARTS_A_GRANDCHILD_AND_EXITS = (
     "import subprocess, sys;"
-    " subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]])"
+    " subprocess.Popen([sys.executable, '-S', '-c', sys.argv[1], sys.argv[2]])"
 )
 FAKE_JOB_HANDLE = 4242
 FAKE_PROCESS_HANDLE = 777
@@ -259,6 +259,7 @@ def test_child_stdout_should_stop_waiting_when_a_grandchild_holds_the_pipe(tmp_p
     release_path = tmp_path / "release"
     command = [
         sys.executable,
+        "-S",
         "-c",
         CHILD_STARTS_A_GRANDCHILD,
         GRANDCHILD_WAITS_FOR_RELEASE,
@@ -307,7 +308,7 @@ def test_child_stdout_should_end_a_grandchild_that_holds_the_output_pipe(tmp_pat
     if sys.platform == "win32":
         pytest.skip("POSIX process groups")
     pid_path = tmp_path / "grandchild.pid"
-    command = [sys.executable, "-c", CHILD_STARTS_A_SLEEPING_GRANDCHILD, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
+    command = [sys.executable, "-S", "-c", CHILD_STARTS_A_SLEEPING_GRANDCHILD, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
     answer = child_stdout(command, GRANDCHILD_READ_TIMEOUT_SECONDS, ReadSlice.FOLLOWUP)
     grandchild_process_id = _grandchild_process_id(pid_path)
     try:
@@ -322,7 +323,7 @@ def test_child_stdout_should_end_a_grandchild_that_holds_the_output_pipe_on_wind
     if sys.platform != "win32":
         pytest.skip("taskkill runs only on Windows")
     pid_path = tmp_path / "grandchild.pid"
-    command = [sys.executable, "-c", CHILD_STARTS_A_SLEEPING_GRANDCHILD, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
+    command = [sys.executable, "-S", "-c", CHILD_STARTS_A_SLEEPING_GRANDCHILD, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
     started_at = time.monotonic()
     answer = child_stdout(command, GRANDCHILD_READ_TIMEOUT_SECONDS, ReadSlice.FOLLOWUP)
     stop_seconds = time.monotonic() - started_at - GRANDCHILD_READ_TIMEOUT_SECONDS
@@ -451,7 +452,7 @@ def test_child_stdout_should_end_a_grandchild_that_outlives_its_exited_child(tmp
     if sys.platform == "win32":
         pytest.skip("POSIX process groups")
     pid_path = tmp_path / "grandchild.pid"
-    command = [sys.executable, "-c", CHILD_STARTS_A_GRANDCHILD_AND_EXITS, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
+    command = [sys.executable, "-S", "-c", CHILD_STARTS_A_GRANDCHILD_AND_EXITS, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
     answer = child_stdout(command, GRANDCHILD_READ_TIMEOUT_SECONDS, ReadSlice.FOLLOWUP)
     grandchild_process_id = _grandchild_process_id(pid_path)
     try:
@@ -473,7 +474,7 @@ def test_child_stdout_should_end_a_grandchild_that_outlives_its_exited_child_on_
     if sys.platform != "win32":
         pytest.skip("Windows job objects")
     pid_path = tmp_path / "grandchild.pid"
-    command = [sys.executable, "-c", CHILD_STARTS_A_GRANDCHILD_AND_EXITS, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
+    command = [sys.executable, "-S", "-c", CHILD_STARTS_A_GRANDCHILD_AND_EXITS, GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS, str(pid_path)]
     with gate_run() as run:
         answer = child_stdout(command, GRANDCHILD_READ_TIMEOUT_SECONDS, ReadSlice.FOLLOWUP)
     grandchild_process_id = _grandchild_process_id(pid_path)

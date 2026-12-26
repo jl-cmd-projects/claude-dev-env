@@ -121,3 +121,36 @@ def isolate_from_host_git_config(tmp_path_factory: pytest.TempPathFactory) -> It
         for each_var in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE"):
             session_patch.delenv(each_var, raising=False)
         yield
+
+
+@pytest.fixture(autouse=True)
+def sync_home_to_userprofile_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mirror plain HOME updates into USERPROFILE on Windows so Path.home() follows HOME.
+
+    Respects explicit USERPROFILE overrides or deletions set before or after HOME.
+
+    Args:
+        monkeypatch: Pytest's environment-variable patcher, torn down after the test.
+    """
+    if sys.platform != "win32":
+        return
+    original_setenv = monkeypatch.setenv
+    original_delenv = monkeypatch.delenv
+    explicit_userprofile = False
+
+    def setenv_mirroring_home(name: str, value: str, prepend: str | None = None) -> None:
+        nonlocal explicit_userprofile
+        original_setenv(name, value, prepend=prepend)
+        if name.upper() == "USERPROFILE":
+            explicit_userprofile = True
+        elif name.upper() == "HOME" and prepend is None and not explicit_userprofile:
+            original_setenv("USERPROFILE", value)
+
+    def delenv_tracking_userprofile(name: str, raising: bool = True) -> None:
+        nonlocal explicit_userprofile
+        original_delenv(name, raising=raising)
+        if name.upper() == "USERPROFILE":
+            explicit_userprofile = True
+
+    monkeypatch.setattr(monkeypatch, "setenv", setenv_mirroring_home)
+    monkeypatch.setattr(monkeypatch, "delenv", delenv_tracking_userprofile)
