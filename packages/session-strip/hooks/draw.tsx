@@ -59,8 +59,13 @@ const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ?
 
 export const hasOpenMove = (scene: Scene): boolean => movesIn(scene).some(each => isOpen(scene.drill, each.id, each.isPlan))
 
-export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean } | undefined =>
-  movesIn(scene).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))
+export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean; stepIndex: number; stepCount: number } | undefined => {
+  for (const move of movesIn(scene)) {
+    const stepIndex = move.steps.findIndex(step => step.actions.some(action => action.id === actionId))
+    if (stepIndex !== -1) return { id: move.id, isPlan: move.isPlan, stepIndex, stepCount: move.steps.length }
+  }
+  return undefined
+}
 
 const TRAILING_STOP = /[.!?…\s]+$/
 
@@ -389,7 +394,7 @@ function tileOf(table: Table, scene: Scene, tile: Tile): RenderElement {
         {face(table, scene, glyph, held)}
       </Button>
     ) : (
-      <Button key={`run:${tile.first.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressRun(tile.first.id))}>
+      <Button key={`run:${tile.first.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressRun(tile.first.id, tile.held.at(-1)?.id))}>
         {face(table, scene, glyph, held)}
       </Button>
     )
@@ -534,6 +539,16 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   const wordRows = pressed ? rowsWanted({ text: inWords(pressed), tone: 'step' }, columns - INDENT - INDENT - MARK_CELLS) : 0
   const isWordsWhole = wordRows <= spare
   spare -= pressed ? (isWordsWhole ? wordRows : 1) : 0
+  const hasOpenDetail = !isOneRow && !isCut && steps.some(step => step.id === drill.stepId)
+  const inlineLearned = new Map<string, string>()
+  if (!hasOpenDetail && !isOneRow && !isCut) {
+    for (const step of steps) {
+      const note = learnedNote(step)
+      if (!note || spare < 1) continue
+      inlineLearned.set(step.id, note)
+      spare -= 1
+    }
+  }
   const cutCells = columns - INDENT - MARK_CELLS - LABEL_ROOM - (isOneRow ? cellsOf(CLOSE) + GAP : 0)
   return (
     <Box flexDirection={isOneRow ? 'row' : 'column'} gap={isOneRow ? GAP : 0} paddingLeft={INDENT}>
@@ -542,8 +557,9 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
         const mark = marks[move.steps.indexOf(step)]!
         const words = isCut || isOneRow ? clipCells(step.title, cutCells) : step.title
         const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare, words !== step.title) : null
+        const preview = inlineLearned.get(step.id)
         const label = `${words}${detail ? ` ${OPEN_GLYPH}` : ''}`
-        const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id))} />)
+        const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id, step.actions.map(action => action.id)))} />)
         const stepAnchor = anchored(table, drawn, `hover:step:${step.id}`, name, stepSummary(step))
         const ribbon = ribbons.get(step.id)
         const active = pressed && step.actions.includes(pressed) ? pressed : undefined
@@ -562,6 +578,11 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
             )}
             {lit && (
               <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
+            )}
+            {preview && (
+              <Box paddingLeft={INDENT}>
+                <Text dimColor wrap="truncate-end">{preview}</Text>
+              </Box>
             )}
             {detail?.node}
           </Box>

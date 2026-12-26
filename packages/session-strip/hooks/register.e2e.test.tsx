@@ -1148,6 +1148,7 @@ test('opening a step whose title fits in the header omits the duplicate bold tit
   await $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: 'u-repeat', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'Push everything to branches.' }] } } as never)
   const ui = await $.ui.mount(band('desktop'))
   await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Text', text: /^Learned:/ })).toBe(undefined)
   await ui.press({ key: 'step:todo:1' })
   expect((await ui.find({ key: 'step:todo:1' }))?.props.label).toBe('Push everything to branches ▾')
   expect(await ui.find({ type: 'Text', text: /^Push everything to branches$/ })).toBe(undefined)
@@ -1297,5 +1298,69 @@ test('a completed unplanned move whose currentId points to a finished step shows
   expect(hover?.[0]).toBe('1 done')
   expect(hover?.some(line => line.startsWith('Now:'))).toBe(false)
   expect(hover?.some(line => line.includes('Learned: The port is set to 8080.'))).toBe(true)
+  await ui.unmount()
+})
+
+test('opening a move previews Learned, unfolding a stack shows its latest action, and switching steps clears stale dot focus', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Inspect the login session expiry', status: 'in_progress' },
+      { content: 'Update the cookie lifetime', status: 'pending' },
+      { content: 'Rebuild the login form', status: 'pending' },
+      { content: 'Test on phones', status: 'pending' },
+      { content: 'Verify the checkout page', status: 'pending' },
+      { content: 'Publish the release', status: 'pending' },
+    ],
+  } as never)
+  for (let index = 0; index < 6; index += 1) await $.tool.call(command(`Look at page ${index}`))
+  await $.session.append({
+    door: 'response',
+    origin: { kind: 'model', model: 'm' },
+    uuid: 'u-learned',
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'The cookie expires far too early.' }] },
+  } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  const keys = async (prefix: string) => (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith(prefix))
+
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ type: 'Text', text: /^Learned: The cookie expires far too early\.$/ })).toBeDefined()
+
+  await ui.press({ key: String((await keys('run:'))[0]) })
+  expect((await keys('dot:')).length).toBe(6)
+  expect(await ui.find({ type: 'Text', text: /^Look at page 5$/ })).toBeDefined()
+
+  await ui.press({ key: 'step:todo:2' })
+  expect(await ui.find({ type: 'Text', text: /^Look at page 5$/ })).toBe(undefined)
+  expect((await ui.find({ key: 'step:todo:2' }))?.props.label).toBe('Update the cookie lifetime ▾')
+  await ui.unmount()
+})
+
+test('pressing Stuck on a long move jumps directly to the failing step outside the default window', async ($, on) => {
+  let isError = false
+  on('tool.call', () => ({ result: {}, isError }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const statuses = (current: number) => Array.from({ length: 21 }, (_, index) => (index < current ? 'completed' : index === current ? 'in_progress' : 'pending'))
+  await $.tool.call(planOf(...statuses(0)))
+  isError = true
+  await $.tool.call(command('Run the login tests'))
+  await $.tool.call(command('Run the login tests'))
+  isError = false
+  await $.tool.call(planOf(...statuses(6)))
+  const ui = await $.ui.mount(band('desktop'))
+  expect(await ui.find({ type: 'Button', key: 'stuck' })).toBeDefined()
+  await ui.press({ key: 'stuck' })
+  expect(await ui.find({ key: 'step:todo:1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Run the login tests failed$/ })).toBeDefined()
   await ui.unmount()
 })
