@@ -5,4 +5,4 @@ argument-hint: "[optional: a list of tasks to capture, or omit to scan the sessi
 disable-model-invocation: true
 ---
 
-Merge unfinished requests, arguments and plan items into the [host task list](reference/tool-routing.md). Read the existing plan first since `update_plan` replaces it. Report the tool, new subjects and counts added or already tracked.
+Merge unfinished requests, arguments and plan items into the [host task list](reference/tool-routing.md). Read the existing plan first since `update_plan` overwrites it. Report the tool, new subjects and counts added or already tracked.

@@ -277,77 +277,10 @@
           "Helpers"
         ]
       },
-      "packages/claude-dev-env/.agents/skills/build-eval/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Gotchas",
-          "Process"
-        ]
-      },
       "packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md": {
         "lines": null,
         "sections": [
           "Codex cleanse"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/correction/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Brief"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/e-code-review/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Native GitHub evidence pilot"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/e-simplify/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Efficiency"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/eli5/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Gotchas",
-          "Process"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/everything-search/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Registry tokens",
-          "Command Syntax",
-          "Search Operators",
-          "Output Options",
-          "Junctions, Symlinks & Drive Mapping"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/fresh-branch/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Phase 2 \u2014 Branch name (high freedom)",
-          "Phase 3 \u2014 Create branch (execute the script)"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/grok-spawn/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Gotchas",
-          "When this skill applies",
-          "Process",
-          "1. Preflight",
-          "4. Launch the batch",
-          "5. Collect reports",
-          "6. Verify and own git / gh"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/issue-tracker/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Close the sub-issue through the PR (required when a fix ships)"
         ]
       },
       "packages/claude-dev-env/.agents/skills/recovering-codex-startup/SKILL.md": {
@@ -364,39 +297,10 @@
           "Files"
         ]
       },
-      "packages/claude-dev-env/.agents/skills/second-account-workers/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Configure extra profiles"
-        ]
-      },
       "packages/claude-dev-env/.agents/skills/sync-dev-env/SKILL.md": {
         "lines": null,
         "sections": [
           "3. Schedule the daily sync"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/team-advisor/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Constraints"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/test-runner/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Command",
-          "Preflight",
-          "Files"
-        ]
-      },
-      "packages/claude-dev-env/.agents/skills/usage-pause/SKILL.md": {
-        "lines": null,
-        "sections": [
-          "Step 1 \u2014 resolve the usage window",
-          "Probe mechanism",
-          "Stage wakeup prompt template",
-          "Final wakeup prompt template"
         ]
       },
       "packages/claude-dev-env/.agents/skills/windows-scheduled-task/SKILL.md": {
