@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import stat
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -154,19 +153,22 @@ def test_log_hook_block_swallows_io_error_on_unwritable_log(tmp_path: Path) -> N
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_path = logs_dir / "hook-blocks.log"
     log_path.write_text("", encoding="utf-8")
-    log_path.chmod(stat.S_IREAD)
+    open_attempts: list[Path] = []
+    original_open = Path.open
 
-    try:
-        with patch.object(Path, "home", return_value=tmp_path):
-            log_hook_block(
-                calling_hook_name="any_hook.py",
-                hook_event="PreToolUse",
-                block_reason="reason",
-            )
-    except OSError:
-        pytest.fail("log_hook_block raised OSError on unwritable log file")
-    finally:
-        log_path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    def deny_log_open(self: Path, *args: object, **kwargs: object) -> object:
+        if self == log_path:
+            open_attempts.append(self)
+            raise PermissionError("simulated unwritable hook-blocks.log")
+        return original_open(self, *args, **kwargs)
+
+    with patch.object(Path, "home", return_value=tmp_path), patch.object(Path, "open", deny_log_open):
+        log_hook_block(
+            calling_hook_name="any_hook.py",
+            hook_event="PreToolUse",
+            block_reason="reason",
+        )
+    assert open_attempts == [log_path]
 
 
 def test_log_hook_block_swallows_runtime_error_when_home_unresolvable() -> None:

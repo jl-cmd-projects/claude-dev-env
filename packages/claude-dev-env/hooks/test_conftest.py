@@ -32,3 +32,11 @@ def test_hook_subprocess_inherits_no_live_session_id() -> None:
         check=True,
     )
     assert completed.stdout.strip() == ""
+
+
+def test_host_git_config_is_isolated_inside_each_test() -> None:
+    assert os.environ.get("GIT_CONFIG_NOSYSTEM") == "1"
+    global_config_path = os.environ.get("GIT_CONFIG_GLOBAL", "")
+    assert global_config_path != ""
+    assert "GIT_CONFIG_PARAMETERS" not in os.environ
+    assert "GIT_CONFIG_COUNT" not in os.environ

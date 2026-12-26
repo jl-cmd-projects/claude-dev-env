@@ -76,7 +76,7 @@ def _git_output(
         return None
     try:
         completed_process = subprocess.run(
-            ["git", *all_arguments],
+            ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *all_arguments],
             check=False,
             capture_output=True,
             text=True,

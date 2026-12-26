@@ -157,3 +157,21 @@ def test_should_take_no_snapshot_once_the_time_budget_is_spent(repository: Path)
     with time_budget(0):
         assert working_tree_snapshot(repository, None) is None
     assert working_tree_snapshot(repository, None) is not None
+
+
+def test_should_disable_background_git_maintenance_during_snapshots(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded_commands: list[list[str]] = []
+    original_run = subprocess.run
+
+    def recording_run(command: list[str], *all_args: object, **all_kwargs: object) -> object:
+        if isinstance(command, list) and command[:1] == ["git"]:
+            recorded_commands.append(list(command))
+        return original_run(command, *all_args, **all_kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    assert working_tree_snapshot(repository, None) is not None
+    assert recorded_commands
+    for each_command in recorded_commands:
+        assert each_command[:5] == ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
