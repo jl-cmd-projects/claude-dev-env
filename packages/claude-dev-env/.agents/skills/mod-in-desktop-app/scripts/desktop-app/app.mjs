@@ -249,7 +249,9 @@ async function clickAndCapture(environment, picture, treeFile, beforeTree, targe
     while (Date.now() < deadline) {
         const current = readTree();
         if (current && !isDeepStrictEqual(current, beforeTree)) {
-            run('xdotool', ['mousemove', '5', '5', 'click', '1'], { env: environment });
+            const blurX = Math.round(SCREEN.width / 2);
+            const blurY = Math.max(200, Math.round(point.y - 350));
+            run('xdotool', ['mousemove', String(blurX), String(blurY), 'click', '1', 'mousemove', '5', '5'], { env: environment });
             await sleep(300 + PAINT_MS);
             const saved = await savePicture(environment, outPicture, treeFile);
             return { ...saved, picture: outPicture };
