@@ -5,7 +5,7 @@ import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFro
 import type { Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
 import { moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
-import type { Table } from './draw.tsx'
+import type { Scene, Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
 import { CLOSED, drillFrom, pressNeeds, pressStuck } from './drill.ts'
@@ -256,23 +256,39 @@ export const register: Register = on => {
     const told = redact(await read($, notice))
     const journal = await recorded($)
     const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
-    const scene = {
+    let scene: Scene = {
       journal,
       drill: drillFrom(await read($, drill)),
-      isWorking: e.props.isWorking || current.steps.some(step => step.status === 'in_progress'),
+      isWorking: e.props.isWorking,
       isDone: stands === 'done',
       columns: e.props.bodyColumns,
       isTerminal: e.surface === 'terminal',
       press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const wholeAsk = stands === 'needs' && scene.drill.isAskOpen ? journal.question || current.ask || current.waitingFor || '' : ''
-    const extras = { columns: e.props.bodyColumns, isArchivable, told, doing, wholeAsk }
-    const full = view(current, e.props.isWorking, e.props.maxRows, extras)
+    let extras = { columns: e.props.bodyColumns, isArchivable, told, doing, wholeAsk }
+    let full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const failing = stands === 'stuck' ? stuckOn(journal) : null
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
-    const moveRows = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking) ? rowsOf(scene) : 0
-    const rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
+    const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
+    let moveRows = wantsMoves ? rowsOf(scene) : 0
+    let rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
+    if (hasMoves && scene.drill.moveId !== '' && e.props.maxRows - rowsHeld - moveRows < 1) {
+      if (doing) {
+        extras = { ...extras, doing: '' }
+        full = view(current, e.props.isWorking, e.props.maxRows, extras)
+        rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
+      }
+      if (e.props.maxRows - rowsHeld - moveRows < 1) {
+        scene = { ...scene, hideGoal: true }
+        moveRows = rowsOf(scene)
+      }
+      if (e.props.maxRows - rowsHeld - moveRows < 1) {
+        scene = { ...scene, hideBar: true }
+        moveRows = rowsOf(scene)
+      }
+    }
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'

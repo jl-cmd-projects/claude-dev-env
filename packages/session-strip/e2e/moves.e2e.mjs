@@ -101,11 +101,11 @@ describe('live moves', { concurrency: 8 }, () => {
     }
   })
 
-  test('the current move stays marked while a question waits after the turn', async t => {
+  test('no move is marked current while a question waits after the turn', async t => {
     const set = await stage(t)
     set.model.script('#go', [calls(todos(...PLAN)), says('Should I also change the desktop form?')])
     await set.session.ask(REQUEST)
-    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`)
+    await set.session.moves(`○ Find bug ○ Rebuild form ○ Tell team ${GOAL}`)
   })
 
   test('no move is current when only the last request asked for the plan', async t => {
@@ -869,8 +869,8 @@ describe('live moves', { concurrency: 8 }, () => {
       for (let rows = 2; rows <= 10; rows += 1) {
         const tree = await set.session.render({ ...WORKING, columns, rows })
         const spare = rows - fits
-        const steps = spare <= 0 ? '' : spare < 3 ? one : both
-        assert.equal(restIn(tree), `⚙️ I am working Finding bug ${steps}`.trim(), `${columns} columns, ${rows} rows`)
+        const expected = spare < 0 ? '⚙️ I am working Finding bug' : spare === 0 ? `⚙️ I am working ${one}` : `⚙️ I am working Finding bug ${spare < 3 ? one : both}`
+        assert.equal(restIn(tree), expected, `${columns} columns, ${rows} rows`)
       }
   })
 
@@ -885,8 +885,8 @@ describe('live moves', { concurrency: 8 }, () => {
       for (let rows = 2; rows <= 10; rows += 1) {
         const tree = await set.session.render({ ...WORKING, columns, rows })
         const spare = rows - fits
-        const steps = spare <= 0 ? '' : spare < 4 ? bare : lit
-        assert.equal(restIn(tree), `⚙️ I am working Finding bug ${steps}`.trim(), `${columns} columns, ${rows} rows`)
+        const expected = spare < 0 ? '⚙️ I am working Finding bug' : spare === 0 ? `⚙️ I am working ${bare}` : `⚙️ I am working Finding bug ${spare < 4 ? bare : lit}`
+        assert.equal(restIn(tree), expected, `${columns} columns, ${rows} rows`)
       }
   })
 
@@ -926,9 +926,10 @@ describe('live moves', { concurrency: 8 }, () => {
         for (let rows = 2; rows <= 20; rows += 1) {
           const tree = await set.session.render({ ...WORKING, columns, rows })
           const text = `${columns} columns, ${rows} rows: ${textIn(tree)}`
-          assert.ok(restIn(tree).startsWith('⚙️ I am working Finding bug'), text)
-          if (rows <= fits) assert.equal(restIn(tree), '⚙️ I am working Finding bug', text)
-          seen.push({ columns, spare: rows - fits, rows: restIn(tree).slice('⚙️ I am working Finding bug'.length).trim(), fold: buttonsIn(tree, 'fold:').length })
+          const prefix = rows === fits ? '⚙️ I am working' : '⚙️ I am working Finding bug'
+          assert.ok(restIn(tree).startsWith(prefix), text)
+          if (rows < fits) assert.equal(restIn(tree), '⚙️ I am working Finding bug', text)
+          seen.push({ columns, spare: rows - fits, rows: restIn(tree).slice(prefix.length).trim(), fold: buttonsIn(tree, 'fold:').length })
         }
       return seen
     }

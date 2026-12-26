@@ -15,7 +15,7 @@ import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
-export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number }
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean }
 type Sign = { glyph: string; ink: string }
 type Focus = 'none' | 'lit' | 'faded'
 
@@ -57,7 +57,8 @@ const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ?
 export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean } | undefined =>
   movesIn(scene).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))
 
-function goalIn({ journal }: Scene): string {
+function goalIn({ journal, hideGoal }: Scene): string {
+  if (hideGoal) return ''
   const goal = goalOf(journal)
   return goal === doingOf(journal) ? '' : goal
 }
@@ -70,7 +71,8 @@ export function rowsOf(scene: Scene): number {
   const moves = movesIn(scene)
   const goal = goalIn(scene)
   if (scene.columns < NARROW) return moves.length + (goal ? 1 : 0)
-  return goal && !isBeside(goal, moves, scene.columns) ? 3 : 2
+  const base = scene.hideBar ? 1 : 2
+  return goal && !isBeside(goal, moves, scene.columns) ? base + 1 : base
 }
 
 function bar({ Box }: Table, scene: Scene, marks: readonly Mark[], width: number): RenderElement {
@@ -445,7 +447,7 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
           const width = cellsFor(move.label)
           return (
             <Box flexDirection="column" width={width}>
-              {bar(table, scene, stepMarksOf(move), width)}
+              {!scene.hideBar && bar(table, scene, stepMarksOf(move), width)}
               {moveButton(table, scene, move, width)}
             </Box>
           )

@@ -1042,3 +1042,59 @@ test('every button press keeps status, moves and goal words at 46, 80 and 120 co
     }
   }
 })
+
+test('when idle with an in-progress step, the headline reads Not done and no move is marked current', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }] } as never)
+  const working = await $.ui.mount(band('desktop'))
+  expect(await working.find({ type: 'Text', text: /^▶$/ })).toBeDefined()
+  await working.unmount()
+
+  await $.turn.complete({ answer: 'Still working on it.', reason: 'answer' } as never)
+  const stopped = await $.ui.mount(idle)
+  expect(await stopped.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  expect(await stopped.find({ type: 'Text', text: /^▶$/ })).toBe(undefined)
+  await stopped.unmount()
+})
+
+test('pressing a move still opens its steps when status and moves exactly fill maxRows', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Fix the signup form on phones.', turnId: 't1' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Rebuild the form', status: 'pending' },
+      { content: 'Tell the team', status: 'pending' },
+    ],
+  } as never)
+  const workingFit = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 4, bodyColumns: 120 } })
+  expect((await workingFit.find({ key: 'move:0' }))?.props.label).toBe('Find bug')
+  await workingFit.press({ key: 'move:0' })
+  expect((await workingFit.find({ key: 'step:todo:1' }))?.props.label).toBe('Find the bug')
+  expect(await workingFit.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await workingFit.press({ key: 'close' })
+  await workingFit.unmount()
+
+  const idleFit = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 3, bodyColumns: 120 } })
+  expect((await idleFit.find({ key: 'move:0' }))?.props.label).toBe('Find bug')
+  await idleFit.press({ key: 'move:0' })
+  expect((await idleFit.find({ key: 'step:todo:1' }))?.props.label).toBe('Find the bug')
+  expect(await idleFit.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await idleFit.press({ key: 'close' })
+  await idleFit.unmount()
+})

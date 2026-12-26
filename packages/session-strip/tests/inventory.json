@@ -281,7 +281,7 @@
   { "behaviour": "three moves show the current one, the goal and one bar piece for each step", "sources": [], "file": "e2e/moves.e2e.mjs", "tests": [
     "three moves show the current one and the goal, with one bar piece for each step on ${surface}",
     "a finished verdict marks the moves that had work done, and no others",
-    "the current move stays marked while a question waits after the turn",
+    "no move is marked current while a question waits after the turn",
     "the moves show only when no step makes way for them"
   ] },
   { "behaviour": "each thing done in a step is one dot that shows its words when pressed, on every surface", "sources": ["key:dot"], "file": "e2e/moves.e2e.mjs", "tests": [
