@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.226.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.1...claude-dev-env-v8.226.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **verify:** reject blank dark captures and tighten session-strip verifier ([#3330](https://github.com/jl-cmd-projects/claude-dev-env/issues/3330)) ([3382281](https://github.com/jl-cmd-projects/claude-dev-env/commit/33822813d052cfce8ed1484357762d863c14a686))
+
 ## [8.226.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.0...claude-dev-env-v8.226.1) (2026-12-26)
 
 
