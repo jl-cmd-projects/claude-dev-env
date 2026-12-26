@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.228.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.2...claude-dev-env-v8.228.3) (2026-12-26)
+
+
+### Tests
+
+* **session-strip:** capture live desktop hover popovers and stacked runs ([#3345](https://github.com/jl-cmd-projects/claude-dev-env/issues/3345)) ([9969d44](https://github.com/jl-cmd-projects/claude-dev-env/commit/9969d447fc0692451a8fa0df0b378dfc221c6c3b))
+
 ## [8.228.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.1...claude-dev-env-v8.228.2) (2026-12-26)
 
 
