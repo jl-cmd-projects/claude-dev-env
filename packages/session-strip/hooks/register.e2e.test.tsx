@@ -553,7 +553,8 @@ test('a long run stacks into one tile that opens its actions, and pressing a ste
   expect((await keys('dot:')).length).toBe(6)
   await ui.press({ key: String((await keys('fold:'))[0]) })
   await ui.press({ key: 'step:todo:1' })
-  expect(await ui.find({ type: 'Text', text: /^Inspect the login session expiry$/ })).toBeDefined()
+  expect((await ui.find({ key: 'step:todo:1' }))?.props.label).toBe('Inspect the login session expiry ▾')
+  expect(await ui.find({ type: 'Text', text: /^Inspect the login session expiry$/ })).toBe(undefined)
   expect(await ui.find({ type: 'Text', text: /^Learned: The cookie expires far too early\.$/ })).toBeDefined()
   const partKey = (await keys('part:'))[0]
   expect(partKey).toBeDefined()
@@ -1133,5 +1134,71 @@ test('a stale open move id at exact-fit height keeps the now line and goal visib
   expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
   expect(await ui.find({ type: 'Text', text: /Finding bug/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('opening a step whose title fits in the header omits the duplicate bold title, and omits Learned when it repeats the title', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Push everything to branches', status: 'in_progress' }] } as never)
+  await $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: 'u-repeat', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'Push everything to branches.' }] } } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'step:todo:1' })
+  expect((await ui.find({ key: 'step:todo:1' }))?.props.label).toBe('Push everything to branches ▾')
+  expect(await ui.find({ type: 'Text', text: /^Push everything to branches$/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^Learned:/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^Nothing yet$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a lit action dot does not duplicate the same part or action text when step detail is open, and still shows when detail hides it', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build the page', status: 'in_progress' }] } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r-one', file_path: '/work/app/one.ts' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r-two', file_path: '/work/app/two.ts' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b-one', command: 'true', description: 'Check the page build' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'dot:b-one' })
+  expect(await ui.find({ type: 'Text', text: /^Check the page build$/ })).toBeDefined()
+  await ui.press({ key: 'step:todo:1' })
+  expect(await ui.find({ type: 'Text', text: /^Check the page build$/ })).toBe(undefined)
+  expect((await ui.findAll({ type: 'Button' })).filter(each => each.props.label === 'Check the page build').length).toBe(1)
+
+  await ui.press({ key: 'dot:r-one' })
+  expect(await ui.find({ type: 'Text', text: /^Reading$/ })).toBeDefined()
+  const readPart = (await ui.findAll({ type: 'Button' })).find(each => String(each.key).startsWith('part:') && String(each.props.label).includes('Read'))
+  expect(readPart).toBeDefined()
+  await ui.press({ key: String(readPart?.key) })
+  expect(await ui.find({ type: 'Text', text: /^Reading$/ })).toBe(undefined)
+  expect((await ui.findAll({ type: 'Button' })).filter(each => each.props.label === 'Reading').length).toBe(2)
+  await ui.unmount()
+})
+
+test('goal is omitted when it matches a move label verbatim', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix signup form' } as never)
+  await $.turn.start({ text: 'Fix signup form', turnId: 't-same' } as never)
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix signup form', status: 'in_progress' }] } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Fix signup form')
+  expect(await ui.find({ type: 'Text', text: /⚑/ })).toBe(undefined)
   await ui.unmount()
 })
