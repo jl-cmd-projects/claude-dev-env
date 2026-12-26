@@ -17,7 +17,11 @@ import (
 	"time"
 )
 
-var gitMetadataTimeout = 15 * time.Second
+var (
+	gitMetadataTimeout        = 15 * time.Second
+	cleanupPushGateTimeout    = 60 * time.Second
+	verificationNoticeTimeout = 15 * time.Second
+)
 
 const (
 	TargetRepoEnvVar  = "CLAUDE_VERIFICATION_TARGET_REPOSITORY"
@@ -256,6 +260,33 @@ func resolveHookPath(rawPath string) string {
 	return evaluated
 }
 
+func sameHookPath(left, right string) bool {
+	if left == "" || right == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
+	}
+	return filepath.Clean(left) == filepath.Clean(right)
+}
+
+func hookPathInChainStack(target, stackValue string) bool {
+	resolvedTarget := resolveHookPath(target)
+	for _, entry := range filepath.SplitList(stackValue) {
+		if sameHookPath(resolveHookPath(entry), resolvedTarget) {
+			return true
+		}
+	}
+	return false
+}
+
+func gitHooksScriptPath(hooksDir string, selfShimPath string, scriptName string) string {
+	if selfShimPath != "" {
+		return filepath.Join(filepath.Dir(resolveHookPath(selfShimPath)), scriptName)
+	}
+	return filepath.Join(hooksDir, "git-hooks", scriptName)
+}
+
 func fileIsNativeExecutable(filePath string) bool {
 	handle, err := os.Open(filePath)
 	if err != nil {
@@ -283,7 +314,7 @@ func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate s
 	updatedValue := strings.Join(parts, string(os.PathListSeparator))
 	filtered := make([]string, 0, len(baseEnv)+1)
 	for _, item := range baseEnv {
-		if !strings.HasPrefix(item, prefix) {
+		if !(len(item) >= len(prefix) && (item[:len(prefix)] == prefix || (runtime.GOOS == "windows" && strings.EqualFold(item[:len(prefix)], prefix)))) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -322,11 +353,11 @@ func chainRepositoryHook(
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
-	repoRoot := repositoryTopLevel(cwd)
-	if repoRoot == "" {
+	if !repositoryOptedIntoHookChain(cwd) {
 		return 0
 	}
-	if !repositoryOptedIntoHookChain(cwd) {
+	repoRoot := repositoryTopLevel(cwd)
+	if repoRoot == "" {
 		return 0
 	}
 	candidate := filepath.Join(repoRoot, RepoHooksDirName, hookName)
@@ -339,13 +370,11 @@ func chainRepositoryHook(
 	}
 	resolvedCandidate := resolveHookPath(candidate)
 	resolvedSelf := resolveHookPath(selfShimPath)
-	if resolvedSelf != "" && resolvedCandidate == resolvedSelf {
+	if sameHookPath(resolvedCandidate, resolvedSelf) {
 		return 0
 	}
-	for _, entry := range filepath.SplitList(os.Getenv(ChainStackEnvVar)) {
-		if entry != "" && entry == resolvedCandidate {
-			return 0
-		}
+	if hookPathInChainStack(resolvedCandidate, os.Getenv(ChainStackEnvVar)) {
+		return 0
 	}
 	commandLine := append([]string{candidate}, hookArgs...)
 	if runtime.GOOS == "windows" && !fileIsNativeExecutable(candidate) {
@@ -406,6 +435,13 @@ func RunWithArgs(
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
+	return RunWithPython(hookName, cwd, hooksDir, pythonExe, nil, selfShimPath, hookArgs, stdin, stdout, stderr)
+}
+
+func RunWithPython(hookName, cwd, hooksDir, pythonExe string, pythonPrefixArgs []string, selfShimPath string, hookArgs []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if hookPathInChainStack(selfShimPath, os.Getenv(ChainStackEnvVar)) {
+		return 0
+	}
 	chainedStdin := stdin
 	var rawPrePushStdin []byte
 	if hookName == "pre-push" {
@@ -431,10 +467,10 @@ func RunWithArgs(
 		}
 	}
 	if IsTargetRepository(cwd) {
-		runVerificationNotice(hookName, cwd, hooksDir, pythonExe, stdout, stderr)
+		runVerificationNotice(hookName, cwd, hooksDir, selfShimPath, pythonExe, pythonPrefixArgs, stdout, stderr)
 	}
 	if hookName == "pre-push" {
-		if cleanupExitCode := runCleanupPushGate(cwd, hooksDir, selfShimPath, pythonExe, hookArgs, rawPrePushStdin, stdout, stderr); cleanupExitCode != 0 {
+		if cleanupExitCode := runCleanupPushGate(cwd, hooksDir, selfShimPath, pythonExe, pythonPrefixArgs, hookArgs, rawPrePushStdin, stdout, stderr); cleanupExitCode != 0 {
 			return cleanupExitCode
 		}
 	}
@@ -446,33 +482,34 @@ func runCleanupPushGate(
 	hooksDir string,
 	selfShimPath string,
 	pythonExe string,
+	pythonPrefixArgs []string,
 	hookArgs []string,
 	rawStdin []byte,
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
-	fallbackScript := filepath.Join(hooksDir, "git-hooks", "cleanup_push_gate.py")
-	gateScript := fallbackScript
-	if selfShimPath != "" {
-		siblingScript := filepath.Join(filepath.Dir(resolveHookPath(selfShimPath)), "cleanup_push_gate.py")
-		if _, err := os.Stat(siblingScript); err == nil {
-			gateScript = siblingScript
-		}
-	}
+	gateScript := gitHooksScriptPath(hooksDir, selfShimPath, "cleanup_push_gate.py")
 	if _, err := os.Stat(gateScript); err != nil {
 		fmt.Fprintf(stderr, "claude-dev-env: cleanup push gate missing at %s (%v)\n", gateScript, err)
 		return 1
 	}
-	args := []string{gateScript, "check", "--stdin"}
+	args := append(append([]string{}, pythonPrefixArgs...), gateScript, "check", "--stdin")
 	if len(hookArgs) > 0 && strings.TrimSpace(hookArgs[0]) != "" {
 		args = append(args, "--remote", hookArgs[0])
 	}
-	cmd := exec.Command(pythonExe, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupPushGateTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pythonExe, args...)
 	cmd.Dir = cwd
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(rawStdin)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			fmt.Fprintf(stderr, "claude-dev-env: cleanup push gate timed out after %s\n", cleanupPushGateTimeout)
+			return 1
+		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 {
 			return exitErr.ExitCode()
@@ -483,12 +520,12 @@ func runCleanupPushGate(
 	return 0
 }
 
-func runVerificationNotice(hookName string, cwd string, hooksDir string, pythonExe string, stdout io.Writer, stderr io.Writer) {
-	noticeScript := filepath.Join(hooksDir, "git-hooks", "verification_notice.py")
+func runVerificationNotice(hookName string, cwd string, hooksDir string, selfShimPath string, pythonExe string, pythonPrefixArgs []string, stdout io.Writer, stderr io.Writer) {
+	noticeScript := gitHooksScriptPath(hooksDir, selfShimPath, "verification_notice.py")
 	if _, err := os.Stat(noticeScript); err != nil {
 		return
 	}
-	args := []string{noticeScript}
+	args := append(append([]string{}, pythonPrefixArgs...), noticeScript)
 	switch hookName {
 	case "pre-commit":
 		args = append(args, "--event", NoticeEventCommit, "--notice-only", "--repo", cwd)
@@ -499,8 +536,11 @@ func runVerificationNotice(hookName string, cwd string, hooksDir string, pythonE
 	default:
 		return
 	}
-	cmd := exec.Command(pythonExe, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), verificationNoticeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pythonExe, args...)
 	cmd.Dir = cwd
+	cmd.WaitDelay = time.Second
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	_ = cmd.Run()

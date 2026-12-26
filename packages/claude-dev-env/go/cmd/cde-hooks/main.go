@@ -44,11 +44,23 @@ func defaultConfigDir(isCodex bool) string {
 	return filepath.Join(home, ".claude")
 }
 
-func resolvePython(preferred string) string {
-	if preferred != "" {
-		if _, err := os.Stat(preferred); err == nil {
-			return preferred
+func resolveExecutable(candidate string) (string, bool) {
+	if candidate == "" {
+		return "", false
+	}
+	if strings.ContainsAny(candidate, `/\`) {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, true
 		}
+	} else if resolved, err := exec.LookPath(candidate); err == nil {
+		return resolved, true
+	}
+	return "", false
+}
+
+func resolvePython(preferred string) string {
+	if resolved, ok := resolveExecutable(preferred); ok {
+		return resolved
 	}
 	if runtime.GOOS == "windows" {
 		home, _ := os.UserHomeDir()
@@ -174,17 +186,25 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		hooksDir := fs.String("hooks-dir", "", "")
 		pythonExe := fs.String("python", "", "")
 		fallbackShim := fs.String("fallback-shim", "", "")
-		fallbackPython := fs.String("fallback-python", "python3", "")
+		fallbackPython := fs.String("fallback-python", "", "")
 		if err := fs.Parse(args[2:]); err != nil {
+			if hookName == "pre-push" {
+				return 1
+			}
 			return 0
 		}
 		if *fallbackShim != "" && hookName == "pre-push" {
 			payload, err := io.ReadAll(stdin)
 			if err != nil {
-				return 0
+				fmt.Fprintf(stderr, "claude-dev-env: failed to read pre-push stdin: %v\n", err)
+				return 1
 			}
 			if !githook.SupportsNativePushInput(payload) {
-				return runFallback(*fallbackPython, append([]string{*fallbackShim}, fs.Args()...), payload, stdout, stderr)
+				fallbackExe := *fallbackPython
+				if fallbackExe == "" {
+					fallbackExe = resolvePython(*pythonExe)
+				}
+				return runFallback(fallbackExe, append([]string{*fallbackShim}, fs.Args()...), payload, stdout, stderr)
 			}
 			stdin = bytes.NewReader(payload)
 		}
@@ -194,7 +214,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		}
 		cwd, _ := os.Getwd()
 		selfShimPath, hookArgs := unwrapGitHookShimInvocation(hookName, *fallbackPython, *fallbackShim, fs.Args())
-		return githook.RunWithArgs(hookName, cwd, resolvedHooks, resolvePython(*pythonExe), selfShimPath, hookArgs, stdin, stdout, stderr)
+		selectedPython, selectedPythonPrefixArgs := resolveGitHookPython(hookName, *pythonExe, *fallbackPython, *fallbackShim, fs.Args())
+		return githook.RunWithPython(hookName, cwd, resolvedHooks, selectedPython, selectedPythonPrefixArgs, selfShimPath, hookArgs, stdin, stdout, stderr)
 
 	case "bridge":
 		fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
@@ -254,6 +275,13 @@ func unwrapGitHookShimInvocation(
 	fallbackShim string,
 	fallbackArgs []string,
 ) (string, []string) {
+	if index := wrappedShimIndex(hookName, fallbackPython, fallbackShim, fallbackArgs); index >= 0 {
+		return fallbackArgs[index], fallbackArgs[index+1:]
+	}
+	return fallbackShim, fallbackArgs
+}
+
+func wrappedShimIndex(hookName, fallbackPython, fallbackShim string, fallbackArgs []string) int {
 	shellName := strings.ToLower(fallbackPython[strings.LastIndexAny(fallbackPython, `/\`)+1:])
 	if (shellName == "sh" || shellName == "sh.exe") &&
 		fallbackShim == "-c" &&
@@ -261,11 +289,27 @@ func unwrapGitHookShimInvocation(
 		fallbackArgs[0] == fallbackShellWrapperScript {
 		for index := 2; index < len(fallbackArgs); index++ {
 			if filepath.Base(fallbackArgs[index]) == hookName {
-				return fallbackArgs[index], fallbackArgs[index+1:]
+				return index
 			}
 		}
 	}
-	return fallbackShim, fallbackArgs
+	return -1
+}
+
+func resolveGitHookPython(hookName, pythonFlag, fallbackPython, fallbackShim string, fallbackArgs []string) (string, []string) {
+	if pythonFlag != "" || fallbackPython == "" {
+		return resolvePython(pythonFlag), nil
+	}
+	if index := wrappedShimIndex(hookName, fallbackPython, fallbackShim, fallbackArgs); index >= 0 {
+		if resolved, ok := resolveExecutable(fallbackArgs[1]); ok {
+			return resolved, fallbackArgs[2:index]
+		}
+		return resolvePython(""), nil
+	}
+	if resolved, ok := resolveExecutable(fallbackPython); ok {
+		return resolved, nil
+	}
+	return fallbackPython, nil
 }
 
 func runFallback(executable string, args []string, payload []byte, stdout io.Writer, stderr io.Writer) int {

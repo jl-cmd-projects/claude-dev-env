@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
     GIT_HOOKS_OPT_OUT_FLAG,
+    GIT_METADATA_TIMEOUT_SECONDS,
     installAllGitHooks,
     KNOWN_GIT_HOOK_NAMES,
     shouldInstallGitHooks,
@@ -307,6 +308,25 @@ export const CORE_SKILLS = [
     'webgl-presents',
 ];
 
+const GIT_COMMAND_TIMEOUT_MS = GIT_METADATA_TIMEOUT_SECONDS * 1000;
+
+function safeDirectoryGitArguments(packageDirectory) {
+    const roots = new Set();
+    const seeds = [resolve(packageDirectory)];
+    try {
+        seeds.push((realpathSync.native || realpathSync)(packageDirectory));
+    } catch {}
+    for (const seed of seeds) {
+        for (let dir = seed; dir; dir = dirname(dir) === dir ? null : dirname(dir)) {
+            if (existsSync(join(dir, '.git'))) {
+                roots.add(dir.replaceAll('\\', '/'));
+                break;
+            }
+        }
+    }
+    return [...roots].flatMap(root => ['-c', `safe.directory=${root}`]);
+}
+
 export function collectPackageSourceConflicts(packageDirectory) {
     const gitConflictStatusCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
     const porcelainStatusLineMinLength = 4;
@@ -319,11 +339,12 @@ export function collectPackageSourceConflicts(packageDirectory) {
     try {
         porcelainOutput = execFileSync(
             'git',
-            ['status', '--porcelain', '-z', '--', '.'],
+            [...safeDirectoryGitArguments(packageDirectory), 'status', '--porcelain', '-z', '--', '.'],
             {
                 cwd: packageDirectory,
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'pipe'],
+                timeout: GIT_COMMAND_TIMEOUT_MS,
             },
         );
     } catch (gitInvocationError) {
@@ -3728,7 +3749,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             const gitHookInstallationResult = installAllGitHooks({
                 claudeHomeDirectory: CLAUDE_HOME,
                 nativeHookBinary,
-                python: process.platform === 'win32' ? undefined : pythonFileAndPrefixArguments(pythonCommand),
+                python: pythonFileAndPrefixArguments(pythonCommand),
             });
             summary.gitHooks = {
                 shimPaths: gitHookInstallationResult.createdShimPaths,
@@ -4059,6 +4080,7 @@ function unsetGlobalGitHooksPathIfOurs() {
         currentHooksPath = execFileSync('git', ['config', '--global', '--get', 'core.hooksPath'], {
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'],
+            timeout: GIT_COMMAND_TIMEOUT_MS,
         }).trim();
     } catch (gitReadError) {
         if (gitReadError.status === 1) {
@@ -4072,7 +4094,7 @@ function unsetGlobalGitHooksPathIfOurs() {
         return 'other-path';
     }
     try {
-        execFileSync('git', ['config', '--global', '--unset', 'core.hooksPath'], { stdio: 'ignore' });
+        execFileSync('git', ['config', '--global', '--unset', 'core.hooksPath'], { stdio: 'ignore', timeout: GIT_COMMAND_TIMEOUT_MS });
         console.log('  Git hooks: unset global core.hooksPath');
     } catch (gitUnsetError) {
         console.warn(`  Git hooks: could not unset core.hooksPath (${gitUnsetError.message})`);
