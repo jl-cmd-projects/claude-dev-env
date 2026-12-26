@@ -23,6 +23,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ALL_MCP_EAGER_GITHUB_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -41,7 +42,6 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     MAX_TIMEOUT_SECONDS,
     MCP_CLAUDE_TOOL_NAME_PREFIX,
     MCP_CLAUDE_TOOL_NAME_TEMPLATE,
-    MCP_EAGER_GITHUB_PATTERN,
     MCP_GITHUB_SERVER_NAME,
     MCP_LAZY_TOOL_NAME,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
@@ -269,6 +269,8 @@ def _translate_mcp_call(
             -> mcp__github__create_pull_request, with the nested Arguments
         mcp_github_create_pull_request
             -> mcp__github__create_pull_request
+        mcp_github_ui_create_pull_request
+            -> mcp__github__create_pull_request, since gated tool names are read first
         mcp_drawer_open
             -> None, since the server and tool names cannot be told apart
     """
@@ -281,7 +283,11 @@ def _translate_mcp_call(
             server = MCP_GITHUB_SERVER_NAME
         tool_input = _mcp_arguments(all_tool_arguments.get("Arguments"))
     else:
-        eager_match = MCP_EAGER_GITHUB_PATTERN.fullmatch(raw_name)
+        all_eager_matches = (
+            each_pattern.fullmatch(raw_name)
+            for each_pattern in ALL_MCP_EAGER_GITHUB_PATTERNS
+        )
+        eager_match = next(filter(None, all_eager_matches), None)
         if eager_match is None:
             return None
         server, tool = MCP_GITHUB_SERVER_NAME, eager_match["tool"]

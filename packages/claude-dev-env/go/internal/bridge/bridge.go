@@ -51,7 +51,12 @@ var toolMapping = map[string]string{
 
 const githubServerName = "github"
 
-var eagerGitHubTool = regexp.MustCompile(`(?i)^mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_((?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)$`)
+const eagerGitHubServer = `(?i)^mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_(`
+
+var eagerGitHubTools = []*regexp.Regexp{
+	regexp.MustCompile(eagerGitHubServer + `actions_run_trigger|add_issue_comment|add_reply_to_pull_request_comment|create_or_update_file|create_pull_request|create_pull_request_with_copilot|delete_file|enable_pr_auto_merge|enable_pull_request_auto_merge|issue_write|merge_pull_request|pull_request_review_write|push_files|resolve_review_thread|sub_issue_write|subscribe_pr_activity|update_issue_comment|update_pull_request)$`),
+	regexp.MustCompile(eagerGitHubServer + `(?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)$`),
+}
 
 type settingsSource struct {
 	settingsPath  string
@@ -173,8 +178,10 @@ func translateMCPCall(rawName string, args map[string]any) (string, map[string]a
 		}
 		return "mcp__" + server + "__" + tool, input, 1 == 1
 	}
-	if match := eagerGitHubTool.FindStringSubmatch(rawName); match != nil {
-		return "mcp__" + githubServerName + "__" + match[1], args, 1 == 1
+	for _, pattern := range eagerGitHubTools {
+		if match := pattern.FindStringSubmatch(rawName); match != nil {
+			return "mcp__" + githubServerName + "__" + match[1], args, 1 == 1
+		}
 	}
 	return "", nil, false
 }

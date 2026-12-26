@@ -164,6 +164,26 @@ def test_every_public_github_tool_family_is_translated(tool: str) -> None:
     assert claude_name == f"mcp__github__{tool}"
 
 
+@pytest.mark.parametrize(
+    ("raw_name", "tool"),
+    [
+        ("mcp_github_actions_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_repository_create_pull_request", "create_pull_request"),
+        ("mcp_github_ui_create_pull_request", "create_pull_request"),
+        ("mcp_github_set_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_create_create_pull_request", "create_pull_request"),
+        ("mcp_github_merge_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_sub_issue_write", "sub_issue_write"),
+        ("mcp_github_list_issues", "list_issues"),
+    ],
+)
+def test_a_server_named_with_a_tool_word_still_reaches_the_gate(
+    raw_name: str, tool: str
+) -> None:
+    claude_name, _ = bridge.translate_tool_call({"name": raw_name})
+    assert claude_name == f"mcp__github__{tool}"
+
+
 def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

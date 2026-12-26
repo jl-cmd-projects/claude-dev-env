@@ -65,6 +65,24 @@ func TestEveryPublicGitHubToolFamilyIsTranslated(t *testing.T) {
 	}
 }
 
+func TestAServerNamedWithAToolWordStillReachesTheGate(t *testing.T) {
+	for rawName, tool := range map[string]string{
+		"mcp_github_actions_merge_pull_request":     "merge_pull_request",
+		"mcp_github_repository_create_pull_request": "create_pull_request",
+		"mcp_github_ui_create_pull_request":         "create_pull_request",
+		"mcp_github_set_merge_pull_request":         "merge_pull_request",
+		"mcp_github_create_create_pull_request":     "create_pull_request",
+		"mcp_github_merge_merge_pull_request":       "merge_pull_request",
+		"mcp_github_sub_issue_write":                "sub_issue_write",
+		"mcp_github_list_issues":                    "list_issues",
+	} {
+		name, _ := TranslateToolCall(map[string]any{"name": rawName})
+		if name != "mcp__github__"+tool {
+			t.Errorf("%s translated to %q", rawName, name)
+		}
+	}
+}
+
 func TestAnMCPArgumentNamedCwdDoesNotStopTheHook(t *testing.T) {
 	home := t.TempDir()
 	settings := `{"hooks":{"PreToolUse":[{"hooks":[{"command":"echo refused >&2; exit 2"}]}]}}`
