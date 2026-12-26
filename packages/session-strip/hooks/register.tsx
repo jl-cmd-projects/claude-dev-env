@@ -272,7 +272,7 @@ export const register: Register = on => {
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
     const stuckAnchor =
       failingMove && failingMove.stepCount > ROWS_PER_PAGE
-        ? { edge: 'start' as const, index: Math.max(0, failingMove.stepIndex - Math.floor(ROWS_PER_PAGE / 2)) }
+        ? { edge: 'center' as const, index: failingMove.stepIndex }
         : undefined
     const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
     let moveRows = wantsMoves ? rowsOf(scene) : 0

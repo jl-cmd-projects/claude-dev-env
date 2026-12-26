@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Action } from '../types'
-import { CLOSED, drillFrom, foldRun, isOpen, pressAction, pressMove, pressPart, pressRun, pressStep, pressStuck, showOlder } from './drill.ts'
+import { CLOSED, drillFrom, foldRun, isOpen, pressAction, pressMove, pressPart, pressRun, pressStep, pressStuck, showOlder, shownOf } from './drill.ts'
 import { DOTS_PER_PAGE, newest, partsOf, runsOf } from './ribbon.ts'
 
 const acted = (id: string, kind: Action['kind'], place = 'Command line', label = `${kind} ${id}`, outcome: Action['outcome'] = 'passed'): Action =>
@@ -81,7 +81,11 @@ test('pressing a run selects its newest action, switching steps clears another s
   const otherStep = pressStep('s2', ['x'])(sameStep)
   expect(otherStep).toEqual({ ...open, stepId: 's2' })
 
-  const anchored = pressStuck('0', 'fail', true, { edge: 'start', index: 4 })(CLOSED)
-  expect(anchored).toEqual({ ...CLOSED, moveId: '0', isPlan: true, actionId: 'fail', anchor: { edge: 'start', index: 4 } })
-  expect(pressStuck('0', 'fail', true, { edge: 'start', index: 4 })(anchored)).toEqual(CLOSED)
+  const anchored = pressStuck('0', 'fail', true, { edge: 'center', index: 9 })(CLOSED)
+  expect(anchored).toEqual({ ...CLOSED, moveId: '0', isPlan: true, actionId: 'fail', anchor: { edge: 'center', index: 9 } })
+  expect(pressStuck('0', 'fail', true, { edge: 'center', index: 9 })(anchored)).toEqual(CLOSED)
+
+  const steps = Array.from({ length: 12 }, (_, index) => ({ id: `s${index + 1}`, title: `Step ${index + 1}`, status: 'pending' as const, learned: '', actions: [] }))
+  expect(shownOf(steps, 1, 3, { edge: 'center', index: 9 }).steps.map(step => step.id)).toEqual(['s9', 's10', 's11'])
+  expect(shownOf(steps, 1, 1, { edge: 'center', index: 9 }).steps.map(step => step.id)).toEqual(['s10'])
 })

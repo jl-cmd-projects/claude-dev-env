@@ -38,7 +38,8 @@ export function shownOf(steps: readonly StepView[], pages: number, most = pageSi
   const maxFrom = Math.max(0, steps.length - room)
   let from: number
   if (anchor) {
-    from = Math.max(0, Math.min(anchor.edge === 'start' ? anchor.index : anchor.index - room + 1, maxFrom))
+    const start = anchor.edge === 'start' ? anchor.index : anchor.edge === 'end' ? anchor.index - room + 1 : anchor.index - Math.floor(room / 2)
+    from = Math.max(0, Math.min(start, maxFrom))
   } else {
     const underWay = steps.findIndex(step => step.status === 'in_progress')
     const lead = underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay

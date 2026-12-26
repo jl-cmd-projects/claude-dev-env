@@ -1364,3 +1364,78 @@ test('pressing Stuck on a long move jumps directly to the failing step outside t
   expect(await ui.find({ type: 'Text', text: /^Run the login tests failed$/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('pressing Stuck keeps the failing step visible when the panel shrinks to three steps', async ($, on) => {
+  let isError = false
+  on('tool.call', () => ({ result: {}, isError }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const makeTodos = (current: number) =>
+    Array.from({ length: 36 }, (_, index) => ({
+      content: `Check page ${index + 1}`,
+      status: index < current ? 'completed' : index === current ? 'in_progress' : 'pending',
+    }))
+  await $.tool.call({ tool: 'TodoWrite', todos: makeTodos(9) } as never)
+  isError = true
+  await $.tool.call(command('Run the login tests'))
+  await $.tool.call(command('Run the login tests'))
+  isError = false
+  await $.tool.call({ tool: 'TodoWrite', todos: makeTodos(0) } as never)
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 9, bodyColumns: 120 } })
+  await ui.press({ key: 'stuck' })
+  const stepKeys = (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith('step:'))
+  expect(stepKeys.length).toBe(3)
+  expect(stepKeys).toContain('step:todo:10')
+  await ui.unmount()
+})
+
+test('pressing Later from a Stuck-anchored window advances from that window instead of jumping to the active step', async ($, on) => {
+  let isError = false
+  on('tool.call', () => ({ result: {}, isError }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  const makeTodos = (current: number) =>
+    Array.from({ length: 63 }, (_, index) => ({
+      content: `Check page ${index + 1}`,
+      status: index < current ? 'completed' : index === current ? 'in_progress' : 'pending',
+    }))
+  await $.tool.call({ tool: 'TodoWrite', todos: makeTodos(0) } as never)
+  isError = true
+  await $.tool.call(command('Run the login tests'))
+  await $.tool.call(command('Run the login tests'))
+  isError = false
+  await $.tool.call({ tool: 'TodoWrite', todos: makeTodos(20) } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'stuck' })
+  expect(await ui.find({ key: 'step:todo:1' })).toBeDefined()
+  expect(await ui.find({ key: 'later:steps' })).toBeDefined()
+  await ui.press({ key: 'later:steps' })
+  expect(await ui.find({ key: 'step:todo:7' })).toBeDefined()
+  expect(await ui.find({ key: 'step:todo:21' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('unfolding a stacked run at exact-fit height yields the action preview so all dots stay expanded', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.tool.call(planOf('in_progress'))
+  for (let index = 0; index < 12; index += 1) await $.tool.call(command(`Look at page ${index}`))
+  const ui = await $.ui.mount({ ...band('terminal'), props: { ...band('terminal').props, maxRows: 7, bodyColumns: 32 } })
+  const keys = async (prefix: string) => (await ui.findAll({ type: 'Button' })).map(each => String(each.key)).filter(key => key.startsWith(prefix))
+  await ui.press({ key: 'move:0' })
+  expect((await keys('run:')).length).toBe(1)
+  await ui.press({ key: String((await keys('run:'))[0]) })
+  expect((await keys('dot:')).length).toBe(12)
+  expect((await keys('fold:')).length).toBe(1)
+  await ui.unmount()
+})
