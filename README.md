@@ -6,6 +6,40 @@ Consistent development standards for Claude Code across every repo. Install once
 
 ### ChatGPT cloud skills
 
+#### Personal skills that read the latest npm release
+
+In [ChatGPT Work](https://learn.chatgpt.com/docs/build-skills), select
+`@skill-creator` and send this request. Save and enable both skills.
+
+```text
+Create personal skills named cleanup and target-sweep. For each, set
+policy.allow_implicit_invocation to false in agents/openai.yaml.
+Use the following fixed commands.
+
+cleanup
+npx --yes --cache=./npm-cache --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read cleanup
+
+target-sweep
+npx --yes --cache=./npm-cache --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read target-sweep
+
+On each invocation, run the matching command in a fresh temporary directory
+outside the project in the cloud terminal, then return to the project.
+Use the first output line as the skill directory for references and scripts.
+Follow the remaining instructions on my requested target. If the command
+fails, stop and show the error. Remove the temporary directory after
+finishing with the skill and its supporting files.
+```
+
+This needs a cloud terminal with Node.js, npm and registry access. The
+two names stay in your account. Each command requests the latest published
+instructions when you use it. New skill names need separate setup.
+
+In a fresh ChatGPT chat, type `@` and select each skill by name. In the
+Codex CLI or IDE, use `$` to select an available skill. Ask for just the
+directory and instructions without running the workflow.
+
+#### Private snapshot without automatic updates
+
 Run this once on a computer where Codex is signed in to the ChatGPT
 account and workspace you use for cloud chats. Use a Codex version with
 private plugin sharing. The command uses Node.js and the Codex CLI.
