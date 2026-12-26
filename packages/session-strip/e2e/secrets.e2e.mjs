@@ -57,7 +57,7 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
-    await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden] ✕ Close')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done ○ log in with password=[hidden] ✕ Close')
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
   })

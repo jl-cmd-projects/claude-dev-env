@@ -266,7 +266,7 @@ describe('live terminal: a person at the keyboard', { concurrency: 4, skip: !has
     await terminal.shows(/I stopped before finishing/)
     model.script('#on', [says('The login is rebuilt, and it still has to ship.')])
     await terminal.type('continue #on')
-    await terminal.shows(/still has to ship[^]*Not done[^]*▶ Rebuild login/)
+    await terminal.shows(/still has to ship[^]*Not done[^]*○ Rebuild login/)
   })
 
   test('Escape on a permission dialog reads stopped', async t => {
@@ -300,7 +300,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     await set.session.reads('💬 Ready for your message')
     set.session.say('carry on with the plan #again')
     await set.session.reads('⏸️ Not done. Work is left')
-    await set.session.moves('▶ Build it ○ Ship it ✓ Fix footer')
+    await set.session.moves('○ Build it ○ Ship it ✓ Fix footer')
   })
 
   const PLAN_TOOL = 'mcp__ccd_turn__update_plan'
@@ -325,7 +325,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     await set.session.reads('💬 Ready for your message')
     set.session.say('carry on with the plan #again')
     await set.session.reads('⏸️ Not done. Work is left')
-    await set.session.moves('✓ Build it ▶ Test it ○ Ship it')
+    await set.session.moves('✓ Build it ○ Test it ○ Ship it')
   })
 
   const goesOnAfterStop = async (t, { steps, stopped, again }) => {
@@ -358,7 +358,7 @@ describe('live desktop: a person who stops the agent', { concurrency: 4 }, () =>
     const set = await stoppedPlan(t, { start: 2 })
     set.session.say('carry on with the plan #again')
     await set.session.reads('⏸️ Not done. Work is left')
-    await set.session.moves('▶ Build it ✓ Test it ○ Ship it')
+    await set.session.moves('○ Build it ✓ Test it ○ Ship it')
   })
 
   test('a new task after a stopped plan leaves the old steps off the row and never reads fully done', async t => {
