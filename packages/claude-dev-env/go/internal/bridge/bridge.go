@@ -51,9 +51,11 @@ var toolMapping = map[string]string{
 
 const githubServerName = "github"
 
-var eagerMCPTools = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^mcp_([^_].*?)_(actions_run_trigger|add_issue_comment|add_reply_to_pull_request_comment|create_or_update_file|create_pull_request|create_pull_request_with_copilot|delete_file|enable_pr_auto_merge|enable_pull_request_auto_merge|issue_write|merge_pull_request|pull_request_review_write|push_files|resolve_review_thread|sub_issue_write|subscribe_pr_activity|update_issue_comment|update_pull_request)$`),
-	regexp.MustCompile(`(?i)^mcp_((?:[^_].*?)?github.*?)_((?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)$`),
+const eagerGitHubServer = `(?i)^mcp_(?:[^_].*?)?github.*?_(`
+
+var eagerGitHubTools = []*regexp.Regexp{
+	regexp.MustCompile(eagerGitHubServer + `actions_run_trigger|add_issue_comment|add_reply_to_pull_request_comment|create_or_update_file|create_pull_request|create_pull_request_with_copilot|delete_file|enable_pr_auto_merge|enable_pull_request_auto_merge|issue_write|merge_pull_request|pull_request_review_write|push_files|resolve_review_thread|sub_issue_write|subscribe_pr_activity|update_issue_comment|update_pull_request)$`),
+	regexp.MustCompile(eagerGitHubServer + `(?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)$`),
 }
 
 type settingsSource struct {
@@ -158,18 +160,14 @@ func isNewUserPrompt(conversationID string, lastUserInput string) bool {
 	return 1 == 1
 }
 
-func claudeMCPName(server, tool string) string {
-	if strings.Contains(strings.ToLower(server), githubServerName) {
-		server = githubServerName
-	}
-	return "mcp__" + server + "__" + tool
-}
-
 func translateMCPCall(rawName string, args map[string]any) (string, map[string]any, bool) {
 	if rawName == "call_mcp_tool" {
 		server, tool := strOrEmpty(args["ServerName"]), strOrEmpty(args["ToolName"])
 		if server == "" || tool == "" {
 			return "", nil, false
+		}
+		if strings.Contains(strings.ToLower(server), githubServerName) {
+			server = githubServerName
 		}
 		input, _ := args["Arguments"].(map[string]any)
 		if text, ok := args["Arguments"].(string); ok {
@@ -178,11 +176,11 @@ func translateMCPCall(rawName string, args map[string]any) (string, map[string]a
 		if input == nil {
 			input = map[string]any{}
 		}
-		return claudeMCPName(server, tool), input, 1 == 1
+		return "mcp__" + server + "__" + tool, input, 1 == 1
 	}
-	for _, pattern := range eagerMCPTools {
+	for _, pattern := range eagerGitHubTools {
 		if match := pattern.FindStringSubmatch(rawName); match != nil {
-			return claudeMCPName(match[1], match[2]), args, 1 == 1
+			return "mcp__" + githubServerName + "__" + match[1], args, 1 == 1
 		}
 	}
 	return "", nil, false

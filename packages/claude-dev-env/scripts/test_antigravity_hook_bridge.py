@@ -132,8 +132,11 @@ def _lazy_call(server: str, tool: str, arguments: object) -> dict[str, object]:
         ("mcp_my_github-mcp_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
         ("mcp_github_work_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
         ("mcp_github.com_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
-        ("mcp_gh_create_pull_request", _MCP_INPUT, "mcp__gh__create_pull_request"),
-        ("mcp_drawer_open", _MCP_INPUT, "mcp_drawer_open"),
+        (
+            "mcp_ado_repo_create_pull_request",
+            _MCP_INPUT,
+            "mcp_ado_repo_create_pull_request",
+        ),
         (_CREATE_PULL_REQUEST, _MCP_INPUT, _CREATE_PULL_REQUEST),
     ],
 )
@@ -185,6 +188,53 @@ def test_a_server_named_with_a_tool_word_still_reaches_the_gate(
 ) -> None:
     claude_name, _ = bridge.translate_tool_call({"name": raw_name})
     assert claude_name == f"mcp__github__{tool}"
+
+
+@pytest.mark.parametrize(
+    ("reply_status", "comment_id", "expected_decision"),
+    [("DONE", 9, "allow"), ("ERROR", 9, "deny"), ("DONE", 8, "deny")],
+)
+def test_a_thread_resolves_only_after_a_posted_reply(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reply_status: str,
+    comment_id: int,
+    expected_decision: str,
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    gate_path = Path(__file__).parents[1] / "hooks" / "blocking" / "resolve_thread_reply_gate.py"
+    claude_home = tmp_path / ".claude"
+    command = f'"{Path(sys.executable).as_posix()}" "{gate_path.as_posix()}"'
+    _write_settings(claude_home, {"PreToolUse": [{"hooks": [{"command": command}]}]})
+    resolve = _lazy_call(
+        "github",
+        "pull_request_review_write",
+        {"method": "resolve_thread", "threadId": "PRRT_a"},
+    )
+    read = _lazy_call("github", "pull_request_read", {"method": "get_review_comments"})
+    reply = _lazy_call(
+        "github", "add_reply_to_pull_request_comment", {"commentId": comment_id}
+    )
+    all_steps = [
+        {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "resolve it"},
+        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": read}]},
+        {"source": "MODEL", "status": "DONE", "content": "PRRT_a x#discussion_r9"},
+        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": reply}]},
+        {"source": "MODEL", "status": reply_status, "content": "posted"},
+        {"source": "MODEL", "tool_calls": [{"name": "call_mcp_tool", "args": resolve}]},
+    ]
+    transcript = tmp_path / "transcript_full.jsonl"
+    transcript.write_text("\n".join(map(json.dumps, all_steps)), encoding="utf-8")
+    payload = {
+        "conversationId": "c",
+        "workspacePaths": [str(tmp_path)],
+        "transcriptPath": str(tmp_path / "transcript.jsonl"),
+        "toolCall": {"name": "call_mcp_tool", "args": resolve},
+    }
+    verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse", "global", payload, claude_home
+    )
+    assert verdict["decision"] == expected_decision
 
 
 def test_an_mcp_argument_named_cwd_does_not_move_the_hook(

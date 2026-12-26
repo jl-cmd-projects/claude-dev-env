@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Iterator
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
@@ -23,7 +24,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
-    ALL_MCP_EAGER_PATTERNS,
+    ALL_MCP_EAGER_GITHUB_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -44,7 +45,9 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     MCP_CLAUDE_TOOL_NAME_TEMPLATE,
     MCP_GITHUB_SERVER_NAME,
     MCP_LAZY_TOOL_NAME,
+    MCP_REVIEW_WRITE_METHOD_KEY,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
+    REVIEW_THREAD_RESOLVE_PATTERN,
     SCOPE_ALL,
     SCOPE_GLOBAL,
     SCOPE_WORKSPACE,
@@ -59,7 +62,11 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
     TRANSCRIPT_COMPACT_NAME,
+    TRANSCRIPT_DONE_STATUS,
     TRANSCRIPT_FULL_NAME,
+    TRANSCRIPT_MODEL_SOURCE,
+    TRANSCRIPT_USER_SOURCE,
+    TRANSCRIPT_USER_TYPE,
 )
 from hooks_constants.background_silence_prompt_constants import (
     ALL_ANTIGRAVITY_NON_PROMPTS,
@@ -263,8 +270,7 @@ def _translate_mcp_call(
     """Return the Claude name and input of an MCP call, or None for any other call.
 
     Antigravity sends an MCP call in one of two shapes. The user picks the name
-    of a GitHub server, so every one that holds "github" becomes the ``github``
-    that hooks match, and any other server keeps its name::
+    of a GitHub server, so every one becomes the ``github`` that hooks match::
 
         call_mcp_tool {ServerName: github-mcp-server, ToolName: create_pull_request}
             -> mcp__github__create_pull_request, with the nested Arguments
@@ -272,8 +278,6 @@ def _translate_mcp_call(
             -> mcp__github__create_pull_request
         mcp_github_ui_create_pull_request
             -> mcp__github__create_pull_request, since gated tool names are read first
-        mcp_gh_create_pull_request
-            -> mcp__gh__create_pull_request, since the tool name is a gated one
         mcp_drawer_open
             -> None, since the server and tool names cannot be told apart
     """
@@ -282,19 +286,19 @@ def _translate_mcp_call(
         tool = _string_field(all_tool_arguments, "ToolName")
         if not server or not tool:
             return None
+        if MCP_GITHUB_SERVER_NAME in server.lower():
+            server = MCP_GITHUB_SERVER_NAME
         tool_input = _mcp_arguments(all_tool_arguments.get("Arguments"))
     else:
         all_eager_matches = (
             each_pattern.fullmatch(raw_name)
-            for each_pattern in ALL_MCP_EAGER_PATTERNS
+            for each_pattern in ALL_MCP_EAGER_GITHUB_PATTERNS
         )
         eager_match = next(filter(None, all_eager_matches), None)
         if eager_match is None:
             return None
-        server, tool = eager_match["server"], eager_match["tool"]
+        server, tool = MCP_GITHUB_SERVER_NAME, eager_match["tool"]
         tool_input = dict(all_tool_arguments)
-    if MCP_GITHUB_SERVER_NAME in server.lower():
-        server = MCP_GITHUB_SERVER_NAME
     return MCP_CLAUDE_TOOL_NAME_TEMPLATE.format(server=server, tool=tool), tool_input
 
 
@@ -676,6 +680,88 @@ def _base_claude_payload(
     if model_name:
         claude_payload["model"] = model_name
     return claude_payload
+
+
+def _claude_transcript_entries(
+    all_steps: Iterable[dict[str, object]],
+) -> Iterator[dict[str, object]]:
+    """Yield Antigravity transcript steps in the layout Claude hooks read.
+
+    Antigravity records the calls of a turn on one step and then one result
+    step per call, in the same order::
+
+        USER_INPUT from USER_EXPLICIT     -> user prompt
+        step with tool_calls              -> one tool_use per call
+        next MODEL step, status DONE      -> tool_result of the first open call
+        next MODEL step, any other status -> the same, with is_error
+    """
+    all_open_ids: list[str] = []
+    call_count = 0
+    for each_step in all_steps:
+        step_text = _string_field(each_step, "content")
+        all_calls = each_step.get("tool_calls")
+        if (
+            each_step.get("type") == TRANSCRIPT_USER_TYPE
+            and each_step.get("source") == TRANSCRIPT_USER_SOURCE
+        ):
+            all_open_ids = []
+            yield {"type": "user", "message": {"content": step_text}}
+        elif isinstance(all_calls, list) and all_calls:
+            all_open_ids = []
+            all_blocks: list[dict[str, object]] = []
+            for each_call in all_calls:
+                call_count += 1
+                all_open_ids.append(str(call_count))
+                name, tool_input = translate_tool_call(
+                    each_call if isinstance(each_call, dict) else {}
+                )
+                all_blocks.append(
+                    {"type": "tool_use", "id": str(call_count), "name": name, "input": tool_input}
+                )
+            yield {"type": "assistant", "message": {"content": all_blocks}}
+        elif each_step.get("source") == TRANSCRIPT_MODEL_SOURCE and all_open_ids:
+            result_block = {
+                "type": "tool_result",
+                "tool_use_id": all_open_ids.pop(0),
+                "is_error": each_step.get("status") != TRANSCRIPT_DONE_STATUS,
+                "content": step_text,
+            }
+            yield {"type": "user", "message": {"content": [result_block]}}
+
+
+def _transcript_steps(transcript_path: Path) -> Iterator[dict[str, object]]:
+    with transcript_path.open(encoding="utf-8", errors="replace") as transcript:
+        for each_line in transcript:
+            try:
+                step = json.loads(each_line)
+            except ValueError:
+                continue
+            if isinstance(step, dict):
+                yield step
+
+
+def _claude_transcript_path(transcript_path: str, conversation_id: str) -> str:
+    """Write a copy of the transcript in Claude's layout and return its path.
+
+    The compact transcript shortens arguments, so the full one is read when it
+    exists. A transcript that cannot be read keeps its own path.
+    """
+    source_path = Path(transcript_path)
+    full_path = source_path.with_name(TRANSCRIPT_FULL_NAME)
+    claude_path = _STATE_ROOT / f"{_conversation_key(conversation_id)}-claude-transcript.jsonl"
+    try:
+        claude_path.parent.mkdir(parents=True, exist_ok=True)
+        all_steps = _transcript_steps(full_path if full_path.is_file() else source_path)
+        claude_path.write_text(
+            "".join(
+                json.dumps(each_entry) + "\n"
+                for each_entry in _claude_transcript_entries(all_steps)
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        return transcript_path
+    return str(claude_path)
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
@@ -1071,6 +1157,14 @@ def _dispatch_pre_tool_use(
     claude_payload = _base_claude_payload(all_payload_fields, "PreToolUse", tool_cwd)
     claude_payload["tool_name"] = claude_name
     claude_payload["tool_input"] = tool_input
+    if claude_name.startswith(MCP_CLAUDE_TOOL_NAME_PREFIX) and (
+        REVIEW_THREAD_RESOLVE_PATTERN.search(
+            f"{claude_name} {tool_input.get(MCP_REVIEW_WRITE_METHOD_KEY)}"
+        )
+    ):
+        claude_payload["transcript_path"] = _claude_transcript_path(
+            str(claude_payload["transcript_path"]), conversation_id
+        )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     ask_reason = ""
     for each_settings_path, each_project_dir in all_sources:

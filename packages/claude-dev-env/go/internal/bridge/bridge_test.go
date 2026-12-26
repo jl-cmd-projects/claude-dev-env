@@ -44,8 +44,7 @@ func TestMCPCallsReachHooksUnderTheirClaudeNames(t *testing.T) {
 		{"mcp_my_github-mcp_create_pull_request", input, create},
 		{"mcp_github_work_create_pull_request", input, create},
 		{"mcp_github.com_create_pull_request", input, create},
-		{"mcp_gh_create_pull_request", input, "mcp__gh__create_pull_request"},
-		{"mcp_drawer_open", input, "mcp_drawer_open"},
+		{"mcp_ado_repo_create_pull_request", input, "mcp_ado_repo_create_pull_request"},
 		{create, input, create},
 	} {
 		name, got := TranslateToolCall(map[string]any{"name": each.rawName, "args": each.args})
