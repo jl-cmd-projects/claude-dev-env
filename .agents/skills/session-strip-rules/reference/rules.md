@@ -9,7 +9,7 @@
 | `DoneNeverWithUnfinished` | The strip does not say done while a named step is unfinished. |
 | `DoneOnlyWhenJudged` | The strip says done only after the closing message is judged finished and nothing still runs. |
 | `OneCurrentStep` | At most one step is current. |
-| `CurrentStepShown` | When a step is current, the strip shows it. |
+| `CurrentStepShown` | While working, the move holding the current step is marked, and no move is marked current when not working. |
 | `PersonBeforeStuck` | While a question or a permission box waits, the headline says the agent needs the person. |
 | `StuckOnlyWhileWorking` | The headline says stuck only while the agent works on something that keeps failing, and nothing waits for the person. |
 

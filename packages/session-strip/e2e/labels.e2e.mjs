@@ -108,7 +108,7 @@ describe('live words from the small model', { concurrency: 4 }, () => {
     await until('the first wording question', () => wordQuestions(set).length === 1)
     const firstAskedAt = Date.now()
     beforeFinish.open()
-    await set.session.drawn(row => row.includes('✓ Find the bug'), { isWorking: true }, 'finished step drawn')
+    await set.session.drawn(row => row.includes('✓ Find bug'), { isWorking: true }, 'finished step drawn')
     assert.equal(wordQuestions(set).length, 1)
     gates.first.open()
     await until('the question about the finished step', () => wordQuestions(set).some(request => JSON.stringify(request).includes('Just finished: Find the bug')), 20_000)

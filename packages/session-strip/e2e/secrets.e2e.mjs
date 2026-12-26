@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { FINISHED, LEFT } from '../hooks/strip.ts'
-import { until } from './session.mjs'
+import { buttonsIn, until } from './session.mjs'
 import { ask, bash, calls, says, stage, todos } from './stage.mjs'
 
 const CANARY = 'Zq7canary'
@@ -25,10 +25,19 @@ const WRITTEN = [
 ]
 const PLAIN = ['Split key=value pairs', 'Fix <PasswordInput> focus', 'Make validateToken(req) => boolean', 'Run docker with -p8080:80', 'Run docker run "-p"8080:80 alpine', 'Add shouldRetryWhenHttp2Fails']
 const finished = titles => calls(todos(...titles.map(title => [title, 'completed'])))
-const drawn = titles => ['⚙️ I am working Working on your request', ...titles.map(title => `✓ ${title}`)].join(' ')
 const sent = request => JSON.stringify(request)
 const isSmall = request => (request.tools?.length ?? 0) <= 1
 const isJudging = request => isSmall(request) && sent(request).includes(LEFT)
+
+async function openedSteps(set, options = { isWorking: true }) {
+  const tree = await set.session.drawn((_, drawn) => buttonsIn(drawn, 'move:').length > 0, options, 'moves drawn')
+  const found = []
+  for (let index = 0; index < buttonsIn(tree, 'move:').length; index += 1) {
+    const open = await set.session.pressKey('move:', index, { ...options, rows: 60 })
+    found.push(...buttonsIn(open, 'step:').map(step => step.props.label))
+  }
+  return found
+}
 
 async function askedOfTheSmallModel(set) {
   await until('the small model to read the closing message', () => set.model.asked.some(isJudging))
@@ -42,11 +51,13 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `I ran ${STEP}\nThe deploy is still open.` })
     set.model.script('#go', [calls(plan), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working Working on your request ▶ log in with password=[hidden]', { isWorking: true })
+    await set.reaches(1)
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), ['log in with password=[hidden]'])
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
-    await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden]')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done ▶ log in with password=[hidden] ✕ Close')
     assert.ok(asked.some(words => words.includes('password=[hidden]') && words.includes('The deploy is still open.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
   })
@@ -57,7 +68,8 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: written.join('\n') })
     set.model.script('#go', [finished(written), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads(drawn(WRITTEN.map(([, shown]) => shown)), { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), WRITTEN.map(([, shown]) => shown))
     closing.open()
     const asked = await askedOfTheSmallModel(set)
     assert.ok(asked.some(words => WRITTEN.every(([, shown]) => words.includes(shown))))
@@ -68,7 +80,8 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const set = await stage(t, { allow: 'TodoWrite' })
     set.model.script('#go', [finished(PLAIN), set.held().reply])
     set.session.say('tidy up #go')
-    await set.session.reads(drawn(PLAIN), { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), PLAIN)
   })
 
   test('a password in a question is hidden and the question stays', async t => {
@@ -99,7 +112,9 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `I ran ${step}\nThe deploy is still open.` })
     set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working Working on your request ▶ sign in with <password>[hidden]</password> and restart', { isWorking: true })
+    await set.reaches(1)
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), ['sign in with <password>[hidden]</password> and restart'])
     closing.open()
     await set.session.turnEnds(1)
     assert.ok(!(await askedOfTheSmallModel(set)).some(words => words.includes(CANARY)))
@@ -111,7 +126,9 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `Saved it.\n<password>\nplum orchard\ncurl -u admin:pw</password>\nThe deploy is still open.` })
     set.model.script('#go', [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: step, status: 'in_progress' }] } }), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working Working on your request ▶ use <password>[hidden]', { isWorking: true })
+    await set.reaches(1)
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), ['use <password>[hidden]'])
     closing.open()
     await set.session.turnEnds(1)
     const asked = await askedOfTheSmallModel(set)
@@ -124,14 +141,16 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const step = `sign in with <password>\n${'sesame opens\n'.repeat(8000)}</password>`
     set.model.script('#go', [calls(todos([step, 'in_progress']))])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]</password>', { isWorking: true })
+    await set.session.turnEnds(1)
+    assert.deepEqual(await openedSteps(set, {}), ['sign in with <password>[hidden]</password>'])
   })
 
   test('a password that starts with a sign and a curly quote is hidden', async t => {
     const set = await stage(t, { allow: 'TodoWrite' })
     set.model.script('#go', [calls(todos(['sign in with <password>*\u2019sesame', 'in_progress']))])
     set.session.say('sign in #go')
-    await set.session.reads('⚙️ I am working ▶ sign in with <password>[hidden]', { isWorking: true })
+    await set.session.turnEnds(1)
+    assert.deepEqual(await openedSteps(set, {}), ['sign in with <password>[hidden]'])
   })
 
   test('a description only the hider knows as secret gives way to the task type', async t => {
@@ -164,10 +183,11 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: `I ran setPassword(user, // don't log\n  "${CANARY}"\n) first.\nCheck password\uff1a${CANARY}. The deploy is still open.\nThen setPassword(/* ${'x'.repeat(1020)} */ "${CANARY}")` })
     set.model.script('#go', [calls(todos([step, 'completed'])), closing.reply])
     set.session.say('sign in #go')
-    await set.session.reads(drawn(["Run tool '-p'[hidden]"]), { isWorking: true })
+    await set.session.reads('⚙️ I am working Working on your request', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), ["Run tool '-p'[hidden]"])
     closing.open()
     const asked = await askedOfTheSmallModel(set)
-    await set.session.reads("❔ I stopped. I could not tell whether I am done ✓ Run tool '-p'[hidden]")
+    await set.session.reads("❔ I stopped. I could not tell whether I am done ✓ Run tool '-p'[hidden] ✕ Close")
     assert.ok(asked.some(words => words.includes('setPassword([hidden]) first.')))
     assert.ok(!asked.some(words => words.includes(CANARY)))
   })
@@ -189,7 +209,8 @@ describe('live desktop: a secret shows as [hidden]', { concurrency: 4 }, () => {
     const closing = set.held({ say: 'All merged.' })
     set.model.script('#go', [calls(todos([`Rotate password: ${CANARY}1`, 'in_progress'], [`Rotate password: ${CANARY}2`, 'pending'])), closing.reply])
     set.session.say('rotate #go')
-    await set.session.reads('⚙️ I am working Rotate password ▶ Rotate password: [hidden] ○ Rotate password: [hidden]', { isWorking: true })
+    await set.session.reads('⚙️ I am working Rotate password', { isWorking: true })
+    assert.deepEqual(await openedSteps(set), ['Rotate password: [hidden]', 'Rotate password: [hidden]'])
     closing.open()
     await set.session.turnEnds(1)
   })

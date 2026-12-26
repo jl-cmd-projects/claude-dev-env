@@ -4,7 +4,7 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-type Tone = 'headline' | 'doing' | 'ask' | 'current' | 'step' | 'archive' | 'told'
+type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'archive' | 'told'
 type Words = { text: string; tone: Tone }
 export type Line = Words & { rows: number }
 export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string; wholeAsk?: string }
@@ -58,8 +58,6 @@ const ONE_WORD = /^[\w.-]+$/
 const OUTER_MARKS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 const TASK_WORDS: Record<string, string> = { shell: 'a command', subagent: 'a helper', monitor: 'a watcher', workflow: 'a workflow', teammate: 'a teammate', session: 'another session' }
 const OTHER_TASK = 'a background task'
-const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
-const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
 
 export const clean = (value: unknown): string => (typeof value === 'string' ? clip(redact(value), TEXT_LIMIT) : '')
 
@@ -145,30 +143,6 @@ export function reduce(state: State, event: Event): State {
   }
 }
 
-const HAS_A_MASK = /\[(?:hidden\]|h?i?d?d?e?n?…$)/
-
-function shownSteps(steps: readonly Step[]): Step[] {
-  const byName = new Map<string, Step>()
-  for (const step of steps) {
-    const name = HAS_A_MASK.test(step.content) ? `${HIDDEN} ${step.id}` : step.content
-    const seen = byName.get(name)
-    if (step.content && (!seen || URGENCY[step.status] > URGENCY[seen.status])) byName.set(name, step)
-  }
-  return [...byName.values()]
-}
-
-const stepLine = (step: Step): Words => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })
-
-function fitted(steps: readonly Step[], room: number): Words[] {
-  if (steps.length <= room) return steps.map(stepLine)
-  if (room <= 0) return []
-  const current = Math.max(0, steps.findIndex(step => step.status === 'in_progress'))
-  if (room === 1) return [stepLine(steps[current]!)]
-  const size = room - 1
-  const from = Math.min(current, steps.length - size)
-  return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
-}
-
 export const carried = (old: State | OldState): State | null =>
   'isStopped' in old ? hiddenAgain({ steps: old.steps, ask: old.ask, waits: 0, outcome: old.isStopped ? 'stopped' : 'unknown' }) : null
 
@@ -230,7 +204,7 @@ function headline(state: State, isWorking: boolean): string {
 }
 
 const MOST_TOLD_ROWS = 3
-const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'current', 'step', 'archive', 'doing']
+const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'archive', 'doing']
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
@@ -308,7 +282,6 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
 
 export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
   const state = hiddenAgain(saved)
-  const steps = shownSteps(state.steps)
   const asked = wholeAsk ? redact(wholeAsk) : askedOf(state)
   const top: Words[] = maxRows === 1 && asked ? [{ text: `→ ${asked}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
   if (asked && maxRows !== 1) top.push({ text: `→ ${asked}`, tone: 'ask' })
@@ -317,15 +290,8 @@ export function view(saved: State, isWorking: boolean, maxRows: number, { column
   if (told) bottom.push({ text: told, tone: 'told' })
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
-  let room = maxRows - top.length - bottom.length
-  if (doing && !asked && room > Math.min(1, steps.length)) {
-    top.push({ text: doing, tone: 'doing' })
-    room -= 1
-  }
-  const extraOf = (lines: readonly Words[], wanted: Tone): number => lines.filter(({ tone }) => tone === wanted).reduce((sum, line) => sum + rowsWanted(line, columns) - 1, 0)
-  const keptForAsk = Math.min(extraOf(top, 'ask'), Math.max(0, room))
-  const kept = keptForAsk + Math.min(extraOf(bottom, 'told'), Math.max(0, room - keptForAsk - 1))
-  return widened([...top, ...fitted(steps, room - kept), ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
+  if (doing && !asked && maxRows - top.length - bottom.length > 0) top.push({ text: doing, tone: 'doing' })
+  return widened([...top, ...bottom].slice(0, Math.max(0, maxRows)), maxRows, columns)
 }
 
 const listOf = (held: unknown): unknown[] => (Array.isArray(held) ? held : [])

@@ -26,9 +26,11 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('#go', [calls(todos(['Rebuild the page', 'in_progress'])), calls(bash('touch started; sleep 30', 'Wait a long time'))])
     set.session.say(REQUEST)
     await until('the command to start', () => fs.existsSync(set.file('started')))
-    await set.session.reads(`${HEADLINES.working} Rebuilding page ▶ Rebuild the page`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Rebuilding page`, WORKING)
+    await set.session.moves('▶ Rebuild page', WORKING)
     await set.session.interrupt()
-    await set.session.reads(`${HEADLINES.stopped} ○ Rebuild the page`)
+    await set.session.reads(HEADLINES.stopped)
+    await set.session.moves('○ Rebuild page')
   })
 
   test('a broken plan, an unknown task and a missing file leave the strip drawing', async t => {
@@ -45,13 +47,16 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('#go', [calls(plan({ items: [{ content: 'Rebuild the page', status: 'in_progress' }] })), ...broken.map(each => calls(each)), { ...afterBroken.reply, ...calls(plan({ items: [null, {}, { content: 7 }, { content: 'Ship it' }] })) }, afterEmpty.reply])
     set.session.say(REQUEST)
     await set.reaches(broken.length + 1)
-    await set.session.reads(`${HEADLINES.working} Working on your request ▶ Rebuild the page`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Working on your request`, WORKING)
+    await set.session.moves('▶ Rebuild page', WORKING)
     afterBroken.open()
     await set.reaches(broken.length + 2)
-    await set.session.reads(`${HEADLINES.working} Working on your request ○ Ship it`, WORKING)
+    await set.session.reads(`${HEADLINES.working} Working on your request`, WORKING)
+    await set.session.moves('▶ Ship it', WORKING)
     afterEmpty.open()
     await set.session.turnEnds(1)
-    await set.session.reads(`${HEADLINES.left} ○ Ship it`)
+    await set.session.reads(HEADLINES.left)
+    await set.session.moves('○ Ship it')
   })
 
   test('control codes in a step and a description do not take the strip away or uncover a secret', async t => {
@@ -62,7 +67,12 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('SUB1', [{ ...away.reply, say: 'Done.' }])
     await set.session.ask(REQUEST)
     await set.reaches(0, 'SUB1')
-    await set.session.reads('⏳ Waiting on: a helper ▶ Send API_TOKEN=[hidden] now ○ Ship it')
+    await set.session.reads('⏳ Waiting on: a helper')
+    const first = restIn(await set.session.pressKey('move:', 0))
+    assert.ok(first.includes('▶ Send API_TOKEN=[hidden] now'), first)
+    assert.ok(!first.includes('Zq7'), first)
+    const second = restIn(await set.session.pressKey('move:', 1))
+    assert.ok(second.includes('○ Ship it'), second)
   })
 
   test('code saved in the middle of a turn reloads, keeps the steps and goes on following them', async t => {
@@ -74,15 +84,18 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await set.reaches(1)
     try {
       fs.writeFileSync(set.file(path.join('session-strip', 'hooks', 'register.tsx')), `${CURRENT}\n`)
-      await set.session.reads(`${HEADLINES.working} Reading it ▶ Read it ○ Build it ○ Ship it`, WORKING)
+      await set.session.reads(`${HEADLINES.working} Reading it`, WORKING)
+      await set.session.moves('▶ Read it ○ Build it ○ Ship it', WORKING)
     } finally {
       middle.open()
     }
     await set.session.turnEnds(1)
     await reload(set, `${CURRENT}\n`)
-    await set.session.reads(`${HEADLINES.left} ▶ Read it ○ Build it ○ Ship it`)
+    await set.session.reads(HEADLINES.left)
+    await set.session.moves('▶ Read it ○ Build it ○ Ship it')
     await set.session.ask('and the rest #more')
-    await set.session.reads(`${HEADLINES.done} ✓ Read it ✓ Build it ✓ Ship it`)
+    await set.session.reads(HEADLINES.done)
+    await set.session.moves('✓ Read it ✓ Build it ✓ Ship it')
   })
 
   test('long and unicode words are kept short and drawn whole characters', async t => {
@@ -104,8 +117,8 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await set.reaches(0, 'SUB1')
     const waiting = isWhole(await set.session.drawn(words => words.startsWith('⏳')))
     assert.match(waiting[0], /^⏳ Waiting on: 頁+…$/)
-    assert.match(waiting[1], /^▶ Rebuild 頁面 مرحبا 🚀 very .*…$/)
-    assert.match(waiting[2], /^○ (?:🚀)+…$/u)
+    isWhole(await set.session.pressKey('move:', 0))
+    isWhole(await set.session.pressKey('move:', 1))
     await set.session.ask('and the rest #more')
     assert.match(isWhole(await set.session.drawn(words => words.startsWith(HEADLINES.needs)))[1], /^→ Ünï .*….*done\?$/)
   })
@@ -127,12 +140,13 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('SUB1', [says(`Looked at ${secrets}.`)])
     set.session.say(`${REQUEST} using ${secrets}`)
     const permission = await until('the question', () => set.session.permissions[0])
-    const steps = '✓ Use token [hidden] once ▶ Set password=[hidden] on the server'
-    await set.session.reads(`${HEADLINES.needs} → Is the password [hidden] still right? ${steps}`, WORKING)
+    await set.session.reads(`${HEADLINES.needs} → Is the password [hidden] still right?`, WORKING)
     const { input } = permission.request
     set.session.respond(permission, { behavior: 'allow', updatedInput: { ...input, answers: { [input.questions[0].question]: 'Red' } } })
     await set.session.turnEnds(1)
-    assert.doesNotMatch(JSON.stringify(await set.session.drawn((_, tree) => restIn(tree) === `${HEADLINES.left} ${steps}`)), leak)
+    assert.doesNotMatch(JSON.stringify(await set.session.drawn((_, tree) => restIn(tree) === HEADLINES.left)), leak)
+    assert.doesNotMatch(JSON.stringify(await set.session.pressKey('move:', 0)), leak)
+    assert.doesNotMatch(JSON.stringify(await set.session.pressKey('move:', 1)), leak)
     await until('the small model to read the closing message', () => set.model.asked.some(request => (request.tools?.length ?? 0) <= 1 && JSON.stringify(request).includes(LEFT)))
     const toldSmall = set.model.asked.filter(request => (request.tools?.length ?? 0) <= 1).map(request => JSON.stringify(request.messages))
     assert.ok(toldSmall.some(words => words.includes('All set, the secret is [hidden]')))

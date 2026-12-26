@@ -14,7 +14,10 @@ if (!existsSync(jar)) {
   console.error(`No TLC jar at ${jar}. Set TLA2TOOLS_JAR to tla2tools.jar from tlaplus release v1.7.4.`)
   process.exit(2)
 }
+const hooksDir = dirname(stripPath)
 const { reduce, view, EMPTY, HEADLINES } = await import(pathToFileURL(stripPath).href)
+const { movesOf } = await import(pathToFileURL(join(hooksDir, 'moves.ts')).href)
+const { EMPTY_JOURNAL } = await import(pathToFileURL(join(hooksDir, 'steps.ts')).href)
 
 const MOST_STATES = 100_000
 const maxOpen = values.overlap ? 2 : 1
@@ -76,11 +79,34 @@ function numbered(state) {
 const edgeOf = (from, to) => from * 2 ** 26 + to
 const edgeWords = edge => `${states[Math.floor(edge / 2 ** 26)]}\n    -> ${states[edge % 2 ** 26]}`
 
+const movesBySteps = new Map()
+
+function movesFor(steps, isWorking) {
+  const cacheKey = `${isWorking ? '1' : '0'}:${JSON.stringify(steps)}`
+  if (!movesBySteps.has(cacheKey)) {
+    const journal = {
+      ...EMPTY_JOURNAL,
+      steps: steps.map(step => ({ id: step.id, title: step.content, short: '', status: step.status, origin: 'plan', learned: '' })),
+      currentStepId: steps.find(step => step.status === 'in_progress')?.id ?? '',
+    }
+    movesBySteps.set(cacheKey, movesOf(journal, isWorking))
+  }
+  return movesBySteps.get(cacheKey)
+}
+
 function broken({ strip, owed }) {
   const out = new Set()
   const named = strip.steps.filter(s => s.content !== '')
-  const current = strip.steps.filter(s => s.status === 'in_progress').length
-  if (current > 1) out.add('OneCurrentStep')
+  const current = strip.steps.filter(s => s.status === 'in_progress')
+  if (current.length > 1) out.add('OneCurrentStep')
+  for (const isWorking of [false, true]) {
+    const shownMoves = movesFor(strip.steps, isWorking)
+    const nowMoves = shownMoves.filter(move => move.mark === 'now')
+    if (nowMoves.length > 1) out.add('OneCurrentStep')
+    if (!isWorking && nowMoves.length > 0) out.add('CurrentStepShown')
+    if (isWorking && current.length > 0 && !nowMoves.some(move => move.steps.some(step => step.id === current[0].id)))
+      out.add('CurrentStepShown')
+  }
   for (const rows of [2, 3, 4, 6]) {
     for (const isWorking of [false, true]) {
       const lines = view(strip, isWorking, rows)
@@ -94,10 +120,6 @@ function broken({ strip, owed }) {
       if (lines[0].text === HEADLINES.done && named.some(s => s.status !== 'completed'))
         out.add('DoneNeverWithUnfinished')
       if (lines[0].text === HEADLINES.done && (strip.waits > 0 || strip.outcome !== 'done')) out.add('DoneOnlyWhenJudged')
-      const currentLines = lines.filter(line => line.tone === 'current').length
-      if (currentLines > 1) out.add('OneCurrentStep')
-      if (rows >= 3 && current > 0 && currentLines === 0)
-        out.add('CurrentStepShown')
     }
   }
   return out
