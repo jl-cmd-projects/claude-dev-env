@@ -713,7 +713,9 @@ def _claude_transcript_entries(
 
     The calls of planner step 7 get their results on steps 8, 9 and so on, so a
     step number names each call. A command that runs on in the background gets
-    a second result from the notice that it finished::
+    a second result from the notice that it finished. A retried response or a
+    rewind uses step numbers again, so a planner step drops the older calls
+    from its own number on::
 
         USER_INPUT from USER_EXPLICIT       -> user prompt
         planner step 7 with two calls       -> tool_use 8 and tool_use 9
@@ -725,8 +727,8 @@ def _claude_transcript_entries(
     A past file write keeps its name and drops its input, since translating an
     append reads the file.
     """
-    all_command_ids: set[str] = set()
-    for each_step in all_steps:
+    call_by_step: dict[int, tuple[str, bool]] = {}
+    for each_position, each_step in enumerate(all_steps):
         step_text = _string_field(each_step, "content")
         step_source = each_step.get("source")
         step_index = each_step.get("step_index")
@@ -737,31 +739,38 @@ def _claude_transcript_entries(
         ):
             yield {"type": "user", "message": {"content": step_text}}
         elif step_source == TRANSCRIPT_SYSTEM_SOURCE and finished_task is not None:
-            yield _claude_result_entry(
-                finished_task["step"], step_text, _command_succeeded(step_text)
-            )
+            call_id, is_command = call_by_step.get(int(finished_task["step"]), ("", False))
+            if is_command:
+                yield _claude_result_entry(
+                    call_id, step_text, _command_succeeded(step_text)
+                )
         elif step_source != TRANSCRIPT_MODEL_SOURCE or not isinstance(step_index, int):
             continue
         elif each_step.get("type") == TRANSCRIPT_PLANNER_TYPE:
+            while call_by_step and next(reversed(call_by_step)) >= step_index:
+                call_by_step.popitem()
             all_calls = each_step.get("tool_calls")
             all_blocks: list[dict[str, object]] = []
             for each_index, each_call in enumerate(
                 all_calls if isinstance(all_calls, list) else [], start=step_index + 1
             ):
                 past_call = each_call if isinstance(each_call, dict) else {}
-                if past_call.get("name") == "run_command":
-                    all_command_ids.add(str(each_index))
+                call_id = f"{each_position}-{each_index}"
+                call_by_step[each_index] = (
+                    call_id,
+                    past_call.get("name") == "run_command",
+                )
                 if past_call.get("name") == "write_file":
                     past_call = {"name": "write_file"}
                 name, tool_input = translate_tool_call(past_call)
                 all_blocks.append(
-                    {"type": "tool_use", "id": str(each_index), "name": name, "input": tool_input}
+                    {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
                 )
             yield {"type": "assistant", "message": {"content": all_blocks}}
-        else:
-            call_id = str(step_index)
+        elif step_index in call_by_step:
+            call_id, is_command = call_by_step[step_index]
             is_success = each_step.get("status") == TRANSCRIPT_DONE_STATUS and (
-                call_id not in all_command_ids or _command_succeeded(step_text)
+                not is_command or _command_succeeded(step_text)
             )
             yield _claude_result_entry(call_id, step_text, is_success)
 

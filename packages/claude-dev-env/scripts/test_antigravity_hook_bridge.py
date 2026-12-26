@@ -222,6 +222,15 @@ def _result(step_index: int, status: str, content: str = "posted") -> dict[str, 
     }
 
 
+def _planner(step_index: int, *all_calls: dict[str, object]) -> dict[str, object]:
+    return {
+        "step_index": step_index,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": list(all_calls),
+    }
+
+
 def _notice(exit_code: int) -> dict[str, object]:
     return {"source": "SYSTEM", "content": f"{_TASK_FINISHED}{exit_code}."}
 
@@ -238,6 +247,16 @@ def _notice(exit_code: int) -> dict[str, object]:
         ([_SHELL_REPLY], [_result(4, "RUNNING")], "deny"),
         ([_SHELL_REPLY], [_result(4, "RUNNING"), _notice(0)], "allow"),
         ([_SHELL_REPLY], [_result(4, "RUNNING"), _notice(1)], "deny"),
+        (
+            [_tool_reply(8), _tool_reply(8), _tool_reply(9)],
+            [_planner(5, _tool_reply(8)), _result(6, "DONE")],
+            "deny",
+        ),
+        (
+            [_SHELL_REPLY],
+            [_planner(3, _tool_reply(9)), _result(4, "DONE")],
+            "allow",
+        ),
     ],
 )
 def test_a_thread_resolves_only_after_a_posted_reply(
@@ -254,13 +273,9 @@ def test_a_thread_resolves_only_after_a_posted_reply(
     _write_settings(claude_home, {"PreToolUse": [{"hooks": [{"command": command}]}]})
     all_steps = [
         {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "resolve it"},
+        _planner(1, {"name": "call_mcp_tool"}),
         _result(2, "DONE", "PRRT_a x#discussion_r9"),
-        {
-            "step_index": 3,
-            "source": "MODEL",
-            "type": "PLANNER_RESPONSE",
-            "tool_calls": all_calls,
-        },
+        _planner(3, *all_calls),
         *all_results,
     ]
     transcript = tmp_path / "transcript_full.jsonl"
