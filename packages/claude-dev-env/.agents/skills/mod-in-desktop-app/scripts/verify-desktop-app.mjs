@@ -12,7 +12,7 @@ import { bandRows, countAsked, countChangedPixels, countShown, judgeDarkBand, wo
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
 const CALLS_FILE = join('e2e', 'desktop-app.json');
-const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark|(?:click|hover)-\d+-[a-z0-9-]+))?(?:-whole|-band)?\.png)$/;
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark|extra-[a-z0-9-]+|(?:click|hover)-\d+-[a-z0-9-]+))?(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -53,6 +53,7 @@ function readScenario(callsFile) {
         allow: parsed.allow,
         press,
         dark: Boolean(parsed.dark),
+        extra: Array.isArray(parsed.extra) ? parsed.extra : [],
     };
 }
 
@@ -68,6 +69,14 @@ function missingWords(expectedWords, actualWords) {
 }
 
 const BOTTOM_ACTION_LABELS = new Set(['Archive', 'Continue', 'Check status', 'Try another way']);
+
+function hasButtonLabel(node, expectedLabel) {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some(each => hasButtonLabel(each, expectedLabel));
+    if (node.props?.display === 'none') return false;
+    if (node.type === 'Button' && node.props?.label === expectedLabel) return true;
+    return hasButtonLabel(node.children, expectedLabel);
+}
 
 function hasBottomActionButton(node) {
     if (!node || typeof node !== 'object') return false;
@@ -199,6 +208,26 @@ async function run(mod, versions, folder) {
         });
         for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
         results.push({ app: release.version, ...shown });
+    }
+    for (const item of scenario.extra ?? []) {
+        const extraName = String(item.name ?? 'state');
+        const shown = await check(newest, findEngine, {
+            mod,
+            prompt: item.prompt ?? scenario.prompt,
+            calls: Array.isArray(item.calls) ? item.calls : [],
+            files: item.files ?? scenario.files,
+            allow: item.allow ?? scenario.allow,
+            abortAfterCalls: Boolean(item.abortAfterCalls),
+            press: [],
+            clicks: [],
+            dark: false,
+            picture: join(folder, `${newest.version}-extra-${extraName}.png`),
+        });
+        if (item.expectButton && !hasButtonLabel(shown.tree, item.expectButton)) {
+            shown.problems.push(`extra ${extraName}: expected button "${item.expectButton}" was not rendered`);
+        }
+        for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
+        results.push({ app: `${newest.version}-extra-${extraName}`, ...shown });
     }
     writeFileSync(proof, JSON.stringify(results, null, 2));
     const passed = results.filter(({ problems }) => problems.length === 0).length;

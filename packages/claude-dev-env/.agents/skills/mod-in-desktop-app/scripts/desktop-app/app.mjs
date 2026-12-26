@@ -97,7 +97,7 @@ function expandWork(value, workDir) {
 }
 
 /** Makes a throwaway home whose app has an earlier run on record, no account, a model address where nothing answers, letters with gray edges in place of colored ones, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
-function makeHome(home, mod, calls, isOnline, { files, allow } = {}) {
+function makeHome(home, mod, calls, isOnline, { files, allow, abortAfterCalls = false } = {}) {
     const environment = cleanEnvironment(home, isOnline);
     const workDir = join(home, 'work');
     mkdirSync(environment.XDG_RUNTIME_DIR, { mode: 0o700 });
@@ -128,7 +128,7 @@ function makeHome(home, mod, calls, isOnline, { files, allow } = {}) {
     const refusalsFile = join(home, 'refusals.txt');
     cpSync(mod, join(market, 'mod'), { recursive: true, filter: from => !relative(mod, from).includes('node_modules') });
     cpSync(OBSERVER, join(market, 'observer'), { recursive: true });
-    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: expandWork(calls, workDir), EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
+    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ ABORT_AFTER_CALLS: Boolean(abortAfterCalls), CALLS: expandWork(calls, workDir), EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
         .map(([constant, held]) => `export const ${constant} = ${JSON.stringify(held)}\n`).join(''));
     const plugins = [{ name: 'desktop-observer', source: './observer' }, { name, source: './mod' }];
     writeJson(join(market, '.claude-plugin', 'marketplace.json'), { name: 'capture', owner: { name: 'local' }, plugins });
@@ -284,13 +284,13 @@ async function clickAndCapture(environment, picture, treeFile, beforeTree, targe
  *
  * @returns the tree the engine sent, whether it held still for the picture, and the version of Claude Code that sent it.
  */
-export async function capture({ app, engineCache, mod, calls, picture, prompt = 'hello', files, allow, press, clicks, openPicture, dark = false }) {
+export async function capture({ app, engineCache, mod, calls, picture, prompt = 'hello', files, allow, abortAfterCalls = false, press, clicks, openPicture, dark = false }) {
     const home = mkdtempSync(join(tmpdir(), 'desktop-app-home-'));
     const remove = () => removeHome(home);
     process.once('exit', remove);
     try {
         const hasEngine = existsSync(engineCache);
-        const box = makeHome(home, mod, calls, !hasEngine, { files, allow });
+        const box = makeHome(home, mod, calls, !hasEngine, { files, allow, abortAfterCalls });
         const engineFolder = join(box.appData, 'claude-code');
         if (hasEngine) cpSync(engineCache, engineFolder, { recursive: true });
         const environment = { ...box.environment, DISPLAY: await startDisplay(box.environment), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...(dark ? { GTK_THEME: 'Adwaita:dark' } : {}) };

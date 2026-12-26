@@ -55,5 +55,100 @@
       "command": "true",
       "description": "Check the page build"
     }
+  ],
+  "extra": [
+    {
+      "name": "stuck",
+      "prompt": "Ship the checkout page",
+      "allow": [
+        "Bash(false)"
+      ],
+      "expectButton": "Try another way",
+      "calls": [
+        {
+          "tool": "TaskCreate",
+          "subject": "Read the notes",
+          "description": "Read the notes"
+        },
+        {
+          "tool": "TaskCreate",
+          "subject": "Build the page",
+          "description": "Build the page"
+        },
+        {
+          "tool": "TaskCreate",
+          "subject": "Check the page",
+          "description": "Check the page"
+        },
+        {
+          "tool": "TaskUpdate",
+          "taskId": "1",
+          "status": "completed"
+        },
+        {
+          "tool": "TaskUpdate",
+          "taskId": "2",
+          "status": "in_progress"
+        },
+        {
+          "tool": "Bash",
+          "command": "false",
+          "description": "Run the tests",
+          "expectError": true
+        },
+        {
+          "tool": "Bash",
+          "command": "false",
+          "description": "Run the tests",
+          "expectError": true
+        }
+      ]
+    },
+    {
+      "name": "stopped",
+      "prompt": "Ship the checkout page",
+      "allow": [
+        "Read",
+        "Bash(true)"
+      ],
+      "abortAfterCalls": true,
+      "expectButton": "Continue",
+      "calls": [
+        {
+          "tool": "TaskCreate",
+          "subject": "Read the notes",
+          "description": "Read the notes"
+        },
+        {
+          "tool": "TaskCreate",
+          "subject": "Build the page",
+          "description": "Build the page"
+        },
+        {
+          "tool": "TaskCreate",
+          "subject": "Check the page",
+          "description": "Check the page"
+        },
+        {
+          "tool": "TaskUpdate",
+          "taskId": "1",
+          "status": "completed"
+        },
+        {
+          "tool": "TaskUpdate",
+          "taskId": "2",
+          "status": "in_progress"
+        },
+        {
+          "tool": "Read",
+          "file_path": "$WORK/notes.txt"
+        },
+        {
+          "tool": "Bash",
+          "command": "true",
+          "description": "Check the page build"
+        }
+      ]
+    }
   ]
 }
