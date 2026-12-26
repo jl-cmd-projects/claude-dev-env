@@ -2,9 +2,18 @@
 
 Target one outcome per pull request against `main`. Aim for 400 changed lines including tests. Larger changes explain “Over 400 lines because …” in the body.
 
+## Slices
+
+Do not hold a ready slice until another pull request merges. If a dependency blocks the slice, the slice opens the moment that pull request merges, in the same session.
+
 ## Every slice shows it works
 
-Show the same input and observed output through the user's entry point before and after. Reserve unit tests for boundaries that run cannot reach.
+Give each slice an end-to-end proof, and put it in the pull request body. Use the same input with
+
+- the command and the output it prints before and after, or
+- a failing then passing check through the user's entry point.
+
+A preparatory slice may lack a caller. That slice still shows the code working, for example with a run that calls it.
 
 ## Stacked pull requests are the last resort
 

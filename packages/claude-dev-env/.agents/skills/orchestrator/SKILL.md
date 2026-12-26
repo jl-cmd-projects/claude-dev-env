@@ -3,7 +3,7 @@ name: orchestrator
 description: Coordinate delegated or persistent work and recover goals after handoff or compaction.
 ---
 
-Keep short work inline. Read `.claude/orchestrator-standards/standards.md` when present.
+Read `~/.claude/rules/long-horizon-autonomy.md` and `~/.claude/rules/workers-done-before-complete.md`. Read `.claude/orchestrator-standards/standards.md` when present.
 
 - For multi-turn, multi-goal, delegated or waiting tasks, keep [run state](reference/run-state.md). Preserve each request, constraints, approvals, ownership, next action and evidence across status questions. Checkpoint decisions and changes before waiting or compaction.
 - Resume from `.orchestrator/active-runs/` using [recovery](reference/recovery.md). Recheck stale snapshots and uncertain ownership before replacing workers. For `/orchestrator-refresh`, use [refresh](reference/refresh.md).
