@@ -17,16 +17,17 @@ policy.allow_implicit_invocation to false in agents/openai.yaml.
 Use the following fixed commands.
 
 cleanup
-npx --yes --prefer-online --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read cleanup
+npx --yes --cache=./npm-cache --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read cleanup
 
 target-sweep
-npx --yes --prefer-online --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read target-sweep
+npx --yes --cache=./npm-cache --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read target-sweep
 
 On each invocation, run the matching command in a fresh temporary directory
 outside the project in the cloud terminal, then return to the project.
 Use the first output line as the skill directory for references and scripts.
 Follow the remaining instructions on my requested target. If the command
-fails, stop and show the error. Never save a copy of the returned instructions.
+fails, stop and show the error. Remove the temporary directory after
+finishing with the skill and its supporting files.
 ```
 
 This needs a cloud terminal with Node.js, npm and registry access. The
