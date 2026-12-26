@@ -164,7 +164,11 @@ def test_run_hosted_command_once_milliseconds_drives_the_real_tracker() -> None:
     elapsed_milliseconds = hook_timing_harness.run_hosted_command_once_milliseconds(
         tracker_command, _PACKAGE_ROOT, payload_text
     )
-    assert 0.0 < elapsed_milliseconds < 5000.0
+    assert (
+        0.0
+        < elapsed_milliseconds
+        < hook_timing_harness._harness_constants.SUBPROCESS_TIMEOUT_SECONDS * 1000.0
+    )
 
 
 def test_measure_hosted_command_wall_times_covers_the_real_roster() -> None:
