@@ -12,16 +12,18 @@ In [ChatGPT Work](https://learn.chatgpt.com/docs/build-skills), select
 `@skill-creator` and send this request. Save and enable both skills.
 
 ```text
-Create two personal skills named cleanup and target-sweep. Run each only
-when I request it. Give each its own fixed command.
+Create personal skills named cleanup and target-sweep. For each, set
+policy.allow_implicit_invocation to false in agents/openai.yaml.
+Use the following fixed commands.
 
 cleanup
-npx --yes --prefer-online claude-dev-env@latest --cloud-plugin --read cleanup
+npx --yes --prefer-online --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read cleanup
 
 target-sweep
-npx --yes --prefer-online claude-dev-env@latest --cloud-plugin --read target-sweep
+npx --yes --prefer-online --registry=https://registry.npmjs.org/ claude-dev-env@latest --cloud-plugin --read target-sweep
 
-On each invocation, run the matching command in the cloud terminal.
+On each invocation, run the matching command in a fresh temporary directory
+outside the project in the cloud terminal, then return to the project.
 Use the first output line as the skill directory for references and scripts.
 Follow the remaining instructions on my requested target. If the command
 fails, stop and show the error. Never save a copy of the returned instructions.
