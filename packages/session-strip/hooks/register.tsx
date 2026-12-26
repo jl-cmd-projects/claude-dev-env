@@ -8,7 +8,7 @@ import { hasOpenMove, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { CLOSED, drillFrom, pressNeeds, pressStuck } from './drill.ts'
+import { CLOSED, ROWS_PER_PAGE, drillFrom, pressNeeds, pressStuck } from './drill.ts'
 import { stuckOn } from './journal.ts'
 import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteSpawn, noteTurn, noteWaiting, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
@@ -270,6 +270,10 @@ export const register: Register = on => {
     let full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const failing = stands === 'stuck' ? stuckOn(journal) : null
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
+    const stuckAnchor =
+      failingMove && failingMove.stepCount > ROWS_PER_PAGE
+        ? { edge: 'center' as const, index: failingMove.stepIndex }
+        : undefined
     const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
     let moveRows = wantsMoves ? rowsOf(scene) : 0
     let rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
@@ -302,7 +306,7 @@ export const register: Register = on => {
           </Text>
         </Button>
       ) : line.tone === 'headline' && stands === 'stuck' && failing && failingMove ? (
-        <Button key="stuck" plain label={line.text} onPress={scene.press(pressStuck(failingMove.id, failing.id, failingMove.isPlan))}>
+        <Button key="stuck" plain label={line.text} onPress={scene.press(pressStuck(failingMove.id, failing.id, failingMove.isPlan, stuckAnchor))}>
           <Text bold maxLines={line.rows}>
             {line.text}
           </Text>
