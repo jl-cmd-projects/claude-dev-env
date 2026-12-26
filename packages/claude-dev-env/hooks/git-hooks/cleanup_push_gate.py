@@ -35,7 +35,6 @@ from git_hooks_constants.cleanup_push_gate_constants import (
 )
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import review_allows_push
-from subprocess_window_access import hidden_window_creation_flags
 
 
 @dataclass(frozen=True)
@@ -266,7 +265,6 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
             ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *all_git_prefix, *all_arguments],
             cwd=repo_dir, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS, check=False,
-            creationflags=hidden_window_creation_flags(),
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:
         return 1, str(run_error)

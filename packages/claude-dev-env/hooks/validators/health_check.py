@@ -18,10 +18,7 @@ from typing import Dict, Optional
 
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
-try:
-    from .config.validator_base_constants import TOOL_VERSION_TIMEOUT_SECONDS
-except ImportError:
-    from config.validator_base_constants import TOOL_VERSION_TIMEOUT_SECONDS
+from .config.validator_base_constants import TOOL_VERSION_TIMEOUT_SECONDS
 
 VALIDATOR_FILES = [
     "python_style_checks.py",
