@@ -59,10 +59,20 @@ export const hasOpenMove = (scene: Scene): boolean => movesIn(scene).some(each =
 export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean } | undefined =>
   movesIn(scene).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))
 
-function goalIn({ journal, hideGoal }: Scene): string {
+const TRAILING_STOP = /[.!?…\s]+$/
+
+const sameWords = (left: string, right: string): boolean => {
+  const a = left.trim().replace(TRAILING_STOP, '').toLowerCase()
+  const b = right.trim().replace(TRAILING_STOP, '').toLowerCase()
+  return a !== '' && a === b
+}
+
+function goalIn(scene: Scene): string {
+  const { journal, hideGoal } = scene
   if (hideGoal) return ''
   const goal = goalOf(journal)
-  return goal === doingOf(journal) ? '' : goal
+  if (!goal || sameWords(goal, doingOf(journal))) return ''
+  return movesIn(scene).some(move => sameWords(move.label, goal)) ? '' : goal
 }
 
 const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, cellsOf(words)) + LABEL_ROOM
@@ -284,14 +294,23 @@ function ribbonRow(table: Table, scene: Scene, step: StepView, { tiles, hasEarli
 }
 
 type Lines = { words: RenderElement[]; left: number }
+type PartView = { rows: RenderElement[]; shown: ReadonlySet<string> }
+export type DetailView = { node: RenderElement; shown: ReadonlySet<string> }
+
+const partLabel = (part: Part, width: number): string =>
+  withOutcome(clipCells(partWords(part.label, part.actions), width - MARK_CELLS - LABEL_ROOM), outcomeOfAll(part.actions))
+
+const actionLabel = (action: Action, width: number): string =>
+  withOutcome(clipCells(actionWords(action), width - INDENT - MARK_CELLS - LABEL_ROOM), action.outcome)
+
+const lineKey = (outcome: ActionOutcome, text: string): string => `${OUTCOMES[outcome].glyph} ${text}`
 
 function partRow(table: Table, scene: Scene, part: Part, isShown: boolean, width: number): RenderElement {
   const { Button } = table
   const { isTerminal, press } = scene
   const [first] = part.actions
   const outcome = outcomeOfAll(part.actions)
-  const words = clipCells(partWords(part.label, part.actions), width - MARK_CELLS - LABEL_ROOM)
-  const label = `${withOutcome(words, outcome)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
+  const label = `${partLabel(part, width)}${isShown ? ` ${OPEN_GLYPH}` : ''}`
   const next = part.actions.length === 1 ? pressAction(first!.id) : pressPart(part.id)
   return marked(table, isTerminal ? GAP : 0, OUTCOMES[outcome], <Button key={`part:${part.id}`} plain label={label} onPress={press(next)} />)
 }
@@ -299,7 +318,7 @@ function partRow(table: Table, scene: Scene, part: Part, isShown: boolean, width
 function actionRow(table: Table, scene: Scene, action: Action, width: number): RenderElement {
   const { Box, Button } = table
   const { isTerminal, press } = scene
-  const label = withOutcome(clipCells(actionWords(action), width - INDENT - MARK_CELLS - LABEL_ROOM), action.outcome)
+  const label = actionLabel(action, width)
   return (
     <Box paddingLeft={INDENT}>
       {marked(table, isTerminal ? GAP : 0, OUTCOMES[action.outcome], <Button key={`action:${action.id}`} plain label={label} onPress={press(pressAction(action.id))} />)}
@@ -307,7 +326,7 @@ function actionRow(table: Table, scene: Scene, action: Action, width: number): R
   )
 }
 
-function partLines(table: Table, scene: Scene, step: StepView, room: number, width: number): RenderElement[] {
+function partLines(table: Table, scene: Scene, step: StepView, room: number, width: number): PartView {
   const { Box, Button } = table
   const { drill, press } = scene
   const parts = partsOf(step.actions)
@@ -318,21 +337,35 @@ function partLines(table: Table, scene: Scene, step: StepView, room: number, wid
   const recent = open ? newest(open.actions, size, action => action.id === drill.actionId) : []
   const isPartCut = shown.length < parts.length
   const isActionCut = open !== undefined && recent.length < open.actions.length
+  const shownParts = (listed: readonly Part[], actions: readonly Action[]): ReadonlySet<string> =>
+    new Set([
+      ...listed.map(part => lineKey(outcomeOfAll(part.actions), partLabel(part, width))),
+      ...actions.map(action => lineKey(action.outcome, actionLabel(action, width))),
+    ])
   if (shown.length + recent.length + Number(isPartCut) + Number(isActionCut) <= room) {
     const actionsUnder = (part: Part): RenderElement[] =>
       part === open ? [...(isActionCut ? [<Box paddingLeft={INDENT}>{earlier(part.id)}</Box>] : []), ...recent.map(action => actionRow(table, scene, action, width))] : []
-    return [...(isPartCut ? [earlier(`parts:${step.id}`)] : []), ...shown.flatMap(part => [partRow(table, scene, part, part === open, width), ...actionsUnder(part)])]
+    return {
+      rows: [...(isPartCut ? [earlier(`parts:${step.id}`)] : []), ...shown.flatMap(part => [partRow(table, scene, part, part === open, width), ...actionsUnder(part)])],
+      shown: shownParts(shown, recent),
+    }
   }
   if (open) {
     const left = room - 1
     const page = left > 0 ? paged(open.actions, Math.max(1, left - 1), drill.dotPages) : []
-    return [partRow(table, scene, open, true, width), ...(left > 1 ? [earlier(open.id)] : []), ...page.map(action => actionRow(table, scene, action, width))]
+    return {
+      rows: [partRow(table, scene, open, true, width), ...(left > 1 ? [earlier(open.id)] : []), ...page.map(action => actionRow(table, scene, action, width))],
+      shown: shownParts([open], page),
+    }
   }
   const page = paged(parts, Math.max(1, room - 1), drill.dotPages)
-  return [...(room > 1 ? [earlier(`parts:${step.id}`)] : []), ...page.map(part => partRow(table, scene, part, false, width))]
+  return {
+    rows: [...(room > 1 ? [earlier(`parts:${step.id}`)] : []), ...page.map(part => partRow(table, scene, part, false, width))],
+    shown: shownParts(page, []),
+  }
 }
 
-function stepDetail(table: Table, scene: Scene, step: StepView, room: number): RenderElement | null {
+export function stepDetail(table: Table, scene: Scene, step: StepView, room: number, isTitleCut = false): DetailView | null {
   const { Box, Text } = table
   if (room < 1) return null
   const width = scene.columns - INDENT - INDENT
@@ -348,14 +381,20 @@ function stepDetail(table: Table, scene: Scene, step: StepView, room: number): R
     return { words: [...held, line], left: left - (isWhole ? rows : 1) }
   }
   const learned = plainOnly(step.learned)
-  const head = said(learned && `${LEARNED}${learned}`, false, said(step.title, true, { words: [], left: room }))
-  return (
-    <Box flexDirection="column" paddingLeft={INDENT}>
-      {head.words}
-      {head.left >= 1 && step.actions.length === 0 && <Text dimColor>Nothing yet</Text>}
-      {head.left >= 1 && step.actions.length > 0 && partLines(table, scene, step, Math.floor(head.left), width)}
-    </Box>
-  )
+  const note = learned && !sameWords(learned, step.title) ? `${LEARNED}${learned}` : ''
+  const titled = isTitleCut ? said(step.title, true, { words: [], left: room }) : { words: [], left: room }
+  const head = said(note, false, titled)
+  const parts = head.left >= 1 && step.actions.length > 0 ? partLines(table, scene, step, Math.floor(head.left), width) : null
+  return {
+    node: (
+      <Box flexDirection="column" paddingLeft={INDENT}>
+        {head.words}
+        {head.left >= 1 && step.actions.length === 0 && <Text dimColor>Nothing yet</Text>}
+        {parts?.rows}
+      </Box>
+    ),
+    shown: parts?.shown ?? new Set(),
+  }
 }
 
 export function openMove(table: Table, scene: Scene): RenderElement | null {
@@ -389,12 +428,13 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
       {hasEarlier && <Button key="earlier:steps" plain dimColor label={EARLIER} onPress={press(isConstrained ? anchorAt('end', from - 1) : showMore)} />}
       {steps.map(step => {
         const mark = marks[move.steps.indexOf(step)]!
-        const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare) : null
         const words = isCut || isOneRow ? clipCells(step.title, cutCells) : step.title
+        const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare, words !== step.title) : null
         const label = `${words}${detail ? ` ${OPEN_GLYPH}` : ''}`
         const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id))} />)
         const ribbon = ribbons.get(step.id)
-        const lit = pressed && step.actions.includes(pressed) ? pressed : undefined
+        const active = pressed && step.actions.includes(pressed) ? pressed : undefined
+        const lit = active && !detail?.shown.has(lineKey(active.outcome, inWords(active))) ? active : undefined
         return (
           <Box flexDirection="column">
             {ribbon ? (
@@ -410,7 +450,7 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
             {lit && (
               <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
             )}
-            {detail}
+            {detail?.node}
           </Box>
         )
       })}
