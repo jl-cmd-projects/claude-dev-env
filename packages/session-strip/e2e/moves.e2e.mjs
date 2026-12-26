@@ -68,8 +68,8 @@ describe('live moves', { concurrency: 8 }, () => {
   for (const surface of ['desktop', 'vscode', 'mobile'])
     test(`the line under working says what the current step is on ${surface}`, async t => {
       const set = await working(t, [calls(todos(...PLAN))], { surface })
-      await set.session.reads('⚙️ I am working Finding bug', WORKING)
-      assert.equal(await set.session.row({ ...WORKING, columns: 30 }), '⚙️ I am working Finding bug')
+      await set.session.reads('⚙️ I am working Finding bug', { ...WORKING, rows: 2 })
+      assert.equal(await set.session.row({ ...WORKING, columns: 30, rows: 2 }), '⚙️ I am working Finding bug')
     })
 
   for (const surface of ['desktop', 'vscode', 'mobile'])
@@ -83,11 +83,11 @@ describe('live moves', { concurrency: 8 }, () => {
   test('the moves show only when no step makes way for them', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
     await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
-    for (const [columns, fits] of [[140, 4], [80, 5], [46, 6]])
+    for (const [columns, fits] of [[140, 3], [80, 4], [46, 5]])
       for (let rows = 2; rows <= 10; rows += 1) {
         const tree = await set.session.render({ ...WORKING, columns, rows })
         assert.equal(movesIn(tree) !== '', rows >= fits, `${columns} columns, ${rows} rows: ${textIn(tree)}`)
-        assert.equal(restIn(tree), '⚙️ I am working Finding bug')
+        assert.equal(restIn(tree), rows >= fits ? '⚙️ I am working' : '⚙️ I am working Finding bug')
       }
   })
 
@@ -111,8 +111,8 @@ describe('live moves', { concurrency: 8 }, () => {
   test('no move is current when only the last request asked for the plan', async t => {
     const old = [['Find the bug', 'completed'], ['Rebuild the form', 'completed'], ['Tell the team', 'pending']]
     for (const [plan, say, moves] of [
-      [old, 'Write the release notes for the shop.', '✓ Find bug ✓ Rebuild form ○ Tell team ⚑ Write the release notes for the shop'],
-      [old, '/fix the billing page for shops.', '✓ Find bug ✓ Rebuild form ○ Tell team ⚑ fix the billing page for shops'],
+      [old, 'Write the release notes for the shop.', '✓ Find bug ✓ Rebuild form ○ Tell team'],
+      [old, '/fix the billing page for shops.', '✓ Find bug ✓ Rebuild form ○ Tell team'],
       [old.map(([title]) => [title, 'completed']), 'yes', `✓ Find bug ✓ Rebuild form ✓ Tell team ${GOAL}`],
     ]) {
       const set = await stage(t, { files: { '.claude/commands/fix.md': 'Fix this: $ARGUMENTS' } })
@@ -134,7 +134,7 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.ask(REQUEST)
     set.session.say('Write the release notes for the shop. #okay')
     await set.reaches(4, '#okay')
-    await set.session.moves('✓ Find bug ○ Rebuild form ▶ Collect changes ⚑ Write the release notes for the shop', WORKING)
+    await set.session.moves('✓ Find bug ○ Rebuild form ▶ Collect changes', WORKING)
   })
 
   test('an old step in the same move as a new one is never the current one', async t => {
@@ -148,7 +148,7 @@ describe('live moves', { concurrency: 8 }, () => {
       await set.session.ask(REQUEST)
       set.session.say('Write the release notes for the shop. #okay')
       await set.reaches(1 + more.length, '#okay')
-      await set.session.moves('✓ Rebuild form ✓ Test on phones ▶ Collect changes ⚑ Write the release notes for the shop', WORKING)
+      await set.session.moves('✓ Rebuild form ✓ Test on phones ▶ Collect changes', WORKING)
     }
   })
 
@@ -189,14 +189,14 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Remove all the old users but keep the admins.', ' ⚑ Remove all the old users but keep the admins'],
     ]) {
       const set = await working(t, [], { say: `${say} #go` })
-      await set.session.moves(`${ACTS}${goal}`, WORKING)
+      await set.session.moves(`○ Understand the request ○ Make the change ○ Check it works${goal}`, { ...WORKING, isWorking: false })
     }
   })
 
   test('a check that failed has no finished bar piece once the change goes on', async t => {
     const set = await working(t, [calls(write('form.txt')), calls(bash('exit 1', 'Run the tests')), calls(write('page.txt'))])
     await set.reaches(3)
-    const tree = await set.session.moves(`○ Understand the request ▶ Make the change ○ Check it works ${GOAL}`, WORKING)
+    const tree = await set.session.moves('○ Understand the request ▶ Make the change ○ Check it works', WORKING)
     assert.equal(barsIn(tree).at(-1), 'promptBorder')
   })
 
@@ -213,11 +213,12 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('a plan you stopped gives way to the moves of the next request', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
-    await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     await set.session.interrupt()
     set.model.script('#okay', [set.held().reply])
     set.session.say('Write the release notes. #okay')
-    await set.session.moves(`${ACTS} ⚑ Write the release notes`, WORKING)
+    await set.session.moves(ACTS, WORKING)
+    await set.session.reads('⚙️ I am working Writing release notes', WORKING)
   })
 
   for (const next of ['TodoWrite', 'task'])
@@ -233,11 +234,11 @@ describe('live moves', { concurrency: 8 }, () => {
       set.model.script('#go', [...replies, set.held().reply])
       set.session.say(REQUEST)
       await set.reaches(replies.length, '#go')
-      await set.session.drawn(words => words.includes('Rebuilding form'), WORKING)
+      await set.session.moves(`✓ Find bug ▶ Rebuild form ○ Test on phones ${GOAL}`, WORKING)
       await set.session.interrupt()
       set.model.script('#okay', [set.held().reply])
       set.session.say('Write the release notes. #okay')
-      await set.session.moves(`${ACTS} ⚑ Write the release notes`, WORKING)
+      await set.session.moves(ACTS, WORKING)
       await set.session.drawn(words => words.includes('Writing release notes') && !words.includes('Finishing up'), WORKING)
     })
 
@@ -286,7 +287,7 @@ describe('live moves', { concurrency: 8 }, () => {
     const plan = [task('Find the bug'), task('Rebuild the form'), move('1', 'completed'), move('2', 'in_progress'), calls(write('form.txt'))]
     const stopped = async () => {
       const set = await working(t, plan, { tasks: 'task' })
-      await set.session.drawn(words => words.includes('Rebuilding form'), WORKING)
+      await set.session.moves(`✓ Find bug ▶ Rebuild form ${GOAL}`, WORKING)
       await set.session.interrupt()
       return set
     }
@@ -305,22 +306,22 @@ describe('live moves', { concurrency: 8 }, () => {
   test('the moves make way for steps that wrap', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
     await set.session.drawn((_, tree) => movesIn(tree) !== '', { ...WORKING, columns: 140, rows: 6 })
-    assert.equal(movesIn(await set.session.render({ ...WORKING, columns: 46, rows: 5 })), '')
-    assert.notEqual(movesIn(await set.session.render({ ...WORKING, columns: 46, rows: 6 })), '')
+    assert.equal(movesIn(await set.session.render({ ...WORKING, columns: 46, rows: 4 })), '')
+    assert.notEqual(movesIn(await set.session.render({ ...WORKING, columns: 46, rows: 5 })), '')
   })
 
   test('how to talk to the person never becomes the work or the goal', async t => {
     for (const said of ['Ask me a question before you change anything. #go', 'Update me the moment the tests pass. #go']) {
       const set = await working(t, [], { say: said })
       await set.session.moves(ACTS, WORKING)
-      await set.session.reads('⚙️ I am working Working on your request', WORKING)
+      await set.session.reads('⚙️ I am working', WORKING)
     }
   })
 
   test('with no plan and no answer from the small model the line comes from the request', async t => {
     const set = await working(t, [], { side: () => ({ status: 500 }) })
     await set.session.reads('⚙️ I am working Fixing signup form on phones', WORKING)
-    await set.session.moves(`${ACTS} ${GOAL}`, WORKING)
+    await set.session.moves(ACTS, WORKING)
   })
 
   test('with every step finished the line says it is finishing up', async t => {
@@ -337,7 +338,7 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.ask('Rebuild the checkout page. #old')
     set.session.say('/fix the signup form. #go')
     await set.session.reads('⚙️ I am working Fixing signup form', WORKING)
-    await set.session.moves(`${ACTS} ⚑ fix the signup form`, WORKING)
+    await set.session.moves(ACTS, WORKING)
   })
 
   for (const next of ['/fix the signup form. #go', 'Fix the signup form. #go'])
@@ -385,7 +386,7 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('a count never reaches the line or the goal', async t => {
     const step = await working(t, [calls(todos(['Fix the 3 failing tests', 'in_progress']))])
-    await step.session.reads('⚙️ I am working Fixing failing tests', WORKING)
+    await step.session.reads('⚙️ I am working Fixing failing tests', { ...WORKING, rows: 2 })
     const share = await working(t, [calls(todos(['Fix 3 of 7 tests', 'in_progress']))])
     await share.session.reads('⚙️ I am working Fixing signup form on phones', WORKING)
     for (const [title, line] of [
@@ -411,25 +412,25 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Remove all but 2 backups', 'Fixing signup form on phones'],
     ]) {
       const counted = await working(t, [calls(todos([title, 'in_progress']))])
-      await counted.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await counted.session.reads(`⚙️ I am working ${line}`, { ...WORKING, rows: 2 })
     }
     const asked = await working(t, [], { say: 'Fix the 14 broken links in the docs. #go' })
     await asked.session.reads('⚙️ I am working Fixing broken links in docs', WORKING)
-    await asked.session.moves(`${ACTS} ⚑ Fix the broken links in the docs`, WORKING)
+    await asked.session.moves(ACTS, WORKING)
   })
 
   test('in a short window the line goes before the current step does', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
-    await set.session.reads('⚙️ I am working Finding bug', WORKING)
+    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     const rowsAt = async rows => (await set.session.render({ ...WORKING, rows })).children.map(textIn).filter(Boolean)
     assert.deepEqual(await rowsAt(1), ['⚙️ I am working'])
     assert.deepEqual(await rowsAt(2), ['⚙️ I am working', 'Finding bug'])
-    assert.deepEqual(await rowsAt(4), ['⚙️ I am working', 'Finding bug', `▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`])
+    assert.deepEqual(await rowsAt(3), ['⚙️ I am working', `▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`])
   })
 
   test('a chat message is never the goal or the line', async t => {
     const set = await working(t, [], { say: 'thanks, the checks look good to me #hi', marker: '#hi' })
-    await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    await set.session.reads('⚙️ I am working', WORKING)
     await set.session.moves(ACTS, WORKING)
   })
 
@@ -440,7 +441,7 @@ describe('live moves', { concurrency: 8 }, () => {
       await set.session.ask('Rebuild the checkout page for phones. #old')
       set.session.say(`${said} #okay`)
       await set.reaches(0, '#okay')
-      await set.session.reads('⚙️ I am working Working on your request', WORKING)
+      await set.session.reads('⚙️ I am working', WORKING)
     })
 
   test('a number that names something stays in the line', async t => {
@@ -452,7 +453,7 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Set retries to 3 times', 'Setting retries to 3 times'],
     ]) {
       const named = await working(t, [calls(todos([title, 'in_progress']))])
-      await named.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await named.session.reads(`⚙️ I am working ${line}`, { ...WORKING, rows: 2 })
     }
   })
 
@@ -460,7 +461,7 @@ describe('live moves', { concurrency: 8 }, () => {
     const task = subject => calls({ name: 'TaskCreate', input: { subject, description: subject } })
     const move = (taskId, status) => calls({ name: 'TaskUpdate', input: { taskId, status } })
     const set = await working(t, [task('Find the bug'), task('Write the copy'), move('1', 'in_progress'), move('2', 'in_progress'), move('2', 'completed')], { tasks: 'task' })
-    await set.session.reads('⚙️ I am working Finding bug', WORKING)
+    await set.session.reads('⚙️ I am working Finding bug', { ...WORKING, rows: 2 })
     await set.session.moves(`▶ Find bug ✓ Write copy ${GOAL}`, WORKING)
   })
 
@@ -487,62 +488,62 @@ describe('live moves', { concurrency: 8 }, () => {
       ['Change the price from 20 to 25 dollars', 'Changing price from 20 to 25 dollars'],
     ]) {
       const step = await working(t, [calls(todos([title, 'in_progress']))])
-      await step.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await step.session.reads(`⚙️ I am working ${line}`, { ...WORKING, rows: 2 })
     }
     for (const [say, line] of [
       ['Delete all my photos from 2019 except the wedding.', 'Deleting all photos from 2019 except wedding'],
-      ['Delete the customers with 0 orders.', 'Working on your request'],
-      ['Delete all files in dist/.', 'Working on your request'],
-      ['Delete all the old photos - except the wedding ones.', 'Working on your request'],
-      ['Write the email; do not send it.', 'Working on your request'],
-      ['Send the newsletter: only to testers.', 'Working on your request'],
-      ['Delete all photos and keep wedding ones.', 'Working on your request'],
-      ['Deploy the site if api.test.ts passes.', 'Working on your request'],
-      ['Set the password for admin to hunter22x', 'Working on your request'],
+      ['Delete the customers with 0 orders.', ''],
+      ['Delete all files in dist/.', ''],
+      ['Delete all the old photos - except the wedding ones.', ''],
+      ['Write the email; do not send it.', ''],
+      ['Send the newsletter: only to testers.', ''],
+      ['Delete all photos and keep wedding ones.', ''],
+      ['Deploy the site if api.test.ts passes.', ''],
+      ['Set the password for admin to hunter22x', ''],
       ['Now deploy the shop for me.', 'Deploying shop for me'],
-      ["Please make sure the form can't be submitted without an email.", 'Working on your request'],
+      ["Please make sure the form can't be submitted without an email.", ''],
     ]) {
       const asked = await working(t, [], { say: `${say} #go` })
-      await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await asked.session.reads(`⚙️ I am working${line ? ` ${line}` : ''}`, WORKING)
     }
   })
 
   test('a request that is not one clear order shows no line of its own', async t => {
     const files = { '.claude/commands/estimate.md': 'Estimate only: $ARGUMENTS' }
     for (const [say, line] of [
-      ['/estimate delete the old accounts', 'Working on your request'],
-      ['Proofread this email:\nHi team,\nPlease remove the old banner from the site.\nThanks', 'Working on your request'],
-      ['Review this plan:\n1. Delete the old accounts table\n2. Create the new table', 'Working on your request'],
-      ['My boss wrote this. Please delete the old accounts by Friday. How should I reply?', 'Working on your request'],
-      ['Delete all my old photos. Keep the wedding ones.', 'Working on your request'],
-      ['Delete the old branches. Actually, wait, just list them.', 'Working on your request'],
-      ['Remove the users with 2 accounts.', 'Working on your request'],
-      ['Reduce checkout from 5 steps to 3 steps.', 'Working on your request'],
-      ['Create a user jane with password bluebird', 'Working on your request'],
-      ['Change the password for Jane to bluebird today', 'Working on your request'],
+      ['/estimate delete the old accounts', ''],
+      ['Proofread this email:\nHi team,\nPlease remove the old banner from the site.\nThanks', ''],
+      ['Review this plan:\n1. Delete the old accounts table\n2. Create the new table', ''],
+      ['My boss wrote this. Please delete the old accounts by Friday. How should I reply?', ''],
+      ['Delete all my old photos. Keep the wedding ones.', ''],
+      ['Delete the old branches. Actually, wait, just list them.', ''],
+      ['Remove the users with 2 accounts.', ''],
+      ['Reduce checkout from 5 steps to 3 steps.', ''],
+      ['Create a user jane with password bluebird', ''],
+      ['Change the password for Jane to bluebird today', ''],
       ['Add a password reset link to the login page.', 'Adding password reset link to login page'],
-      ['Is this rude?\n\nPlease fix the header by Friday.', 'Working on your request'],
-      ["Update the packages. Only tell me what's outdated.", 'Working on your request'],
-      ['Remove users who ordered 2 items.', 'Working on your request'],
-      ['Reset the password for jane and make it bluebird', 'Working on your request'],
-      ['Change the door code to 4821', 'Working on your request'],
-      ['Set Summer2024 as the admin password', 'Working on your request'],
-      ['Change the wifi pass to bluebird', 'Working on your request'],
-      ['Would you delete the old table?', 'Working on your request'],
-      ['Can you merge a PR without approval?', 'Working on your request'],
-      ['I want to open a bakery', 'Working on your request'],
-      ['Delete button removes the wrong row', 'Working on your request'],
-      ['Open the app then it crashes', 'Working on your request'],
-      ['Add edit and delete', 'Working on your request'],
-      ['Set the passkey to bluebird', 'Working on your request'],
-      ['Can you search the web?', 'Working on your request'],
-      ['Delete a user and their posts stay', 'Working on your request'],
-      ['Update the live prices - ask me first', 'Working on your request'],
+      ['Is this rude?\n\nPlease fix the header by Friday.', ''],
+      ["Update the packages. Only tell me what's outdated.", ''],
+      ['Remove users who ordered 2 items.', ''],
+      ['Reset the password for jane and make it bluebird', ''],
+      ['Change the door code to 4821', ''],
+      ['Set Summer2024 as the admin password', ''],
+      ['Change the wifi pass to bluebird', ''],
+      ['Would you delete the old table?', ''],
+      ['Can you merge a PR without approval?', ''],
+      ['I want to open a bakery', ''],
+      ['Delete button removes the wrong row', ''],
+      ['Open the app then it crashes', ''],
+      ['Add edit and delete', ''],
+      ['Set the passkey to bluebird', ''],
+      ['Can you search the web?', ''],
+      ['Delete a user and their posts stay', ''],
+      ['Update the live prices - ask me first', ''],
       ['Can you fix the header on phones?', 'Fixing header on phones'],
       ['Hi there! Please fix the signup form on phones. Thanks!', 'Fixing signup form on phones'],
     ]) {
       const asked = await working(t, [], { files, say: `${say} #go` })
-      await asked.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await asked.session.reads(`⚙️ I am working${line ? ` ${line}` : ''}`, WORKING)
     }
   })
 
@@ -556,7 +557,8 @@ describe('live moves', { concurrency: 8 }, () => {
     await terminal.type('Rebuild the checkout page for phones. #go')
     await terminal.shows(/Rebuilding checkout page/)
     await terminal.type('just list them')
-    await terminal.shows(/Working on your request/)
+    await terminal.shows(/I am working/)
+    assert.doesNotMatch(terminal.screen(), /Rebuilding checkout page/)
   })
 
   test('a reply after a finished plan does not say it is finishing up', async t => {
@@ -566,7 +568,7 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.ask(REQUEST)
     set.session.say('yes #yes')
     await set.reaches(3, '#yes')
-    await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    await set.session.reads('⚙️ I am working', WORKING)
   })
 
   test('a slash command names the new work while an old step is still open', async t => {
@@ -598,14 +600,14 @@ describe('live moves', { concurrency: 8 }, () => {
   })
 
   test('a new request of three words or fewer is named while an old step is still open', async t => {
-    for (const [say, line] of [['Fix the header', 'Fixing header'], ['Rename the shop', 'Renaming shop'], ['commit and push', 'Working on your request'], ['Fix header', 'Working on your request'], ['continue', 'Rebuilding checkout page']]) {
+    for (const [say, line] of [['Fix the header', 'Fixing header'], ['Rename the shop', 'Renaming shop'], ['commit and push', ''], ['Fix header', ''], ['continue', 'Rebuilding checkout page']]) {
       const set = await stage(t)
       set.model.script('#old', [calls(todos(['Rebuild the checkout page', 'in_progress'])), says('I got half way.')])
       set.model.script(say, [calls(bash('ls', 'List the pages')), set.held().reply])
       await set.session.ask('Rebuild the shop. #old')
       set.session.say(say)
       await set.reaches(3, say)
-      await set.session.reads(`⚙️ I am working ${line}`, WORKING)
+      await set.session.reads(`⚙️ I am working${line ? ` ${line}` : ''}`, { ...WORKING, rows: 2 })
     }
   })
 
@@ -614,12 +616,12 @@ describe('live moves', { concurrency: 8 }, () => {
     set.model.script('#old', [calls(bash('sleep 2', 'Run the build', { run_in_background: true })), says('Started.'), set.held().reply])
     await set.session.ask('Rebuild the checkout page for phones. #old')
     await set.reaches(2, '#old')
-    await set.session.reads('⚙️ I am working Working on your request', WORKING)
+    await set.session.reads('⚙️ I am working', WORKING)
   })
 
   test('clearing the chat takes the line, the moves and the goal away', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
-    await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     await set.session.interrupt()
     set.session.say('/clear')
     await set.session.reads('⚙️ I am working', WORKING)
@@ -628,11 +630,11 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('control characters, a command and a file name never reach the line or the moves', async t => {
     const set = await working(t, [calls(todos(['Build\u0007 the \u001b[31mform', 'in_progress']))])
-    await set.session.drawn(words => words.startsWith('⚙️ I am working Building form ▶'), WORKING)
+    await set.session.drawn(words => words.startsWith('⚙️ I am working ▶'), WORKING)
     await set.session.moves(`▶ Build form ${GOAL}`, WORKING)
     const other = await working(t, [calls(todos(['Edit src/form.ts', 'in_progress']))])
     await other.session.drawn(words => words.startsWith('⚙️ I am working Fixing signup form on phones ▶'), WORKING)
-    await other.session.moves(`▶ The whole job ${GOAL}`, WORKING)
+    await other.session.moves('▶ The whole job', WORKING)
   })
 
   test('a step you refuse is off the line until the plan moves', async t => {
@@ -669,7 +671,7 @@ describe('live moves', { concurrency: 8 }, () => {
 
   test('nothing is drawn under a survey while the moves are there', async t => {
     const set = await working(t, [calls(todos(...PLAN))])
-    await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+    await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     assert.equal(await set.session.row({ ...WORKING, props: { hasSurvey: true } }), '')
   })
 
@@ -680,9 +682,9 @@ describe('live moves', { concurrency: 8 }, () => {
     model.script('#go', [calls(todos(...PLAN)), calls(bash('sleep 100', 'Build the site'))])
     await terminal.type(REQUEST)
     terminal.resize(100)
-    await terminal.shows(/I am working.*\n *Finding bug *\n.*\n *▶ Find bug +○ Rebuild form +○ Tell team +⚑ Fix the signup form on phones/)
+    await terminal.shows(/I am working.*\n.*\n *▶ Find bug +○ Rebuild form +○ Tell team +⚑ Fix the signup form on phones/)
     terminal.resize(30)
-    await terminal.shows(/I am working.*\n *Finding bug *\n *▶ Find bug *\n *○ Rebuild form *\n *○ Tell team *\n *⚑ Fix the signup form/)
+    await terminal.shows(/I am working.*\n *▶ Find bug *\n *○ Rebuild form *\n *○ Tell team *\n *⚑ Fix the signup form/)
   })
 
   test('a new request closes the move that was open', async t => {
@@ -691,14 +693,14 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.interrupt()
     set.model.script('#okay', [set.held().reply])
     set.session.say('Rebuild the checkout page. #okay')
-    const tree = await set.session.drawn(words => words.includes('⚑ Rebuild the checkout page'), WORKING)
+    const tree = await set.session.drawn(words => words.includes('Rebuilding checkout page'), WORKING)
     assert.ok(!textIn(tree).includes('Close'), textIn(tree))
   })
 
   for (const surface of SURFACES)
     test(`every move opens and closes at every width and the row keeps its words on ${surface}`, async t => {
       const set = await working(t, [calls(todos(...PLAN))], { surface })
-      await set.session.drawn(words => words.includes('Finding bug'), WORKING)
+      await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
       for (const columns of WIDTHS) {
         const options = { ...WORKING, columns }
         const closed = textIn(await set.session.render(options))
@@ -865,11 +867,11 @@ describe('live moves', { concurrency: 8 }, () => {
     await opened(set, 1)
     const one = '○ Rebuild the form ✕ Close'
     const both = '○ Rebuild the form ○ Test on phones ✕ Close'
-    for (const [columns, fits] of [[140, 4], [80, 5], [46, 6]])
+    for (const [columns, fits] of [[140, 3], [80, 4], [46, 5]])
       for (let rows = 2; rows <= 10; rows += 1) {
         const tree = await set.session.render({ ...WORKING, columns, rows })
         const spare = rows - fits
-        const expected = spare < 0 ? '⚙️ I am working Finding bug' : spare === 0 ? `⚙️ I am working ${one}` : `⚙️ I am working Finding bug ${spare < 3 ? one : both}`
+        const expected = spare < 0 ? '⚙️ I am working Finding bug' : `⚙️ I am working ${spare < 3 ? one : both}`
         assert.equal(restIn(tree), expected, `${columns} columns, ${rows} rows`)
       }
   })
@@ -881,11 +883,11 @@ describe('live moves', { concurrency: 8 }, () => {
     await set.session.pressKey('dot:', 0, TALL)
     const bare = '▶ Find the bug ✕ Close'
     const lit = '▶ Find the bug ✕ ▷ ✕ Run the tests failed ✕ Close'
-    for (const [columns, fits] of [[140, 4], [80, 5], [46, 6]])
+    for (const [columns, fits] of [[140, 3], [80, 4], [46, 5]])
       for (let rows = 2; rows <= 10; rows += 1) {
         const tree = await set.session.render({ ...WORKING, columns, rows })
         const spare = rows - fits
-        const expected = spare < 0 ? '⚙️ I am working Finding bug' : spare === 0 ? `⚙️ I am working ${bare}` : `⚙️ I am working Finding bug ${spare < 4 ? bare : lit}`
+        const expected = spare < 0 ? '⚙️ I am working Finding bug' : `⚙️ I am working ${spare < 4 ? bare : lit}`
         assert.equal(restIn(tree), expected, `${columns} columns, ${rows} rows`)
       }
   })
@@ -922,11 +924,11 @@ describe('live moves', { concurrency: 8 }, () => {
     await opened(set, 0)
     const shown = async () => {
       const seen = []
-      for (const [columns, fits] of [[140, 4], [80, 5], [46, 6]])
+      for (const [columns, fits] of [[140, 3], [80, 4], [46, 5]])
         for (let rows = 2; rows <= 20; rows += 1) {
           const tree = await set.session.render({ ...WORKING, columns, rows })
           const text = `${columns} columns, ${rows} rows: ${textIn(tree)}`
-          const prefix = rows === fits ? '⚙️ I am working' : '⚙️ I am working Finding bug'
+          const prefix = rows >= fits ? '⚙️ I am working' : '⚙️ I am working Finding bug'
           assert.ok(restIn(tree).startsWith(prefix), text)
           if (rows < fits) assert.equal(restIn(tree), '⚙️ I am working Finding bug', text)
           seen.push({ columns, spare: rows - fits, rows: restIn(tree).slice(prefix.length).trim(), fold: buttonsIn(tree, 'fold:').length })
@@ -949,7 +951,7 @@ describe('live moves', { concurrency: 8 }, () => {
     const set = await working(t, [calls(todos(...PLAN)), calls(...Array.from({ length: 30 }, (_, index) => (index % 2 ? write(`page${index}.txt`) : bash(`touch page${index}`, `Save page ${index}`))))])
     await set.session.moves(`▶ Find bug ○ Rebuild form ○ Tell team ${GOAL}`, WORKING)
     await opened(set, 0)
-    for (const [rows, dots] of [[60, 24], [10, 4], [9, 0]]) {
+    for (const [rows, dots] of [[60, 24], [9, 4], [8, 0]]) {
       const tree = await set.session.render({ ...WORKING, columns: 46, rows })
       assert.equal(dotsIn(tree).length, dots, `${rows} rows: ${textIn(tree)}`)
       assert.ok(restIn(tree).includes('▶ Find the bug'), `${rows} rows: ${textIn(tree)}`)

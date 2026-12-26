@@ -92,7 +92,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const stop = set.held()
     set.model.script('#go', [stop.reply])
     set.session.say(REQUEST)
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
     stop.open()
     await set.session.turnEnds(1)
   })
@@ -134,7 +134,7 @@ describe('live strip', { concurrency: 8 }, () => {
     await set.session.turnEnds(2)
     assert.equal(await set.session.row(), `${ROW.needs} → Which one should I ship?`)
     set.session.say('the first one #reply')
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('a permission box reads I need you and names the action until it is answered', async t => {
@@ -233,7 +233,7 @@ describe('live strip', { concurrency: 8 }, () => {
       set.session.respond(permission, answer === 'allow' ? { behavior: 'allow', updatedInput: permission.request.input } : { behavior: 'deny', message: 'Not now' })
     }
     await set.reaches(3)
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('a look refused twice reads working again once another look passes', async t => {
@@ -247,7 +247,7 @@ describe('live strip', { concurrency: 8 }, () => {
       set.session.respond(permission, { behavior: 'deny', message: 'Not now' })
     }
     await set.reaches(3)
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('a box keeps its name while an allowed call on a file of the same name runs', async t => {
@@ -281,7 +281,7 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('one failure still reads working', async t => {
     const { set } = await stuckAfter(t, failing)
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('the same command failing twice reads stuck on it until the turn ends', async t => {
@@ -309,23 +309,23 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('a run that passes after two failures reads working again', async t => {
     const { set } = await stuckAfter(t, failing, failing, bash('touch made', 'Make the marker'))
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('two different things failing once each reads working', async t => {
     const { set } = await stuckAfter(t, failing, bash('ls /no/other/place', 'Run the build'))
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('two tools failing once each on the same thing reads working', async t => {
     const { set } = await stuckAfter(t, { name: 'Grep', input: { pattern: 'x', path: '/no/such/folder' } }, { name: 'Glob', input: { pattern: 'x', path: '/no/such/folder' } })
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('a file that could not be read reads working again once another is read', async t => {
     const missing = read('/no/such/file')
     const { set } = await stuckAfter(t, missing, missing, bash('echo found', 'Look elsewhere'))
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('a failure from the last turn never reads stuck in the next', async t => {
@@ -764,7 +764,7 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await refused(t)
     set.model.script('#again', [set.held().reply])
     set.session.say('one more thing #again')
-    await set.session.reads(`${ROW.working} Working on your request`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
   })
 
   test('there is no Archive button without the archive tool', async t => {

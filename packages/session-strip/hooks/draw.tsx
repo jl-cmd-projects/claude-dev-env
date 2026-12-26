@@ -7,16 +7,16 @@ import { finishedMoves, movesOf, stepMarksOf } from './moves.ts'
 import type { MoveView } from './moves.ts'
 import { DOTS_PER_PAGE, LONG_RUN, newest, paged, partsOf, runsOf } from './ribbon.ts'
 import type { Part } from './ribbon.ts'
-import { plainOnly } from './plain.ts'
+import { plainOnly, samePhrase } from './plain.ts'
 import { redact } from './redact.ts'
 import { rowsWanted } from './strip.ts'
 import { cellsOf, clipCells } from './text.ts'
-import { actionWords, doingOf, glyphOf, goalOf, partWords } from './view.ts'
+import { actionWords, glyphOf, goalOf, partWords } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['desktop'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
-export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean }
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean; doing?: string }
 type Sign = { glyph: string; ink: string }
 type Focus = 'none' | 'lit' | 'faded'
 
@@ -67,20 +67,15 @@ export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: bo
   return undefined
 }
 
-const TRAILING_STOP = /[.!?…\s]+$/
-
-const sameWords = (left: string, right: string): boolean => {
-  const a = left.trim().replace(TRAILING_STOP, '').toLowerCase()
-  const b = right.trim().replace(TRAILING_STOP, '').toLowerCase()
-  return a !== '' && a === b
-}
+export const isDoingInMoves = (scene: Scene, doing: string): boolean =>
+  doing !== '' && movesIn(scene).some(move => move.mark === 'now' && samePhrase(move.label, doing))
 
 function goalIn(scene: Scene): string {
-  const { journal, hideGoal } = scene
+  const { journal, hideGoal, doing = '' } = scene
   if (hideGoal) return ''
   const goal = goalOf(journal)
-  if (!goal || sameWords(goal, doingOf(journal))) return ''
-  return movesIn(scene).some(move => sameWords(move.label, goal)) ? '' : goal
+  if (!goal || (doing !== '' && samePhrase(goal, doing))) return ''
+  return movesIn(scene).some(move => samePhrase(move.label, goal)) ? '' : goal
 }
 
 const roomFor = (words: string): number => Math.max(FEWEST_LABEL_CELLS, cellsOf(words)) + LABEL_ROOM
@@ -262,9 +257,10 @@ function face({ Text }: Table, scene: Scene, glyph: string, actions: readonly Ac
 
 const countLabel = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-const learnedNote = (step: StepView): string => {
+const learnedNote = (step: StepView, moveLabel = ''): string => {
   const learned = plainOnly(step.learned)
-  return learned && !sameWords(learned, step.title) ? `${LEARNED}${learned}` : ''
+  if (!learned || samePhrase(learned, step.title) || (moveLabel !== '' && samePhrase(learned, moveLabel))) return ''
+  return `${LEARNED}${learned}`
 }
 
 function hoverCard({ Box, Text }: Table, scene: Scene, lines: readonly string[]): RenderElement | null {
@@ -309,7 +305,7 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
     else if (mark === 'now') active += 1
     else if (mark === 'planned') planned += 1
     if (move.mark === 'now' && mark === 'now' && (step.id === move.currentId || !activeStep)) activeStep = step
-    const note = learnedNote(step)
+    const note = learnedNote(step, move.label)
     if (note) learned = note
     for (let j = step.actions.length - 1; j >= 0; j -= 1) {
       if (step.actions[j]!.outcome === 'failed') {
@@ -320,19 +316,18 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
   }
   const counts = [done && `${done} done`, active && `${active} active`, planned && `${planned} planned`].filter(Boolean).join(', ') || 'No steps yet'
   const activeAction = activeStep?.actions.at(-1)
+  const actionDetail = activeAction && !samePhrase(inWords(activeAction), move.label) ? `Now: ${inWords(activeAction)}` : ''
   const detail = failedAction
     ? `Failed: ${actionWords(failedAction)}`
     : activeStep
-      ? activeStep.title && !sameWords(activeStep.title, move.label)
+      ? activeStep.title && !samePhrase(activeStep.title, move.label)
         ? `Now: ${activeStep.title}`
-        : activeAction
-          ? `Now: ${inWords(activeAction)}`
-          : ''
+        : actionDetail || learned
       : learned
   return [counts, detail]
 }
 
-function stepSummary(step: StepView): string[] {
+function stepSummary(step: StepView, { moveLabel = '', hasInlineLearned = false, litActionId = '' } = {}): string[] {
   let failedCount = 0
   let latestFailed: Action | undefined
   let running: Action | undefined
@@ -348,7 +343,10 @@ function stepSummary(step: StepView): string[] {
       : failedCount > 0
         ? `${countLabel(step.actions.length, 'action')} (${failedCount} failed)`
         : countLabel(step.actions.length, 'action')
-  const detail = learnedNote(step) || (latestFailed ? `Failed: ${actionWords(latestFailed)}` : running ? `Now: ${actionWords(running)}` : '')
+  const note = hasInlineLearned ? '' : learnedNote(step, moveLabel)
+  const failedDetail = latestFailed && latestFailed.id !== litActionId ? `Failed: ${actionWords(latestFailed)}` : ''
+  const runningDetail = running && running.id !== litActionId && !samePhrase(actionWords(running), step.title) ? `Now: ${actionWords(running)}` : ''
+  const detail = note || failedDetail || runningDetail
   return [counts, detail]
 }
 
@@ -398,7 +396,8 @@ function tileOf(table: Table, scene: Scene, tile: Tile): RenderElement {
         {face(table, scene, glyph, held)}
       </Button>
     )
-  return underlined(table, scene, held, button, hoverKey, tileSummary(tile))
+  const isLitDot = tile.kind === 'dot' && focusOf(scene, held) === 'lit'
+  return underlined(table, scene, held, button, hoverKey, isLitDot ? [] : tileSummary(tile))
 }
 
 function ribbonRow(table: Table, scene: Scene, step: StepView, { tiles, hasEarlier }: Ribbon): RenderElement {
@@ -483,7 +482,7 @@ function partLines(table: Table, scene: Scene, step: StepView, room: number, wid
   }
 }
 
-export function stepDetail(table: Table, scene: Scene, step: StepView, room: number, isTitleCut = false): DetailView | null {
+export function stepDetail(table: Table, scene: Scene, step: StepView, room: number, isTitleCut = false, moveLabel = ''): DetailView | null {
   const { Box, Text } = table
   if (room < 1) return null
   const width = scene.columns - INDENT - INDENT
@@ -498,7 +497,7 @@ export function stepDetail(table: Table, scene: Scene, step: StepView, room: num
     )
     return { words: [...held, line], left: left - (isWhole ? rows : 1) }
   }
-  const note = learnedNote(step)
+  const note = learnedNote(step, moveLabel)
   const titled = isTitleCut ? said(step.title, true, { words: [], left: room }) : { words: [], left: room }
   const head = said(note, false, titled)
   const parts = head.left >= 1 && step.actions.length > 0 ? partLines(table, scene, step, Math.floor(head.left), width) : null
@@ -555,7 +554,7 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   if (!hasOpenDetail && !isOneRow && !isCut) {
     for (const step of steps) {
       if (spare < 1) break
-      const note = learnedNote(step)
+      const note = learnedNote(step, move.label)
       if (!note) continue
       inlineLearned.set(step.id, note)
       spare -= 1
@@ -569,14 +568,15 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
       {steps.map(step => {
         const mark = marks[move.steps.indexOf(step)]!
         const words = isCut || isOneRow ? clipCells(step.title, cutCells) : step.title
-        const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, shownScene, step, spare, words !== step.title) : null
+        const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, shownScene, step, spare, words !== step.title, move.label) : null
         const preview = inlineLearned.get(step.id)
         const label = `${words}${detail ? ` ${OPEN_GLYPH}` : ''}`
         const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id, step.actions.map(action => action.id)))} />)
-        const stepAnchor = anchored(table, shownScene, `hover:step:${step.id}`, name, stepSummary(step))
         const ribbon = ribbons.get(step.id)
         const active = pressed && step.actions.includes(pressed) ? pressed : undefined
         const lit = active && !detail?.shown.has(lineKey(active.outcome, inWords(active))) ? active : undefined
+        const stepHover = detail ? [] : stepSummary(step, { moveLabel: move.label, hasInlineLearned: Boolean(preview), litActionId: lit?.id ?? '' })
+        const stepAnchor = anchored(table, shownScene, `hover:step:${step.id}`, name, stepHover)
         return (
           <Box flexDirection="column">
             {ribbon ? (
@@ -618,10 +618,11 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
       {`${GOAL_GLYPH} ${goal}`}
     </Text>
   )
+  const isMoveOpen = (move: MoveView): boolean => scene.openRows !== 0 && isOpen(scene.drill, move.id, move.isPlan)
   if (columns < NARROW) {
     return (
       <Box key="moves" flexDirection="column">
-        {moves.map(move => anchored(table, scene, `hover:move:${move.id}`, moveButton(table, scene, move, columns), moveSummary(move, stepMarksOf(move))))}
+        {moves.map(move => anchored(table, scene, `hover:move:${move.id}`, moveButton(table, scene, move, columns), isMoveOpen(move) ? [] : moveSummary(move, stepMarksOf(move))))}
         {goalWords}
       </Box>
     )
@@ -639,7 +640,7 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
             <Box key={scene.isTerminal ? undefined : `hover:move:${move.id}`} flexDirection="column" width={width}>
               {!scene.hideBar && bar(table, scene, marks, width)}
               {moveButton(table, scene, move, width)}
-              {hoverCard(table, scene, moveSummary(move, marks))}
+              {!isMoveOpen(move) && hoverCard(table, scene, moveSummary(move, marks))}
             </Box>
           )
         })}

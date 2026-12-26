@@ -34,6 +34,7 @@ function ongoing(verb: string): string {
 }
 
 const UNDER_WAY = new Set([...VERBS].map(ongoing))
+const BASE_OF_ONGOING = new Map([...VERBS].map(verb => [ongoing(verb), verb]))
 
 export const isUnderWay = (said: string): boolean => UNDER_WAY.has(said.split(' ')[0]?.toLowerCase() ?? '')
 
@@ -451,4 +452,16 @@ export function shortRequest(said: string, most: number): string {
   const words = uncounted(untechnical(safe, asked))
   const whole = words.join(' ')
   return [cutToFit(words, most), whole].find(short => short && !isWider(safe, asked, short) && !losesMeaning(said, short)) ?? ''
+}
+
+function phraseWords(said: string): string[] {
+  const words = said.replace(PLACE_IN_PLAN, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const kept = words.filter(word => !ARTICLES.has(word))
+  return (kept.length > 0 ? kept : words).map(word => BASE_OF_ONGOING.get(word) ?? word)
+}
+
+export function samePhrase(left: string, right: string): boolean {
+  const a = phraseWords(left)
+  const b = phraseWords(right)
+  return a.length > 0 && a.length === b.length && a.every((word, index) => word === b[index])
 }

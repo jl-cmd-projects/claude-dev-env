@@ -361,7 +361,8 @@ test('the now line falls back on conditional steps, strips spelled-out one, and 
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix the login button if api.test.ts passes', status: 'in_progress', activeForm: 'Fix the login button if api.test.ts passes' }] } as never)
   expect(await ui.find({ type: 'Text', text: /Fixing signup form on phones/ })).toBeDefined()
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'in_progress', activeForm: 'Fix one bug' }] } as never)
-  expect(await ui.find({ type: 'Text', text: /Fixing bug/ })).toBeDefined()
+  expect((await ui.find({ key: 'move:0' }))?.props.label).toBe('Fix bug')
+  expect(await ui.find({ type: 'Text', text: /Fixing bug/ })).toBe(undefined)
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Fix one bug', status: 'completed', activeForm: 'Fix one bug' }] } as never)
   expect(await ui.find({ type: 'Text', text: /Finishing up/ })).toBeDefined()
   await ui.unmount()
@@ -416,7 +417,7 @@ test('three moves and the goal draw when rows allow, make way when tight, and dr
   expect((await wide.find({ key: 'move:2' }))?.props.label).toBe('Tell team')
   expect(await wide.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
   await wide.unmount()
-  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 3, bodyColumns: 120 } })
+  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, isWorking: true, maxRows: 2, bodyColumns: 120 } })
   expect(await tight.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeUndefined()
   expect(await tight.find({ key: 'move:0' })).toBeUndefined()
   expect(await tight.find({ type: 'Text', text: /Finding bug/ })).toBeDefined()
@@ -1114,7 +1115,7 @@ test('a stale open move id at exact-fit height keeps the now line and goal visib
   await $.tool.call({
     tool: 'TodoWrite',
     todos: [
-      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Find the bug in the signup form', status: 'in_progress' },
       { content: 'Rebuild the form', status: 'pending' },
       { content: 'Tell the team', status: 'pending' },
     ],
@@ -1122,17 +1123,17 @@ test('a stale open move id at exact-fit height keeps the now line and goal visib
   const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 4, bodyColumns: 120 } })
   await ui.press({ key: 'move:2' })
   expect((await ui.find({ key: 'step:todo:3' }))?.props.label).toBe('Tell the team')
-  expect(await ui.find({ type: 'Text', text: /Finding bug/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /Finding bug in signup form/ })).toBe(undefined)
 
   await $.tool.call({
     tool: 'TodoWrite',
     todos: [
-      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Find the bug in the signup form', status: 'in_progress' },
       { content: 'Rebuild the form', status: 'pending' },
     ],
   } as never)
   expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
-  expect(await ui.find({ type: 'Text', text: /Finding bug/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Finding bug in signup form/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
   await ui.unmount()
 })
@@ -1438,4 +1439,161 @@ test('unfolding a stacked run at exact-fit height yields the action preview so a
   expect((await keys('dot:')).length).toBe(12)
   expect((await keys('fold:')).length).toBe(1)
   await ui.unmount()
+})
+
+test('working state suppresses generic fallback and redundant doing/goal labels while keeping distinct info', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'thanks', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'thanks', turnId: 't-generic' } as never)
+  const genericUi = await $.ui.mount(band('desktop'))
+  expect(await genericUi.find({ type: 'Text', text: /I am working/ })).toBeDefined()
+  expect(await genericUi.find({ type: 'Text', text: /Working on your request/ })).toBe(undefined)
+  await genericUi.unmount()
+
+  await $.prompt.submit({ text: 'Ship the checkout page.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Ship the checkout page.', turnId: 't-unplanned' } as never)
+  const unplannedUi = await $.ui.mount(band('desktop'))
+  expect(await unplannedUi.find({ type: 'Text', text: /Shipping checkout page/ })).toBeDefined()
+  expect(await unplannedUi.find({ type: 'Text', text: /⚑ Ship the checkout page/ })).toBe(undefined)
+  await unplannedUi.unmount()
+
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Read the notes', status: 'completed' },
+      { content: 'Build the page', status: 'in_progress' },
+      { content: 'Check the page', status: 'pending' },
+    ],
+  } as never)
+  const plannedUi = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 10, bodyColumns: 120 } })
+  expect((await plannedUi.find({ key: 'move:1' }))?.props.label).toBe('Build page')
+  expect(await plannedUi.find({ type: 'Text', text: /Building page/ })).toBe(undefined)
+  expect(await plannedUi.find({ type: 'Text', text: /⚑ Ship the checkout page/ })).toBeDefined()
+  await plannedUi.unmount()
+
+  const narrowRowsUi = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 2, bodyColumns: 120 } })
+  expect(await narrowRowsUi.find({ key: 'move:1' })).toBe(undefined)
+  expect(await narrowRowsUi.find({ type: 'Text', text: /Building page/ })).toBeDefined()
+  await narrowRowsUi.unmount()
+})
+
+test('hovered and expanded states omit duplicate move, step, and dot popovers and never repeat bold step titles', async ($, on) => {
+  let isError = false
+  on('tool.call', () => ({ result: {}, isError }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Ship the checkout page.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Ship the checkout page.', turnId: 't-hover' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Read the notes', status: 'completed' },
+      { content: 'Build the page', status: 'in_progress' },
+      { content: 'Check the page', status: 'pending' },
+    ],
+  } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'd-read', file_path: '/work/notes.txt' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'd-check', command: 'true', description: 'Check the page build' } as never)
+  await $.session.append({
+    door: 'response',
+    origin: { kind: 'model', model: 'm' },
+    uuid: 'u-note',
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'The checkout bundle builds cleanly.' }] },
+  } as never)
+
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 120 } })
+  const closed = await ui.drawn()
+  expect(hoverTextsFor(closed, 'hover:move:0')).toEqual(['1 done'])
+  expect(hoverTextsFor(closed, 'hover:move:1')).toEqual(['1 active', 'Now: Check the page build'])
+  expect(hoverTextsFor(closed, 'hover:move:2')).toEqual(['1 planned'])
+
+  await ui.press({ key: 'move:1' })
+  const openMoveTree = await ui.drawn()
+  expect(hoverTextsFor(openMoveTree, 'hover:move:1')).toBe(undefined)
+  expect(hoverTextsFor(openMoveTree, 'hover:move:0')).toEqual(['1 done'])
+  expect(await ui.find({ type: 'Text', text: /^Learned: The checkout bundle builds cleanly\.$/ })).toBeDefined()
+  expect(hoverTextsFor(openMoveTree, 'hover:step:todo:2')).toEqual(['2 actions'])
+  expect(hoverTextsFor(openMoveTree, 'hover:dot:d-read')).toEqual(['Reading · Passed'])
+  expect(hoverTextsFor(openMoveTree, 'hover:dot:d-check')).toEqual(['Check the page build · Passed'])
+
+  await ui.press({ key: 'dot:d-read' })
+  const litDotTree = await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: /^Reading$/ })).toBeDefined()
+  expect(hoverTextsFor(litDotTree, 'hover:dot:d-read')).toBe(undefined)
+  expect(hoverTextsFor(litDotTree, 'hover:dot:d-check')).toEqual(['Check the page build · Passed'])
+
+  await ui.press({ key: 'step:todo:2' })
+  const expandedStepTree = await ui.drawn()
+  expect((await ui.find({ key: 'step:todo:2' }))?.props.label).toBe('Build the page ▾')
+  expect(await ui.find({ type: 'Text', text: /^Build the page$/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^Learned: The checkout bundle builds cleanly\.$/ })).toBeDefined()
+  expect(hoverTextsFor(expandedStepTree, 'hover:step:todo:2')).toBe(undefined)
+  await ui.unmount()
+
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Push everything to branches', status: 'in_progress' }] } as never)
+  isError = true
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'd-fail', command: 'false', description: 'Check recent test failures' } as never)
+  isError = false
+  await $.session.append({
+    door: 'response',
+    origin: { kind: 'model', model: 'm' },
+    uuid: 'u-push',
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'Branch push checks need one rerun.' }] },
+  } as never)
+  const failUi = await $.ui.mount(band('desktop'))
+  await failUi.press({ key: 'move:0' })
+  await failUi.press({ key: 'dot:d-fail' })
+  const pushStep = (await failUi.findAll({ type: 'Button' })).find(each => String(each.props.label).includes('Push everything to branches'))
+  expect(pushStep).toBeDefined()
+  await failUi.press({ key: String(pushStep?.key) })
+  expect((await failUi.find({ key: String(pushStep?.key) }))?.props.label).toBe('Push everything to branches ▾')
+  expect(await failUi.find({ type: 'Text', text: /^Push everything to branches$/ })).toBe(undefined)
+  expect(await failUi.find({ type: 'Text', text: /^Learned: Branch push checks need one rerun\.$/ })).toBeDefined()
+  await failUi.unmount()
+})
+
+test('idle and completed states omit doing, Now popovers, and duplicate goals across articles and gerunds', async ($, on) => {
+  let label = 1
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[label] })) as never)
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Build the page.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Build the page.', turnId: 't-idle' } as never)
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build the page', status: 'in_progress' }] } as never)
+  const idleUi = await $.ui.mount(idle)
+  await $.turn.complete({ answer: 'Still working on the page.', reason: 'answer' } as never)
+  expect(await idleUi.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  const idleTree = await idleUi.drawn()
+  expect(await idleUi.find({ type: 'Text', text: /Building page/ })).toBe(undefined)
+  expect(await idleUi.find({ type: 'Text', text: /⚑/ })).toBe(undefined)
+  expect(hoverTextsFor(idleTree, 'hover:move:0')).toEqual(['1 planned'])
+
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Build the page', status: 'completed' }] } as never)
+  label = 0
+  await $.turn.complete({ answer: 'Finished building the page.', reason: 'answer' } as never)
+  expect(await idleUi.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  const doneTree = await idleUi.drawn()
+  expect(await idleUi.find({ type: 'Text', text: /Building page/ })).toBe(undefined)
+  expect(await idleUi.find({ type: 'Text', text: /⚑/ })).toBe(undefined)
+  expect(hoverTextsFor(doneTree, 'hover:move:0')).toEqual(['1 done'])
+  await idleUi.unmount()
 })
