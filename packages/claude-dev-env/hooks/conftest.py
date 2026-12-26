@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import importlib
 import sys
 from pathlib import Path
@@ -97,3 +98,26 @@ def isolate_from_live_unattended_opt_in(monkeypatch: pytest.MonkeyPatch, tmp_pat
         tmp_path: The test's own temporary folder, which holds no opt-in file.
     """
     monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(tmp_path / "no-unattended-opt-in.json"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_from_host_git_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Isolate git subprocesses in hook tests from host global and system config.
+
+    A host ~/.gitconfig can set core.hooksPath or commit.gpgsign, which would
+    fire live hooks or GPG signing during fixture commits (including module-
+    scoped repository templates). Storing the empty file under a session temp
+    folder keeps each test's own tmp_path clean.
+
+    Args:
+        tmp_path_factory: Pytest's session temporary directory factory.
+    """
+    config_directory = tmp_path_factory.mktemp("isolated_git_config")
+    empty_global_config = config_directory / "empty-global-gitconfig"
+    empty_global_config.write_text("", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as session_patch:
+        session_patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        session_patch.setenv("GIT_CONFIG_GLOBAL", str(empty_global_config))
+        for each_var in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE"):
+            session_patch.delenv(each_var, raising=False)
+        yield
