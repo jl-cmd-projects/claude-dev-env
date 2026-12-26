@@ -617,3 +617,16 @@ test('conditional step shortening falls back and spelled-out one is stripped', (
   const oneBug = run([asked('Fix the signup form on phones.'), planned(['Fix one bug', 'in_progress'])])
   expect(doingOf(oneBug)).toBe('Fixing bug')
 })
+
+test('a carried paused task resumed on a follow-up turn keeps the active move mark', () => {
+  const journal = run([
+    asked('Ship the checkout page.'),
+    { kind: 'tasksFound', tasks: [{ id: '2', title: 'Check the checkout page', status: 'in_progress' }, { id: '1', title: 'Build the checkout page', status: 'in_progress' }] },
+    asked('Now finish the rest of the checkout page.'),
+    { kind: 'taskChanged', id: '2', title: 'Check the checkout page', status: 'pending', isHelper: false },
+  ])
+  const nowMoves = movesOf(journal, true).filter(move => move.mark === 'now')
+  expect(nowMoves).toHaveLength(1)
+  expect(nowMoves[0]?.steps.some(step => step.id === 'task:1')).toBe(true)
+  expect(movesOf(journal, false).filter(move => move.mark === 'now')).toHaveLength(0)
+})

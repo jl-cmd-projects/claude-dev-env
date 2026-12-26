@@ -84,8 +84,8 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const isCounted = (step: StepView): boolean => oldIds.size === 0 || planIds.has(step.id)
   const isNew = (step: StepView): boolean => planIds.has(step.id) && !oldIds.has(step.id)
   const hasNew = steps.some(isNew)
-  const inOrder = spans.flatMap(span => span.steps).filter(step => (hasNew && oldIds.size > 0 ? isNew(step) : isCounted(step) && (step.status === 'in_progress' || !oldIds.has(step.id))))
   const activeId = journal.steps.some(step => step.id === journal.currentStepId && step.status === 'paused' && !isSetAside(step)) ? journal.currentStepId : ''
+  const inOrder = spans.flatMap(span => span.steps).filter(step => (hasNew && oldIds.size > 0 ? isNew(step) : isCounted(step) && (step.status === 'in_progress' || step.id === activeId || !oldIds.has(step.id))))
   const current = inOrder.at(currentIn(inOrder, activeId))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, [isNew, step => planIds.has(step.id)], taken) || partName(index, spans.length)], [])
   return spans.map((span, index) => ({
