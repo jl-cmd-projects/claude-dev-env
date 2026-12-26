@@ -22,8 +22,6 @@ flowchart TD
 
 ## The goal
 
-Discipline: Claude Code hook dispatch, process and CPU cost.
-
 Hooks cost less CPU per Bash call than on main, where they start 11 Python processes per call. Invariant: Claude Code receives the same decision, reasons and notes as on main.
 
 ## Open route

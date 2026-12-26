@@ -368,7 +368,7 @@ def test_summarize_counts_checks_apart_from_infrastructure_failures() -> None:
         "identifiers": 1,
         "numbers": 1,
         "no_fallback": 2,
-        "discipline": 1,
+        "plain_fold": 2,
         "invariants": 1,
         "failure_modes": 1,
     }
@@ -424,48 +424,27 @@ def test_shipped_skill_prompt_carries_the_structure_and_the_sample() -> None:
     skill_text = PROMPTING.skill_with_linked_files(RUN.SKILL_PATH)
     assert '<skill_file path="reference/structure.md">' in skill_text
     assert '<skill_file path="reference/sample.md">' in skill_text
-    assert '<skill_file path="reference/language.md">' in skill_text
+    assert '<skill_file path="reference/execution.md">' not in skill_text
+    assert '<skill_file path="reference/language.md">' not in skill_text
     assert "<details><summary>Full detail</summary>" in skill_text
 
 
-def test_shipped_prompt_puts_the_execution_plan_inside_the_sample_fold() -> None:
+def test_shipped_prompt_keeps_open_route_free_of_execution_recipes() -> None:
     skill_text = PROMPTING.skill_with_linked_files(RUN.SKILL_PATH)
-    assert '<skill_file path="reference/execution.md">' in skill_text
-    sample_block = skill_text.split('<skill_file path="reference/sample.md">')[1]
-    sample = sample_block.split("````markdown")[1].split("````")[0]
-    top, detail = sample.split("<details><summary>Full detail</summary>")
-    fold, _ = detail.split("</details>")
-    route = fold.split("## Open route")[1].split("## Where it stands")[0]
-    assert "artificialanalysis.ai" not in top
-    assert "{model}" not in top and "{effort}" not in top
-    header, _, *assignments = [line for line in route.splitlines() if line.startswith("|")]
-    for field in ("Owner", "Model", "Effort", "First proof", "Finish"):
-        assert field in header
-    assert assignments
-    for assignment in assignments:
-        owner, model, effort, proof, finish = assignment.strip("|").split("|")
-        assert owner.strip()
-        assert model.strip() == "{model}"
-        assert effort.strip() == "{effort}"
-        assert "min" in proof and "min" in finish
-    assert "artificialanalysis.ai/leaderboards/models" in route
-    assert "artificialanalysis.ai/agents/coding-agents" in route
-    assert "Intelligence Index" in route
-    assert "changed lines" in route and "`main`" in route
+    assert "artificialanalysis.ai" not in skill_text
+    assert "{model}" not in skill_text
+    assert "{effort}" not in skill_text
+    assert "single-source-of-truth" in skill_text.lower()
+    assert "screenshots" in skill_text.lower()
+    assert "non-repository" in skill_text.lower()
 
 
-def test_execution_guide_matches_work_to_capabilities_before_model_selection() -> None:
-    skill_text = PROMPTING.skill_with_linked_files(RUN.SKILL_PATH)
-    guide_block = skill_text.split('<skill_file path="reference/execution.md">')[1]
-    guide = guide_block.split("</skill_file>")[0]
-    header, _, *rows = [line for line in guide.splitlines() if line.startswith("|")]
-    assert "Capability" in header
-    assert "Model" not in header
-    assert "exact model" in guide and "exact effort" in guide
-    assert rows
-    for row in rows:
-        work, capability, effort, timing = row.strip("|").split("|")
-        assert work.strip() and capability.strip() and effort.strip() and timing.strip()
+def test_shipped_reference_directory_has_only_structure_and_sample() -> None:
+    reference_dir = RUN.SKILL_PATH.parent / "reference"
+    assert sorted(each.name for each in reference_dir.iterdir() if each.is_file()) == [
+        "sample.md",
+        "structure.md",
+    ]
 
 
 def test_digest_is_the_sha256_of_the_bytes() -> None:

@@ -27,8 +27,6 @@ from handoff_checks.config.constants import (
     DEFAULT_EFFORT,
     DEFAULT_MODEL,
     DEFAULT_REPEATS,
-    DISCIPLINE_BREAK_LABEL,
-    DISCIPLINE_LABEL,
     FALLBACK_BREAK_SENTENCE,
     FLOWCHART_BREAK_LINE,
     FLOWCHART_LINE,
@@ -45,6 +43,7 @@ from handoff_checks.config.constants import (
     NEWLINE,
     OPENING_BREAK_HEADING,
     OPENING_HEADING,
+    PLAIN_FOLD_BREAK_LINE,
     SKILL_PATH,
     SUITE_ROOT,
     TERM_PATTERN_TEMPLATE,
@@ -108,8 +107,8 @@ def _without_forms(control_text: str, all_forms: list[str]) -> str:
 
 def _broken_register_controls(each_case: dict, control_text: str) -> dict[str, str]:
     return {
-        "discipline": control_text.replace(
-            DISCIPLINE_LABEL, DISCIPLINE_BREAK_LABEL, 1
+        "plain_fold": control_text.replace(
+            "## The goal\n\n", "## The goal\n\n" + PLAIN_FOLD_BREAK_LINE, 1
         ),
         "invariants": _without_forms(control_text, each_case["invariant_terms"][0]),
         "failure_modes": _without_forms(
@@ -130,7 +129,7 @@ def broken_controls(each_case: dict) -> dict[str, str]:
         identifiers      -> one labeled identifier becomes "that part"
         numbers          -> every line with the first labeled value and unit is cut
         no_fallback      -> "Do this if possible." is appended
-        discipline       -> the "Discipline:" label becomes "Field:"
+        plain_fold       -> a "Discipline:" header is injected into The goal
         invariants       -> every form of the first invariant term becomes "that part"
         failure_modes    -> every form of the first failure mode becomes "that part"
 

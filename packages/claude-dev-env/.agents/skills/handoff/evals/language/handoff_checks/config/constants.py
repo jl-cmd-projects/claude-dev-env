@@ -1,5 +1,6 @@
 """Handoff-language grading and execution configuration."""
 
+import re
 from pathlib import Path
 
 SUITE_ROOT = Path(__file__).resolve().parents[2]
@@ -16,8 +17,7 @@ FOLD_BREAK_SUMMARY = "More"
 FOLD_OPEN_TAG = "<details>"
 TOP_BREAK_WORD = "padding "
 IDENTIFIER_BREAK_TEXT = "that part"
-DISCIPLINE_LABEL = "Discipline:"
-DISCIPLINE_BREAK_LABEL = "Field:"
+PLAIN_FOLD_BREAK_LINE = "Discipline: legacy jargon.\n\n"
 FALLBACK_BREAK_SENTENCE = "Do this if possible."
 NEWLINE = "\n"
 WINDOWS_LINE_END = "\r\n"
@@ -32,7 +32,7 @@ ALL_SHORT_TOP_CHECKS = (
     "full_detail_fold",
     "top_word_count",
 )
-ALL_REGISTER_CHECKS = ("discipline", "invariants", "failure_modes")
+ALL_REGISTER_CHECKS = ("plain_fold", "invariants", "failure_modes")
 ALL_CHECKS = (
     *ALL_SHORT_TOP_CHECKS,
     "identifiers",
@@ -75,9 +75,55 @@ ALL_FOLD_TITLES = (
     "done when",
 )
 GOAL_TITLE = ALL_FOLD_TITLES[0]
-DISCIPLINE_LINE_PATTERN = (
-    r"\s*[*_`]*Discipline[*_`]*\s*:[*_`]*[ \t]*(?P<field>[^\n]+)"
+OPEN_ROUTE_TITLE = ALL_FOLD_TITLES[1]
+DONE_WHEN_TITLE = ALL_FOLD_TITLES[4]
+MAX_FOLD_WORDS = 500
+MAX_OPEN_ROUTE_WORDS = 80
+APPENDIX_HEADING_PATTERN = re.compile(
+    r"^#{1,6}[ \t]+full contents of files referred to[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
 )
+DISCIPLINE_HEADER_PATTERN = re.compile(
+    r"^\s*[*_`]*Discipline[*_`]*\s*:", re.IGNORECASE | re.MULTILINE
+)
+ALL_PRESCRIPTION_BLOAT_PATTERNS = (
+    re.compile(r"artificialanalysis\.ai", re.IGNORECASE),
+    re.compile(r"\|\s*Owner[^|\n]*\|\s*Model\s*\|\s*Effort", re.IGNORECASE),
+    re.compile(r"\bFirst proof\b", re.IGNORECASE),
+    re.compile(r"\bIntelligence Index\b", re.IGNORECASE),
+    re.compile(r"\{model\}|\{effort\}", re.IGNORECASE),
+)
+ALL_NON_REPO_FORBIDDEN_PATTERNS = (
+    re.compile(r"\bpull requests?\b", re.IGNORECASE),
+    re.compile(r"\bgit\b", re.IGNORECASE),
+    re.compile(r"\bcommits?\b", re.IGNORECASE),
+    re.compile(r"\borigin/main\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:git|remote|feature|base|head|default|pushed|unpushed|main)\s+branch(?:es)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bbranch(?:es)?\s+(?:pushed|created|merged|exist|exists)\b", re.IGNORECASE),
+    re.compile(r"\bmerge[sd]?\s+(?:to|into|pull request|commit)\b", re.IGNORECASE),
+)
+HARD_BOUNDARIES_PATTERN = re.compile(r"\bhard boundaries\b", re.IGNORECASE)
+ALL_HYGIENE_TERMS = (
+    "single source of truth",
+    "single-source-of-truth",
+    "zero duplicate",
+    "no duplicate",
+    "one shared",
+    "one authoritative",
+    "one canonical",
+    "conflicting copies",
+)
+ALL_LIVE_PROOF_TERMS = (
+    "live",
+    "browser",
+    "end-to-end",
+    "end to end",
+    "in practice",
+)
+ALL_UI_PROOF_TERMS = ("screenshot", "screenshots")
 SECTION_LINE_PATTERN = (
     TITLE_LINE_START_PATTERN
     + ALTERNATION_SEPARATOR.join(ALL_FOLD_TITLES)
