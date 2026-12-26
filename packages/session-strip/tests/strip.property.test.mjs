@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import fc from 'fast-check'
 import { closingQuestion } from '../hooks/plain.ts'
 import { closingRead } from '../hooks/redact.ts'
-import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, view, waitingOn } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, rowsWanted, view, waitingOn } from '../hooks/strip.ts'
+import { movesOf } from '../hooks/moves.ts'
+import { planOf, stepsOf } from '../hooks/view.ts'
 import { planChange } from '../hooks/calls.ts'
 import { record } from '../hooks/journal.ts'
 import { EMPTY_JOURNAL, isTask, planIn } from '../hooks/steps.ts'
@@ -166,16 +168,18 @@ test('a wrapped question takes priority over the last step row when rows are tig
   assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 4)
 })
 
-test('joined emoji count as one grapheme so the active step stays visible in a 3-row strip', () => {
+test('joined emoji count as one grapheme so a 3-row strip keeps the question on one row', () => {
   const state = {
     ...EMPTY,
     steps: [{ id: 'plan:1', content: 'Ship it', status: 'in_progress' }],
     ask: clean('👩‍💻 👩‍💻 👩‍💻 👩‍💻 👩‍💻 Can we ship today?'),
   }
   const lines = view(state, false, 3, { columns: 35, isArchivable: false, told: '' })
-  assert.equal(lines.find(line => line.tone === 'ask')?.rows, 1)
-  assert.equal(lines.some(line => line.tone === 'current'), true)
-  assert.equal(lines.reduce((sum, line) => sum + line.rows, 0), 3)
+  const askLine = lines.find(line => line.tone === 'ask')
+  assert.ok(askLine)
+  assert.equal(rowsWanted(askLine, 35), 1)
+  assert.equal(askLine.rows, 1)
+  assert.ok(lines.reduce((sum, line) => sum + line.rows, 0) <= 3)
 })
 
 test('flag emoji count as two columns so wrapped flag questions get enough rows', () => {
@@ -193,12 +197,17 @@ holds('a question is never hidden', screen, ([events, isWorking, maxRows]) => {
   assert.equal(view(state, isWorking, maxRows).some(line => line.tone === 'ask'), needsPerson(state))
 })
 
-holds('the step in hand is shown whenever there is room for it', screen, ([events, isWorking, maxRows]) => {
-  const state = after(events)
-  const lines = view(state, isWorking, maxRows)
-  const hasCurrent = state.steps.some(step => step.status === 'in_progress' && step.content !== '')
-  if (hasCurrent && maxRows >= 3) assert.equal(lines.filter(line => line.tone === 'current').length, 1)
-  assert.ok(lines.filter(line => line.tone === 'current').length <= 1)
+holds('while working, the move holding the current step is marked, and never when idle', fc.tuple(history, fc.boolean()), ([events, isWorking]) => {
+  const { strip, journal } = both(events)
+  const shownMoves = movesOf(journal, isWorking)
+  const nowMoves = shownMoves.filter(move => move.mark === 'now')
+  assert.ok(nowMoves.length <= 1)
+  if (!isWorking) assert.equal(nowMoves.length, 0)
+  const current = strip.steps.find(step => step.status === 'in_progress' && step.content !== '')
+  if (isWorking && current && planOf(journal).some(step => step.id === current.id)) {
+    assert.equal(nowMoves.length, 1)
+    assert.ok(nowMoves[0].steps.some(step => step.id === current.id))
+  }
 })
 
 holds('steps stay well formed after any history and any list', fc.tuple(history, items), ([events, listed]) => {
@@ -248,13 +257,12 @@ holds('a turn that did not end normally is never called done', fc.tuple(history,
   assert.notEqual(view(state, false, 20)[0].text, HEADLINES.done)
 })
 
-holds('every distinct step is on screen or counted', fc.tuple(history, fc.integer({ min: 4, max: 30 })), ([events, maxRows]) => {
-  const state = after(events)
-  const distinct = new Set(state.steps.map(step => step.content).filter(content => content !== '')).size
-  const lines = view(state, true, maxRows)
-  const more = lines.map(line => /^\+(\d+) more$/.exec(line.text)).find(Boolean)
-  const shown = lines.filter(line => line.tone === 'current' || (line.tone === 'step' && !line.text.startsWith('+'))).length
-  assert.equal(shown + Number(more?.[1] ?? 0), distinct)
+holds('every shown step is held by a move when a plan exists', history, events => {
+  const { journal } = both(events)
+  if (planOf(journal).length === 0) return
+  const expected = stepsOf(journal).map(step => step.id)
+  const held = movesOf(journal, true).flatMap(move => move.steps.map(step => step.id))
+  assert.deepEqual(held, expected)
 })
 
 const anything = fc.anything({ maxDepth: 3 })
@@ -312,7 +320,7 @@ test('done needs every step finished, but for the plan step the agent ended on',
 
 test('a same-named unfinished step is never hidden behind a finished one', () => {
   const state = reduce(EMPTY, { kind: 'listed', items: [{ id: 'plan:1', title: 'A', status: 'completed' }, { id: 'plan:2', title: 'A', status: 'pending' }] })
-  assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.left, '○ A'])
+  assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.left])
 })
 
 holds('a step ticked off when the turn reads done stays ticked when the plan changes', fc.tuple(history, id, text), ([events, taskId, title]) => {
@@ -634,15 +642,12 @@ test('words after a long run of hidden lines still reach the small model', () =>
   assert.deepEqual({ isRead: said.includes('The deploy is still open.'), isMissingWords }, { isRead: true, isMissingWords: false })
 })
 
-const rows = (...contents) => view(reduce(EMPTY, { kind: 'listed', items: contents.map((title, at) => ({ id: `plan:${at}`, title, status: at === 0 ? 'in_progress' : 'pending' })) }), true, 8).slice(1).map(line => line.text)
-
-test('steps that differ only in what is hidden each keep a row', () => {
-  assert.deepEqual(rows('Rotate password: A', 'Rotate password: B'), ['▶ Rotate password: [hidden]', '○ Rotate password: [hidden]'])
-  assert.deepEqual(rows('Rotate the logs', 'Rotate the logs'), ['▶ Rotate the logs'])
-  for (let padding = 70; padding < 90; padding += 1) {
-    const shown = rows(...['A', 'B'].map(value => `${'x'.repeat(padding)} password=${value}`))
-    assert.equal(shown.length, /\[/.test(shown[0]) ? 2 : 1, shown[0])
-  }
+test('steps that differ only in what is hidden each keep their own entry without leaking', () => {
+  const state = reduce(EMPTY, {
+    kind: 'listed',
+    items: ['Rotate password: A', 'Rotate password: B'].map((title, at) => ({ id: `plan:${at}`, title, status: at === 0 ? 'in_progress' : 'pending' })),
+  })
+  assert.deepEqual(state.steps.map(step => step.content), ['Rotate password: [hidden]', 'Rotate password: [hidden]'])
 })
 
 test('words saved unhidden are hidden where the row is drawn', () => {

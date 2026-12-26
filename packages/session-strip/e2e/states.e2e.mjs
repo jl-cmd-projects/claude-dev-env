@@ -347,7 +347,8 @@ describe('live strip', { concurrency: 8 }, () => {
     set.session.say(REQUEST)
     await set.reaches(1)
     await set.session.interrupt()
-    await set.session.reads(`${ROW.stopped} ○ Rebuild the login`)
+    await set.session.reads(ROW.stopped)
+    await set.session.moves('○ Rebuild login')
   })
 
   test('a turn that ends on an error reads stopped', async t => {
@@ -357,7 +358,8 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('steps left read not done even under a finished verdict', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    await set.session.reads(`${ROW.left} ▶ Build it ○ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it ○ Ship it')
   })
 
   test('a closing message judged unfinished reads not done', async t => {
@@ -368,7 +370,8 @@ describe('live strip', { concurrency: 8 }, () => {
   test('a closing message judged finished reads fully done and checks off the last plan step', async t => {
     const items = [{ content: 'Build it', status: 'completed' }, { content: 'Ship it', status: 'in_progress' }]
     const set = await turn(t, [calls({ name: 'mcp__ccd_turn__update_plan', input: { items } }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
-    await set.session.reads(`${ROW.done} ✓ Build it ✓ Ship it`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it ✓ Ship it')
   })
 
   test('a verdict the classifier cannot give reads could not tell', async t => {
@@ -391,13 +394,23 @@ describe('live strip', { concurrency: 8 }, () => {
   test('steps and a question kept by an earlier copy are carried over', async t => {
     const set = await turn(t, [says('Saved.')], watched(OLD_STRIP))
     await reload(set, CURRENT)
-    await set.session.reads(`${ROW.needs} → Keep the old colors? ○ Kept from before`)
+    await set.session.reads(`${ROW.needs} → Keep the old colors?`)
+    await set.session.moves('○ Kept from before')
+    const open = restIn(await set.session.pressKey('move:', 0))
+    assert.ok(open.includes('○ Kept from before'), open)
   })
 
   test('the todo list shows each step with its mark', async t => {
     const long = 'Read the notes on how people sign in and list every page that still links to the old form'
     const set = await turn(t, [calls(todos([long, 'completed'], ['Build it', 'in_progress'], ['Ship it', 'pending']))])
-    await set.session.reads(`${ROW.working} ✓ ${long} ▶ Build it ○ Ship it`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
+    await set.session.moves('✓ Read notes ▶ Build it ○ Ship it')
+    const first = restIn(await set.session.pressKey('move:', 0))
+    assert.ok(first.includes(`✓ ${long}`), first)
+    const second = restIn(await set.session.pressKey('move:', 1))
+    assert.ok(second.includes('▶ Build it'), second)
+    const third = restIn(await set.session.pressKey('move:', 2))
+    assert.ok(third.includes('○ Ship it'), third)
   })
 
   test('the todo list fills the moves with their marks, and an opened move shows a long step whole', async t => {
@@ -416,24 +429,29 @@ describe('live strip', { concurrency: 8 }, () => {
 
   test('the task tools fill and move the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress'))], { side: judged(LEFT), tasks: 'task' })
-    await set.session.reads(`${ROW.working} ✓ Build it ▶ Ship it`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
+    await set.session.moves('✓ Build it ▶ Ship it')
   })
 
   test('the task tools rename and delete steps and keep one under way', async t => {
     const steps = [createTask('Build it'), createTask('Test it'), createTask('Ship it'), updateTask('1', 'in_progress'), updateTask('2', 'in_progress', { subject: 'Test it twice' }), updateTask('3', 'deleted'), updateTask('9', 'in_progress', { subject: 'No such task' })]
     const set = await turn(t, steps.map(step => calls(step)), { tasks: 'task' })
-    await set.session.reads(`${ROW.left} ○ Build it ▶ Test it twice`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it ▶ Test it twice')
   })
 
   test('steps ticked off when it read done stay ticked through thanks and new work', async t => {
     const set = await turn(t, [calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'Build it', status: 'in_progress' }] } }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate' })
-    await set.session.reads(`${ROW.done} ✓ Build it`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it')
     set.model.script('#thanks', [says('Glad it helped.')])
     await set.session.ask('thanks #thanks')
-    await set.session.reads(`${ROW.done} ✓ Build it`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it')
     set.model.script('#next', [calls(createTask('Write the notes')), says('Started.')])
     await set.session.ask('write the release notes for Friday #next')
-    await set.session.reads(`${ROW.left} ✓ Build it ○ Write the notes`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Write notes')
   })
 
   test('a step kept by an earlier copy can still be finished', async t => {
@@ -441,30 +459,35 @@ describe('live strip', { concurrency: 8 }, () => {
     await reload(set, CURRENT)
     set.model.script('#finish', [calls(updateTask('1', 'completed')), says('Merged.')])
     await set.session.ask('finish it #finish')
-    await set.session.reads(`${ROW.done} ✓ Kept from before`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Kept from before')
   })
 
   test('a task still in progress keeps the strip off green when the closing message reads finished', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Wait for the worker')), calls(updateTask('1', 'completed')), calls(updateTask('2', 'in_progress')), says('Merged.')], { tasks: 'task' })
-    await set.session.reads(`${ROW.left} ✓ Build it ▶ Wait for the worker`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('✓ Build it ▶ Wait for worker')
   })
 
   test('a todo still in progress keeps the strip off green when the closing message reads finished', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'completed'], ['Wait for the worker', 'in_progress'])), says('Merged.')])
-    await set.session.reads(`${ROW.left} ✓ Build it ▶ Wait for the worker`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('✓ Build it ▶ Wait for worker')
   })
 
   test('a todo with the words of a plan step stays open when the closing message reads finished', async t => {
     const plan = calls({ name: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'Report', status: 'in_progress' }] } })
     const set = await turn(t, [plan, calls(todos(['Report', 'in_progress'])), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
-    await set.session.reads(`${ROW.left} ▶ Report`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Report')
   })
 
   test('reading the task list leaves a plan step the agent left open unmarked', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), calls({ name: 'TaskList', input: {} }), says('Merged.')], { tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskList' })
-    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it ✓ Ship it')
   })
 
   test('a task gives the mark back only to the plan step it interrupted', async t => {
@@ -473,7 +496,8 @@ describe('live strip', { concurrency: 8 }, () => {
     const tested = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), calls(updateTask('1', 'completed')), says('Merged.')]
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Ship it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ start: 2 }), plan({ done: [2] }), ...tested], settings)
-    await set.session.reads(`${ROW.left} ○ Build it ✓ Ship it ✓ Test it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it ✓ Ship it ✓ Test it')
   })
 
   test('moving the plan on during a task checks off only the step the task interrupted', async t => {
@@ -482,33 +506,39 @@ describe('live strip', { concurrency: 8 }, () => {
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Check it', status: 'pending' }, { content: 'Ship it', status: 'pending' }]
     const during = [calls(createTask('Test it')), calls(updateTask('1', 'in_progress')), plan({ advance: true }), calls(updateTask('1', 'completed')), says('Merged.')]
     const set = await turn(t, [plan({ items }), plan({ start: 3 }), ...during], settings)
-    await set.session.reads(`${ROW.left} ▶ Build it ○ Check it ✓ Ship it ✓ Test it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it ○ Check it ✓ Test it')
   })
 
   test('moving the plan on leaves a todo that came after it open', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Report', status: 'pending' }]
     const set = await turn(t, [plan({ items }), calls(todos(['Wait for the worker', 'in_progress'])), plan({ advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan,TodoWrite' })
-    await set.session.reads(`${ROW.left} ▶ Wait for the worker`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Wait for worker')
   })
 
   test('tasks made before the strip loaded are on the list', async t => {
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), says('Merged.')], { ...watched('export const register = () => {}\n'), tasks: 'task' })
     await reload(set, CURRENT)
-    await set.session.reads(`${ROW.left} ○ Build it ○ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it ○ Ship it')
     set.model.script('#again', [calls(updateTask('1', 'completed')), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(`${ROW.left} ✓ Build it ○ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('✓ Build it ○ Ship it')
   })
 
   test('a plan from an older version stays beside a finished task, and still gets checked off', async t => {
     const before = [calls(createTask('Test it')), calls(updateTask('1', 'completed')), says('Merged.')]
     const set = await turn(t, before, { ...watched(oldSteps(['Deploy it', 'in_progress'], ['Verify it', 'pending'])), tasks: 'task', planTool: true, allow: 'mcp__ccd_turn__update_plan,TaskCreate,TaskUpdate' })
     await reload(set, CURRENT)
-    await set.session.reads(`${ROW.left} ▶ Deploy it ○ Verify it ✓ Test it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Deploy it ○ Verify it ✓ Test it')
     set.model.script('#again', [calls({ name: 'mcp__ccd_turn__update_plan', input: { advance: true } }), says('Merged.')])
     await set.session.ask('go on #again')
-    await set.session.reads(`${ROW.done} ✓ Deploy it ✓ Verify it ✓ Test it`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Deploy it ✓ Verify it ✓ Test it')
   })
 
   test('a plan from an older version on its last step is checked off by the next finished turn', async t => {
@@ -516,7 +546,8 @@ describe('live strip', { concurrency: 8 }, () => {
     await reload(set, CURRENT)
     set.model.script('#again', [says('Merged.')])
     await set.session.ask('go on #again')
-    await set.session.reads(`${ROW.done} ✓ Build it ✓ Report`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it ✓ Report')
   })
 
   test('a plan the last version recorded is checked off by the next finished turn', async t => {
@@ -524,7 +555,8 @@ describe('live strip', { concurrency: 8 }, () => {
     await reload(set, CURRENT)
     set.model.script('#again', [says('Merged.')])
     await set.session.ask('go on #again')
-    await set.session.reads(`${ROW.done} ✓ Build it ✓ Report`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it ✓ Report')
   })
 
   const heldRead = {
@@ -539,7 +571,8 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('#again', [calls(updateTask('1', 'completed')), calls(updateTask('2', 'completed')), says('Merged.')])
     await set.session.ask('finish both #again')
     fs.rmSync(set.file('held'))
-    await set.session.reads(`${ROW.done} ✓ Build it ✓ Ship it`)
+    await set.session.reads(ROW.done)
+    await set.session.moves('✓ Build it ✓ Ship it')
   })
 
   test('a slow read of earlier tasks keeps the strip checking until it lands', async t => {
@@ -550,7 +583,8 @@ describe('live strip', { concurrency: 8 }, () => {
     await sleep(2_000)
     assert.equal(await set.session.row(), ROW.checking)
     fs.rmSync(set.file('held'))
-    await set.session.reads(`${ROW.left} ○ Build it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it')
   })
 
   async function afterRefusedRead(t, code) {
@@ -568,14 +602,16 @@ describe('live strip', { concurrency: 8 }, () => {
     const set = await afterRefusedRead(t, '2')
     set.model.script('#again', [calls(updateTask('1', 'in_progress', { subject: 'Build it now' })), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(`${ROW.left} ▶ Build it now`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it now')
   })
 
   test('a task the strip has not seen joins the list when the agent moves it', async t => {
     const set = await afterRefusedRead(t, 'fs.existsSync(\'refused\') ? 0 : 2')
     set.model.script('#again', [calls(updateTask('1', 'in_progress')), says('Merged.')])
     await set.session.ask('now build it #again')
-    await set.session.reads(`${ROW.left} ▶ Build it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it')
   })
 
   test("a helper's task joins the list when the agent moves it", async t => {
@@ -583,14 +619,16 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('#go', [calls(agent('Plan it', 'SUB1 plan', { run_in_background: false })), calls(updateTask('1', 'in_progress')), says('Merged.')])
     set.model.script('SUB1', [calls(createTask('Build it')), says('Planned.')])
     await set.session.ask(REQUEST)
-    await set.session.reads(`${ROW.left} ▶ Build it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it')
   })
 
   test('the desktop plan tool fills and advances the list', async t => {
     const plan = input => calls({ name: 'mcp__ccd_turn__update_plan', input })
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ advance: true })], { side: judged(LEFT), planTool: true, allow: 'mcp__ccd_turn__update_plan' })
-    await set.session.reads(`${ROW.working} ✓ Build it ▶ Test it`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
+    await set.session.moves('✓ Build it ▶ Test it')
   })
 
   const refusals = set => set.session.messages.flatMap(message => (message.type === 'user' && Array.isArray(message.message.content) ? message.message.content : [])).filter(block => block.is_error).length
@@ -598,14 +636,16 @@ describe('live strip', { concurrency: 8 }, () => {
   test('a step list Claude Code refuses keeps the steps and does not read done', async t => {
     const set = await turn(t, [calls(todos(['Build it', 'in_progress'], ['Ship it', 'pending'])), calls({ name: 'TodoWrite', input: { todos: 'all' } }), says('Merged.')])
     assert.equal(refusals(set), 1)
-    await set.session.reads(`${ROW.left} ▶ Build it ○ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it ○ Ship it')
   })
 
   test('task calls Claude Code refuses add, finish and delete nothing', async t => {
     const broken = [updateTask('1', 'completed', { addBlocks: 'all' }), updateTask('2', 'deleted', { addBlocks: 'all' }), { name: 'TaskCreate', input: { subject: 7, description: 'Test it' } }]
     const set = await turn(t, [calls(createTask('Build it')), calls(createTask('Ship it')), ...broken.map(each => calls(each)), says('Merged.')], { tasks: 'task' })
     assert.equal(refusals(set), broken.length)
-    await set.session.reads(`${ROW.left} ○ Build it ○ Ship it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it ○ Ship it')
   })
 
   test('a task a hook refuses to complete stays open', async t => {
@@ -613,7 +653,8 @@ describe('live strip', { concurrency: 8 }, () => {
     const files = { 'refuse.cjs': "process.stderr.write('the tests are red')\nprocess.exit(2)\n", '.claude/settings.json': JSON.stringify({ hooks }) }
     const set = await turn(t, [calls(createTask('Build it')), calls(updateTask('1', 'completed')), says('Merged.')], { tasks: 'task', files })
     assert.ok(set.model.asked.some(request => JSON.stringify(request.messages).includes('the tests are red')), 'the hook refused')
-    await set.session.reads(`${ROW.left} ○ Build it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('○ Build it')
   })
 
   test('a plan call the desktop refuses moves no step', async t => {
@@ -621,12 +662,16 @@ describe('live strip', { concurrency: 8 }, () => {
     const items = [{ content: 'Build it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }]
     const set = await turn(t, [plan({ items }), plan({ items: 'all', advance: true }), says('Merged.')], { planTool: true, allow: 'mcp__ccd_turn__update_plan' })
     assert.equal(refusals(set), 1)
-    await set.session.reads(`${ROW.left} ▶ Build it ○ Test it`)
+    await set.session.reads(ROW.left)
+    await set.session.moves('▶ Build it ○ Test it')
   })
 
   test('a long list keeps the current step and counts the rest', async t => {
     const set = await turn(t, [calls(todos(...[1, 2, 3, 4, 5, 6].map(n => [`Step ${n}`, n === 4 ? 'in_progress' : 'pending'])))])
-    await set.session.reads(`${ROW.working} ▶ Step 4 ○ Step 5 +4 more`, { ...WORKING, rows: 4 })
+    await set.session.reads(ROW.working, { ...WORKING, rows: 4 })
+    await set.session.moves('○ First part ▶ Next part ○ Last part', { rows: 4 })
+    const open = restIn(await set.session.pressKey('move:', 1))
+    assert.ok(open.includes('▶ Step 4'), open)
   })
 
   test("a helper's steps stay off the list", async t => {
@@ -635,7 +680,8 @@ describe('live strip', { concurrency: 8 }, () => {
     set.model.script('SUB1', [calls(todos(['A step of the helper', 'in_progress'])), says('Traced.')])
     await set.session.ask(REQUEST)
     assert.ok(set.model.asked.some(request => /SUB1.*Todos have been modified/.test(JSON.stringify(request.messages))), 'the helper wrote its own list')
-    await set.session.reads(`${ROW.working} ▶ Build it`, WORKING)
+    await set.session.reads(ROW.working, WORKING)
+    await set.session.moves('▶ Build it')
   })
 
   const done = async (t, options = {}) => {
@@ -661,15 +707,17 @@ describe('live strip', { concurrency: 8 }, () => {
   test('a refused Archive says why', refused)
 
   const rowsDrawn = tree => {
-    const texts = nodesOf(tree).filter(node => node.type === 'Text')
+    const withoutMoves = node => (Array.isArray(node) ? node.filter(each => each?.props?.key !== 'moves').map(withoutMoves) : node?.children ? { ...node, children: withoutMoves(node.children) } : node)
+    const rest = withoutMoves(tree)
+    const texts = nodesOf(rest).filter(node => node.type === 'Text')
     assert.ok(texts.every(node => Number.isInteger(node.props?.maxLines) && node.props.maxLines >= 1))
-    return buttonsIn(tree).length + texts.reduce((rows, node) => rows + node.props.maxLines, 0)
+    return buttonsIn(rest).length + texts.reduce((rows, node) => rows + node.props.maxLines, 0) + (movesIn(tree) ? 2 : 0)
   }
 
   const finishedSteps = async (t, archiveTool) => {
     const steps = calls(todos(['Build it', 'completed'], ['Test it', 'completed'], ['Ship it', 'completed']))
     const set = await turn(t, [steps, says('Merged.')], { allow: 'TodoWrite,mcp__ccd_session_mgmt__archive_session', archiveTool })
-    await set.session.reads(`${ROW.done} ✓ Build it ✓ Test it ✓ Ship it Archive`)
+    await set.session.reads(`${ROW.done} Archive`)
     return set
   }
 

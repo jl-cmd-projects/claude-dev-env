@@ -117,14 +117,21 @@ Headline(isWorking) ==
 Done == ~NeedsPerson /\ waits = 0 /\ outcome = "done" /\ \A n \in Shown : steps[n].status = "completed"
 AllFinished == \A n \in Nonblank : steps[n].status = "completed"
 HasCurrent == \E n \in DOMAIN steps : InProgress(steps[n])
-CurrentOnScreen == \E n \in Shown : InProgress(steps[n])
+IsOpen(s) == s.text # "" /\ s.status # "completed"
+MoveMark(n, isWorking) ==
+  IF isWorking /\ ((HasCurrent /\ InProgress(steps[n])) \/ (~HasCurrent /\ n = FirstWith(steps, IsOpen)))
+  THEN "now"
+  ELSE IF steps[n].status = "completed" THEN "done"
+  ELSE "planned"
 
 QuestionNeverHidden == owed => ask # ""
 NothingShownTwice == \A m, n \in Shown : m # n => steps[m].text # steps[n].text
 DoneNeverWithUnfinished == Done => AllFinished
 DoneOnlyWhenJudged == Done => waits = 0 /\ outcome = "done"
 OneCurrentStep == Cardinality({n \in DOMAIN steps : InProgress(steps[n])}) <= 1
-CurrentStepShown == HasCurrent => CurrentOnScreen
+CurrentStepShown ==
+  /\ HasCurrent => \E n \in Nonblank : InProgress(steps[n]) /\ MoveMark(n, TRUE) = "now"
+  /\ \A n \in Nonblank : MoveMark(n, FALSE) # "now"
 PersonBeforeStuck == (owed \/ held) => \A w \in BOOLEAN : Headline(w) = "needs"
 StuckOnlyWhileWorking ==
   /\ Headline(FALSE) # "stuck"

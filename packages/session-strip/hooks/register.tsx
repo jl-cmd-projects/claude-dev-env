@@ -276,7 +276,6 @@ export const register: Register = on => {
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
-    const isFooter = (tone: Line['tone']): boolean => tone === 'archive' || tone === 'told'
     const drawLine = (line: Line) =>
       line.tone === 'archive' ? (
         <Button key="archive" label={line.text} onPress={() => archive($)} />
@@ -293,7 +292,7 @@ export const register: Register = on => {
           </Text>
         </Button>
       ) : (
-        <Text bold={line.tone === 'headline'} dimColor={line.tone === 'step'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
+        <Text bold={line.tone === 'headline'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
           {line.text}
         </Text>
       )
@@ -303,9 +302,8 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {lines.filter(line => isHeader(line.tone)).map(drawLine)}
         {hasMoves && movesRow(table, opening)}
-        {lines.filter(line => !isHeader(line.tone) && !isFooter(line.tone)).map(drawLine)}
         {hasMoves && openMove(table, opening)}
-        {lines.filter(line => isFooter(line.tone)).map(drawLine)}
+        {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
         {below}
       </Box>
     )
