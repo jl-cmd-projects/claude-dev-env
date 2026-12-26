@@ -164,3 +164,27 @@ def test_should_tell_whether_a_checkout_was_attached_late(
         nested_project_hooks_catch_up.is_late_attached(payload, tmp_path / "alpha")
         is is_expected_late
     )
+
+
+def test_should_write_log_and_done_when_catch_up_runner_hits_unexpected_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    session_directory = tmp_path / "session"
+    beta_checkout = _make_quiet_checkout(session_directory, "beta")
+    payload = {"session_id": "session-runner-crash", "hook_event_name": "PreToolUse"}
+
+    def crash_start_hooks(*_all_args: object) -> list[object]:
+        raise RuntimeError("runner crashed unexpectedly")
+
+    monkeypatch.setattr(nested_project_hooks_catch_up, "_start_hooks", crash_start_hooks)
+
+    nested_project_hooks_catch_up.run_catch_up(
+        session_directory, "session-runner-crash", beta_checkout, False
+    )
+
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-runner-crash")
+    assert nested_project_hooks_catch_up.is_started(payload, beta_checkout)
+    assert "runner crashed unexpectedly" in (state_directory / "beta.log").read_text(
+        encoding="utf-8"
+    )
