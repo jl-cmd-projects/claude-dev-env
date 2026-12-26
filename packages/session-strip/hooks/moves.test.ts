@@ -630,3 +630,22 @@ test('a carried paused task resumed on a follow-up turn keeps the active move ma
   expect(nowMoves[0]?.steps.some(step => step.id === 'task:1')).toBe(true)
   expect(movesOf(journal, false).filter(move => move.mark === 'now')).toHaveLength(0)
 })
+
+test('a paused step in hand keeps the active move mark after an interjection when no fresh step arrives', () => {
+  const pausedCarried = run([
+    { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }] },
+    { kind: 'interjected', goal: 'Switch focus' },
+  ])
+  const pausedNow = movesOf(pausedCarried, true).filter(move => move.mark === 'now')
+  expect(pausedNow).toHaveLength(1)
+  expect(pausedNow[0]?.steps.some(step => step.id === 'task:1')).toBe(true)
+
+  const freshLead = run([
+    { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }] },
+    { kind: 'interjected', goal: 'Switch focus' },
+    { kind: 'taskChanged', id: '2', title: 'Test checkout', status: 'pending', isHelper: false },
+  ])
+  const freshNow = movesOf(freshLead, true).filter(move => move.mark === 'now')
+  expect(freshNow).toHaveLength(1)
+  expect(freshNow[0]?.steps.some(step => step.id === 'task:2')).toBe(true)
+})
