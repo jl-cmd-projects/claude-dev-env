@@ -21,8 +21,6 @@ flowchart TD
 
 ## The goal
 
-Discipline: agent context compaction, measured with behavior evaluation.
-
 After a compaction, a Codex worker recovers the user's wording before it decides what to change. Invariant: Claude sessions keep their existing compact payload.
 
 ## Open route

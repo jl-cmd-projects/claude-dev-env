@@ -1,19 +1,21 @@
-# Sample handoff
+# Sample handoffs
 
-Fill in the receiving `{app}` and adapt the location and tools to the destination. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
+Use the repository shape for code and repository tasks, and the non-repository shape for work outside a repository.
+
+## Repository handoff sample
 
 ````markdown
 ## What this does
 
-The weekly report export writes every row. Today it stops after the first page.
+Every invoice upload shows the uploaded receipt cleanly and saves without losing attachments. Today large receipts fail silently while showing a saved badge.
 
 ```mermaid
 %%{init: {"themeVariables": {"fontSize": "13px"}, "flowchart": {"wrappingWidth": 260, "padding": 6, "nodeSpacing": 24, "rankSpacing": 22, "diagramPadding": 4}}}%%
 flowchart TD
-  A[Export stops after page one] --> B[Find where later pages are dropped]
-  B --> C{All 118 rows in the file?}
+  A[Large receipts fail silently on upload] --> B[Fix upload handling across all receipt forms]
+  B --> C{Live browser flows and checks pass?}
   C -- no --> B
-  C -- yes --> D[Open the pull request]
+  C -- yes --> D[Merge pull request to main]
   classDef step fill:#dbeafe,color:#1e3a8a
   classDef ask fill:#ede9fe,color:#4c1d95
   classDef done fill:#dcfce7,color:#14532d
@@ -26,42 +28,88 @@ flowchart TD
 
 ## The goal
 
-Discipline: batch data export, paginated reads.
+Fix the whole class of silent receipt upload failures across the accounting web app so every receipt upload screen saves valid files reliably and shows clear error messages when an upload fails.
 
-`report.py --export --week <n>` writes one CSV row per active record. Invariant: the column order of `week-<n>.csv` holds.
+Hard boundaries:
+- Keep existing receipt file naming and storage paths unchanged.
+- Keep scope bounded to receipt upload and preview flows; leave ledger posting and payroll screens untouched.
+- Leave one single source of truth for receipt upload handling with zero duplicate or conflicting handlers, docs, or rules.
 
 ## Open route
 
-I can replace the implementation. Resume in `{app}` on the local desktop. The lead needs a shell and GitHub access, the test worker needs the fixture sandbox and the reviewer needs the combined diff. Check worker slots and inherited effort at launch. Verify settings at dispatch. Time each row from its start.
-
-| Owner and start | Model | Effort | First proof | Finish |
-| --- | --- | --- | --- | --- |
-| Lead at resume | {model} | {effort} | 2 min, reproduce truncation | 5 min, isolate page boundary |
-| Test worker at resume, tests only | {model} | {effort} | 3 min, failing fixture | 10 min, order and count assertions |
-| Lead after diagnosis, reader only | {model} | {effort} | 4 min, next page read | 15 min, both cases pass with worker tests |
-| Fresh reviewer on combined diff | {model} | {effort} | 4 min, boundary check | 15 min, findings returned to lead |
-| Lead after resolving findings | {model} | {effort} | 2 min, verify head | 5 min, open PR and check CI status |
-
-Recheck pending CI every 5 minutes until green. On a missed target, investigate within 2 minutes and revise the estimate.
-
-Within 5 minutes of resume, check [Models](https://artificialanalysis.ai/leaderboards/models) for Engineering, Frontier Code, context and derived USD/task per Intelligence Index point. Check [Coding Agents](https://artificialanalysis.ai/agents/coding-agents) for solve rate, minutes and USD/task at matching effort and harness. Record version and UTC date. Leave missing data unknown and test on the CSV fixtures.
-
-One pagination PR from `fix/export-pagination` to `main`, aiming for 100 changed lines including tests. Keep formatting changes out. Revert the PR to restore the old reader. Verify the open PR and green checks at the pushed head.
+The next session owns how to design, build, verify, and land the fix from `origin/main` while honoring every hard boundary.
 
 ## Where it stands
 
-`python report.py --export --week 42` writes 50 of 118 rows, measured on one run at commit `abc1234`. It prints `Exported 50 rows, 0 errors` and exits 0. Failure mode of the measurement: a single sample, n=1.
+- Repository `example/books-web` on `origin/main` at `8a1d302`, 0 open pull requests.
+- Local reproduction on `/expenses/new` (1 run with a 6 MB PDF): clicking Upload returns HTTP 413 and still displays the green "Saved" badge.
+- Two sibling screens (Vendor Bills, Reimbursements) reuse the same upload widget with separate click handlers.
 
 ## What I built and tried
 
-- Branch `fix/export-pagination`, base `main`, head `abc1234`, pushed, no pull request.
-- Failure mode: silent truncation at the first page boundary. The reader stops after one page of 50 rows.
-- `PAGE_SIZE` raised from 50 to 500: 118 of 118 rows for week 42, and `test_export_large_week` fails at 501 rows.
+- Pushed branch `fix/receipt-upload-errors` from `main` at `8a1d302` with no code changes yet; only the failing reproduction is confirmed.
 
 ## Done when
 
-- `test_export_all_pages` passes on a 501-row fixture.
-- The pull request is open against `main` with green CI.
+- Receipt uploads save valid files and display clear error feedback across Expenses, Vendor Bills, Reimbursements, and unseen file sizes or types.
+- One shared upload path owns the behavior with zero duplicate or conflicting handlers or docs left in the repository.
+- Proven in practice through passing automated checks and live browser walkthroughs with screenshots of every affected upload screen and error state.
+- Pull request is merged into `main` with all checks green.
+
+</details>
+````
+
+## Non-repository handoff sample
+
+````markdown
+## What this does
+
+Our team gets one clear moving-company choice for next month's office move. Budget limits and weekend scheduling stay protected.
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "13px"}, "flowchart": {"wrappingWidth": 260, "padding": 6, "nodeSpacing": 24, "rankSpacing": 22, "diagramPadding": 4}}}%%
+flowchart TD
+  A[Two of three mover bids collected] --> B[Finish mover comparison]
+  B --> C{Choice fits budget and weekend window?}
+  C -- no --> B
+  C -- yes --> D[Deliver moving recommendation]
+  classDef step fill:#dbeafe,color:#1e3a8a
+  classDef ask fill:#ede9fe,color:#4c1d95
+  classDef done fill:#dcfce7,color:#14532d
+  class A,B step
+  class C ask
+  class D done
+```
+
+<details><summary>Full detail</summary>
+
+## The goal
+
+Compare commercial movers across packing, insurance, and weekend scheduling so the team picks one reliable mover for next month's office relocation.
+
+Hard boundaries:
+- Total moving spend stays under $8,500 including insurance.
+- Moving happens on a Saturday or Sunday with zero weekday office downtime.
+- Keep scope bounded to selecting the moving vendor; leave furniture purchasing and lease negotiations out.
+
+## Open route
+
+The next session owns how to gather the remaining bid, compare the three options, and write the final recommendation while keeping every hard boundary intact.
+
+## Where it stands
+
+- Inventoried 42 workstations and 6 server racks for the move.
+- Written bids collected from Metro Movers ($7,400, Saturday slot open) and Swift Haul ($8,200, insurance certificate pending).
+- Peak Commercial bid is still pending. Notes and quotes sit in `/tmp/office-move-bids.md`.
+
+## What I built and tried
+
+- Built the initial two-mover comparison draft in `/tmp/office-move-bids.md`; no final recommendation is written yet.
+
+## Done when
+
+- All three movers are compared side by side on total insured cost, weekend availability, and server-rack handling.
+- One clear recommendation with booking risks and confirmation steps is delivered within the $8,500 budget and zero-weekday-downtime boundary.
 
 </details>
 ````
