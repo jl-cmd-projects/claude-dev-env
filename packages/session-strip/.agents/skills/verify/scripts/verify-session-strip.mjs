@@ -91,7 +91,15 @@ function stepsFor(feature) {
         cwd: REPO_ROOT,
         shell: false,
     });
-    const map = {
+    const dedupeSteps = steps => {
+        const seen = new Set();
+        return steps.filter(step => {
+            if (seen.has(step.id)) return false;
+            seen.add(step.id);
+            return true;
+        });
+    };
+    const features = {
         validate: [validate],
         inventory: [inventory],
         plugin: [validate, plugin],
@@ -112,17 +120,11 @@ function stepsFor(feature) {
             validate,
             e2e('e2e-secrets', 'secrets.e2e.mjs', 'a password in a step and in the closing message reaches neither the row nor the small model'),
         ],
-        all: [
-            validate,
-            inventory,
-            plugin,
-            e2e('e2e-status', 'states.e2e.mjs', 'before any work it reads ready|a running turn reads working'),
-            e2e('e2e-moves', 'moves.e2e.mjs', 'three moves show the current one and the goal'),
-            e2e('e2e-press', 'moves.e2e.mjs', 'every move opens and closes at every width and the row keeps its words on desktop'),
-            e2e('e2e-secrets', 'secrets.e2e.mjs', 'a password in a step and in the closing message reaches neither the row nor the small model'),
-        ],
     };
-    return map[feature] ?? null;
+    if (feature === 'all') {
+        return dedupeSteps([...features.plugin, ...features.status, ...features.moves, ...features.press, ...features.secrets]);
+    }
+    return features[feature] ?? null;
 }
 
 function runFeature(feature, outDir) {
@@ -141,11 +143,13 @@ function runFeature(feature, outDir) {
     mkdirSync(evidenceDir, { recursive: true });
     writeFileSync(join(evidenceDir, 'doctor.json'), JSON.stringify(doctor, null, 2));
     const results = [];
+    const stepEnv = { ...process.env, TMPDIR: scratchDir, TEMP: scratchDir, TMP: scratchDir };
     try {
         for (const step of steps) {
             const started = Date.now();
             const ran = spawnSync(step.command, step.args, {
                 cwd: step.cwd,
+                env: stepEnv,
                 encoding: 'utf8',
                 shell: step.shell,
                 maxBuffer: 1 << 26,
@@ -167,7 +171,7 @@ function runFeature(feature, outDir) {
             console.log(`${isPassed ? 'PASS' : 'FAIL'} ${step.id} (${durationMs}ms) -> ${logFile}`);
         }
     } finally {
-        rmSync(scratchDir, { recursive: true, force: true });
+        rmSync(scratchDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     const isAllPassed = results.every(item => item.passed);
     const summary = {

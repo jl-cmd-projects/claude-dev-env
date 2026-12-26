@@ -129,6 +129,62 @@ export function findActiveMovePoint(image, edgeColor) {
     return { x: Math.min(width - 10, maxGlyphX + 40), y: Math.round((minGlyphY + maxY) / 2) };
 }
 
+function dominantBackground({ pixels, width }, { first, last }) {
+    const buckets = new Map();
+    for (let y = first; y <= last; y += 1) {
+        for (let x = 0; x < width; x += 2) {
+            const at = (y * width + x) * 3;
+            const rgb = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            const key = ((rgb[0] >> 3) << 10) | ((rgb[1] >> 3) << 5) | (rgb[2] >> 3);
+            const entry = buckets.get(key) ?? { count: 0, sum: [0, 0, 0] };
+            entry.count += 1;
+            entry.sum[0] += rgb[0];
+            entry.sum[1] += rgb[1];
+            entry.sum[2] += rgb[2];
+            buckets.set(key, entry);
+        }
+    }
+    let best = { count: 0, sum: [0, 0, 0] };
+    for (const entry of buckets.values()) if (entry.count > best.count) best = entry;
+    return best.count > 0 ? best.sum.map(total => Math.round(total / best.count)) : [0, 0, 0];
+}
+
+function asksForHue(asked) {
+    for (const key of asked.keys()) {
+        if (key === EMOJI_MARK) return true;
+        const name = key.startsWith('bar ') ? key.slice(4) : key;
+        const rgb = rgbOf(name);
+        if (rgb && chromaOf(rgb) >= HUED) return true;
+    }
+    return false;
+}
+
+/** Checks that a dark-mode capture renders visible band content (and hued pixels when asked) between the observer borders. */
+export function judgeDarkBand(tree, image, edgeColor) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return ['dark: the app drew no band above the message box in dark mode'];
+    const { asked, problems } = countAsked(tree);
+    if (asked.size === 0) return [...problems.map(each => `dark: ${each}`), 'dark: the mod asked for nothing this check can count'];
+    const background = dominantBackground(image, band);
+    const { pixels, width } = image;
+    let foregroundPixels = 0;
+    let huedPixels = 0;
+    for (let y = band.first; y <= band.last; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+            const at = (y * width + x) * 3;
+            const rgb = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            const contrast = Math.max(Math.abs(rgb[0] - background[0]), Math.abs(rgb[1] - background[1]), Math.abs(rgb[2] - background[2]));
+            if (contrast < 28) continue;
+            foregroundPixels += 1;
+            if (chromaOf(rgb) >= HUED) huedPixels += 1;
+        }
+    }
+    const issues = [];
+    if (foregroundPixels < SMALLEST_MARK * 2) issues.push('dark: the band between the observer borders is blank');
+    if (asksForHue(asked) && huedPixels < SMALLEST_MARK) issues.push('dark: the band shows no colored marks or bars in dark mode');
+    return issues;
+}
+
 /** Groups the marked pixels that sit within `reach` of each other. `isJoined` can keep two neighbors apart. */
 function groups(marked, width, reach, isJoined = () => true) {
     const span = Array.from({ length: 2 * reach + 1 }, (_, index) => index - reach);
