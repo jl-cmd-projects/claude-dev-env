@@ -4027,6 +4027,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         const { created, updated, pruned } = summary.skills;
         const staleClause = pruned > 0 ? `, ${pruned} stale moved aside` : '';
         console.log(`  skills: ${created + updated} files (${created} new, ${updated} updated${staleClause})`);
+        console.log('  ChatGPT cloud skills require separate account setup: npx claude-dev-env@latest --cloud-plugin');
     }
     if (stalePrunedTotal > 0) {
         console.log(`  stale files moved aside: ${stalePrunedTotal} across managed roots, kept under ${PRUNED_SKILLS_BACKUP_DIRECTORY_NAME}/${basename(currentRunBackupRoot())}`);
@@ -4394,6 +4395,8 @@ ${PACKAGE_NAME} - Claude Code development standards installer
 
 Usage:
   npx ${PACKAGE_NAME}              Install everything into the main default root
+  npx ${PACKAGE_NAME} --cloud-plugin  Install and check the private skills plugin on the signed-in Codex account
+  npx ${PACKAGE_NAME} --cloud-plugin --export DIR  Write a skills plugin to a new folder without uploading it
   npx ${PACKAGE_NAME} --update     Full install: copy the package over the prior install, then prune files it no longer ships
   npx ${PACKAGE_NAME} --only X     Install specific groups
   npx ${PACKAGE_NAME} --target DIR Install into DIR instead of ~/.claude (overrides CLAUDE_CONFIG_DIR)
@@ -4573,6 +4576,14 @@ if (invokedAsEntryPoint(import.meta.url, process.argv[1])) {
     const rawArgs = process.argv.slice(2);
     if (rawArgs.includes('--help') || rawArgs.includes('-h')) {
         printHelp();
+    } else if (rawArgs.includes('--cloud-plugin')) {
+        try {
+            const { setupCloudPlugin } = await import('./cloud-package.mjs');
+            await setupCloudPlugin(rawArgs, PACKAGE_ROOT, collectFiles);
+        } catch (error) {
+            console.error(`Cloud plugin setup failed: ${error.message}`);
+            process.exitCode = 1;
+        }
     } else {
         let targetSelection;
         try {
