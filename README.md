@@ -23,9 +23,10 @@ ChatGPT checks the branch daily. Skill edits can arrive before an npm
 release. For the last sync report or **Sync now**, open **Admin → Plugins →
 Marketplaces** and select **Claude Dev Environment skills**.
 
-To check delivery, start a fresh cloud chat and search the skill picker
-for `claude-dev-env:cleanup` and `claude-dev-env:target-sweep`. Ask the
-agent to read both through the hosted catalog without running them.
+Check delivery with a member account that has no private snapshot of this
+plugin. In a fresh cloud chat, ask the agent to read `claude-dev-env:cleanup`
+and `claude-dev-env:target-sweep` from the hosted catalog without running
+them. Compare both files with the revision you synced.
 
 #### Private snapshot without automatic updates
 
