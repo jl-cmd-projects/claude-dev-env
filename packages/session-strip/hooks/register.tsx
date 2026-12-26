@@ -6,6 +6,7 @@ import type { BottomAction, Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
 import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf, statusPanel } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
+import { finishedMoves, movesOf } from './moves.ts'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
 import { CLOSED, ROWS_PER_PAGE, drillFrom, pressHalted, pressNeeds, pressStuck, pressWaiting } from './drill.ts'
@@ -329,6 +330,8 @@ export const register: Register = on => {
     const remaining = stands === 'left' || stands === 'stopped' ? hiddenAgain(current).steps.filter(step => step.content && step.status !== 'completed').map(step => step.content) : []
     const activePanel = scene.drill.panel === 'waiting' && waited.length > 0 ? { kind: 'waiting' as const, items: waited } : scene.drill.panel === 'halted' && remaining.length > 0 ? { kind: 'halted' as const, items: remaining } : null
     const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
+    const moves = wantsMoves ? (stands === 'done' ? finishedMoves(journal) : movesOf(journal, e.props.isWorking)) : []
+    scene = { ...scene, moves }
     const isDoingRepeated = wantsMoves && isDoingInMoves(scene, rawDoing)
     const doingForMoves = isDoingRepeated ? '' : rawDoing
     scene = { ...scene, doing: doingForMoves }

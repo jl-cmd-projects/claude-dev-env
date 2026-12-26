@@ -22,7 +22,12 @@ function labelOfPart(actions: readonly Action[]): string {
 
 export function partsOf(actions: readonly Action[]): Part[] {
   const held = new Map<string, Action[]>()
-  for (const action of actions) held.set(partIdOf(action), [...(held.get(partIdOf(action)) ?? []), action])
+  for (const action of actions) {
+    const id = partIdOf(action)
+    const list = held.get(id)
+    if (list) list.push(action)
+    else held.set(id, [action])
+  }
   return [...held].map(([id, own]) => ({ id, label: labelOfPart(own), actions: own }))
 }
 
