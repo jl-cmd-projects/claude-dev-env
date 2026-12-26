@@ -210,6 +210,19 @@ holds('while working, the move holding the current step is marked, and never whe
   }
 })
 
+test('a paused step returned to currentStepId stays marked as the current move', () => {
+  const { strip, journal } = both([
+    { kind: 'tasksFound', tasks: [{ id: '2', title: '', status: 'in_progress' }, { id: '1', title: 'Build', status: 'in_progress' }] },
+    { kind: 'taskChanged', id: '2', title: 'Build', status: 'pending', isHelper: false },
+  ])
+  const current = strip.steps.find(step => step.status === 'in_progress' && step.content !== '')
+  assert.equal(current?.id, 'task:1')
+  const nowMoves = movesOf(journal, true).filter(move => move.mark === 'now')
+  assert.equal(nowMoves.length, 1)
+  assert.ok(nowMoves[0].steps.some(step => step.id === 'task:1'))
+  assert.equal(movesOf(journal, false).filter(move => move.mark === 'now').length, 0)
+})
+
 holds('steps stay well formed after any history and any list', fc.tuple(history, items), ([events, listed]) => {
   const numbered = listed.map((item, index) => ({ ...item, id: `plan:${index}` }))
   for (const { steps } of [after(events), reduce(after(events), { kind: 'listed', items: numbered })]) wellFormed(steps)

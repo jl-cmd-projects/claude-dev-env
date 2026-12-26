@@ -54,6 +54,8 @@ const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBac
 
 const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
 
+export const hasOpenMove = (scene: Scene): boolean => movesIn(scene).some(each => isOpen(scene.drill, each.id, each.isPlan))
+
 export const moveOf = (scene: Scene, actionId: string): { id: string; isPlan: boolean } | undefined =>
   movesIn(scene).find(move => move.steps.some(step => step.actions.some(action => action.id === actionId)))
 

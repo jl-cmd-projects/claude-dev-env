@@ -1098,3 +1098,40 @@ test('pressing a move still opens its steps when status and moves exactly fill m
   await idleFit.press({ key: 'close' })
   await idleFit.unmount()
 })
+
+test('a stale open move id at exact-fit height keeps the now line and goal visible', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Fix the signup form on phones.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Fix the signup form on phones.', turnId: 't1' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Rebuild the form', status: 'pending' },
+      { content: 'Tell the team', status: 'pending' },
+    ],
+  } as never)
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 4, bodyColumns: 120 } })
+  await ui.press({ key: 'move:2' })
+  expect((await ui.find({ key: 'step:todo:3' }))?.props.label).toBe('Tell the team')
+  expect(await ui.find({ type: 'Text', text: /Finding bug/ })).toBe(undefined)
+
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Find the bug', status: 'in_progress' },
+      { content: 'Rebuild the form', status: 'pending' },
+    ],
+  } as never)
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /Finding bug/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⚑ Fix the signup form on phones/ })).toBeDefined()
+  await ui.unmount()
+})

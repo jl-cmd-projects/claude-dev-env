@@ -1,5 +1,6 @@
 import type { Action, Journal } from '../types'
 import { specificWords } from './plain.ts'
+import { isSetAside } from './steps.ts'
 import { STEP_WORDS, actionsOf, givenName, planOf, stepsOf } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
@@ -28,8 +29,11 @@ export function needsMoves(journal: Journal): boolean {
   return planOf(journal).some(step => !moved.has(step.id))
 }
 
-function currentIn(steps: readonly StepView[]): number {
-  const underWay = steps.findIndex(step => step.status === 'in_progress')
+const isCurrent = (step: StepView, currentStepId: string): boolean =>
+  step.status === 'in_progress' || (step.status === 'paused' && step.id === currentStepId)
+
+function currentIn(steps: readonly StepView[], currentStepId = ''): number {
+  const underWay = steps.findIndex(step => isCurrent(step, currentStepId))
   return underWay === -1 ? steps.findIndex(step => step.status !== 'completed') : underWay
 }
 
@@ -81,7 +85,8 @@ function plannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   const isNew = (step: StepView): boolean => planIds.has(step.id) && !oldIds.has(step.id)
   const hasNew = steps.some(isNew)
   const inOrder = spans.flatMap(span => span.steps).filter(step => (hasNew && oldIds.size > 0 ? isNew(step) : isCounted(step) && (step.status === 'in_progress' || !oldIds.has(step.id))))
-  const current = inOrder.at(currentIn(inOrder))
+  const activeId = journal.steps.some(step => step.id === journal.currentStepId && step.status === 'paused' && !isSetAside(step)) ? journal.currentStepId : ''
+  const current = inOrder.at(currentIn(inOrder, activeId))
   const labels = spans.reduce<string[]>((taken, span, index) => [...taken, (taken.includes(span.label) ? '' : span.label) || namedFrom(span.steps, [isNew, step => planIds.has(step.id)], taken) || partName(index, spans.length)], [])
   return spans.map((span, index) => ({
     id: String(index),
@@ -141,7 +146,7 @@ function unplannedMoves(journal: Journal, isWorking: boolean): MoveView[] {
   return actNames(journal).map((label, index) => {
     const isFailed = failed[index] ?? false
     const steps = stepsOf(journal, held[index]).filter(step => step.actions.length > 0)
-    const move = { id: String(index), label, steps, currentId: steps.at(currentIn(steps))?.id ?? '', isFailed, isPlan: false }
+    const move = { id: String(index), label, steps, currentId: steps.at(currentIn(steps, journal.currentStepId))?.id ?? '', isFailed, isPlan: false }
     if (index === now && isWorking) return { ...move, mark: 'now' }
     if (index > now || isFailed) return { ...move, mark: 'planned', steps: allOpen(steps) }
     if (index === now) return { ...move, mark: 'planned', steps: leftOpen(steps) }

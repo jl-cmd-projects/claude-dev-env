@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
-import { moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
+import { hasOpenMove, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
@@ -274,7 +274,7 @@ export const register: Register = on => {
     let moveRows = wantsMoves ? rowsOf(scene) : 0
     let rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
-    if (hasMoves && scene.drill.moveId !== '' && e.props.maxRows - rowsHeld - moveRows < 1) {
+    if (hasMoves && hasOpenMove(scene) && e.props.maxRows - rowsHeld - moveRows < 1) {
       if (doing) {
         extras = { ...extras, doing: '' }
         full = view(current, e.props.isWorking, e.props.maxRows, extras)
