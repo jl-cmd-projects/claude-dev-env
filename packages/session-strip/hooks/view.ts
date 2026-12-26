@@ -20,7 +20,7 @@ const FAILED_GLYPH = '✕'
 const FILE_LABEL = /^(?:Read|Edit|Write) \S+$/
 const STATUS_WORD = /^(?:\d|(?:none|nothing|no|yes|thanks|thank you|let me|let's see|ok(?:ay)?|sounds good|ready|i'm|i've|we're|it's|that's|all|(?!(?:check|confirm|ensure|make|see|test|verify) )\w+(?: \w+)? (?:pass|fail|work)|still|waiting|done|paused|stopped|working|blocked|finished)\b)/i
 const FINISHING = 'Finishing up'
-const WORKING = 'Working on your request'
+export const WORKING = 'Working on your request'
 
 function workIn(actions: readonly Action[]): string {
   const countOf = (kind: ActionKind): number => actions.filter(action => action.kind === kind).length
