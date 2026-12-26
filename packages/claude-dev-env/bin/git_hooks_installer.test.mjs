@@ -899,3 +899,67 @@ test('generated pre-push shim enforces cleanup_push_gate end-to-end without cde.
         rmSync(temporaryRoot, { recursive: true, force: true });
     }
 });
+
+
+test('generated shim bounds git config and git rev-parse metadata queries with timeout=15 and fails open on timeout', () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        const shimContent = readFileSync(shimPath, 'utf8');
+        assert.match(
+            shimContent,
+            /\["git", "config", "--local", "--type=bool", "--get", "cde\.chainRepoHooks"\],[\s\S]*?timeout=15,\n\s*\)\n\s*except \(OSError, subprocess\.TimeoutExpired\):/,
+        );
+        assert.match(
+            shimContent,
+            /\["git", "rev-parse", "--show-toplevel"\],[\s\S]*?timeout=15,\n\s*\)\n\s*except \(OSError, subprocess\.TimeoutExpired\):/,
+        );
+        assert.match(
+            shimContent,
+            /return subprocess\.run\(\n\s*each_attempt,\n\s*input=stdin_bytes,\n\s*env=child_environment,\n\s*check=False,\n\s*\)\.returncode/,
+        );
+        if (process.platform === 'win32') {
+            return;
+        }
+        const fastShimPath = join(gitHooksDirectory, 'pre-commit-fast-timeout');
+        writeFileSync(fastShimPath, shimContent.replaceAll('timeout=15,', 'timeout=0.1,'), { mode: 0o755 });
+
+        const stallConfigBin = join(temporaryRoot, 'stall-config-bin');
+        mkdirSync(stallConfigBin);
+        writeFileSync(join(stallConfigBin, 'git'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+        const configStartedAt = Date.now();
+        const configStallRun = spawnSync(fastShimPath, [], {
+            cwd: temporaryRoot,
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${stallConfigBin}:${process.env.PATH}` },
+        });
+        assert.equal(configStallRun.status, 0, configStallRun.stderr);
+        assert.ok(Date.now() - configStartedAt < 5000);
+
+        const repositoryRoot = join(temporaryRoot, 'opted-in-repo');
+        initializeGitRepository(repositoryRoot);
+        const systemGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+        const stallRevParseBin = join(temporaryRoot, 'stall-rev-parse-bin');
+        mkdirSync(stallRevParseBin);
+        writeFileSync(
+            join(stallRevParseBin, 'git'),
+            `#!/bin/sh\nif [ "$1" = "rev-parse" ]; then exec sleep 30; fi\nexec "${systemGit}" "$@"\n`,
+            { mode: 0o755 },
+        );
+        const revParseStartedAt = Date.now();
+        const revParseStallRun = spawnSync(fastShimPath, [], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${stallRevParseBin}:${process.env.PATH}` },
+        });
+        assert.equal(revParseStallRun.status, 0, revParseStallRun.stderr);
+        assert.ok(Date.now() - revParseStartedAt < 5000);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});

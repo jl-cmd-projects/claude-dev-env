@@ -3,6 +3,7 @@ package githook
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +14,10 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
+
+var gitMetadataTimeout = 15 * time.Second
 
 const (
 	TargetRepoEnvVar  = "CLAUDE_VERIFICATION_TARGET_REPOSITORY"
@@ -287,8 +291,11 @@ func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate s
 }
 
 func repositoryTopLevel(cwd string) string {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	ctx, cancel := context.WithTimeout(context.Background(), gitMetadataTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
 	cmd.Dir = cwd
+	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	if err != nil {
 		return ""
@@ -297,8 +304,11 @@ func repositoryTopLevel(cwd string) string {
 }
 
 func repositoryOptedIntoHookChain(cwd string) bool {
-	cmd := exec.Command("git", "config", "--local", "--type=bool", "--get", ChainOptInKey)
+	ctx, cancel := context.WithTimeout(context.Background(), gitMetadataTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "config", "--local", "--type=bool", "--get", ChainOptInKey)
 	cmd.Dir = cwd
+	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(output)) == "true"
 }
