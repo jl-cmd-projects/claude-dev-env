@@ -182,6 +182,14 @@ TASK_LIST_NUDGE = (
     " turn ends, so the list shows only open work."
 )
 TASK_LIST_NUDGE_ONCE_MARKER_NAME = "tracking_nudge"
+FAULT_NOTE_ONCE_MARKER_NAME = "fault_note"
+FAULT_NOTE = (
+    "Whenever the user names a fault, even as a question, trace and fix it without asking."
+    " Generated output needs a step that prevents it and one that repairs it,"
+    " for every output of that kind; a code bug needs a fix and a test."
+    " Use the open pull request that holds the code."
+    " Steps: ~/.claude/docs/rule-guides/fault-reports.md. Any other question gets only an answer."
+)
 APOSTROPHE_CLASS = "['’]"
 ALL_PROMISED_REPORT_PATTERNS = tuple(
     re.compile(each_pattern, re.IGNORECASE)
