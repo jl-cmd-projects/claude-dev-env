@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session Strip</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#f8f8f6, #14171d);
+        --surface: light-dark(#ffffff, #1c2028);
+        --sunk: light-dark(#eceef1, #101319);
+        --ink: light-dark(#15191f, #eef1f5);
+        --muted: light-dark(#5c6573, #9aa4b2);
+        --line: light-dark(#d5dbe3, #2f3745);
+        --track: light-dark(#dce1e8, #2b3340);
+        --accent: light-dark(#1a56db, #7cb4ff);
+        --accent-wash: light-dark(#e8f0fe, #182942);
+        --done: light-dark(#0f6b3e, #6ee7a8);
+        --done-wash: light-dark(#e2f5ea, #122d1f);
+        --needs: light-dark(#9a5200, #f6c46d);
+        --needs-wash: light-dark(#fef2d8, #33250f);
+        --stuck: light-dark(#b42318, #ff9b92);
+        --stuck-wash: light-dark(#fde8e6, #381a18);
+        --popover-bg: light-dark(#181c24, #0b0e14);
+        --popover-ink: #f4f6f9;
+        --popover-muted: #b4becb;
+        --popover-border: light-dark(#2e3542, #3c4657);
+        --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --radius: 10px;
+        --bg: var(--color-background-primary, var(--paper));
+      }
+      :root[data-theme="light"] { color-scheme: light; }
+      :root[data-theme="dark"] { color-scheme: dark; }
+      * { box-sizing: border-box; min-width: 0; }
+      html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font: 400 13.5px/1.45 var(--sans); }
+      body { padding: 12px; }
+      button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+      button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }
+
+      .shell { display: grid; gap: 10px; max-width: 920px; margin-inline: auto; }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tabs {
+        display: inline-flex;
+        background: var(--sunk);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+      }
+      .tab {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tab[aria-selected="true"] {
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+      .badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 99px;
+        background: var(--accent-wash);
+        color: var(--accent);
+      }
+      .badge.alert { background: var(--needs-wash); color: var(--needs); }
+      .badge.stuck { background: var(--stuck-wash); color: var(--stuck); }
+      .meta-right { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+      .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--done); display: inline-block; }
+      .live-dot.working { background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+      @keyframes pulse { 50% { opacity: 0.3; } }
+
+      .strip-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+        display: grid;
+        gap: 9px;
+      }
+      .strip-card.tone-needs { border-color: var(--needs); }
+      .strip-card.tone-stuck { border-color: var(--stuck); }
+      .strip-card.tone-done { border-color: var(--done); }
+
+      .head-block { display: grid; gap: 3px; }
+      .headline-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .headline {
+        font-weight: 700;
+        font-size: 14px;
+        line-height: 1.35;
+        color: var(--ink);
+      }
+      .headline.tone-needs { color: var(--needs); }
+      .headline.tone-stuck { color: var(--stuck); }
+      .headline.tone-working { color: var(--accent); }
+      .headline.tone-done { color: var(--done); }
+      button.headline:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .doing-line { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ask-line {
+        font-size: 13px;
+        color: var(--needs);
+        background: var(--needs-wash);
+        border-radius: 7px;
+        padding: 6px 9px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .moves-area { display: grid; gap: 6px; }
+      .moves-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 10px 14px;
+      }
+      .move-col {
+        position: relative;
+        flex: 1 1 150px;
+        max-width: 240px;
+        display: grid;
+        gap: 4px;
+      }
+      .seg-bar {
+        display: flex;
+        gap: 2px;
+        height: 4px;
+        width: 100%;
+      }
+      .seg {
+        flex: 1 1 0;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--track);
+      }
+      .seg.done { background: var(--done); }
+      .seg.now { background: var(--accent); }
+      .move-btn {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+        padding: 2px 4px;
+        margin: -2px -4px;
+        border-radius: 5px;
+        max-width: 100%;
+      }
+      .move-btn:hover { background: var(--sunk); }
+      .move-btn.planned { color: var(--muted); font-weight: 500; }
+      .move-btn.open { color: var(--accent); }
+      .move-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mark-done { color: var(--done); flex: none; }
+      .mark-now { color: var(--accent); flex: none; }
+      .mark-planned { color: var(--muted); flex: none; }
+      .goal-pill {
+        font-size: 12.5px;
+        color: var(--muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding-bottom: 2px;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .popover-anchor { position: relative; display: inline-flex; align-items: center; }
+      .popover {
+        position: absolute;
+        left: 0;
+        bottom: calc(100% + 6px);
+        z-index: 40;
+        min-width: 160px;
+        max-width: 300px;
+        padding: 6px 9px;
+        border-radius: 7px;
+        background: var(--popover-bg);
+        color: var(--popover-ink);
+        border: 1px solid var(--popover-border);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+        font-size: 12px;
+        line-height: 1.35;
+        display: none;
+        pointer-events: none;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .popover .pop-sub { color: var(--popover-muted); margin-top: 2px; }
+      .move-col:hover > .popover,
+      .move-col:focus-within > .popover,
+      .popover-anchor:hover > .popover,
+      .popover-anchor:focus-within > .popover {
+        display: block;
+      }
+
+      .open-move {
+        border-top: 1px solid var(--line);
+        padding-top: 9px;
+        padding-left: 8px;
+        display: grid;
+        gap: 6px;
+      }
+      .step-block { display: grid; gap: 3px; }
+      .step-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .step-title-wrap { flex: 1 1 200px; }
+      .step-btn {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 500;
+        padding: 2px 4px;
+        margin: -2px -4px;
+        border-radius: 5px;
+      }
+      .step-btn:hover { background: var(--sunk); }
+      .step-btn.planned { color: var(--muted); }
+      .step-btn.open { font-weight: 600; color: var(--accent); }
+
+      .ribbon {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        flex: 0 1 auto;
+      }
+      .dot-wrap {
+        position: relative;
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        width: 28px;
+      }
+      .dot-wrap .popover { left: auto; right: 0; }
+      .dot-btn {
+        width: 28px;
+        height: 20px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12.5px;
+        border-radius: 4px;
+        font-family: var(--mono);
+      }
+      .dot-btn:hover { background: var(--sunk); }
+      .dot-btn.lit { font-weight: 700; background: var(--accent-wash); color: var(--accent); }
+      .dot-btn.faded { opacity: 0.42; }
+      .dot-bar {
+        width: 100%;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--track);
+      }
+      .dot-bar.passed { background: var(--done); }
+      .dot-bar.running { background: var(--accent); }
+      .dot-bar.failed { background: var(--stuck); }
+      .dot-bar.stopped { background: var(--muted); }
+      .dot-bar.faded { background: var(--track); }
+
+      .mini-btn {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 2px 7px;
+        border-radius: 5px;
+        border: 1px solid var(--line);
+        background: var(--sunk);
+      }
+      .mini-btn:hover { color: var(--ink); border-color: var(--accent); }
+
+      .lit-line {
+        padding-left: 18px;
+        font-size: 12.5px;
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      .learned-line { padding-left: 18px; font-size: 12px; color: var(--muted); }
+      .step-detail {
+        margin-left: 18px;
+        padding: 6px 10px;
+        border-left: 2px solid var(--line);
+        display: grid;
+        gap: 4px;
+        font-size: 12.5px;
+      }
+      .part-btn, .action-btn {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        padding: 2px 4px;
+        border-radius: 4px;
+      }
+      .part-btn:hover, .action-btn:hover { background: var(--sunk); }
+      .part-actions { padding-left: 16px; display: grid; gap: 2px; }
+      .outcome-passed { color: var(--done); }
+      .outcome-running { color: var(--accent); }
+      .outcome-failed { color: var(--stuck); }
+      .outcome-stopped { color: var(--muted); }
+
+      .open-footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-top: 2px;
+      }
+
+      .footer-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      .action-pill {
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 7px;
+        border: 1px solid var(--done);
+        background: var(--done-wash);
+        color: var(--done);
+      }
+      .action-pill:hover { filter: brightness(0.96); }
+      .action-pill.secondary {
+        border-color: var(--line);
+        background: var(--sunk);
+        color: var(--ink);
+      }
+      .notice { font-size: 12.5px; color: var(--needs); }
+
+      .overview-list { display: grid; gap: 8px; }
+      .overview-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 10px 12px;
+        display: grid;
+        gap: 6px;
+        width: 100%;
+      }
+      .overview-card:hover { border-color: var(--accent); }
+      .overview-card.tone-needs { border-color: var(--needs); }
+      .overview-card.tone-stuck { border-color: var(--stuck); }
+      .overview-card.archived { opacity: 0.68; }
+      .ov-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+      .ov-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ov-age { font-size: 11.5px; color: var(--muted); flex: none; }
+      .ov-moves { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .ov-move { flex: 1 1 110px; max-width: 180px; display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); }
+      .empty-state {
+        background: var(--surface);
+        border: 1px dashed var(--line);
+        border-radius: var(--radius);
+        padding: 20px;
+        text-align: center;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app" class="shell"></div>
+    <script>
+      const root = document.getElementById('app')
+      let seq = 1
+      let syncSeq = 0
+      let syncInFlight = false
+      let initialized = false
+      const pending = new Map()
+      const state = {
+        data: null,
+        viewMode: 'single',
+        activeConversationId: '',
+        busy: false,
+        error: '',
+      }
+
+      const STORAGE_KEY = 'session_strip_ui_cache_v1'
+      function saveUiCache() {
+        try {
+          window.sessionStorage?.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ viewMode: state.viewMode, activeConversationId: state.activeConversationId })
+          )
+        } catch {}
+      }
+      function loadUiCache() {
+        try {
+          const raw = window.sessionStorage?.getItem(STORAGE_KEY)
+          if (!raw) return
+          const parsed = JSON.parse(raw)
+          if (parsed?.viewMode === 'overview' || parsed?.viewMode === 'single') state.viewMode = parsed.viewMode
+          if (typeof parsed?.activeConversationId === 'string') state.activeConversationId = parsed.activeConversationId
+        } catch {}
+      }
+
+      function parseColorLuminance(value) {
+        if (typeof value !== 'string') return null
+        const raw = value.trim().toLowerCase()
+        let r, g, b
+        const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(raw)
+        if (hex) {
+          const d = hex[1]
+          if (d.length === 3 || d.length === 4) {
+            r = parseInt(d[0] + d[0], 16)
+            g = parseInt(d[1] + d[1], 16)
+            b = parseInt(d[2] + d[2], 16)
+          } else {
+            r = parseInt(d.slice(0, 2), 16)
+            g = parseInt(d.slice(2, 4), 16)
+            b = parseInt(d.slice(4, 6), 16)
+          }
+        } else {
+          const rgb = /^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)/.exec(raw)
+          if (!rgb) return null
+          r = Number(rgb[1]); g = Number(rgb[2]); b = Number(rgb[3])
+        }
+        if (![r, g, b].every(c => Number.isFinite(c) && c >= 0 && c <= 255)) return null
+        const lin = c => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+      }
+
+      function applyThemeVars(vars, theme) {
+        if (vars && typeof vars === 'object') {
+          for (const [k, v] of Object.entries(vars)) {
+            if (k.startsWith('--') && typeof v === 'string') document.documentElement.style.setProperty(k, v)
+          }
+        }
+        if (theme === 'dark' || theme === 'light') {
+          document.documentElement.setAttribute('data-theme', theme)
+          return
+        }
+        if (vars && typeof vars === 'object') {
+          const bg = vars['--color-background-primary'] || vars['--color-background-secondary']
+          const lum = parseColorLuminance(bg)
+          if (lum !== null) document.documentElement.setAttribute('data-theme', lum < 0.1791 ? 'dark' : 'light')
+        }
+      }
+
+      const rpc = (method, params) => new Promise((resolve, reject) => {
+        const id = seq++
+        pending.set(id, { resolve, reject })
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*')
+      })
+      const notify = (method, params) => window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*')
+
+      window.addEventListener('message', ev => {
+        if (ev.source !== window.parent) return
+        const msg = ev.data
+        if (!msg || typeof msg !== 'object') return
+        if (msg.id !== undefined && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id)
+          pending.delete(msg.id)
+          return msg.error ? reject(new Error(msg.error.message || 'RPC error')) : resolve(msg.result)
+        }
+        if (msg.method === 'ui/notifications/tool-result' && msg.params?.structuredContent) {
+          applyPayload(msg.params.structuredContent)
+        }
+        if (msg.method === 'ui/notifications/host-context-changed' && (msg.params?.styles?.variables || msg.params?.theme)) {
+          applyThemeVars(msg.params.styles?.variables, msg.params.theme)
+        }
+      })
+
+      function h(tag, attrs = {}, children = []) {
+        const el = document.createElement(tag)
+        for (const [k, v] of Object.entries(attrs)) {
+          if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v)
+          else if (k === 'className') { if (v) el.className = v }
+          else if (v !== undefined && v !== false) el.setAttribute(k, v === true ? '' : String(v))
+        }
+        for (const child of Array.isArray(children) ? children : [children]) {
+          if (child != null && child !== false) el.appendChild(typeof child === 'string' ? document.createTextNode(child) : child)
+        }
+        return el
+      }
+
+      function applyPayload(payload) {
+        if (!payload || typeof payload !== 'object' || !payload.current) return
+        syncSeq += 1
+        state.data = payload
+        state.error = ''
+        if (payload.viewMode === 'overview' || payload.viewMode === 'single') state.viewMode = payload.viewMode
+        if (payload.activeConversationId) state.activeConversationId = payload.activeConversationId
+        saveUiCache()
+        render()
+      }
+
+      async function callTool(name, args = {}) {
+        state.busy = true
+        try {
+          const res = await rpc('tools/call', { name, arguments: args })
+          if (res?.structuredContent) applyPayload(res.structuredContent)
+        } catch (err) {
+          state.error = String(err?.message || err)
+          render()
+        } finally {
+          state.busy = false
+        }
+      }
+
+      function dispatchAction(payload) {
+        const args = { ...payload }
+        if (state.activeConversationId && !args.conversationId) args.conversationId = state.activeConversationId
+        void callTool('session_strip_action', args)
+      }
+
+      function renderPopover(lines) {
+        if (!Array.isArray(lines) || lines.length === 0) return null
+        return h(
+          'div',
+          { className: 'popover', role: 'tooltip' },
+          lines.map((line, index) => h('div', { className: index > 0 ? 'pop-sub' : '' }, line))
+        )
+      }
+
+      function renderSegBar(marks) {
+        const list = Array.isArray(marks) && marks.length > 0 ? marks : ['planned']
+        return h('div', { className: 'seg-bar' }, list.map(mark => h('div', { className: `seg ${mark}` })))
+      }
+
+      function formatAge(iso) {
+        const ms = Date.now() - Date.parse(iso || '')
+        if (!Number.isFinite(ms) || ms < 0) return 'now'
+        const sec = Math.floor(ms / 1000)
+        if (sec < 60) return `${sec}s ago`
+        const min = Math.floor(sec / 60)
+        if (min < 60) return `${min}m ago`
+        const hr = Math.floor(min / 60)
+        return `${hr}h ago`
+      }
+
+      function renderRibbon(step) {
+        const ribbon = step.ribbon
+        if (!ribbon || (ribbon.tiles.length === 0 && !ribbon.hasEarlier)) return null
+        const nodes = []
+        if (ribbon.hasEarlier) {
+          nodes.push(h('button', { className: 'mini-btn', 'data-action': 'earlier-dots', onClick: () => dispatchAction({ action: 'showOlder' }) }, 'Earlier'))
+        }
+        for (const tile of ribbon.tiles) {
+          if (tile.kind === 'fold') {
+            nodes.push(h('button', { className: 'mini-btn', 'data-action': 'fold-run', onClick: () => dispatchAction({ action: 'foldRun', heldIds: tile.heldIds }) }, tile.label))
+            continue
+          }
+          const isDot = tile.kind === 'dot'
+          const cls = `dot-btn${tile.focus === 'lit' ? ' lit' : tile.focus === 'faded' ? ' faded' : ''}`
+          const barCls = `dot-bar ${tile.focus === 'faded' ? 'faded' : tile.outcome}`
+          const btn = h(
+            'button',
+            {
+              className: cls,
+              'data-action': isDot ? 'dot' : 'stack',
+              'data-id': tile.id,
+              onClick: () =>
+                isDot
+                  ? dispatchAction({ action: 'pressAction', actionId: tile.id })
+                  : dispatchAction({ action: 'pressRun', runId: tile.id, actionId: tile.lastActionId }),
+            },
+            tile.glyph
+          )
+          nodes.push(h('div', { className: 'dot-wrap popover-anchor' }, [btn, h('div', { className: barCls }), renderPopover(tile.hoverSummary)]))
+        }
+        return h('div', { className: 'ribbon' }, nodes)
+      }
+
+      function renderStepDetail(detail) {
+        if (!detail) return null
+        const nodes = []
+        if (detail.learned) nodes.push(h('div', { className: 'learned-line' }, detail.learned))
+        if (detail.empty) nodes.push(h('div', { style: 'color: var(--muted)' }, 'Nothing yet'))
+        if (detail.hasEarlierParts) {
+          nodes.push(h('button', { className: 'mini-btn', onClick: () => dispatchAction({ action: 'showOlder' }) }, 'Earlier'))
+        }
+        for (const part of detail.parts || []) {
+          const partBtn = h(
+            'button',
+            {
+              className: 'part-btn',
+              'data-action': 'part',
+              'data-part-id': part.id,
+              onClick: () =>
+                part.singleActionId
+                  ? dispatchAction({ action: 'pressAction', actionId: part.singleActionId })
+                  : dispatchAction({ action: 'pressPart', partId: part.id }),
+            },
+            [h('span', { className: `outcome-${part.outcome}` }, part.glyph), h('span', {}, `${part.label}${part.isOpen ? ' ▾' : ''}`)]
+          )
+          nodes.push(partBtn)
+          if (part.isOpen) {
+            const sub = []
+            if (part.hasEarlierActions) {
+              sub.push(h('button', { className: 'mini-btn', onClick: () => dispatchAction({ action: 'showOlder' }) }, 'Earlier'))
+            }
+            for (const act of part.actions || []) {
+              sub.push(
+                h(
+                  'button',
+                  {
+                    className: 'action-btn',
+                    'data-action': 'part-action',
+                    'data-action-id': act.id,
+                    onClick: () => dispatchAction({ action: 'pressAction', actionId: act.id }),
+                  },
+                  [h('span', { className: `outcome-${act.outcome}` }, act.glyph), h('span', {}, act.label)]
+                )
+              )
+            }
+            nodes.push(h('div', { className: 'part-actions' }, sub))
+          }
+        }
+        return h('div', { className: 'step-detail' }, nodes)
+      }
+
+      function renderSingleView(cur) {
+        const cardTone = cur.standing === 'needs' ? ' tone-needs' : cur.standing === 'stuck' ? ' tone-stuck' : cur.standing === 'done' ? ' tone-done' : ''
+        const headTone = ` tone-${cur.standing}`
+        let headlineNode
+        if (cur.standing === 'needs') {
+          headlineNode = h('button', { className: `headline${headTone}`, 'data-action': 'needs', onClick: () => dispatchAction({ action: 'pressNeeds' }) }, cur.headline)
+        } else if (cur.standing === 'stuck' && cur.failing) {
+          headlineNode = h(
+            'button',
+            {
+              className: `headline${headTone}`,
+              'data-action': 'stuck',
+              onClick: () =>
+                dispatchAction({
+                  action: 'pressStuck',
+                  moveId: cur.failing.moveId,
+                  actionId: cur.failing.actionId,
+                  isPlan: cur.failing.isPlan,
+                  anchor: cur.failing.anchor,
+                }),
+            },
+            cur.headline
+          )
+        } else {
+          headlineNode = h('div', { className: `headline${headTone}` }, cur.headline)
+        }
+
+        const headNodes = [h('div', { className: 'headline-row' }, [headlineNode, cur.archived ? h('span', { className: 'badge' }, 'Archived') : null])]
+        if (cur.ask) headNodes.push(h('div', { className: 'ask-line' }, cur.ask))
+        if (cur.doing && !cur.ask) headNodes.push(h('div', { className: 'doing-line' }, cur.doing))
+
+        const cardChildren = [h('div', { className: 'head-block' }, headNodes)]
+
+        if (Array.isArray(cur.moves) && cur.moves.length > 0) {
+          const moveCols = cur.moves.map(move => {
+            const btn = h(
+              'button',
+              {
+                className: `move-btn${move.mark === 'planned' ? ' planned' : ''}${move.isOpen ? ' open' : ''}`,
+                'data-action': 'move',
+                'data-move-id': move.id,
+                onClick: () => dispatchAction({ action: 'pressMove', moveId: move.id, isPlan: move.isPlan }),
+              },
+              [
+                h('span', { className: `mark-${move.mark}` }, move.glyph),
+                h('span', { className: 'move-label' }, `${move.label}${move.isOpen ? ' ▾' : ''}`),
+              ]
+            )
+            return h('div', { className: 'move-col' }, [renderSegBar(move.marks), btn, renderPopover(move.hoverSummary)])
+          })
+          if (cur.goal) moveCols.push(h('div', { className: 'goal-pill' }, `⚑ ${cur.goal}`))
+          cardChildren.push(h('div', { className: 'moves-area' }, [h('div', { className: 'moves-row' }, moveCols)]))
+        } else if (cur.goal) {
+          cardChildren.push(h('div', { className: 'goal-pill' }, `⚑ ${cur.goal}`))
+        }
+
+        if (cur.openMove) {
+          const om = cur.openMove
+          const openNodes = []
+          if (om.hasEarlier) {
+            openNodes.push(
+              h(
+                'button',
+                {
+                  className: 'mini-btn',
+                  'data-action': 'earlier-steps',
+                  onClick: () => dispatchAction(om.isAnchored ? { action: 'anchorAt', edge: 'end', index: om.from - 1 } : { action: 'showMore' }),
+                },
+                'Earlier'
+              )
+            )
+          }
+          if (om.steps.length === 0) {
+            openNodes.push(h('div', { style: 'color: var(--muted); font-size: 12.5px;' }, 'Nothing yet'))
+          }
+          for (const step of om.steps) {
+            const stepBtn = h(
+              'button',
+              {
+                className: `step-btn${step.mark === 'planned' ? ' planned' : ''}${step.isOpen ? ' open' : ''}`,
+                'data-action': 'step',
+                'data-step-id': step.id,
+                onClick: () => dispatchAction({ action: 'pressStep', stepId: step.id, actionIds: step.actionIds }),
+              },
+              [h('span', { className: `mark-${step.mark}` }, step.glyph), h('span', {}, `${step.title}${step.isOpen ? ' ▾' : ''}`)]
+            )
+            const stepAnchor = h('div', { className: 'step-title-wrap popover-anchor' }, [stepBtn, renderPopover(step.hoverSummary)])
+            const stepBlockChildren = [h('div', { className: 'step-row' }, [stepAnchor, renderRibbon(step)])]
+            if (step.litAction) {
+              stepBlockChildren.push(
+                h('div', { className: 'lit-line', 'data-role': 'lit-action' }, [
+                  h('span', { className: `outcome-${step.litAction.outcome}` }, step.litAction.glyph),
+                  h('span', {}, step.litAction.text),
+                ])
+              )
+            }
+            if (step.inlineLearned) {
+              stepBlockChildren.push(h('div', { className: 'learned-line' }, step.inlineLearned))
+            }
+            const detailNode = renderStepDetail(step.detail)
+            if (detailNode) stepBlockChildren.push(detailNode)
+            openNodes.push(h('div', { className: 'step-block' }, stepBlockChildren))
+          }
+          const footBtns = []
+          if (om.hasLater) {
+            footBtns.push(
+              h(
+                'button',
+                {
+                  className: 'mini-btn',
+                  'data-action': 'later-steps',
+                  onClick: () => dispatchAction(om.isAnchored ? { action: 'anchorAt', edge: 'start', index: om.from + om.steps.length } : { action: 'showMore' }),
+                },
+                'Later'
+              )
+            )
+          }
+          footBtns.push(h('button', { className: 'mini-btn', 'data-action': 'close-move', onClick: () => dispatchAction({ action: 'pressClose' }) }, '✕ Close'))
+          openNodes.push(h('div', { className: 'open-footer' }, footBtns))
+          cardChildren.push(h('div', { className: 'open-move' }, openNodes))
+        }
+
+        if (cur.canArchive || cur.archived || cur.notice) {
+          const footerNodes = []
+          if (cur.canArchive) {
+            footerNodes.push(
+              h(
+                'button',
+                {
+                  className: 'action-pill',
+                  'data-action': 'archive',
+                  onClick: () => void callTool('session_strip_archive', { conversationId: cur.conversationId, restore: false }),
+                },
+                'Archive'
+              )
+            )
+          } else if (cur.archived) {
+            footerNodes.push(
+              h(
+                'button',
+                {
+                  className: 'action-pill secondary',
+                  'data-action': 'restore',
+                  onClick: () => void callTool('session_strip_archive', { conversationId: cur.conversationId, restore: true }),
+                },
+                'Restore'
+              )
+            )
+          }
+          if (cur.notice) footerNodes.push(h('span', { className: 'notice' }, cur.notice))
+          cardChildren.push(h('div', { className: 'footer-row' }, footerNodes))
+        }
+
+        return h('div', { className: `strip-card${cardTone}` }, cardChildren)
+      }
+
+      function renderOverview(items) {
+        if (!Array.isArray(items) || items.length === 0) {
+          return h('div', { className: 'empty-state' }, 'No Antigravity sessions recorded yet.')
+        }
+        return h(
+          'div',
+          { className: 'overview-list' },
+          items.map(item => {
+            const tone = item.standing === 'needs' ? ' tone-needs' : item.standing === 'stuck' ? ' tone-stuck' : ''
+            const movesNode =
+              item.moves && item.moves.length > 0
+                ? h(
+                    'div',
+                    { className: 'ov-moves' },
+                    item.moves.map(move => h('div', { className: 'ov-move' }, [renderSegBar(move.marks), h('span', {}, `${move.glyph} ${move.label}`)]))
+                  )
+                : null
+            return h(
+              'button',
+              {
+                className: `overview-card${tone}${item.archived ? ' archived' : ''}`,
+                'data-action': 'select-session',
+                'data-conversation-id': item.conversationId,
+                onClick: () => dispatchAction({ action: 'selectConversation', targetConversationId: item.conversationId }),
+              },
+              [
+                h('div', { className: 'ov-top' }, [
+                  h('span', { className: 'ov-title' }, item.title || item.conversationId),
+                  h('span', { className: 'ov-age' }, item.archived ? 'Archived' : formatAge(item.updatedAt)),
+                ]),
+                h('div', { className: `headline tone-${item.standing}`, style: 'font-size: 13px;' }, item.headline),
+                item.ask ? h('div', { className: 'ask-line' }, item.ask) : null,
+                !item.ask && item.doing ? h('div', { className: 'doing-line' }, item.doing) : null,
+                movesNode,
+              ]
+            )
+          })
+        )
+      }
+
+      function render() {
+        root.textContent = ''
+        const data = state.data
+        const overview = data?.overview ?? []
+        const alertCount = overview.filter(s => !s.archived && (s.standing === 'needs' || s.standing === 'stuck')).length
+        const hasStuck = overview.some(s => !s.archived && s.standing === 'stuck')
+
+        const topbar = h('div', { className: 'topbar' }, [
+          h('div', { className: 'tabs', role: 'tablist' }, [
+            h(
+              'button',
+              {
+                className: 'tab',
+                role: 'tab',
+                'aria-selected': String(state.viewMode === 'single'),
+                'data-tab': 'single',
+                onClick: () => dispatchAction({ action: 'setViewMode', viewMode: 'single' }),
+              },
+              'Current'
+            ),
+            h(
+              'button',
+              {
+                className: 'tab',
+                role: 'tab',
+                'aria-selected': String(state.viewMode === 'overview'),
+                'data-tab': 'overview',
+                onClick: () => dispatchAction({ action: 'setViewMode', viewMode: 'overview' }),
+              },
+              [
+                'Overview',
+                overview.length > 0
+                  ? h('span', { className: `badge${hasStuck ? ' stuck' : alertCount > 0 ? ' alert' : ''}` }, String(overview.length))
+                  : null,
+              ]
+            ),
+          ]),
+          h('div', { className: 'meta-right' }, [
+            h('span', { className: `live-dot${data?.current?.isWorking ? ' working' : ''}` }),
+            h('span', {}, 'Session Strip'),
+          ]),
+        ])
+
+        root.appendChild(topbar)
+        if (state.error) {
+          root.appendChild(h('div', { className: 'notice' }, state.error))
+        }
+        if (!data) {
+          root.appendChild(h('div', { className: 'empty-state' }, 'Connecting to Session Strip…'))
+          return
+        }
+        root.appendChild(state.viewMode === 'overview' ? renderOverview(overview) : renderSingleView(data.current))
+      }
+
+      async function sync() {
+        if (!initialized || syncInFlight || state.busy || document.hidden) return
+        const ticket = ++syncSeq
+        syncInFlight = true
+        try {
+          const args = state.activeConversationId ? { conversationId: state.activeConversationId } : {}
+          const next = (await rpc('tools/call', { name: 'session_strip_state', arguments: args }))?.structuredContent
+          if (ticket === syncSeq && next) applyPayload(next)
+        } catch {} finally {
+          syncInFlight = false
+        }
+      }
+
+      async function boot() {
+        loadUiCache()
+        render()
+        try {
+          const init = await rpc('ui/initialize', {
+            protocolVersion: '2026-01-26',
+            appInfo: { name: 'session-strip', version: '0.1.0' },
+            appCapabilities: {},
+          })
+          applyThemeVars(init?.hostContext?.styles?.variables, init?.hostContext?.theme)
+          notify('ui/notifications/initialized', {})
+          initialized = true
+          const args = {}
+          if (state.activeConversationId) args.conversationId = state.activeConversationId
+          const res = await rpc('tools/call', { name: 'session_strip_state', arguments: args })
+          if (res?.structuredContent) applyPayload(res.structuredContent)
+        } catch (err) {
+          state.error = String(err?.message || err)
+          render()
+        }
+        window.setInterval(sync, 1500)
+      }
+
+      window.SessionStripUI = { applyPayload, applyThemeVars, render }
+      void boot()
+    </script>
+  </body>
+</html>
