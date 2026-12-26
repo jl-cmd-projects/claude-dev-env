@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.232.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.232.0...claude-dev-env-v8.232.1) (2026-12-26)
+
+
+### Refactoring
+
+* trim agent prompts and remove duplicate task reminders ([#3376](https://github.com/jl-cmd-projects/claude-dev-env/issues/3376)) ([1629fe7](https://github.com/jl-cmd-projects/claude-dev-env/commit/1629fe7f631cafba8a9b9e13f04b403871f82581))
+
 ## [8.232.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.231.0...claude-dev-env-v8.232.0) (2026-12-26)
 
 
