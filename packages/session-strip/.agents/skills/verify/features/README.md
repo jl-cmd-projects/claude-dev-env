@@ -19,7 +19,7 @@ This directory is the maintained source for verifying user-facing behavior of `p
 ## Proof and skip reporting
 
 - Record the feature ID, commands, exit codes, and full stdout/stderr logs in `summary.json` and `<step>.log`.
-- Desktop-app visual claims require `<release>.png`, `<release>-open.png`, `<release>-dark.png`, and `proof.json` across all three default releases (`6.28899.6`, `18.35363.2`, newest).
+- Desktop-app visual claims require `<release>.png`, `<release>-click-1-active-move.png` through `<release>-click-6-planned-move.png`, `<release>-dark.png`, and `proof.json` under `<out>/session-strip/` across all three default releases (`6.28899.6`, `18.35363.2`, newest), and the captured screenshots must be shown to the user.
 - When running on Windows or macOS, report desktop-app visual proof as delegated to Ubuntu CI (`Mods in the desktop app (ubuntu)`).
 
 ## Feature entry contract
