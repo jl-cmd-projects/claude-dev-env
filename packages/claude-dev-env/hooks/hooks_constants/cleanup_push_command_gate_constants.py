@@ -42,7 +42,7 @@ ESCAPE_PAIR_STEP: int = 2
 DOUBLE_OPERATOR_STEP: int = 2
 
 ALL_GATE_SCRIPT_RELATIVE_PATH: tuple[str, ...] = ("git-hooks", "cleanup_push_gate.py")
-SUBPROCESS_TIMEOUT_SECONDS: int = 30
+SUBPROCESS_TIMEOUT_SECONDS: int = 60
 MISSING_GATE_DENY_REASON: str = (
     "Cleanup push gate script missing at {path}; refusing push until installed."
 )

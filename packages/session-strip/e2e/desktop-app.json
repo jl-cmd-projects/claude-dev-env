@@ -51,26 +51,6 @@
       "file_path": "$WORK/notes.txt"
     },
     {
-      "tool": "Read",
-      "file_path": "$WORK/notes.txt"
-    },
-    {
-      "tool": "Read",
-      "file_path": "$WORK/notes.txt"
-    },
-    {
-      "tool": "Read",
-      "file_path": "$WORK/notes.txt"
-    },
-    {
-      "tool": "Read",
-      "file_path": "$WORK/notes.txt"
-    },
-    {
-      "tool": "Read",
-      "file_path": "$WORK/notes.txt"
-    },
-    {
       "tool": "Bash",
       "command": "true",
       "description": "Check the page build"

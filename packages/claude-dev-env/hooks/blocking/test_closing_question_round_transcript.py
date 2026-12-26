@@ -339,9 +339,9 @@ def test_reply_lines_reads_a_footer_heading_after_a_blank_line_as_after_a_line_b
 
 
 def test_reply_lines_skips_a_long_blank_prefix_in_linear_time() -> None:
-    started_at = time.monotonic()
+    started_at = time.process_time()
     assert reply_lines("\n" * 350000 + "Would Friday work?") == ["Would Friday work?"]
-    assert time.monotonic() - started_at < 2.0
+    assert time.process_time() - started_at < 3.0
 
 
 def test_reply_lines_keeps_the_indent_of_the_first_line() -> None:

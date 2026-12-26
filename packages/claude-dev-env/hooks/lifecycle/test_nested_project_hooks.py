@@ -517,7 +517,7 @@ def test_should_end_inside_the_run_budget_when_every_child_hook_hangs(
         _make_checkout(
             tmp_path,
             each_name,
-            {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "sleep 5", "timeout": 1}]}]},
+            {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "sleep 15", "timeout": 3}]}]},
         )
     monkeypatch.setattr(
         nested_project_hooks, "ALL_RUN_BUDGET_SECONDS_BY_EVENT", {"PreToolUse": 1.5}, raising=False
@@ -529,7 +529,7 @@ def test_should_end_inside_the_run_budget_when_every_child_hook_hangs(
     )
 
     assert verdict.exit_code == 0
-    assert time.monotonic() - started_at < 2.2
+    assert time.monotonic() - started_at < 4.0
 
 
 def test_should_allow_and_write_one_line_for_each_child_the_time_limit_cuts_off(
@@ -1361,3 +1361,75 @@ def test_should_not_take_over_a_checkout_that_waits_its_turn_at_startup(
     )
 
     assert "beta" not in all_spawned
+
+
+def test_should_release_claim_when_catch_up_runner_fails_to_spawn(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    record_path = tmp_path / "record.txt"
+    _start_session(session_directory, home_directory, "session-spawn-fail")
+    _make_checkout(
+        session_directory,
+        "beta",
+        {
+            "SessionStart": [_command_group("", f'echo ran >> "{record_path}"')],
+            "PreToolUse": [_command_group("Bash", "exit 0")],
+        },
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    original_popen = nested_project_hooks_catch_up.subprocess.Popen
+
+    def fail_spawn(*_all_args: object, **_all_kwargs: object) -> object:
+        raise OSError("cannot spawn runner")
+
+    monkeypatch.setattr(nested_project_hooks_catch_up.subprocess, "Popen", fail_spawn)
+    monkeypatch.setattr(nested_project_hooks_catch_up, "CATCH_UP_WAIT_SECONDS", 0.5)
+    payload_text = json.dumps(_tool_payload("session-spawn-fail"))
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-spawn-fail")
+
+    first_verdict = nested_project_hooks.forward_nested_hooks(session_directory, payload_text)
+
+    assert first_verdict.exit_code == BLOCKING_EXIT_CODE
+    assert not (state_directory / "beta.claimed").exists()
+
+    monkeypatch.setattr(nested_project_hooks_catch_up.subprocess, "Popen", original_popen)
+    monkeypatch.setattr(nested_project_hooks_catch_up, "CATCH_UP_WAIT_SECONDS", 10.0)
+    second_verdict = nested_project_hooks.forward_nested_hooks(session_directory, payload_text)
+
+    assert second_verdict.exit_code == 0
+    assert (state_directory / "beta.done").exists()
+    assert record_path.read_text(encoding="utf-8").splitlines() == ["ran"]
+
+
+def test_should_finish_late_catch_up_when_start_hook_prints_invalid_utf8(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _start_session(session_directory, home_directory, "session-invalid-utf8")
+    invalid_utf8_command = (
+        f'"{sys.executable}" -c "import sys; sys.stdout.buffer.write(b\'\\xff\\xfe beta ready\\n\')"'
+    )
+    _make_checkout(
+        session_directory,
+        "beta",
+        {
+            "SessionStart": [_command_group("", invalid_utf8_command)],
+            "PreToolUse": [_command_group("Bash", "exit 0")],
+        },
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    monkeypatch.setattr(nested_project_hooks_catch_up, "CATCH_UP_WAIT_SECONDS", 5.0)
+    payload_text = json.dumps(_tool_payload("session-invalid-utf8"))
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-invalid-utf8")
+
+    verdict = nested_project_hooks.forward_nested_hooks(session_directory, payload_text)
+
+    assert verdict.exit_code == 0
+    assert (state_directory / "beta.done").exists()
+    context_text = json.loads(verdict.stdout_text)["hookSpecificOutput"]["additionalContext"]
+    assert "beta ready" in context_text

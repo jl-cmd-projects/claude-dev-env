@@ -153,7 +153,7 @@ def _write_atomically(path: Path, text: str) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         partial_path = path.with_name(path.name + f".{os.getpid()}.partial")
-        partial_path.write_text(text, encoding=SETTINGS_ENCODING)
+        partial_path.write_text(text, encoding=SETTINGS_ENCODING, errors="replace")
         os.replace(partial_path, path)
     except OSError:
         return
@@ -206,6 +206,15 @@ def _is_startup_claim(session_id: str, checkout: Path) -> bool:
         return False
 
 
+def _release_claim(session_id: str, checkout: Path, expected_owner: str) -> None:
+    claim_path = _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX)
+    try:
+        if claim_path.read_text(encoding=SETTINGS_ENCODING) == expected_owner:
+            claim_path.unlink()
+    except OSError:
+        return
+
+
 def _spawn_runner(session_directory: Path, session_id: str, checkout: Path) -> None:
     runner_script = Path(__file__).resolve().parent / "nested_project_hooks.py"
     try:
@@ -225,13 +234,17 @@ def _spawn_runner(session_directory: Path, session_id: str, checkout: Path) -> N
             creationflags=hidden_window_creation_flags(),
         )
     except OSError:
-        return
+        _release_claim(session_id, checkout, str(os.getpid()))
 
 
 def _wait_for_done(session_id: str, all_checkouts: list[Path], wait_seconds: float) -> None:
     deadline = time.monotonic() + min(CATCH_UP_WAIT_SECONDS, wait_seconds)
     while time.monotonic() < deadline:
-        if all(_marker(session_id, each, DONE_MARKER_SUFFIX).exists() for each in all_checkouts):
+        if all(
+            _marker(session_id, each, DONE_MARKER_SUFFIX).exists()
+            or not _marker(session_id, each, CLAIMED_MARKER_SUFFIX).exists()
+            for each in all_checkouts
+        ):
             return
         time.sleep(CATCH_UP_POLL_SECONDS)
 
@@ -389,12 +402,7 @@ def claim_startup_checkouts(
 
 
 def _release_startup_claim(session_id: str, checkout: Path) -> None:
-    if not _is_startup_claim(session_id, checkout):
-        return
-    try:
-        _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX).unlink()
-    except OSError:
-        return
+    _release_claim(session_id, checkout, STARTUP_CLAIM_TEXT)
 
 
 def release_unfinished_startup_claims(
@@ -479,6 +487,8 @@ def _run_one_start_hook(nested_hook: NestedHook, payload_text: str, session_id: 
             input=payload_text,
             capture_output=True,
             text=True,
+            encoding=SETTINGS_ENCODING,
+            errors="replace",
             cwd=nested_hook.project_directory,
             env=_runner_environment(session_id, nested_hook.project_directory),
             timeout=nested_hook.timeout_seconds,
@@ -500,6 +510,9 @@ def run_catch_up(
 ) -> None:
     """Run one late checkout's start hooks, then write its log and done marker.
 
+    Any unexpected error is recorded in the log before writing the done marker
+    so later tool calls do not wait on a dead runner.
+
     Args:
         session_directory: The directory the session started in.
         session_id: The session id the claim was made under.
@@ -507,18 +520,20 @@ def run_catch_up(
         forward_siblings: Whether a session rooted in a checkout also forwards
             the checkouts beside it.
     """
-    payload_text = json.dumps(
-        {
-            SESSION_ID_KEY: session_id,
-            HOOK_EVENT_NAME_KEY: SESSION_START_EVENT,
-            SOURCE_KEY: CATCH_UP_SESSION_START_SOURCE,
-            CWD_KEY: str(session_directory),
-        }
-    )
-    all_outputs = [
-        _run_one_start_hook(each_hook, payload_text, session_id)
-        for each_hook in _start_hooks(session_directory, checkout, forward_siblings)
-    ]
+    all_outputs: list[str] = []
+    try:
+        payload_text = json.dumps(
+            {
+                SESSION_ID_KEY: session_id,
+                HOOK_EVENT_NAME_KEY: SESSION_START_EVENT,
+                SOURCE_KEY: CATCH_UP_SESSION_START_SOURCE,
+                CWD_KEY: str(session_directory),
+            }
+        )
+        for each_hook in _start_hooks(session_directory, checkout, forward_siblings):
+            all_outputs.append(_run_one_start_hook(each_hook, payload_text, session_id))
+    except Exception as error:
+        all_outputs.append(f"catch-up runner error: {error}")
     log_text = CONTEXT_SECTION_SEPARATOR.join(each for each in all_outputs if each)
     _write_atomically(_marker(session_id, checkout, LOG_FILE_SUFFIX), log_text)
     _write_atomically(_marker(session_id, checkout, DONE_MARKER_SUFFIX), "")

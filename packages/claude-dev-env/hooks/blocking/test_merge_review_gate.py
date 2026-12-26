@@ -444,6 +444,8 @@ def branch_checkout(
     folder.mkdir()
     monkeypatch.chdir(folder)
     _git(folder, "init", "--quiet", "--initial-branch", "main")
+    _git(folder, "config", "user.name", "t")
+    _git(folder, "config", "user.email", "t@example.com")
     _git(folder, "remote", "add", "origin", "https://github.com/acme/tools.git")
     _git(
         folder,

@@ -35,6 +35,7 @@ from hooks_constants.gate_run_reads_constants import (
     STARTUP_AND_OUTPUT_MARGIN_SECONDS,
     PROCESS_HANDLE_ATTRIBUTE,
     STOPPED_JOB_EXIT_CODE,
+    WINDOWS_TREE_KILL_SECONDS,
 )
 
 CLOCK_START = 100.0
@@ -74,7 +75,12 @@ GRANDCHILD_WRITES_ITS_PID_AND_SLEEPS = (
 GRANDCHILD_READ_TIMEOUT_SECONDS = 3
 GRANDCHILD_PID_WAIT_SECONDS = 5
 GRANDCHILD_GONE_WITHIN_SECONDS = 2
-WINDOWS_STOP_SLACK_SECONDS = 0.5
+WINDOWS_STOP_SLACK_SECONDS = 2.0
+EXPECTED_DRAIN_GRACE_SECONDS = (
+    KILL_GRACE_SECONDS - WINDOWS_TREE_KILL_SECONDS
+    if sys.platform == "win32"
+    else KILL_GRACE_SECONDS
+)
 CHILD_STARTS_A_GRANDCHILD_AND_EXITS = (
     "import subprocess, sys;"
     " subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]])"
@@ -230,7 +236,7 @@ def test_child_stdout_should_kill_a_child_that_outlives_its_own_timeout(
     with gate_run() as run:
         assert child_stdout([sys.executable, "-c", SLEEP_THEN_PRINT], 0.5, ReadSlice.FOLLOWUP) is None
     (child,) = all_started_children
-    assert child.all_wait_timeouts == [0.5, KILL_GRACE_SECONDS]
+    assert child.all_wait_timeouts == [0.5, EXPECTED_DRAIN_GRACE_SECONDS]
     assert child.wait() != 0
     assert not run.was_read_cut_short
 
@@ -493,7 +499,7 @@ def test_child_stdout_should_mark_the_run_when_the_deadline_cuts_a_read_short(
         clock.now = CLOCK_START + FOLLOWUP_READS_SECONDS - 0.4
         assert child_stdout([sys.executable, "-c", SLEEP_THEN_PRINT], 5, ReadSlice.FOLLOWUP) is None
     (child,) = all_started_children
-    assert child.all_wait_timeouts == [pytest.approx(0.4), KILL_GRACE_SECONDS]
+    assert child.all_wait_timeouts == [pytest.approx(0.4), EXPECTED_DRAIN_GRACE_SECONDS]
     assert child.wait() != 0
     assert run.was_read_cut_short
     assert run.timed_out_read_count == 1

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFindProtectedBranchPushViolation(t *testing.T) {
@@ -347,5 +348,51 @@ func TestShebangHonoringShellCommandLetsShExecTheHook(t *testing.T) {
 	var exitError *exec.ExitError
 	if !errors.As(err, &exitError) || exitError.ExitCode() != 7 {
 		t.Fatalf("expected the python shebang to run and exit 7, got %v", err)
+	}
+}
+
+func TestGitMetadataQueriesTimeOutAndFailOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell stub")
+	}
+	previousTimeout := gitMetadataTimeout
+	gitMetadataTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		gitMetadataTimeout = previousTimeout
+	})
+
+	repoRoot := t.TempDir()
+	initOptedInRepository(t, repoRoot)
+
+	stallBin := t.TempDir()
+	stallGit := filepath.Join(stallBin, "git")
+	if err := os.WriteFile(stallGit, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stallBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	topStart := time.Now()
+	if got := repositoryTopLevel(repoRoot); got != "" {
+		t.Fatalf("expected empty top-level on timeout, got %q", got)
+	}
+	if elapsed := time.Since(topStart); elapsed >= 2*time.Second {
+		t.Fatalf("repositoryTopLevel took %v, expected prompt timeout", elapsed)
+	}
+
+	optInStart := time.Now()
+	if repositoryOptedIntoHookChain(repoRoot) {
+		t.Fatalf("expected false opt-in on timeout")
+	}
+	if elapsed := time.Since(optInStart); elapsed >= 2*time.Second {
+		t.Fatalf("repositoryOptedIntoHookChain took %v, expected prompt timeout", elapsed)
+	}
+
+	var outBuf, errBuf bytes.Buffer
+	chainStart := time.Now()
+	if rc := chainRepositoryHook("pre-commit", repoRoot, "", nil, strings.NewReader(""), &outBuf, &errBuf); rc != 0 {
+		t.Fatalf("expected chainRepositoryHook exit 0 on timeout, got %d (stderr=%q)", rc, errBuf.String())
+	}
+	if elapsed := time.Since(chainStart); elapsed >= 2*time.Second {
+		t.Fatalf("chainRepositoryHook took %v, expected prompt timeout", elapsed)
 	}
 }

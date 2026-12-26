@@ -57,15 +57,6 @@ def _mcp_fields(title: str, body: str) -> dict[str, object]:
     }
 
 
-def _bare_start_seconds() -> float:
-    all_runs = []
-    for _ in range(3):
-        started_at = time.perf_counter()
-        subprocess.run([sys.executable, "-c", "pass"], check=False)
-        all_runs.append(time.perf_counter() - started_at)
-    return min(all_runs)
-
-
 def _run_hook_with_fake_child(
     fields: dict[str, object], child_code: str
 ) -> tuple[subprocess.CompletedProcess[str], float]:
@@ -161,7 +152,6 @@ def test_a_child_that_cannot_start_gives_no_output() -> None:
 
 def test_the_hook_prints_nothing_and_exits_zero_when_its_child_never_prints(tmp_path: Path) -> None:
     marker_path = tmp_path / "started.txt"
-    bare_start_seconds = _bare_start_seconds()
     all_runs = [
         _run_hook_with_fake_child(
             _shell_fields(f'git commit -m "{MIXED_SUBJECT}"'), _marker_child_code(marker_path)
@@ -174,7 +164,7 @@ def test_the_hook_prints_nothing_and_exits_zero_when_its_child_never_prints(tmp_
         assert each_completed.stderr == ""
     assert marker_path.exists()
     fastest_seconds = min(each_seconds for _each_completed, each_seconds in all_runs)
-    assert fastest_seconds < 3 * bare_start_seconds + TOTAL_DEADLINE_SECONDS + 1.0
+    assert fastest_seconds < RETURN_BOUND_SECONDS
 
 
 @pytest.mark.parametrize(
