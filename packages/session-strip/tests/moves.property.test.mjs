@@ -4,7 +4,7 @@ import fc from 'fast-check'
 import { CLOSED, showMore, shownOf } from '../hooks/drill.ts'
 import { record } from '../hooks/journal.ts'
 import { isPlanned, movesOf, stepMarksOf } from '../hooks/moves.ts'
-import { EMPTY_JOURNAL } from '../hooks/steps.ts'
+import { EMPTY_JOURNAL, isSetAside } from '../hooks/steps.ts'
 import { doingOf, planOf, stepsOf } from '../hooks/view.ts'
 import { event } from './record-events.mjs'
 
@@ -14,7 +14,7 @@ const holds = (name, check) => test(name, () => fc.assert(fc.property(history, e
 
 holds('while working, only the move that holds the current step is marked', journal => {
   const marked = movesOf(journal, true).filter(move => move.mark === 'now')
-  const current = stepsOf(journal).find(step => step.status === 'in_progress')
+  const current = stepsOf(journal).find(step => step.status === 'in_progress') ?? stepsOf(journal).find(step => step.status === 'paused' && step.id === journal.currentStepId && !isSetAside(journal.steps.find(item => item.id === step.id) ?? step))
   assert.ok(marked.length <= 1)
   const plan = planOf(journal)
   const hasOld = journal.steps.some(step => step.isFromLastAsk)
