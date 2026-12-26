@@ -231,6 +231,19 @@ function retryOffsetsFor(target) {
     return [[30, 0], [-20, 0], [60, 0]];
 }
 
+async function hoverAndCapture(environment, picture, treeFile, target, outPicture) {
+    const point = findClickPoint(target, readPicture(picture), EDGE_COLOR);
+    if (!point) throw new Error(`no hover target "${target}" found in ${picture}`);
+    const clampedX = Math.max(5, Math.min(SCREEN.width - 5, Math.round(point.x)));
+    const clampedY = Math.max(5, Math.min(SCREEN.height - 5, Math.round(point.y)));
+    run('xdotool', ['mousemove', String(clampedX), String(clampedY)], { env: environment });
+    await sleep(300 + PAINT_MS);
+    const saved = await savePicture(environment, outPicture, treeFile);
+    run('xdotool', ['mousemove', '5', '5'], { env: environment });
+    await sleep(300);
+    return { ...saved, picture: outPicture };
+}
+
 async function clickAndCapture(environment, picture, treeFile, beforeTree, target, outPicture) {
     const point = findClickPoint(target, readPicture(picture), EDGE_COLOR);
     if (!point) throw new Error(`no click target "${target}" found in ${picture}`);
@@ -306,10 +319,16 @@ export async function capture({ app, engineCache, mod, calls, picture, prompt = 
         let latestPicture = picture;
         let latestTree = tree;
         for (const step of clickSteps) {
-            const captured = await clickAndCapture(environment, latestPicture, box.treeFile, latestTree, step.target, step.picture);
-            clicked.push({ target: step.target, ...captured });
-            latestPicture = captured.picture;
-            latestTree = captured.tree;
+            if (step.target.startsWith('hover:')) {
+                const rawTarget = step.target.slice('hover:'.length);
+                const captured = await hoverAndCapture(environment, latestPicture, box.treeFile, rawTarget, step.picture);
+                clicked.push({ target: step.target, beforePicture: latestPicture, ...captured });
+            } else {
+                const captured = await clickAndCapture(environment, latestPicture, box.treeFile, latestTree, step.target, step.picture);
+                clicked.push({ target: step.target, ...captured });
+                latestPicture = captured.picture;
+                latestTree = captured.tree;
+            }
         }
         if (!hasEngine) keep(engineCache, partial => {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);

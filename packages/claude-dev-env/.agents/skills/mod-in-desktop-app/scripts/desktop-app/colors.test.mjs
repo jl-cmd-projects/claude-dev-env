@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+    countChangedPixels,
     findActionDotPoint,
     findActiveMovePoint,
     findBottomActionPoint,
@@ -150,5 +151,13 @@ describe('desktop-app colors helpers', () => {
 
     test('wordsIn reads empty-children Button labels', () => {
         assert.deepEqual(wordsIn({ type: 'Button', props: { label: 'Build page' }, children: [] }), ['Build', 'page']);
+    });
+
+    test('countChangedPixels counts visibly changed popover pixels and returns zero on identical images', () => {
+        const before = makeImage(40, 20, [243, 243, 243]);
+        const after = makeImage(40, 20, [243, 243, 243]);
+        assert.equal(countChangedPixels(before.image, after.image), 0);
+        after.paint(5, 5, 14, 14, [30, 30, 30]);
+        assert.equal(countChangedPixels(before.image, after.image), 81);
     });
 });

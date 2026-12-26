@@ -8,8 +8,12 @@
     "Bash(true)"
   ],
   "press": [
+    "hover:active-move",
+    "hover:done-move",
     "active-move",
+    "hover:action-dot",
     "action-dot",
+    "hover:step-title",
     "step-title",
     "close",
     "done-move",
