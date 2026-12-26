@@ -73,7 +73,6 @@ function engine(on: On, random: Random): World {
   })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('turn.abort' as never, (() => ({ value: undefined })) as never)
   on('turn.complete', () => ({ text: '' }))
   on('session.start', () => ({ cwd: '/work' }))
   on('agent.spawn', () => ({ model: 'haiku', agentId: random.pick([undefined, 'helper-1', 'stranger']) }) as never)
@@ -175,7 +174,7 @@ for (const seed of SEEDS)
         expect({ where, currentMove: moves.filter(line => line === '▶').length <= 1 }).toEqual({ where, currentMove: true })
       }
       await check()
-      for (const key of ['archive', 'continue', 'check', 'steer'] as const) {
+      for (const key of ['archive', 'check'] as const) {
         if (await ui.find({ key })) {
           await ui.press({ key })
           await check()

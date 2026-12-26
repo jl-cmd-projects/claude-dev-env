@@ -18,27 +18,27 @@ async function waitingAfter(t, turns) {
 describe('live desktop: the waiting line says what is waited on', { concurrency: 8 }, () => {
   test('a description names the work', async t => {
     const { row } = await waitingAfter(t, [background('sleep 60', 'Run the slow build')])
-    assert.equal(row, '⏳ Waiting on: Run the slow build Check status')
+    assert.equal(row, '⏳ Waiting on: Run the slow build')
   })
 
   test('a long description is cut short', async t => {
     const { row } = await waitingAfter(t, [background('sleep 60', 'Build every page of the whole shop for phones and desktops')])
-    assert.equal(row, '⏳ Waiting on: Build every page of the whole shop… Check status')
+    assert.equal(row, '⏳ Waiting on: Build every page of the whole shop…')
   })
 
   test('a task with no description of its own is a command', async t => {
     const { row } = await waitingAfter(t, [background('sleep 60', 'sleep 60')])
-    assert.equal(row, '⏳ Waiting on: a command Check status')
+    assert.equal(row, '⏳ Waiting on: a command')
   })
 
   test('a description that looks secret is not shown', async t => {
     const { row } = await waitingAfter(t, [background('sleep 60', 'Sign in with password=fake-hunter2')])
-    assert.equal(row, '⏳ Waiting on: a command Check status')
+    assert.equal(row, '⏳ Waiting on: a command')
   })
 
   test('past two names the rest are counted', async t => {
     const { row } = await waitingAfter(t, [background('sleep 61', 'Build one'), background('sleep 62', 'Build two'), background('sleep 63', 'Build three')])
-    assert.equal(row, '⏳ Waiting on: Build one · Build two +1 more Check status')
+    assert.equal(row, '⏳ Waiting on: Build one · Build two +1 more')
   })
 
   test('a helper is named by its task', async t => {
@@ -47,10 +47,10 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('#go', [calls(agent('Trace the triggers', 'SUB1 trace', { run_in_background: true })), says('The helper is away.'), says('All done.')])
     set.model.script('SUB1', [{ ...away.reply, say: 'Traced.' }])
     await set.session.ask('rebuild checkout #go')
-    await set.session.reads('⏳ Waiting on: Trace the triggers Check status')
+    await set.session.reads('⏳ Waiting on: Trace the triggers')
     away.open()
     await set.session.turnEnds(2)
-    await set.session.reads('❔ I stopped. I could not tell whether I am done Continue')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done')
   })
 
   test('two helpers are both named until their reports arrive', async t => {
@@ -65,11 +65,11 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('SUB1', [first.reply, says('Traced.')])
     set.model.script('SUB2', [second.reply, says('Reviewed.')])
     await set.session.ask('rebuild checkout #go')
-    await set.session.reads('⏳ Waiting on: Trace the triggers · Review the design Check status')
+    await set.session.reads('⏳ Waiting on: Trace the triggers · Review the design')
     second.open()
-    await set.session.reads('⏳ Waiting on: Trace the triggers Check status')
+    await set.session.reads('⏳ Waiting on: Trace the triggers')
     first.open()
-    await set.session.reads('❔ I stopped. I could not tell whether I am done Continue')
+    await set.session.reads('❔ I stopped. I could not tell whether I am done')
   })
 
   test('in the terminal both helpers stay named through a narrow window and a question, and the one left is named after an interrupt', { skip: !hasTmux() }, async t => {
@@ -117,15 +117,15 @@ describe('live desktop: the waiting line says what is waited on', { concurrency:
     set.model.script('SUB1', [first.reply, set.held().reply])
     set.model.script('SUB2', [says('Which color should it be?')])
     await set.session.ask('rebuild checkout #go')
-    await set.session.reads('⏳ Waiting on: Trace the triggers Check status')
+    await set.session.reads('⏳ Waiting on: Trace the triggers')
     first.open()
     await set.reaches(1, 'Which color should it be?')
-    assert.equal(await set.session.row(), '⏳ Waiting on: Trace the triggers Check status')
+    assert.equal(await set.session.row(), '⏳ Waiting on: Trace the triggers')
   })
 
   test('a scheduled check is named', async t => {
     const { row } = await waitingAfter(t, [calls({ name: 'ToolSearch', input: { query: 'select:CronCreate', max_results: 1 } }), calls({ name: 'CronCreate', input: { cron: '0 9 1 1 *', prompt: 'look again' } })])
-    assert.equal(row, '⏳ Waiting on: a scheduled check Check status')
+    assert.equal(row, '⏳ Waiting on: a scheduled check')
   })
 
   test('a message from another session leaves an open question up', async t => {

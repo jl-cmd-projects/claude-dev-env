@@ -4,13 +4,11 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-export type BottomActionKind = 'archive' | 'continue' | 'check' | 'steer'
+export type BottomActionKind = 'archive' | 'check'
 export type BottomAction = { kind: BottomActionKind; label: string }
 export const BOTTOM_ACTIONS = {
   archive: { kind: 'archive', label: 'Archive' },
-  continue: { kind: 'continue', label: 'Continue' },
   check: { kind: 'check', label: 'Check status' },
-  steer: { kind: 'steer', label: 'Try another way' },
 } as const satisfies Record<BottomActionKind, BottomAction>
 
 type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'action' | 'told'
@@ -167,18 +165,16 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   return state.outcome
 }
 
-export function bottomAction(stands: keyof typeof HEADLINES, canArchive: boolean): BottomAction | null {
+export function bottomAction(stands: keyof typeof HEADLINES, { canArchive, canCheck }: { canArchive: boolean; canCheck: boolean }): BottomAction | null {
   switch (stands) {
     case 'done':
       return canArchive ? BOTTOM_ACTIONS.archive : null
+    case 'waiting':
+      return canCheck ? BOTTOM_ACTIONS.check : null
     case 'left':
     case 'stopped':
     case 'unknown':
-      return BOTTOM_ACTIONS.continue
-    case 'waiting':
-      return BOTTOM_ACTIONS.check
     case 'stuck':
-      return BOTTOM_ACTIONS.steer
     case 'needs':
     case 'working':
     case 'checking':
