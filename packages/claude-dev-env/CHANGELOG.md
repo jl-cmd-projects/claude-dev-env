@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.229.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.3...claude-dev-env-v8.229.0) (2026-12-26)
+
+
+### Features
+
+* **session-strip:** add contextual bottom action buttons across halted, waiting, and stuck states ([#3355](https://github.com/jl-cmd-projects/claude-dev-env/issues/3355)) ([aa72cf4](https://github.com/jl-cmd-projects/claude-dev-env/commit/aa72cf4fb0a3ed822dbc2eb311015d2e506d8e9b))
+
 ## [8.228.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.2...claude-dev-env-v8.228.3) (2026-12-26)
 
 
