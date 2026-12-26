@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.230.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.3...claude-dev-env-v8.230.0) (2026-12-26)
+
+
+### Features
+
+* **codex:** install and verify a private cloud skills plugin ([#3364](https://github.com/jl-cmd-projects/claude-dev-env/issues/3364)) ([bf498e8](https://github.com/jl-cmd-projects/claude-dev-env/commit/bf498e8cf9ca5a2b83cf525f70c6839ded383572))
+
 ## [8.229.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.2...claude-dev-env-v8.229.3) (2026-12-26)
 
 
