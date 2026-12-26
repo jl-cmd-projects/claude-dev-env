@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.231.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.230.0...claude-dev-env-v8.231.0) (2026-12-26)
+
+
+### Features
+
+* **session-strip:** auto-install Antigravity plugin and emit inline strip ([#3366](https://github.com/jl-cmd-projects/claude-dev-env/issues/3366)) ([acc93dd](https://github.com/jl-cmd-projects/claude-dev-env/commit/acc93dd2a4bee73552d69621e7c2be3adcdbf064))
+
 ## [8.230.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.3...claude-dev-env-v8.230.0) (2026-12-26)
 
 
