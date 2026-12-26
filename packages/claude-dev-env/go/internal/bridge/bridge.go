@@ -49,6 +49,10 @@ var toolMapping = map[string]string{
 	"list_dir":                   "Glob",
 }
 
+const githubServerName = "github"
+
+var eagerGitHubTool = regexp.MustCompile(`(?i)^mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_((?:actions_(?:get|list|run)|add|assign|create|delete|disable|dismiss|enable|fork|get|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|request|resolve|run|search|star|sub_issue|submit|unstar|update)_.+)$`)
+
 type settingsSource struct {
 	settingsPath  string
 	projectDir    string
@@ -151,11 +155,38 @@ func isNewUserPrompt(conversationID string, lastUserInput string) bool {
 	return 1 == 1
 }
 
+func translateMCPCall(rawName string, args map[string]any) (string, map[string]any, bool) {
+	if rawName == "call_mcp_tool" {
+		server, tool := strOrEmpty(args["ServerName"]), strOrEmpty(args["ToolName"])
+		if server == "" || tool == "" {
+			return "", nil, false
+		}
+		if strings.Contains(strings.ToLower(server), githubServerName) {
+			server = githubServerName
+		}
+		input, _ := args["Arguments"].(map[string]any)
+		if text, ok := args["Arguments"].(string); ok {
+			_ = json.Unmarshal([]byte(text), &input)
+		}
+		if input == nil {
+			input = map[string]any{}
+		}
+		return "mcp__" + server + "__" + tool, input, 1 == 1
+	}
+	if match := eagerGitHubTool.FindStringSubmatch(rawName); match != nil {
+		return "mcp__" + githubServerName + "__" + match[1], args, 1 == 1
+	}
+	return "", nil, false
+}
+
 func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	rawName, _ := toolCall["name"].(string)
 	args, _ := toolCall["args"].(map[string]any)
 	if args == nil {
 		args = map[string]any{}
+	}
+	if name, input, ok := translateMCPCall(rawName, args); ok {
+		return name, input
 	}
 	claudeName := rawName
 	if mapped, ok := toolMapping[rawName]; ok {
@@ -232,6 +263,13 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 		}
 		return claudeName, copied
 	}
+}
+
+func toolDirectory(claudeName string, toolInput map[string]any, defaultCwd string) string {
+	if cwd := strOrEmpty(toolInput["cwd"]); cwd != "" && !strings.HasPrefix(claudeName, "mcp__") {
+		return cwd
+	}
+	return defaultCwd
 }
 
 func strOrEmpty(v any) string {
@@ -548,10 +586,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 		}
 		rawName := strOrEmpty(toolCall["name"])
 		claudeName, toolInput := TranslateToolCall(toolCall)
-		toolCwd := strOrEmpty(toolInput["cwd"])
-		if toolCwd == "" {
-			toolCwd = defaultCwd
-		}
+		toolCwd := toolDirectory(claudeName, toolInput, defaultCwd)
 		errText := strOrEmpty(payload["error"])
 		claudeEvent := "PostToolUse"
 		if errText != "" {
@@ -611,10 +646,7 @@ func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd strin
 	}
 	rawName := strOrEmpty(toolCall["name"])
 	claudeName, toolInput := TranslateToolCall(toolCall)
-	toolCwd := strOrEmpty(toolInput["cwd"])
-	if toolCwd == "" {
-		toolCwd = defaultCwd
-	}
+	toolCwd := toolDirectory(claudeName, toolInput, defaultCwd)
 	cp := baseClaudePayload(payload, "PreToolUse", toolCwd)
 	cp["tool_name"] = claudeName
 	cp["tool_input"] = toolInput

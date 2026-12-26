@@ -39,6 +39,11 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     EXIT_CODE_BLOCK,
     MAX_SEEN_SUBAGENT_STOPS,
     MAX_TIMEOUT_SECONDS,
+    MCP_CLAUDE_TOOL_NAME_PREFIX,
+    MCP_CLAUDE_TOOL_NAME_TEMPLATE,
+    MCP_EAGER_GITHUB_PATTERN,
+    MCP_GITHUB_SERVER_NAME,
+    MCP_LAZY_TOOL_NAME,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
     SCOPE_ALL,
     SCOPE_GLOBAL,
@@ -243,6 +248,47 @@ def _translate_swarm_add(
     return translated
 
 
+def _mcp_arguments(raw_arguments: object) -> dict[str, object]:
+    if isinstance(raw_arguments, str):
+        try:
+            raw_arguments = json.loads(raw_arguments)
+        except json.JSONDecodeError:
+            return {}
+    return raw_arguments if isinstance(raw_arguments, dict) else {}
+
+
+def _translate_mcp_call(
+    raw_name: str, all_tool_arguments: dict[str, object]
+) -> tuple[str, dict[str, object]] | None:
+    """Return the Claude name and input of an MCP call, or None for any other call.
+
+    Antigravity sends an MCP call in one of two shapes. The user picks the name
+    of a GitHub server, so every one becomes the ``github`` that hooks match::
+
+        call_mcp_tool {ServerName: github-mcp-server, ToolName: create_pull_request}
+            -> mcp__github__create_pull_request, with the nested Arguments
+        mcp_github_create_pull_request
+            -> mcp__github__create_pull_request
+        mcp_drawer_open
+            -> None, since the server and tool names cannot be told apart
+    """
+    if raw_name == MCP_LAZY_TOOL_NAME:
+        server = _string_field(all_tool_arguments, "ServerName")
+        tool = _string_field(all_tool_arguments, "ToolName")
+        if not server or not tool:
+            return None
+        if MCP_GITHUB_SERVER_NAME in server.lower():
+            server = MCP_GITHUB_SERVER_NAME
+        tool_input = _mcp_arguments(all_tool_arguments.get("Arguments"))
+    else:
+        eager_match = MCP_EAGER_GITHUB_PATTERN.fullmatch(raw_name)
+        if eager_match is None:
+            return None
+        server, tool = MCP_GITHUB_SERVER_NAME, eager_match["tool"]
+        tool_input = dict(all_tool_arguments)
+    return MCP_CLAUDE_TOOL_NAME_TEMPLATE.format(server=server, tool=tool), tool_input
+
+
 def _translate_tool_arguments(
     raw_name: str,
     all_tool_arguments: dict[str, object],
@@ -308,6 +354,9 @@ def translate_tool_call(
     all_tool_arguments: dict[str, object] = (
         raw_arguments if isinstance(raw_arguments, dict) else {}
     )
+    mcp_call = _translate_mcp_call(raw_name, all_tool_arguments)
+    if mcp_call is not None:
+        return mcp_call
     claude_name = ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS.get(raw_name, raw_name)
     tool_input = _translate_tool_arguments(
         raw_name, all_tool_arguments, default_cwd=default_cwd
@@ -317,6 +366,15 @@ def translate_tool_call(
     if _is_swarm_add(raw_name, all_tool_arguments):
         claude_name = SWARM_ADD_CLAUDE_TOOL_NAME
     return claude_name, tool_input
+
+
+def _tool_cwd(
+    claude_name: str, all_tool_input: dict[str, object], default_cwd: str
+) -> str:
+    """Return the call's folder; an MCP argument named cwd belongs to its server."""
+    if claude_name.startswith(MCP_CLAUDE_TOOL_NAME_PREFIX):
+        return default_cwd
+    return str(all_tool_input.get("cwd") or default_cwd)
 
 
 def _conversation_key(conversation_id: str) -> str:
@@ -1000,7 +1058,7 @@ def _dispatch_pre_tool_use(
     claude_name, tool_input = translate_tool_call(
         tool_call_dict, default_cwd=default_cwd
     )
-    tool_cwd = str(tool_input.get("cwd") or default_cwd)
+    tool_cwd = _tool_cwd(claude_name, tool_input, default_cwd)
     claude_payload = _base_claude_payload(all_payload_fields, "PreToolUse", tool_cwd)
     claude_payload["tool_name"] = claude_name
     claude_payload["tool_input"] = tool_input
@@ -1048,7 +1106,7 @@ def _dispatch_post_tool_use(
     claude_name, tool_input = translate_tool_call(
         tool_call_dict, default_cwd=default_cwd
     )
-    tool_cwd = str(tool_input.get("cwd") or default_cwd)
+    tool_cwd = _tool_cwd(claude_name, tool_input, default_cwd)
     error_text = str(all_payload_fields.get("error", ""))
     claude_event = "PostToolUseFailure" if error_text else "PostToolUse"
     claude_payload = _base_claude_payload(all_payload_fields, claude_event, tool_cwd)

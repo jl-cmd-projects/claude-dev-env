@@ -103,6 +103,94 @@ def test_translate_tool_call_maps_standard_antigravity_tools() -> None:
     assert tool_input["prompt"] == "Inspect repo"
 
 
+@pytest.mark.parametrize(
+    ("raw_name", "all_raw_arguments", "expected_name"),
+    [
+        (
+            "call_mcp_tool",
+            {
+                "ServerName": "github-mcp-server",
+                "ToolName": "create_pull_request",
+                "Arguments": {"owner": "o", "repo": "r"},
+            },
+            "mcp__github__create_pull_request",
+        ),
+        (
+            "call_mcp_tool",
+            {
+                "ServerName": "github",
+                "ToolName": "create_pull_request",
+                "Arguments": '{"owner": "o", "repo": "r"}',
+            },
+            "mcp__github__create_pull_request",
+        ),
+        (
+            "call_mcp_tool",
+            {
+                "ServerName": "mod-deck_drawer",
+                "ToolName": "mod_deck_banner",
+                "Arguments": {"owner": "o", "repo": "r"},
+            },
+            "mcp__mod-deck_drawer__mod_deck_banner",
+        ),
+        (
+            "mcp_github-mcp-server_create_pull_request",
+            {"owner": "o", "repo": "r"},
+            "mcp__github__create_pull_request",
+        ),
+        (
+            "mcp_my_github_mcp_create_pull_request",
+            {"owner": "o", "repo": "r"},
+            "mcp__github__create_pull_request",
+        ),
+        (
+            "mcp_github_work_create_pull_request",
+            {"owner": "o", "repo": "r"},
+            "mcp__github__create_pull_request",
+        ),
+        (
+            "mcp__github__create_pull_request",
+            {"owner": "o", "repo": "r"},
+            "mcp__github__create_pull_request",
+        ),
+    ],
+)
+def test_mcp_calls_reach_hooks_under_their_claude_names(
+    raw_name: str, all_raw_arguments: dict[str, object], expected_name: str
+) -> None:
+    assert bridge.translate_tool_call(
+        {"name": raw_name, "args": all_raw_arguments}
+    ) == (expected_name, {"owner": "o", "repo": "r"})
+
+
+def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    claude_home = tmp_path / ".claude"
+    _write_settings(
+        claude_home,
+        {"PreToolUse": [{"hooks": [{"command": "basename \"$PWD\" >&2; exit 2"}]}]},
+    )
+    verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse",
+        "global",
+        {
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "github",
+                    "ToolName": "create_pull_request",
+                    "Arguments": {"cwd": str(claude_home)},
+                },
+            },
+        },
+        claude_home,
+    )
+    assert verdict == {"decision": "deny", "reason": tmp_path.name}
+
+
 def test_pre_tool_use_translates_claude_deny_and_allow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

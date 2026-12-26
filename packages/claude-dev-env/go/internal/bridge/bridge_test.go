@@ -3,6 +3,7 @@ package bridge
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,51 @@ func TestTranslateToolCall(t *testing.T) {
 	})
 	if name != "Edit" || input["file_path"] != "/a.py" || input["old_string"] != "old" || input["new_string"] != "new" {
 		t.Fatalf("unexpected replace_file_content translation: %q %+v", name, input)
+	}
+}
+
+func TestMCPCallsReachHooksUnderTheirClaudeNames(t *testing.T) {
+	const create = "mcp__github__create_pull_request"
+	input := map[string]any{"owner": "o", "repo": "r"}
+	lazy := func(server, tool string, arguments any) map[string]any {
+		return map[string]any{"ServerName": server, "ToolName": tool, "Arguments": arguments}
+	}
+	for _, each := range []struct {
+		rawName  string
+		args     map[string]any
+		wantName string
+	}{
+		{"call_mcp_tool", lazy("github-mcp-server", "create_pull_request", input), create},
+		{"call_mcp_tool", lazy("github", "create_pull_request", `{"owner":"o","repo":"r"}`), create},
+		{"call_mcp_tool", lazy("mod-deck_drawer", "mod_deck_banner", input), "mcp__mod-deck_drawer__mod_deck_banner"},
+		{"mcp_github-mcp-server_create_pull_request", input, create},
+		{"mcp_my_github_mcp_create_pull_request", input, create},
+		{"mcp_github_work_create_pull_request", input, create},
+		{create, input, create},
+	} {
+		name, got := TranslateToolCall(map[string]any{"name": each.rawName, "args": each.args})
+		if name != each.wantName || !reflect.DeepEqual(got, input) {
+			t.Fatalf("%s translated to %q %+v", each.rawName, name, got)
+		}
+	}
+}
+
+func TestAnMCPArgumentNamedCwdDoesNotStopTheHook(t *testing.T) {
+	home := t.TempDir()
+	settings := `{"hooks":{"PreToolUse":[{"hooks":[{"command":"echo refused >&2; exit 2"}]}]}}`
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"workspacePaths": []any{home},
+		"toolCall": map[string]any{"name": "call_mcp_tool", "args": map[string]any{
+			"ServerName": "github", "ToolName": "create_pull_request",
+			"Arguments": map[string]any{"cwd": filepath.Join(home, "missing")},
+		}},
+	}
+	verdict := DispatchEvent("PreToolUse", ScopeGlobal, payload, home)
+	if verdict["decision"] != "deny" || verdict["reason"] != "refused" {
+		t.Fatalf("unexpected verdict: %+v", verdict)
 	}
 }
 

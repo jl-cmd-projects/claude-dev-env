@@ -42,6 +42,16 @@ ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS: dict[str, str] = {
     "list_dir": "Glob",
 }
 MULTI_EDIT_CLAUDE_TOOL_NAME = "MultiEdit"
+MCP_LAZY_TOOL_NAME = "call_mcp_tool"
+MCP_EAGER_GITHUB_PATTERN = re.compile(
+    r"mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_"
+    r"(?P<tool>(?:actions_(?:get|list|run)|add|assign|create|delete|disable|dismiss|enable|fork|get|issue|label|list|manage|mark|merge"
+    r"|projects|pull_request|push|remove|request|resolve|run|search|star|sub_issue|submit|unstar|update)_.+)",
+    re.IGNORECASE,
+)
+MCP_GITHUB_SERVER_NAME = "github"
+MCP_CLAUDE_TOOL_NAME_PREFIX = "mcp__"
+MCP_CLAUDE_TOOL_NAME_TEMPLATE = "mcp__{server}__{tool}"
 SWARM_TOOL_NAME = "swarm"
 SWARM_ADD_ACTION = "add"
 SWARM_ADD_CLAUDE_TOOL_NAME = "Agent"
