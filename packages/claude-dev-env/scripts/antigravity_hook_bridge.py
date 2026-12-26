@@ -23,7 +23,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
-    ALL_MCP_EAGER_GITHUB_PATTERNS,
+    ALL_MCP_EAGER_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -263,7 +263,8 @@ def _translate_mcp_call(
     """Return the Claude name and input of an MCP call, or None for any other call.
 
     Antigravity sends an MCP call in one of two shapes. The user picks the name
-    of a GitHub server, so every one becomes the ``github`` that hooks match::
+    of a GitHub server, so every one that holds "github" becomes the ``github``
+    that hooks match, and any other server keeps its name::
 
         call_mcp_tool {ServerName: github-mcp-server, ToolName: create_pull_request}
             -> mcp__github__create_pull_request, with the nested Arguments
@@ -271,6 +272,8 @@ def _translate_mcp_call(
             -> mcp__github__create_pull_request
         mcp_github_ui_create_pull_request
             -> mcp__github__create_pull_request, since gated tool names are read first
+        mcp_gh_create_pull_request
+            -> mcp__gh__create_pull_request, since the tool name is a gated one
         mcp_drawer_open
             -> None, since the server and tool names cannot be told apart
     """
@@ -279,19 +282,19 @@ def _translate_mcp_call(
         tool = _string_field(all_tool_arguments, "ToolName")
         if not server or not tool:
             return None
-        if MCP_GITHUB_SERVER_NAME in server.lower():
-            server = MCP_GITHUB_SERVER_NAME
         tool_input = _mcp_arguments(all_tool_arguments.get("Arguments"))
     else:
         all_eager_matches = (
             each_pattern.fullmatch(raw_name)
-            for each_pattern in ALL_MCP_EAGER_GITHUB_PATTERNS
+            for each_pattern in ALL_MCP_EAGER_PATTERNS
         )
         eager_match = next(filter(None, all_eager_matches), None)
         if eager_match is None:
             return None
-        server, tool = MCP_GITHUB_SERVER_NAME, eager_match["tool"]
+        server, tool = eager_match["server"], eager_match["tool"]
         tool_input = dict(all_tool_arguments)
+    if MCP_GITHUB_SERVER_NAME in server.lower():
+        server = MCP_GITHUB_SERVER_NAME
     return MCP_CLAUDE_TOOL_NAME_TEMPLATE.format(server=server, tool=tool), tool_input
 
 

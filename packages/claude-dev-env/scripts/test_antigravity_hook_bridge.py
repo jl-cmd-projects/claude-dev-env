@@ -131,6 +131,9 @@ def _lazy_call(server: str, tool: str, arguments: object) -> dict[str, object]:
         ),
         ("mcp_my_github-mcp_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
         ("mcp_github_work_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        ("mcp_github.com_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        ("mcp_gh_create_pull_request", _MCP_INPUT, "mcp__gh__create_pull_request"),
+        ("mcp_drawer_open", _MCP_INPUT, "mcp_drawer_open"),
         (_CREATE_PULL_REQUEST, _MCP_INPUT, _CREATE_PULL_REQUEST),
     ],
 )
