@@ -697,7 +697,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("session/plugin_data_dir_cleanup.py"),
 				r.py("session/session_env_cleanup.py"),
 				r.py("session/session_edit_tracker_cleanup.py"),
-				r.py("session/task_tool_prompt.py"),
 				r.py("session/working_style_prompt.py"),
 				r.py("session/advisor_rules_prompt.py"),
 				r.py("session/orchestrator_auto_starter.py"),
