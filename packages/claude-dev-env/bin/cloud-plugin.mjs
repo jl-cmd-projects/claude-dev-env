@@ -67,9 +67,9 @@ async function withCodex(run) {
 
 async function findOwnedPlugin(request) {
     const { data } = await request('plugin/share/list', {});
-    const matches = data.map(item => item.plugin).filter(plugin => plugin.name === pluginName);
+    const matches = data.filter(({ plugin }) => plugin.name === pluginName);
     if (matches.length > 1) throw new Error('Multiple owned claude-dev-env plugins found.');
-    const plugin = matches[0];
+    const plugin = matches[0]?.plugin;
     if (plugin && (!plugin.remotePluginId || plugin.shareContext?.discoverability !== 'PRIVATE')) {
         throw new Error('Expected a private claude-dev-env plugin with a remote ID.');
     }
@@ -78,8 +78,7 @@ async function findOwnedPlugin(request) {
 
 export async function installCloudPlugin(pluginPath, skillNames) {
     async function checkContents(request, selector) {
-        const { plugin } = await request('plugin/read', selector);
-        const { summary, skills } = plugin;
+        const { plugin: { summary, skills } } = await request('plugin/read', selector);
         if (summary.remotePluginId !== selector.pluginName || summary.name !== pluginName) {
             throw new Error('Codex returned a different plugin.');
         }

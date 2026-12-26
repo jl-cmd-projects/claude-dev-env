@@ -34,11 +34,9 @@ export async function setupCloudPlugin(args, root, collectFiles) {
             interface: { displayName: 'Claude Dev Environment', category: 'Developer Tools' },
         };
         writeFileSync(join(plugin, '.codex-plugin', 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n');
-        for (const file of files) {
-            const destination = join(plugin, 'skills', relative(source, file));
-            mkdirSync(dirname(destination), { recursive: true });
-            copyFileSync(file, destination);
-        }
+        const destinations = files.map(file => join(plugin, 'skills', relative(source, file)));
+        for (const directory of new Set(destinations.map(dirname))) mkdirSync(directory, { recursive: true });
+        files.forEach((file, index) => copyFileSync(file, destinations[index]));
         if (exporting) {
             console.log(`Exported ${names.length} skills to ${plugin}. No account changes.`);
             return;
