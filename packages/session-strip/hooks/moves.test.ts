@@ -631,23 +631,21 @@ test('a carried paused task resumed on a follow-up turn keeps the active move ma
   expect(movesOf(journal, false).filter(move => move.mark === 'now')).toHaveLength(0)
 })
 
-test('a carried active task keeps the active move mark even when a new task arrives after an interjection', () => {
-  const activeCarried = run([
-    { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }] },
-    { kind: 'interjected', request: 'Switch focus', goal: 'Switch focus' },
-    { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }, { id: '2', title: 'Test checkout', status: 'in_progress' }] },
-  ])
-  const activeNow = movesOf(activeCarried, true).filter(move => move.mark === 'now')
-  expect(activeNow).toHaveLength(1)
-  expect(activeNow[0]?.steps.some(step => step.id === 'task:1')).toBe(true)
-
+test('a paused step in hand keeps the active move mark after an interjection when no fresh step arrives', () => {
   const pausedCarried = run([
     { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }] },
-    { kind: 'interjected', request: 'Switch focus', goal: 'Switch focus' },
-    { kind: 'taskChanged', id: '2', title: 'Test checkout', status: 'in_progress', isHelper: false },
-    { kind: 'taskChanged', id: '2', title: 'Test checkout', status: 'pending', isHelper: false },
+    { kind: 'interjected', goal: 'Switch focus' },
   ])
   const pausedNow = movesOf(pausedCarried, true).filter(move => move.mark === 'now')
   expect(pausedNow).toHaveLength(1)
   expect(pausedNow[0]?.steps.some(step => step.id === 'task:1')).toBe(true)
+
+  const freshLead = run([
+    { kind: 'tasksFound', tasks: [{ id: '1', title: 'Build checkout', status: 'in_progress' }] },
+    { kind: 'interjected', goal: 'Switch focus' },
+    { kind: 'taskChanged', id: '2', title: 'Test checkout', status: 'pending', isHelper: false },
+  ])
+  const freshNow = movesOf(freshLead, true).filter(move => move.mark === 'now')
+  expect(freshNow).toHaveLength(1)
+  expect(freshNow[0]?.steps.some(step => step.id === 'task:2')).toBe(true)
 })

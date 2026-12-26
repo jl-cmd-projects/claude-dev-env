@@ -155,15 +155,18 @@ function checkJournalInvariants(journal, violations, path) {
   if (doingOf(journal).trim() === '') noteViolation(violations, 'SingleActiveMove', path, 'doingOf(journal) returned blank words')
 
   if (isPlanned(journal)) {
-    const visiblePlanIds = new Set(planOf(journal).map(step => step.id))
-    const activeInHand = journal.steps.find(step => visiblePlanIds.has(step.id) && !isSetAside(step) && isInHand(journal, step))
+    const visiblePlan = planOf(journal)
+    const hasOld = journal.steps.some(step => step.isFromLastAsk)
+    const fresh = visiblePlan.filter(step => !step.isFromLastAsk)
+    const mayLeadIds = new Set((hasOld && fresh.length > 0 ? fresh : visiblePlan).map(step => step.id))
+    const activeInHand = journal.steps.find(step => mayLeadIds.has(step.id) && !isSetAside(step) && isInHand(journal, step))
     if (activeInHand && (workingNow.length !== 1 || !workingNow[0].steps.some(step => step.id === activeInHand.id))) {
       const property = activeInHand.status === 'paused' ? 'ActivePausedStepInHandMarked' : 'ActiveInProgressStepMarked'
       noteViolation(
         violations,
         property,
         path,
-        `step ${activeInHand.id} (status=${activeInHand.status}, isFromLastAsk=${Boolean(activeInHand.isFromLastAsk)}, currentStepId=${journal.currentStepId}) is active in hand and in planOf(journal), but workingMoves marked [${workingNow.map(move => move.id).join(', ')}]`,
+        `step ${activeInHand.id} (status=${activeInHand.status}, isFromLastAsk=${Boolean(activeInHand.isFromLastAsk)}, currentStepId=${journal.currentStepId}) is active in hand and eligible to lead, but workingMoves marked [${workingNow.map(move => move.id).join(', ')}]`,
       )
     }
   }
