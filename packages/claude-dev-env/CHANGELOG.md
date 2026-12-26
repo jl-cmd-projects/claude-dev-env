@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.229.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.1...claude-dev-env-v8.229.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** harden Windows child process stubs, timing, and timeout cleanup ([#3361](https://github.com/jl-cmd-projects/claude-dev-env/issues/3361)) ([afed3f5](https://github.com/jl-cmd-projects/claude-dev-env/commit/afed3f58d1749ed3a39eafd90e5dac91c93cb5e4))
+
 ## [8.229.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.0...claude-dev-env-v8.229.1) (2026-12-26)
 
 
