@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.232.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.231.0...claude-dev-env-v8.232.0) (2026-12-26)
+
+
+### Features
+
+* **codex:** read personal skills from the latest npm release on demand ([#3373](https://github.com/jl-cmd-projects/claude-dev-env/issues/3373)) ([1419edc](https://github.com/jl-cmd-projects/claude-dev-env/commit/1419edc2233c6af8d756ee960f4c1855864fd116))
+
 ## [8.231.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.230.0...claude-dev-env-v8.231.0) (2026-12-26)
 
 
