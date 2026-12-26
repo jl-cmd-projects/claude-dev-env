@@ -1801,6 +1801,33 @@ test('Try another way aborts the active turnId, submits the steer prompt, and re
   await ui.unmount()
 })
 
+test('Try another way still submits the steer prompt when turn.abort triggers turn.complete before resolving', async ($, on) => {
+  const submitted: string[] = []
+  on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    return { text: e.text } as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.abort' as never, (async (_: unknown, e: { turnId: string }) => {
+    await $.turn.complete({ answer: '', reason: 'aborted', turnId: e.turnId } as never)
+    return { value: undefined }
+  }) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.turn.start({ text: 'Fix the tests', turnId: 'turn-sync-abort' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'bs1', command: 'npm test', description: 'Run the tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'bs2', command: 'npm test', description: 'Run the tests' } as never)
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'steer' })
+  expect(submitted.at(-1)).toBe('Stop retrying Run the tests and try a different approach.')
+  await ui.unmount()
+})
+
 test('Try another way records an error notice when turn.abort has no implementation', async ($, on) => {
   on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))

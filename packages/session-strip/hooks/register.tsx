@@ -42,6 +42,7 @@ const rehold = ($: EngineInterface) => inTurn(() => apply($, { kind: 'heldUp', w
 const recheck = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'failing', stuckOn: await failingNow($) }))
 
 let turns = 0
+let sessionEpoch = 0
 let activeTurnId = ''
 const pluginPrompts = new Map<string, number>()
 let closing = ''
@@ -99,17 +100,18 @@ async function recordNotice($: EngineInterface, said: string): Promise<void> {
 
 async function submitPrompt($: EngineInterface, text: string, failurePrefix: string): Promise<void> {
   pluginPrompts.set(text, (pluginPrompts.get(text) ?? 0) + 1)
+  let said = ''
   try {
-    const said = await $.prompt.submit({ text, asUser: true }).then(
+    said = await $.prompt.submit({ text, asUser: true }).then(
       ran => (ran?.drop ? `${failurePrefix}: ${ran.drop}` : ''),
       (error: Error) => `${failurePrefix}: ${error.message}`,
     )
-    await recordNotice($, said)
   } finally {
     const left = (pluginPrompts.get(text) ?? 1) - 1
     if (left > 0) pluginPrompts.set(text, left)
     else pluginPrompts.delete(text)
   }
+  await recordNotice($, said)
 }
 
 async function archive($: EngineInterface): Promise<void> {
@@ -167,11 +169,11 @@ async function checkStatus($: EngineInterface): Promise<void> {
   await submitPrompt($, 'Check the status of the running background work.', 'Status check failed')
 }
 
-async function steerStuck($: EngineInterface, expectedTurnId: string): Promise<void> {
-  if (expectedTurnId && activeTurnId !== expectedTurnId) return
+async function steerStuck($: EngineInterface, expectedTurnId: string, expectedEpoch: number): Promise<void> {
+  if (sessionEpoch !== expectedEpoch || activeTurnId !== expectedTurnId) return
   await update($, notice, () => '')
   const { stuckOn: failing } = await read($, state)
-  if (expectedTurnId && activeTurnId !== expectedTurnId) return
+  if (sessionEpoch !== expectedEpoch || activeTurnId !== expectedTurnId) return
   const text = failing ? `Stop retrying ${failing} and try a different approach.` : 'Stop retrying the failing approach and try a different way.'
   if (expectedTurnId) {
     const aborted = await $.turn.abort({ turnId: expectedTurnId }).then(
@@ -182,7 +184,7 @@ async function steerStuck($: EngineInterface, expectedTurnId: string): Promise<v
       await recordNotice($, aborted)
       return
     }
-    if (activeTurnId !== expectedTurnId) return
+    if (sessionEpoch !== expectedEpoch || (activeTurnId !== expectedTurnId && activeTurnId !== '')) return
   }
   await submitPrompt($, text, 'Could not steer')
 }
@@ -210,6 +212,7 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'unload') {
+      sessionEpoch += 1
       activeTurnId = ''
       beforeClear = await read($, sessions)
       await forget($)
@@ -266,11 +269,14 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    const completedTurnId = (e as { turnId?: string }).turnId
+    if (e.agentId === undefined && completedTurnId !== undefined && activeTurnId !== '' && activeTurnId !== completedTurnId) {
+      return next(e)
+    }
     const isStopped = e.agentId === undefined && isInterrupted
     const reason = isStopped ? 'aborted' : e.reason
     await noteEnding($, { ...e, reason })
     if (e.agentId === undefined) {
-      const completedTurnId = (e as { turnId?: string }).turnId
       if (completedTurnId === undefined || activeTurnId === completedTurnId) activeTurnId = ''
       turns += 1
       closing = e.answer
@@ -339,6 +345,8 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    const expectedEpoch = sessionEpoch
+    const expectedTurnId = activeTurnId
     const table = $.ui.resolve(e) as Table
     const { Box, Button, Text } = table
     const current = await read($, state)
@@ -396,7 +404,6 @@ export const register: Register = on => {
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
-    const expectedTurnId = activeTurnId
     const renderAction = (item: BottomAction) => {
       switch (item.kind) {
         case 'archive':
@@ -406,7 +413,7 @@ export const register: Register = on => {
         case 'check':
           return <Button key="check" label={item.label} onPress={() => checkStatus($)} />
         case 'steer':
-          return <Button key="steer" label={item.label} onPress={() => steerStuck($, expectedTurnId)} />
+          return <Button key="steer" label={item.label} onPress={() => steerStuck($, expectedTurnId, expectedEpoch)} />
         default: {
           const _exhaustive: never = item.kind
           return _exhaustive
