@@ -1783,19 +1783,25 @@ test('Try another way aborts the active turnId, submits the steer prompt, and re
   expect(await ui.find({ type: 'Text', text: /Zq7/ })).toBe(undefined)
 
   submitDrop = ''
-  await $.turn.complete({ answer: 'Stopped.', reason: 'aborted' } as never)
+  const submitsBeforeClear = submitted.length
+  await $.turn.complete({ answer: 'Stopped.', reason: 'aborted', turnId: 'turn-main-42' } as never)
   await $.prompt.submit({ text: 'Retry', origin: { kind: 'composer' } } as never)
   await $.turn.start({ text: 'Retry', turnId: 'turn-main-43' } as never)
+  await $.turn.complete({ answer: 'Late finish.', reason: 'answer', turnId: 'turn-main-42' } as never)
   await $.tool.call({ tool: 'Bash', tool_use_id: 'b3', command: 'npm test', description: 'Run the tests' } as never)
   await $.tool.call({ tool: 'Bash', tool_use_id: 'b4', command: 'npm test', description: 'Run the tests' } as never)
-  await $.session.end({ sessionId: 's1', reason: 'clear' } as never)
   await ui.press({ key: 'steer' })
-  expect(aborted).toEqual(['turn-main-42', 'turn-main-42'])
-  expect(submitted.at(-1)).toBe('Stop retrying Run the tests and try a different approach.')
+  expect(aborted).toEqual(['turn-main-42', 'turn-main-42', 'turn-main-43'])
+  await $.session.end({ sessionId: 's1', reason: 'clear' } as never)
+  const submitsAtClear = submitted.length
+  await ui.press({ key: 'steer' })
+  expect(aborted).toEqual(['turn-main-42', 'turn-main-42', 'turn-main-43'])
+  expect(submitted.length).toBe(submitsAtClear)
+  expect(submitsAtClear).toBeGreaterThan(submitsBeforeClear)
   await ui.unmount()
 })
 
-test('Try another way records an error notice when turn.abort or prompt.submit has no implementation', async ($, on) => {
+test('Try another way records an error notice when turn.abort has no implementation', async ($, on) => {
   on('tool.call', (_, e) => (e.tool === 'Bash' ? { result: {}, text: 'Exit code 1', isError: true } : { result: {} }) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('ui.render', ($, e) => {

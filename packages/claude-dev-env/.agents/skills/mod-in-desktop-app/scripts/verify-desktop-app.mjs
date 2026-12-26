@@ -82,7 +82,11 @@ function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
     const expectsClose = target !== 'close' && target !== 'bottom-action';
     if (expectsClose && !afterWords.includes('Close')) problems.push(`${target}: Close button not visible after pressing ${target}`);
     if (target === 'close' && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
-    if (target === 'action-dot' && afterWords.length <= prevWords.length) {
+    if (target === 'bottom-action') {
+        const hadBottomAction = ['Archive', 'Continue', 'Check', 'Try'].some(word => prevWords.includes(word));
+        if (!hadBottomAction) problems.push('bottom-action: no bottom action button was visible before pressing bottom-action');
+        if (JSON.stringify(afterWords) === JSON.stringify(prevWords)) problems.push('bottom-action: pressing bottom action did not change the band');
+    } else if (target === 'action-dot' && afterWords.length <= prevWords.length) {
         problems.push('action-dot: pressing action dot did not show an action label');
     } else if (target === 'step-title') {
         const prevCarets = prevRaw.filter(word => word === '▾').length;
