@@ -43,9 +43,6 @@ const recheck = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'fai
 
 let turns = 0
 let sessionEpoch = 0
-let activeTurnId = ''
-const pluginPrompts = new Map<string, number>()
-const steeringInFlight = new Set<string>()
 let closing = ''
 let work: Work = {}
 let beforeClear: readonly OtherSession[] = []
@@ -99,23 +96,6 @@ async function recordNotice($: EngineInterface, said: string): Promise<void> {
   if (said) await update($, notice, () => redact(said))
 }
 
-async function submitPrompt($: EngineInterface, text: string, failurePrefix: string, expectedEpoch?: number): Promise<void> {
-  pluginPrompts.set(text, (pluginPrompts.get(text) ?? 0) + 1)
-  let said = ''
-  try {
-    said = await $.prompt.submit({ text, asUser: true }).then(
-      ran => (ran?.drop ? `${failurePrefix}: ${ran.drop}` : ''),
-      (error: Error) => `${failurePrefix}: ${error.message}`,
-    )
-  } finally {
-    const left = (pluginPrompts.get(text) ?? 1) - 1
-    if (left > 0) pluginPrompts.set(text, left)
-    else pluginPrompts.delete(text)
-  }
-  if (expectedEpoch !== undefined && sessionEpoch !== expectedEpoch) return
-  await recordNotice($, said)
-}
-
 async function archive($: EngineInterface): Promise<void> {
   await update($, notice, () => '')
   const said = await $.tool
@@ -127,86 +107,51 @@ async function archive($: EngineInterface): Promise<void> {
   await recordNotice($, said)
 }
 
-async function continueWork($: EngineInterface): Promise<void> {
-  await update($, notice, () => '')
-  await submitPrompt($, 'Continue with the remaining work.', 'Not continued')
-}
-
 async function checkStatus($: EngineInterface, expectedEpoch: number): Promise<void> {
   if (sessionEpoch !== expectedEpoch) return
   await update($, notice, () => '')
   const busy = (await read($, sessions)).filter(each => each.isBusy)
+  if (sessionEpoch !== expectedEpoch || busy.length === 0) return
+  const tools = await $.tool.list().catch(() => [])
   if (sessionEpoch !== expectedEpoch) return
-  if (busy.length > 0) {
-    const tools = await $.tool.list().catch(() => [])
+  const getSession = tools.find(tool => tool.name.endsWith('__get_session'))
+  const listSessions = tools.find(tool => tool.name.endsWith('__list_sessions'))
+  if (!getSession && !listSessions) {
+    await recordNotice($, 'Status check failed: session status tool unavailable')
+    return
+  }
+  const calls: ToolCall[] = getSession
+    ? busy.map(each => ({ tool: getSession.name, session_id: each.id }))
+    : [{ tool: listSessions!.name }]
+  let refused = ''
+  for (const call of calls) {
     if (sessionEpoch !== expectedEpoch) return
-    const getSession = tools.find(tool => tool.name.endsWith('__get_session'))
-    const listSessions = tools.find(tool => tool.name.endsWith('__list_sessions'))
-    if (getSession || listSessions) {
-      const calls: ToolCall[] = getSession
-        ? busy.map(each => ({ tool: getSession.name, session_id: each.id }))
-        : [{ tool: listSessions!.name }]
-      let refused = ''
-      for (const call of calls) {
-        if (sessionEpoch !== expectedEpoch) return
-        const outcome = await $.tool.call(call as never).then(
-          ran => ({ ran }),
-          (error: Error) => ({ error: error.message }),
-        )
-        if (sessionEpoch !== expectedEpoch) return
-        if ('error' in outcome) {
-          refused ||= `Status check failed: ${outcome.error}`
-          continue
-        }
-        if (isRefused(outcome.ran)) {
-          const reason = outcome.ran.deny ?? (outcome.ran.text || 'refused')
-          refused ||= `Status check failed: ${reason}`
-          continue
-        }
-        await track($, held => afterCall(held, call, outcome.ran.text ?? ''))
-      }
-      if (sessionEpoch !== expectedEpoch) return
-      const latestSessions = await read($, sessions)
-      if (sessionEpoch !== expectedEpoch) return
-      const tasks = Array.isArray(work.background_tasks) ? work.background_tasks : []
-      work = { ...work, background_tasks: withSessions(tasks, latestSessions) }
-      await count($)
-      if (sessionEpoch !== expectedEpoch) return
-      if (waitsIn(work) === 0) await check($)
-      if (sessionEpoch !== expectedEpoch) return
-      await recordNotice($, refused)
-      return
+    const outcome = await $.tool.call(call as never).then(
+      ran => ({ ran }),
+      (error: Error) => ({ error: error.message }),
+    )
+    if (sessionEpoch !== expectedEpoch) return
+    if ('error' in outcome) {
+      refused ||= `Status check failed: ${outcome.error}`
+      continue
     }
-  }
-  await submitPrompt($, 'Check the status of the running background work.', 'Status check failed', expectedEpoch)
-}
-
-async function steerStuck($: EngineInterface, expectedTurnId: string, expectedEpoch: number): Promise<void> {
-  if (sessionEpoch !== expectedEpoch || activeTurnId !== expectedTurnId) return
-  const key = `${expectedEpoch}:${expectedTurnId}`
-  if (steeringInFlight.has(key)) return
-  steeringInFlight.add(key)
-  try {
-    await update($, notice, () => '')
-    const { stuckOn: failing } = await read($, state)
-    if (sessionEpoch !== expectedEpoch || activeTurnId !== expectedTurnId) return
-    const text = failing ? `Stop retrying ${failing} and try a different approach.` : 'Stop retrying the failing approach and try a different way.'
-    if (expectedTurnId) {
-      const aborted = await $.turn.abort({ turnId: expectedTurnId }).then(
-        () => '',
-        (error: Error) => `Could not stop turn: ${error.message}`,
-      )
-      if (sessionEpoch !== expectedEpoch) return
-      if (aborted) {
-        await recordNotice($, aborted)
-        return
-      }
-      if (activeTurnId !== expectedTurnId && activeTurnId !== '') return
+    if (isRefused(outcome.ran)) {
+      const reason = outcome.ran.deny ?? (outcome.ran.text || 'refused')
+      refused ||= `Status check failed: ${reason}`
+      continue
     }
-    await submitPrompt($, text, 'Could not steer')
-  } finally {
-    steeringInFlight.delete(key)
+    await track($, held => afterCall(held, call, outcome.ran.text ?? ''))
   }
+  if (sessionEpoch !== expectedEpoch) return
+  const latestSessions = await read($, sessions)
+  if (sessionEpoch !== expectedEpoch) return
+  const tasks = Array.isArray(work.background_tasks) ? work.background_tasks : []
+  work = { ...work, background_tasks: withSessions(tasks, latestSessions) }
+  await count($)
+  if (sessionEpoch !== expectedEpoch) return
+  if (waitsIn(work) === 0) await check($)
+  if (sessionEpoch !== expectedEpoch) return
+  await recordNotice($, refused)
 }
 
 export const register: Register = on => {
@@ -233,7 +178,6 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'unload') {
       sessionEpoch += 1
-      activeTurnId = ''
       beforeClear = await read($, sessions)
       await forget($)
       await inTurn(() => apply($, { kind: 'failing', stuckOn: '' }))
@@ -266,17 +210,14 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const isPluginPrompt = (pluginPrompts.get(e.text) ?? 0) > 0
-    const promptEvent = isPluginPrompt ? { ...e, origin: { kind: 'plugin' } } : e
-    if (!isPluginPrompt && isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
+    if (isFromPerson((e as { origin?: { kind?: string } }).origin?.kind) && !isFromSession(e.text)) {
       await Promise.all([asksBack(e.text) ? undefined : apply($, { kind: 'replied' }), track($, held => askedToReport(held, e.text))])
     } else await track($, held => heard(held, e.text))
-    return holdPrompt($, promptEvent, () => next(e))
+    return holdPrompt($, e, () => next(e))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      activeTurnId = e.turnId
       isInterrupted = false
       await apply($, { kind: 'started' })
       const { ask } = await recorded($)
@@ -290,15 +231,10 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    const completedTurnId = (e as { turnId?: string }).turnId
-    if (e.agentId === undefined && completedTurnId !== undefined && activeTurnId !== '' && activeTurnId !== completedTurnId) {
-      return next(e)
-    }
     const isStopped = e.agentId === undefined && isInterrupted
     const reason = isStopped ? 'aborted' : e.reason
     await noteEnding($, { ...e, reason })
     if (e.agentId === undefined) {
-      if (completedTurnId === undefined || activeTurnId === completedTurnId) activeTurnId = ''
       turns += 1
       closing = e.answer
       if (reason !== 'answer') work = {}
@@ -367,12 +303,14 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const expectedEpoch = sessionEpoch
-    const expectedTurnId = activeTurnId
     const table = $.ui.resolve(e) as Table
     const { Box, Button, Text } = table
     const current = await read($, state)
     const stands = standing(current, e.props.isWorking)
-    const action = bottomAction(stands, stands === 'done' && (await read($, canArchive)))
+    const action = bottomAction(stands, {
+      canArchive: stands === 'done' && (await read($, canArchive)),
+      canCheck: stands === 'waiting' && (await read($, sessions)).some(each => each.isBusy),
+    })
     const told = redact(await read($, notice))
     const journal = await recorded($)
     const candidateDoing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
@@ -429,12 +367,8 @@ export const register: Register = on => {
       switch (item.kind) {
         case 'archive':
           return <Button key="archive" label={item.label} onPress={() => archive($)} />
-        case 'continue':
-          return <Button key="continue" label={item.label} onPress={() => continueWork($)} />
         case 'check':
           return <Button key="check" label={item.label} onPress={() => checkStatus($, expectedEpoch)} />
-        case 'steer':
-          return <Button key="steer" label={item.label} onPress={() => steerStuck($, expectedTurnId, expectedEpoch)} />
         default: {
           const _exhaustive: never = item.kind
           return _exhaustive

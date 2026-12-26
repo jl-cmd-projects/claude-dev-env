@@ -29,7 +29,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await set.session.reads(`${HEADLINES.working} Rebuilding page`, WORKING)
     await set.session.moves('▶ Rebuild page', WORKING)
     await set.session.interrupt()
-    await set.session.reads(`${HEADLINES.stopped} Continue`)
+    await set.session.reads(HEADLINES.stopped)
     await set.session.moves('○ Rebuild page')
   })
 
@@ -55,7 +55,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     await set.session.moves('▶ Ship it', WORKING)
     afterEmpty.open()
     await set.session.turnEnds(1)
-    await set.session.reads(`${HEADLINES.left} Continue`)
+    await set.session.reads(HEADLINES.left)
     await set.session.moves('○ Ship it')
   })
 
@@ -67,7 +67,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     set.model.script('SUB1', [{ ...away.reply, say: 'Done.' }])
     await set.session.ask(REQUEST)
     await set.reaches(0, 'SUB1')
-    await set.session.reads('⏳ Waiting on: a helper Check status')
+    await set.session.reads('⏳ Waiting on: a helper')
     const first = restIn(await set.session.pressKey('move:', 0))
     assert.ok(first.includes('○ Send API_TOKEN=[hidden] now'), first)
     assert.ok(!first.includes('Zq7'), first)
@@ -91,7 +91,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     }
     await set.session.turnEnds(1)
     await reload(set, `${CURRENT}\n`)
-    await set.session.reads(`${HEADLINES.left} Continue`)
+    await set.session.reads(HEADLINES.left)
     await set.session.moves('○ Read it ○ Build it ○ Ship it')
     await set.session.ask('and the rest #more')
     await set.session.reads(HEADLINES.done)
@@ -144,7 +144,7 @@ describe('live desktop: things going wrong', { concurrency: 4 }, () => {
     const { input } = permission.request
     set.session.respond(permission, { behavior: 'allow', updatedInput: { ...input, answers: { [input.questions[0].question]: 'Red' } } })
     await set.session.turnEnds(1)
-    assert.doesNotMatch(JSON.stringify(await set.session.drawn((_, tree) => restIn(tree) === `${HEADLINES.left} Continue`)), leak)
+    assert.doesNotMatch(JSON.stringify(await set.session.drawn((_, tree) => restIn(tree) === HEADLINES.left)), leak)
     assert.doesNotMatch(JSON.stringify(await set.session.pressKey('move:', 0)), leak)
     assert.doesNotMatch(JSON.stringify(await set.session.pressKey('move:', 1)), leak)
     await until('the small model to read the closing message', () => set.model.asked.some(request => (request.tools?.length ?? 0) <= 1 && JSON.stringify(request).includes(LEFT)))

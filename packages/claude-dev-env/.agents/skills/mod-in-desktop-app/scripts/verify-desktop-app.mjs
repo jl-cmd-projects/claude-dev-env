@@ -67,7 +67,7 @@ function missingWords(expectedWords, actualWords) {
     return missing;
 }
 
-const BOTTOM_ACTION_LABELS = new Set(['Archive', 'Continue', 'Check status', 'Try another way']);
+const BOTTOM_ACTION_LABELS = new Set(['Archive', 'Check status']);
 
 function hasBottomActionButton(node) {
     if (!node || typeof node !== 'object') return false;
