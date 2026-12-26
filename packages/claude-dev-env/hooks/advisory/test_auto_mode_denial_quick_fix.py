@@ -445,13 +445,14 @@ def test_should_treat_a_reason_that_is_not_text_as_no_verdict(reason: object) ->
 
 def test_should_write_a_hostile_entry_unchanged_when_powershell_runs(tmp_path: Path) -> None:
     hostile_entry = "it's \u2018a\u2019 \u201ab\u201b `tick` $(Get-Date) \"q\"\nnext; Remove-Item x"
+    escaped_tmp_path = str(tmp_path).replace("'", "''")
     block = (
         auto_mode_denial_quick_fix.powershell_block_for(hostile_entry)
         .replace("claude auto-mode config", "")
-        .replace("Join-Path $HOME", f"Join-Path '{tmp_path}'")
+        .replace("Join-Path $HOME", f"Join-Path '{escaped_tmp_path}'")
     )
     script_path = tmp_path / "block.ps1"
-    script_path.write_text(block, encoding="utf-8")
+    script_path.write_text(block, encoding="utf-8", newline="\n")
     subprocess.run(["pwsh", "-NoProfile", "-File", str(script_path)], check=True)
     written_settings = json.loads(
         (tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8")
@@ -460,10 +461,11 @@ def test_should_write_a_hostile_entry_unchanged_when_powershell_runs(tmp_path: P
 
 
 def test_should_write_the_entry_with_defaults_when_powershell_runs(tmp_path: Path) -> None:
+    escaped_tmp_path = str(tmp_path).replace("'", "''")
     block = (
         auto_mode_denial_quick_fix.powershell_block_for("it's allowed")
         .replace("claude auto-mode config", "")
-        .replace("Join-Path $HOME", f"Join-Path '{tmp_path}'")
+        .replace("Join-Path $HOME", f"Join-Path '{escaped_tmp_path}'")
     )
     subprocess.run(["pwsh", "-NoProfile", "-Command", block], check=True)
     written_settings = json.loads(

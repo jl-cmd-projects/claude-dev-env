@@ -1,21 +1,47 @@
-# Handoff structure
+# Handoff specification
 
-The handoff takes the shape of my pull request bodies. I read the short top and open the fold only when I need it. The next session reads all of it.
+This file owns the shape, language, and content rules for every handoff. Keep both the short top and the fold brief, clear, and written in plain language.
 
-## The short top
+## Short top
 
-1. **What this does.** At most three sentences, each 15 words or fewer: what the work gets me when it is done, and who notices. No paths, code names or hashes.
-2. **A flowchart.** A ` ```mermaid ` fence that draws the work as steps, from where it stands to the finish line. Its first drawing line is `flowchart TD`. Use a diamond for a branch, and the colors and init line from [the sample](sample.md).
+1. **`## What this does`.** Write 1 to 3 short sentences, each 15 words or fewer, stating what the finished work achieves and who benefits. Keep file paths, backticks, code names, flags, URLs, commit hashes, and jargon out.
+2. **Flowchart.** Add one ` ```mermaid ` fence starting with `flowchart TD` that shows the path from current state to done in plain labels. Use a diamond for a decision branch and the init line and colors from [the samples](sample.md).
 
-The text above the fold, outside the code fence, stays at 80 words or fewer.
+Keep all text outside the `mermaid` fence and outside the fold at 80 words or fewer.
 
 ## The fold
 
-Every other section goes inside `<details><summary>Full detail</summary>`, in this order. Leave a blank line after the summary line, and leave `open` off the tag.
+Put every remaining section inside `<details><summary>Full detail</summary>`, in this exact order. Leave `open` off `<details>` and leave a blank line after `<summary>Full detail</summary>`.
 
-1. **The goal.** One line first: `Discipline:` and the exact field the work belongs to. Then the one bar the work must reach, and the constraints that hold whatever route is taken, each stated as an invariant. Set the bar at the lasting result I want, at its full reach, such as every report the tool will export. Name samples, a test set or a trial run as a step toward that bar.
-2. **Open route.** The next session can rebuild, replace or question anything I built. Include the [execution plan](execution.md) for remaining work here. Carry over binding requirements even when the route changes.
-3. **Where it stands.** Current measured results, with links to the runs.
-4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured. Name each thing that broke by its failure mode.
-5. **Done when.** Concrete, checkable finish lines for the whole bar. When samples stand in for wider use, include one finish line for cases the work has never seen, and one for the job that uses the work day to day.
-6. **Full contents of files referred to.** Written by `handoff_packet.py build`, one `### ` entry per local file with its full contents in a fence. Leave it out when the handoff names no file on this machine.
+1. **`## The goal`.**
+   - State the broader class of problem this work solves, stepping back from a single reported symptom to the full pattern of failure it belongs to. Keep zooming out bounded to that problem class so unrelated work stays out.
+   - Add a `Hard boundaries:` bullet list naming every constraint, invariant, and scope limit that holds under any solution.
+   - Describe outcomes and boundaries only. Leave architecture, implementation steps, tool choices, models, and worker plans to the receiving session.
+2. **`## Open route`.**
+   - In 1 to 2 short sentences, give the receiving session full ownership of how to design, build, verify, and finish, including replacing or discarding prior attempts while keeping every hard boundary intact.
+   - Leave out step-by-step build recipes, model or effort tables, worker schedules, benchmark links, and timing checklists.
+3. **`## Where it stands`.**
+   - State verified current status and exact measurements (each with its unit and sample size), plus what remains unproven.
+   - For repository work, include current remote branch, commit, and pull request state.
+   - For non-repository work, leave out all git, branch, commit, and pull request mentions (including disclaimers saying none exist).
+4. **`## What I built and tried`.**
+   - Summarize prior attempts and observed outcomes briefly. If nothing was built or changed yet, state that in one line.
+   - For repository work, list pushed branches and open pull requests with base, head, and status.
+   - For non-repository work, leave out all git, branch, commit, and pull request mentions (including disclaimers saying none exist).
+5. **`## Done when`.**
+   - List concrete, checkable finish lines covering the whole problem class, including unseen cases and everyday use where relevant.
+   - **Repository work must require:**
+     - Single-source-of-truth repository hygiene: one authoritative source owns each rule, check, hook, skill, script, or document, leaving zero duplicate, overlapping, or conflicting copies behind.
+     - Proof in practice across every relevant surface: passing automated checks plus live end-to-end verification across every affected surface. Whenever user-facing interfaces or interactive flows are involved, require live UI flows verified with screenshots showing the working result.
+     - The requested repository finish line, such as an open or merged pull request on the target branch with every check green.
+   - **Non-repository work must leave out** all git, branch, commit, repository hygiene, and pull request mentions. State finish lines for the task deliverable alone.
+6. **`## Full contents of files referred to`.**
+   - Written automatically by `handoff_packet.py build` just before `</details>` whenever the handoff names a local file that exists only on this machine. Leave it out when the handoff names no local file.
+
+## Plain language and brevity
+
+- Write every section in plain everyday language with short, direct sentences.
+- Leave out jargon, `Discipline:` headers, practitioner buzzwords, filler, and repetition across sections.
+- Keep exact identifiers (paths, commands, error strings, commit hashes, measurements) only inside the fold and only where needed to locate or verify the work.
+- Target 150 to 350 words inside the fold, staying under 500 words (excluding any `Full contents of files referred to` appendix added by `handoff_packet.py build`).
+- Never use fallback or hedging wording (`if possible`, `where possible`, `best effort`, `optional`, `optionally`, `fallback`, `stretch goal`, `nice to have`, `if time permits`, `or report why`).
