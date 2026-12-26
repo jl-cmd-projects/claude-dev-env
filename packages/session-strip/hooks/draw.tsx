@@ -8,12 +8,13 @@ import type { MoveView } from './moves.ts'
 import { DOTS_PER_PAGE, LONG_RUN, newest, paged, partsOf, runsOf } from './ribbon.ts'
 import type { Part } from './ribbon.ts'
 import { plainOnly } from './plain.ts'
+import { redact } from './redact.ts'
 import { rowsWanted } from './strip.ts'
 import { cellsOf, clipCells } from './text.ts'
 import { actionWords, doingOf, glyphOf, goalOf, partWords } from './view.ts'
 import type { Mark, StepView } from './view.ts'
 
-export type Table = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
+export type Table = Pick<Elements['desktop'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
 export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean }
 type Sign = { glyph: string; ink: string }
@@ -37,6 +38,8 @@ const FEWEST_LABEL_CELLS = 14
 const NARROW = 72
 const CELLS_PER_GAPPED_SEGMENT = 2
 const BAR_HEIGHT = 0.3
+const HOVER_MAX_CELLS = 64
+const OUTCOME_LABELS: Record<ActionOutcome, string> = { running: 'Running', passed: 'Passed', failed: 'Failed', stopped: 'Stopped' }
 const MARKS: Record<Mark, Sign> = {
   done: { glyph: '✓', ink: 'success' },
   now: { glyph: '▶', ink: 'suggestion' },
@@ -252,13 +255,122 @@ function face({ Text }: Table, scene: Scene, glyph: string, actions: readonly Ac
   )
 }
 
-function underlined({ Box }: Table, scene: Scene, actions: readonly Action[], button: RenderElement): RenderElement {
+const countLabel = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+const learnedNote = (step: StepView): string => {
+  const learned = plainOnly(step.learned)
+  return learned && !sameWords(learned, step.title) ? `${LEARNED}${learned}` : ''
+}
+
+function hoverCard({ Box, Text }: Table, scene: Scene, lines: readonly string[]): RenderElement | null {
+  if (scene.isTerminal) return null
+  const shown = lines
+    .map(line => clipCells(redact(line).replace(/\s+/g, ' ').trim(), HOVER_MAX_CELLS))
+    .filter(Boolean)
+  if (shown.length === 0) return null
+  return (
+    <Box position="absolute" display="none" hover={{ display: 'flex' }} flexDirection="column" paddingX={1}>
+      {shown.map((line, index) => (
+        <Text dimColor={index > 0} wrap="wrap">
+          {line}
+        </Text>
+      ))}
+    </Box>
+  )
+}
+
+function anchored(table: Table, scene: Scene, key: string, content: RenderElement, summary: readonly string[]): RenderElement {
+  if (scene.isTerminal) return content
+  const { Box } = table
+  return (
+    <Box key={key} flexDirection="column">
+      {content}
+      {hoverCard(table, scene, summary)}
+    </Box>
+  )
+}
+
+function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
+  let done = 0
+  let active = 0
+  let planned = 0
+  let failedAction: Action | undefined
+  let activeStep: StepView | undefined
+  let learned = ''
+  for (let i = 0; i < move.steps.length; i += 1) {
+    const step = move.steps[i]!
+    const mark = marks[i]
+    if (mark === 'done') done += 1
+    else if (mark === 'now') active += 1
+    else if (mark === 'planned') planned += 1
+    if (step.id === move.currentId || (!activeStep && mark === 'now')) activeStep = step
+    const note = learnedNote(step)
+    if (note) learned = note
+    for (let j = step.actions.length - 1; j >= 0; j -= 1) {
+      if (step.actions[j]!.outcome === 'failed') {
+        failedAction = step.actions[j]
+        break
+      }
+    }
+  }
+  const counts = [done && `${done} done`, active && `${active} active`, planned && `${planned} planned`].filter(Boolean).join(', ') || 'No steps yet'
+  const activeAction = activeStep?.actions.at(-1)
+  const detail = failedAction
+    ? `Failed: ${actionWords(failedAction)}`
+    : activeStep
+      ? activeStep.title && !sameWords(activeStep.title, move.label)
+        ? `Now: ${activeStep.title}`
+        : activeAction
+          ? `Now: ${inWords(activeAction)}`
+          : ''
+      : learned
+  return [counts, detail]
+}
+
+function stepSummary(step: StepView): string[] {
+  let failedCount = 0
+  let latestFailed: Action | undefined
+  let running: Action | undefined
+  for (const action of step.actions) {
+    if (action.outcome === 'failed') {
+      failedCount += 1
+      latestFailed = action
+    } else if (action.outcome === 'running') running = action
+  }
+  const counts =
+    step.actions.length === 0
+      ? 'No actions yet'
+      : failedCount > 0
+        ? `${countLabel(step.actions.length, 'action')} (${failedCount} failed)`
+        : countLabel(step.actions.length, 'action')
+  const detail = learnedNote(step) || (latestFailed ? `Failed: ${actionWords(latestFailed)}` : running ? `Now: ${actionWords(running)}` : '')
+  return [counts, detail]
+}
+
+function tileSummary(tile: Extract<Tile, { kind: 'dot' | 'stack' }>): string[] {
+  if (tile.kind === 'dot') {
+    const outcome = OUTCOME_LABELS[tile.action.outcome]
+    const status = tile.action.helperCalls > 0 ? `${outcome} (${countLabel(tile.action.helperCalls, 'helper call')})` : outcome
+    return [`${actionWords(tile.action)} · ${status}`]
+  }
+  let failedCount = 0
+  for (const action of tile.held) if (action.outcome === 'failed') failedCount += 1
+  const status = failedCount > 0 ? `${failedCount} failed` : OUTCOME_LABELS[outcomeOfAll(tile.held)].toLowerCase()
+  const firstWords = actionWords(tile.first)
+  const lastWords = actionWords(tile.held.at(-1)!)
+  const span = firstWords === lastWords ? firstWords : `${firstWords} -> ${lastWords}`
+  return [`${countLabel(tile.held.length, 'action')} (${status})`, span]
+}
+
+function underlined(table: Table, scene: Scene, actions: readonly Action[], button: RenderElement, hoverKey: string, summary: readonly string[]): RenderElement {
   if (scene.isTerminal) return button
+  const { Box } = table
   const color = focusOf(scene, actions) === 'faded' ? trackOf(scene) : OUTCOMES[outcomeOfAll(actions)].ink
   return (
-    <Box flexDirection="column" width={DOT_WIDTH} flexShrink={0} alignItems="center">
+    <Box key={hoverKey} flexDirection="column" width={DOT_WIDTH} flexShrink={0} alignItems="center">
       {button}
       <Box width="100%" height={BAR_HEIGHT} backgroundColor={color} />
+      {hoverCard(table, scene, summary)}
     </Box>
   )
 }
@@ -270,6 +382,7 @@ function tileOf(table: Table, scene: Scene, tile: Tile): RenderElement {
   const held = tile.kind === 'dot' ? [tile.action] : tile.held
   const glyph = tile.kind === 'dot' ? glyphOf(tile.action) : `${glyphOf(tile.first)}…`
   const isFaded = focusOf(scene, held) === 'faded'
+  const hoverKey = tile.kind === 'dot' ? `hover:dot:${tile.action.id}` : `hover:run:${tile.first.id}`
   const button =
     tile.kind === 'dot' ? (
       <Button key={`dot:${tile.action.id}`} plain label={glyph} dimColor={isFaded} onPress={press(pressAction(tile.action.id))}>
@@ -280,7 +393,7 @@ function tileOf(table: Table, scene: Scene, tile: Tile): RenderElement {
         {face(table, scene, glyph, held)}
       </Button>
     )
-  return underlined(table, scene, held, button)
+  return underlined(table, scene, held, button, hoverKey, tileSummary(tile))
 }
 
 function ribbonRow(table: Table, scene: Scene, step: StepView, { tiles, hasEarlier }: Ribbon): RenderElement {
@@ -380,8 +493,7 @@ export function stepDetail(table: Table, scene: Scene, step: StepView, room: num
     )
     return { words: [...held, line], left: left - (isWhole ? rows : 1) }
   }
-  const learned = plainOnly(step.learned)
-  const note = learned && !sameWords(learned, step.title) ? `${LEARNED}${learned}` : ''
+  const note = learnedNote(step)
   const titled = isTitleCut ? said(step.title, true, { words: [], left: room }) : { words: [], left: room }
   const head = said(note, false, titled)
   const parts = head.left >= 1 && step.actions.length > 0 ? partLines(table, scene, step, Math.floor(head.left), width) : null
@@ -432,6 +544,7 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
         const detail = drill.stepId === step.id && !isOneRow && !isCut ? stepDetail(table, drawn, step, spare, words !== step.title) : null
         const label = `${words}${detail ? ` ${OPEN_GLYPH}` : ''}`
         const name = marked(table, isTerminal ? GAP : 0, MARKS[mark], <Button key={`step:${step.id}`} plain label={label} dimColor={mark === 'planned'} onPress={press(pressStep(step.id))} />)
+        const stepAnchor = anchored(table, drawn, `hover:step:${step.id}`, name, stepSummary(step))
         const ribbon = ribbons.get(step.id)
         const active = pressed && step.actions.includes(pressed) ? pressed : undefined
         const lit = active && !detail?.shown.has(lineKey(active.outcome, inWords(active))) ? active : undefined
@@ -440,12 +553,12 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
             {ribbon ? (
               <Box gap={TITLE_GAP}>
                 <Box width={layout!.titleCells} flexShrink={0}>
-                  {name}
+                  {stepAnchor}
                 </Box>
                 {ribbonRow(table, drawn, step, ribbon)}
               </Box>
             ) : (
-              name
+              stepAnchor
             )}
             {lit && (
               <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
@@ -474,7 +587,7 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
   if (columns < NARROW) {
     return (
       <Box key="moves" flexDirection="column">
-        {moves.map(move => moveButton(table, scene, move, columns))}
+        {moves.map(move => anchored(table, scene, `hover:move:${move.id}`, moveButton(table, scene, move, columns), moveSummary(move, stepMarksOf(move))))}
         {goalWords}
       </Box>
     )
@@ -487,10 +600,12 @@ export function movesRow(table: Table, scene: Scene): RenderElement {
       <Box gap={GAP} alignItems="flex-end">
         {moves.map(move => {
           const width = cellsFor(move.label)
+          const marks = stepMarksOf(move)
           return (
-            <Box flexDirection="column" width={width}>
-              {!scene.hideBar && bar(table, scene, stepMarksOf(move), width)}
+            <Box key={scene.isTerminal ? undefined : `hover:move:${move.id}`} flexDirection="column" width={width}>
+              {!scene.hideBar && bar(table, scene, marks, width)}
               {moveButton(table, scene, move, width)}
+              {hoverCard(table, scene, moveSummary(move, marks))}
             </Box>
           )
         })}
