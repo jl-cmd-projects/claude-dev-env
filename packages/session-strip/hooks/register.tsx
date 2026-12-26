@@ -116,7 +116,10 @@ async function checkStatus($: EngineInterface, expectedEpoch: number): Promise<v
   if (sessionEpoch !== expectedEpoch) return
   const getSession = tools.find(tool => tool.name.endsWith('__get_session'))
   const listSessions = tools.find(tool => tool.name.endsWith('__list_sessions'))
-  if (!getSession && !listSessions) return
+  if (!getSession && !listSessions) {
+    await recordNotice($, 'Status check failed: session status tool unavailable')
+    return
+  }
   const calls: ToolCall[] = getSession
     ? busy.map(each => ({ tool: getSession.name, session_id: each.id }))
     : [{ tool: listSessions!.name }]
