@@ -23,3 +23,6 @@ ALL_GIT_GLOBAL_GET_CORE_HOOKS_PATH_COMMAND: tuple[str, ...] = (
     "--get",
     "core.hooksPath",
 )
+
+GIT_CONFIG_TIMEOUT_SECONDS: int = 15
+PREFLIGHT_RERUN_TIMEOUT_SECONDS: int = 120

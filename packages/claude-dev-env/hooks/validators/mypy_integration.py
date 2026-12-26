@@ -33,6 +33,8 @@ try:
         FOLLOW_IMPORTS_SKIP_VALUE,
         MYPY_DETACHED_SUBPROCESS_TIMEOUT_SECONDS,
         MYPY_DETACHED_TIMEOUT_SKIP_MESSAGE,
+        MYPY_ROOTED_SUBPROCESS_TIMEOUT_SECONDS,
+        MYPY_VERSION_TIMEOUT_SECONDS,
         PYTHON_SOURCE_SUFFIX,
     )
 except ModuleNotFoundError:
@@ -43,6 +45,8 @@ except ModuleNotFoundError:
         FOLLOW_IMPORTS_SKIP_VALUE,
         MYPY_DETACHED_SUBPROCESS_TIMEOUT_SECONDS,
         MYPY_DETACHED_TIMEOUT_SKIP_MESSAGE,
+        MYPY_ROOTED_SUBPROCESS_TIMEOUT_SECONDS,
+        MYPY_VERSION_TIMEOUT_SECONDS,
         PYTHON_SOURCE_SUFFIX,
     )
 
@@ -74,10 +78,11 @@ def check_mypy_available() -> bool:
             check=False,
             capture_output=True,
             text=True,
+            timeout=MYPY_VERSION_TIMEOUT_SECONDS,
             creationflags=hidden_window_creation_flags(),
         )
         return result.returncode == 0
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
 
@@ -256,7 +261,7 @@ def _run_mypy_subprocess(
         )
         else ["--ignore-missing-imports"]
     )
-    timeout_seconds = detached_timeout_seconds if is_detached_target else None
+    timeout_seconds = detached_timeout_seconds if is_detached_target else MYPY_ROOTED_SUBPROCESS_TIMEOUT_SECONDS
     with mypy_working_directory(resolution_root) as working_directory:
         try:
             return subprocess.run(
@@ -276,13 +281,9 @@ def _run_mypy_subprocess(
                 creationflags=hidden_window_creation_flags(),
             )
         except subprocess.TimeoutExpired:
-            logger.warning(detached_timeout_skip_message)
-            return subprocess.CompletedProcess(
-                args=["mypy"],
-                returncode=0,
-                stdout="",
-                stderr=detached_timeout_skip_message,
-            )
+            timeout_message = detached_timeout_skip_message if is_detached_target else f"mypy timed out after {timeout_seconds}s"
+            logger.warning(timeout_message)
+            return subprocess.CompletedProcess(["mypy"], 0 if is_detached_target else 1, "", timeout_message)
 
 
 def run_mypy_check(

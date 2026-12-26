@@ -33,9 +33,9 @@ def resolve_gate_script_path() -> tuple[Path, Path | None]:
     """Return (gate_path, exact_allowed_override_or_none).
 
     When CODE_RULES_GATE_PATH is set the second element is the resolved
-    override path — the only path is_safe_regular_file will accept.
-    When falling back to CLAUDE_HOME / default the second element is None,
-    signalling that the trusted prefix (Path.home() / '.claude') applies.
+    override path -- the only path is_safe_regular_file will accept.
+    When falling back to CLAUDE_HOME or the default home subdirectory, the
+    second element is None, signalling that _resolve_trust_root() applies.
 
     Capturing both values here eliminates the TOCTOU window that would arise
     when the same env vars are read again inside is_safe_regular_file.
@@ -57,14 +57,13 @@ def is_safe_regular_file(candidate_path: Path, exact_allowed_path: Path | None) 
     """Return True only when candidate_path is a regular file at a trusted location.
 
     When exact_allowed_path is not None candidate_path must resolve to that
-    exact path (CODE_RULES_GATE_PATH override case).  When it is None the
-    resolved candidate must fall within Path.home() / '.claude' — CLAUDE_HOME
-    is intentionally excluded from the trust boundary because it is
-    attacker-settable via the process environment.
+    exact path (CODE_RULES_GATE_PATH override case). When it is None the
+    resolved candidate must fall within _resolve_trust_root(), which uses
+    CLAUDE_HOME when set and Path.home() / '.claude' otherwise.
 
-    The candidate is resolved to its real path before any containment check,
-    preventing symlinks inside the trusted tree from redirecting execution
-    outside it.
+    The candidate is resolved to its canonical path before any containment
+    check, preventing symlinks inside the trusted tree from redirecting
+    execution outside it.
     """
     resolved_candidate = candidate_path.resolve()
     if not _is_resolved_candidate_allowed(resolved_candidate, exact_allowed_path):

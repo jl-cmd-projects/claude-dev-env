@@ -203,3 +203,32 @@ def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) 
     log_path = fake_home / ".claude" / "logs" / "hook-blocks.log"
     assert log_path.is_file()
     assert "cleanup_push_command_gate.py" in log_path.read_text(encoding="utf-8")
+
+
+def _run_dispatcher(tool_name: str, tool_input: dict[str, object], cwd: Path, fake_home: Path) -> dict[str, Any] | None:
+    completed = subprocess.run(
+        [sys.executable, str(_HOOKS_DIR / "blocking" / "bash_pre_tool_use_dispatcher.py")],
+        input=json.dumps({"tool_name": tool_name, "cwd": str(cwd), "tool_input": tool_input}),
+        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)}, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout) if completed.stdout.strip() else None
+
+
+def test_cleanup_push_gate_blocks_codex_shell_tools_via_dispatcher(tmp_path: Path) -> None:
+    template_root = _create_base_template(tmp_path / "template")
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    medium_repo = _repo_with_lines(template_root, tmp_path / "medium", 101)
+    push_cmd = "git push --no-verify origin feat/work"
+    for tool_name, tool_input, cwd in (
+        ("exec_command", {"cmd": push_cmd, "workdir": str(medium_repo)}, tmp_path),
+        ("exec_command", {"cmd": push_cmd, "workdir": "medium/repo"}, tmp_path),
+        ("shell_command", {"command": push_cmd}, medium_repo),
+    ):
+        denied = _run_dispatcher(tool_name, tool_input, cwd, fake_home)
+        assert denied and denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "targeted-mode" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    ok_medium = _write_record(medium_repo, fake_home, "--mode", "targeted-mode", "--lanes", "speed-focused", "--pass1-summary", "trimmed loops")
+    assert ok_medium.returncode == 0, ok_medium.stderr
+    assert _run_dispatcher("exec_command", {"cmd": push_cmd, "workdir": str(medium_repo)}, tmp_path, fake_home) is None

@@ -17,7 +17,7 @@ if _hooks_root_directory not in sys.path:
     sys.path.insert(0, _hooks_root_directory)
 
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
-    ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+    ALL_SHELL_TOOL_NAMES,
     DENY_DECISION,
     HOOK_EVENT_NAME,
 )
@@ -57,6 +57,7 @@ from hooks_constants.cleanup_push_command_gate_constants import (
     SUBPROCESS_TIMEOUT_SECONDS,
 )
 from hooks_constants.hook_block_logger import log_hook_block
+from hooks_constants.owned_pr_review_loop_constants import ALL_SHELL_COMMAND_INPUT_KEYS
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
@@ -66,6 +67,7 @@ from hooks_constants.shell_command_pipeline import (
     segments_with_following_operator,
 )
 from hooks_constants.shell_command_wrappers import all_wrapped_command_texts, segment_program_and_arguments
+from hooks_constants.subprocess_window import hidden_window_creation_flags
 
 _ENCODED_CMD_REGEX = re.compile(ENCODED_COMMAND_FAST_PATH_PATTERN, re.IGNORECASE)
 _MSYS_DRIVE_REGEX = re.compile(MSYS_DRIVE_PATH_PATTERN)
@@ -495,6 +497,7 @@ def check_push_request(request: PushCheckRequest, gate_script: Path | None = Non
         completed = subprocess.run(
             _build_check_command(script_path, request), capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=SUBPROCESS_TIMEOUT_SECONDS, check=False,
+            creationflags=hidden_window_creation_flags(),
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:
         return FAILED_GATE_DENY_REASON.format(error=run_error)
@@ -505,8 +508,24 @@ def check_push_request(request: PushCheckRequest, gate_script: Path | None = Non
 
 def _initial_cwd_from_payload(all_hook_payload: dict[str, object]) -> Path:
     raw_cwd = all_hook_payload.get("cwd")
-    candidate = Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd.strip() else None
-    return candidate if candidate is not None and candidate.is_dir() else Path.cwd()
+    cwd_path = Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd.strip() else None
+    base_cwd = cwd_path if cwd_path is not None and cwd_path.is_dir() else Path.cwd()
+    all_tool_input = all_hook_payload.get("tool_input")
+    raw_workdir = all_tool_input.get("workdir") if isinstance(all_tool_input, dict) else None
+    if isinstance(raw_workdir, str) and raw_workdir.strip():
+        candidate = _resolve_directory(base_cwd, raw_workdir.strip())
+        if candidate.is_dir():
+            return candidate
+    return base_cwd
+
+
+def _command_from_tool_input(all_tool_input: object) -> str:
+    if not isinstance(all_tool_input, dict):
+        return ""
+    for each_key in ALL_SHELL_COMMAND_INPUT_KEYS:
+        if isinstance(value := all_tool_input.get(each_key), str) and value:
+            return value
+    return ""
 
 
 def _emit_deny(reason: str) -> None:
@@ -518,11 +537,10 @@ def _emit_deny(reason: str) -> None:
 def main(gate_script: Path | None = None) -> None:
     """Block uncleaned git push or push-as-app.yml workflow invocations."""
     all_hook_payload = read_hook_input_dictionary_from_stdin()
-    if all_hook_payload is None or all_hook_payload.get("tool_name") not in ALL_BASH_AND_POWERSHELL_TOOL_NAMES:
+    if all_hook_payload is None or all_hook_payload.get("tool_name") not in ALL_SHELL_TOOL_NAMES:
         return
-    all_tool_input = all_hook_payload.get("tool_input")
-    command = all_tool_input.get("command", "") if isinstance(all_tool_input, dict) else ""
-    if not isinstance(command, str):
+    command = _command_from_tool_input(all_hook_payload.get("tool_input"))
+    if not command:
         return
     for each_request in find_push_check_requests(command, _initial_cwd_from_payload(all_hook_payload)):
         deny_reason = check_push_request(each_request, gate_script=gate_script)

@@ -14,7 +14,8 @@ The commit finds the pull request, so GitHub must hold the recorded commit. A
 commit remade by an amend, a rebase or ``push-as-app.yml`` needs a new record.
 When several pull requests hold it, the lowest numbered open one gets the label.
 A record with no pull request yet stays pending for a week. Each call checks the
-three pending records that waited longest since their last check. A refused label
+three pending records that waited longest since their last check, stopping
+before new GitHub calls once the overall call budget is spent. A refused label
 is reported once and retried. This hook never blocks.
 """
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -49,6 +51,7 @@ from hooks_constants.cleanup_label_constants import (
     MAXIMUM_PENDING_RECORD_AGE_SECONDS,
     MAXIMUM_RECORDS_PER_CALL,
     NOTE_SEPARATOR,
+    OVERALL_BUDGET_SECONDS,
     PULL_REQUEST_COMMAND_PATTERN,
     RECORD_FILE_GLOB,
     RECORDED_AT_FORMAT,
@@ -72,21 +75,34 @@ def _may_change_pull_requests(all_payload_fields: dict[str, object]) -> bool:
     )
 
 
-def _run_gh_api(*all_arguments: str) -> tuple[list[dict[str, object]] | None, str]:
+def _remaining_timeout(deadline: float | None) -> float | None:
+    if deadline is None:
+        return float(GH_API_TIMEOUT_SECONDS)
+    remaining = deadline - time.monotonic()
+    return None if remaining <= 0 else min(float(GH_API_TIMEOUT_SECONDS), remaining)
+
+
+def _run_gh_api(*all_arguments: str, deadline: float | None = None) -> tuple[list[dict[str, object]] | None, str]:
+    timeout_seconds = _remaining_timeout(deadline)
+    if timeout_seconds is None:
+        return None, ""
+    gh_executable = shutil.which("gh") or "gh"
     try:
         completed = subprocess.run(
-            ["gh", "api", *all_arguments],
+            [gh_executable, "api", *all_arguments],
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            timeout=GH_API_TIMEOUT_SECONDS,
+            timeout=timeout_seconds,
             check=False,
             creationflags=hidden_window_creation_flags(),
         )
         if completed.returncode != 0:
             return None, completed.stderr.strip()
         return json.loads(completed.stdout), ""
-    except (OSError, ValueError, subprocess.TimeoutExpired) as gh_error:
+    except subprocess.TimeoutExpired:
+        return None, ""
+    except (OSError, ValueError) as gh_error:
         return None, str(gh_error)
 
 
@@ -119,15 +135,18 @@ def _save_record(record_path: Path, all_record_fields: dict[str, object]) -> Non
     )
 
 
-def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) -> str | None:
+def _label_from_record(
+    record_path: Path, all_record_fields: dict[str, object], deadline: float | None = None
+) -> str | None:
     os.utime(record_path)
     repository = all_record_fields["repository"]
     all_pull_requests, _ = _run_gh_api(
         COMMIT_PULLS_ENDPOINT_TEMPLATE.format(
             repository=repository, commit=all_record_fields["commit"]
-        )
+        ),
+        deadline=deadline,
     )
-    if not all_pull_requests:
+    if not all_pull_requests or _remaining_timeout(deadline) is None:
         return None
     all_open_pull_requests = [each for each in all_pull_requests if each["state"] == "open"]
     pull_request = min(all_open_pull_requests or all_pull_requests, key=itemgetter("number"))
@@ -136,9 +155,10 @@ def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) 
         ISSUE_LABELS_ENDPOINT_TEMPLATE.format(repository=repository, number=pull_request["number"]),
         "-f",
         CLEANUP_LABEL_FIELD,
+        deadline=deadline,
     )
     if added_labels is None:
-        if all_record_fields.get(LABEL_ERROR_KEY) == label_error:
+        if not label_error or all_record_fields.get(LABEL_ERROR_KEY) == label_error:
             return None
         _save_record(record_path, {**all_record_fields, LABEL_ERROR_KEY: label_error})
         return LABEL_REFUSED_TEMPLATE.format(url=url, error=label_error)
@@ -159,7 +179,12 @@ def main() -> None:
         if (record := _pending_record(each_path))
     ]
     all_pending.sort(key=lambda each_pending: each_pending[0].stat().st_mtime)
-    all_notes = [_label_from_record(*each) for each in all_pending[:MAXIMUM_RECORDS_PER_CALL]]
+    deadline = time.monotonic() + OVERALL_BUDGET_SECONDS
+    all_notes = [
+        _label_from_record(each_path, each_record, deadline)
+        for each_path, each_record in all_pending[:MAXIMUM_RECORDS_PER_CALL]
+        if _remaining_timeout(deadline) is not None
+    ]
     if joined_notes := NOTE_SEPARATOR.join(filter(None, all_notes)):
         write_post_tool_use_context_to_stdout(joined_notes)
 
