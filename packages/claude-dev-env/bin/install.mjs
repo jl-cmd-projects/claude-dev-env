@@ -112,7 +112,9 @@ import {
     writeCursorAgentsGuidanceHooks,
 } from './cursor-agents-guidance.mjs';
 import {
+    installAntigravitySessionStripPlugin,
     removeAntigravityHooks,
+    removeAntigravitySessionStripPlugin,
     writeAntigravityHooks,
 } from './antigravity-hooks.mjs';
 import {
@@ -3610,6 +3612,15 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 console.log(`  \u2713 ${settingsPath} (${outcomeLabel}: ${addedKeys.join(', ')})`);
             }
         }
+        const antigravitySessionStrip = installAntigravitySessionStripPlugin({
+            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+            claudeHomeDirectory: CLAUDE_HOME,
+            packageRoot: PACKAGE_ROOT,
+        });
+        summary.antigravitySessionStrip = antigravitySessionStrip;
+        if (antigravitySessionStrip.installed) {
+            console.log(`  \u2713 ${antigravitySessionStrip.targetDirectory} (Antigravity session-strip plugin)`);
+        }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {
@@ -4266,6 +4277,7 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeCursorAgentsGuidanceHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeDeepStackCursorHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeAntigravityHooks(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+    removeAntigravitySessionStripPlugin(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
     removeCodexPackageGuidance(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory));
     if (activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION).antigravitySkillsInstallDirectory) {
         removeAntigravitySkillsManifestEntry({

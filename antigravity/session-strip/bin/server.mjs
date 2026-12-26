@@ -39,7 +39,7 @@ const TOOLS = [
       ui: { resourceUri: APP_URI },
       'com.google.antigravity/ui': {
         entrypoints: [
-          { type: 'aux_pane', title: 'Session Strip', hideFloatingComposer: true },
+          { type: 'aux_pane', title: 'Session Strip', hideFloatingComposer: true, tabKey: 'resourceUri' },
           { type: 'global', title: 'Session Strip' },
         ],
       },
