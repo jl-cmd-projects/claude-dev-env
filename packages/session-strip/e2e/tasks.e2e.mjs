@@ -41,13 +41,13 @@ const helperRuns = agent('Do it', 'SUB1 do it', { run_in_background: false })
 describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, () => {
   test('an open task beside a plan on its last step keeps the strip off green', async t => {
     const set = await turn(t, [nearlyDone, create('Wait for the worker')])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Report ○ Wait for worker')
   })
 
   test('a task under way beside a plan takes the mark from the plan step', async t => {
     const set = await turn(t, [nearlyDone, create('Test it'), create('Wait for the worker'), move('1', 'completed'), move('2', 'in_progress')])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Report ○ Wait for worker')
   })
 
@@ -59,25 +59,25 @@ describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, (
 
   test('reading the tasks keeps every plan step', async t => {
     const set = await turn(t, [create('Test it'), create('Ship it'), move('1', 'completed'), move('2', 'completed'), plan(['Deploy it', 'in_progress'], ['Verify it', 'pending']), list])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Deploy it ○ Verify it ✓ Ship it')
   })
 
   test('reading the tasks keeps a plan step with the same words as a task', async t => {
     const set = await turn(t, [plan(['Report', 'in_progress']), create('Report'), list])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Report ○ Last part')
   })
 
   test('a new plan keeps an open task', async t => {
     const set = await turn(t, [create('Wait for the worker'), move('1', 'in_progress'), plan(['Report', 'in_progress'])])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Report ○ Wait for worker')
   })
 
   test('a task a helper left open keeps the strip off green', async t => {
     const set = await turn(t, [helperRuns], { helper: [create('Build it')] })
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Build it')
   })
 
@@ -89,31 +89,31 @@ describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, (
 
   test("a helper's own task leaves the agent's task under way", async t => {
     const set = await turn(t, [create('Fix checkout'), move('1', 'in_progress'), helperRuns], { helper: [create('Read logs'), move('2', 'in_progress'), move('2', 'completed')] })
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Fix checkout ✓ Read logs')
   })
 
   test("a step the agent finishes is ticked off while a helper's task is under way", async t => {
     const set = await turn(t, [plan(['Build it', 'in_progress'], ['Ship it', 'pending']), helperRuns, advance], { helper: [create('Read logs'), move('1', 'in_progress')] })
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Ship it ○ Read logs')
   })
 
   test('a step the agent finishes is ticked off while its own task is under way', async t => {
     const set = await turn(t, [plan(['Build it', 'in_progress'], ['Ship it', 'pending']), create('Wait for the worker'), move('1', 'in_progress'), advance])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Ship it ○ Wait for worker')
   })
 
   test('a finished plan gives the mark back to the task under way', async t => {
     const set = await turn(t, [plan(['Build it', 'in_progress']), create('Write notes'), create('Wait for the worker'), move('2', 'in_progress'), advance])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Write notes ○ Wait for worker')
   })
 
   test('a finished plan leaves a task nobody started unmarked', async t => {
     const set = await turn(t, [plan(['Build it', 'in_progress']), create('Write notes'), advance])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('✓ Build it ○ Write notes')
   })
 
@@ -125,7 +125,7 @@ describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, (
 
   test('a task a helper left open shows when a hook refuses to read the tasks', async t => {
     const set = await turn(t, [helperRuns], { helper: [create('Build it')], files: hooked('PreToolUse', 'process.exit(2)') })
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ Build it')
   })
 
@@ -151,7 +151,7 @@ describe('live desktop: a plan and tasks share the strip', { concurrency: 8 }, (
 
   test('an older list that lands late does not drop a task a helper just made', async t => {
     const set = await lateList(t, [])
-    await set.session.reads(`${LEFT} Continue`)
+    await set.session.reads(LEFT)
     await set.session.moves('○ The whole job')
   })
 

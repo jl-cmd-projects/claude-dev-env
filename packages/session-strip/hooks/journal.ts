@@ -31,7 +31,7 @@ export type JournalEvent =
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean; reason?: string }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'refused' }
@@ -203,7 +203,12 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape, ...(event.isRefused ? { isRefused: true } : {}) }),
+    each => ({
+      ...withEnd(each, event.id, event.outcome),
+      kind: event.shape,
+      ...(event.isRefused ? { isRefused: true } : {}),
+      ...(event.reason ? { reason: event.reason } : {}),
+    }),
   )
 }
 

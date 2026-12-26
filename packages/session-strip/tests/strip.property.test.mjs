@@ -723,13 +723,13 @@ test('a closing message of wide signs, control characters, open calls or a comme
 test('bottomAction covers every strip standing state', () => {
   const states = Object.keys(HEADLINES)
   for (const canArchive of [false, true]) {
-    for (const stands of states) {
-      const action = bottomAction(stands, canArchive)
-      if (stands === 'done') assert.deepEqual(action, canArchive ? BOTTOM_ACTIONS.archive : null)
-      else if (stands === 'left' || stands === 'stopped' || stands === 'unknown') assert.deepEqual(action, BOTTOM_ACTIONS.continue)
-      else if (stands === 'waiting') assert.deepEqual(action, BOTTOM_ACTIONS.check)
-      else if (stands === 'stuck') assert.deepEqual(action, BOTTOM_ACTIONS.steer)
-      else assert.equal(action, null)
+    for (const canCheck of [false, true]) {
+      for (const stands of states) {
+        const action = bottomAction(stands, { canArchive, canCheck })
+        if (stands === 'done') assert.deepEqual(action, canArchive ? BOTTOM_ACTIONS.archive : null)
+        else if (stands === 'waiting') assert.deepEqual(action, canCheck ? BOTTOM_ACTIONS.check : null)
+        else assert.equal(action, null)
+      }
     }
   }
 })

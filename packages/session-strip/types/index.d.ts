@@ -23,6 +23,7 @@ export type Action = {
   helperCalls: number
   setbacks: readonly Setback[]
   isRefused?: boolean
+  reason?: string
 }
 export type RecordStep = {
   id: string
@@ -59,7 +60,8 @@ export type Journal = {
   actionBefore?: string
 }
 export type DrillAnchor = { edge: 'start' | 'end' | 'center'; index: number }
-export type Drill = { moveId: string; isPlan?: boolean; stepId: string; partId: string; runId: string; actionId: string; pages: number; dotPages: number; anchor?: DrillAnchor; isAskOpen?: boolean }
+export type StatusPanel = '' | 'waiting' | 'halted'
+export type Drill = { moveId: string; isPlan?: boolean; stepId: string; partId: string; runId: string; actionId: string; pages: number; dotPages: number; anchor?: DrillAnchor; isAskOpen?: boolean; panel?: StatusPanel }
 
 declare module 'claude-code' {
   interface PluginState {

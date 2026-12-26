@@ -23,6 +23,7 @@ const TITLE_LIMIT = 100
 export const SENTENCE_LIMIT = 130
 export const LEARNED_LIMIT = 140
 export const QUESTION_LIMIT = 500
+export const REASON_LIMIT = 80
 
 const SHAPE_BY_TOOL: Record<string, Shape> = {
   Read: { kind: 'look', verb: 'Read', target: 'file_path' },
@@ -143,6 +144,29 @@ export function outcomeOf(answer: ToolAnswer): ActionOutcome {
 }
 
 const RAN_AND_FAILED = /^\s*(?:Exit code|<tool_use_error>)/
+const TERM_ESCAPE =
+  /(?:\u001bP|\u0090)tmux;(?:[^\u001b\u0090\u009c]|\u001b\u001b)*(?:\u001b\\|\u009c|$)|(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)|(?:\u001b\]|\u009d)[^\u0007\u001b\u009c\r\n]*|(?:\u001bP|\u0090)[^\u001b\u009c\r\n]*|\u001b(?:[$-/]+[0-~]?|\\)/g
+const CONTROL_CHAR = /[\p{Cf}\u0000-\u0008\u000b-\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f]/gu
+
+const firstLine = (raw: string): string => {
+  const safe = redact(raw.replace(TERM_ESCAPE, '')).replace(CONTROL_CHAR, ' ')
+  const line = safe
+    .split(/\r?\n/)
+    .map(each => each.trim())
+    .find(Boolean)
+  return line ? clip(redact(line), REASON_LIMIT) : ''
+}
+
+export function reasonOf(answer: ToolAnswer): string {
+  if (outcomeOf(answer) !== 'failed') return ''
+  const payload = record(answer.result)
+  for (const candidate of [text(answer.deny), text(answer.text), text(payload['error']), text(payload['stderr'])]) {
+    if (!candidate) continue
+    const cleaned = firstLine(candidate)
+    if (cleaned) return cleaned
+  }
+  return ''
+}
 
 export const isTurnedDown = (answer: ToolAnswer): boolean => answer.deny !== undefined || (answer.isError === true && !RAN_AND_FAILED.test(text(answer.text)))
 

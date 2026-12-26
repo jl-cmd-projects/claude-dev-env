@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Journal, Step } from '../types'
-import { LEARNED_LIMIT, QUESTION_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, isTurnedDown, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, targetOf } from './calls.ts'
+import { LEARNED_LIMIT, QUESTION_LIMIT, SENTENCE_LIMIT, attemptOf, helperOf, helperStarted, isDrawn, isTurnedDown, kindAtEnd, kindAtStart, labelOf, outcomeOf, placeOf, questionOf, reasonOf, targetOf } from './calls.ts'
 import type { Folders, Listed, PlanChange, ToolAnswer, ToolCall } from './calls.ts'
 import { record, stuckOn } from './journal.ts'
 import type { JournalEvent } from './journal.ts'
@@ -221,7 +221,15 @@ export async function noteCall<Answer extends ToolAnswer>($: EngineInterface, ca
     throw error
   })
   const outcome = outcomeOf(answer)
-  await note($, { kind: 'actionEnded', id, shape: kindAtEnd(call, answer), outcome, helperId: helperStarted(answer), isRefused: outcome === 'failed' && !begun.has(id) })
+  await note($, {
+    kind: 'actionEnded',
+    id,
+    shape: kindAtEnd(call, answer),
+    outcome,
+    helperId: helperStarted(answer),
+    isRefused: outcome === 'failed' && !begun.has(id),
+    reason: outcome === 'failed' ? reasonOf(answer) : '',
+  })
   if (isTurnedDown(answer) && call.agentId === undefined && outcome === 'failed') await note($, { kind: 'refused' })
   return answer
 }
