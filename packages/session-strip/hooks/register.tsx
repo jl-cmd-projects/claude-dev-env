@@ -235,8 +235,8 @@ export const register: Register = on => {
       sessionEpoch += 1
       activeTurnId = ''
       beforeClear = await read($, sessions)
-      await apply($, { kind: 'failing', stuckOn: '' })
       await forget($)
+      await inTurn(() => apply($, { kind: 'failing', stuckOn: '' }))
     }
     return next(e)
   })
