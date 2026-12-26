@@ -1793,11 +1793,8 @@ test('Try another way aborts the active turnId, submits the steer prompt, and re
   await ui.press({ key: 'steer' })
   expect(aborted).toEqual(['turn-main-42', 'turn-main-42', 'turn-main-43'])
   await $.session.end({ sessionId: 's1', reason: 'clear' } as never)
-  const submitsAtClear = submitted.length
-  await ui.press({ key: 'steer' })
-  expect(aborted).toEqual(['turn-main-42', 'turn-main-42', 'turn-main-43'])
-  expect(submitted.length).toBe(submitsAtClear)
-  expect(submitsAtClear).toBeGreaterThan(submitsBeforeClear)
+  expect(await ui.find({ type: 'Button', key: 'steer' })).toBe(undefined)
+  expect(submitted.length).toBeGreaterThan(submitsBeforeClear)
   await ui.unmount()
 })
 

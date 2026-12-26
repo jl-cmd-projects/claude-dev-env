@@ -99,7 +99,7 @@ async function recordNotice($: EngineInterface, said: string): Promise<void> {
   if (said) await update($, notice, () => redact(said))
 }
 
-async function submitPrompt($: EngineInterface, text: string, failurePrefix: string): Promise<void> {
+async function submitPrompt($: EngineInterface, text: string, failurePrefix: string, expectedEpoch?: number): Promise<void> {
   pluginPrompts.set(text, (pluginPrompts.get(text) ?? 0) + 1)
   let said = ''
   try {
@@ -112,6 +112,7 @@ async function submitPrompt($: EngineInterface, text: string, failurePrefix: str
     if (left > 0) pluginPrompts.set(text, left)
     else pluginPrompts.delete(text)
   }
+  if (expectedEpoch !== undefined && sessionEpoch !== expectedEpoch) return
   await recordNotice($, said)
 }
 
@@ -131,8 +132,8 @@ async function continueWork($: EngineInterface): Promise<void> {
   await submitPrompt($, 'Continue with the remaining work.', 'Not continued')
 }
 
-async function checkStatus($: EngineInterface): Promise<void> {
-  const expectedEpoch = sessionEpoch
+async function checkStatus($: EngineInterface, expectedEpoch: number): Promise<void> {
+  if (sessionEpoch !== expectedEpoch) return
   await update($, notice, () => '')
   const busy = (await read($, sessions)).filter(each => each.isBusy)
   if (sessionEpoch !== expectedEpoch) return
@@ -147,6 +148,7 @@ async function checkStatus($: EngineInterface): Promise<void> {
         : [{ tool: listSessions!.name }]
       let refused = ''
       for (const call of calls) {
+        if (sessionEpoch !== expectedEpoch) return
         const outcome = await $.tool.call(call as never).then(
           ran => ({ ran }),
           (error: Error) => ({ error: error.message }),
@@ -164,15 +166,19 @@ async function checkStatus($: EngineInterface): Promise<void> {
         await track($, held => afterCall(held, call, outcome.ran.text ?? ''))
       }
       if (sessionEpoch !== expectedEpoch) return
+      const latestSessions = await read($, sessions)
+      if (sessionEpoch !== expectedEpoch) return
       const tasks = Array.isArray(work.background_tasks) ? work.background_tasks : []
-      work = { ...work, background_tasks: withSessions(tasks, await read($, sessions)) }
+      work = { ...work, background_tasks: withSessions(tasks, latestSessions) }
       await count($)
+      if (sessionEpoch !== expectedEpoch) return
       if (waitsIn(work) === 0) await check($)
+      if (sessionEpoch !== expectedEpoch) return
       await recordNotice($, refused)
       return
     }
   }
-  await submitPrompt($, 'Check the status of the running background work.', 'Status check failed')
+  await submitPrompt($, 'Check the status of the running background work.', 'Status check failed', expectedEpoch)
 }
 
 async function steerStuck($: EngineInterface, expectedTurnId: string, expectedEpoch: number): Promise<void> {
@@ -229,6 +235,7 @@ export const register: Register = on => {
       sessionEpoch += 1
       activeTurnId = ''
       beforeClear = await read($, sessions)
+      await apply($, { kind: 'failing', stuckOn: '' })
       await forget($)
     }
     return next(e)
@@ -425,7 +432,7 @@ export const register: Register = on => {
         case 'continue':
           return <Button key="continue" label={item.label} onPress={() => continueWork($)} />
         case 'check':
-          return <Button key="check" label={item.label} onPress={() => checkStatus($)} />
+          return <Button key="check" label={item.label} onPress={() => checkStatus($, expectedEpoch)} />
         case 'steer':
           return <Button key="steer" label={item.label} onPress={() => steerStuck($, expectedTurnId, expectedEpoch)} />
         default: {
