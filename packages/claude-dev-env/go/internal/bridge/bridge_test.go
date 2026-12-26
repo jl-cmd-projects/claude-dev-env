@@ -41,14 +41,26 @@ func TestMCPCallsReachHooksUnderTheirClaudeNames(t *testing.T) {
 		{"call_mcp_tool", lazy("github-mcp-server", "create_pull_request", input), create},
 		{"call_mcp_tool", lazy("github", "create_pull_request", `{"owner":"o","repo":"r"}`), create},
 		{"call_mcp_tool", lazy("mod-deck_drawer", "mod_deck_banner", input), "mcp__mod-deck_drawer__mod_deck_banner"},
-		{"mcp_github-mcp-server_create_pull_request", input, create},
-		{"mcp_my_github_mcp_create_pull_request", input, create},
+		{"mcp_my_github-mcp_create_pull_request", input, create},
 		{"mcp_github_work_create_pull_request", input, create},
 		{create, input, create},
 	} {
 		name, got := TranslateToolCall(map[string]any{"name": each.rawName, "args": each.args})
 		if name != each.wantName || !reflect.DeepEqual(got, input) {
 			t.Fatalf("%s translated to %q %+v", each.rawName, name, got)
+		}
+	}
+}
+
+func TestEveryPublicGitHubToolFamilyIsTranslated(t *testing.T) {
+	for _, tool := range []string{
+		"actions_get", "custom_properties_write", "discussion_comment_write", "find_duplicate",
+		"github_support_docs_search", "hide_issue_comment", "repository_ruleset_read", "reprioritize_sub_issue",
+		"set_issue_fields", "ui_get", "unhide_issue_comment", "unresolve_review_thread",
+	} {
+		name, _ := TranslateToolCall(map[string]any{"name": "mcp_github_" + tool})
+		if name != "mcp__github__"+tool {
+			t.Fatalf("%s translated to %q", tool, name)
 		}
 	}
 }

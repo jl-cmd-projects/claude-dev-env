@@ -45,8 +45,8 @@ MULTI_EDIT_CLAUDE_TOOL_NAME = "MultiEdit"
 MCP_LAZY_TOOL_NAME = "call_mcp_tool"
 MCP_EAGER_GITHUB_PATTERN = re.compile(
     r"mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_"
-    r"(?P<tool>(?:actions_(?:get|list|run)|add|assign|create|delete|disable|dismiss|enable|fork|get|issue|label|list|manage|mark|merge"
-    r"|projects|pull_request|push|remove|request|resolve|run|search|star|sub_issue|submit|unstar|update)_.+)",
+    r"(?P<tool>(?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list"
+    r"|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)",
     re.IGNORECASE,
 )
 MCP_GITHUB_SERVER_NAME = "github"

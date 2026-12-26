@@ -51,7 +51,7 @@ var toolMapping = map[string]string{
 
 const githubServerName = "github"
 
-var eagerGitHubTool = regexp.MustCompile(`(?i)^mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_((?:actions_(?:get|list|run)|add|assign|create|delete|disable|dismiss|enable|fork|get|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|request|resolve|run|search|star|sub_issue|submit|unstar|update)_.+)$`)
+var eagerGitHubTool = regexp.MustCompile(`(?i)^mcp_(?:[a-z0-9-][a-z0-9_-]*?)?github[a-z0-9_-]*?_((?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+)$`)
 
 type settingsSource struct {
 	settingsPath  string

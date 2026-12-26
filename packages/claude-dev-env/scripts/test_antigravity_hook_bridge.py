@@ -103,56 +103,35 @@ def test_translate_tool_call_maps_standard_antigravity_tools() -> None:
     assert tool_input["prompt"] == "Inspect repo"
 
 
+_MCP_INPUT = {"owner": "o", "repo": "r"}
+_CREATE_PULL_REQUEST = "mcp__github__create_pull_request"
+
+
+def _lazy_call(server: str, tool: str, arguments: object) -> dict[str, object]:
+    return {"ServerName": server, "ToolName": tool, "Arguments": arguments}
+
+
 @pytest.mark.parametrize(
     ("raw_name", "all_raw_arguments", "expected_name"),
     [
         (
             "call_mcp_tool",
-            {
-                "ServerName": "github-mcp-server",
-                "ToolName": "create_pull_request",
-                "Arguments": {"owner": "o", "repo": "r"},
-            },
-            "mcp__github__create_pull_request",
+            _lazy_call("github-mcp-server", "create_pull_request", _MCP_INPUT),
+            _CREATE_PULL_REQUEST,
         ),
         (
             "call_mcp_tool",
-            {
-                "ServerName": "github",
-                "ToolName": "create_pull_request",
-                "Arguments": '{"owner": "o", "repo": "r"}',
-            },
-            "mcp__github__create_pull_request",
+            _lazy_call("github", "create_pull_request", '{"owner": "o", "repo": "r"}'),
+            _CREATE_PULL_REQUEST,
         ),
         (
             "call_mcp_tool",
-            {
-                "ServerName": "mod-deck_drawer",
-                "ToolName": "mod_deck_banner",
-                "Arguments": {"owner": "o", "repo": "r"},
-            },
+            _lazy_call("mod-deck_drawer", "mod_deck_banner", _MCP_INPUT),
             "mcp__mod-deck_drawer__mod_deck_banner",
         ),
-        (
-            "mcp_github-mcp-server_create_pull_request",
-            {"owner": "o", "repo": "r"},
-            "mcp__github__create_pull_request",
-        ),
-        (
-            "mcp_my_github_mcp_create_pull_request",
-            {"owner": "o", "repo": "r"},
-            "mcp__github__create_pull_request",
-        ),
-        (
-            "mcp_github_work_create_pull_request",
-            {"owner": "o", "repo": "r"},
-            "mcp__github__create_pull_request",
-        ),
-        (
-            "mcp__github__create_pull_request",
-            {"owner": "o", "repo": "r"},
-            "mcp__github__create_pull_request",
-        ),
+        ("mcp_my_github-mcp_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        ("mcp_github_work_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        (_CREATE_PULL_REQUEST, _MCP_INPUT, _CREATE_PULL_REQUEST),
     ],
 )
 def test_mcp_calls_reach_hooks_under_their_claude_names(
@@ -160,7 +139,29 @@ def test_mcp_calls_reach_hooks_under_their_claude_names(
 ) -> None:
     assert bridge.translate_tool_call(
         {"name": raw_name, "args": all_raw_arguments}
-    ) == (expected_name, {"owner": "o", "repo": "r"})
+    ) == (expected_name, _MCP_INPUT)
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "actions_get",
+        "custom_properties_write",
+        "discussion_comment_write",
+        "find_duplicate",
+        "github_support_docs_search",
+        "hide_issue_comment",
+        "repository_ruleset_read",
+        "reprioritize_sub_issue",
+        "set_issue_fields",
+        "ui_get",
+        "unhide_issue_comment",
+        "unresolve_review_thread",
+    ],
+)
+def test_every_public_github_tool_family_is_translated(tool: str) -> None:
+    claude_name, _ = bridge.translate_tool_call({"name": f"mcp_github_{tool}"})
+    assert claude_name == f"mcp__github__{tool}"
 
 
 def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
