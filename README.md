@@ -6,6 +6,29 @@ Consistent development standards for Claude Code across every repo. Install once
 
 ### ChatGPT cloud skills
 
+#### Daily updates from GitHub
+
+A ChatGPT workspace admin can [set up daily sync](https://learn.chatgpt.com/docs/enterprise/plugin-management)
+for the same skills that ship through npm.
+
+1. Open **Admin → Plugins → Add → Import marketplace**.
+2. Set **Source** to `https://github.com/jl-cmd-projects/claude-dev-env`
+   and **Path** to `packages/claude-dev-env`. Leave **Branch, tag, or commit**
+   empty to follow the default branch.
+3. Choose **Import marketplace**, authorize GitHub and check **Import results**.
+4. Open **Claude Dev Environment** and set **Installation policy** to
+   **Installed** for the roles that should receive the skills.
+
+ChatGPT checks the branch daily. Skill edits can arrive before an npm
+release. For the last sync report or **Sync now**, open **Admin → Plugins →
+Marketplaces** and select **Claude Dev Environment skills**.
+
+To check delivery, start a fresh cloud chat and search the skill picker
+for `claude-dev-env:cleanup` and `claude-dev-env:target-sweep`. Ask the
+agent to read both through the hosted catalog without running them.
+
+#### Private snapshot without automatic updates
+
 Run this once on a computer where Codex is signed in to the ChatGPT
 account and workspace you use for cloud chats. Use a Codex version with
 private plugin sharing. The command uses Node.js and the Codex CLI.
@@ -24,12 +47,6 @@ account plugin and compares the bodies of `cleanup` and `target-sweep`
 with the package. A failed account check exits with an error. If a cloud
 computer rejects account requests, run the command in your signed-in
 desktop terminal.
-
-To check delivery, start a fresh cloud chat and search the skill picker
-for `claude-dev-env:cleanup` and `claude-dev-env:target-sweep`. Ask the
-agent to read both through the hosted catalog without running them.
-Account verification covers the plugin service. Each host controls
-which plugins appear in its picker.
 
 To inspect the plugin offline, add `--export NEW_DIRECTORY`. This writes
 a new folder and makes no account requests.

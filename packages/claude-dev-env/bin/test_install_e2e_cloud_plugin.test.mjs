@@ -34,6 +34,15 @@ test('export builds a standalone plugin and leaves existing destinations and cli
     assert.equal(manifest.name, 'claude-dev-env');
     assert.equal(manifest.version, JSON.parse(readFileSync(join(root, 'package.json'))).version);
     assert.equal(manifest.skills, './skills/');
+    const catalog = JSON.parse(readFileSync(join(root, '.agents', 'plugins', 'marketplace.json')));
+    const [entry] = catalog.plugins;
+    assert.equal(catalog.plugins.length, 1);
+    assert.equal(entry.name, manifest.name);
+    assert.equal(entry.source.source, 'local');
+    const upstream = join(root, entry.source.path);
+    const live = JSON.parse(readFileSync(join(upstream, '.codex-plugin', 'plugin.json')));
+    assert.deepEqual({ ...live, version: manifest.version }, manifest);
+    assert.equal(join(upstream, live.skills, '.'), source);
     assert.deepEqual(readdirSync(plugin).sort(), ['.codex-plugin', 'skills']);
     for (const name of [...names.map(name => name + '/SKILL.md'), 'target-sweep/agents/openai.yaml',
         'target-sweep/scripts/classify_target.mjs', 'cleanup/reference/full-mode.md']) {

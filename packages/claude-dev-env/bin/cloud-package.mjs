@@ -9,7 +9,7 @@ export async function setupCloudPlugin(args, root, collectFiles) {
     if (command !== '--cloud-plugin' || (args.length !== 1 && !exporting)) {
         throw new Error('Usage: claude-dev-env --cloud-plugin [--export NEW_DIRECTORY]');
     }
-    const { name, version, license } = JSON.parse(readFileSync(join(root, 'package.json')));
+    const { name, version } = JSON.parse(readFileSync(join(root, 'package.json')));
     const source = join(root, '.agents', 'skills');
     const files = collectFiles(source);
     const names = [];
@@ -23,16 +23,13 @@ export async function setupCloudPlugin(args, root, collectFiles) {
     if (!names.includes('cleanup') || !names.includes('target-sweep')) {
         throw new Error('Missing cleanup or target-sweep in the package.');
     }
+    const metadata = readFileSync(join(root, '.agents', '.codex-plugin', 'plugin.json'), 'utf8');
+    const manifest = { ...JSON.parse(metadata), version };
     const folder = exporting ? resolve(output) : mkdtempSync(join(tmpdir(), 'cde-cloud-'));
     const plugin = exporting ? folder : join(folder, name);
     mkdirSync(plugin);
     try {
         mkdirSync(join(plugin, '.codex-plugin'));
-        const manifest = {
-            name, version, license, skills: './skills/',
-            description: 'Claude Dev Environment skills for Codex',
-            interface: { displayName: 'Claude Dev Environment', category: 'Developer Tools' },
-        };
         writeFileSync(join(plugin, '.codex-plugin', 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n');
         const destinations = files.map(file => join(plugin, 'skills', relative(source, file)));
         for (const directory of new Set(destinations.map(dirname))) mkdirSync(directory, { recursive: true });

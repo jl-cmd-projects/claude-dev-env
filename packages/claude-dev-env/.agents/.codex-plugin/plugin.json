@@ -1,0 +1,7 @@
+{
+    "name": "claude-dev-env",
+    "description": "Claude Dev Environment skills for Codex",
+    "license": "MIT",
+    "skills": "./skills/",
+    "interface": { "displayName": "Claude Dev Environment", "category": "Developer Tools" }
+}
