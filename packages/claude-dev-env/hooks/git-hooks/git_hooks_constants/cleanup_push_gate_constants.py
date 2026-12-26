@@ -32,7 +32,7 @@ HEX_SHA_PATTERN: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{7,64}$")
 REPOSITORY_SLUG_PATTERN: re.Pattern[str] = re.compile(r"(?:^|[/@])github\.com[/:](?P<slug>[\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 TREE_SHA_PATTERN: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{40,64}$")
 
-GIT_TIMEOUT_SECONDS: int = 30
+GIT_TIMEOUT_SECONDS: int = 15
 ALL_LOCAL_FALLBACK_BASE_BRANCHES: tuple[str, ...] = ("main", "master")
 ALL_GIT_VERIFY_PREFIX: tuple[str, ...] = ("rev-parse", "--verify", "--quiet")
 ALL_GIT_DIFF_PREFIX: tuple[str, ...] = ("-c", "core.quotepath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M")
