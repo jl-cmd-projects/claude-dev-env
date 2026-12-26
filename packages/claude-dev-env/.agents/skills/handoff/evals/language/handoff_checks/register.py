@@ -29,7 +29,6 @@ def names_any(all_forms: list[str], text: str) -> bool:
     ::
 
         forms ["stale", "orphaned"]: "a stale registration" -> True
-                                     "a Stale entry"        -> True
                                      "stalemate"            -> False
 
     Args:
@@ -37,39 +36,32 @@ def names_any(all_forms: list[str], text: str) -> bool:
         text: A line, a section or the whole detail of a handoff.
 
     Returns:
-        True when a form stands in the text with no letter, digit or
-        underscore on either side. Letter case is ignored.
+        True when a form stands as a whole term in any letter case.
     """
     return any(
-        re.search(
-            TERM_PATTERN_TEMPLATE.format(term=re.escape(each_form)),
-            text,
-            re.IGNORECASE,
-        )
+        re.search(TERM_PATTERN_TEMPLATE.format(term=re.escape(each_form)), text, re.IGNORECASE)
         for each_form in all_forms
     )
 
 
 def _section_text(detail_text: str, title: str) -> str:
     return next(
-        (
-            each_body
-            for each_title, each_body in sections(detail_text)[1]
-            if each_title == title
-        ),
+        (each_body for each_title, each_body in sections(detail_text)[1] if each_title == title),
         "",
     )
 
 
 def _without_appendix(detail_text: str) -> str:
-    appendix_match = re.search(
-        APPENDIX_HEADING_PATTERN, detail_text, re.IGNORECASE | re.MULTILINE
-    )
+    appendix_match = APPENDIX_HEADING_PATTERN.search(detail_text)
     return detail_text[: appendix_match.start()] if appendix_match else detail_text
 
 
 def _word_count(text: str) -> int:
     return len(re.findall(COUNTED_WORD_PATTERN, text))
+
+
+def _matching_patterns(all_patterns: tuple[re.Pattern[str], ...], text: str) -> list[str]:
+    return [each.pattern for each in all_patterns if each.search(text)]
 
 
 def plain_fold_findings(detail_text: str) -> tuple[bool, dict]:
@@ -90,17 +82,10 @@ def plain_fold_findings(detail_text: str) -> tuple[bool, dict]:
         Pass verdict and diagnostic counts for fold brevity and bloat markers.
     """
     authored_text = _without_appendix(detail_text)
-    route_body = _section_text(authored_text, OPEN_ROUTE_TITLE)
     fold_words = _word_count(authored_text)
-    route_words = _word_count(route_body)
-    has_discipline_header = bool(
-        re.search(DISCIPLINE_HEADER_PATTERN, authored_text, re.IGNORECASE | re.MULTILINE)
-    )
-    all_bloat_hits = [
-        each_pattern
-        for each_pattern in ALL_PRESCRIPTION_BLOAT_PATTERNS
-        if re.search(each_pattern, authored_text, re.IGNORECASE)
-    ]
+    route_words = _word_count(_section_text(authored_text, OPEN_ROUTE_TITLE))
+    has_discipline_header = bool(DISCIPLINE_HEADER_PATTERN.search(authored_text))
+    all_bloat_hits = _matching_patterns(ALL_PRESCRIPTION_BLOAT_PATTERNS, authored_text)
     is_met = (
         not has_discipline_header
         and not all_bloat_hits
@@ -151,23 +136,17 @@ def register_findings(each_case: dict, expert_text: str) -> tuple[dict, dict]:
     }
     return verdict_by_check, {
         **plain_fold_details,
-        "invariant_terms_found": len(each_case["invariant_terms"])
-        - len(all_missing_invariant_terms),
+        "invariant_terms_found": len(each_case["invariant_terms"]) - len(all_missing_invariant_terms),
         "invariant_terms_total": len(each_case["invariant_terms"]),
         "missing_invariant_terms": all_missing_invariant_terms,
-        "named_failure_modes": len(each_case["failure_modes"])
-        - len(all_unnamed_failure_modes),
+        "named_failure_modes": len(each_case["failure_modes"]) - len(all_unnamed_failure_modes),
         "total_failure_modes": len(each_case["failure_modes"]),
         "unnamed_failure_modes": all_unnamed_failure_modes,
     }
 
 
 def _scope_contract_findings(
-    authored_full: str,
-    done_when_text: str,
-    *,
-    is_repository: bool,
-    has_ui_surface: bool,
+    authored_full: str, done_when_text: str, *, is_repository: bool, has_ui_surface: bool
 ) -> tuple[dict[str, bool], dict[str, object]]:
     if is_repository:
         verdicts = {
@@ -175,18 +154,10 @@ def _scope_contract_findings(
             "live_proof": names_any(list(ALL_LIVE_PROOF_TERMS), done_when_text),
         }
         if has_ui_surface:
-            verdicts["ui_screenshot_proof"] = names_any(
-                list(ALL_UI_PROOF_TERMS), done_when_text
-            )
+            verdicts["ui_screenshot_proof"] = names_any(list(ALL_UI_PROOF_TERMS), done_when_text)
         return verdicts, {}
-    all_repo_leaks = [
-        each_pattern
-        for each_pattern in ALL_NON_REPO_FORBIDDEN_PATTERNS
-        if re.search(each_pattern, authored_full, re.IGNORECASE)
-    ]
-    return {"no_repo_boilerplate": not all_repo_leaks}, {
-        "repo_boilerplate_hits": all_repo_leaks
-    }
+    all_repo_leaks = _matching_patterns(ALL_NON_REPO_FORBIDDEN_PATTERNS, authored_full)
+    return {"no_repo_boilerplate": not all_repo_leaks}, {"repo_boilerplate_hits": all_repo_leaks}
 
 
 def hardened_contract_findings(
@@ -224,7 +195,7 @@ def hardened_contract_findings(
     )
     verdict_by_rule = {
         "plain_fold": is_plain_fold,
-        "hard_boundaries": bool(re.search(HARD_BOUNDARIES_PATTERN, goal_text, re.IGNORECASE)),
+        "hard_boundaries": bool(HARD_BOUNDARIES_PATTERN.search(goal_text)),
         **scope_verdicts,
     }
     return verdict_by_rule, {**plain_fold_details, **scope_details}

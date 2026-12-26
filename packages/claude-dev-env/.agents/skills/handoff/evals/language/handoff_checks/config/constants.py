@@ -1,5 +1,6 @@
 """Handoff-language grading and execution configuration."""
 
+import re
 from pathlib import Path
 
 SUITE_ROOT = Path(__file__).resolve().parents[2]
@@ -78,25 +79,33 @@ OPEN_ROUTE_TITLE = ALL_FOLD_TITLES[1]
 DONE_WHEN_TITLE = ALL_FOLD_TITLES[4]
 MAX_FOLD_WORDS = 500
 MAX_OPEN_ROUTE_WORDS = 80
-APPENDIX_HEADING_PATTERN = r"^#{1,6}[ \t]+full contents of files referred to[ \t]*$"
-DISCIPLINE_HEADER_PATTERN = r"^\s*[*_`]*Discipline[*_`]*\s*:"
+APPENDIX_HEADING_PATTERN = re.compile(
+    r"^#{1,6}[ \t]+full contents of files referred to[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+DISCIPLINE_HEADER_PATTERN = re.compile(
+    r"^\s*[*_`]*Discipline[*_`]*\s*:", re.IGNORECASE | re.MULTILINE
+)
 ALL_PRESCRIPTION_BLOAT_PATTERNS = (
-    r"artificialanalysis\.ai",
-    r"\|\s*Owner[^|\n]*\|\s*Model\s*\|\s*Effort",
-    r"\bFirst proof\b",
-    r"\bIntelligence Index\b",
-    r"\{model\}|\{effort\}",
+    re.compile(r"artificialanalysis\.ai", re.IGNORECASE),
+    re.compile(r"\|\s*Owner[^|\n]*\|\s*Model\s*\|\s*Effort", re.IGNORECASE),
+    re.compile(r"\bFirst proof\b", re.IGNORECASE),
+    re.compile(r"\bIntelligence Index\b", re.IGNORECASE),
+    re.compile(r"\{model\}|\{effort\}", re.IGNORECASE),
 )
 ALL_NON_REPO_FORBIDDEN_PATTERNS = (
-    r"\bpull requests?\b",
-    r"\bgit\b",
-    r"\bcommits?\b",
-    r"\borigin/main\b",
-    r"\b(?:git|remote|feature|base|head|default|pushed|unpushed|main)\s+branch(?:es)?\b",
-    r"\bbranch(?:es)?\s+(?:pushed|created|merged|exist|exists)\b",
-    r"\bmerge[sd]?\s+(?:to|into|pull request|commit)\b",
+    re.compile(r"\bpull requests?\b", re.IGNORECASE),
+    re.compile(r"\bgit\b", re.IGNORECASE),
+    re.compile(r"\bcommits?\b", re.IGNORECASE),
+    re.compile(r"\borigin/main\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:git|remote|feature|base|head|default|pushed|unpushed|main)\s+branch(?:es)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bbranch(?:es)?\s+(?:pushed|created|merged|exist|exists)\b", re.IGNORECASE),
+    re.compile(r"\bmerge[sd]?\s+(?:to|into|pull request|commit)\b", re.IGNORECASE),
 )
-HARD_BOUNDARIES_PATTERN = r"\bhard boundaries\b"
+HARD_BOUNDARIES_PATTERN = re.compile(r"\bhard boundaries\b", re.IGNORECASE)
 ALL_HYGIENE_TERMS = (
     "single source of truth",
     "single-source-of-truth",
