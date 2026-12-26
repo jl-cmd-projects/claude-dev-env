@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.227.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.3...claude-dev-env-v8.227.0) (2026-12-26)
+
+
+### Features
+
+* **session-strip:** add desktop hover summary popups on moves, steps, and action tiles ([#3335](https://github.com/jl-cmd-projects/claude-dev-env/issues/3335)) ([2626994](https://github.com/jl-cmd-projects/claude-dev-env/commit/2626994cdd548fc239a7044fcb4652764e1fb43f))
+
 ## [8.226.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.2...claude-dev-env-v8.226.3) (2026-12-26)
 
 
