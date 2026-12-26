@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.229.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.0...claude-dev-env-v8.229.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** fix git-hook chaining, Windows Python, and stale fallbacks ([#3358](https://github.com/jl-cmd-projects/claude-dev-env/issues/3358)) ([67fd17b](https://github.com/jl-cmd-projects/claude-dev-env/commit/67fd17bc1034b6f21639afcc8bdd7e5ce2926df4))
+
 ## [8.229.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.3...claude-dev-env-v8.229.0) (2026-12-26)
 
 
