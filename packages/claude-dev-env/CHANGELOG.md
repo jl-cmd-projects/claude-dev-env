@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.226.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.2...claude-dev-env-v8.226.3) (2026-12-26)
+
+
+### Tests
+
+* **verify:** click every interactive strip item in the desktop app across all releases ([#3332](https://github.com/jl-cmd-projects/claude-dev-env/issues/3332)) ([c5f1ffb](https://github.com/jl-cmd-projects/claude-dev-env/commit/c5f1ffb32a892026e1e214528454518aa5265fd3))
+
 ## [8.226.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.1...claude-dev-env-v8.226.2) (2026-12-26)
 
 
