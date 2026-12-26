@@ -37,9 +37,10 @@ function rgbOf(color) {
 const PALETTE = Object.keys(THEME).map(name => ({ name, rgb: rgbOf(name) })).filter(({ rgb }) => inkOf(rgb) > SAME_COLOR);
 const nameOf = rgb => PALETTE.find(known => isNear(known.rgb, rgb))?.name;
 
-function wordsIn(node) {
+export function wordsIn(node) {
     if (isWritten(node)) return String(node).split(/\s+/).filter(Boolean);
     if (node?.props?.display === 'none') return [];
+    if (node?.type === 'Button' && [node.children ?? []].flat().length === 0) return wordsIn(node.props?.label ?? '');
     return [node?.children ?? (Array.isArray(node) ? node : [])].flat().flatMap(wordsIn);
 }
 
@@ -100,6 +101,32 @@ export function bandRows({ pixels, width, height }, edgeColor) {
     const lines = Array.from({ length: height }, (_, row) => row).filter(isEdge);
     const top = lines.findIndex((row, index) => lines[index + 1] !== row + 1);
     return top >= 0 && top < lines.length - 1 ? { first: lines[top] + 1, last: lines[top + 1] - 1 } : undefined;
+}
+
+/** Finds a click point on the active move button beside the lowest suggestion mark inside the band. */
+export function findActiveMovePoint(image, edgeColor) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return null;
+    const { pixels, width } = image;
+    const mark = rgbOf('suggestion');
+    const byRow = new Map();
+    for (let y = band.first; y <= band.last; y += 1) {
+        let maxX = -1;
+        for (let x = 0; x < width; x += 1) {
+            const at = (y * width + x) * 3;
+            if (isNear([pixels[at], pixels[at + 1], pixels[at + 2]], mark, 24)) maxX = x;
+        }
+        if (maxX >= 0) byRow.set(y, maxX);
+    }
+    if (byRow.size === 0) return null;
+    const maxY = Math.max(...byRow.keys());
+    let minGlyphY = maxY;
+    let maxGlyphX = byRow.get(maxY);
+    for (let y = maxY - 1; y >= band.first && byRow.has(y); y -= 1) {
+        minGlyphY = y;
+        maxGlyphX = Math.max(maxGlyphX, byRow.get(y));
+    }
+    return { x: Math.min(width - 10, maxGlyphX + 40), y: Math.round((minGlyphY + maxY) / 2) };
 }
 
 /** Groups the marked pixels that sit within `reach` of each other. `isJoined` can keep two neighbors apart. */

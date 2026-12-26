@@ -37,7 +37,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/verify-desktop-app.mjs" run --mod "$mod" --out
 
 By default a run covers three app releases, because a person can still have an older one. It takes about two minutes once they are downloaded. On a pass, the exit code is `0` and the output ends its count with `3/3 app releases show the words, marks and bars asked for in each color`.
 
-- **Give the mod something to draw.** When a mod draws only after a tool call, list the calls in the mod's own `e2e/desktop-app.json`. Each entry has `tool` and that tool's inputs, such as `[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`. Claude Code runs them with its own tools, and the picture follows the last one.
+- **Give the mod something to draw.** When a mod draws only after a tool call, list the calls in the mod's own `e2e/desktop-app.json`. Either pass a plain JSON array of calls (`[{ "tool": "TaskCreate", "subject": "Read the notes", "description": "Read the notes" }]`) or an object `{ "prompt": "...", "files": { ... }, "allow": [...], "press": "active-move", "dark": true, "calls": [...] }`. Claude Code runs the calls with its own tools, captures the window, optionally clicks the active move button to capture `<release>-open.png`, and optionally runs `--force-dark-mode` to capture `<release>-dark.png`.
 - **Run one release.** Add `--app <version>`, once for each release you want. The run then covers those alone, and a pass on one says `1/1`. Claim nothing about the others from it.
 - **Run every mod of a repository.** Leave out `--mod` and start from the repository root. Each `packages/<mod>` with an `e2e/desktop-app.json` runs.
 

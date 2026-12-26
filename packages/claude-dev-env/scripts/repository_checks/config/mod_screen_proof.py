@@ -112,6 +112,7 @@ ALL_REVIEWED_PATHS: frozenset[str] = ALL_EARLIER_STAND_IN_PATHS | frozenset(
     {
         f"{DRIVER_SCRIPTS_PREFIX}desktop-app/observer/hooks/register.tsx",
         ".agents/skills/verify/scripts/verify-session-plugins.mjs",
+        "packages/session-strip/.agents/skills/verify/scripts/verify-session-strip.mjs",
         "packages/session-strip/e2e/before-after.mjs",
         "packages/session-strip/e2e/chaos.e2e.mjs",
         "packages/session-strip/e2e/labels.e2e.mjs",
