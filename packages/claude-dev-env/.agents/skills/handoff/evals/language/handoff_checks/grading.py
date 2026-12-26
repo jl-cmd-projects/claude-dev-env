@@ -214,9 +214,9 @@ def grade(each_case: dict, handoff_text: object) -> dict:
         the fold quotes every labeled identifier           -> identifiers True
         "412 ms over 200 runs" for each measurement        -> numbers True
         no "if possible" or "fallback" as whole words      -> no_fallback True
-        The goal starts "Discipline: CI test pipeline"     -> discipline True
+        brief plain fold without Discipline or recipes     -> plain_fold True
         The goal holds each constraint the user set        -> invariants True
-        each labeled failure carries an expert name        -> failure_modes True
+        each labeled failure carries a clear failure name  -> failure_modes True
 
     A handoff with no fold is searched whole for identifiers and for the
     register checks, so the old five-section shape loses no credit there.

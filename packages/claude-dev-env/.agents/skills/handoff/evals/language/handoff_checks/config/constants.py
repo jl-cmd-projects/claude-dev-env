@@ -16,8 +16,7 @@ FOLD_BREAK_SUMMARY = "More"
 FOLD_OPEN_TAG = "<details>"
 TOP_BREAK_WORD = "padding "
 IDENTIFIER_BREAK_TEXT = "that part"
-DISCIPLINE_LABEL = "Discipline:"
-DISCIPLINE_BREAK_LABEL = "Field:"
+PLAIN_FOLD_BREAK_LINE = "Discipline: legacy jargon.\n\n"
 FALLBACK_BREAK_SENTENCE = "Do this if possible."
 NEWLINE = "\n"
 WINDOWS_LINE_END = "\r\n"
@@ -32,7 +31,7 @@ ALL_SHORT_TOP_CHECKS = (
     "full_detail_fold",
     "top_word_count",
 )
-ALL_REGISTER_CHECKS = ("discipline", "invariants", "failure_modes")
+ALL_REGISTER_CHECKS = ("plain_fold", "invariants", "failure_modes")
 ALL_CHECKS = (
     *ALL_SHORT_TOP_CHECKS,
     "identifiers",
@@ -75,9 +74,44 @@ ALL_FOLD_TITLES = (
     "done when",
 )
 GOAL_TITLE = ALL_FOLD_TITLES[0]
-DISCIPLINE_LINE_PATTERN = (
-    r"\s*[*_`]*Discipline[*_`]*\s*:[*_`]*[ \t]*(?P<field>[^\n]+)"
+OPEN_ROUTE_TITLE = ALL_FOLD_TITLES[1]
+DONE_WHEN_TITLE = ALL_FOLD_TITLES[4]
+MAX_FOLD_WORDS = 500
+MAX_OPEN_ROUTE_WORDS = 80
+APPENDIX_HEADING_PATTERN = r"^#{1,6}[ \t]+full contents of files referred to[ \t]*$"
+DISCIPLINE_HEADER_PATTERN = r"^\s*[*_`]*Discipline[*_`]*\s*:"
+ALL_PRESCRIPTION_BLOAT_PATTERNS = (
+    r"artificialanalysis\.ai",
+    r"\|\s*Owner[^|\n]*\|\s*Model\s*\|\s*Effort",
+    r"\bFirst proof\b",
+    r"\bIntelligence Index\b",
+    r"\{model\}|\{effort\}",
 )
+ALL_NON_REPO_FORBIDDEN_PATTERNS = (
+    r"\bpull requests?\b",
+    r"\bgit\b",
+    r"\bbranches?\b",
+    r"\borigin/main\b",
+    r"\bmerge[sd]?\b",
+)
+HARD_BOUNDARIES_PATTERN = r"\bhard boundaries\b"
+ALL_HYGIENE_TERMS = (
+    "single source of truth",
+    "single-source-of-truth",
+    "zero duplicate",
+    "no duplicate",
+    "one shared",
+    "one authoritative",
+    "conflicting",
+)
+ALL_LIVE_PROOF_TERMS = (
+    "live",
+    "browser",
+    "end-to-end",
+    "end to end",
+    "in practice",
+)
+ALL_UI_PROOF_TERMS = ("screenshot", "screenshots")
 SECTION_LINE_PATTERN = (
     TITLE_LINE_START_PATTERN
     + ALTERNATION_SEPARATOR.join(ALL_FOLD_TITLES)

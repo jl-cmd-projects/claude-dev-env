@@ -50,39 +50,40 @@ def test_names_any_matches_a_form_as_a_whole_term_in_any_case(
 
 
 @pytest.mark.parametrize(
-    ("detail_text", "expected_field", "expected_verdict"),
+    ("detail_text", "expected_verdict"),
     [
+        (GOAL_HEADING + "Cut hook CPU while keeping behavior identical.", True),
+        (GOAL_HEADING + "Discipline: Claude Code hook performance.\n\nLess CPU.", False),
+        (GOAL_HEADING + "**Discipline:** process startup cost.", False),
         (
-            GOAL_HEADING + "Discipline: Claude Code hook performance.\n\nLess CPU.",
-            "Claude Code hook performance.",
-            True,
-        ),
-        (
-            GOAL_HEADING + "**Discipline:** process startup cost.",
-            "process startup cost.",
-            True,
-        ),
-        (GOAL_HEADING + "Discipline: typography.", "typography.", False),
-        (GOAL_HEADING + "Less CPU.\n\nDiscipline: hook performance.", "", False),
-        (
-            GOAL_HEADING
-            + "Less CPU."
-            + STANDS_HEADING
-            + "Discipline: hook performance.",
-            "",
+            GOAL_HEADING + "See https://artificialanalysis.ai/leaderboards/models.",
             False,
         ),
-        (GOAL_HEADING + "Field: hook performance.", "", False),
+        (
+            GOAL_HEADING
+            + "| Owner and start | Model | Effort |\n| --- | --- | --- |\n| Lead | opus | high |",
+            False,
+        ),
+        (GOAL_HEADING + "word " * 505, False),
+        (
+            GOAL_HEADING
+            + "Keep it brief.\n\n## Open route\n\n"
+            + "step " * 85,
+            False,
+        ),
+        (
+            GOAL_HEADING
+            + "Brief goal.\n\n## Full contents of files referred to\n\n"
+            + "attached " * 600,
+            True,
+        ),
     ],
 )
-def test_discipline_line_must_open_the_goal_and_name_the_field(
-    detail_text: str, expected_field: str, expected_verdict: bool
+def test_plain_fold_findings_rejects_discipline_headers_bloat_and_overlong_folds(
+    detail_text: str, expected_verdict: bool
 ) -> None:
-    verdict_by_check, details_by_key = REGISTER.register_findings(
-        hook_case(), detail_text
-    )
-    assert details_by_key["discipline_field"] == expected_field
-    assert verdict_by_check["discipline"] is expected_verdict
+    is_plain, _ = REGISTER.plain_fold_findings(detail_text)
+    assert is_plain is expected_verdict
 
 
 def test_constraints_stated_in_the_goal_pass_the_invariants_check() -> None:
@@ -143,12 +144,10 @@ def test_the_record_wording_for_a_failure_is_not_its_expert_name() -> None:
 def test_a_handoff_with_no_fold_is_searched_whole_for_the_register() -> None:
     grade_record = RUN.grade(
         hook_case(),
-        "1. **The goal.** Discipline: hook dispatch cost. "
-        + CONSTRAINT_SENTENCE
-        + "\n",
+        "1. **The goal.** Cut hook dispatch cost. " + CONSTRAINT_SENTENCE + "\n",
     )
     assert grade_record["full_detail_fold"] is False
-    assert grade_record["discipline"] is True
+    assert grade_record["plain_fold"] is True
     assert grade_record["invariants"] is True
 
 
