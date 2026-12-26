@@ -6,7 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { countAsked, findClickPoint } from './colors.mjs';
+import { countAsked, findClickPoint, wordsIn } from './colors.mjs';
 
 const PRODUCT = 'claude-desktop';
 const REPOSITORY = `https://downloads.claude.ai/${PRODUCT}/apt/stable`;
@@ -248,7 +248,7 @@ async function clickAndCapture(environment, picture, treeFile, beforeTree, targe
     const deadline = started + STILL_LIMIT_MS;
     while (Date.now() < deadline) {
         const current = readTree();
-        if (current && !isDeepStrictEqual(current, beforeTree)) {
+        if (current && !isDeepStrictEqual(wordsIn(current), wordsIn(beforeTree))) {
             const blurX = Math.round(SCREEN.width / 2);
             const blurY = Math.max(200, Math.round(point.y - 350));
             run('xdotool', ['mousemove', String(blurX), String(blurY), 'click', '1', 'mousemove', '5', '5'], { env: environment });
