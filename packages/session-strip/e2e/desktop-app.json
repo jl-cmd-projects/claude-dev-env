@@ -7,7 +7,14 @@
     "Read",
     "Bash(true)"
   ],
-  "press": "active-move",
+  "press": [
+    "active-move",
+    "action-dot",
+    "step-title",
+    "close",
+    "done-move",
+    "planned-move"
+  ],
   "dark": true,
   "calls": [
     {

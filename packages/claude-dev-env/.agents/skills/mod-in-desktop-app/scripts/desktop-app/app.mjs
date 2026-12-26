@@ -6,7 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { countAsked, findActiveMovePoint } from './colors.mjs';
+import { countAsked, findClickPoint } from './colors.mjs';
 
 const PRODUCT = 'claude-desktop';
 const REPOSITORY = `https://downloads.claude.ai/${PRODUCT}/apt/stable`;
@@ -225,31 +225,42 @@ async function savePicture(environment, picture, treeFile) {
     throw new Error(`the mod kept changing what it asks for; the last window is in ${picture}`);
 }
 
-async function clickAndCapture(environment, picture, treeFile, beforeTree, openPicture) {
-    const point = findActiveMovePoint(readPicture(picture), EDGE_COLOR);
-    if (!point) throw new Error(`no active move mark found in ${picture}`);
-    const clickAt = x => {
-        run('xdotool', ['mousemove', String(x), String(point.y), 'click', '1'], { env: environment });
+function retryOffsetsFor(target) {
+    if (target === 'action-dot') return [[0, -16], [0, 16], [12, 0]];
+    if (target === 'close') return [[30, 0], [60, 0], [0, -8]];
+    return [[30, 0], [-20, 0], [60, 0]];
+}
+
+async function clickAndCapture(environment, picture, treeFile, beforeTree, target, outPicture) {
+    const point = findClickPoint(target, readPicture(picture), EDGE_COLOR);
+    if (!point) throw new Error(`no click target "${target}" found in ${picture}`);
+    const clickAt = (x, y) => {
+        const clampedX = Math.max(5, Math.min(SCREEN.width - 5, Math.round(x)));
+        const clampedY = Math.max(5, Math.min(SCREEN.height - 5, Math.round(y)));
+        run('xdotool', ['mousemove', String(clampedX), String(clampedY), 'click', '1'], { env: environment });
         run('xdotool', ['mousemove', '5', '5'], { env: environment });
     };
     const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
-    clickAt(point.x);
-    let hasRetried = false;
-    const deadline = Date.now() + STILL_LIMIT_MS;
+    clickAt(point.x, point.y);
+    const retries = retryOffsetsFor(target);
+    let retryIndex = 0;
+    const started = Date.now();
+    const deadline = started + STILL_LIMIT_MS;
     while (Date.now() < deadline) {
         const current = readTree();
         if (current && !isDeepStrictEqual(current, beforeTree)) {
             await sleep(PAINT_MS);
-            const saved = await savePicture(environment, openPicture, treeFile);
-            return { ...saved, picture: openPicture };
+            const saved = await savePicture(environment, outPicture, treeFile);
+            return { ...saved, picture: outPicture };
         }
-        if (!hasRetried && Date.now() > deadline - STILL_LIMIT_MS + 2_500) {
-            hasRetried = true;
-            clickAt(point.x + 30);
+        if (retryIndex < retries.length && Date.now() - started > (retryIndex + 1) * 2_500) {
+            const [dx, dy] = retries[retryIndex];
+            retryIndex += 1;
+            clickAt(point.x + dx, point.y + dy);
         }
         await sleep(300);
     }
-    throw new Error(`pressing the active move at (${point.x}, ${point.y}) did not change the band`);
+    throw new Error(`pressing "${target}" at (${point.x}, ${point.y}) did not change the band`);
 }
 
 /**
@@ -257,7 +268,7 @@ async function clickAndCapture(environment, picture, treeFile, beforeTree, openP
  *
  * @returns the tree the engine sent, whether it held still for the picture, and the version of Claude Code that sent it.
  */
-export async function capture({ app, engineCache, mod, calls, picture, prompt = 'hello', files, allow, press, openPicture, dark = false }) {
+export async function capture({ app, engineCache, mod, calls, picture, prompt = 'hello', files, allow, press, clicks, openPicture, dark = false }) {
     const home = mkdtempSync(join(tmpdir(), 'desktop-app-home-'));
     const remove = () => removeHome(home);
     process.once('exit', remove);
@@ -283,12 +294,25 @@ export async function capture({ app, engineCache, mod, calls, picture, prompt = 
         const refusals = readFileSync(box.refusalsFile, 'utf8');
         if (refusals) throw new Error(`a tool call failed: ${refusals}`);
         if (tree === undefined) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
-        const open = press && openPicture ? await clickAndCapture(environment, picture, box.treeFile, tree, openPicture) : undefined;
+        const clickSteps = Array.isArray(clicks) && clicks.length > 0
+            ? clicks
+            : press && openPicture
+                ? [{ target: Array.isArray(press) ? press[0] : press, picture: openPicture }]
+                : [];
+        const clicked = [];
+        let latestPicture = picture;
+        let latestTree = tree;
+        for (const step of clickSteps) {
+            const captured = await clickAndCapture(environment, latestPicture, box.treeFile, latestTree, step.target, step.picture);
+            clicked.push({ target: step.target, ...captured });
+            latestPicture = captured.picture;
+            latestTree = captured.tree;
+        }
         if (!hasEngine) keep(engineCache, partial => {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);
             return join(partial, 'engine');
         });
-        return { engine: spawnedOn, isStill, tree, ...(open ? { open } : {}) };
+        return { engine: spawnedOn, isStill, tree, ...(clicked.length > 0 ? { clicks: clicked, open: clicked[0] } : {}) };
     } finally {
         process.off('exit', remove);
         remove();

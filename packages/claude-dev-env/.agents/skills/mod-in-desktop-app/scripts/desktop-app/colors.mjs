@@ -103,30 +103,152 @@ export function bandRows({ pixels, width, height }, edgeColor) {
     return top >= 0 && top < lines.length - 1 ? { first: lines[top] + 1, last: lines[top + 1] - 1 } : undefined;
 }
 
+function colorRowBands({ pixels, width }, band, colorName, tolerance = 24) {
+    const target = rgbOf(colorName);
+    if (!target) return [];
+    const verticalBands = [];
+    for (let y = band.first; y <= band.last; y += 1) {
+        let minX = -1;
+        const rowXs = [];
+        for (let x = 0; x < width; x += 1) {
+            const at = (y * width + x) * 3;
+            if (isNear([pixels[at], pixels[at + 1], pixels[at + 2]], target, tolerance)) {
+                if (minX === -1) minX = x;
+                rowXs.push(x);
+            }
+        }
+        if (rowXs.length === 0) continue;
+        const current = verticalBands.at(-1);
+        if (!current || y > current.maxY + 2) verticalBands.push({ minY: y, maxY: y, cols: new Uint8Array(width) });
+        const active = verticalBands.at(-1);
+        active.maxY = y;
+        for (const x of rowXs) active.cols[x] = 1;
+    }
+    return verticalBands.map(({ minY, maxY, cols }) => {
+        const segments = [];
+        for (let x = 0; x < width; x += 1) {
+            if (!cols[x]) continue;
+            const segment = segments.at(-1);
+            if (!segment || x > segment.maxX + 4) segments.push({ minX: x, maxX: x, minY, maxY });
+            else segment.maxX = x;
+        }
+        const cy = Math.round((minY + maxY) / 2);
+        return {
+            minY,
+            maxY,
+            cy,
+            segments: segments.map(seg => ({ ...seg, cx: Math.round((seg.minX + seg.maxX) / 2), cy })),
+        };
+    });
+}
+
+function findLowestSuggestionPoint(image, edgeColor, offsetX) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return null;
+    const bands = colorRowBands(image, band, 'suggestion');
+    if (bands.length === 0) return null;
+    const glyph = bands.at(-1).segments[0];
+    return { x: Math.min(image.width - 10, glyph.maxX + offsetX), y: glyph.cy };
+}
+
 /** Finds a click point on the active move button beside the lowest suggestion mark inside the band. */
-export function findActiveMovePoint(image, edgeColor) {
+export const findActiveMovePoint = (image, edgeColor) => findLowestSuggestionPoint(image, edgeColor, 40);
+
+/** Finds a click point on the active step title beside the lowest suggestion mark in the opened drawer. */
+export const findStepTitlePoint = (image, edgeColor) => findLowestSuggestionPoint(image, edgeColor, 50);
+
+/** Finds a click point on the first green action dot button in the opened move drawer. */
+export function findActionDotPoint(image, edgeColor) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return null;
+    const bands = colorRowBands(image, band, 'success');
+    if (bands.length === 0) return null;
+    const bar = bands.at(-1).segments[0];
+    const { pixels, width } = image;
+    const x0 = Math.max(0, bar.minX - 4);
+    const x1 = Math.min(width - 1, bar.maxX + 4);
+    const topLimit = Math.max(band.first, bar.minY - 40);
+    let glyphMinY = -1;
+    let glyphMaxY = -1;
+    let gap = 0;
+    for (let y = bar.minY - 1; y >= topLimit; y -= 1) {
+        let hasInk = false;
+        for (let x = x0; x <= x1 && !hasInk; x += 1) {
+            const at = (y * width + x) * 3;
+            hasInk = inkOf([pixels[at], pixels[at + 1], pixels[at + 2]]) > SAME_COLOR;
+        }
+        if (hasInk) {
+            if (glyphMaxY === -1) glyphMaxY = y;
+            glyphMinY = y;
+            gap = 0;
+        } else if (++gap > (glyphMaxY === -1 ? 12 : 2)) break;
+    }
+    return { x: bar.cx, y: glyphMaxY >= 0 ? Math.round((glyphMinY + glyphMaxY) / 2) : bar.cy };
+}
+
+/** Finds a click point on the bottom-most text row (Close button) inside the band. */
+export function findClosePoint(image, edgeColor) {
     const band = bandRows(image, edgeColor);
     if (!band) return null;
     const { pixels, width } = image;
-    const mark = rgbOf('suggestion');
-    const byRow = new Map();
-    for (let y = band.first; y <= band.last; y += 1) {
-        let maxX = -1;
-        for (let x = 0; x < width; x += 1) {
+    let minY = -1;
+    let maxY = -1;
+    let minX = width;
+    let gap = 0;
+    for (let y = band.last; y >= band.first; y -= 1) {
+        let rowMinX = -1;
+        for (let x = 0; x < width && rowMinX < 0; x += 1) {
             const at = (y * width + x) * 3;
-            if (isNear([pixels[at], pixels[at + 1], pixels[at + 2]], mark, 24)) maxX = x;
+            if (inkOf([pixels[at], pixels[at + 1], pixels[at + 2]]) >= LEAST_GRAY_INK) rowMinX = x;
         }
-        if (maxX >= 0) byRow.set(y, maxX);
+        if (rowMinX >= 0) {
+            if (maxY === -1) maxY = y;
+            minY = y;
+            minX = Math.min(minX, rowMinX);
+            gap = 0;
+        } else if (maxY >= 0 && ++gap > 2) break;
     }
-    if (byRow.size === 0) return null;
-    const maxY = Math.max(...byRow.keys());
-    let minGlyphY = maxY;
-    let maxGlyphX = byRow.get(maxY);
-    for (let y = maxY - 1; y >= band.first && byRow.has(y); y -= 1) {
-        minGlyphY = y;
-        maxGlyphX = Math.max(maxGlyphX, byRow.get(y));
-    }
-    return { x: Math.min(width - 10, maxGlyphX + 40), y: Math.round((minGlyphY + maxY) / 2) };
+    return maxY < 0 ? null : { x: Math.min(width - 10, minX + 30), y: Math.round((minY + maxY) / 2) };
+}
+
+/** Finds a click point on the completed move button beside its green checkmark on the moves row. */
+export function findDoneMovePoint(image, edgeColor) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return null;
+    const bands = colorRowBands(image, band, 'success');
+    if (bands.length === 0) return null;
+    const glyph = (bands.length >= 2 ? bands[1] : bands[0]).segments[0];
+    return { x: Math.min(image.width - 10, glyph.maxX + 30), y: glyph.cy };
+}
+
+/** Finds a click point on the planned move button to the right of the active move using the move column pitch. */
+export function findPlannedMovePoint(image, edgeColor) {
+    const band = bandRows(image, edgeColor);
+    if (!band) return null;
+    const activeBands = colorRowBands(image, band, 'suggestion');
+    const doneBands = colorRowBands(image, band, 'success');
+    if (activeBands.length === 0 || doneBands.length === 0) return null;
+    const activeRow = activeBands.length >= 2 ? activeBands[1] : activeBands[0];
+    const doneRow = doneBands.reduce((best, each) => (Math.abs(each.cy - activeRow.cy) < Math.abs(best.cy - activeRow.cy) ? each : best));
+    const pitch = activeRow.segments[0].minX - doneRow.segments[0].minX;
+    if (pitch <= 0) return null;
+    return { x: Math.min(image.width - 10, activeRow.segments[0].minX + pitch + 40), y: activeRow.cy };
+}
+
+const CLICK_FINDERS = {
+    'active-move': findActiveMovePoint,
+    'action-dot': findActionDotPoint,
+    'step-title': findStepTitlePoint,
+    close: findClosePoint,
+    'done-move': findDoneMovePoint,
+    'planned-move': findPlannedMovePoint,
+};
+
+/** Dispatches a named click target to its coordinate finder inside the band. */
+export function findClickPoint(target, image, edgeColor) {
+    const finder = CLICK_FINDERS[target];
+    if (!finder) throw new Error(`unknown click target "${target}"`);
+    return finder(image, edgeColor);
 }
 
 function dominantBackground({ pixels, width }, { first, last }) {
@@ -159,16 +281,25 @@ function asksForHue(asked) {
     return false;
 }
 
-/** Checks that a dark-mode capture renders visible band content (and hued pixels when asked) between the observer borders. */
+function asksForNeutralText(asked) {
+    for (const key of asked.keys()) {
+        if (key === 'text' || key === 'inactive' || key === 'subtle') return true;
+    }
+    return false;
+}
+
+/** Checks that a dark-mode capture renders visible neutral text and hued pixels when asked between the observer borders. */
 export function judgeDarkBand(tree, image, edgeColor) {
     const band = bandRows(image, edgeColor);
     if (!band) return ['dark: the app drew no band above the message box in dark mode'];
     const { asked, problems } = countAsked(tree);
     if (asked.size === 0) return [...problems.map(each => `dark: ${each}`), 'dark: the mod asked for nothing this check can count'];
     const background = dominantBackground(image, band);
+    const backgroundLuminance = Math.max(...background);
     const { pixels, width } = image;
     let foregroundPixels = 0;
     let huedPixels = 0;
+    let neutralTextPixels = 0;
     for (let y = band.first; y <= band.last; y += 1) {
         for (let x = 0; x < width; x += 1) {
             const at = (y * width + x) * 3;
@@ -177,11 +308,13 @@ export function judgeDarkBand(tree, image, edgeColor) {
             if (contrast < 28) continue;
             foregroundPixels += 1;
             if (chromaOf(rgb) >= HUED) huedPixels += 1;
+            else if (Math.max(...rgb) >= backgroundLuminance + 28) neutralTextPixels += 1;
         }
     }
     const issues = [];
     if (foregroundPixels < SMALLEST_MARK * 2) issues.push('dark: the band between the observer borders is blank');
     if (asksForHue(asked) && huedPixels < SMALLEST_MARK) issues.push('dark: the band shows no colored marks or bars in dark mode');
+    if (asksForNeutralText(asked) && neutralTextPixels < SMALLEST_MARK) issues.push('dark: the band shows no neutral text in dark mode');
     return issues;
 }
 

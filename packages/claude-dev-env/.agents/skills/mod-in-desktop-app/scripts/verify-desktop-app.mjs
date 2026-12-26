@@ -12,7 +12,7 @@ import { bandRows, countAsked, countShown, judgeDarkBand, wordsIn } from './desk
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
 const CALLS_FILE = join('e2e', 'desktop-app.json');
-const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark))?(?:-whole|-band)?\.png)$/;
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark|click-\d+-[a-z0-9-]+))?(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -38,29 +38,61 @@ function judge(tree, picture) {
 }
 
 function readScenario(callsFile) {
-    if (!existsSync(callsFile)) return { prompt: 'hello', calls: [], dark: false };
+    if (!existsSync(callsFile)) return { prompt: 'hello', calls: [], press: [], dark: false };
     const parsed = JSON.parse(readFileSync(callsFile, 'utf8'));
-    if (Array.isArray(parsed)) return { prompt: 'hello', calls: parsed, dark: false };
+    if (Array.isArray(parsed)) return { prompt: 'hello', calls: parsed, press: [], dark: false };
+    const press = Array.isArray(parsed.press)
+        ? parsed.press.filter(Boolean)
+        : typeof parsed.press === 'string' && parsed.press
+            ? [parsed.press]
+            : [];
     return {
         prompt: parsed.prompt ?? 'hello',
         calls: Array.isArray(parsed.calls) ? parsed.calls : [],
         files: parsed.files,
         allow: parsed.allow,
-        press: parsed.press,
+        press,
         dark: Boolean(parsed.dark),
     };
 }
 
-function judgeOpen(closedTree, openTree, openPicture) {
-    const problems = judge(openTree, openPicture).map(each => `open: ${each}`);
-    const afterWords = wordsIn(openTree).filter(word => word !== '▾');
-    const remaining = [...afterWords];
-    for (const word of wordsIn(closedTree).filter(each => each !== '▾')) {
+function missingWords(expectedWords, actualWords) {
+    const remaining = [...actualWords];
+    const missing = [];
+    for (const word of expectedWords) {
         const at = remaining.indexOf(word);
-        if (at === -1) problems.push(`open: word "${word}" disappeared after pressing the move`);
+        if (at === -1) missing.push(word);
         else remaining.splice(at, 1);
     }
-    if (!afterWords.includes('Close')) problems.push('open: pressed move did not open a Close button');
+    return missing;
+}
+
+function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
+    const problems = judge(afterTree, afterPicture).map(each => `${target}: ${each}`);
+    const closedWords = wordsIn(closedTree).filter(word => word !== '▾');
+    const prevRaw = wordsIn(prevTree);
+    const afterRaw = wordsIn(afterTree);
+    const prevWords = prevRaw.filter(word => word !== '▾');
+    const afterWords = afterRaw.filter(word => word !== '▾');
+    for (const word of missingWords(closedWords, afterWords)) {
+        problems.push(`${target}: word "${word}" disappeared after pressing ${target}`);
+    }
+    const expectsClose = target !== 'close';
+    if (expectsClose && !afterWords.includes('Close')) problems.push(`${target}: Close button not visible after pressing ${target}`);
+    if (!expectsClose && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
+    if (target === 'action-dot' && afterWords.length <= prevWords.length) {
+        problems.push('action-dot: pressing action dot did not show an action label');
+    } else if (target === 'step-title') {
+        const prevCarets = prevRaw.filter(word => word === '▾').length;
+        const afterCarets = afterRaw.filter(word => word === '▾').length;
+        if (afterCarets <= prevCarets && afterWords.length <= prevWords.length) {
+            problems.push('step-title: pressing step title did not expand step detail');
+        }
+    } else if (target === 'done-move' && missingWords(['Read', 'the', 'notes'], afterWords).length > 0) {
+        problems.push('done-move: expected "Read the notes" to appear in the opened move');
+    } else if (target === 'planned-move' && missingWords(['Check', 'the', 'page'], afterWords).length > 0) {
+        problems.push('planned-move: expected "Check the page" to appear in the opened move');
+    }
     return problems;
 }
 
@@ -70,26 +102,38 @@ function judgeDark(darkTree, darkPicture) {
 
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
 async function check(release, findEngine, options) {
-    const { picture, openPicture, darkPicture, dark, ...rest } = options;
+    const { picture, clicks, darkPicture, dark, ...rest } = options;
     try {
         const engineCache = await findEngine();
         const unpacked = unpack(release);
-        const { engine, isStill, tree, open } = await capture({ app: unpacked, engineCache, picture, openPicture, ...rest });
+        const { engine, isStill, tree, clicks: clicked } = await capture({ app: unpacked, engineCache, picture, clicks, ...rest });
         console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
         if (!isStill) console.log('  The mod kept changing, so the tree in proof.json can be a moment older or newer than the picture');
         const problems = judge(tree, picture);
-        if (open) {
-            console.log(`  Open move: ${open.picture}`);
-            problems.push(...judgeOpen(tree, open.tree, open.picture));
+        if (Array.isArray(clicked) && clicked.length > 0) {
+            let prevTree = tree;
+            for (const step of clicked) {
+                console.log(`  Click ${step.target}: ${step.picture}`);
+                problems.push(...judgeClick(step.target, tree, prevTree, step.tree, step.picture));
+                prevTree = step.tree;
+            }
         }
         let darkResult;
         if (dark && darkPicture) {
-            const darkRun = await capture({ app: unpacked, engineCache, picture: darkPicture, dark: true, ...rest, press: undefined, openPicture: undefined });
+            const darkRun = await capture({ app: unpacked, engineCache, picture: darkPicture, dark: true, ...rest, press: undefined, clicks: undefined, openPicture: undefined });
             console.log(`  Dark theme: ${darkPicture}`);
             problems.push(...judgeDark(darkRun.tree, darkPicture));
             darkResult = { darkPicture, darkTree: darkRun.tree };
         }
-        return { engine, isStill, picture, ...(open ? { openPicture: open.picture, openTree: open.tree } : {}), ...(darkResult ?? {}), problems, tree };
+        return {
+            engine,
+            isStill,
+            picture,
+            ...(Array.isArray(clicked) && clicked.length > 0 ? { clicks: clicked.map(({ target, picture: clickPic, isStill: clickStill, tree: clickTree }) => ({ target, picture: clickPic, isStill: clickStill, tree: clickTree })) } : {}),
+            ...(darkResult ?? {}),
+            problems,
+            tree,
+        };
     } catch (error) {
         console.log(`App ${release.version}: stopped`);
         return { ...(existsSync(picture) && { picture }), problems: [error.message] };
@@ -115,11 +159,15 @@ async function run(mod, versions, folder) {
     const findEngine = () => (engine ??= engineFor(newest, mod));
     const results = [];
     for (const release of chosen) {
+        const clicks = scenario.press.map((target, index) => ({
+            target,
+            picture: join(folder, `${release.version}-click-${index + 1}-${target}.png`),
+        }));
         const shown = await check(release, findEngine, {
             mod,
             ...scenario,
             picture: join(folder, `${release.version}.png`),
-            openPicture: scenario.press ? join(folder, `${release.version}-open.png`) : undefined,
+            clicks,
             darkPicture: scenario.dark ? join(folder, `${release.version}-dark.png`) : undefined,
         });
         for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
