@@ -1,0 +1,6 @@
+{
+  "name": "session-strip",
+  "displayName": "Session Strip",
+  "version": "0.1.0",
+  "description": "Live session-strip progress view for Antigravity driven by the shared packages/session-strip core."
+}
