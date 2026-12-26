@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.226.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.0...claude-dev-env-v8.226.1) (2026-12-26)
+
+
+### Tests
+
+* **verify:** add session-strip verification skill and full desktop-app proof coverage ([#3328](https://github.com/jl-cmd-projects/claude-dev-env/issues/3328)) ([14db815](https://github.com/jl-cmd-projects/claude-dev-env/commit/14db8159a401f7da2e467784900edae861deb520))
+
 ## [8.226.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.225.0...claude-dev-env-v8.226.0) (2026-12-25)
 
 
