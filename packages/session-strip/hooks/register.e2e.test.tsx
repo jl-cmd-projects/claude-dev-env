@@ -1202,3 +1202,100 @@ test('goal is omitted when it matches a move label verbatim', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /⚑/ })).toBe(undefined)
   await ui.unmount()
 })
+
+type DrawnNode = { type?: string; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: unknown[] }
+
+function hoverTextsFor(root: unknown, anchorKey: string): string[] | undefined {
+  const texts = (node: unknown): string[] =>
+    typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(texts) : node && typeof node === 'object' ? texts((node as DrawnNode).children ?? []) : []
+  const walk = (node: unknown): string[] | undefined => {
+    if (Array.isArray(node)) return node.reduce<string[] | undefined>((hit, child) => hit ?? walk(child), undefined)
+    if (!node || typeof node !== 'object') return undefined
+    const held = node as DrawnNode
+    if (held.type === 'Box' && held.props?.['key'] === anchorKey) {
+      const card = (held.children ?? []).find(
+        (c): c is DrawnNode =>
+          !!c && typeof c === 'object' && (c as DrawnNode).type === 'Box' && (c as DrawnNode).props?.['position'] === 'absolute' && (c as DrawnNode).props?.['display'] === 'none' && (c as DrawnNode).hover?.['display'] === 'flex',
+      )
+      return card ? texts(card.children ?? []) : undefined
+    }
+    return walk(held.children ?? [])
+  }
+  return walk(root)
+}
+
+test('desktop renders hover summary popups on moves, steps, dots, and stacked runs, and omits them on terminal', async ($, on) => {
+  let bashCount = 0
+  on('tool.call', (_, e) => (String(e.tool) === 'Bash' && ++bashCount === 1 ? { result: {}, text: 'failed with API_TOKEN=secretHoverCanary99', isError: true } : { result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Check the build and clean up styles.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Check the build and clean up styles.', turnId: 't1' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Inspect the config', status: 'completed' },
+      { content: 'Fix the failing check', status: 'in_progress' },
+      { content: 'Polish the layout', status: 'pending' },
+    ],
+  } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run unit tests', tool_use_id: 'call-fail' } as never)
+  for (const [i, name] of ['a', 'b', 'c', 'd', 'e', 'f'].entries()) {
+    await $.tool.call({ tool: 'Read', file_path: `/work/src/${name}.ts`, tool_use_id: `call-r${i + 1}` } as never)
+  }
+
+  const desktop = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 100 } })
+  const closedTree = await desktop.drawn()
+  expect(hoverTextsFor(closedTree, 'hover:move:0')).toEqual(['1 done'])
+  const activeMoveHover = hoverTextsFor(closedTree, 'hover:move:1')
+  expect(activeMoveHover?.[0]).toBe('1 active')
+  expect(activeMoveHover?.some(line => line.includes('Failed:'))).toBe(true)
+  expect(hoverTextsFor(closedTree, 'hover:move:2')).toEqual(['1 planned'])
+  expect(JSON.stringify(closedTree)).not.toContain('secretHoverCanary99')
+
+  await desktop.press({ key: 'move:1' })
+  const openTree = await desktop.drawn()
+  const stepHover = hoverTextsFor(openTree, 'hover:step:todo:2')
+  expect(stepHover?.[0]).toBe('7 actions (1 failed)')
+  expect(stepHover?.some(line => line.includes('Failed:'))).toBe(true)
+  expect(hoverTextsFor(openTree, 'hover:dot:call-fail')).toEqual(['Run unit tests · Failed'])
+  expect(hoverTextsFor(openTree, 'hover:run:call-r1')).toEqual(['6 actions (passed)', 'Reading'])
+  await desktop.unmount()
+
+  const narrow = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 60 } })
+  expect(hoverTextsFor(await narrow.drawn(), 'hover:move:0')).toEqual(['1 done'])
+  await narrow.unmount()
+
+  const terminal = await $.ui.mount({ ...band('terminal'), props: { ...band('terminal').props, maxRows: 20, bodyColumns: 100 } })
+  const terminalTree = await terminal.drawn()
+  expect(hoverTextsFor(terminalTree, 'hover:move:0')).toBe(undefined)
+  expect(hoverTextsFor(terminalTree, 'hover:move:1')).toBe(undefined)
+  await terminal.unmount()
+})
+
+test('a completed unplanned move whose currentId points to a finished step shows done and learned instead of Now', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Inspect the config file and update the port.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Inspect the config file and update the port.', turnId: 't-done' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/work/config.json', tool_use_id: 'call-read-done' } as never)
+  await $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: 'u-done', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'The port is set to 8080.' }] } } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/config.json', old_string: '8080', new_string: '9090', tool_use_id: 'call-edit-now' } as never)
+
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 100 } })
+  const hover = hoverTextsFor(await ui.drawn(), 'hover:move:0')
+  expect(hover).toBeDefined()
+  expect(hover?.[0]).toBe('1 done')
+  expect(hover?.some(line => line.startsWith('Now:'))).toBe(false)
+  expect(hover?.some(line => line.includes('Learned: The port is set to 8080.'))).toBe(true)
+  await ui.unmount()
+})
