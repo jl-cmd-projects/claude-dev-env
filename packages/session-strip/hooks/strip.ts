@@ -363,8 +363,12 @@ function taskName(task: unknown): string {
   return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
+export function waitingItems(stop: Work): string[] {
+  return [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
+}
+
 export function waitingOn(stop: Work): string {
-  const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
+  const all = waitingItems(stop)
   const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
   const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
   return `${shown.join(' · ')}${more}`

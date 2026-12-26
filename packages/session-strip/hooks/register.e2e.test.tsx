@@ -1783,3 +1783,168 @@ test('desktop hover lightboxes show failure reasons, helper counts, and Next ste
   expect(JSON.stringify(stackedTree)).not.toContain('Zq7canary')
   await ui.unmount()
 })
+
+test('pressing Waiting on opens the waiting drawer with redacted tasks, delegated sessions, and scheduled checks, toggles closed, and fits tight maxRows', async ($, on) => {
+  const CHILD = 'session_01ChildWait123456789ABCD'
+  on('tool.list' as never, (() => ({ value: [{ name: 'mcp__remote_sessions__get_session' }] })) as never)
+  on('tool.call', (_, e) => {
+    if (String(e.tool).endsWith('__create_session')) {
+      return { result: {}, text: `{"ccr":{"id":"${CHILD}","status_bucket":"SESSION_STATUS_BUCKET_WORKING"}}` } as never
+    }
+    return { result: {} } as never
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('classic.Stop' as never, (() => ({})) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[0] })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Wait on tasks', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Wait on tasks', turnId: 't-wait-panel' } as never)
+  await $.tool.call({ tool: 'mcp__remote_sessions__create_session', title: 'Check docs', prompt: 'Check docs' } as never)
+  await $.turn.complete({ answer: 'Everything is finished.', reason: 'answer' } as never)
+  await $.classic.Stop({
+    background_tasks: [
+      { id: 'bg-1', type: 'shell', status: 'running', description: 'Run unit tests' },
+      { id: 'bg-2', type: 'shell', status: 'running', description: 'Deploy password=Zq7canary' },
+      { id: 'bg-3', type: 'subagent', status: 'running', description: 'Audit logs' },
+    ],
+    session_crons: [{ prompt: 'Check build' }],
+  } as never)
+
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Button', key: 'waiting' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+
+  await ui.press({ key: 'waiting' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^⏳ Run unit tests$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^⏳ a command$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^⏳ Audit logs$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^⏳ Check docs$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^⏳ a scheduled check$/ })).toBeDefined()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('Zq7canary')
+
+  await ui.press({ key: 'waiting' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^⏳ a scheduled check$/ })).toBe(undefined)
+
+  await ui.press({ key: 'waiting' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await ui.press({ key: 'close' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+
+  await ui.press({ key: 'waiting' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await ui.unmount()
+
+  const roomTwo = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 6 } })
+  expect(await roomTwo.find({ type: 'Text', text: /^⏳ Run unit tests$/ })).toBeDefined()
+  expect(await roomTwo.find({ type: 'Text', text: /^\+4 more$/ })).toBeDefined()
+  expect(await roomTwo.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await roomTwo.unmount()
+
+  const roomOne = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 3 } })
+  expect(await roomOne.find({ type: 'Text', text: /^⏳ Run unit tests$/ })).toBeDefined()
+  expect(await roomOne.find({ type: 'Text', text: /^\+4 more$/ })).toBe(undefined)
+  expect(await roomOne.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await roomOne.unmount()
+
+  const roomZero = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 2 } })
+  expect(await roomZero.find({ type: 'Text', text: /^⏳ Run unit tests$/ })).toBe(undefined)
+  expect(await roomZero.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await roomZero.unmount()
+
+  await $.prompt.submit({ text: 'Next ask', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Next ask', turnId: 't-wait-next' } as never)
+  await $.turn.complete({ answer: 'Still waiting.', reason: 'answer' } as never)
+  await $.classic.Stop({ background_tasks: [{ id: 'bg-4', type: 'shell', status: 'running', description: 'Tail logs' }], session_crons: [] } as never)
+  const resetUi = await $.ui.mount(idle)
+  expect(await resetUi.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await resetUi.unmount()
+})
+
+test('pressing Not done or I stopped opens the remaining steps drawer, toggles closed, hides secrets, and fits tight maxRows', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('prompt.submit', (_, e) => ({ text: e.text }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('classic.Interrupt' as never, (() => ({})) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[1] })) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Finish release', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Finish release', turnId: 't-halted' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Already finished step', status: 'completed' },
+      { content: 'Fix login with password=Zq7canary', status: 'in_progress' },
+      { content: 'Verify checkout flow', status: 'pending' },
+      { content: 'Deploy release build', status: 'pending' },
+      { content: 'Clean up branches', status: 'pending' },
+    ],
+  } as never)
+  await $.turn.complete({ answer: 'More steps remain.', reason: 'answer' } as never)
+
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'halted' })).toBeDefined()
+
+  await ui.press({ key: 'halted' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Already finished step/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^○ Fix login with password=\[hidden\]$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^○ Verify checkout flow$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^○ Deploy release build$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^○ Clean up branches$/ })).toBeDefined()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('Zq7canary')
+
+  await ui.press({ key: 'halted' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+
+  await ui.press({ key: 'move:0' })
+  expect(await ui.find({ key: 'step:todo:1' })).toBeDefined()
+  await ui.press({ key: 'halted' })
+  expect(await ui.find({ key: 'step:todo:1' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^○ Verify checkout flow$/ })).toBeDefined()
+  await ui.press({ key: 'close' })
+  expect(await ui.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await ui.unmount()
+
+  const tight = await $.ui.mount({ ...idle, props: { ...idle.props, maxRows: 2 } })
+  await tight.press({ key: 'halted' })
+  expect(await tight.find({ type: 'Text', text: /^○ Fix login with password=\[hidden\]$/ })).toBeDefined()
+  expect(await tight.find({ type: 'Text', text: /^○ Verify checkout flow$/ })).toBe(undefined)
+  expect(await tight.find({ type: 'Button', key: 'close' })).toBeDefined()
+  await tight.press({ key: 'close' })
+  await tight.unmount()
+
+  await $.classic.Interrupt({} as never)
+  await $.turn.complete({ answer: 'Stopped early.', reason: 'aborted' } as never)
+  const stoppedUi = await $.ui.mount(idle)
+  expect(await stoppedUi.find({ type: 'Text', text: /I stopped/ })).toBeDefined()
+  expect(await stoppedUi.find({ type: 'Button', key: 'halted' })).toBeDefined()
+  await stoppedUi.press({ key: 'halted' })
+  expect(await stoppedUi.find({ type: 'Text', text: /^○ Fix login with password=\[hidden\]$/ })).toBeDefined()
+  await stoppedUi.press({ key: 'halted' })
+  expect(await stoppedUi.find({ type: 'Button', key: 'close' })).toBe(undefined)
+  await stoppedUi.unmount()
+
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [{ content: 'Only step', status: 'completed' }],
+  } as never)
+  await $.classic.Interrupt({} as never)
+  await $.turn.complete({ answer: 'Stopped after finishing.', reason: 'aborted' } as never)
+  const emptyStopped = await $.ui.mount(idle)
+  expect(await emptyStopped.find({ type: 'Button', key: 'halted' })).toBe(undefined)
+  await emptyStopped.unmount()
+})
