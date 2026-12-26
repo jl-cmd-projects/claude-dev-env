@@ -647,6 +647,53 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   )
 }
 
+const STATUS_PREFIX = { waiting: '⏳ ', halted: '○ ' } as const
+
+export function statusPanel(
+  { Box, Button, Text }: Table,
+  scene: Scene,
+  { kind, items, room }: { kind: 'waiting' | 'halted'; items: readonly string[]; room: number },
+): RenderElement | null {
+  if (room < 1 || items.length === 0) return null
+  const prefix = STATUS_PREFIX[kind]
+  const safe = items.map(item => redact(item))
+  if (room === 1) {
+    const cutCells = Math.max(1, scene.columns - INDENT - cellsOf(prefix) - GAP - cellsOf(CLOSE))
+    return (
+      <Box flexDirection="row" gap={GAP} paddingLeft={INDENT}>
+        <Text wrap="truncate-end">{`${prefix}${clipCells(safe[0]!, cutCells)}`}</Text>
+        <Button key="close" plain dimColor label={CLOSE} onPress={scene.press(pressClose)} />
+      </Box>
+    )
+  }
+  const capacity = Math.max(1, room - 1)
+  const isTruncated = safe.length > capacity
+  const limit = isTruncated && capacity >= 2 ? capacity - 1 : capacity
+  const shown = safe.slice(0, limit)
+  const hiddenCount = safe.length - shown.length
+  const itemCells = Math.max(1, scene.columns - INDENT - cellsOf(prefix))
+  const moreLine = hiddenCount > 0 ? <Text dimColor wrap="truncate-end">{`+${hiddenCount} more`}</Text> : null
+  const closeButton = <Button key="close" plain dimColor label={CLOSE} onPress={scene.press(pressClose)} />
+  return (
+    <Box flexDirection="column" paddingLeft={INDENT}>
+      {shown.map(item => (
+        <Text wrap="truncate-end">
+          {`${prefix}${clipCells(item, itemCells)}`}
+        </Text>
+      ))}
+      {hiddenCount > 0 && capacity >= 2 && moreLine}
+      {hiddenCount > 0 && capacity === 1 ? (
+        <Box gap={GAP}>
+          {moreLine}
+          {closeButton}
+        </Box>
+      ) : (
+        closeButton
+      )}
+    </Box>
+  )
+}
+
 export function movesRow(table: Table, scene: Scene): RenderElement {
   const { Box, Text } = table
   const { columns } = scene

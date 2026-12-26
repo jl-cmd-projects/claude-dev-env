@@ -2,15 +2,21 @@ import type { Drill, DrillAnchor } from '../types'
 import type { StepView } from './view.ts'
 
 export const ROWS_PER_PAGE = 6
-export const CLOSED: Drill = { moveId: '', stepId: '', partId: '', runId: '', actionId: '', pages: 1, dotPages: 1 }
+export const CLOSED: Drill = { moveId: '', stepId: '', partId: '', runId: '', actionId: '', pages: 1, dotPages: 1, panel: '' }
 
-export const drillFrom = (saved: Partial<Drill>): Drill => ({ ...CLOSED, ...saved })
+export const drillFrom = (saved: Partial<Drill>): Drill => ({
+  ...CLOSED,
+  ...saved,
+  panel: saved.panel === 'waiting' || saved.panel === 'halted' ? saved.panel : '',
+})
 
 export const pageSize = (pages: number): number => ROWS_PER_PAGE * pages
 export const isOpen = (drill: Drill, moveId: string, isPlan: boolean): boolean => drill.moveId === moveId && (drill.isPlan === undefined || drill.isPlan === isPlan)
 
 export const pressClose = (): Drill => CLOSED
 export const pressNeeds = (drill: Drill): Drill => (drill.isAskOpen ? CLOSED : { ...CLOSED, isAskOpen: true })
+export const pressWaiting = (current: Drill): Drill => (current.panel === 'waiting' ? CLOSED : { ...CLOSED, panel: 'waiting' })
+export const pressHalted = (current: Drill): Drill => (current.panel === 'halted' ? CLOSED : { ...CLOSED, panel: 'halted' })
 export const pressStuck = (moveId: string, actionId: string, isPlan?: boolean, anchor?: DrillAnchor) => (drill: Drill): Drill =>
   isOpen(drill, moveId, isPlan ?? false) && drill.actionId === actionId
     ? CLOSED

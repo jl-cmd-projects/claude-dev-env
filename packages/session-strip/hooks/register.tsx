@@ -1,14 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, bottomAction, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, bottomAction, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingItems, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { BottomAction, Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
-import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
+import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf, statusPanel } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { CLOSED, ROWS_PER_PAGE, drillFrom, pressNeeds, pressStuck } from './drill.ts'
+import { CLOSED, ROWS_PER_PAGE, drillFrom, pressHalted, pressNeeds, pressStuck, pressWaiting } from './drill.ts'
 import { stuckOn } from './journal.ts'
 import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteSpawn, noteTurn, noteWaiting, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
@@ -223,7 +223,7 @@ export const register: Register = on => {
       const { ask } = await recorded($)
       await noteTurn($, e.text)
       if ((await recorded($)).ask !== ask) await update($, drill, () => CLOSED)
-      else await update($, drill, saved => (saved.isAskOpen ? { ...drillFrom(saved), isAskOpen: false } : saved))
+      else await update($, drill, saved => (saved.isAskOpen || saved.panel ? { ...drillFrom(saved), isAskOpen: false, panel: '' as const } : saved))
       await relist($)
       await update($, notice, () => '')
     }
@@ -325,6 +325,9 @@ export const register: Register = on => {
       press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const wholeAsk = stands === 'needs' && scene.drill.isAskOpen ? journal.question || current.ask || current.waitingFor || '' : ''
+    const waited = stands === 'waiting' ? waitingItems(work) : []
+    const remaining = stands === 'left' || stands === 'stopped' ? hiddenAgain(current).steps.filter(step => step.content && step.status !== 'completed').map(step => step.content) : []
+    const activePanel = scene.drill.panel === 'waiting' && waited.length > 0 ? { kind: 'waiting' as const, items: waited } : scene.drill.panel === 'halted' && remaining.length > 0 ? { kind: 'halted' as const, items: remaining } : null
     const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
     const isDoingRepeated = wantsMoves && isDoingInMoves(scene, rawDoing)
     const doingForMoves = isDoingRepeated ? '' : rawDoing
@@ -345,7 +348,7 @@ export const register: Register = on => {
       full = view(current, e.props.isWorking, e.props.maxRows, extras)
       rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     }
-    if (hasMoves && hasOpenMove(scene) && e.props.maxRows - rowsHeld - moveRows < 1) {
+    if (hasMoves && (hasOpenMove(scene) || activePanel !== null) && e.props.maxRows - rowsHeld - moveRows < 1) {
       if (extras.doing) {
         extras = { ...extras, doing: '' }
         full = view(current, e.props.isWorking, e.props.maxRows, extras)
@@ -390,6 +393,18 @@ export const register: Register = on => {
             {line.text}
           </Text>
         </Button>
+      ) : line.tone === 'headline' && stands === 'waiting' && waited.length > 0 ? (
+        <Button key="waiting" plain label={line.text} onPress={scene.press(pressWaiting)}>
+          <Text bold maxLines={line.rows}>
+            {line.text}
+          </Text>
+        </Button>
+      ) : line.tone === 'headline' && (stands === 'left' || stands === 'stopped') && remaining.length > 0 ? (
+        <Button key="halted" plain label={line.text} onPress={scene.press(pressHalted)}>
+          <Text bold maxLines={line.rows}>
+            {line.text}
+          </Text>
+        </Button>
       ) : (
         <Text bold={line.tone === 'headline'} color={line.tone === 'told' ? 'warning' : undefined} wrap={line.tone === 'doing' ? 'truncate-end' : undefined} maxLines={line.rows}>
           {line.text}
@@ -401,7 +416,8 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {lines.filter(line => isHeader(line.tone)).map(drawLine)}
         {hasMoves && movesRow(table, opening)}
-        {hasMoves && openMove(table, opening)}
+        {hasMoves && !activePanel && openMove(table, opening)}
+        {activePanel && statusPanel(table, opening, { ...activePanel, room: e.props.maxRows - rowsHeld - (hasMoves ? moveRows : 0) })}
         {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
         {below}
       </Box>
