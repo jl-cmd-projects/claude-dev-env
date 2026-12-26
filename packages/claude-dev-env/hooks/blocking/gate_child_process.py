@@ -29,6 +29,7 @@ if hooks_directory not in sys.path:
 from hooks_constants.gate_run_reads_constants import (
     ALL_WINDOWS_TREE_KILL_WORDS,
     CLOSE_HANDLE_CALL,
+    DEFAULT_WINDOWS_PATHEXT,
     KERNEL32_LIBRARY_NAME,
     KILL_GRACE_SECONDS,
     PROCESS_HANDLE_ATTRIBUTE,
@@ -37,6 +38,57 @@ from hooks_constants.gate_run_reads_constants import (
     WINDOWS_TREE_KILL_SECONDS,
 )
 from hooks_constants.subprocess_window import hidden_window_creation_flags
+
+
+def _environment_value(
+    all_environment_variables: Mapping[str, str] | None, target_name: str
+) -> str | None:
+    target_upper = target_name.upper()
+    for each_mapping in (all_environment_variables, os.environ):
+        if each_mapping is None:
+            continue
+        matched = [
+            each_value for each_key, each_value in each_mapping.items() if each_key.upper() == target_upper
+        ]
+        if matched:
+            return matched[-1]
+    return None
+
+
+def _first_existing_candidate(directory: str, all_candidates: Sequence[str]) -> str | None:
+    for each_candidate in all_candidates:
+        candidate_path = os.path.join(directory, each_candidate)
+        if os.path.isfile(candidate_path):
+            return os.path.abspath(candidate_path)
+    return None
+
+
+def _resolved_command_words(
+    all_command_words: Sequence[str],
+    all_environment_variables: Mapping[str, str] | None,
+) -> list[str]:
+    command_words = list(all_command_words)
+    if sys.platform != "win32" or not command_words or os.path.dirname(command_words[0]):
+        return command_words
+    path_value = _environment_value(all_environment_variables, "PATH")
+    if not path_value:
+        return command_words
+    pathext_raw = _environment_value(all_environment_variables, "PATHEXT") or DEFAULT_WINDOWS_PATHEXT
+    all_extensions = [each_ext.strip() for each_ext in pathext_raw.split(os.pathsep) if each_ext.strip()]
+    program = command_words[0]
+    all_candidates = (
+        [program]
+        if any(program.lower().endswith(each_ext.lower()) for each_ext in all_extensions)
+        else [program + each_ext for each_ext in all_extensions]
+    )
+    for each_raw_entry in path_value.split(os.pathsep):
+        entry = each_raw_entry.strip().strip('"')
+        if not entry or entry in (".", os.curdir) or not os.path.isabs(entry):
+            continue
+        resolved_program = _first_existing_candidate(entry, all_candidates)
+        if resolved_program is not None:
+            return [resolved_program, *command_words[1:]]
+    return command_words
 
 
 def started_child(
@@ -55,7 +107,7 @@ def started_child(
     """
     try:
         return subprocess.Popen(
-            list(all_command_words),
+            _resolved_command_words(all_command_words, all_environment_variables),
             cwd=working_directory or None,
             env=dict(all_environment_variables) if all_environment_variables is not None else None,
             stdin=subprocess.PIPE if takes_standard_input else subprocess.DEVNULL,

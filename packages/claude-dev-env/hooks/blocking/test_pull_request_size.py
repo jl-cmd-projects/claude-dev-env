@@ -286,8 +286,11 @@ def test_ready_reads_the_same_selector_again_in_another_checkout(
     )
     fake_gh = tmp_path / "bin" / "gh"
     fake_gh.parent.mkdir()
-    fake_gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake_view}" "$@"\n', encoding="utf-8")
+    fake_gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{fake_view}" "$@"\n', encoding="utf-8")
     fake_gh.chmod(0o755)
+    (fake_gh.parent / "gh.cmd").write_text(
+        f'@"{sys.executable}" -S "{fake_view}" %*\r\n', encoding="utf-8", newline="\n"
+    )
     environment = {**os.environ, "PATH": f"{fake_gh.parent}{os.pathsep}{os.environ['PATH']}"}
     command = "gh pr ready 7 && cd other && gh pr ready 7"
     assert "changes 500 lines" in _gate_stdout(checkout, command, environment)

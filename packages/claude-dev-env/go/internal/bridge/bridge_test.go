@@ -42,7 +42,7 @@ exit 2
 		t.Fatal(err)
 	}
 	command := `"` + filepath.ToSlash(binary) + `" claude "argument with spaces"`
-	result := runHookCommand(command, 3, map[string]any{}, project, "")
+	result := runHookCommand(command, DefaultTimeout, map[string]any{}, project, "")
 	if result.decision != "deny" || !strings.HasPrefix(result.reason, "claude (argument with spaces) in ") || !strings.HasSuffix(result.reason, " with remote <>") {
 		t.Fatalf("unexpected verdict: %+v", result)
 	}

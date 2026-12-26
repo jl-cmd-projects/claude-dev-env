@@ -4,7 +4,10 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -834,3 +837,51 @@ def test_identifier_inside_a_longer_name_earns_no_credit(
 def test_a_title_alone_on_its_line_starts_a_section() -> None:
     _, all_sections = SHORT_TOP.sections("Goal\n\np95 under 50 ms.\n\nGoal: none.\n")
     assert all_sections == [("goal", "p95 under 50 ms.\n\nGoal: none.")]
+
+
+def _process_is_running(process_id: int) -> bool:
+    if sys.platform == "win32":
+        tasklist = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {process_id}", "/NH"], capture_output=True, text=True, check=False
+        )
+        return str(process_id) in tasklist.stdout
+    try:
+        os.kill(process_id, 0)
+    except ProcessLookupError:
+        return False
+    status_file = Path(f"/proc/{process_id}/stat")
+    if not status_file.parent.parent.is_dir():
+        return True
+    try:
+        stat_text = status_file.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return stat_text.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def test_run_claude_kills_grandchild_holding_pipes_on_timeout(tmp_path: Path) -> None:
+    pid_path, part_path = tmp_path / "grandchild.pid", tmp_path / "grandchild.pid.part"
+    child_code = (
+        "import os, subprocess, sys, time\n"
+        "grandchild = subprocess.Popen([sys.executable, '-S', '-c', 'import time; time.sleep(60)'])\n"
+        "open(sys.argv[1], 'w', encoding='ascii').write(str(grandchild.pid))\n"
+        "os.replace(sys.argv[1], sys.argv[2])\n"
+        "time.sleep(60)\n"
+    )
+    started_at = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        EXECUTION._run_claude([sys.executable, "-S", "-c", child_code, str(part_path), str(pid_path)], "prompt", 2.5, tmp_path)
+    elapsed_seconds = time.monotonic() - started_at
+    grandchild_pid = int(pid_path.read_text(encoding="ascii"))
+    assert elapsed_seconds < 15.0
+    deadline = time.monotonic() + 2.0
+    while _process_is_running(grandchild_pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _process_is_running(grandchild_pid)
+
+
+def test_run_claude_captures_stdin_stdout_and_working_directory(tmp_path: Path) -> None:
+    script = "import os, sys; print(sys.stdin.read() + ':' + os.path.basename(os.getcwd()))"
+    completed = EXECUTION._run_claude([sys.executable, "-S", "-c", script], "hello", 5, tmp_path)
+    assert completed.returncode == 0
+    assert completed.stdout.strip() == f"hello:{tmp_path.name}"
