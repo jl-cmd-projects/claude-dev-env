@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.228.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.0...claude-dev-env-v8.228.1) (2026-12-26)
+
+
+### Documentation
+
+* **claude-dev-env:** require showing screenshots and proofs to the user ([#3341](https://github.com/jl-cmd-projects/claude-dev-env/issues/3341)) ([c5c9171](https://github.com/jl-cmd-projects/claude-dev-env/commit/c5c91713f71b5e48a9467115756c3973706ce8e7))
+
 ## [8.228.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.227.0...claude-dev-env-v8.228.0) (2026-12-26)
 
 
