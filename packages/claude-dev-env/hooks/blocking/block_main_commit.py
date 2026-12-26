@@ -23,10 +23,12 @@ if _hooks_dir not in sys.path:
 
 from hooks_constants.hook_block_logger import log_hook_block  # noqa: E402
 
-from hooks_constants.block_main_commit_constants import PULL_REQUEST_INSTRUCTION
+from hooks_constants.block_main_commit_constants import (
+    GIT_COMMAND_TIMEOUT_SECONDS,
+    PULL_REQUEST_INSTRUCTION,
+)
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
-GIT_COMMAND_TIMEOUT_SECONDS = 5
 PROTECTED_BRANCHES = ("main", "master")
 PROTECTED_REMOTE_PATTERNS: list[str] = []
 

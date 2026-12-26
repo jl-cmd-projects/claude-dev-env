@@ -17,7 +17,7 @@ ENVIRONMENT_INPUT_KEY = "environment"
 REPOSITORY_INPUT_KEY = "repository"
 PROMPT_INPUT_KEY = "prompt"
 
-GIT_TIMEOUT_SECONDS = 5
+GIT_TIMEOUT_SECONDS = 15
 GIT_OUTPUT_ENCODING = "utf-8"
 ALL_FOLDER_LOOKUP_ARGUMENTS = ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
 

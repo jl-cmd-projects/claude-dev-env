@@ -18,6 +18,11 @@ from typing import Dict, Optional
 
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
+try:
+    from .config.validator_base_constants import TOOL_VERSION_TIMEOUT_SECONDS
+except ImportError:
+    from config.validator_base_constants import TOOL_VERSION_TIMEOUT_SECONDS
+
 VALIDATOR_FILES = [
     "python_style_checks.py",
     "test_safety_checks.py",
@@ -145,10 +150,11 @@ def check_optional_tool(tool_name: str) -> bool:
             check=False,
             capture_output=True,
             text=True,
+            timeout=TOOL_VERSION_TIMEOUT_SECONDS,
             creationflags=hidden_window_creation_flags(),
         )
         return result.returncode == 0
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
 

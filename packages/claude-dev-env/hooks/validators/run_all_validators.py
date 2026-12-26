@@ -41,7 +41,12 @@ from .output_formatter import OutputFormatter, OutputMode, ValidatorResultDict
 from .project_roots import enclosing_project_root
 from .python_style_checks import fix_file
 from .ruff_integration import run_ruff_check
-from .config.validator_base_constants import SOURCE_CACHE_ENTRIES
+from .config.validator_base_constants import (
+    ALL_CHANGED_FILES_GIT_COMMANDS,
+    GIT_COMMAND_TIMEOUT_SECONDS,
+    SOURCE_CACHE_ENTRIES,
+    VALIDATOR_SUBPROCESS_TIMEOUT_SECONDS,
+)
 from .validator_base import ValidatorResult
 from blocking.code_rules_shared import is_ephemeral_path
 from blocking.codex_apply_patch import (
@@ -127,14 +132,14 @@ def invoke_validator_module(module_stem: str, forwarded_file_paths: List[str]) -
     working_directory_string, environment = (
         _hooks_subprocess_working_directory_and_environment()
     )
-    return subprocess.run(
-        [sys.executable, "-m", qualified_module, *forwarded_file_paths],
-        capture_output=True,
-        text=True,
-        cwd=working_directory_string,
-        env=environment,
-        creationflags=hidden_window_creation_flags(),
-    )
+    command = [sys.executable, "-m", qualified_module, *forwarded_file_paths]
+    try:
+        return subprocess.run(
+            command, capture_output=True, text=True, cwd=working_directory_string, env=environment,
+            timeout=VALIDATOR_SUBPROCESS_TIMEOUT_SECONDS, creationflags=hidden_window_creation_flags(),
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(command, 1, "", f"{module_stem} timed out after {VALIDATOR_SUBPROCESS_TIMEOUT_SECONDS}s")
 
 
 def run_validators_entrypoint_subprocess(
@@ -163,6 +168,7 @@ def run_validators_entrypoint_subprocess(
         cwd=working_directory_string,
         env=environment,
         input=stdin_text,
+        timeout=VALIDATOR_SUBPROCESS_TIMEOUT_SECONDS,
         creationflags=hidden_window_creation_flags(),
     )
 
@@ -347,12 +353,13 @@ def get_project_root() -> Optional[Path]:
     points at an unrelated git checkout (e.g., the user's home), avoiding
     validators that ``rglob`` over tens of thousands of unrelated files.
     """
-    completed_git_lookup = subprocess.run(
-        ["git", "-C", str(hooks_dir), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        creationflags=hidden_window_creation_flags(),
-    )
+    try:
+        completed_git_lookup = subprocess.run(
+            ["git", "-C", str(hooks_dir), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, timeout=GIT_COMMAND_TIMEOUT_SECONDS, creationflags=hidden_window_creation_flags(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     if completed_git_lookup.returncode == 0:
         return Path(completed_git_lookup.stdout.strip())
     return None
@@ -662,26 +669,17 @@ def fix_python_style(files: List[Path]) -> List[str]:
 
 def get_changed_files() -> List[Path]:
     """Get list of files changed in current commit/staging."""
-    # Try staged files first
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only"],
-        capture_output=True,
-        text=True,
-        creationflags=hidden_window_creation_flags(),
-    )
-
-    files = result.stdout.strip().split("\n") if result.stdout.strip() else []
-
-    # If no staged files, try last commit
-    if not files:
-        result = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD~1"],
-            capture_output=True,
-            text=True,
-            creationflags=hidden_window_creation_flags(),
-        )
-        files = result.stdout.strip().split("\n") if result.stdout.strip() else []
-
+    files: List[str] = []
+    try:
+        for each_git_command in ALL_CHANGED_FILES_GIT_COMMANDS:
+            result = subprocess.run(
+                list(each_git_command), capture_output=True, text=True, timeout=GIT_COMMAND_TIMEOUT_SECONDS, creationflags=hidden_window_creation_flags(),
+            )
+            files = result.stdout.strip().split("\n") if result.stdout.strip() else []
+            if files:
+                break
+    except (OSError, subprocess.TimeoutExpired):
+        return []
     return [Path(f) for f in files if f]
 
 

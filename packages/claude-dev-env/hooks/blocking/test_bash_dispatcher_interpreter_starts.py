@@ -71,7 +71,7 @@ def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/cleanup_push_command_gate.py",
-            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/pr_lifecycle_skill_gate.py",

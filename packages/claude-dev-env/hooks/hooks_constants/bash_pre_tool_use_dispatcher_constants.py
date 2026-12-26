@@ -22,6 +22,7 @@ __all__ = [
     "POWERSHELL_TOOL_NAME",
     "ALL_BASH_ONLY_TOOL_NAMES",
     "ALL_BASH_AND_POWERSHELL_TOOL_NAMES",
+    "ALL_SHELL_TOOL_NAMES",
     "BashHostedHookEntry",
     "ALL_BASH_HOSTED_HOOK_ENTRIES",
 ]
@@ -105,7 +106,7 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/cleanup_push_command_gate.py",
-        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        applicable_tool_names=ALL_SHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/pr_lifecycle_skill_gate.py",
