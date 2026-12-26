@@ -7,12 +7,12 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { capture, EDGE_COLOR, engineFor, readPicture, releases, TOOLS, unpack } from './desktop-app/app.mjs';
-import { bandRows, countAsked, countShown } from './desktop-app/colors.mjs';
+import { bandRows, countAsked, countShown, wordsIn } from './desktop-app/colors.mjs';
 
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
 const CALLS_FILE = join('e2e', 'desktop-app.json');
-const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-whole|-band)?\.png)$/;
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark))?(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -37,15 +37,60 @@ function judge(tree, picture) {
     return problems;
 }
 
+function readScenario(callsFile) {
+    if (!existsSync(callsFile)) return { prompt: 'hello', calls: [], dark: false };
+    const parsed = JSON.parse(readFileSync(callsFile, 'utf8'));
+    if (Array.isArray(parsed)) return { prompt: 'hello', calls: parsed, dark: false };
+    return {
+        prompt: parsed.prompt ?? 'hello',
+        calls: Array.isArray(parsed.calls) ? parsed.calls : [],
+        files: parsed.files,
+        allow: parsed.allow,
+        press: parsed.press,
+        dark: Boolean(parsed.dark),
+    };
+}
+
+function judgeOpen(closedTree, openTree, openPicture) {
+    const problems = judge(openTree, openPicture).map(each => `open: ${each}`);
+    const afterWords = wordsIn(openTree).filter(word => word !== '▾');
+    const remaining = [...afterWords];
+    for (const word of wordsIn(closedTree).filter(each => each !== '▾')) {
+        const at = remaining.indexOf(word);
+        if (at === -1) problems.push(`open: word "${word}" disappeared after pressing the move`);
+        else remaining.splice(at, 1);
+    }
+    if (!afterWords.includes('Close')) problems.push('open: pressed move did not open a Close button');
+    return problems;
+}
+
+function judgeDark(darkPicture) {
+    const band = bandRows(readPicture(darkPicture), EDGE_COLOR);
+    return band ? [] : ['dark: the app drew no band above the message box in dark mode'];
+}
+
 /** Runs one release and answers what it showed, or what stopped it, so that the other releases still run. */
 async function check(release, findEngine, options) {
-    const { picture } = options;
+    const { picture, openPicture, darkPicture, dark, ...rest } = options;
     try {
         const engineCache = await findEngine();
-        const { engine, isStill, tree } = await capture({ app: unpack(release), engineCache, ...options });
+        const unpacked = unpack(release);
+        const { engine, isStill, tree, open } = await capture({ app: unpacked, engineCache, picture, openPicture, ...rest });
         console.log(`App ${release.version}, Claude Code ${engine}: ${picture}`);
         if (!isStill) console.log('  The mod kept changing, so the tree in proof.json can be a moment older or newer than the picture');
-        return { engine, isStill, picture, problems: judge(tree, picture), tree };
+        const problems = judge(tree, picture);
+        if (open) {
+            console.log(`  Open move: ${open.picture}`);
+            problems.push(...judgeOpen(tree, open.tree, open.picture));
+        }
+        let darkResult;
+        if (dark && darkPicture) {
+            await capture({ app: unpacked, engineCache, picture: darkPicture, dark: true, ...rest, press: undefined, openPicture: undefined });
+            console.log(`  Dark theme: ${darkPicture}`);
+            problems.push(...judgeDark(darkPicture));
+            darkResult = { darkPicture };
+        }
+        return { engine, isStill, picture, ...(open ? { openPicture: open.picture, openTree: open.tree } : {}), ...(darkResult ?? {}), problems, tree };
     } catch (error) {
         console.log(`App ${release.version}: stopped`);
         return { ...(existsSync(picture) && { picture }), problems: [error.message] };
@@ -58,8 +103,7 @@ function clearEvidence(folder) {
 }
 
 async function run(mod, versions, folder) {
-    const callsFile = join(mod, CALLS_FILE);
-    const calls = existsSync(callsFile) ? JSON.parse(readFileSync(callsFile, 'utf8')) : [];
+    const scenario = readScenario(join(mod, CALLS_FILE));
     const proof = join(folder, 'proof.json');
     const all = releases();
     const newest = all.at(-1);
@@ -72,7 +116,13 @@ async function run(mod, versions, folder) {
     const findEngine = () => (engine ??= engineFor(newest, mod));
     const results = [];
     for (const release of chosen) {
-        const shown = await check(release, findEngine, { mod, calls, picture: join(folder, `${release.version}.png`) });
+        const shown = await check(release, findEngine, {
+            mod,
+            ...scenario,
+            picture: join(folder, `${release.version}.png`),
+            openPicture: scenario.press ? join(folder, `${release.version}-open.png`) : undefined,
+            darkPicture: scenario.dark ? join(folder, `${release.version}-dark.png`) : undefined,
+        });
         for (const problem of shown.problems) console.log(`  FAIL ${problem}`);
         results.push({ app: release.version, ...shown });
     }

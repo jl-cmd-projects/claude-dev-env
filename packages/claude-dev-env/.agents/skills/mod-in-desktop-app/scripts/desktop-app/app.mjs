@@ -6,7 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { countAsked } from './colors.mjs';
+import { countAsked, findActiveMovePoint } from './colors.mjs';
 
 const PRODUCT = 'claude-desktop';
 const REPOSITORY = `https://downloads.claude.ai/${PRODUCT}/apt/stable`;
@@ -89,12 +89,25 @@ function writeJson(path, content) {
     writeFileSync(path, JSON.stringify(content));
 }
 
+function expandWork(value, workDir) {
+    if (typeof value === 'string') return value.replaceAll('$WORK', workDir);
+    if (Array.isArray(value)) return value.map(item => expandWork(item, workDir));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expandWork(v, workDir)]));
+    return value;
+}
+
 /** Makes a throwaway home whose app has an earlier run on record, no account, a model address where nothing answers, letters with gray edges in place of colored ones, and only the mods named here. An app with its engine to download also gets the certificates this machine trusts, and none of its keys. */
-function makeHome(home, mod, calls, isOnline) {
+function makeHome(home, mod, calls, isOnline, { files, allow } = {}) {
     const environment = cleanEnvironment(home, isOnline);
+    const workDir = join(home, 'work');
     mkdirSync(environment.XDG_RUNTIME_DIR, { mode: 0o700 });
     mkdirSync(environment.TMPDIR);
-    mkdirSync(join(home, 'work'));
+    mkdirSync(workDir);
+    for (const [name, content] of Object.entries(files ?? {})) {
+        const target = join(workDir, name);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content);
+    }
     writeFileSync(environment.FONTCONFIG_FILE, GRAY_EDGES);
     const certificates = join('.pki', 'nssdb');
     for (const file of isOnline ? CERTIFICATE_FILES.filter(each => existsSync(join(homedir(), certificates, each))) : []) cpSync(join(homedir(), certificates, file), join(home, certificates, file));
@@ -115,13 +128,18 @@ function makeHome(home, mod, calls, isOnline) {
     const refusalsFile = join(home, 'refusals.txt');
     cpSync(mod, join(market, 'mod'), { recursive: true, filter: from => !relative(mod, from).includes('node_modules') });
     cpSync(OBSERVER, join(market, 'observer'), { recursive: true });
-    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: calls, EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
+    writeFileSync(join(market, 'observer', 'hooks', 'run.ts'), Object.entries({ CALLS: expandWork(calls, workDir), EDGE_COLOR, MOD: name, REFUSALS_FILE: refusalsFile, TREE_FILE: treeFile })
         .map(([constant, held]) => `export const ${constant} = ${JSON.stringify(held)}\n`).join(''));
     const plugins = [{ name: 'desktop-observer', source: './observer' }, { name, source: './mod' }];
     writeJson(join(market, '.claude-plugin', 'marketplace.json'), { name: 'capture', owner: { name: 'local' }, plugins });
     const offline = { env: { ...environment, ANTHROPIC_BASE_URL: CLOSED_PORT } };
     run('claude', ['plugin', 'marketplace', 'add', market], offline);
     for (const plugin of plugins) run('claude', ['plugin', 'install', `${plugin.name}@capture`], offline);
+    if (Array.isArray(allow) && allow.length > 0) {
+        const claudeSettingsPath = join(home, '.claude', 'settings.json');
+        const currentSettings = existsSync(claudeSettingsPath) ? JSON.parse(readFileSync(claudeSettingsPath, 'utf8')) : {};
+        writeJson(claudeSettingsPath, { ...currentSettings, permissions: { ...currentSettings.permissions, allow } });
+    }
     return { environment, appData, treeFile, refusalsFile, log: join(appData, 'logs', 'main.log') };
 }
 
@@ -207,25 +225,53 @@ async function savePicture(environment, picture, treeFile) {
     throw new Error(`the mod kept changing what it asks for; the last window is in ${picture}`);
 }
 
+async function clickAndCapture(environment, picture, treeFile, beforeTree, openPicture) {
+    const point = findActiveMovePoint(readPicture(picture), EDGE_COLOR);
+    if (!point) throw new Error(`no active move mark found in ${picture}`);
+    const clickAt = x => {
+        run('xdotool', ['mousemove', String(x), String(point.y), 'click', '1'], { env: environment });
+        run('xdotool', ['mousemove', '5', '5'], { env: environment });
+    };
+    const readTree = () => (existsSync(treeFile) ? JSON.parse(readFileSync(treeFile, 'utf8')) : undefined);
+    clickAt(point.x);
+    let hasRetried = false;
+    const deadline = Date.now() + STILL_LIMIT_MS;
+    while (Date.now() < deadline) {
+        const current = readTree();
+        if (current && !isDeepStrictEqual(current, beforeTree)) {
+            await sleep(PAINT_MS);
+            const saved = await savePicture(environment, openPicture, treeFile);
+            return { ...saved, picture: openPicture };
+        }
+        if (!hasRetried && Date.now() > deadline - STILL_LIMIT_MS + 2_500) {
+            hasRetried = true;
+            clickAt(point.x + 30);
+        }
+        await sleep(300);
+    }
+    throw new Error(`pressing the active move at (${point.x}, ${point.y}) did not change the band`);
+}
+
 /**
  * Runs one app release with one mod, sends a prompt, and saves the app's own window.
  *
  * @returns the tree the engine sent, whether it held still for the picture, and the version of Claude Code that sent it.
  */
-export async function capture({ app, engineCache, mod, calls, picture }) {
+export async function capture({ app, engineCache, mod, calls, picture, prompt = 'hello', files, allow, press, openPicture, dark = false }) {
     const home = mkdtempSync(join(tmpdir(), 'desktop-app-home-'));
     const remove = () => removeHome(home);
     process.once('exit', remove);
     try {
         const hasEngine = existsSync(engineCache);
-        const box = makeHome(home, mod, calls, !hasEngine);
+        const box = makeHome(home, mod, calls, !hasEngine, { files, allow });
         const engineFolder = join(box.appData, 'claude-code');
         if (hasEngine) cpSync(engineCache, engineFolder, { recursive: true });
-        const environment = { ...box.environment, DISPLAY: await startDisplay(box.environment), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' };
-        const link = `claude://code/new?folder=${join(home, 'work')}&q=hello`;
+        const environment = { ...box.environment, DISPLAY: await startDisplay(box.environment), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...(dark ? { GTK_THEME: 'Adwaita:dark' } : {}) };
+        const link = `claude://code/new?folder=${encodeURIComponent(join(home, 'work'))}&q=${encodeURIComponent(prompt)}`;
         spawn('openbox', [], { env: environment, stdio: 'ignore' });
         const binary = join(app, 'usr', 'lib', PRODUCT, PRODUCT);
-        spawn('dbus-run-session', ['--', binary, '--no-sandbox', '--disable-gpu', `--force-device-scale-factor=${SCALE}`, link], { env: environment, stdio: 'ignore' });
+        const binaryArgs = ['--', binary, '--no-sandbox', '--disable-gpu', `--force-device-scale-factor=${SCALE}`, ...(dark ? ['--force-dark-mode'] : []), link];
+        spawn('dbus-run-session', binaryArgs, { env: environment, stdio: 'ignore' });
         const spawnedOn = await sendPrompt(environment, box.log);
         const deadline = Date.now() + CALLS_LIMIT_MS;
         while (spawnedOn && !existsSync(box.refusalsFile) && Date.now() < deadline) await sleep(500);
@@ -237,11 +283,12 @@ export async function capture({ app, engineCache, mod, calls, picture }) {
         const refusals = readFileSync(box.refusalsFile, 'utf8');
         if (refusals) throw new Error(`a tool call failed: ${refusals}`);
         if (tree === undefined) throw new Error(`the engine never asked for the band; the window is in ${picture}`);
+        const open = press && openPicture ? await clickAndCapture(environment, picture, box.treeFile, tree, openPicture) : undefined;
         if (!hasEngine) keep(engineCache, partial => {
             run('cp', ['-r', engineFolder, join(partial, 'engine')]);
             return join(partial, 'engine');
         });
-        return { engine: spawnedOn, isStill, tree };
+        return { engine: spawnedOn, isStill, tree, ...(open ? { open } : {}) };
     } finally {
         process.off('exit', remove);
         remove();

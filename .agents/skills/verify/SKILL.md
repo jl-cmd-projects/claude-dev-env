@@ -35,6 +35,8 @@ Continue only when the command prints `Doctor command: ready`. The doctor prints
 
 For a change under `packages/lean-compaction` or `packages/lean-start`, run `verify-session-plugins.mjs run`. It drives headless Claude Code sessions with and without the plugins against a local stand-in for the API.
 
+For a change under `packages/session-strip`, follow its package verification skill at [packages/session-strip/.agents/skills/verify/SKILL.md](../../../packages/session-strip/.agents/skills/verify/SKILL.md) and run [mod-in-desktop-app](../../../packages/claude-dev-env/.agents/skills/mod-in-desktop-app/SKILL.md) for visual claims.
+
 For a change to what a mod draws above the message box, follow the [mod-in-desktop-app](../../../packages/claude-dev-env/.agents/skills/mod-in-desktop-app/SKILL.md) skill. It saves the window of the desktop app itself, and it is the one way to claim what a mod looks like there.
 
 For a change to the babysit gate or its registration, run `verify-babysit-handover.mjs run`. It drives live Opus sessions on the signed-in plan, with and without the gate.
