@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.229.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.2...claude-dev-env-v8.229.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** raise tight timeouts and harden push gates ([#3363](https://github.com/jl-cmd-projects/claude-dev-env/issues/3363)) ([1d04de6](https://github.com/jl-cmd-projects/claude-dev-env/commit/1d04de611a76c45ac597e4912c07b21f27c6554e))
+
 ## [8.229.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.1...claude-dev-env-v8.229.2) (2026-12-26)
 
 
