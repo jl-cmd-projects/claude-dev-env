@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import base64
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 _HOOKS_DIR = str(Path(__file__).resolve().parent.parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
+_GIT_HOOKS_DIR = str(Path(__file__).resolve().parent.parent / "git-hooks")
+if _GIT_HOOKS_DIR not in sys.path:
+    sys.path.insert(0, _GIT_HOOKS_DIR)
 
 from blocking import cleanup_push_command_gate
+from git_hooks_constants import cleanup_push_gate_constants
+from hooks_constants import cleanup_push_command_gate_constants
 
 
 def test_fast_path_skips_non_push_commands(tmp_path: Path) -> None:
@@ -307,3 +315,31 @@ def test_hook_fails_closed_when_gate_script_is_missing(tmp_path: Path) -> None:
     )
     assert reason is not None
     assert "missing" in reason
+
+
+def test_hook_fails_closed_on_subprocess_timeout_and_aligns_timeout_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (
+        cleanup_push_command_gate_constants.SUBPROCESS_TIMEOUT_SECONDS
+        > cleanup_push_gate_constants.GIT_TIMEOUT_SECONDS
+    )
+    gate_script = tmp_path / "cleanup_push_gate.py"
+    gate_script.write_text("", encoding="utf-8")
+    all_captured_timeouts: list[object] = []
+
+    def _timeout_run(command: list[str], **all_kwargs: object) -> subprocess.CompletedProcess[str]:
+        all_captured_timeouts.append(all_kwargs.get("timeout"))
+        raise subprocess.TimeoutExpired(
+            command, cleanup_push_command_gate_constants.SUBPROCESS_TIMEOUT_SECONDS
+        )
+
+    monkeypatch.setattr(cleanup_push_command_gate.subprocess, "run", _timeout_run)
+    reason = cleanup_push_command_gate.check_push_request(
+        cleanup_push_command_gate.PushCheckRequest(repo_dir=tmp_path), gate_script=gate_script
+    )
+    assert reason is not None
+    assert "timed out" in reason
+    assert all_captured_timeouts == [
+        cleanup_push_command_gate_constants.SUBPROCESS_TIMEOUT_SECONDS
+    ]

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import cleanup_push_gate
 import push_review_gate
 
 _GIT_HOOKS_DIRECTORY = Path(__file__).resolve().parent
@@ -554,3 +555,60 @@ def test_a_login_in_a_typed_address_stays_out_of_the_log(repo: Path) -> None:
     )
     assert "to https://host.invalid/x.git refs/heads/feat/work" in _unreviewed_log(repo)
     assert "ss@" not in checked.stderr
+
+
+def test_git_helpers_pass_timeout_and_replace_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_recorded_calls: list[dict[str, object]] = []
+
+    def _recording_run(
+        command: list[str], **all_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        all_recorded_calls.append(all_kwargs)
+        return subprocess.CompletedProcess(command, 0, "ok\n", "")
+
+    monkeypatch.setattr(push_review_gate.subprocess, "run", _recording_run)
+    assert push_review_gate._git(tmp_path, "status") == "ok"
+    assert push_review_gate._remote_addresses(tmp_path, "origin") == ["ok"]
+    expected_timeout = push_review_gate.GIT_TIMEOUT_SECONDS
+    assert all(each_call.get("timeout") == expected_timeout for each_call in all_recorded_calls)
+    assert all(each_call.get("errors") == "replace" for each_call in all_recorded_calls)
+
+
+@pytest.mark.parametrize(
+    ("trigger_arg", "remote_arg"),
+    [
+        ("--git-common-dir", "origin"),
+        ("get-url", "origin"),
+        ("get-url", "https://user:p@ss@host.invalid/x.git"),
+    ],
+)
+def test_review_gate_fails_closed_without_traceback_on_git_timeout(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    trigger_arg: str,
+    remote_arg: str,
+) -> None:
+    commit = _commit(repo, "timeout.txt")
+    original_run = subprocess.run
+
+    def _timeout_on_review_git(
+        command: list[str], *all_args: object, **all_kwargs: object
+    ) -> object:
+        if isinstance(command, list) and trigger_arg in command:
+            raise subprocess.TimeoutExpired(command, 15)
+        return original_run(command, *all_args, **all_kwargs)
+
+    monkeypatch.setattr(push_review_gate.subprocess, "run", _timeout_on_review_git)
+    stdin_payload = f"refs/heads/feat/work {commit} refs/heads/feat/work {'0' * 40}\n".encode()
+    exit_code = cleanup_push_gate.run_pre_push_gate(
+        stdin_payload, [remote_arg], repo_dir=repo, all_environment={"CLAUDECODE": "1"}
+    )
+    stderr = capsys.readouterr().err
+    assert exit_code == 1
+    assert "timed out" in stderr
+    assert "Traceback" not in stderr
+    assert "p@ss" not in stderr
+    assert len(stderr.strip().splitlines()) == 1

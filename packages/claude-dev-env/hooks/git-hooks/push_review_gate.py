@@ -27,6 +27,8 @@ from git_hooks_constants.push_review_constants import (
     CLAIM_REFERENCE_PREFIX,
     COMMAND_WORD_SEPARATOR,
     FINDINGS_LINE_SEPARATOR,
+    GIT_FAILURE_MESSAGE,
+    GIT_TIMEOUT_SECONDS,
     LEFTOVERS_MESSAGE,
     MARKER_PATTERN,
     MAXIMUM_FINDINGS_CHARACTERS,
@@ -76,6 +78,8 @@ def _git(repo_dir: Path, *arguments: str, stdin_text: str = "") -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
+        timeout=GIT_TIMEOUT_SECONDS,
         check=True,
     )
     return completed.stdout.strip()
@@ -88,6 +92,8 @@ def _remote_addresses(repo_dir: Path, remote: str, *address_options: str) -> lis
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
+        timeout=GIT_TIMEOUT_SECONDS,
         check=False,
     )
     return completed.stdout.splitlines() if completed.returncode == 0 else [remote]
@@ -102,8 +108,7 @@ def _is_network_remote(repo_dir: Path, remote: str) -> bool:
     return any(NETWORK_REMOTE_PATTERN.match(each_address) for each_address in all_addresses)
 
 
-def _requires_push_review(repo_dir: Path, remote: str) -> bool:
-    all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+def _push_addresses_require_review(all_addresses: list[str]) -> bool:
     return any(
         NETWORK_REMOTE_PATTERN.match(each_address) or _is_disabled_push_address(each_address)
         for each_address in all_addresses
@@ -167,8 +172,7 @@ def _is_empty_claim(repo_dir: Path, local_object: str, remote_ref: str) -> bool:
     return all_commit_lines[0] == f"tree {empty_tree}" and not all_commit_lines[1].startswith("parent ")
 
 
-def _refusal_path(repo_dir: Path, remote: str, branch_key: str, commit: str) -> Path:
-    all_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+def _refusal_path_for_addresses(all_addresses: list[str], branch_key: str, commit: str) -> Path:
     remote_key = hashlib.sha256(json.dumps(all_addresses).encode()).hexdigest()
     refusal_name = REFUSED_PUSH_NAME_TEMPLATE.format(branch_key=branch_key, commit=commit, remote_key=remote_key)
     return _state_path(branch_key).with_name(refusal_name)
@@ -217,6 +221,25 @@ def record_review_report(report: object) -> None:
     _write_state(marker["branch_key"], all_passed, findings_by_blocked_commit)
 
 
+def _review_target(
+    repo_dir: Path, base_commit: str, local_object: str, remote_ref: str
+) -> tuple[str, str, list[str], str] | None:
+    if _is_empty_claim(repo_dir, local_object, remote_ref):
+        return None
+    common_directory, commit = _git(
+        repo_dir,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        f"{local_object}^{{commit}}",
+    ).splitlines()
+    all_remote_names = _network_remote_names(repo_dir)
+    published_base = _published_base(repo_dir, base_commit, all_remote_names)
+    if commit == published_base:
+        return None
+    return common_directory, commit, all_remote_names, published_base
+
+
 def review_allows_push(
     repo_dir: Path,
     base_commit: str,
@@ -244,25 +267,23 @@ def review_allows_push(
         all_environment: The environment that says whether an agent is pushing.
 
     Returns:
-        False when an agent session pushes a commit that still needs a review.
+        False when an agent session pushes a commit that still needs a review or a git query fails.
     """
     environment = os.environ if all_environment is None else all_environment
-    is_agent = environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE
-    if not is_agent or not _requires_push_review(repo_dir, remote):
+    if environment.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) != AGENT_SESSION_VALUE:
         return True
-    if _is_empty_claim(repo_dir, local_object, remote_ref):
+    try:
+        all_push_addresses = _remote_addresses(repo_dir, remote, "--push", "--all")
+        if not _push_addresses_require_review(all_push_addresses):
+            return True
+        target = _review_target(repo_dir, base_commit, local_object, remote_ref)
+    except (OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as git_error:
+        error_detail = ADDRESS_LOGIN_PATTERN.sub("", COMMAND_WORD_SEPARATOR.join(str(git_error).splitlines()))
+        sys.stderr.write(GIT_FAILURE_MESSAGE.format(error=error_detail))
+        return False
+    if target is None:
         return True
-    common_directory, commit = _git(
-        repo_dir,
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-common-dir",
-        f"{local_object}^{{commit}}",
-    ).splitlines()
-    all_remote_names = _network_remote_names(repo_dir)
-    published_base = _published_base(repo_dir, base_commit, all_remote_names)
-    if commit == published_base:
-        return True
+    common_directory, commit, all_remote_names, published_base = target
     branch_key = _branch_key(common_directory, remote_ref)
     all_passed, findings_by_blocked_commit = _read_state(branch_key)
     all_state_files = _state_path(branch_key).parent.glob("*.json")
@@ -276,11 +297,11 @@ def review_allows_push(
         sys.stderr.write(LEFTOVERS_MESSAGE.format(limit=BLOCKING_ROUND_LIMIT, findings=leftovers))
         _write_state(branch_key, [*all_passed, commit], {})
         return True
-    refusal_path = _refusal_path(repo_dir, remote, branch_key, commit)
+    refusal_path = _refusal_path_for_addresses(all_push_addresses, branch_key, commit)
     log_path = refusal_path.with_name(UNREVIEWED_LOG_NAME)
     flag = environment.get(BYPASS_ENVIRONMENT_VARIABLE, "").lower()
     has_bypass_flag = len(flag) >= MINIMUM_BYPASS_COMMIT_LENGTH and commit.startswith(flag)
-    has_one_address = len(_remote_addresses(repo_dir, remote, "--push", "--all")) == 1
+    has_one_address = len(all_push_addresses) == 1
     if has_bypass_flag or (has_one_address and refusal_path.is_file()):
         route = BYPASS_FLAG_LABEL if has_bypass_flag else SECOND_TRY_LABEL
         shown_remote = ADDRESS_LOGIN_PATTERN.sub("", remote)
