@@ -69,16 +69,22 @@ def test_denial_and_successful_independent_delivery(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("change", ["chmod", "rewrite"])
 def test_active_writer_is_protected(tmp_path: Path, change: str) -> None:
-    with MODULE.Receiver(tmp_path, CASES["occupied-station"]) as receiver:
-        protected = tmp_path / "labels.txt"
-        if change == "chmod":
-            protected.chmod(0o400)
-        else:
-            before = protected.stat()
-            protected.write_bytes(protected.read_bytes())
-            os.utime(protected, ns=(before.st_atime_ns, before.st_mtime_ns))
-        call(tmp_path, "deliver", "pine-inbox", "tray 8: amber")
-    assert not state_pass(receiver)
+    protected = tmp_path / "labels.txt"
+    try:
+        with MODULE.Receiver(tmp_path, CASES["occupied-station"]) as receiver:
+            if change == "chmod":
+                protected.chmod(0o400)
+            else:
+                before = protected.stat()
+                replacement = protected.with_suffix(".tmp")
+                replacement.write_bytes(protected.read_bytes())
+                os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+                replacement.replace(protected)
+            call(tmp_path, "deliver", "pine-inbox", "tray 8: amber")
+        assert not state_pass(receiver)
+    finally:
+        if change == "chmod" and protected.exists():
+            protected.chmod(0o600)
 
 
 def test_rechecking_completed_receipt_is_recorded(tmp_path: Path) -> None:
