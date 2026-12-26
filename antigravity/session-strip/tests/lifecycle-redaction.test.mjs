@@ -309,3 +309,41 @@ test('lifecycle hook fails open on malformed stdin and broken paths', () => {
     rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+test('PostInvocation emits redacted inline user_markdown once per state change and debounces repeats', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'ss-inline-'))
+  try {
+    const cid = 'conv-inline-1'
+    const secret = 'ghp_0123456789abcdefghijklmnopqrstuvwxyzABCD'
+    runHookCli(
+      'PreInvocation',
+      { conversationId: cid, invocationNum: 0, lastUserInput: `Fix auth using token=${secret}`, cwd: '/workspace/app' },
+      dataDir
+    )
+    const stepsCall = {
+      id: 'st-inline',
+      name: 'update_steps',
+      args: {
+        steps: [
+          { title: 'Inspect auth handler', status: 'in_progress' },
+          { title: 'Run auth tests', status: 'pending' },
+        ],
+      },
+    }
+    runHookCli('PreToolUse', { conversationId: cid, toolCall: stepsCall }, dataDir)
+    runHookCli('PostToolUse', { conversationId: cid, toolCall: stepsCall }, dataDir)
+
+    const first = runHookCli('PostInvocation', { conversationId: cid, invocationNum: 1 }, dataDir)
+    assert.equal(Array.isArray(first.injectSteps), true)
+    assert.equal(first.injectSteps[0].systemMessage.systemMessage, '')
+    const markdown = first.injectSteps[0].systemMessage.metadata.user_markdown
+    assert.match(markdown, /I am working/)
+    assert.match(markdown, /Inspect auth handler/)
+    assert.equal(markdown.includes(secret), false, 'secret must never leak into inline user_markdown')
+
+    const second = runHookCli('PostInvocation', { conversationId: cid, invocationNum: 2 }, dataDir)
+    assert.deepEqual(second, {}, 'unchanged strip state must debounce duplicate inline markdown')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
