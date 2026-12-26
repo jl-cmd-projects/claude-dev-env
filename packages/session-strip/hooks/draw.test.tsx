@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { CLOSED } from './drill.ts'
 import { stepDetail } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
+import { samePhrase } from './plain.ts'
 import { EMPTY_JOURNAL } from './steps.ts'
 import type { StepView } from './view.ts'
 
@@ -55,4 +56,29 @@ test('stepDetail renders the full bold title only when the header title was trun
     { text: 'Learned: The focus ring drops on submit.', bold: false },
     { text: 'Nothing yet', bold: false },
   ])
+})
+
+test('samePhrase matches gerund, article, punctuation, and step-prefix variants without matching distinct phrases', () => {
+  expect(samePhrase('Building page', 'Build page')).toBe(true)
+  expect(samePhrase('Build the page', 'Build page')).toBe(true)
+  expect(samePhrase('Building the page.', 'Build page')).toBe(true)
+  expect(samePhrase('Finding bug', 'Find bug')).toBe(true)
+  expect(samePhrase('Fixing signup form on phones', 'Fix the signup form on phones')).toBe(true)
+  expect(samePhrase('Step 1: Build the page', 'Build page')).toBe(true)
+  expect(samePhrase('Building and testing the page', 'Build and test page')).toBe(true)
+  expect(samePhrase('Running checkout tests', 'Build & test')).toBe(false)
+  expect(samePhrase('Finding bug in signup form', 'Find bug')).toBe(false)
+  expect(samePhrase('Build the page', 'Ship the checkout page')).toBe(false)
+  expect(samePhrase('', '')).toBe(false)
+})
+
+test('stepDetail omits Learned when it restates the step title or move label across articles and gerunds', () => {
+  const step: StepView = {
+    id: 'todo:1',
+    title: 'Build the page',
+    status: 'in_progress',
+    learned: 'Building the page.',
+    actions: [],
+  }
+  expect(textsOf(stepDetail(table, scene, step, 10, false, 'Build page')?.node)).toEqual([{ text: 'Nothing yet', bold: false }])
 })

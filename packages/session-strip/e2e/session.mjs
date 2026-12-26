@@ -77,7 +77,7 @@ function wordsOf(node) {
   if (typeof node === 'string') return [node]
   if (!node) return []
   if (Array.isArray(node)) return node.flatMap(wordsOf)
-  if (node.type === 'Svg') return []
+  if (node.type === 'Svg' || node.props?.display === 'none') return []
   const children = node.children ?? []
   if (node.type === 'Button' && children.length === 0) return [String(node.props?.label ?? '')]
   return children.flatMap(wordsOf)

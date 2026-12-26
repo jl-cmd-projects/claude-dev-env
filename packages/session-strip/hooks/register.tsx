@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
 import type { Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
-import { hasOpenMove, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
+import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
@@ -14,7 +14,7 @@ import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, n
 import { closingRead, redact } from './redact.ts'
 import { afterCall, askedToReport, heard, isFromSession, withSessions } from './sessions.ts'
 import type { OtherSession } from '../types'
-import { doingOf, hasWork, isMidTurn } from './view.ts'
+import { WORKING, doingOf, hasWork, isMidTurn } from './view.ts'
 
 const state = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-2' })
 const before = atom({ plugin: 'session-strip', key: 'state' } as const, EMPTY, { shape: 'state-1' })
@@ -255,7 +255,8 @@ export const register: Register = on => {
     const isArchivable = stands === 'done' && (await read($, canArchive))
     const told = redact(await read($, notice))
     const journal = await recorded($)
-    const doing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
+    const candidateDoing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
+    const rawDoing = candidateDoing === WORKING ? '' : candidateDoing
     let scene: Scene = {
       journal,
       drill: drillFrom(await read($, drill)),
@@ -266,7 +267,12 @@ export const register: Register = on => {
       press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const wholeAsk = stands === 'needs' && scene.drill.isAskOpen ? journal.question || current.ask || current.waitingFor || '' : ''
-    let extras = { columns: e.props.bodyColumns, isArchivable, told, doing, wholeAsk }
+    const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
+    const isDoingRepeated = wantsMoves && isDoingInMoves(scene, rawDoing)
+    const doingForMoves = isDoingRepeated ? '' : rawDoing
+    scene = { ...scene, doing: doingForMoves }
+    let moveRows = wantsMoves ? rowsOf(scene) : 0
+    let extras = { columns: e.props.bodyColumns, isArchivable, told, doing: doingForMoves, wholeAsk }
     let full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const failing = stands === 'stuck' ? stuckOn(journal) : null
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
@@ -274,12 +280,15 @@ export const register: Register = on => {
       failingMove && failingMove.stepCount > ROWS_PER_PAGE
         ? { edge: 'center' as const, index: failingMove.stepIndex }
         : undefined
-    const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
-    let moveRows = wantsMoves ? rowsOf(scene) : 0
     let rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     const hasMoves = moveRows > 0 && rowsHeld + moveRows <= e.props.maxRows
+    if (!hasMoves && isDoingRepeated) {
+      extras = { ...extras, doing: rawDoing }
+      full = view(current, e.props.isWorking, e.props.maxRows, extras)
+      rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
+    }
     if (hasMoves && hasOpenMove(scene) && e.props.maxRows - rowsHeld - moveRows < 1) {
-      if (doing) {
+      if (extras.doing) {
         extras = { ...extras, doing: '' }
         full = view(current, e.props.isWorking, e.props.maxRows, extras)
         rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
