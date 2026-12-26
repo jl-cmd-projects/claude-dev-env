@@ -127,9 +127,10 @@ async function archive($: EngineInterface): Promise<void> {
   await recordNotice($, said)
 }
 
-async function continueWork($: EngineInterface): Promise<void> {
+async function continueWork($: EngineInterface, expectedEpoch: number): Promise<void> {
+  if (sessionEpoch !== expectedEpoch) return
   await update($, notice, () => '')
-  await submitPrompt($, 'Continue with the remaining work.', 'Not continued')
+  await submitPrompt($, 'Continue with the remaining work.', 'Not continued', expectedEpoch)
 }
 
 async function checkStatus($: EngineInterface, expectedEpoch: number): Promise<void> {
@@ -203,7 +204,7 @@ async function steerStuck($: EngineInterface, expectedTurnId: string, expectedEp
       }
       if (activeTurnId !== expectedTurnId && activeTurnId !== '') return
     }
-    await submitPrompt($, text, 'Could not steer')
+    await submitPrompt($, text, 'Could not steer', expectedEpoch)
   } finally {
     steeringInFlight.delete(key)
   }
@@ -430,7 +431,7 @@ export const register: Register = on => {
         case 'archive':
           return <Button key="archive" label={item.label} onPress={() => archive($)} />
         case 'continue':
-          return <Button key="continue" label={item.label} onPress={() => continueWork($)} />
+          return <Button key="continue" label={item.label} onPress={() => continueWork($, expectedEpoch)} />
         case 'check':
           return <Button key="check" label={item.label} onPress={() => checkStatus($, expectedEpoch)} />
         case 'steer':
