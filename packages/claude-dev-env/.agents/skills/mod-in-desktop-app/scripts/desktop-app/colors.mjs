@@ -21,6 +21,7 @@ const LEAST_GRAY_INK = 70;
 const SMALLEST_MARK = 8;
 const SMALLEST_BAR = 8;
 const LETTER_GAP = 7;
+const DARK_TEXT_MIN_INK = 180;
 
 const isWritten = node => typeof node === 'string' || typeof node === 'number';
 const inkOf = rgb => BAND - Math.min(...rgb);
@@ -186,30 +187,52 @@ export function findActionDotPoint(image, edgeColor) {
     return { x: bar.cx, y: glyphMaxY >= 0 ? Math.round((glyphMinY + glyphMaxY) / 2) : bar.cy };
 }
 
-/** Finds a click point on the bottom-most text row (Close button) inside the band. */
-export function findClosePoint(image, edgeColor) {
+function findBottomNeutralRow(image, edgeColor, matchesBand) {
     const band = bandRows(image, edgeColor);
     if (!band) return null;
     const { pixels, width } = image;
     let minY = -1;
     let maxY = -1;
     let minX = width;
+    let maxInk = 0;
     let gap = 0;
+    const takeBand = () => (maxY >= 0 && matchesBand(maxInk) ? { x: Math.min(width - 10, minX + 30), y: Math.round((minY + maxY) / 2) } : null);
     for (let y = band.last; y >= band.first; y -= 1) {
         let rowMinX = -1;
-        for (let x = 0; x < width && rowMinX < 0; x += 1) {
+        let rowMaxInk = 0;
+        for (let x = 0; x < width; x += 1) {
             const at = (y * width + x) * 3;
-            if (inkOf([pixels[at], pixels[at + 1], pixels[at + 2]]) >= LEAST_GRAY_INK) rowMinX = x;
+            const rgb = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            const ink = inkOf(rgb);
+            if (chromaOf(rgb) < HUED && ink >= LEAST_GRAY_INK) {
+                if (rowMinX < 0) rowMinX = x;
+                if (ink > rowMaxInk) rowMaxInk = ink;
+            }
         }
         if (rowMinX >= 0) {
             if (maxY === -1) maxY = y;
             minY = y;
             minX = Math.min(minX, rowMinX);
+            if (rowMaxInk > maxInk) maxInk = rowMaxInk;
             gap = 0;
-        } else if (maxY >= 0 && ++gap > 2) break;
+        } else if (maxY >= 0 && ++gap > 2) {
+            const hit = takeBand();
+            if (hit) return hit;
+            minY = -1;
+            maxY = -1;
+            minX = width;
+            maxInk = 0;
+            gap = 0;
+        }
     }
-    return maxY < 0 ? null : { x: Math.min(width - 10, minX + 30), y: Math.round((minY + maxY) / 2) };
+    return takeBand();
 }
+
+/** Finds a click point on the bottom-most inactive gray text row (Close button) inside the band. */
+export const findClosePoint = (image, edgeColor) => findBottomNeutralRow(image, edgeColor, maxInk => maxInk < DARK_TEXT_MIN_INK);
+
+/** Finds a click point on the bottom-most dark text row (bottom action button) inside the band. */
+export const findBottomActionPoint = (image, edgeColor) => findBottomNeutralRow(image, edgeColor, maxInk => maxInk >= DARK_TEXT_MIN_INK);
 
 /** Finds a click point on the completed move button beside its green checkmark on the moves row. */
 export function findDoneMovePoint(image, edgeColor) {
@@ -240,6 +263,7 @@ const CLICK_FINDERS = {
     'action-dot': findActionDotPoint,
     'step-title': findStepTitlePoint,
     close: findClosePoint,
+    'bottom-action': findBottomActionPoint,
     'done-move': findDoneMovePoint,
     'planned-move': findPlannedMovePoint,
 };

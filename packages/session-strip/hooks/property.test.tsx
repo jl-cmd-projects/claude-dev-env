@@ -73,6 +73,7 @@ function engine(on: On, random: Random): World {
   })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.abort' as never, (() => ({ value: undefined })) as never)
   on('turn.complete', () => ({ text: '' }))
   on('session.start', () => ({ cwd: '/work' }))
   on('agent.spawn', () => ({ model: 'haiku', agentId: random.pick([undefined, 'helper-1', 'stranger']) }) as never)
@@ -147,7 +148,8 @@ function movesIn(node: unknown): string[] {
   return isMoves(held) ? stringsIn(held) : movesIn(held.children ?? [])
 }
 
-const isHeadline = (line: string | undefined): boolean => (Object.values(HEADLINES) as unknown[]).includes(line) || /^⏳ Waiting on: \S/.test(line ?? '')
+const isHeadline = (line: string | undefined): boolean =>
+  (Object.values(HEADLINES) as unknown[]).includes(line) || /^⏳ Waiting on: \S/.test(line ?? '') || /^⚠️ Stuck on: \S/.test(line ?? '')
 
 for (const seed of SEEDS)
   test(`seed ${seed}: any run of events draws safely and keeps secrets off the screen, the saved state, the record and the small model`, async ($, on) => {
@@ -173,9 +175,11 @@ for (const seed of SEEDS)
         expect({ where, currentMove: moves.filter(line => line === '▶').length <= 1 }).toEqual({ where, currentMove: true })
       }
       await check()
-      if (await ui.find({ key: 'archive' })) {
-        await ui.press({ key: 'archive' })
-        await check()
+      for (const key of ['archive', 'continue', 'check', 'steer'] as const) {
+        if (await ui.find({ key })) {
+          await ui.press({ key })
+          await check()
+        }
       }
       await ui.unmount()
     }
