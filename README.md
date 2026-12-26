@@ -33,8 +33,9 @@ This needs a cloud terminal with Node.js, npm and registry access. The
 two names stay in your account. Each command requests the latest published
 instructions when you use it. New skill names need separate setup.
 
-To check a fresh chat, ask it to load both skills, report their directories
-and read their instructions without running either workflow.
+In a fresh ChatGPT chat, type `@` and select each skill by name. In the
+Codex CLI or IDE, use `$` to select an available skill. Ask for just the
+directory and instructions without running the workflow.
 
 #### Private snapshot without automatic updates
 
