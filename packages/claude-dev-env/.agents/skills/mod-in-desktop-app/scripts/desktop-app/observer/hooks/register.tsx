@@ -27,8 +27,8 @@ export const register: Register = on => {
       const ran = await $.tool.call(input as never)
       if (ran.deny || (ran.isError && !expectError)) refusals.push(`${JSON.stringify(call)}: ${ran.deny ?? ran.text}`)
     }
-    if (ABORT_AFTER_CALLS) await $.turn.abort({ turnId: e.turnId }).catch(() => undefined)
     await publish($, REFUSALS_FILE, refusals.join('\n'))
+    if (ABORT_AFTER_CALLS) await $.turn.abort({ turnId: e.turnId }).catch(() => undefined)
     return started
   })
 
