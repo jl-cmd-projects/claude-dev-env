@@ -1264,7 +1264,8 @@ test('desktop renders hover summary popups on moves, steps, dots, and stacked ru
   const stepHover = hoverTextsFor(openTree, 'hover:step:todo:2')
   expect(stepHover?.[0]).toBe('7 actions (1 failed)')
   expect(stepHover?.some(line => line.includes('Failed:'))).toBe(true)
-  expect(hoverTextsFor(openTree, 'hover:dot:call-fail')).toEqual(['Run unit tests · Failed'])
+  expect(hoverTextsFor(openTree, 'hover:dot:call-fail')).toEqual(['Run unit tests · Failed', 'failed with API_TOKEN=[hidden]'])
+  expect(JSON.stringify(openTree)).not.toContain('secretHoverCanary99')
   expect(hoverTextsFor(openTree, 'hover:run:call-r1')).toEqual(['6 actions (passed)', 'Reading'])
   await desktop.unmount()
 
@@ -1665,5 +1666,120 @@ test('Check status refreshes delegated sessions via status tools, settles done w
   await $.classic.Stop({ background_tasks: [{ id: 'bg-1', type: 'shell', status: 'running', description: 'Run slow suite' }], session_crons: [] } as never)
   expect(await ui.find({ type: 'Text', text: /Waiting on: Run slow suite/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'check' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('pressing Stuck or a failed dot shows the redacted failure reason when spare rows allow and hides secrets', async ($, on) => {
+  on('tool.call', (_, e) =>
+    e.tool === 'Bash'
+      ? ({ result: {}, text: '\u001b[31m\u001b[0m\n  Error: failed with password=Zq7canary  \nstack trace line', isError: true } as never)
+      : ({ result: {} } as never),
+  )
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  await $.prompt.submit({ text: 'Run the suite', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Run the suite', turnId: 't-fail-reason' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Fix the failing suite', status: 'in_progress' },
+      { content: 'Verify the fix', status: 'pending' },
+    ],
+  } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b-fail-1', command: 'npm test', description: 'Run unit tests' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b-fail-2', command: 'npm test', description: 'Run unit tests' } as never)
+
+  const ui = await $.ui.mount(band('desktop'))
+  await ui.press({ key: 'stuck' })
+  expect(await ui.find({ type: 'Text', text: /^Run unit tests failed$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Error: failed with password=\[hidden\]$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7canary/ })).toBe(undefined)
+  await ui.press({ key: 'stuck' })
+
+  await ui.press({ key: 'move:0' })
+  await ui.press({ key: 'dot:b-fail-1' })
+  expect(await ui.find({ type: 'Text', text: /^Run unit tests failed$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Error: failed with password=\[hidden\]$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Zq7canary/ })).toBe(undefined)
+  await ui.unmount()
+
+  const tight = await $.ui.mount({ ...band('terminal'), props: { ...band('terminal').props, maxRows: 6, bodyColumns: 120 } })
+  expect(await tight.find({ type: 'Text', text: /^Run unit tests failed$/ })).toBeDefined()
+  expect(await tight.find({ type: 'Text', text: /^Error: failed with password=\[hidden\]$/ })).toBe(undefined)
+  await tight.unmount()
+})
+
+test('desktop hover lightboxes show failure reasons, helper counts, and Next step previews without leaking secrets', async ($, on) => {
+  on('agent.spawn', (_, e) => ({ model: 'haiku', agentId: `agent-of-${e.tool_use_id}` }) as never)
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'Agent') {
+      await $.agent.spawn({ tool_use_id: e.tool_use_id, prompt: 'x', description: e.description, subagentType: 'Explore' } as never)
+      return { result: { status: 'async_launched', agentId: `agent-of-${e.tool_use_id}` } } as never
+    }
+    if (e.tool === 'Bash') {
+      return { result: { stderr: 'stderr fallback' }, text: 'Build broke with password=Zq7canary\nmore details', isError: true } as never
+    }
+    return { result: {} } as never
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+
+  await $.prompt.submit({ text: 'Repair the login flow and verify tests.', origin: { kind: 'composer' } } as never)
+  await $.turn.start({ text: 'Repair the login flow and verify tests.', turnId: 't-lb' } as never)
+  await $.tool.call({
+    tool: 'TodoWrite',
+    todos: [
+      { content: 'Inspect the config', status: 'completed' },
+      { content: 'Fix the login bug', status: 'in_progress' },
+      { content: 'Verify the login flow', status: 'pending' },
+      { content: 'Ship the update', status: 'pending' },
+    ],
+  } as never)
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'h-scan', description: 'Check login callers', prompt: 'x' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'hr-1', file_path: '/work/a.ts', agentId: 'agent-of-h-scan' } as never)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'hr-2', file_path: '/work/b.ts', agentId: 'agent-of-h-scan' } as never)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b-step', command: 'ls', description: 'Run unit tests' } as never)
+
+  const ui = await $.ui.mount({ ...band('desktop'), props: { ...band('desktop').props, maxRows: 20, bodyColumns: 120 } })
+  const closed = await ui.drawn()
+  expect(hoverTextsFor(closed, 'hover:move:1')).toEqual([
+    '1 active, 1 planned',
+    'Failed: Run unit tests',
+    'Build broke with password=[hidden]',
+    'Next: Verify the login flow',
+  ])
+  expect(JSON.stringify(closed)).not.toContain('Zq7canary')
+
+  await ui.press({ key: 'move:1' })
+  const opened = await ui.drawn()
+  expect(hoverTextsFor(opened, 'hover:step:todo:2')).toEqual([
+    '2 actions (1 failed) · 2 helper calls',
+    'Failed: Run unit tests',
+    'Build broke with password=[hidden]',
+  ])
+  expect(hoverTextsFor(opened, 'hover:dot:b-step')).toEqual([
+    'Run unit tests · Failed',
+    'Build broke with password=[hidden]',
+  ])
+  expect(hoverTextsFor(opened, 'hover:dot:h-scan')).toEqual(['Helper: Check login callers · Running (2 helper calls)'])
+
+  for (let i = 0; i < 6; i += 1) {
+    await $.tool.call({ tool: 'Bash', tool_use_id: `b-stack-${i}`, command: 'ls', description: `Run stack check ${i}` } as never)
+  }
+  const stackedTree = await ui.drawn()
+  expect(hoverTextsFor(stackedTree, 'hover:run:b-step')).toEqual([
+    '7 actions (7 failed)',
+    'Run unit tests -> Run stack check 5',
+    'Failed: Build broke with password=[hidden]',
+  ])
+  expect(JSON.stringify(stackedTree)).not.toContain('Zq7canary')
   await ui.unmount()
 })

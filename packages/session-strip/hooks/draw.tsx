@@ -297,13 +297,22 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
   let planned = 0
   let failedAction: Action | undefined
   let activeStep: StepView | undefined
+  let hasSeenStarted = false
+  let nextPlanned: StepView | undefined
   let learned = ''
   for (let i = 0; i < move.steps.length; i += 1) {
     const step = move.steps[i]!
     const mark = marks[i]
-    if (mark === 'done') done += 1
-    else if (mark === 'now') active += 1
-    else if (mark === 'planned') planned += 1
+    if (mark === 'done') {
+      done += 1
+      hasSeenStarted = true
+    } else if (mark === 'now') {
+      active += 1
+      hasSeenStarted = true
+    } else if (mark === 'planned') {
+      planned += 1
+      if (hasSeenStarted && !nextPlanned) nextPlanned = step
+    }
     if (move.mark === 'now' && mark === 'now' && (step.id === move.currentId || !activeStep)) activeStep = step
     const note = learnedNote(step, move.label)
     if (note) learned = note
@@ -324,14 +333,22 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
         ? `Now: ${activeStep.title}`
         : actionDetail || learned
       : learned
-  return [counts, detail]
+  const failedReason = failedAction?.reason ?? ''
+  const detailSubject = detail.replace(/^(?:Now|Failed|Learned):\s*/i, '')
+  const nextLine =
+    nextPlanned?.title && !samePhrase(nextPlanned.title, move.label) && nextPlanned.title !== detail && !samePhrase(nextPlanned.title, detailSubject)
+      ? `Next: ${nextPlanned.title}`
+      : ''
+  return [counts, detail, failedReason, nextLine]
 }
 
 function stepSummary(step: StepView, { moveLabel = '', hasInlineLearned = false, litActionId = '' } = {}): string[] {
   let failedCount = 0
+  let helperTotal = 0
   let latestFailed: Action | undefined
   let running: Action | undefined
   for (const action of step.actions) {
+    helperTotal += action.helperCalls
     if (action.outcome === 'failed') {
       failedCount += 1
       latestFailed = action
@@ -343,26 +360,37 @@ function stepSummary(step: StepView, { moveLabel = '', hasInlineLearned = false,
       : failedCount > 0
         ? `${countLabel(step.actions.length, 'action')} (${failedCount} failed)`
         : countLabel(step.actions.length, 'action')
+  const line1 = helperTotal > 0 ? `${counts} · ${countLabel(helperTotal, 'helper call')}` : counts
   const note = hasInlineLearned ? '' : learnedNote(step, moveLabel)
   const failedDetail = latestFailed && latestFailed.id !== litActionId ? `Failed: ${actionWords(latestFailed)}` : ''
+  const failedReason = !note && failedDetail && latestFailed?.reason ? latestFailed.reason : ''
   const runningDetail = running && running.id !== litActionId && !samePhrase(actionWords(running), step.title) ? `Now: ${actionWords(running)}` : ''
   const detail = note || failedDetail || runningDetail
-  return [counts, detail]
+  return [line1, detail, failedReason]
 }
 
 function tileSummary(tile: Extract<Tile, { kind: 'dot' | 'stack' }>): string[] {
   if (tile.kind === 'dot') {
     const outcome = OUTCOME_LABELS[tile.action.outcome]
     const status = tile.action.helperCalls > 0 ? `${outcome} (${countLabel(tile.action.helperCalls, 'helper call')})` : outcome
-    return [`${actionWords(tile.action)} · ${status}`]
+    const head = `${actionWords(tile.action)} · ${status}`
+    return tile.action.outcome === 'failed' && tile.action.reason ? [head, tile.action.reason] : [head]
   }
   let failedCount = 0
-  for (const action of tile.held) if (action.outcome === 'failed') failedCount += 1
+  let latestFailed: Action | undefined
+  for (const action of tile.held) {
+    if (action.outcome === 'failed') {
+      failedCount += 1
+      latestFailed = action
+    }
+  }
   const status = failedCount > 0 ? `${failedCount} failed` : OUTCOME_LABELS[outcomeOfAll(tile.held)].toLowerCase()
   const firstWords = actionWords(tile.first)
   const lastWords = actionWords(tile.held.at(-1)!)
   const span = firstWords === lastWords ? firstWords : `${firstWords} -> ${lastWords}`
-  return [`${countLabel(tile.held.length, 'action')} (${status})`, span]
+  const summary = [`${countLabel(tile.held.length, 'action')} (${status})`, span]
+  if (latestFailed?.reason) summary.push(`Failed: ${latestFailed.reason}`)
+  return summary
 }
 
 function underlined(table: Table, scene: Scene, actions: readonly Action[], button: RenderElement, hoverKey: string, summary: readonly string[]): RenderElement {
@@ -550,6 +578,8 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   const isWordsWhole = wordRows <= spare
   spare -= pressed ? (isWordsWhole ? wordRows : 1) : 0
   const hasOpenDetail = !isOneRow && !isCut && steps.some(step => step.id === drill.stepId)
+  const hasLitReason = pressed?.outcome === 'failed' && Boolean(pressed.reason) && !isOneRow && !hasOpenDetail && spare >= 1
+  if (hasLitReason) spare -= 1
   const inlineLearned = new Map<string, string>()
   if (!hasOpenDetail && !isOneRow && !isCut) {
     for (const step of steps) {
@@ -590,7 +620,16 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
               stepAnchor
             )}
             {lit && (
-              <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
+              <Box flexDirection="column" paddingLeft={INDENT}>
+                {marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}
+                {hasLitReason && lit.outcome === 'failed' && lit.reason && (
+                  <Box paddingLeft={MARK_CELLS}>
+                    <Text dimColor wrap="truncate-end">
+                      {lit.reason}
+                    </Text>
+                  </Box>
+                )}
+              </Box>
             )}
             {preview && (
               <Box paddingLeft={INDENT}>
