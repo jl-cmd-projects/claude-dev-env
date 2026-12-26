@@ -7,16 +7,4 @@ paths:
 
 **When:** Planning work, briefing a worker, committing, or opening a pull request.
 
-Build work as slices, each its own pull request:
-
-1. **Size.** Aim for 400 changed lines or fewer, tests included.
-2. **Base.** Each one targets `main`.
-3. **One item.** Each one adds one functional item.
-4. **Proof.** Each one carries an end-to-end proof: the result a user or caller sees through the entry point they use, before and after the change.
-5. **Tests.** The end-to-end proof comes first. Add a unit test only for behavior that proof cannot reach.
-
-Write these five points into every worker brief. Open each slice from `main` once ready; never hold a ready slice until another pull request merges. Only a slice calling code another open one adds waits, naming that code. A shared helper lands first as its own slice. Later slices import it; none copies or removes it. A slice nothing calls yet is allowed when the next slice calls it; it still shows that code working. Stack only as the guide's last resort, naming each path tried.
-
-**Enforcement:** `blocking/pull_request_size.py` refuses a pull request over 400 lines, or off `main`, whose body lacks `Over 400 lines because <reason>` or `Base is not main because <reason>`.
-
-**Full text:** [guide](../docs/rule-guides/direct-to-main.md). Read it before you stack a pull request.
+**Full text:** [guide](../docs/rule-guides/direct-to-main.md).
