@@ -1153,3 +1153,10 @@ def test_pre_tool_use_skips_claude_agent_quota_throttle_and_sets_bridge_env(
 
     assert verdict == {"decision": "allow"}
     assert marker.read_text(encoding="utf-8") == "1"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows finds the WSL bash first")
+def test_hook_command_runs_in_the_bash_beside_git() -> None:
+    verdict = bridge._run_hook_command("uname -s >&2; exit 2", 30, {}, None, None)
+    assert verdict["decision"] == "deny"
+    assert verdict["reason"].startswith("MINGW")

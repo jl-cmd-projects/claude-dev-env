@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -548,6 +549,21 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
     }
 
 
+def _bash_executable() -> str:
+    """Return Git's bash on Windows, where a bare name starts the WSL one.
+
+    Windows looks in System32 before PATH, and the bash there runs inside
+    Linux, where the hook paths and programs do not exist.
+    """
+    git_path = shutil.which("git") if os.name == "nt" else None
+    if git_path:
+        for each_folder in Path(git_path).resolve().parents:
+            git_bash = each_folder / "bin" / "bash.exe"
+            if git_bash.is_file():
+                return str(git_bash)
+    return "bash"
+
+
 def _run_hook_command(
     command: str,
     timeout_seconds: int,
@@ -565,7 +581,7 @@ def _run_hook_command(
         if project_dir is not None
         else _existing_directory(cwd)
     )
-    hook_invocation: str | list[str] = ["bash", "-c", command]
+    hook_invocation: str | list[str] = [_bash_executable(), "-c", command]
     if os.name == "nt" and re.fullmatch(
         r'(?:[A-Za-z]:/[-\w./]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")'
         r'(?:[ \t]+(?:[-\w./:=]+|"[-\w ./\\:=]*[^"\\$`\r\n]"))*',
