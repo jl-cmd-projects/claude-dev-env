@@ -963,3 +963,65 @@ test('generated shim bounds git config and git rev-parse metadata queries with t
         rmSync(temporaryRoot, { recursive: true, force: true });
     }
 });
+
+
+test('generated shim exits early when already in CDE_GIT_HOOK_CHAIN_STACK during back-chaining', t => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    t.after(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+    const repositoryRoot = join(temporaryRoot, 'backchain-repo');
+    const counterPath = join(temporaryRoot, 'advisory-count.txt');
+    const repoHookMarker = join(temporaryRoot, 'repo-hook-ran.txt');
+    const pythonExe = process.platform === 'win32' ? 'python' : 'python3';
+    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), `def main():\n    open(${JSON.stringify(counterPath)}, "a", encoding="utf-8").write("1")\n    return 0\n`);
+    const shimPath = writeGitHookShim({
+        gitHooksDirectory, gitNativeHookName: 'pre-commit', pythonModuleName: 'pre_commit',
+        python: { file: pythonExe, prefixArguments: [] },
+    });
+    initializeGitRepository(repositoryRoot);
+    mkdirSync(join(repositoryRoot, '.githooks'), { recursive: true });
+    writeFileSync(
+        join(repositoryRoot, '.githooks', 'pre-commit'),
+        `#!/bin/sh\nprintf "chained" > "${repoHookMarker.replaceAll('\\', '/')}"\nexec ${pythonExe} "${shimPath.replaceAll('\\', '/')}" "$@"\n`,
+        { mode: 0o755 },
+    );
+    execFileSync('git', ['config', 'core.hooksPath', gitHooksDirectory], { cwd: repositoryRoot });
+    writeFileSync(join(repositoryRoot, 'item.txt'), 'value\n');
+    execFileSync('git', ['add', 'item.txt'], { cwd: repositoryRoot });
+    const commitRun = spawnSync('git', ['commit', '-m', 'back-chain check'], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(commitRun.status, 0, commitRun.stderr);
+    assert.equal(readFileSync(repoHookMarker, 'utf8'), 'chained');
+    assert.equal(readFileSync(counterPath, 'utf8'), '1');
+
+    const alternateEntry = process.platform === 'win32' ? shimPath.toUpperCase().replaceAll('\\', '/') : shimPath;
+    const reentry = spawnSync(pythonExe, [shimPath], {
+        cwd: repositoryRoot, encoding: 'utf8', env: { ...process.env, CDE_GIT_HOOK_CHAIN_STACK: alternateEntry },
+    });
+    assert.equal(reentry.status, 0, reentry.stderr);
+    assert.equal(readFileSync(counterPath, 'utf8'), '1');
+});
+
+test('native shim prefix-argument fallback uses sh on Windows and runs without ENOENT', t => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    t.after(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+    const pythonExe = process.platform === 'win32' ? 'python' : 'python3';
+    const markerPath = join(temporaryRoot, 'fallback-ran.txt');
+    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), `def main():\n    open(${JSON.stringify(markerPath)}, "w", encoding="utf-8").write("ok")\n    return 0\n`);
+    for (const launcher of ['managed_native_hook_launcher.mjs', 'managed_native_hook_launcher.sh']) {
+        copyFileSync(new URL(`../hooks/${launcher}`, import.meta.url), join(temporaryRoot, launcher));
+    }
+    const shimPath = writeGitHookShim({
+        gitHooksDirectory, gitNativeHookName: 'pre-commit', pythonModuleName: 'pre_commit',
+        nativeHookBinary: { path: join(temporaryRoot, process.platform === 'win32' ? 'cde-hooks.exe' : 'cde-hooks'), digest: '0'.repeat(64), nodeExecutable: process.execPath },
+        python: { file: pythonExe, prefixArguments: ['-B'] },
+    });
+    const shimContent = readFileSync(shimPath, 'utf8');
+    if (process.platform === 'win32') {
+        assert.doesNotMatch(shimContent, /\/bin\/sh -c/);
+        assert.match(shimContent, /sh -c 'exec "\$0" "\$@"'/);
+    }
+    const runResult = spawnSync('sh', [shimPath.replaceAll('\\', '/')], {
+        encoding: 'utf8', env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: '' },
+    });
+    assert.equal(runResult.status, 0, runResult.stderr);
+    assert.equal(readFileSync(markerPath, 'utf8'), 'ok');
+});

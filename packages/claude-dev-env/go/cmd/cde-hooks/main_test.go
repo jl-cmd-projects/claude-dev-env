@@ -231,3 +231,59 @@ func TestRunGitHookUnwrapsPrefixPythonWrapperForChainedArgsAndSelfSymlink(t *tes
 		t.Fatalf("fallback captured = %q, want %q", string(fallbackBytes), wantFallback)
 	}
 }
+
+func writeHookTestFile(t *testing.T, path, body string, perm os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), perm); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveExecutableIgnoresCwdDirectory(t *testing.T) {
+	tmpDir := t.TempDir()
+	cwdDir, binDir := filepath.Join(tmpDir, "python"), filepath.Join(tmpDir, "bin")
+	if err := os.MkdirAll(cwdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exeName := "python"
+	if runtime.GOOS == "windows" {
+		exeName = "python.exe"
+	}
+	want := filepath.Join(binDir, exeName)
+	writeHookTestFile(t, want, "#!/bin/sh\n", 0o755)
+	t.Chdir(tmpDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if got, ok := resolveExecutable("python"); !ok || !strings.EqualFold(got, want) {
+		t.Fatalf("resolveExecutable(python) = (%q, %v), want (%q, true)", got, ok, want)
+	}
+	if got, ok := resolveExecutable(cwdDir); ok {
+		t.Fatalf("resolveExecutable(%q) = (%q, true), want false", cwdDir, got)
+	}
+}
+
+func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
+	t.Setenv(githook.TargetRepoEnvVar, "")
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+	var outBuf, errBuf bytes.Buffer
+	if rc := run([]string{"git-hook", "pre-push", "--unknown-flag"}, strings.NewReader(""), &outBuf, &errBuf); rc != 1 {
+		t.Fatalf("unknown flag exit = %d, want 1", rc)
+	}
+	staleHooksRoot, gitHooksDir := filepath.Join(tmpDir, "stale-hooks"), filepath.Join(tmpDir, "git-hooks")
+	shimPath := filepath.Join(gitHooksDir, "pre-push")
+	writeHookTestFile(t, filepath.Join(staleHooksRoot, "git-hooks", "cleanup_push_gate.py"), "import sys\nsys.exit(0)\n", 0o600)
+	writeHookTestFile(t, shimPath, "#!/bin/sh\nexit 0\n", 0o600)
+	payload := "refs/heads/feat 1111111111111111111111111111111111111111 refs/heads/feat 2222222222222222222222222222222222222222\n"
+	errBuf.Reset()
+	if rc := run([]string{"git-hook", "pre-push", "--hooks-dir", staleHooksRoot, "--fallback-shim", shimPath}, strings.NewReader(payload), &outBuf, &errBuf); rc != 1 || !strings.Contains(errBuf.String(), "cleanup push gate missing") {
+		t.Fatalf("missing sibling gate: rc=%d stderr=%q", rc, errBuf.String())
+	}
+	writeHookTestFile(t, filepath.Join(gitHooksDir, "cleanup_push_gate.py"), "import sys\nsys.exit(0)\n", 0o600)
+	errBuf.Reset()
+	if rc := run([]string{"git-hook", "pre-push", "--hooks-dir", staleHooksRoot, "--fallback-python", filepath.Join(tmpDir, "missing-python"), "--fallback-shim", shimPath}, strings.NewReader(payload), &outBuf, &errBuf); rc != 1 || !strings.Contains(errBuf.String(), "cleanup push gate failed to run") {
+		t.Fatalf("bad fallback python: rc=%d stderr=%q", rc, errBuf.String())
+	}
+}

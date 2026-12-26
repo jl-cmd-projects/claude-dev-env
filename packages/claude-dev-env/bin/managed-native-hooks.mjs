@@ -27,7 +27,7 @@ export function installNativeHookBinary(packageRoot, hooksDirectory) {
         const stagedBinary = join(stagingDirectory, binaryName);
         copyFileSync(source, stagedBinary);
         if (process.platform !== 'win32') chmodSync(stagedBinary, 0o755);
-        const probe = spawnSync(stagedBinary, ['check-install'], { stdio: 'ignore', timeout: 5_000 });
+        const probe = spawnSync(stagedBinary, ['check-install'], { stdio: 'ignore', timeout: 15_000 });
         if (probe.status !== 0) return null;
         const digest = createHash('sha256').update(readFileSync(stagedBinary)).digest('hex');
         const launcher = process.platform === 'win32'
