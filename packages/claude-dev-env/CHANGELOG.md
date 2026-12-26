@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.228.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.227.0...claude-dev-env-v8.228.0) (2026-12-26)
+
+
+### Features
+
+* **handoff:** harden handoff skill to brief plain problem-class briefs ([#3340](https://github.com/jl-cmd-projects/claude-dev-env/issues/3340)) ([fc91405](https://github.com/jl-cmd-projects/claude-dev-env/commit/fc9140522917d1a104a8535fd19a27b2878c5d72))
+
 ## [8.227.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.226.3...claude-dev-env-v8.227.0) (2026-12-26)
 
 
