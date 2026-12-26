@@ -7,12 +7,12 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { capture, EDGE_COLOR, engineFor, readPicture, releases, TOOLS, unpack } from './desktop-app/app.mjs';
-import { bandRows, countAsked, countShown, judgeDarkBand, wordsIn } from './desktop-app/colors.mjs';
+import { bandRows, countAsked, countChangedPixels, countShown, judgeDarkBand, wordsIn } from './desktop-app/colors.mjs';
 
 /** The last release of each earlier way the app drew a Button: its label alone, then its Text children alone. The newest release joins them. */
 const EARLIER_RELEASES = ['6.28899.6', '18.35363.2'];
 const CALLS_FILE = join('e2e', 'desktop-app.json');
-const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark|click-\d+-[a-z0-9-]+))?(?:-whole|-band)?\.png)$/;
+const EVIDENCE_FILE = /^(?:proof\.json|\d+\.\d+\.\d+(?:-(?:open|dark|(?:click|hover)-\d+-[a-z0-9-]+))?(?:-whole|-band)?\.png)$/;
 
 function doctor() {
     const missing = TOOLS.filter(tool => spawnSync('which', [tool]).status !== 0);
@@ -96,6 +96,11 @@ function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
     return problems;
 }
 
+function judgeHover(target, beforePicture, afterPicture) {
+    const changed = countChangedPixels(readPicture(beforePicture), readPicture(afterPicture));
+    return changed >= 200 ? [] : [`${target}: hovering did not visibly paint a popover (${changed} changed pixels)`];
+}
+
 function judgeDark(darkTree, darkPicture) {
     return judgeDarkBand(darkTree, readPicture(darkPicture), EDGE_COLOR);
 }
@@ -113,9 +118,14 @@ async function check(release, findEngine, options) {
         if (Array.isArray(clicked) && clicked.length > 0) {
             let prevTree = tree;
             for (const step of clicked) {
-                console.log(`  Click ${step.target}: ${step.picture}`);
-                problems.push(...judgeClick(step.target, tree, prevTree, step.tree, step.picture));
-                prevTree = step.tree;
+                if (step.target.startsWith('hover:')) {
+                    console.log(`  Hover ${step.target.slice('hover:'.length)}: ${step.picture}`);
+                    problems.push(...judgeHover(step.target, step.beforePicture ?? picture, step.picture));
+                } else {
+                    console.log(`  Click ${step.target}: ${step.picture}`);
+                    problems.push(...judgeClick(step.target, tree, prevTree, step.tree, step.picture));
+                    prevTree = step.tree;
+                }
             }
         }
         let darkResult;
@@ -161,7 +171,9 @@ async function run(mod, versions, folder) {
     for (const release of chosen) {
         const clicks = scenario.press.map((target, index) => ({
             target,
-            picture: join(folder, `${release.version}-click-${index + 1}-${target}.png`),
+            picture: target.startsWith('hover:')
+                ? join(folder, `${release.version}-hover-${index + 1}-${target.slice('hover:'.length)}.png`)
+                : join(folder, `${release.version}-click-${index + 1}-${target}.png`),
         }));
         const shown = await check(release, findEngine, {
             mod,

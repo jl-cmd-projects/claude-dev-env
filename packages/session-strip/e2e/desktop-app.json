@@ -8,8 +8,12 @@
     "Bash(true)"
   ],
   "press": [
+    "hover:active-move",
+    "hover:done-move",
     "active-move",
+    "hover:action-dot",
     "action-dot",
+    "hover:step-title",
     "step-title",
     "close",
     "done-move",
@@ -41,6 +45,26 @@
       "tool": "TaskUpdate",
       "taskId": "2",
       "status": "in_progress"
+    },
+    {
+      "tool": "Read",
+      "file_path": "$WORK/notes.txt"
+    },
+    {
+      "tool": "Read",
+      "file_path": "$WORK/notes.txt"
+    },
+    {
+      "tool": "Read",
+      "file_path": "$WORK/notes.txt"
+    },
+    {
+      "tool": "Read",
+      "file_path": "$WORK/notes.txt"
+    },
+    {
+      "tool": "Read",
+      "file_path": "$WORK/notes.txt"
     },
     {
       "tool": "Read",

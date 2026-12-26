@@ -244,6 +244,18 @@ const CLICK_FINDERS = {
     'planned-move': findPlannedMovePoint,
 };
 
+/** Counts pixels whose RGB channels differ by at least 40 between two equal-sized screenshots. */
+export function countChangedPixels(beforeImage, afterImage) {
+    if (beforeImage.width !== afterImage.width || beforeImage.height !== afterImage.height) return 0;
+    let changed = 0;
+    const { pixels: a } = beforeImage;
+    const { pixels: b } = afterImage;
+    for (let i = 0; i < a.length; i += 3) {
+        if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) >= 40) changed += 1;
+    }
+    return changed;
+}
+
 /** Dispatches a named click target to its coordinate finder inside the band. */
 export function findClickPoint(target, image, edgeColor) {
     const finder = CLICK_FINDERS[target];
