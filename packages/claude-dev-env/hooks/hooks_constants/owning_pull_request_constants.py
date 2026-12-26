@@ -1,0 +1,34 @@
+"""Constants for the note that names the open pull requests already holding a new one's files."""
+
+import re
+
+NOTE_SECONDS = 5.5
+LIST_SECONDS = 3.5
+READ_SECONDS = 4.5
+OPENING_WORD_PATTERN = re.compile(r"create|workflow|dispatch|\bnew\b", re.IGNORECASE)
+ALL_CHANGED_PATH_WORDS = ("git", "diff", "--name-only", "--no-renames", "-z")
+ALL_OPEN_LIST_WORDS = (
+    "gh",
+    "pr",
+    "list",
+    "--state",
+    "open",
+    "--limit",
+    "100",
+    "--json",
+    "number,headRefName,headRefOid,isCrossRepository,files",
+)
+ALL_LIST_ORDERS = ((), ("--search", "sort:updated-desc"), ("--search", "sort:created-asc"))
+ALL_RECENT_COMMIT_WORDS = ("git", "rev-list", "--max-count=1000")
+ALL_ORIGIN_TIP_WORDS = ("git", "rev-parse", "--verify", "--quiet")
+ORIGIN_REF_PREFIX = "refs/remotes/origin/"
+HELD_SHARE_DIVISOR = 2
+MOST_OWNERS_NAMED = 3
+NAME_SEPARATOR = ", "
+OWNER_TEMPLATE = "#{number} ({held_count} of {path_count})"
+OWNER_NOTE_TEMPLATE = (
+    "Open pull requests already change most of the files in this new one: {owners}."
+    " If this is the same piece of work, put the change on that pull request's branch"
+    " and close the new one. If it is a separate slice, go on."
+    " Guide: ~/.claude/docs/rule-guides/fault-reports.md."
+)

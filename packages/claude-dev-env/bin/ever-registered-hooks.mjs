@@ -7,6 +7,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'advisory/migration_safety_advisor.py',
     'advisory/msys_path_conversion_advisor.py',
     'advisory/owned_pr_review_loop.py',
+    'advisory/owning_pull_request_note.py',
     'advisory/pieces_per_level_note.py',
     'advisory/refactor-guard.py',
     'advisory/refactor_guard.py',

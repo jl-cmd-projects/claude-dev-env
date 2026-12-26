@@ -1,0 +1,277 @@
+"""Run the owner note over a scratch repository, with a stand-in for GitHub's open pull request list."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from advisory import owning_pull_request_note as note
+from hooks_constants import owning_pull_request_constants as owning
+from hooks_constants import pull_request_openings_constants as openings
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+OPENING_TOOL_NAME = "mcp__github__create_pull_request"
+STAND_IN_START = f"""import pathlib, subprocess, sys
+sys.path.insert(0, {str(PACKAGE_ROOT / "hooks")!r})
+from hooks_constants import owning_pull_request_constants as owning
+from hooks_constants import pull_request_openings_constants as openings
+start_program = subprocess.Popen.__init__
+def start_stand_in(self, all_words, *all_values, **all_options):
+    if all_words[0] == "gh":
+        stand_in_path = pathlib.Path(__file__).with_name("gh.py")
+        all_words = [sys.executable, "-I", str(stand_in_path), *all_words[1:]]
+    if IS_BRANCH_READ_SLOW and "--show-current" in all_words:
+        all_words = [sys.executable, "-I", "-c", "import time; time.sleep(3)"]
+    start_program(self, all_words, *all_values, **all_options)
+subprocess.Popen.__init__ = start_stand_in
+"""
+WIDE_LIMITS = """owning.NOTE_SECONDS = owning.READ_SECONDS = owning.LIST_SECONDS = 600
+openings.READ_SECONDS = 600
+"""
+STUCK_LIST = """import os, pathlib, time
+with pathlib.Path(__file__).with_name(f"{os.getpid()}.ticks").open("ab", buffering=0) as ticks:
+    for _ in range(3000):
+        ticks.write(b".")
+        time.sleep(0.1)
+"""
+CUT_LIST = '[{"number": 7, "headRef'
+
+
+def _git(checkout: Path, *all_words: str) -> str:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    return subprocess.run(
+        ["git", *identity, *all_words], cwd=checkout, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _branch(checkout: Path, name: str, start: str, all_paths: list[str]) -> None:
+    _git(checkout, "switch", "-c", name, start)
+    for each_path in all_paths:
+        (checkout / each_path).write_text(f"{name}\n", encoding="utf-8")
+    _git(checkout, "add", ".")
+    _git(checkout, "commit", "-m", name)
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("checkout")
+    _git(folder, "init", "-b", "main")
+    _git(folder, "remote", "add", "origin", "https://github.com/o/r.git")
+    _git(folder, "commit", "--allow-empty", "-m", "base")
+    _git(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _branch(folder, "badge-colors", "origin/main", ["badge.py"])
+    _branch(folder, "stacked", "badge-colors", ["badge.py"])
+    _branch(folder, "second-fix", "origin/main", ["badge.py", "uv.lock"])
+    _branch(folder, "half-new", "origin/main", ["badge.py", "a.py"])
+    _branch(folder, "release-please--branches--main", "origin/main", ["badge.py"])
+    _branch(folder, "wide", "origin/main", ["a.py", "b.py", "c.py"])
+    for each_name in ("badge-colors", "stacked", "second-fix"):
+        _git(folder, "update-ref", f"refs/remotes/origin/{each_name}", each_name)
+        _git(folder, "branch", "-D", each_name)
+    return folder
+
+
+def _request(checkout: Path, **changed_fields: object) -> dict[str, object]:
+    return {
+        "number": 7,
+        "headRefName": "badge-colors",
+        "headRefOid": _git(checkout, "rev-parse", "origin/badge-colors"),
+        "isCrossRepository": False,
+        "files": [{"path": "badge.py"}, {"path": "other.py"}],
+        **changed_fields,
+    }
+
+
+def _printed(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    head: str,
+    listed: str | None,
+    needed_word: str = "gh",
+    command: str = "",
+) -> str:
+    def child_stdout(all_words: tuple[str, ...], *_all_limits: object) -> str | None:
+        return listed if needed_word in all_words else CUT_LIST
+
+    command = command or f"gh pr create --head {head} --base main --title t --body b"
+    payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
+    output, errors = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(note, "child_stdout", child_stdout)
+    monkeypatch.setattr(owning, "NOTE_SECONDS", 600)
+    monkeypatch.setattr(owning, "READ_SECONDS", 600)
+    monkeypatch.setattr(openings, "READ_SECONDS", 600)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr(sys, "stdout", output)
+    monkeypatch.setattr(sys, "stderr", errors)
+    assert note.run_context_hook(note.owning_note) == 0
+    assert errors.getvalue() == ""
+    return output.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("head", "changed_fields", "is_noted"),
+    [
+        ("second-fix", {}, True),
+        ("half-new", {}, False),
+        ("badge-colors", {}, False),
+        ("badge-colors", {"isCrossRepository": True, "headRefOid": "0" * 40}, True),
+        ("stacked", {"headRefOid": "0" * 40}, False),
+        ("stacked", {"headRefOid": "0" * 40, "isCrossRepository": True}, True),
+        ("second-fix", {"headRefName": "release-please--branches--main"}, False),
+        ("release-please--branches--main", {}, False),
+        ("second-fix", {"files": None}, False),
+    ],
+)
+def test_note_names_the_open_pull_request_that_holds_most_files(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    head: str,
+    changed_fields: dict[str, object],
+    is_noted: bool,
+) -> None:
+    listed = json.dumps([_request(checkout, **changed_fields)])
+    printed = _printed(checkout, monkeypatch, head, listed)
+    assert bool(printed) == is_noted, printed
+    if is_noted:
+        hook_output = json.loads(printed)["hookSpecificOutput"]
+        assert set(hook_output) == {"hookEventName", "additionalContext"}
+        assert "#7 (1 of 1)" in hook_output["additionalContext"]
+
+
+@pytest.mark.parametrize("listed", [None, CUT_LIST, '["x"]'])
+def test_unusable_github_answer_gives_no_note(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, listed: str | None
+) -> None:
+    assert _printed(checkout, monkeypatch, "second-fix", listed) == ""
+
+
+def test_note_uses_the_oldest_list_when_the_other_two_are_cut_off(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    printed = _printed(
+        checkout, monkeypatch, "second-fix", listed, needed_word="sort:created-asc"
+    )
+    assert "#7 (1 of 1)" in printed
+
+
+def test_note_covers_a_workflow_that_opens_the_pull_request(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = "gh workflow run open-pr-as-app.yml -f head=second-fix -f base=main -f title=t"
+    listed = json.dumps([_request(checkout)])
+    assert "#7 (1 of 1)" in _printed(checkout, monkeypatch, "", listed, command=command)
+
+
+def test_note_names_three_owners_with_most_files_first(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_paths = [{"path": each_path} for each_path in ("a.py", "b.py", "c.py")]
+    base_commit = _git(checkout, "rev-parse", "origin/main")
+    all_requests = [
+        _request(checkout, number=1, headRefName="one", files=all_paths[:2]),
+        _request(checkout, number=2, headRefName="two", files=all_paths),
+        _request(checkout, number=3, headRefName="three", files=all_paths[:2]),
+        _request(checkout, number=4, headRefName="four", files=all_paths),
+        _request(checkout, number=5, headRefName="wide", files=all_paths),
+        _request(checkout, number=6, headRefName="x", headRefOid=base_commit, files=all_paths),
+    ]
+    listed = json.dumps(all_requests)
+    printed = _printed(checkout, monkeypatch, "o:wide --repo o/r", listed, needed_word="o/r")
+    assert ": #4 (3 of 3), #2 (3 of 3), #3 (2 of 3)." in printed
+    unread_command = "git commit --allow-empty -m x && gh pr create --base main --title t --body b"
+    assert _printed(checkout, monkeypatch, "", listed, command=unread_command) == ""
+
+
+def _installed_note_output(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    listing_program: str,
+    start_text: str,
+    command: str = "",
+) -> str:
+    settings = json.loads((PACKAGE_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8-sig"))
+    [hook_command] = [
+        each_hook["command"]
+        for each_group in settings["hooks"]["PreToolUse"]
+        for each_hook in each_group["hooks"]
+        if each_hook["command"].endswith("owning_pull_request_note.py")
+        and re.fullmatch(each_group["matcher"], OPENING_TOOL_NAME)
+    ]
+    script_path = hook_command.removeprefix("python3 ").replace(
+        "${CLAUDE_PLUGIN_ROOT}", str(PACKAGE_ROOT)
+    )
+    (folder / "sitecustomize.py").write_text(STAND_IN_START + start_text, encoding="utf-8")
+    (folder / "gh.py").write_text(listing_program, encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(folder))
+    all_fields = {"owner": "o", "repo": "r", "head": "second-fix", "base": "main", "title": "t"}
+    opening = {
+        "tool_name": "Bash" if command else OPENING_TOOL_NAME,
+        "cwd": str(checkout),
+        "tool_input": {"command": command} if command else all_fields,
+    }
+    return subprocess.run(
+        [sys.executable, script_path],
+        input=json.dumps(opening),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def _growing_stand_ins(folder: Path) -> list[str]:
+    size_by_path = {each_path: each_path.stat().st_size for each_path in folder.glob("*.ticks")}
+    time.sleep(3)
+    return [
+        each_path.stem
+        for each_path in folder.glob("*.ticks")
+        if each_path.stat().st_size != size_by_path.get(each_path)
+    ]
+
+
+def test_installed_hook_names_the_owner(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    listing_program = f"print({json.dumps([_request(checkout)])!r})"
+    start_text = f"IS_BRANCH_READ_SLOW = False\n{WIDE_LIMITS}"
+    printed = _installed_note_output(checkout, monkeypatch, tmp_path, listing_program, start_text)
+    assert "#7 (1 of 1)" in json.loads(printed)["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize(
+    ("command", "is_branch_read_slow"),
+    [
+        ("", False),
+        (
+            "gh pr create --head second-fix --title t --body b"
+            " && gh pr create --head half-new --title t --body b",
+            False,
+        ),
+        ("gh pr create --title t --body b", True),
+    ],
+    ids=["one-create", "two-creates", "slow-git-first"],
+)
+def test_installed_hook_leaves_no_stuck_list_running(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command: str,
+    is_branch_read_slow: bool,
+) -> None:
+    start_text = f"IS_BRANCH_READ_SLOW = {is_branch_read_slow}\n"
+    printed = _installed_note_output(
+        checkout, monkeypatch, tmp_path, STUCK_LIST, start_text, command
+    )
+    assert printed == ""
+    give_up_at = time.monotonic() + 60
+    while (all_running := _growing_stand_ins(tmp_path)) and time.monotonic() < give_up_at:
+        continue
+    assert all_running == []

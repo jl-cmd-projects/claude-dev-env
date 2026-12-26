@@ -75,4 +75,8 @@ def test_roster_checks_writes_before_the_notes_and_runs_the_resolve_gate_last() 
             script_relative_path="blocking/pull_request_judge.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
+        BashHostedHookEntry(
+            script_relative_path="advisory/owning_pull_request_note.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
     )

@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""PreToolUse context note: open pull requests already change most of the files in a new one.
+
+The hook adds ``additionalContext`` and never decides on the call. The whole check has one time
+limit, and each git or gh process still running at its own limit is stopped. The lists of open
+pull requests that arrive in time and parse are used. A failed git answer gives no note.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from itertools import islice
+from pathlib import Path
+from typing import Any
+
+hooks_directory = str(Path(__file__).resolve().parent.parent)
+if hooks_directory not in sys.path:
+    sys.path.insert(0, hooks_directory)
+
+from blocking.gate_run_reads import (
+    ReadDeadlines,
+    ReadSlice,
+    answer_within_allowance,
+    child_stdout,
+    read_allowance,
+    started_read_deadlines,
+)
+from blocking.pull_request_openings import Opening, all_openings, comparison_against_base, read
+from hooks_constants import owning_pull_request_constants as owning
+from hooks_constants import pull_request_size_constants as size
+from hooks_constants.followup_pr_dedupe_constants import REPOSITORY_OPTION
+from hooks_constants.hook_specific_output_keys import HOOK_EVENT_NAME_KEY, HOOK_SPECIFIC_OUTPUT_KEY
+from hooks_constants.pieces_per_level_note_constants import (
+    ADDITIONAL_CONTEXT_KEY,
+    PRE_TOOL_USE_EVENT_NAME,
+)
+from hooks_constants.pre_tool_use_context_runner import run_context_hook
+
+
+def _all_owner_texts(opening: Opening) -> Iterator[str]:
+    named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
+    branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
+    if not opening.is_readable or branch.startswith(size.RELEASE_BRANCH_PREFIX):
+        return
+    all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
+    all_list_words = (*owning.ALL_OPEN_LIST_WORDS, *all_repository_words)
+    list_seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
+    if list_seconds is None:
+        return
+    request_by_number: dict[int, dict[str, Any]] = {}
+
+    def add_requests(*all_order_words: str) -> None:
+        all_words = (*all_list_words, *all_order_words)
+        listed = child_stdout(all_words, list_seconds, ReadSlice.FOLLOWUP, opening.folder)
+        try:
+            request_by_number.update({each["number"]: each for each in json.loads(listed or "[]")})
+        except (ValueError, TypeError, KeyError):
+            return
+
+    all_listers = [
+        threading.Thread(target=add_requests, args=each_order, daemon=True)
+        for each_order in owning.ALL_LIST_ORDERS
+    ]
+    for each_lister in all_listers:
+        each_lister.start()
+    comparison = comparison_against_base(opening, owning.ALL_CHANGED_PATH_WORDS)
+    for each_lister in all_listers:
+        each_lister.join()
+    if comparison is None:
+        return
+    all_paths = {
+        each_path
+        for each_path in comparison.diff.split(size.FIELD_END)
+        if each_path and not size.LOCK_FILE_PATTERN.search(each_path)
+    }
+    all_matches = []
+    for each_request in request_by_number.values():
+        all_held_paths = all_paths & {each["path"] for each in each_request["files"] or ()}
+        if len(all_held_paths) * owning.HELD_SHARE_DIVISOR > len(all_paths):
+            all_matches.append((len(all_held_paths), each_request))
+    if not all_matches:
+        return
+    recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head), opening.folder, None)
+    if recent is None:
+        return
+    all_recent_commits = set(recent.split())
+    all_matches.sort(key=lambda each_match: (-each_match[0], -each_match[1]["number"]))
+    for each_held_count, each_request in all_matches:
+        owner_branch = each_request["headRefName"]
+        is_fork = each_request["isCrossRepository"]
+        if owner_branch.startswith(size.RELEASE_BRANCH_PREFIX):
+            continue
+        if owner_branch == branch and not is_fork:
+            continue
+        all_owner_tips = {each_request["headRefOid"]}
+        if not is_fork:
+            all_tip_words = (*owning.ALL_ORIGIN_TIP_WORDS, owning.ORIGIN_REF_PREFIX + owner_branch)
+            all_owner_tips.update((read(all_tip_words, opening.folder, None) or "").split())
+        if all_owner_tips & all_recent_commits:
+            continue
+        yield owning.OWNER_TEMPLATE.format(
+            number=each_request["number"], held_count=each_held_count, path_count=len(all_paths)
+        )
+
+
+def _owner_text(all_hook_fields: dict[str, object]) -> str:
+    started_at = time.monotonic() + owning.READ_SECONDS - ReadSlice.FOLLOWUP.value
+    started_read_deadlines.set(ReadDeadlines(time.monotonic, started_at))
+    all_owner_texts = (
+        each_text
+        for each_opening in all_openings(all_hook_fields)
+        for each_text in _all_owner_texts(each_opening)
+    )
+    return owning.NAME_SEPARATOR.join(islice(all_owner_texts, owning.MOST_OWNERS_NAMED))
+
+
+def owning_note(all_hook_fields: dict[str, object]) -> dict[str, object] | None:
+    """Return the note as additionalContext output, or None to stay quiet.
+
+    ::
+
+        most of its files are in open #7 and #9        -> a note naming both, most files first
+        half or fewer of its files in any one          -> None
+        #7 is its own branch, or it is stacked on #7   -> None
+        no usable answer inside NOTE_SECONDS           -> None
+
+    Lock files do not count. Release pull requests get no note and are never named.
+
+    Args:
+        all_hook_fields: The parsed PreToolUse payload.
+    """
+    all_call_fields = [all_hook_fields.get("tool_name"), all_hook_fields.get("tool_input")]
+    if not owning.OPENING_WORD_PATTERN.search(json.dumps(all_call_fields)):
+        return None
+    owner_text = answer_within_allowance(
+        lambda _allowance: _owner_text(all_hook_fields), owning.NOTE_SECONDS, ReadSlice.FOLLOWUP
+    )
+    if not owner_text:
+        return None
+    return {
+        HOOK_SPECIFIC_OUTPUT_KEY: {
+            HOOK_EVENT_NAME_KEY: PRE_TOOL_USE_EVENT_NAME,
+            ADDITIONAL_CONTEXT_KEY: owning.OWNER_NOTE_TEMPLATE.format(owners=owner_text),
+        }
+    }
+
+
+if __name__ == "__main__":
+    sys.exit(run_context_hook(owning_note))
