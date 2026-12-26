@@ -4,7 +4,37 @@ Consistent development standards for Claude Code across every repo. Install once
 
 ## Quick Start
 
-### Prerequisites
+### ChatGPT cloud skills
+
+Run this once on a computer where Codex is signed in to the ChatGPT
+account and workspace you use for cloud chats. Use a Codex version with
+private plugin sharing. The command uses Node.js and the Codex CLI.
+
+```bash
+npx claude-dev-env@latest --cloud-plugin
+```
+
+This uploads the package's skills and their supporting files as a private
+plugin. Claude, Antigravity, Git hooks and local agent settings keep their
+current configuration. Repeating the command checks the existing plugin
+and leaves its contents intact.
+
+The installer starts a second Codex process, checks every skill in the
+account plugin and compares the bodies of `cleanup` and `target-sweep`
+with the package. A failed account check exits with an error. If a cloud
+computer rejects account requests, run the command in your signed-in
+desktop terminal.
+
+To check delivery, start a fresh cloud chat and search the skill picker
+for `claude-dev-env:cleanup` and `claude-dev-env:target-sweep`. Ask the
+agent to read both through the hosted catalog without running them.
+Account verification covers the plugin service. Each host controls
+which plugins appear in its picker.
+
+To inspect the plugin offline, add `--export NEW_DIRECTORY`. This writes
+a new folder and makes no account requests.
+
+### Local prerequisites
 
 - **Node.js 18+** (includes `npx`)
 - **Python 3.11+** (for hook scripts)
