@@ -473,3 +473,26 @@ def test_a_pushed_commit_the_clone_lacks_falls_back_to_the_tracking_branch(
     tool_input = {"owner": "o", "repo": "r", "head": "old-names", "base": "main"}
     printed = _printed(checkout, monkeypatch, "", listed, tool_input=tool_input)
     assert "#7 (1 of 1)" in printed
+
+
+@pytest.mark.parametrize(
+    ("head", "pushed_ref"), [("old-names", "origin/main"), ("fork:old-names", None)]
+)
+def test_a_tool_call_never_swaps_in_another_head(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, head: str, pushed_ref: str | None
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    pushed_commit = _git(checkout, "rev-parse", pushed_ref) if pushed_ref else None
+    monkeypatch.setattr(note, "pushed_commit_of", lambda _opening: pushed_commit)
+    tool_input = {"owner": "o", "repo": "r", "head": head, "base": "main"}
+    assert _printed(checkout, monkeypatch, "", listed, tool_input=tool_input) == ""
+
+
+def test_a_full_list_is_read_to_the_end_before_ranking(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_listed = [{"path": "a.py"}, {"path": "b.py"}]
+    all_listed += [{"path": f"other{each}.py"} for each in range(98)]
+    listed = json.dumps([_request(checkout, files=all_listed)])
+    printed = _printed(checkout, monkeypatch, "wide", listed, paged="c.py\n")
+    assert "#7 (3 of 3)" in printed

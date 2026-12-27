@@ -103,26 +103,21 @@ def _is_most(all_owner_paths: set[str], all_files: list[set[str]]) -> bool:
     return held_count * owning.HELD_SHARE_DIVISOR > len(all_files)
 
 
-def _all_paths_of(
-    opening: Opening, all_request_fields: dict[str, Any], all_files: list[set[str]]
-) -> set[str]:
+def _all_paths_of(opening: Opening, all_request_fields: dict[str, Any]) -> set[str]:
     """Return the paths an open pull request changes, read in full when the list cut them off.
 
     ::
 
         a list of 12 paths                        -> those paths
-        a full list that already holds most       -> those paths, no further read
-        a full list that does not hold most       -> every page of its files
+        a full list                               -> every page of its files
         the further read fails                    -> the listed paths
 
     Args:
         opening: The new pull request.
         all_request_fields: One listed open pull request.
-        all_files: The new pull request's changed files.
     """
     all_listed_paths = {each["path"] for each in all_request_fields["files"] or ()}
-    is_cut_off = len(all_listed_paths) >= owning.LISTED_FILES_CAP
-    if not is_cut_off or _is_most(all_listed_paths, all_files):
+    if len(all_listed_paths) < owning.LISTED_FILES_CAP:
         return all_listed_paths
     route = owning.FILES_ROUTE_TEMPLATE.format(
         repository=opening.repository or owning.CURRENT_REPOSITORY_PLACEHOLDER,
@@ -178,6 +173,9 @@ def _all_owner_texts(
     if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
         return
     pushed_commit = pushed_commit_of(opening)
+    is_forked = size.HEAD_OWNER_SEPARATOR in opening.head
+    if opening.is_pushed and is_forked and pushed_commit is None:
+        return
     comparison = comparison_against_base(opening, owning.ALL_CHANGED_PATH_WORDS, pushed_commit)
     if comparison is None:
         return
@@ -188,7 +186,7 @@ def _all_owner_texts(
     all_files = _changed_files(comparison.diff)
     all_matches = []
     for each_request in request_by_number.values():
-        all_owner_paths = _all_paths_of(opening, each_request, all_files)
+        all_owner_paths = _all_paths_of(opening, each_request)
         if _is_most(all_owner_paths, all_files):
             all_matches.append((_held_count(all_owner_paths, all_files), each_request))
     if not all_matches:

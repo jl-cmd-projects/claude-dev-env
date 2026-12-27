@@ -21,6 +21,8 @@ ALL_OPEN_LIST_WORDS = (
     "number,headRefName,baseRefName,headRefOid,isCrossRepository,files",
 )
 ALL_LIST_ORDERS = ((), ("--search", "sort:updated-desc"), ("--search", "sort:created-asc"))
+ALL_VERIFY_COMMIT_WORDS = ("git", "rev-parse", "--verify", "--quiet")
+COMMIT_SUFFIX = "^{commit}"
 LISTED_FILES_CAP = 100
 CURRENT_REPOSITORY_PLACEHOLDER = "{owner}/{repo}"
 FILES_ROUTE_TEMPLATE = "repos/{repository}/pulls/{number}/files?per_page=100"

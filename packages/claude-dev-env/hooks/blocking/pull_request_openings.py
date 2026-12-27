@@ -28,6 +28,7 @@ from blocking.merge_review_gate_parts.open_request import (
 )
 from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
 from blocking.merge_review_gate_parts.settled_steps import with_launcher_home_written
+from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import (
@@ -1254,7 +1255,9 @@ def comparison_against_base(
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     if pushed_commit:
         is_forked = openings.HEAD_OWNER_SEPARATOR in opening.head
-        all_heads = [pushed_commit] if is_forked else [pushed_commit, f"{remote}/{branch}"]
+        verify_words = (*owning.ALL_VERIFY_COMMIT_WORDS, pushed_commit + owning.COMMIT_SUFFIX)
+        is_local = read(verify_words, opening.folder, None) is not None
+        all_heads = [pushed_commit] if is_forked or is_local else [f"{remote}/{branch}"]
     elif opening.is_pushed:
         all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
@@ -1338,4 +1341,8 @@ def pushed_commit_of(opening: Opening) -> str | None:
     tool_call = ToolOpenCall(
         owner=request.owner, repo=request.repo, branch=opening.head, folder=opening.folder
     )
-    return open_request_for(tool_call).head
+    pushed_request = open_request_for(tool_call)
+    is_forked = openings.HEAD_OWNER_SEPARATOR in opening.head
+    if is_forked and not pushed_request.is_head_read_on_github:
+        return None
+    return pushed_request.head
