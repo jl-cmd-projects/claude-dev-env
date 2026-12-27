@@ -1346,3 +1346,13 @@ def pushed_commit_of(opening: Opening) -> str | None:
     if is_forked and not pushed_request.is_head_read_on_github:
         return None
     return pushed_request.head
+
+
+def repository_owner_of(opening: Opening) -> str:
+    """Return who owns the repository a pull request opens on, or "" when git names none.
+
+    Args:
+        opening: The pull request.
+    """
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
+    return _open_request(opening, base_remote(opening), branch).owner

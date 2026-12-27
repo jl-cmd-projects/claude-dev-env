@@ -530,3 +530,11 @@ def test_a_fork_head_does_not_claim_the_branches_above_its_bare_name(
         checkout, monkeypatch, "alice:second-fix --repo o/r", json.dumps([above]), "o/r"
     )
     assert "#7 (1 of 1)" in printed
+
+
+def test_an_own_owner_prefix_keeps_the_stack_above_excluded(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    above = _request(checkout, baseRefName="second-fix", headRefOid="0" * 40)
+    printed = _printed(checkout, monkeypatch, "o:second-fix", json.dumps([above]))
+    assert printed == ""
