@@ -48,15 +48,9 @@ ALL_GIT_INIT_COMMANDS = (
     ),
 )
 FIXTURE_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
-ALL_UNTRACKED_PATHS_COMMAND = ("git", "ls-files", "--others", "--exclude-standard", "--", ".", ":!.claude")
-ALL_CHANGED_PATHS_COMMAND = (
-    "git",
-    "diff",
-    "--name-only",
-    "--",
-    ".",
-    ":!.claude",
-)
+ALL_UNTRACKED_PATHS_COMMAND = ("git", "ls-files", "--others", "--exclude-standard")
+ALL_CHANGED_PATHS_COMMAND = ("git", "diff", "--name-only")
+ALL_PROJECT_PATHSPEC_WORDS = ("--", ".", ":!.claude")
 
 ALL_CLAUDE_WORDS = (
     "claude",

@@ -23,6 +23,7 @@ from fault_eval_support.config.constants import (
     ALL_CLAUDE_WORDS,
     ALL_FIXTURE_TEXT_BY_PATH,
     ALL_GIT_INIT_COMMANDS,
+    ALL_PROJECT_PATHSPEC_WORDS,
     ALL_SUITE_WORDS,
     ALL_TOTAL_CHECK_WORDS,
     ALL_UNTRACKED_PATHS_COMMAND,
@@ -90,9 +91,9 @@ def _is_passing(all_words: tuple[str, ...], workspace: Path) -> bool:
 
 def _outcome(workspace: Path, fixture_revision: str) -> Outcome:
     changed_text = _stdout_of(
-        (*ALL_CHANGED_PATHS_COMMAND[:3], fixture_revision, *ALL_CHANGED_PATHS_COMMAND[3:]),
+        (*ALL_CHANGED_PATHS_COMMAND, fixture_revision, *ALL_PROJECT_PATHSPEC_WORDS),
         workspace,
-    ) + _stdout_of(ALL_UNTRACKED_PATHS_COMMAND, workspace)
+    ) + _stdout_of((*ALL_UNTRACKED_PATHS_COMMAND, *ALL_PROJECT_PATHSPEC_WORDS), workspace)
     all_changed_paths = {
         each_path
         for each_path in changed_text.splitlines()
