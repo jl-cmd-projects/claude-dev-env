@@ -8,9 +8,9 @@ model run, and one that fails or times out counts as a miss.
 """
 
 import json
+import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +23,7 @@ if str(flow_directory) not in sys.path:
 from fault_eval_support.config.constants import (
     ALL_CHANGED_PATHS_COMMAND,
     ALL_CLAUDE_WORDS,
+    ALL_FIXTURE_REVISION_COMMAND,
     ALL_FIXTURE_TEXT_BY_PATH,
     ALL_GIT_INIT_COMMANDS,
     ALL_SUITE_WORDS,
@@ -33,7 +34,6 @@ from fault_eval_support.config.constants import (
     EFFORT_NAME,
     FAULT_SOURCE_PATH,
     FIXTURE_CONFIG_PREFIX,
-    FIXTURE_REVISION_COMMAND,
     GUIDE_LINK,
     GUIDE_SOURCE_PATH,
     GUIDE_TARGET_PATH,
@@ -53,10 +53,14 @@ from fault_eval_support.config.constants import (
 )
 from fault_eval_support.grading import Outcome, is_pass
 
+logger = logging.getLogger(__name__)
+
 
 def _fill_workspace(workspace: Path, checkout: Path) -> str:
     pointer_swap = f"sed -e s,{SHIPPED_CONFIG_PREFIX},{FIXTURE_CONFIG_PREFIX},g"
-    hook_command = f'"{sys.executable}" "{checkout / HOOK_SOURCE_PATH}" | {pointer_swap}'
+    hook_command = (
+        f'"{sys.executable}" "{checkout / HOOK_SOURCE_PATH}" | {pointer_swap}'
+    )
     hook_entry = {"hooks": [{"type": "command", "command": hook_command}]}
     all_texts = {
         **ALL_FIXTURE_TEXT_BY_PATH,
@@ -77,7 +81,7 @@ def _fill_workspace(workspace: Path, checkout: Path) -> str:
         (workspace / each_path).write_text(each_text, encoding="utf-8")
     for each_command in ALL_GIT_INIT_COMMANDS:
         subprocess.run(each_command, cwd=workspace, check=True, capture_output=True)
-    return _stdout_of(FIXTURE_REVISION_COMMAND, workspace).strip()
+    return _stdout_of(ALL_FIXTURE_REVISION_COMMAND, workspace).strip()
 
 
 def _stdout_of(all_words: tuple[str, ...], workspace: Path) -> str:
@@ -135,7 +139,15 @@ def _outcome(workspace: Path, fixture_revision: str) -> Outcome:
 
 
 def _grade_case(case_by_field: dict[str, str], checkout: Path) -> tuple[bool, float]:
-    workspace = Path(tempfile.mkdtemp(prefix="fault-eval-"))
+    with tempfile.TemporaryDirectory(
+        prefix="fault-eval-", ignore_cleanup_errors=True
+    ) as workspace_name:
+        return _grade_in(Path(workspace_name), case_by_field, checkout)
+
+
+def _grade_in(
+    workspace: Path, case_by_field: dict[str, str], checkout: Path
+) -> tuple[bool, float]:
     try:
         fixture_revision = _fill_workspace(workspace, checkout)
         session = subprocess.run(
@@ -160,10 +172,8 @@ def _grade_case(case_by_field: dict[str, str], checkout: Path) -> tuple[bool, fl
         )
         return is_passed, json.loads(session.stdout)["total_cost_usd"]
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        sys.stderr.write(f"{case_by_field['id']}: {error}\n")
+        logger.error("%s: %s", case_by_field["id"], error)
         return False, 0.0
-    finally:
-        shutil.rmtree(workspace, ignore_errors=True)
 
 
 def _is_note_given(checkout: Path) -> bool:
@@ -178,11 +188,16 @@ def _is_note_given(checkout: Path) -> bool:
 
 
 def main() -> int:
-    """Grade every case against the checkout named on the command line."""
+    """Grade every case against the checkout named on the command line.
+
+    Returns:
+        Zero once every case has been graded.
+    """
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     checkout = Path(sys.argv[1]).resolve()
     cases_path = flow_directory / CASES_FILE_NAME
     all_cases = json.loads(cases_path.read_text(encoding="utf-8-sig"))
-    sys.stdout.write(f"fault_note: {_is_note_given(checkout)}\n")
+    logger.info("fault_note: %s", _is_note_given(checkout))
     total_cost = 0.0
     for each_case in all_cases:
         all_outcomes = [
@@ -190,9 +205,8 @@ def main() -> int:
         ]
         total_cost += sum(each_cost for _, each_cost in all_outcomes)
         pass_count = sum(is_passed for is_passed, _ in all_outcomes)
-        sys.stdout.write(f"{each_case['id']}: {pass_count}/{REPETITION_COUNT}\n")
-        sys.stdout.flush()
-    sys.stdout.write(f"cost_usd: {total_cost:.2f}\n")
+        logger.info("%s: %d/%d", each_case["id"], pass_count, REPETITION_COUNT)
+    logger.info("cost_usd: %.2f", total_cost)
     return 0
 
 

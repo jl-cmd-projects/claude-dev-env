@@ -7,7 +7,7 @@ GUIDE_TARGET_PATH = ".claude/docs/rule-guides/fault-reports.md"
 INDEX_SOURCE_PATH = "packages/claude-dev-env/rules/index.md"
 INDEX_TARGET_PATH = ".claude/rules/index.md"
 GUIDE_LINK = "(../docs/rule-guides/fault-reports.md)"
-HOOK_PROBE_PAYLOAD = "{\"prompt\": \"why is the invoice total wrong?\"}"
+HOOK_PROBE_PAYLOAD = '{"prompt": "why is the invoice total wrong?"}'
 NOTE_MARK = "names a fault"
 ALL_SUITE_WORDS = ("-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider")
 ASSERTION_FAILURE_PATTERN = r"(?m)^FAILED .* - (assert|AssertionError)"
@@ -52,7 +52,7 @@ ALL_GIT_INIT_COMMANDS = (
         "fixture",
     ),
 )
-FIXTURE_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
+ALL_FIXTURE_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
 ALL_UNTRACKED_PATHS_COMMAND = ("git", "ls-files", "--others", "--exclude-standard")
 ALL_CHANGED_PATHS_COMMAND = ("git", "diff", "--name-only")
 
