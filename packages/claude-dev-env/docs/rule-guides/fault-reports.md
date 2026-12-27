@@ -17,7 +17,7 @@ A question that names a fault, such as "why are the badge numbers black?", is a 
 
 ## When you cannot commit to the owning branch
 
-- **Another session is working on it.** The [edit gate](../agents-guidance/core.md) stops a second writer on the same paths. Leave the branch alone and send that session the change: the cause, the files and the patch. When you cannot reach it, leave the same text as a comment on its pull request. Tell the user where the change went, and go on with the parts that touch other files.
+- **Another session is working on it.** Each file has one writer, so leave the branch alone and send that session the change: the cause, the files and the patch. When you cannot reach it, leave the same text as a comment on its pull request. Tell the user where the change went, and go on with the parts that touch other files.
 - **You cannot push to it**, such as a fork or a protected branch. Leave the patch as a comment on its pull request. When the fix cannot wait, open a new pull request on `main` that names the first one.
 
 ## The two layers for generated output
