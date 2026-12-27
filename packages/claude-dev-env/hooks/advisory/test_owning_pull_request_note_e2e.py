@@ -412,3 +412,12 @@ def test_a_repository_on_another_host_is_never_listed(
     listed = json.dumps([_request(checkout)])
     printed = _printed(checkout, monkeypatch, f"second-fix --repo {repository}", listed)
     assert printed == ""
+
+
+@pytest.mark.parametrize("repository", ["github.com/o/r", "https://github.com/o/r"])
+def test_a_github_repository_written_in_full_is_still_listed(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, repository: str
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    printed = _printed(checkout, monkeypatch, f"second-fix --repo {repository}", listed)
+    assert "#7 (1 of 1)" in printed
