@@ -11,9 +11,15 @@ Back to the [rules index](../../rules/index.md).
    - **Generated output**, such as a theme image, a page, or a report: add both layers below.
    - **Plain code**, such as a crash or a wrong result: fix the cause and add a test that fails without the fix. Add no repair step.
 3. **Cover every output of that kind.** The named theme or page is the example. Write the rule from what can be measured, with no name of one item in it.
-4. **Put each change where its code lives.** List the open pull requests that hold the files, with `gh pr list --state open --limit 300 --json number,headRefName,files`. When one holds the code and the change is the same piece of work, commit to its branch, in a worktree on that branch. Open a new pull request for wholly new code or a separate slice. Each layer can have a different owner.
+4. **Put each change where its code lives.** List the open pull requests that hold the file with the command below. When one holds the code and the change is the same piece of work, commit to its branch, in a worktree on that branch. Open a new pull request for wholly new code or a separate slice. Each layer can have a different owner.
 
-A question that names a fault, such as "why are the badge numbers black?", is a fault report too. Answer it, then do the steps.
+   ```bash
+   gh pr list --state open --limit 1000 --json number,headRefName,files --jq '.[] | select(any(.files[]; .path == "<path>")) | "\(.number) \(.headRefName)"'
+   ```
+
+A question that names a fault, such as "why are the badge numbers black?", is a fault report too. Answer it, then do the steps. Any other question gets only an answer.
+
+A correction of how the agent works follows the [correction lens](correction-lens.md).
 
 ## When you cannot commit to the owning branch
 
