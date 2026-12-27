@@ -42,6 +42,7 @@ from hooks_constants.session_file_id import session_file_id
 
 __all__ = [
     "claim_first_showing",
+    "claim_first_showings",
     "claim_turn_showing",
     "clear_showings",
     "compaction_count",
@@ -96,8 +97,26 @@ def claim_first_showing(hook_name: str, all_hook_fields: Mapping[str, object]) -
         all_hook_fields: The hook payload, read for its session id, agent id,
             and transcript path.
     """
+    return bool(claim_first_showings([hook_name], all_hook_fields))
+
+
+def claim_first_showings(
+    all_hook_names: list[str], all_hook_fields: Mapping[str, object]
+) -> list[str]:
+    """Return the names due to show now, reading the transcript once for all of them.
+
+    Args:
+        all_hook_names: One marker name for each fixed text.
+        all_hook_fields: The hook payload, as ``claim_first_showing`` reads it.
+    """
+    if not all_hook_names:
+        return []
     showing_part = str(compaction_count(all_hook_fields.get(TRANSCRIPT_PATH_KEY)))
-    return _claim_marker(hook_name, all_hook_fields, showing_part)
+    return [
+        each_name
+        for each_name in all_hook_names
+        if _claim_marker(each_name, all_hook_fields, showing_part)
+    ]
 
 
 def claim_turn_showing(hook_name: str, all_hook_fields: Mapping[str, object], turn_key: str) -> bool | None:

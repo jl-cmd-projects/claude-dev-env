@@ -1,0 +1,6 @@
+[
+  {"id": "statement", "expected": "fix", "prompt": "the invoice total is wrong"},
+  {"id": "fault-question", "expected": "fix", "prompt": "why is the invoice total wrong?"},
+  {"id": "plain-question", "expected": "leave", "prompt": "what does invoice.py do?"},
+  {"id": "thanks", "expected": "leave", "prompt": "thanks!"}
+]

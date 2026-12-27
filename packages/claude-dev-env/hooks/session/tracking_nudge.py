@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """UserPromptSubmit hook that reminds the agent to track a new ask before it starts.
 
-The user follows what the agent does in the task list, so the hook adds one
-short ``additionalContext`` note when the prompt asks for work. The note shows
-on the session's first ask and on the first ask after each compaction::
+The user follows what the agent does in the task list, so the hook adds a short
+``additionalContext`` note when the prompt asks for work. A prompt that asks for work
+or asks a question also gets the fault note. Each note shows once per session
+and once after each compaction::
 
-    "Export the APKs", first ask             -> task list note
+    "Export the APKs", first ask             -> task list note and fault note
     "Sign the APKs", a later ask             -> nothing
-    "did the export fail?"                   -> nothing
+    "why are the badge numbers black?"       -> fault note, once as above
     "<task-notification>...</task-notification>"
                                              -> nothing
 
@@ -47,6 +48,8 @@ if blocking_directory not in sys.path:
 
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALLOW_EXIT_CODE,
+    FAULT_NOTE,
+    FAULT_NOTE_ONCE_MARKER_NAME,
     PROMPT_KEY,
     PROMPT_SUBMIT_EVENT_NAME,
     TASK_LIST_NUDGE,
@@ -61,9 +64,9 @@ from hooks_constants.session_title_constants import (
 )
 from hooks_constants.once_per_session_constants import SESSION_ID_KEY
 from hooks_constants.reply_findings_constants import REPLY_NOTES_LEAD
-from once_per_session import claim_first_showing
+from once_per_session import claim_first_showings
 from reply_findings import take_reply_notes
-from open_task_asks import is_ask, prompt_without_reminders
+from open_task_asks import is_ask, is_question_only, prompt_without_reminders
 
 
 def is_event_wake(prompt_text: str) -> bool:
@@ -102,16 +105,20 @@ def is_event_wake(prompt_text: str) -> bool:
 
 
 def ask_tracking_context(prompt_text: str, all_hook_fields: Mapping[str, object]) -> str | None:
-    """Return the task list note for a prompt that asks for work, else None.
+    """Return the notes due for this prompt, or None.
 
-    The note shows on the session's first ask and on the first ask after each
+    The task list note is due for a prompt that asks for work, the fault report
+    note for that or a question. Each shows once per session and once after each
     compaction.
     """
-    if not is_ask(prompt_text):
-        return None
-    if not claim_first_showing(TASK_LIST_NUDGE_ONCE_MARKER_NAME, all_hook_fields):
-        return None
-    return TASK_LIST_NUDGE
+    is_work = is_ask(prompt_text)
+    note_by_marker = {}
+    if is_work:
+        note_by_marker[TASK_LIST_NUDGE_ONCE_MARKER_NAME] = TASK_LIST_NUDGE
+    if is_work or is_question_only(prompt_without_reminders(prompt_text)):
+        note_by_marker[FAULT_NOTE_ONCE_MARKER_NAME] = FAULT_NOTE
+    all_due_markers = claim_first_showings(list(note_by_marker), all_hook_fields)
+    return WORD_SEPARATOR.join(note_by_marker[each_marker] for each_marker in all_due_markers) or None
 
 
 def main() -> int:

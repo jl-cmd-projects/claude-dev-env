@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hooks_constants.open_tasks_stop_gate_constants import TASK_LIST_NUDGE
+from hooks_constants.open_tasks_stop_gate_constants import FAULT_NOTE, TASK_LIST_NUDGE
 
 _SESSION_DIR = Path(__file__).resolve().parent
 if str(_SESSION_DIR) not in sys.path:
@@ -78,7 +78,7 @@ def test_should_remind_a_work_prompt_to_use_the_task_list(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     context_text = run_nudge(monkeypatch, capsys, tmp_path, "Export the APKs", TITLED_ENTRIES)
-    assert context_text == TASK_LIST_NUDGE
+    assert context_text == f"{TASK_LIST_NUDGE} {FAULT_NOTE}"
     assert "the session's task list tool" in context_text
     assert "TaskCreate" not in context_text
 
@@ -102,7 +102,20 @@ def test_should_add_the_task_list_note_once_per_session_and_again_after_a_compac
     assert nudge("Tag the release", [*entries, COMPACTION_ENTRY]) == ""
 
 
-@pytest.mark.parametrize("prompt_text", ["did the export fail?", "thanks!"])
+def test_should_give_a_question_the_fault_note_once_and_keep_the_task_note_for_the_first_ask(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+    def nudge(prompt_text: str) -> str:
+        return run_nudge(monkeypatch, capsys, tmp_path, prompt_text, TITLED_ENTRIES, "session_one")
+
+    assert nudge("why are the badge numbers black?") == FAULT_NOTE
+    assert nudge("why is the icon cut off?") == ""
+    assert nudge("Export the APKs") == TASK_LIST_NUDGE
+
+
+@pytest.mark.parametrize("prompt_text", ["", "thanks!"])
 def test_should_stay_silent_for_a_prompt_that_asks_for_no_work(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -112,27 +125,6 @@ def test_should_stay_silent_for_a_prompt_that_asks_for_no_work(
     assert (
         run_nudge(monkeypatch, capsys, tmp_path, prompt_text, TITLED_ENTRIES) == ""
     )
-
-
-def test_should_build_the_note_only_for_a_work_prompt() -> None:
-    assert tracking_nudge.ask_tracking_context("did it fail?", {}) is None
-    assert tracking_nudge.ask_tracking_context("Export the APKs", {}) == TASK_LIST_NUDGE
-
-
-def test_should_print_the_documented_output_through_a_subprocess(tmp_path: Path) -> None:
-    hook_input = {"hook_event_name": "UserPromptSubmit", "prompt": "Export the APKs"}
-    completed_process = subprocess.run(
-        [sys.executable, str(NUDGE_PATH)],
-        input=json.dumps(hook_input),
-        capture_output=True,
-        text=True,
-        env={"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PATH": ""},
-        check=False,
-    )
-    assert completed_process.returncode == 0
-    hook_output = json.loads(completed_process.stdout)["hookSpecificOutput"]
-    assert hook_output["hookEventName"] == "UserPromptSubmit"
-    assert "the session's task list tool" in hook_output["additionalContext"]
 
 
 PACKAGE_ROOT = _SESSION_DIR.parent.parent
@@ -322,7 +314,7 @@ def test_should_keep_the_task_list_note_for_words_typed_after_an_event_reminder(
         "Export the APKs"
     )
     completed_process = run_nudge_script(tmp_path, prompt_text, TITLED_ENTRIES)
-    assert script_context(completed_process) == TASK_LIST_NUDGE
+    assert script_context(completed_process) == f"{TASK_LIST_NUDGE} {FAULT_NOTE}"
 
 
 @pytest.mark.parametrize(

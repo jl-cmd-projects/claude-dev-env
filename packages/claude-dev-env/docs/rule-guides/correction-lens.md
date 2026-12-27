@@ -94,6 +94,7 @@ Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessi
 | Features start with an eval | None |
 | Request scope | None |
 | Fix the root problem | `hooks/blocking/open_tasks_stop_gate.py` notes, for the next prompt, a reply that sends work to the user's computer, a secret, or a new service; review holds the workaround test |
+| Fault reports | `hooks/session/tracking_nudge.py` hands the note to the first ask or question of a session and after each compaction; no program checks the prevent and repair steps |
 | No outs | None |
 | Shell invocation | None |
 | Destructive commands | None |
