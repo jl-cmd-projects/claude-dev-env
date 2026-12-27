@@ -2,9 +2,9 @@
 
 import re
 
-NOTE_SECONDS = 5.5
-LIST_SECONDS = 3.5
-READ_SECONDS = 4.5
+NOTE_SECONDS = 15
+LIST_SECONDS = 12
+READ_SECONDS = 14
 OPENING_WORD_PATTERN = re.compile(r"create|workflow|dispatch|\bnew\b", re.IGNORECASE)
 ALL_CHANGED_PATH_WORDS = ("git", "diff", "--name-only", "--no-renames", "-z")
 ALL_OPEN_LIST_WORDS = (

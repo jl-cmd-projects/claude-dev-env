@@ -8,13 +8,16 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from advisory import owning_pull_request_note as note
 from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_openings_constants as openings
+from hooks_constants.gate_run_reads_constants import KILL_GRACE_SECONDS
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 OPENING_TOOL_NAME = "mcp__github__create_pull_request"
@@ -27,8 +30,6 @@ def start_stand_in(self, all_words, *all_values, **all_options):
     if all_words[0] == "gh":
         stand_in_path = pathlib.Path(__file__).with_name("gh.py")
         all_words = [sys.executable, "-I", str(stand_in_path), *all_words[1:]]
-    if IS_BRANCH_READ_SLOW and "--show-current" in all_words:
-        all_words = [sys.executable, "-I", "-c", "import time; time.sleep(3)"]
     start_program(self, all_words, *all_values, **all_options)
 subprocess.Popen.__init__ = start_stand_in
 """
@@ -145,11 +146,19 @@ def test_note_names_the_open_pull_request_that_holds_most_files(
         assert "#7 (1 of 1)" in hook_output["additionalContext"]
 
 
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 @pytest.mark.parametrize("listed", [None, CUT_LIST, '["x"]'])
 def test_unusable_github_answer_gives_no_note(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, listed: str | None
 ) -> None:
     assert _printed(checkout, monkeypatch, "second-fix", listed) == ""
+
+
+def test_unreadable_commit_list_gives_no_note(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(note, "read", lambda *_all_values: None)
+    assert _printed(checkout, monkeypatch, "second-fix", json.dumps([_request(checkout)])) == ""
 
 
 def test_note_uses_the_oldest_list_when_the_other_two_are_cut_off(
@@ -241,35 +250,54 @@ def test_installed_hook_names_the_owner(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     listing_program = f"print({json.dumps([_request(checkout)])!r})"
-    start_text = f"IS_BRANCH_READ_SLOW = False\n{WIDE_LIMITS}"
-    printed = _installed_note_output(checkout, monkeypatch, tmp_path, listing_program, start_text)
+    printed = _installed_note_output(checkout, monkeypatch, tmp_path, listing_program, WIDE_LIMITS)
     assert "#7 (1 of 1)" in json.loads(printed)["hookSpecificOutput"]["additionalContext"]
 
 
 @pytest.mark.parametrize(
-    ("command", "is_branch_read_slow"),
+    ("seconds_gone", "expected_list_ends"),
+    [(0, [12] * 3), (10, [14] * 3), (14, [])],
+    ids=["lists-start-at-once", "lists-start-late", "no-time-left"],
+)
+def test_every_list_ends_before_the_whole_check_does(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, seconds_gone: int, expected_list_ends: list[int]
+) -> None:
+    clock = SimpleNamespace(seconds=0.0)
+    all_list_ends: list[float] = []
+
+    def branch_read(*_all_values: object) -> str:
+        clock.seconds += seconds_gone
+        return "second-fix"
+
+    def child_stdout(_all_words: object, seconds: float, *_all_values: object) -> None:
+        all_list_ends.append(clock.seconds + seconds)
+
+    def answer(read: Callable[[float], str], seconds: float, _read_slice: object) -> str:
+        return read(seconds)
+
+    monkeypatch.setattr(note, "time", SimpleNamespace(monotonic=lambda: clock.seconds))
+    monkeypatch.setattr(note, "read", branch_read)
+    monkeypatch.setattr(note, "child_stdout", child_stdout)
+    monkeypatch.setattr(note, "answer_within_allowance", answer)
+    tool_input = {"command": "gh pr create --title t --body b"}
+    note.owning_note({"tool_name": "Bash", "cwd": str(checkout), "tool_input": tool_input})
+    assert all_list_ends == expected_list_ends
+    assert max(all_list_ends, default=0) + KILL_GRACE_SECONDS <= owning.NOTE_SECONDS
+
+
+@pytest.mark.parametrize(
+    "command",
     [
-        ("", False),
-        (
-            "gh pr create --head second-fix --title t --body b"
-            " && gh pr create --head half-new --title t --body b",
-            False,
-        ),
-        ("gh pr create --title t --body b", True),
+        "",
+        "gh pr create --head second-fix --title t --body b"
+        " && gh pr create --head half-new --title t --body b",
     ],
-    ids=["one-create", "two-creates", "slow-git-first"],
+    ids=["one-create", "two-creates"],
 )
 def test_installed_hook_leaves_no_stuck_list_running(
-    checkout: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    command: str,
-    is_branch_read_slow: bool,
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
-    start_text = f"IS_BRANCH_READ_SLOW = {is_branch_read_slow}\n"
-    printed = _installed_note_output(
-        checkout, monkeypatch, tmp_path, STUCK_LIST, start_text, command
-    )
+    printed = _installed_note_output(checkout, monkeypatch, tmp_path, STUCK_LIST, "", command)
     assert printed == ""
     give_up_at = time.monotonic() + 60
     while (all_running := _growing_stand_ins(tmp_path)) and time.monotonic() < give_up_at:
