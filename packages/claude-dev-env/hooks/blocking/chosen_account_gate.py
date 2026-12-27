@@ -41,7 +41,7 @@ from hooks_constants.chosen_account_gate_constants import (
     CLAUDE_SCRIPT_ARGUMENT_LIMIT,
     CLAUDE_SCRIPT_PATTERN,
     CLAUDE_VERSIONS_FOLDER,
-    DESKTOP_RUNTIME_FOLDER,
+    DESKTOP_RUNTIME_PATTERN,
     ENTRYPOINT_VARIABLE,
     PERSON_ENTRYPOINT,
     PERSON_SHELL_NAME,
@@ -101,9 +101,15 @@ def read_chain() -> list[Program]:
     ]
 
 
+def _is_desktop_runtime(program: Program) -> bool:
+    return re.search(DESKTOP_RUNTIME_PATTERN, program.path) is not None
+
+
 def _is_desktop_app(program: Program) -> bool:
-    return program.name == CLAUDE_PROGRAM_NAME and not any(
-        each in program.path for each in (DESKTOP_RUNTIME_FOLDER, *ALL_TERMINAL_INSTALL_FOLDERS)
+    return (
+        program.name == CLAUDE_PROGRAM_NAME
+        and not _is_desktop_runtime(program)
+        and not any(each in program.path for each in ALL_TERMINAL_INSTALL_FOLDERS)
     )
 
 
@@ -127,7 +133,7 @@ def is_account_chosen(all_variables: Mapping[str, str], all_programs: Sequence[P
     all_flags = {each_argument.split("=", 1)[0] for each_argument in own.all_arguments}
     if REMOTE_CONTROL_FLAG in all_flags:
         return True
-    if DESKTOP_RUNTIME_FOLDER in own.path and all_above and _is_desktop_app(all_above[0]):
+    if _is_desktop_runtime(own) and all_above and _is_desktop_app(all_above[0]):
         return True
     if all_flags & ALL_UNATTENDED_FLAGS or any(each.is_claude for each in all_above):
         return False
