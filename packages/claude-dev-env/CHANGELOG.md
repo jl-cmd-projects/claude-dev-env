@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.233.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.232.1...claude-dev-env-v8.233.0) (2026-12-27)
+
+
+### Features
+
+* **hooks:** repair and prevent any fault the user names ([f66a3da](https://github.com/jl-cmd-projects/claude-dev-env/commit/f66a3da6bdb9c143f76754459e644ea79600067a))
+
+
+### Documentation
+
+* **hooks:** describe what a question gets from the ask nudge today ([2e35a3e](https://github.com/jl-cmd-projects/claude-dev-env/commit/2e35a3eebbcffb9d0eed5ebe694ffe2efa715af3))
+* **rules:** make the fault report pull request search work by number and in cloud sessions ([f1c6017](https://github.com/jl-cmd-projects/claude-dev-env/commit/f1c6017494f3cdc5c1f01f5c07cdc31728b1314b))
+* **rules:** never hide a pull request with more than 100 files ([a21fcad](https://github.com/jl-cmd-projects/claude-dev-env/commit/a21fcad0f43dcbb809c9a26f5c048c2a7cf47e98))
+* **rules:** say who owns a file in the fault guide itself ([f5785e3](https://github.com/jl-cmd-projects/claude-dev-env/commit/f5785e3b4af013cbeecfd52227a515c83732f88c))
+* **rules:** search every open pull request for the owner of a file ([be36ecf](https://github.com/jl-cmd-projects/claude-dev-env/commit/be36ecf0e01915e136f4d5729192f6c04c30dfca))
+
+
+### Tests
+
+* **hooks:** grade what a session does after the fault note ([c759693](https://github.com/jl-cmd-projects/claude-dev-env/commit/c7596931c9f4e46bbbb705f26ecabe33a78bfa84))
+
 ## [8.232.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.232.0...claude-dev-env-v8.232.1) (2026-12-26)
 
 
