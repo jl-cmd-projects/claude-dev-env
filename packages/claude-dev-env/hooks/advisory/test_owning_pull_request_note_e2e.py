@@ -77,6 +77,10 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _branch(folder, "panel-colors", "origin/main", ["badge.py"])
     _branch(folder, "on-panel-colors", "panel-colors", ["badge.py"])
     _branch(folder, "second-floor", "on-panel-colors", ["badge.py"])
+    _git(folder, "switch", "-c", "moved", "panel-colors")
+    _git(folder, "mv", "badge.py", "marker.py")
+    _git(folder, "commit", "-m", "move")
+    _git(folder, "update-ref", "refs/remotes/origin/old-names", "panel-colors")
     _git(folder, "switch", "panel-colors")
     _git(folder, "commit", "--allow-empty", "-m", "the parent moves on")
     _git(folder, "switch", "wide")
@@ -214,13 +218,20 @@ def test_an_owner_of_two_new_pull_requests_is_named_once(
     assert printed.count("#7") == 1, printed
 
 
+@pytest.mark.parametrize("owner_path", ["badge.py", "marker.py"])
+def test_a_moved_file_counts_once_under_its_old_or_new_name(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, owner_path: str
+) -> None:
+    listed = json.dumps([_request(checkout, files=[{"path": owner_path}])])
+    command = "gh pr \\\nnew --head moved --base old-names --title t --body b"
+    assert "#7 (1 of 1)" in _printed(checkout, monkeypatch, "", listed, command=command)
+
+
 def test_note_uses_the_oldest_list_when_the_other_two_are_cut_off(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     listed = json.dumps([_request(checkout)])
-    printed = _printed(
-        checkout, monkeypatch, "second-fix", listed, needed_word="sort:created-asc"
-    )
+    printed = _printed(checkout, monkeypatch, "second-fix", listed, needed_word="sort:created-asc")
     assert "#7 (1 of 1)" in printed
 
 
@@ -313,7 +324,10 @@ def test_installed_hook_names_the_owner(
     ids=["lists-start-at-once", "lists-start-late", "no-time-left"],
 )
 def test_every_list_ends_before_the_whole_check_does(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, seconds_gone: int, expected_list_ends: list[int]
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    seconds_gone: int,
+    expected_list_ends: list[int],
 ) -> None:
     clock = SimpleNamespace(seconds=0.0)
     all_list_ends: list[float] = []

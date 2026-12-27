@@ -64,6 +64,25 @@ def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -
     return all_own_branches
 
 
+def _changed_files(name_status: str) -> list[set[str]]:
+    """Return the paths of each changed file, lock files left out.
+
+    ::
+
+        a.py edited                -> {a.py}
+        old.py moved to new.py     -> {old.py, new.py}, one file
+    """
+    all_fields = iter(name_status.split(size.FIELD_END))
+    all_files = []
+    for each_status in filter(None, all_fields):
+        all_paths = {next(all_fields)}
+        if each_status.startswith(owning.RENAMED_STATUS_LETTER):
+            all_paths.add(next(all_fields))
+        if not any(size.LOCK_FILE_PATTERN.search(each_path) for each_path in all_paths):
+            all_files.append(all_paths)
+    return all_files
+
+
 def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
     if not (opening.is_readable and opening.is_head_read):
         return
@@ -97,16 +116,13 @@ def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
         each_lister.join()
     if comparison is None:
         return
-    all_paths = {
-        each_path
-        for each_path in comparison.diff.split(size.FIELD_END)
-        if each_path and not size.LOCK_FILE_PATTERN.search(each_path)
-    }
+    all_files = _changed_files(comparison.diff)
     all_matches = []
     for each_request in request_by_number.values():
-        all_held_paths = all_paths & {each["path"] for each in each_request["files"] or ()}
-        if len(all_held_paths) * owning.HELD_SHARE_DIVISOR > len(all_paths):
-            all_matches.append((len(all_held_paths), each_request))
+        all_owner_paths = {each["path"] for each in each_request["files"] or ()}
+        held_count = sum(not each_file.isdisjoint(all_owner_paths) for each_file in all_files)
+        if held_count * owning.HELD_SHARE_DIVISOR > len(all_files):
+            all_matches.append((held_count, each_request))
     if not all_matches:
         return
     recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head, "--"), opening.folder, None)
@@ -132,7 +148,7 @@ def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
         yield (
             number,
             owning.OWNER_TEMPLATE.format(
-                number=number, held_count=each_held_count, path_count=len(all_paths)
+                number=number, held_count=each_held_count, path_count=len(all_files)
             ),
         )
 
