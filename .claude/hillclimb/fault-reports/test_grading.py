@@ -1,7 +1,7 @@
+import subprocess
 from pathlib import Path
 
 import pytest
-
 import run
 from fault_eval_support.grading import Outcome, is_pass
 
@@ -33,3 +33,21 @@ def test_the_suite_output_stays_plain_when_color_is_forced(
         "def test_red():\n    assert 1 == 2\n", encoding="utf-8"
     )
     assert run._is_failing_on_an_assertion(tmp_path)
+
+
+def test_spend_survives_a_failure_after_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def session(
+        *_words: object, **_options: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 0, '{"total_cost_usd": 0.4}', "")
+
+    def broken_grading(*_arguments: object) -> None:
+        raise subprocess.CalledProcessError(1, "git", output="")
+
+    monkeypatch.setattr(run, "_fill_workspace", lambda *_: "revision")
+    monkeypatch.setattr(run.subprocess, "run", session)
+    monkeypatch.setattr(run, "_outcome", broken_grading)
+    case_by_field = {"id": "statement", "prompt": "p", "expected": "fix"}
+    assert run._grade_in(tmp_path, case_by_field, tmp_path) == (False, 0.4)

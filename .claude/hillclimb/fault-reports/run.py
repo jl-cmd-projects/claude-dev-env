@@ -155,6 +155,7 @@ def _reported_cost(session_report: str | bytes | None) -> float:
 def _grade_in(
     workspace: Path, case_by_field: dict[str, str], checkout: Path
 ) -> tuple[bool, float]:
+    session_cost = 0.0
     try:
         fixture_revision = _fill_workspace(workspace, checkout)
         session = subprocess.run(
@@ -174,13 +175,14 @@ def _grade_in(
             timeout=TIMEOUT_SECONDS,
             check=True,
         )
+        session_cost = _reported_cost(session.stdout)
         is_passed = is_pass(
             case_by_field["expected"], _outcome(workspace, fixture_revision)
         )
-        return is_passed, _reported_cost(session.stdout)
+        return is_passed, session_cost
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         logger.error("%s: %s", case_by_field["id"], error)
-        return False, _reported_cost(error.stdout)
+        return False, session_cost or _reported_cost(error.stdout)
 
 
 def _is_note_given(checkout: Path) -> bool:
