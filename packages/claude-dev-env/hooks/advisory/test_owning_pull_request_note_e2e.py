@@ -463,3 +463,13 @@ def test_a_tool_call_compares_the_head_github_holds(
     tool_input = {"owner": "o", "repo": "r", "head": "fork:second-fix", "base": "main"}
     printed = _printed(checkout, monkeypatch, "", listed, tool_input=tool_input)
     assert "#7 (2 of 3)" in printed
+
+
+def test_a_pushed_commit_the_clone_lacks_falls_back_to_the_tracking_branch(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    monkeypatch.setattr(note, "pushed_commit_of", lambda _opening: "0" * 40)
+    tool_input = {"owner": "o", "repo": "r", "head": "old-names", "base": "main"}
+    printed = _printed(checkout, monkeypatch, "", listed, tool_input=tool_input)
+    assert "#7 (1 of 1)" in printed

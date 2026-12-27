@@ -1253,7 +1253,8 @@ def comparison_against_base(
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     if pushed_commit:
-        all_heads = [pushed_commit]
+        is_forked = openings.HEAD_OWNER_SEPARATOR in opening.head
+        all_heads = [pushed_commit] if is_forked else [pushed_commit, f"{remote}/{branch}"]
     elif opening.is_pushed:
         all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
