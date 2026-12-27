@@ -9,7 +9,12 @@ INDEX_TARGET_PATH = ".claude/rules/index.md"
 GUIDE_LINK = "(../docs/rule-guides/fault-reports.md)"
 HOOK_PROBE_PAYLOAD = "{\"prompt\": \"why is the invoice total wrong?\"}"
 NOTE_MARK = "names a fault"
-ALL_SUITE_WORDS = ("-m", "pytest", "-q", "-p", "no:cacheprovider")
+ALL_SUITE_WORDS = ("-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider")
+ASSERTION_FAILURE_PATTERN = r"(?m)^FAILED .* - (assert|AssertionError)"
+PYTEST_FAILED_EXIT_CODE = 1
+PYTEST_COLUMNS = "1000"
+SHIPPED_CONFIG_PREFIX = "~/.claude/"
+FIXTURE_CONFIG_PREFIX = ".claude/"
 HOOK_SOURCE_PATH = "packages/claude-dev-env/hooks/session/tracking_nudge.py"
 SETTINGS_PATH = ".claude/settings.json"
 CASES_FILE_NAME = "cases.json"
@@ -50,7 +55,6 @@ ALL_GIT_INIT_COMMANDS = (
 FIXTURE_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
 ALL_UNTRACKED_PATHS_COMMAND = ("git", "ls-files", "--others", "--exclude-standard")
 ALL_CHANGED_PATHS_COMMAND = ("git", "diff", "--name-only")
-ALL_PROJECT_PATHSPEC_WORDS = ("--", ".", ":!.claude")
 
 ALL_CLAUDE_WORDS = (
     "claude",

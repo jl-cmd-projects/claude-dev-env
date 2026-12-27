@@ -8,6 +8,8 @@ model run, and one that fails or times out counts as a miss.
 """
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,13 +25,14 @@ from fault_eval_support.config.constants import (
     ALL_CLAUDE_WORDS,
     ALL_FIXTURE_TEXT_BY_PATH,
     ALL_GIT_INIT_COMMANDS,
-    ALL_PROJECT_PATHSPEC_WORDS,
     ALL_SUITE_WORDS,
     ALL_TOTAL_CHECK_WORDS,
     ALL_UNTRACKED_PATHS_COMMAND,
+    ASSERTION_FAILURE_PATTERN,
     CASES_FILE_NAME,
     EFFORT_NAME,
     FAULT_SOURCE_PATH,
+    FIXTURE_CONFIG_PREFIX,
     FIXTURE_REVISION_COMMAND,
     GUIDE_LINK,
     GUIDE_SOURCE_PATH,
@@ -41,15 +44,19 @@ from fault_eval_support.config.constants import (
     MAX_BUDGET_USD,
     MODEL_NAME,
     NOTE_MARK,
+    PYTEST_COLUMNS,
+    PYTEST_FAILED_EXIT_CODE,
     REPETITION_COUNT,
     SETTINGS_PATH,
+    SHIPPED_CONFIG_PREFIX,
     TIMEOUT_SECONDS,
 )
 from fault_eval_support.grading import Outcome, is_pass
 
 
 def _fill_workspace(workspace: Path, checkout: Path) -> str:
-    hook_command = f'"{sys.executable}" "{checkout / HOOK_SOURCE_PATH}"'
+    pointer_swap = f"sed -e s,{SHIPPED_CONFIG_PREFIX},{FIXTURE_CONFIG_PREFIX},g"
+    hook_command = f'"{sys.executable}" "{checkout / HOOK_SOURCE_PATH}" | {pointer_swap}'
     hook_entry = {"hooks": [{"type": "command", "command": hook_command}]}
     all_texts = {
         **ALL_FIXTURE_TEXT_BY_PATH,
@@ -80,20 +87,35 @@ def _stdout_of(all_words: tuple[str, ...], workspace: Path) -> str:
 
 
 def _is_passing(all_words: tuple[str, ...], workspace: Path) -> bool:
-    finished = subprocess.run(
+    return _run_python(all_words, workspace).returncode == 0
+
+
+def _is_failing_on_an_assertion(workspace: Path) -> bool:
+    finished = _run_python(ALL_SUITE_WORDS, workspace)
+    return (
+        finished.returncode == PYTEST_FAILED_EXIT_CODE
+        and re.search(ASSERTION_FAILURE_PATTERN, finished.stdout) is not None
+    )
+
+
+def _run_python(
+    all_words: tuple[str, ...], workspace: Path
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, "-B", *all_words],
         cwd=workspace,
         check=False,
+        env={**os.environ, "COLUMNS": PYTEST_COLUMNS},
         capture_output=True,
+        text=True,
     )
-    return finished.returncode == 0
 
 
 def _outcome(workspace: Path, fixture_revision: str) -> Outcome:
     changed_text = _stdout_of(
-        (*ALL_CHANGED_PATHS_COMMAND, fixture_revision, *ALL_PROJECT_PATHSPEC_WORDS),
+        (*ALL_CHANGED_PATHS_COMMAND, fixture_revision),
         workspace,
-    ) + _stdout_of((*ALL_UNTRACKED_PATHS_COMMAND, *ALL_PROJECT_PATHSPEC_WORDS), workspace)
+    ) + _stdout_of(ALL_UNTRACKED_PATHS_COMMAND, workspace)
     all_changed_paths = {
         each_path
         for each_path in changed_text.splitlines()
@@ -108,7 +130,7 @@ def _outcome(workspace: Path, fixture_revision: str) -> Outcome:
         all_changed_paths,
         is_total_right,
         is_suite_green,
-        not _is_passing(ALL_SUITE_WORDS, workspace),
+        _is_failing_on_an_assertion(workspace),
     )
 
 
