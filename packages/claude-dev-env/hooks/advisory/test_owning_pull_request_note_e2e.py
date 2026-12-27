@@ -391,3 +391,23 @@ def test_installed_hook_leaves_no_stuck_list_running(
     while (all_running := _growing_stand_ins(tmp_path)) and time.monotonic() < give_up_at:
         continue
     assert all_running == []
+
+
+def test_note_reads_paths_from_the_repository_root(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    _git(checkout, "config", "diff.relative", "true")
+    try:
+        printed = _printed(checkout / "wide", monkeypatch, "second-fix", listed)
+    finally:
+        _git(checkout, "config", "--unset", "diff.relative")
+    assert "#7 (1 of 1)" in printed
+
+
+def test_a_repository_on_another_host_is_never_listed(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    printed = _printed(checkout, monkeypatch, "second-fix --repo example.com/o/r", listed)
+    assert printed == ""
