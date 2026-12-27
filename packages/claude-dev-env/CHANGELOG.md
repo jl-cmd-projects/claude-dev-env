@@ -1,5 +1,29 @@
 # Changelog
 
+## [8.234.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.233.0...claude-dev-env-v8.234.0) (2026-12-27)
+
+
+### Features
+
+* **hooks:** name open pull requests that share a new one's files ([3a9beb1](https://github.com/jl-cmd-projects/claude-dev-env/commit/3a9beb17eefc76015d46c1e174f4724da109e47b))
+
+
+### Bug Fixes
+
+* **hooks:** compare an owner-prefixed head with the repository's owner ([8f46c32](https://github.com/jl-cmd-projects/claude-dev-env/commit/8f46c32feeb10d997859dad563241b29fa51117f))
+* **hooks:** compare the pushed head, read long file lists and list once in the owner note ([287a8e0](https://github.com/jl-cmd-projects/claude-dev-env/commit/287a8e0212ea8136d41b3ba2fb6f95b4a3f07982))
+* **hooks:** fall back to the tracking branch when the pushed commit is absent ([0c13fc3](https://github.com/jl-cmd-projects/claude-dev-env/commit/0c13fc322d52562671212c58951f0ec294862abc))
+* **hooks:** keep a fork head and an unreadable base from hiding the owner note ([8254b0f](https://github.com/jl-cmd-projects/claude-dev-env/commit/8254b0fc4171b96f208562d9f3ddd9f4b9c4e8e4))
+* **hooks:** keep the owner note on the pushed head and count every listed file ([fc211d2](https://github.com/jl-cmd-projects/claude-dev-env/commit/fc211d212ec7b4406ec5cae75e2366dc7eb84559))
+* **hooks:** list only a plain owner and name repository in the owner note ([2d580a5](https://github.com/jl-cmd-projects/claude-dev-env/commit/2d580a53f23c6b097a470e6ad0b229816dd3d3b7))
+* **hooks:** read repo-root paths and list no other host in the owner note ([87542f8](https://github.com/jl-cmd-projects/claude-dev-env/commit/87542f8c1e64a65c85be8fa304ffe106dfd9e846))
+* **hooks:** use the configured base and read long file lists last in the owner note ([22242d7](https://github.com/jl-cmd-projects/claude-dev-env/commit/22242d74f7a4ddb0977aad73da804396d3877af9))
+
+
+### Tests
+
+* **hooks:** cover a github.com repository written in full ([757bfd3](https://github.com/jl-cmd-projects/claude-dev-env/commit/757bfd303aac7345299cb144303f859056a1e07c))
+
 ## [8.233.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.232.1...claude-dev-env-v8.233.0) (2026-12-27)
 
 
