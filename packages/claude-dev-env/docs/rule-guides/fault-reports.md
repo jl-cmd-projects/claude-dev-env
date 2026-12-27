@@ -17,7 +17,9 @@ Back to the [rules index](../../rules/index.md).
    gh pr list --state open --limit 1000 --json number,headRefName,changedFiles,files --jq '.[] | select(.changedFiles > (.files | length) or any(.files[]; .path == "<path>")) | "\(.number) \(.headRefName) \(.changedFiles)"'
    ```
 
-   The last number is how many files the pull request changes. GitHub lists only 100 of them, so a bigger one is always printed. Fetch its branch and check it with `git diff --name-only origin/<base>...origin/<branch> -- <path>`, where `<base>` is the branch it merges into.
+   The last number is how many files the pull request changes. GitHub lists only 100 of them, so a bigger one is always printed. Read all of its files with `gh api --paginate "repos/<owner>/<repo>/pulls/<number>/files" --jq '.[] | .filename, (.previous_filename // empty)'`.
+
+   A cloud session refuses the list command above. There, list the open numbers with `gh api --paginate "repos/<owner>/<repo>/pulls?state=open&per_page=100" --jq '.[].number'`, and read each one's files the same way.
 
 A question that names a fault, such as "why are the badge numbers black?", is a fault report too. Answer it, then do the steps. Any other question gets only an answer.
 
@@ -37,6 +39,8 @@ A correction of how the agent works follows the [correction lens](correction-len
 
 A check that only reports the fault is half of the repair layer. Use the check and repair steps the pipeline already has before adding one.
 
-Show both layers working: the prevent step on the input that made the fault, and the repair step on the faulty output itself.
+The repository's own rules decide which checks its pipeline may add. Where they forbid one, fix the source, check the finished output once, and tell the user which layer is missing and why.
+
+Show each layer you added working: the prevent step on the input that made the fault, and the repair step on the faulty output itself.
 
 **Enforcement:** `hooks/session/tracking_nudge.py` adds a note and refuses nothing.
