@@ -19,3 +19,4 @@ packages/claude-dev-env/hooks/blocking/test_secret_input_gate.py::test_should_pr
 packages/claude-dev-env/hooks/blocking/test_secret_input_gate.py::test_should_preserve_native_arguments_or_stop_before_execution[edit-powershell]
 packages/claude-dev-env/hooks/blocking/test_secret_input_gate.py::test_should_preserve_native_arguments_or_stop_before_execution[edit-pwsh]
 packages/claude-dev-env/scripts/test_antigravity_hook_bridge.py::test_hook_command_runs_in_a_bash_of_this_system
+packages/claude-dev-env/scripts/test_antigravity_hook_bridge.py::test_hook_past_its_time_limit_ends_with_the_programs_it_started

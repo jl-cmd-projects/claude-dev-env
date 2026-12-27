@@ -23,6 +23,7 @@ _hooks_directory = str(_SCRIPTS_DIR.parent / "hooks")
 if _hooks_directory not in sys.path:
     sys.path.append(_hooks_directory)
 
+from blocking.gate_child_process import close_job, job_holding, stop_child
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
@@ -606,19 +607,28 @@ def _run_hook_command(
         executable, arguments = command[1:].split('"', 1)
         hook_invocation = [executable, *arguments.split()]
     try:
-        completed = subprocess.run(
+        hook = subprocess.Popen(
             hook_invocation,
-            input=json.dumps(all_stdin_fields),
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
             env=process_env,
             cwd=run_cwd,
-            check=False,
+            start_new_session=os.name == "posix",
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
-    return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
+    job = job_holding(hook)
+    try:
+        stdout, stderr = hook.communicate(json.dumps(all_stdin_fields), timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        stop_child(hook, job)
+        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+    finally:
+        close_job(job)
+    return _parse_hook_verdict(stdout, stderr, hook.returncode)
 
 
 def _base_claude_payload(

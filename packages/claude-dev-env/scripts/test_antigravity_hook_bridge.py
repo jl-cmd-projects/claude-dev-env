@@ -8,6 +8,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -1160,6 +1161,13 @@ def test_hook_command_runs_in_a_bash_of_this_system() -> None:
     verdict = bridge._run_hook_command("uname -s >&2; exit 2", 30, {}, None, None)
     assert verdict["decision"] == "deny"
     assert verdict["reason"].startswith("MINGW" if os.name == "nt" else os.uname().sysname)
+
+
+def test_hook_past_its_time_limit_ends_with_the_programs_it_started() -> None:
+    started = time.monotonic()
+    verdict = bridge._run_hook_command("sleep 40; exit 2", 2, {}, None, None)
+    assert verdict["decision"] == "allow"
+    assert time.monotonic() - started < 20
 
 
 @pytest.mark.parametrize("is_git_recorded", [True, False])
