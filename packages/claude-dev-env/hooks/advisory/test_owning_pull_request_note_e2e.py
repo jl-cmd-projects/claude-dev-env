@@ -173,7 +173,9 @@ def test_a_pull_request_below_that_moved_on_is_not_named(
         "isCrossRepository": False,
     }
     command = f"gh pr create --head {head} --base {base} --title t --body b"
-    printed = _printed(checkout, monkeypatch, head, json.dumps([lowest, middle]), command=command)
+    second_middle = {**middle, "number": 10, "baseRefName": "main"}
+    listed = json.dumps([lowest, middle, second_middle])
+    printed = _printed(checkout, monkeypatch, head, listed, command=command)
     assert bool(printed) == is_fork, printed
 
 

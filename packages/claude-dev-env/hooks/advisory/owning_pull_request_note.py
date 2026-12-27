@@ -48,16 +48,20 @@ def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -
 
         new -> #9's branch -> #7's branch -> main    all four
         #9 is in no list                             the new branch and #9's branch
+        the base is a shell variable                 the new branch alone
     """
-    base_by_branch = {
-        each["headRefName"]: each["baseRefName"]
+    all_links = [
+        (each["headRefName"], each["baseRefName"])
         for each in all_requests
         if not each["isCrossRepository"]
-    }
+    ]
     all_own_branches = {branch}
-    while base and base not in all_own_branches:
-        all_own_branches.add(base)
-        base = base_by_branch.get(base, "")
+    all_open_bases = {base} - {"", branch}
+    while all_open_bases:
+        all_own_branches |= all_open_bases
+        all_open_bases = {
+            each_base for each_head, each_base in all_links if each_head in all_open_bases
+        } - all_own_branches
     return all_own_branches
 
 
