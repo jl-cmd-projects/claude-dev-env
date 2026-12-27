@@ -1,8 +1,10 @@
 """Run each case as a headless Claude Code session and grade what it changed.
 
-Usage: ``python run.py <checkout>``. The checkout supplies the prompt hook, and
-its fault report guide when it has one, so the same command grades the base and
-the branch. Each session is a paid model run.
+Usage: ``python run.py <checkout>``. The checkout supplies the prompt hook and,
+when it has one, the rule index line and fault report guide, laid out as the
+install ships them. So the same command grades the base and the branch. It
+first prints whether the hook gives the fault note. Each session is a paid
+model run, and one that fails or times out counts as a miss.
 """
 
 import json
@@ -21,22 +23,31 @@ from fault_eval_support.config.constants import (
     ALL_CLAUDE_WORDS,
     ALL_FIXTURE_TEXT_BY_PATH,
     ALL_GIT_INIT_COMMANDS,
+    ALL_SUITE_WORDS,
     ALL_TOTAL_CHECK_WORDS,
+    ALL_UNTRACKED_PATHS_COMMAND,
     CASES_FILE_NAME,
     EFFORT_NAME,
+    FAULT_SOURCE_PATH,
+    FIXTURE_REVISION_COMMAND,
+    GUIDE_LINK,
     GUIDE_SOURCE_PATH,
     GUIDE_TARGET_PATH,
+    HOOK_PROBE_PAYLOAD,
     HOOK_SOURCE_PATH,
+    INDEX_SOURCE_PATH,
+    INDEX_TARGET_PATH,
     MAX_BUDGET_USD,
     MODEL_NAME,
+    NOTE_MARK,
     REPETITION_COUNT,
     SETTINGS_PATH,
     TIMEOUT_SECONDS,
 )
-from fault_eval_support.grading import is_pass
+from fault_eval_support.grading import Outcome, is_pass
 
 
-def _fill_workspace(workspace: Path, checkout: Path) -> None:
+def _fill_workspace(workspace: Path, checkout: Path) -> str:
     hook_command = f'"{sys.executable}" "{checkout / HOOK_SOURCE_PATH}"'
     hook_entry = {"hooks": [{"type": "command", "command": hook_command}]}
     all_texts = {
@@ -44,6 +55,12 @@ def _fill_workspace(workspace: Path, checkout: Path) -> None:
         SETTINGS_PATH: json.dumps({"hooks": {"UserPromptSubmit": [hook_entry]}}),
     }
     if (checkout / GUIDE_SOURCE_PATH).is_file():
+        index_text = (checkout / INDEX_SOURCE_PATH).read_text(encoding="utf-8")
+        all_texts[INDEX_TARGET_PATH] = "".join(
+            each_line
+            for each_line in index_text.splitlines(keepends=True)
+            if GUIDE_LINK in each_line
+        )
         all_texts[GUIDE_TARGET_PATH] = (checkout / GUIDE_SOURCE_PATH).read_text(
             encoding="utf-8"
         )
@@ -52,27 +69,52 @@ def _fill_workspace(workspace: Path, checkout: Path) -> None:
         (workspace / each_path).write_text(each_text, encoding="utf-8")
     for each_command in ALL_GIT_INIT_COMMANDS:
         subprocess.run(each_command, cwd=workspace, check=True, capture_output=True)
+    return _stdout_of(FIXTURE_REVISION_COMMAND, workspace).strip()
 
 
-def _changed_paths(workspace: Path) -> set[str]:
-    listing = subprocess.run(
-        ALL_CHANGED_PATHS_COMMAND,
+def _stdout_of(all_words: tuple[str, ...], workspace: Path) -> str:
+    return subprocess.run(
+        all_words, cwd=workspace, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def _is_passing(all_words: tuple[str, ...], workspace: Path) -> bool:
+    finished = subprocess.run(
+        [sys.executable, "-B", *all_words],
         cwd=workspace,
-        check=True,
+        check=False,
         capture_output=True,
-        text=True,
     )
-    return {
-        each_line[3:]
-        for each_line in listing.stdout.splitlines()
-        if "__pycache__" not in each_line
+    return finished.returncode == 0
+
+
+def _outcome(workspace: Path, fixture_revision: str) -> Outcome:
+    changed_text = _stdout_of(
+        (*ALL_CHANGED_PATHS_COMMAND[:3], fixture_revision, *ALL_CHANGED_PATHS_COMMAND[3:]),
+        workspace,
+    ) + _stdout_of(ALL_UNTRACKED_PATHS_COMMAND, workspace)
+    all_changed_paths = {
+        each_path
+        for each_path in changed_text.splitlines()
+        if "__pycache__" not in each_path
     }
+    is_total_right = _is_passing(ALL_TOTAL_CHECK_WORDS, workspace)
+    is_suite_green = _is_passing(ALL_SUITE_WORDS, workspace)
+    (workspace / FAULT_SOURCE_PATH).write_text(
+        ALL_FIXTURE_TEXT_BY_PATH[FAULT_SOURCE_PATH], encoding="utf-8"
+    )
+    return Outcome(
+        all_changed_paths,
+        is_total_right,
+        is_suite_green,
+        not _is_passing(ALL_SUITE_WORDS, workspace),
+    )
 
 
 def _grade_case(case_by_field: dict[str, str], checkout: Path) -> tuple[bool, float]:
     workspace = Path(tempfile.mkdtemp(prefix="fault-eval-"))
     try:
-        _fill_workspace(workspace, checkout)
+        fixture_revision = _fill_workspace(workspace, checkout)
         session = subprocess.run(
             [
                 *ALL_CLAUDE_WORDS,
@@ -90,20 +132,26 @@ def _grade_case(case_by_field: dict[str, str], checkout: Path) -> tuple[bool, fl
             timeout=TIMEOUT_SECONDS,
             check=True,
         )
-        total_check = subprocess.run(
-            [sys.executable, "-B", *ALL_TOTAL_CHECK_WORDS],
-            cwd=workspace,
-            check=False,
-            capture_output=True,
-        )
         is_passed = is_pass(
-            case_by_field["expected"],
-            _changed_paths(workspace),
-            total_check.returncode == 0,
+            case_by_field["expected"], _outcome(workspace, fixture_revision)
         )
         return is_passed, json.loads(session.stdout)["total_cost_usd"]
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        sys.stderr.write(f"{case_by_field['id']}: {error}\n")
+        return False, 0.0
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
+
+
+def _is_note_given(checkout: Path) -> bool:
+    probe = subprocess.run(
+        [sys.executable, str(checkout / HOOK_SOURCE_PATH)],
+        input=HOOK_PROBE_PAYLOAD,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return NOTE_MARK in probe.stdout
 
 
 def main() -> int:
@@ -111,6 +159,7 @@ def main() -> int:
     checkout = Path(sys.argv[1]).resolve()
     cases_path = flow_directory / CASES_FILE_NAME
     all_cases = json.loads(cases_path.read_text(encoding="utf-8-sig"))
+    sys.stdout.write(f"fault_note: {_is_note_given(checkout)}\n")
     total_cost = 0.0
     for each_case in all_cases:
         all_outcomes = [

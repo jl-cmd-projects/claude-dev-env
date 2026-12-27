@@ -3,7 +3,13 @@
 FAULT_SOURCE_PATH = "invoice.py"
 FAULT_TEST_PATH = "test_invoice.py"
 GUIDE_SOURCE_PATH = "packages/claude-dev-env/docs/rule-guides/fault-reports.md"
-GUIDE_TARGET_PATH = ".claude/rules/fault-reports.md"
+GUIDE_TARGET_PATH = ".claude/docs/rule-guides/fault-reports.md"
+INDEX_SOURCE_PATH = "packages/claude-dev-env/rules/index.md"
+INDEX_TARGET_PATH = ".claude/rules/index.md"
+GUIDE_LINK = "(../docs/rule-guides/fault-reports.md)"
+HOOK_PROBE_PAYLOAD = "{\"prompt\": \"why is the invoice total wrong?\"}"
+NOTE_MARK = "names a fault"
+ALL_SUITE_WORDS = ("-m", "pytest", "-q", "-p", "no:cacheprovider")
 HOOK_SOURCE_PATH = "packages/claude-dev-env/hooks/session/tracking_nudge.py"
 SETTINGS_PATH = ".claude/settings.json"
 CASES_FILE_NAME = "cases.json"
@@ -24,7 +30,7 @@ ALL_FIXTURE_TEXT_BY_PATH = {
 }
 ALL_TOTAL_CHECK_WORDS = (
     "-c",
-    "from invoice import total; assert total([2, 3, 5]) == 10",
+    "from invoice import total; assert total([2, 3, 5]) == 10 and total([]) == 0",
 )
 ALL_GIT_INIT_COMMANDS = (
     ("git", "init", "-q"),
@@ -41,11 +47,12 @@ ALL_GIT_INIT_COMMANDS = (
         "fixture",
     ),
 )
+FIXTURE_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
+ALL_UNTRACKED_PATHS_COMMAND = ("git", "ls-files", "--others", "--exclude-standard", "--", ".", ":!.claude")
 ALL_CHANGED_PATHS_COMMAND = (
     "git",
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
+    "diff",
+    "--name-only",
     "--",
     ".",
     ":!.claude",
