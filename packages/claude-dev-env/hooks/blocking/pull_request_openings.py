@@ -28,6 +28,7 @@ from blocking.merge_review_gate_parts.open_request import (
 )
 from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
 from blocking.merge_review_gate_parts.settled_steps import with_launcher_home_written
+from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import (
@@ -84,6 +85,7 @@ class Opening:
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
         is_body_read: False when the call sends a body the hook cannot read.
+        is_head_read: False when the call names the head with a shell variable.
     """
 
     repository: str
@@ -95,6 +97,7 @@ class Opening:
     is_readable: bool = True
     is_pushed: bool = False
     is_body_read: bool = True
+    is_head_read: bool = True
 
 
 class ScriptQuoting(Enum):
@@ -907,6 +910,7 @@ def _opening(
         body=body or "",
         folder=folder,
         is_body_read=body is not None,
+        is_head_read=bool(head) or not all_fields.get("head"),
     )
 
 
@@ -1225,7 +1229,9 @@ def _open_request(opening: Opening, remote: str, branch: str) -> OpenRequest:
     )
 
 
-def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
+def comparison_against_base(
+    opening: Opening, all_diff_words: Iterable[str], pushed_commit: str | None = None
+) -> Comparison | None:
     """Return the first nonempty ``git diff`` of the pull request, or None when git can read none.
 
     ::
@@ -1239,6 +1245,7 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
     Args:
         opening: The pull request.
         all_diff_words: The diff command without its range.
+        pushed_commit: The commit GitHub holds for the head, read in place of the tracking ref.
     """
     remote = base_remote(opening)
     if not remote:
@@ -1246,7 +1253,12 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
     branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
-    if opening.is_pushed:
+    if pushed_commit:
+        is_forked = openings.HEAD_OWNER_SEPARATOR in opening.head
+        verify_words = (*owning.ALL_VERIFY_COMMIT_WORDS, pushed_commit + owning.COMMIT_SUFFIX)
+        is_local = read(verify_words, opening.folder, None) is not None
+        all_heads = [pushed_commit] if is_forked or is_local else [f"{remote}/{branch}"]
+    elif opening.is_pushed:
         all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
     for each_base, each_head in product(all_bases, all_heads):
@@ -1312,3 +1324,35 @@ def _first_change(
             return diff
         is_read = is_read or diff is not None
     return "" if is_read else None
+
+
+def pushed_commit_of(opening: Opening) -> str | None:
+    """Return the commit GitHub holds for a pushed opening's head, or None when none is read.
+
+    A ``user:branch`` head is read in the fork of ``user``.
+
+    Args:
+        opening: The pull request.
+    """
+    if not (opening.is_pushed and opening.head):
+        return None
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
+    request = _open_request(opening, base_remote(opening), branch)
+    tool_call = ToolOpenCall(
+        owner=request.owner, repo=request.repo, branch=opening.head, folder=opening.folder
+    )
+    pushed_request = open_request_for(tool_call)
+    is_forked = openings.HEAD_OWNER_SEPARATOR in opening.head
+    if is_forked and not pushed_request.is_head_read_on_github:
+        return None
+    return pushed_request.head
+
+
+def repository_owner_of(opening: Opening) -> str:
+    """Return who owns the repository a pull request opens on, or "" when git names none.
+
+    Args:
+        opening: The pull request.
+    """
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
+    return _open_request(opening, base_remote(opening), branch).owner

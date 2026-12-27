@@ -89,4 +89,8 @@ def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks
             script_relative_path="blocking/pull_request_judge.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
+        BashHostedHookEntry(
+            script_relative_path="advisory/owning_pull_request_note.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
     )

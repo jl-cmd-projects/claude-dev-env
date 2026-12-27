@@ -43,4 +43,4 @@ The repository's own rules decide which checks its pipeline may add. Where they 
 
 Show each layer you added working: the prevent step on the input that made the fault, and the repair step on the faulty output itself.
 
-**Enforcement:** `hooks/session/tracking_nudge.py` adds a note and refuses nothing.
+**Enforcement:** `hooks/session/tracking_nudge.py` and `hooks/advisory/owning_pull_request_note.py` add notes and refuse nothing.

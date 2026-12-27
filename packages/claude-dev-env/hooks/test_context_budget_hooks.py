@@ -35,6 +35,8 @@ UNMEASURED_REASON_BY_SCRIPT = {
     "blocking/wakeup_cap_gate.py": "emits one fixed-template line only when it rewrites a wake delay",
     "blocking/artifact_current_page_gate.py": "emits one fixed republish note only after a "
     "Playwright render of the page, which the measuring run has no browser for",
+    "advisory/owning_pull_request_note.py": "emits one fixed-template line naming at most three open "
+    "pull requests, which the measuring run has no GitHub answer for",
 }
 
 
