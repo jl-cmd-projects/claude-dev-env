@@ -75,7 +75,7 @@ def _changed_files(name_status: str) -> list[set[str]]:
     ::
 
         a.py edited                -> {a.py}
-        old.py moved to new.py     -> {old.py, new.py}, one file
+        git mv old.py new.py       -> {old.py, new.py}, one file
     """
     all_fields = iter(name_status.split(size.FIELD_END))
     all_files = []

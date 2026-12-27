@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextvars import copy_context
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -365,7 +366,8 @@ def test_every_list_ends_before_the_whole_check_does(
     monkeypatch.setattr(note, "child_stdout", child_stdout)
     monkeypatch.setattr(note, "answer_within_allowance", answer)
     tool_input = {"command": "gh pr create --title t --body b"}
-    note.owning_note({"tool_name": "Bash", "cwd": str(checkout), "tool_input": tool_input})
+    all_hook_fields = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": tool_input}
+    copy_context().run(note.owning_note, all_hook_fields)
     assert all_list_ends == expected_list_ends
     assert max(all_list_ends, default=0) + KILL_GRACE_SECONDS <= owning.NOTE_SECONDS
 
