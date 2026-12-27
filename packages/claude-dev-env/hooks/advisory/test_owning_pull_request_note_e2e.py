@@ -520,3 +520,13 @@ def test_no_file_list_is_read_for_a_pull_request_that_cannot_be_named(
     release = _request(checkout, headRefName="release-please--branches--main", files=all_listed)
     _printed(checkout, monkeypatch, "second-fix", json.dumps([release]), all_calls=all_calls)
     assert not [each for each in all_calls if "api" in each]
+
+
+def test_a_fork_head_does_not_claim_the_branches_above_its_bare_name(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    above = _request(checkout, baseRefName="second-fix", headRefOid="0" * 40)
+    printed = _printed(
+        checkout, monkeypatch, "alice:second-fix --repo o/r", json.dumps([above]), "o/r"
+    )
+    assert "#7 (1 of 1)" in printed

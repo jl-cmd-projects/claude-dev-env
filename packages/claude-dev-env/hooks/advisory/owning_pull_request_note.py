@@ -13,7 +13,6 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,6 @@ from blocking.gate_run_reads import (
     read_allowance,
     started_read_deadlines,
 )
-from blocking.merge_review_gate_parts.open_request import merge_base_setting
 from blocking.pull_request_openings import (
     Opening,
     all_openings,
@@ -38,6 +36,7 @@ from blocking.pull_request_openings import (
     read,
 )
 from hooks_constants import owning_pull_request_constants as owning
+from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import REPOSITORY_OPTION
 from hooks_constants.hook_specific_output_keys import HOOK_EVENT_NAME_KEY, HOOK_SPECIFIC_OUTPUT_KEY
@@ -210,8 +209,6 @@ def _all_owner_texts(
         return
     if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
         return
-    if not (opening.base or opening.is_pushed):
-        opening = replace(opening, base=merge_base_setting(branch, opening.folder) or "")
     pushed_commit = pushed_commit_of(opening)
     is_forked = size.HEAD_OWNER_SEPARATOR in opening.head
     if opening.is_pushed and is_forked and pushed_commit is None:
@@ -228,7 +225,11 @@ def _all_owner_texts(
     if recent is None:
         return
     all_recent_commits = set(recent.split())
-    all_own_branches = _own_stack(branch, opening.base, request_by_number.values())
+    head_owner = opening.head.rpartition(size.HEAD_OWNER_SEPARATOR)[0]
+    repository_owner = opening.repository.partition(openings.NAME_SEPARATOR)[0]
+    is_other_owner = head_owner and head_owner.casefold() != repository_owner.casefold()
+    local_branch = "" if is_other_owner else branch
+    all_own_branches = _own_stack(local_branch, opening.base, request_by_number.values())
     all_candidates = [
         each_request
         for each_request in request_by_number.values()
