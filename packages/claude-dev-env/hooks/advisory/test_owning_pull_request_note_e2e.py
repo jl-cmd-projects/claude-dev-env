@@ -217,6 +217,14 @@ def test_a_head_named_by_a_shell_variable_gives_no_note(
     assert _printed(checkout, monkeypatch, '"$B"', listed) == ""
 
 
+def test_a_pull_request_above_the_new_one_is_not_named(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = _request(checkout, headRefName="child", baseRefName="second-fix")
+    grandchild = {**child, "number": 8, "headRefName": "grandchild", "baseRefName": "child"}
+    assert _printed(checkout, monkeypatch, "second-fix", json.dumps([child, grandchild])) == ""
+
+
 def test_an_owner_of_two_new_pull_requests_is_named_once(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

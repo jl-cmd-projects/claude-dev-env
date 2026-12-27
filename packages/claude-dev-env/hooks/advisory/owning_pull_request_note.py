@@ -40,28 +40,33 @@ from hooks_constants.pieces_per_level_note_constants import (
 from hooks_constants.pre_tool_use_context_runner import run_context_hook
 
 
+def _reached(branch: str, all_links: list[tuple[str, str]]) -> set[str]:
+    all_reached: set[str] = set()
+    all_open = {branch} - {""}
+    while all_open:
+        all_reached |= all_open
+        all_open = {each_end for each_start, each_end in all_links if each_start in all_open}
+        all_open -= all_reached
+    return all_reached
+
+
 def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -> set[str]:
-    """Return the new branch and every branch below it that the listed pull requests reach.
+    """Return the new branch and every branch below or above it that the listed pull requests reach.
 
     ::
 
         new -> #9's branch -> #7's branch -> main    all four
+        #8's branch -> new -> main                   all three
         #9 is in no list                             the new branch and #9's branch
-        the base is a shell variable                 the new branch alone
+        the base is a shell variable                 the new branch and those above it
     """
-    all_links = [
+    all_links_down = [
         (each["headRefName"], each["baseRefName"])
         for each in all_requests
         if not each["isCrossRepository"]
     ]
-    all_own_branches = {branch}
-    all_open_bases = {base} - {"", branch}
-    while all_open_bases:
-        all_own_branches |= all_open_bases
-        all_open_bases = {
-            each_base for each_head, each_base in all_links if each_head in all_open_bases
-        } - all_own_branches
-    return all_own_branches
+    all_links_up = [(each_base, each_head) for each_head, each_base in all_links_down]
+    return _reached(base, all_links_down) | _reached(branch, all_links_up)
 
 
 def _changed_files(name_status: str) -> list[set[str]]:
