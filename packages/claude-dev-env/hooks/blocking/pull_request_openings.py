@@ -84,6 +84,7 @@ class Opening:
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
         is_body_read: False when the call sends a body the hook cannot read.
+        is_head_read: False when the call names the head with a shell variable.
     """
 
     repository: str
@@ -95,6 +96,7 @@ class Opening:
     is_readable: bool = True
     is_pushed: bool = False
     is_body_read: bool = True
+    is_head_read: bool = True
 
 
 class ScriptQuoting(Enum):
@@ -907,6 +909,7 @@ def _opening(
         body=body or "",
         folder=folder,
         is_body_read=body is not None,
+        is_head_read=bool(head) or not all_fields.get("head"),
     )
 
 

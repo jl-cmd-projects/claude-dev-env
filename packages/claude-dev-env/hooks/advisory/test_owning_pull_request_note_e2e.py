@@ -73,6 +73,7 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _branch(folder, "half-new", "origin/main", ["badge.py", "a.py"])
     _branch(folder, "release-please--branches--main", "origin/main", ["badge.py"])
     _branch(folder, "wide", "origin/main", ["a.py", "b.py", "c.py"])
+    (folder / "wide").mkdir()
     _branch(folder, "panel-colors", "origin/main", ["badge.py"])
     _branch(folder, "on-panel-colors", "panel-colors", ["badge.py"])
     _branch(folder, "second-floor", "on-panel-colors", ["badge.py"])
@@ -192,6 +193,14 @@ def test_unreadable_commit_list_gives_no_note(
 ) -> None:
     monkeypatch.setattr(note, "read", lambda *_all_values: None)
     assert _printed(checkout, monkeypatch, "second-fix", json.dumps([_request(checkout)])) == ""
+
+
+def test_a_head_named_by_a_shell_variable_gives_no_note(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout, files=[{"path": "a.py"}, {"path": "b.py"}])])
+    assert "#7 (2 of 3)" in _printed(checkout, monkeypatch, "wide", listed)
+    assert _printed(checkout, monkeypatch, '"$B"', listed) == ""
 
 
 def test_note_uses_the_oldest_list_when_the_other_two_are_cut_off(

@@ -66,9 +66,11 @@ def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -
 
 
 def _all_owner_texts(opening: Opening) -> Iterator[str]:
+    if not (opening.is_readable and opening.is_head_read):
+        return
     named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
     branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
-    if not opening.is_readable or branch.startswith(size.RELEASE_BRANCH_PREFIX):
+    if branch.startswith(size.RELEASE_BRANCH_PREFIX):
         return
     all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
     all_list_words = (*owning.ALL_OPEN_LIST_WORDS, *all_repository_words)
@@ -108,7 +110,7 @@ def _all_owner_texts(opening: Opening) -> Iterator[str]:
             all_matches.append((len(all_held_paths), each_request))
     if not all_matches:
         return
-    recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head), opening.folder, None)
+    recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head, "--"), opening.folder, None)
     if recent is None:
         return
     all_recent_commits = set(recent.split())
@@ -151,6 +153,7 @@ def owning_note(all_hook_fields: dict[str, object]) -> dict[str, object] | None:
         most of its files are in open #7 and #9        -> a note naming both, most files first
         half or fewer of its files in any one          -> None
         #7 is its own branch, or it is stacked on #7   -> None
+        its head is a shell variable                   -> None
         no usable answer inside NOTE_SECONDS           -> None
 
     Lock files do not count. Release pull requests get no note and are never named.
