@@ -203,6 +203,17 @@ def test_a_head_named_by_a_shell_variable_gives_no_note(
     assert _printed(checkout, monkeypatch, '"$B"', listed) == ""
 
 
+def test_an_owner_of_two_new_pull_requests_is_named_once(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create = "gh pr create --head {} --base main --title t --body b"
+    command = f"{create.format('second-fix')} && {create.format('half-new')}"
+    all_files = [{"path": "badge.py"}, {"path": "a.py"}]
+    listed = json.dumps([_request(checkout, files=all_files)])
+    printed = _printed(checkout, monkeypatch, "", listed, command=command)
+    assert printed.count("#7") == 1, printed
+
+
 def test_note_uses_the_oldest_list_when_the_other_two_are_cut_off(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

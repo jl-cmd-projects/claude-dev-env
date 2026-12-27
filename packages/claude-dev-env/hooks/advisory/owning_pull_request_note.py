@@ -13,7 +13,6 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +64,7 @@ def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -
     return all_own_branches
 
 
-def _all_owner_texts(opening: Opening) -> Iterator[str]:
+def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
     if not (opening.is_readable and opening.is_head_read):
         return
     named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
@@ -129,20 +128,25 @@ def _all_owner_texts(opening: Opening) -> Iterator[str]:
             all_owner_tips.update((read(all_tip_words, opening.folder, None) or "").split())
         if all_owner_tips & all_recent_commits:
             continue
-        yield owning.OWNER_TEMPLATE.format(
-            number=each_request["number"], held_count=each_held_count, path_count=len(all_paths)
+        number = each_request["number"]
+        yield (
+            number,
+            owning.OWNER_TEMPLATE.format(
+                number=number, held_count=each_held_count, path_count=len(all_paths)
+            ),
         )
 
 
 def _owner_text(all_hook_fields: dict[str, object]) -> str:
     started_at = time.monotonic() + owning.READ_SECONDS - ReadSlice.FOLLOWUP.value
     started_read_deadlines.set(ReadDeadlines(time.monotonic, started_at))
-    all_owner_texts = (
-        each_text
-        for each_opening in all_openings(all_hook_fields)
-        for each_text in _all_owner_texts(each_opening)
-    )
-    return owning.NAME_SEPARATOR.join(islice(all_owner_texts, owning.MOST_OWNERS_NAMED))
+    text_by_number: dict[int, str] = {}
+    for each_opening in all_openings(all_hook_fields):
+        for each_number, each_text in _all_owner_texts(each_opening):
+            text_by_number.setdefault(each_number, each_text)
+            if len(text_by_number) == owning.MOST_OWNERS_NAMED:
+                return owning.NAME_SEPARATOR.join(text_by_number.values())
+    return owning.NAME_SEPARATOR.join(text_by_number.values())
 
 
 def owning_note(all_hook_fields: dict[str, object]) -> dict[str, object] | None:
