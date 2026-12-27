@@ -94,7 +94,7 @@ def _all_owner_texts(opening: Opening) -> Iterator[str]:
         is_fork = each_request["isCrossRepository"]
         if owner_branch.startswith(size.RELEASE_BRANCH_PREFIX):
             continue
-        if owner_branch == branch and not is_fork:
+        if owner_branch in (branch, opening.base) and not is_fork:
             continue
         all_owner_tips = {each_request["headRefOid"]}
         if not is_fork:

@@ -73,7 +73,12 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _branch(folder, "half-new", "origin/main", ["badge.py", "a.py"])
     _branch(folder, "release-please--branches--main", "origin/main", ["badge.py"])
     _branch(folder, "wide", "origin/main", ["a.py", "b.py", "c.py"])
-    for each_name in ("badge-colors", "stacked", "second-fix"):
+    _branch(folder, "panel-colors", "origin/main", ["badge.py"])
+    _branch(folder, "on-panel-colors", "panel-colors", ["badge.py"])
+    _git(folder, "switch", "panel-colors")
+    _git(folder, "commit", "--allow-empty", "-m", "the parent moves on")
+    _git(folder, "switch", "wide")
+    for each_name in ("badge-colors", "stacked", "second-fix", "panel-colors"):
         _git(folder, "update-ref", f"refs/remotes/origin/{each_name}", each_name)
         _git(folder, "branch", "-D", each_name)
     return folder
@@ -144,6 +149,21 @@ def test_note_names_the_open_pull_request_that_holds_most_files(
         hook_output = json.loads(printed)["hookSpecificOutput"]
         assert set(hook_output) == {"hookEventName", "additionalContext"}
         assert "#7 (1 of 1)" in hook_output["additionalContext"]
+
+
+@pytest.mark.parametrize("is_fork", [False, True])
+def test_a_parent_that_moved_on_is_not_named_to_its_own_child(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, is_fork: bool
+) -> None:
+    parent_tip = _git(checkout, "rev-parse", "origin/panel-colors")
+    parent = _request(
+        checkout, headRefName="panel-colors", headRefOid=parent_tip, isCrossRepository=is_fork
+    )
+    command = "gh pr create --head on-panel-colors --base panel-colors --title t --body b"
+    printed = _printed(
+        checkout, monkeypatch, "on-panel-colors", json.dumps([parent]), command=command
+    )
+    assert bool(printed) == is_fork, printed
 
 
 @pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
