@@ -21,7 +21,7 @@ ALL_OPEN_LIST_WORDS = (
 )
 ALL_LIST_ORDERS = ((), ("--search", "sort:updated-desc"), ("--search", "sort:created-asc"))
 ALL_RECENT_COMMIT_WORDS = ("git", "rev-list", "--max-count=1000")
-ALL_ORIGIN_TIP_WORDS = ("git", "rev-parse", "--verify", "--quiet")
+ALL_ORIGIN_TIP_WORDS = ("git", "for-each-ref", "--format=%(objectname)")
 ORIGIN_REF_PREFIX = "refs/remotes/origin/"
 HELD_SHARE_DIVISOR = 2
 MOST_OWNERS_NAMED = 3

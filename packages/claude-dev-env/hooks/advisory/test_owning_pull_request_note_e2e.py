@@ -192,11 +192,21 @@ def test_unusable_github_answer_gives_no_note(
     assert _printed(checkout, monkeypatch, "second-fix", listed) == ""
 
 
-def test_unreadable_commit_list_gives_no_note(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("failed_word", ["rev-list", "for-each-ref", "--show-current"])
+def test_a_failed_git_answer_gives_no_note(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, failed_word: str
 ) -> None:
-    monkeypatch.setattr(note, "read", lambda *_all_values: None)
-    assert _printed(checkout, monkeypatch, "second-fix", json.dumps([_request(checkout)])) == ""
+    read = note.read
+
+    def read_all_but_one(all_words: tuple[str, ...], *all_values: object) -> str | None:
+        return None if failed_word in all_words else read(all_words, *all_values)
+
+    all_files = [{"path": each_path} for each_path in ("a.py", "b.py", "c.py")]
+    listed = json.dumps([_request(checkout, files=all_files)])
+    command = "gh pr create --base main --title t --body b"
+    assert "#7 (3 of 3)" in _printed(checkout, monkeypatch, "", listed, command=command)
+    monkeypatch.setattr(note, "read", read_all_but_one)
+    assert _printed(checkout, monkeypatch, "", listed, command=command) == ""
 
 
 def test_a_head_named_by_a_shell_variable_gives_no_note(

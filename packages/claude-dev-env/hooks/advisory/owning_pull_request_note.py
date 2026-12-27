@@ -86,7 +86,9 @@ def _changed_files(name_status: str) -> list[set[str]]:
 def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
     if not (opening.is_readable and opening.is_head_read):
         return
-    named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
+    named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None)
+    if named_head is None:
+        return
     branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
     if branch.startswith(size.RELEASE_BRANCH_PREFIX):
         return
@@ -141,7 +143,10 @@ def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
         all_owner_tips = {each_request["headRefOid"]}
         if not is_fork:
             all_tip_words = (*owning.ALL_ORIGIN_TIP_WORDS, owning.ORIGIN_REF_PREFIX + owner_branch)
-            all_owner_tips.update((read(all_tip_words, opening.folder, None) or "").split())
+            origin_tip = read(all_tip_words, opening.folder, None)
+            if origin_tip is None:
+                continue
+            all_owner_tips.update(origin_tip.split())
         if all_owner_tips & all_recent_commits:
             continue
         number = each_request["number"]
