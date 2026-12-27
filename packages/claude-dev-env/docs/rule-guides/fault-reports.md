@@ -14,8 +14,10 @@ Back to the [rules index](../../rules/index.md).
 4. **Put each change where its code lives.** List the open pull requests that hold the file with the command below. When one holds the code and the change is the same piece of work, commit to its branch, in a worktree on that branch. Open a new pull request for wholly new code or a separate slice. Each layer can have a different owner.
 
    ```bash
-   gh pr list --state open --limit 1000 --json number,headRefName,files --jq '.[] | select(any(.files[]; .path == "<path>")) | "\(.number) \(.headRefName)"'
+   gh pr list --state open --limit 1000 --json number,headRefName,changedFiles,files --jq '.[] | select(.changedFiles > (.files | length) or any(.files[]; .path == "<path>")) | "\(.number) \(.headRefName) \(.changedFiles)"'
    ```
+
+   The last number is how many files the pull request changes. GitHub lists only 100 of them, so a bigger one is always printed. Fetch its branch and check it with `git diff --name-only origin/<base>...origin/<branch> -- <path>`, where `<base>` is the branch it merges into.
 
 A question that names a fault, such as "why are the badge numbers black?", is a fault report too. Answer it, then do the steps. Any other question gets only an answer.
 
