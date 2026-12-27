@@ -405,9 +405,10 @@ def test_note_reads_paths_from_the_repository_root(
     assert "#7 (1 of 1)" in printed
 
 
+@pytest.mark.parametrize("repository", ["example.com/o/r", "git@example.com:o/r"])
 def test_a_repository_on_another_host_is_never_listed(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, repository: str
 ) -> None:
     listed = json.dumps([_request(checkout)])
-    printed = _printed(checkout, monkeypatch, "second-fix --repo example.com/o/r", listed)
+    printed = _printed(checkout, monkeypatch, f"second-fix --repo {repository}", listed)
     assert printed == ""

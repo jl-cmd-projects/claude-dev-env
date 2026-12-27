@@ -7,7 +7,7 @@ LIST_SECONDS = 12
 READ_SECONDS = 14
 OPENING_WORD_PATTERN = re.compile(r"create|workflow|dispatch|(?:\b|\\[nrt])new\b", re.IGNORECASE)
 ALL_CHANGED_PATH_WORDS = ("git", "diff", "--name-status", "--find-renames", "--no-relative", "-z")
-MOST_REPOSITORY_SEPARATORS = 1
+REPOSITORY_SLUG_PATTERN = re.compile(r"[\w.-]+/[\w.-]+")
 RENAMED_STATUS_LETTER = "R"
 ALL_OPEN_LIST_WORDS = (
     "gh",

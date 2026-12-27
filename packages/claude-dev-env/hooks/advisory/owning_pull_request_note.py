@@ -30,7 +30,6 @@ from blocking.gate_run_reads import (
 )
 from blocking.pull_request_openings import Opening, all_openings, comparison_against_base, read
 from hooks_constants import owning_pull_request_constants as owning
-from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import REPOSITORY_OPTION
 from hooks_constants.hook_specific_output_keys import HOOK_EVENT_NAME_KEY, HOOK_SPECIFIC_OUTPUT_KEY
@@ -98,7 +97,7 @@ def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
     branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
     if branch.startswith(size.RELEASE_BRANCH_PREFIX):
         return
-    if opening.repository.count(openings.NAME_SEPARATOR) > owning.MOST_REPOSITORY_SEPARATORS:
+    if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
         return
     all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
     all_list_words = (*owning.ALL_OPEN_LIST_WORDS, *all_repository_words)
