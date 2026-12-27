@@ -26,6 +26,7 @@ from fault_eval_support.config.constants import (
     ALL_FIXTURE_REVISION_COMMAND,
     ALL_FIXTURE_TEXT_BY_PATH,
     ALL_GIT_INIT_COMMANDS,
+    ALL_SUITE_VARIABLES,
     ALL_SUITE_WORDS,
     ALL_TOTAL_CHECK_WORDS,
     ALL_UNTRACKED_PATHS_COMMAND,
@@ -44,7 +45,6 @@ from fault_eval_support.config.constants import (
     MAX_BUDGET_USD,
     MODEL_NAME,
     NOTE_MARK,
-    PYTEST_COLUMNS,
     PYTEST_FAILED_EXIT_CODE,
     REPETITION_COUNT,
     SETTINGS_PATH,
@@ -109,7 +109,7 @@ def _run_python(
         [sys.executable, "-B", *all_words],
         cwd=workspace,
         check=False,
-        env={**os.environ, "COLUMNS": PYTEST_COLUMNS},
+        env={**os.environ, **ALL_SUITE_VARIABLES},
         capture_output=True,
         text=True,
     )
@@ -145,6 +145,13 @@ def _grade_case(case_by_field: dict[str, str], checkout: Path) -> tuple[bool, fl
         return _grade_in(Path(workspace_name), case_by_field, checkout)
 
 
+def _reported_cost(session_report: str | bytes | None) -> float:
+    try:
+        return json.loads(session_report or "{}").get("total_cost_usd", 0.0)
+    except json.JSONDecodeError:
+        return 0.0
+
+
 def _grade_in(
     workspace: Path, case_by_field: dict[str, str], checkout: Path
 ) -> tuple[bool, float]:
@@ -170,10 +177,10 @@ def _grade_in(
         is_passed = is_pass(
             case_by_field["expected"], _outcome(workspace, fixture_revision)
         )
-        return is_passed, json.loads(session.stdout)["total_cost_usd"]
+        return is_passed, _reported_cost(session.stdout)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         logger.error("%s: %s", case_by_field["id"], error)
-        return False, 0.0
+        return False, _reported_cost(error.stdout)
 
 
 def _is_note_given(checkout: Path) -> bool:
