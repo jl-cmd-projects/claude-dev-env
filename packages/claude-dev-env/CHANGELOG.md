@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.0...claude-dev-env-v8.234.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **hooks:** let the desktop app session through from its Claude-Data runtime folder ([#3383](https://github.com/jl-cmd-projects/claude-dev-env/issues/3383)) ([799d11c](https://github.com/jl-cmd-projects/claude-dev-env/commit/799d11c470869cb23bc303ce805a99799794fb2f))
+
 ## [8.234.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.233.0...claude-dev-env-v8.234.0) (2026-12-27)
 
 
