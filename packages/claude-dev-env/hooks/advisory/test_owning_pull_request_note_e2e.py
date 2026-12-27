@@ -27,7 +27,7 @@ from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_openings_constants as openings
 start_program = subprocess.Popen.__init__
 def start_stand_in(self, all_words, *all_values, **all_options):
-    if all_words[0] == "gh":
+    if pathlib.Path(all_words[0]).stem == "gh":
         stand_in_path = pathlib.Path(__file__).with_name("gh.py")
         all_words = [sys.executable, "-I", str(stand_in_path), *all_words[1:]]
     start_program(self, all_words, *all_values, **all_options)
@@ -299,6 +299,7 @@ def test_installed_hook_leaves_no_stuck_list_running(
 ) -> None:
     printed = _installed_note_output(checkout, monkeypatch, tmp_path, STUCK_LIST, "", command)
     assert printed == ""
+    assert list(tmp_path.glob("*.ticks"))
     give_up_at = time.monotonic() + 60
     while (all_running := _growing_stand_ins(tmp_path)) and time.monotonic() < give_up_at:
         continue
