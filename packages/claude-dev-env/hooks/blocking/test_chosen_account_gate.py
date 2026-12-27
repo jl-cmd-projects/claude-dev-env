@@ -49,6 +49,21 @@ MARKS = st.dictionaries(
 ).filter(lambda all_marks: not all_marks.get("CLAUDE_CONFIG_DIR", "").strip())
 
 
+@pytest.mark.parametrize(
+    "runtime_path",
+    [
+        SESSION.path,
+        "c:/users/a/appdata/local/claude-data/claude_pzs8sxrjxfjjc/claude-code/2.1/x/claude.exe",
+    ],
+)
+def test_the_desktop_app_session_passes_from_either_data_folder(runtime_path: str) -> None:
+    session = Program(runtime_path, SESSION.all_arguments)
+    assert is_account_chosen(
+        {"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, [session, DESKTOP, EXPLORER]
+    )
+    assert not is_account_chosen({}, [session, session, DESKTOP, EXPLORER])
+
+
 @given(MARKS, OWN_PATHS, ARGUMENTS, SHELLS, SOME_SHELLS, st.sampled_from([SESSION, DESKTOP]))
 def test_no_run_under_a_session_starts_without_an_account(
     all_marks: dict[str, str],
