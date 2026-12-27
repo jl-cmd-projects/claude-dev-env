@@ -17,7 +17,7 @@ Back to the [rules index](../../rules/index.md).
    gh pr list --state open --limit 1000 --json number,headRefName,changedFiles,files --jq '.[] | select(.changedFiles > (.files | length) or any(.files[]; .path == "<path>")) | "\(.number) \(.headRefName) \(.changedFiles)"'
    ```
 
-   The last number is how many files the pull request changes. GitHub lists only 100 of them, so a bigger one is always printed. Read all of its files with `gh api --paginate "repos/<owner>/<repo>/pulls/<number>/files" --jq '.[] | .filename, (.previous_filename // empty)'`.
+   The last number is how many files the pull request changes. GitHub lists only 100 of them, so a bigger one is always printed. The list names new paths only, so when nothing matches a file that may have moved, check the likely ones with the call below. Read all of its files with `gh api --paginate "repos/<owner>/<repo>/pulls/<number>/files" --jq '.[] | .filename, (.previous_filename // empty)'`.
 
    A cloud session refuses the list command above. There, list the open numbers with `gh api --paginate "repos/<owner>/<repo>/pulls?state=open&per_page=100" --jq '.[].number'`, and read each one's files the same way.
 

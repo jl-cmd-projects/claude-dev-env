@@ -64,7 +64,7 @@ from hooks_constants.session_title_constants import (
 )
 from hooks_constants.once_per_session_constants import SESSION_ID_KEY
 from hooks_constants.reply_findings_constants import REPLY_NOTES_LEAD
-from once_per_session import claim_first_showing
+from once_per_session import claim_first_showings
 from reply_findings import take_reply_notes
 from open_task_asks import is_ask, is_question_only, prompt_without_reminders
 
@@ -112,14 +112,13 @@ def ask_tracking_context(prompt_text: str, all_hook_fields: Mapping[str, object]
     compaction.
     """
     is_work = is_ask(prompt_text)
-    all_notes = []
-    if is_work and claim_first_showing(TASK_LIST_NUDGE_ONCE_MARKER_NAME, all_hook_fields):
-        all_notes.append(TASK_LIST_NUDGE)
-    if (is_work or is_question_only(prompt_without_reminders(prompt_text))) and claim_first_showing(
-        FAULT_NOTE_ONCE_MARKER_NAME, all_hook_fields
-    ):
-        all_notes.append(FAULT_NOTE)
-    return WORD_SEPARATOR.join(all_notes) or None
+    note_by_marker = {}
+    if is_work:
+        note_by_marker[TASK_LIST_NUDGE_ONCE_MARKER_NAME] = TASK_LIST_NUDGE
+    if is_work or is_question_only(prompt_without_reminders(prompt_text)):
+        note_by_marker[FAULT_NOTE_ONCE_MARKER_NAME] = FAULT_NOTE
+    all_due_markers = claim_first_showings(list(note_by_marker), all_hook_fields)
+    return WORD_SEPARATOR.join(note_by_marker[each_marker] for each_marker in all_due_markers) or None
 
 
 def main() -> int:
