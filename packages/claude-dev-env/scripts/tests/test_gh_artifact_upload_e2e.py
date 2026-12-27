@@ -96,7 +96,7 @@ def test_upload_command_moves_to_a_new_release_when_the_first_is_full(
         json.dumps({"assets": {"artifacts": full_release}, "calls": []}),
         encoding="utf-8",
     )
-    source_file = tmp_path / "log.txt"
+    source_file = tmp_path / "log.webp"
     source_file.write_text("proof", encoding="utf-8")
 
     completed = subprocess.run(
@@ -131,7 +131,7 @@ def test_interleaved_uploads_each_print_the_link_of_their_own_file(
     store = tmp_path / "store"
     store.mkdir()
     all_sources = [
-        tmp_path / f"sheet 0{each_number} (final).txt"
+        tmp_path / f"sheet 0{each_number} (final).webp"
         for each_number in range(1, CONCURRENT_UPLOAD_COUNT + 1)
     ]
     for each_source in all_sources:

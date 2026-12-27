@@ -17,7 +17,7 @@ ARTIFACTS_RELEASE_TITLE: str = "Durable post artifacts"
 """Human-readable title for the artifacts release."""
 
 ARTIFACTS_RELEASE_NOTES: str = (
-    "Permanent storage for binary artifacts linked from GitHub issue and pull "
+    "Permanent storage for small pictures linked from GitHub issue and pull "
     "request posts. Job scratch directories are ephemeral and get cleaned soon "
     "after a run; assets uploaded to this prerelease persist so a durable post "
     "can link a stable URL."
@@ -57,6 +57,28 @@ UTF8_ENCODING: str = "utf-8"
 
 PNG_SUFFIX: str = ".png"
 """Suffix of a file the upload shrinks with oxipng before it sends."""
+
+ALL_PICTURE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+"""Suffixes of the pictures a GitHub post can show. The upload refuses the rest."""
+
+MAXIMUM_PICTURE_BYTES: int = 10_000_000
+"""Largest picture the upload takes, in bytes."""
+
+WORKING_FILE_HOME_MESSAGE: str = (
+    "GitHub is not file storage. Save the file to Google Drive and share its "
+    "Drive link. In a checkout that has tools/drive_upload.py, run: "
+    "python -m tools.drive_upload <file> --project <name>"
+)
+"""Where a refused file belongs."""
+
+NOT_A_PICTURE_MESSAGE: str = "{name} is not a picture. " + WORKING_FILE_HOME_MESSAGE
+"""Failure text for a file whose suffix is no picture suffix."""
+
+PICTURE_TOO_LARGE_MESSAGE: str = (
+    "{name} holds {size:,} bytes, over the {limit:,} byte limit for a picture. "
+    + WORKING_FILE_HOME_MESSAGE
+)
+"""Failure text for a picture over the size limit."""
 
 OXIPNG_BINARY_NAME: str = "oxipng"
 """The oxipng executable name, looked up on PATH."""

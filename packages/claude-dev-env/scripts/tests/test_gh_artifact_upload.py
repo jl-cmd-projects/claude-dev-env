@@ -281,6 +281,47 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
     assert recorded_calls == []
 
 
+@pytest.mark.parametrize(
+    ("file_name", "byte_count"),
+    [
+        ("kit.zip", 4),
+        ("theme.stp", 4),
+        ("log.txt", 4),
+        ("clip.mp4", 4),
+        ("kit", 4),
+        ("sheet.png.zip", 4),
+        ("wall.png", 10_000_001),
+    ],
+)
+def test_upload_artifact_refuses_a_working_file_before_contacting_github(
+    file_name: str, byte_count: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / file_name
+    source_file.write_bytes(b"0" * byte_count)
+    recorded_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
+    )
+
+    with pytest.raises(mod.ArtifactUploadError, match="Google Drive"):
+        mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert recorded_calls == []
+
+
+@pytest.mark.parametrize("file_name", ["a.png", "a.JPG", "a.jpeg", "a.gif", "a.webp"])
+def test_upload_artifact_takes_a_picture_at_the_size_limit(
+    file_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / file_name
+    source_file.write_bytes(b"0" * 10_000_000)
+    monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
+
+    asset_url = mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert asset_url.endswith(f"_{file_name}")
+
+
 def _stub_releases(
     monkeypatch: pytest.MonkeyPatch,
     file_count_by_tag: dict[str, int],
@@ -329,7 +370,7 @@ def test_upload_artifact_lands_on_the_first_release_with_room(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source_file = tmp_path / "out.zip"
+    source_file = tmp_path / "out.webp"
     source_file.write_bytes(b"binary")
     _stub_releases(monkeypatch, dict(file_count_by_tag), rival_tag)
 
@@ -341,7 +382,7 @@ def test_upload_artifact_lands_on_the_first_release_with_room(
 def test_upload_artifact_raises_when_a_release_with_room_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source_file = tmp_path / "out.zip"
+    source_file = tmp_path / "out.webp"
     source_file.write_bytes(b"binary")
     _stub_releases(monkeypatch, {"artifacts": 5}, is_upload_refused=True)
 
