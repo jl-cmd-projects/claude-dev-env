@@ -496,3 +496,27 @@ def test_a_full_list_is_read_to_the_end_before_ranking(
     listed = json.dumps([_request(checkout, files=all_listed)])
     printed = _printed(checkout, monkeypatch, "wide", listed, paged="c.py\n")
     assert "#7 (3 of 3)" in printed
+
+
+def test_a_configured_base_branch_is_the_base_compared(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout)])
+    setting = "branch.second-fix.gh-merge-base"
+    _git(checkout, "config", setting, "badge-colors")
+    command = "gh pr create --head second-fix --title t --body b"
+    try:
+        printed = _printed(checkout, monkeypatch, "", listed, command=command)
+    finally:
+        _git(checkout, "config", "--unset", setting)
+    assert printed == ""
+
+
+def test_no_file_list_is_read_for_a_pull_request_that_cannot_be_named(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_calls: list[tuple[str, ...]] = []
+    all_listed = [{"path": f"other{each}.py"} for each in range(100)]
+    release = _request(checkout, headRefName="release-please--branches--main", files=all_listed)
+    _printed(checkout, monkeypatch, "second-fix", json.dumps([release]), all_calls=all_calls)
+    assert not [each for each in all_calls if "api" in each]

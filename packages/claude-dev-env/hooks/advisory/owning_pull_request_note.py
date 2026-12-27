@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from blocking.gate_run_reads import (
     read_allowance,
     started_read_deadlines,
 )
+from blocking.merge_review_gate_parts.open_request import merge_base_setting
 from blocking.pull_request_openings import (
     Opening,
     all_openings,
@@ -131,6 +133,42 @@ def _all_paths_of(opening: Opening, all_request_fields: dict[str, Any]) -> set[s
     return all_listed_paths | set((paged or "").splitlines())
 
 
+def _may_hold_most(all_request_fields: dict[str, Any], all_files: list[set[str]]) -> bool:
+    all_listed_paths = {each["path"] for each in all_request_fields["files"] or ()}
+    is_cut_off = len(all_listed_paths) >= owning.LISTED_FILES_CAP
+    return is_cut_off or _is_most(all_listed_paths, all_files)
+
+
+def _is_another_piece(
+    opening: Opening,
+    all_request_fields: dict[str, Any],
+    all_own_branches: set[str],
+    all_recent_commits: set[str],
+) -> bool:
+    """Return whether an open pull request is other work than the new one.
+
+    Args:
+        opening: The new pull request.
+        all_request_fields: One listed open pull request.
+        all_own_branches: The new branch and its stack.
+        all_recent_commits: The commits the new head already holds.
+    """
+    owner_branch = all_request_fields["headRefName"]
+    is_fork = all_request_fields["isCrossRepository"]
+    if owner_branch.startswith(size.RELEASE_BRANCH_PREFIX):
+        return False
+    if owner_branch in all_own_branches and not is_fork:
+        return False
+    all_owner_tips = {all_request_fields["headRefOid"]}
+    if not is_fork:
+        all_tip_words = (*owning.ALL_ORIGIN_TIP_WORDS, owning.ORIGIN_REF_PREFIX + owner_branch)
+        origin_tip = read(all_tip_words, opening.folder, None)
+        if origin_tip is None:
+            return False
+        all_owner_tips.update(origin_tip.split())
+    return not all_owner_tips & all_recent_commits
+
+
 def _listed_requests(opening: Opening) -> dict[int, dict[str, Any]]:
     """Return the open pull requests the three list orders give, keyed by number."""
     all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
@@ -172,6 +210,8 @@ def _all_owner_texts(
         return
     if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
         return
+    if not (opening.base or opening.is_pushed):
+        opening = replace(opening, base=merge_base_setting(branch, opening.folder) or "")
     pushed_commit = pushed_commit_of(opening)
     is_forked = size.HEAD_OWNER_SEPARATOR in opening.head
     if opening.is_pushed and is_forked and pushed_commit is None:
@@ -184,35 +224,24 @@ def _all_owner_texts(
         listed_by_target[target] = _listed_requests(opening)
     request_by_number = listed_by_target[target]
     all_files = _changed_files(comparison.diff)
-    all_matches = []
-    for each_request in request_by_number.values():
-        all_owner_paths = _all_paths_of(opening, each_request)
-        if _is_most(all_owner_paths, all_files):
-            all_matches.append((_held_count(all_owner_paths, all_files), each_request))
-    if not all_matches:
-        return
     recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head, "--"), opening.folder, None)
     if recent is None:
         return
     all_recent_commits = set(recent.split())
     all_own_branches = _own_stack(branch, opening.base, request_by_number.values())
+    all_candidates = [
+        each_request
+        for each_request in request_by_number.values()
+        if _may_hold_most(each_request, all_files)
+        and _is_another_piece(opening, each_request, all_own_branches, all_recent_commits)
+    ]
+    all_matches = []
+    for each_request in all_candidates:
+        all_owner_paths = _all_paths_of(opening, each_request)
+        if _is_most(all_owner_paths, all_files):
+            all_matches.append((_held_count(all_owner_paths, all_files), each_request))
     all_matches.sort(key=lambda each_match: (-each_match[0], -each_match[1]["number"]))
     for each_held_count, each_request in all_matches:
-        owner_branch = each_request["headRefName"]
-        is_fork = each_request["isCrossRepository"]
-        if owner_branch.startswith(size.RELEASE_BRANCH_PREFIX):
-            continue
-        if owner_branch in all_own_branches and not is_fork:
-            continue
-        all_owner_tips = {each_request["headRefOid"]}
-        if not is_fork:
-            all_tip_words = (*owning.ALL_ORIGIN_TIP_WORDS, owning.ORIGIN_REF_PREFIX + owner_branch)
-            origin_tip = read(all_tip_words, opening.folder, None)
-            if origin_tip is None:
-                continue
-            all_owner_tips.update(origin_tip.split())
-        if all_owner_tips & all_recent_commits:
-            continue
         number = each_request["number"]
         yield (
             number,
