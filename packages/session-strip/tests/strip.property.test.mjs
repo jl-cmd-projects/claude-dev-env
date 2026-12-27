@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fc from 'fast-check'
 import { closingQuestion } from '../hooks/plain.ts'
 import { closingRead } from '../hooks/redact.ts'
-import { EMPTY, HEADLINES, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, rowsWanted, view, waitingOn } from '../hooks/strip.ts'
+import { BOTTOM_ACTIONS, EMPTY, HEADLINES, bottomAction, carried, clean, isFromPerson, questionAsked, isAllDone, questionIn, reduce, rowsWanted, view, waitingOn } from '../hooks/strip.ts'
 import { movesOf } from '../hooks/moves.ts'
 import { planOf, stepsOf } from '../hooks/view.ts'
 import { planChange } from '../hooks/calls.ts'
@@ -85,7 +85,8 @@ holds('every line is one short line and the strip fits its rows', screen, ([even
   }
 })
 
-const extras = fc.record({ columns: fc.integer({ min: 1, max: 120 }), isArchivable: fc.boolean(), told: fc.oneof(fc.constant(''), text, fc.constant('a reason\n'.repeat(200))) })
+const action = fc.option(fc.constantFrom(...Object.values(BOTTOM_ACTIONS)), { nil: null })
+const extras = fc.record({ columns: fc.integer({ min: 1, max: 120 }), action, told: fc.oneof(fc.constant(''), text, fc.constant('a reason\n'.repeat(200))) })
 
 holds('the strip never draws more rows than it has, whatever Archive answers', fc.tuple(screen, fc.integer({ min: 0, max: 12 }), extras), ([[events, isWorking], maxRows, extra]) => {
   const lines = view(after(events), isWorking, maxRows, extra)
@@ -119,7 +120,7 @@ holds('a wrapped question is never cut at 35 to 55 columns when rows are availab
   const state = { ...EMPTY, steps, ask: clean(question) }
   const needed = asciiWrappedLines(`→ ${state.ask}`, columns).length
   const maxRows = needed + 4
-  const lines = view(state, false, maxRows, { columns, isArchivable: false, told: '' })
+  const lines = view(state, false, maxRows, { columns, action: null, told: '' })
   const askLine = lines.find(line => line.tone === 'ask')
   assert.ok(askLine)
   assert.ok(askLine.rows >= needed, `got ${askLine.rows} rows, need ${needed} at ${columns} cols for ${JSON.stringify(askLine.text)}`)
@@ -138,7 +139,7 @@ test('word-wrapped, wide-character, astral-CJK, and unbroken-word questions keep
   const steps = [1, 2, 3, 4].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
   for (const [question, columns, expectedRows] of cases) {
     const state = { ...EMPTY, steps, ask: clean(question) }
-    const lines = view(state, false, expectedRows + 2, { columns, isArchivable: false, told: '' })
+    const lines = view(state, false, expectedRows + 2, { columns, action: null, told: '' })
     const askLine = lines.find(line => line.tone === 'ask')
     assert.ok(askLine)
     assert.ok(askLine.rows >= expectedRows, `got ${askLine.rows} rows, need ${expectedRows} at ${columns} cols for ${question}`)
@@ -148,7 +149,7 @@ test('word-wrapped, wide-character, astral-CJK, and unbroken-word questions keep
 
 test('a single-row strip keeps the question without exceeding maxRows', () => {
   const state = reduce(EMPTY, { kind: 'asked', question: 'Ship it?' })
-  const lines = view(state, false, 1, { columns: 40, isArchivable: false, told: '' })
+  const lines = view(state, false, 1, { columns: 40, action: null, told: '' })
   assert.equal(lines.length, 1)
   assert.equal(lines[0].tone, 'ask')
   assert.equal(lines[0].rows, 1)
@@ -161,7 +162,7 @@ test('a wrapped question takes priority over the last step row when rows are tig
     steps: [{ id: 'plan:1', content: 'Step 1', status: 'in_progress' }],
     ask: clean('Which configuration authentication architecture middleware?'),
   }
-  const lines = view(state, false, 4, { columns: 35, isArchivable: false, told: '' })
+  const lines = view(state, false, 4, { columns: 35, action: null, told: '' })
   const askLine = lines.find(line => line.tone === 'ask')
   assert.ok(askLine)
   assert.equal(askLine.rows, 3)
@@ -174,7 +175,7 @@ test('joined emoji count as one grapheme so a 3-row strip keeps the question on 
     steps: [{ id: 'plan:1', content: 'Ship it', status: 'in_progress' }],
     ask: clean('👩‍💻 👩‍💻 👩‍💻 👩‍💻 👩‍💻 Can we ship today?'),
   }
-  const lines = view(state, false, 3, { columns: 35, isArchivable: false, told: '' })
+  const lines = view(state, false, 3, { columns: 35, action: null, told: '' })
   const askLine = lines.find(line => line.tone === 'ask')
   assert.ok(askLine)
   assert.equal(rowsWanted(askLine, 35), 1)
@@ -185,7 +186,7 @@ test('joined emoji count as one grapheme so a 3-row strip keeps the question on 
 test('flag emoji count as two columns so wrapped flag questions get enough rows', () => {
   const steps = [1, 2, 3].map(n => ({ id: `plan:${n}`, content: `Step ${n}`, status: n === 1 ? 'in_progress' : 'pending' }))
   const state = { ...EMPTY, steps, ask: clean(`${'🇨🇦 '.repeat(10)}Continue?`) }
-  const lines = view(state, false, 5, { columns: 35, isArchivable: false, told: '' })
+  const lines = view(state, false, 5, { columns: 35, action: null, told: '' })
   const askLine = lines.find(line => line.tone === 'ask')
   assert.ok(askLine)
   assert.ok(askLine.rows >= 2, `got ${askLine.rows} rows, need at least 2`)
@@ -716,5 +717,19 @@ test('a closing message of wide signs, control characters, open calls or a comme
     const rounds = Array.from({ length: 12 }, () => [took(said), took(plain)])
     const [wide, words] = [0, 1].map(at => Math.min(...rounds.map(round => round[at])))
     assert.ok(wide < 14 * words, `${JSON.stringify(unit)} took ${wide} ms and plain words took ${words} ms`)
+  }
+})
+
+test('bottomAction covers every strip standing state', () => {
+  const states = Object.keys(HEADLINES)
+  for (const canArchive of [false, true]) {
+    for (const canCheck of [false, true]) {
+      for (const stands of states) {
+        const action = bottomAction(stands, { canArchive, canCheck })
+        if (stands === 'done') assert.deepEqual(action, canArchive ? BOTTOM_ACTIONS.archive : null)
+        else if (stands === 'waiting') assert.deepEqual(action, canCheck ? BOTTOM_ACTIONS.check : null)
+        else assert.equal(action, null)
+      }
+    }
   }
 })

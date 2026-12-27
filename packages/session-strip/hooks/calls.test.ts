@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { kindAtEnd, kindAtStart, labelOf, placeOf, planChange, questionOf } from './calls.ts'
+import { REASON_LIMIT, kindAtEnd, kindAtStart, labelOf, placeOf, planChange, questionOf, reasonOf } from './calls.ts'
 import type { ToolCall } from './calls.ts'
 import { HIDDEN } from './redact.ts'
 
@@ -92,4 +92,18 @@ test('a secret is hidden before a name is cut to its first line or loses its mar
   expect(labelOf({ tool: 'Agent', description: `${FAKE}\n-----END PRIVATE KEY-----` })).toBe(`Helper: ${HIDDEN}`)
   expect(labelOf({ tool: `mcp__notes__key_${generated}` })).not.toContain(generated)
   expect(placeOf({ tool: `mcp__key_${generated}__add_note` })).not.toContain(generated.slice(0, 8))
+})
+
+test('reasonOf extracts redacted clipped failure snippets only for failed answers', () => {
+  expect(REASON_LIMIT).toBe(80)
+  expect(reasonOf({ result: {}, text: 'ok' })).toBe('')
+  expect(reasonOf({ isError: true, text: '[Request interrupted by user for tool use]' })).toBe('')
+  expect(reasonOf({ deny: `Denied with ${ASSIGNED}`, text: 'ignored', isError: true })).toBe(`Denied with password=${HIDDEN}`)
+  expect(reasonOf({ isError: true, text: '\u001b[31m\u001b[0m\n  \u001b]0;win\u0007Exit code 1: bad build  \nsecond line' })).toBe('Exit code 1: bad build')
+  expect(reasonOf({ isError: true, text: '   \n  ', result: { error: `Error: ${ASSIGNED}\nstack` } })).toBe(`Error: password=${HIDDEN}`)
+  expect(reasonOf({ isError: true, result: { stderr: '\n  fatal: missing branch  \n' } })).toBe('fatal: missing branch')
+  const clipped = reasonOf({ isError: true, text: 'a'.repeat(120) })
+  expect([...clipped].length).toBe(REASON_LIMIT)
+  expect(clipped.endsWith('…')).toBe(true)
+  expect(reasonOf({ isError: true, text: `prefix ${ASSIGNED}` })).not.toContain(FAKE)
 })

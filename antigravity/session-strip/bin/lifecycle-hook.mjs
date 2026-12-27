@@ -2,7 +2,8 @@ import { openSync, readFileSync, readSync, statSync, closeSync } from 'node:fs'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadSessionStripCore } from './core-loader.mjs'
-import { resolveDataDir, sanitizeConversationId, updateSession } from './store.mjs'
+import { formatInlineMarkdown, projectSession } from './project.mjs'
+import { readSession, resolveDataDir, sanitizeConversationId, updateSession } from './store.mjs'
 
 const IGNORED_TOOLS = new Set([
   'open_strip',
@@ -227,6 +228,7 @@ export function handleLifecycleEvent(core, eventName, rawPayload, { dataDir = re
         isWorking: true,
         archived: false,
         notice: '',
+        lastInlineMarkdown: '',
         state,
         journal,
         drill,
@@ -367,6 +369,28 @@ export function handleLifecycleEvent(core, eventName, rawPayload, { dataDir = re
       }
     }, { prune: true })
     return {}
+  }
+
+  if (eventName === 'PostInvocation') {
+    if (process.env.SESSION_STRIP_INLINE === 'off') return {}
+    const current = readSession(core, dataDir, conversationId)
+    if (!current) return {}
+    const projected = projectSession(core, current)
+    const markdown = formatInlineMarkdown(core, projected)
+    if (!markdown || markdown === current.lastInlineMarkdown) return {}
+    updateSession(core, dataDir, conversationId, saved => ({ ...saved, lastInlineMarkdown: markdown }))
+    return {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: '',
+            metadata: {
+              user_markdown: markdown,
+            },
+          },
+        },
+      ],
+    }
   }
 
   return {}

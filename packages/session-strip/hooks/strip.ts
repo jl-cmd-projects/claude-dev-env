@@ -4,10 +4,17 @@ import { HIDDEN, closingPart, mayHoldASecret, redact } from './redact.ts'
 import { isFromApp } from './steps.ts'
 import { ASKS, clip, clipQuestion, withoutOffers } from './text.ts'
 
-type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'archive' | 'told'
-type Words = { text: string; tone: Tone }
+export type BottomActionKind = 'archive' | 'check'
+export type BottomAction = { kind: BottomActionKind; label: string }
+export const BOTTOM_ACTIONS = {
+  archive: { kind: 'archive', label: 'Archive' },
+  check: { kind: 'check', label: 'Check status' },
+} as const satisfies Record<BottomActionKind, BottomAction>
+
+type Tone = 'headline' | 'doing' | 'ask' | 'step' | 'action' | 'told'
+type Words = { text: string; tone: Exclude<Tone, 'action'> } | { text: string; tone: 'action'; action: BottomAction }
 export type Line = Words & { rows: number }
-export type Extras = { columns: number; isArchivable: boolean; told: string; doing?: string; wholeAsk?: string }
+export type Extras = { columns: number; action?: BottomAction | null; told: string; doing?: string; wholeAsk?: string }
 
 export type Event =
   | { kind: 'listed'; items: readonly Listed[] }
@@ -102,20 +109,24 @@ const ASKS_FOR_A_CHOICE =
 
 const writtenLines = (said: string): string[] => said.split('\n').map(line => line.replace(/[*`]|^\s*#+\s/g, '').trim()).filter(Boolean)
 
-const endsAsking = (line: string): boolean => LEADS_TO_CHOICES.test(writtenLines(line)[0]!.split(/[?？]/).pop()!)
-const asksIn = (line: string): boolean => ASKS.test(withoutOffers(writtenLines(line)[0]!))
-const headsAList = (line: string, next = ''): boolean => !HEADING.test(line) && endsAsking(line) && ASKS_FOR_A_CHOICE.test(writtenLines(line)[0]!) && LIST_LINE.test(next) && asksIn(line)
+const endsAsking = (text: string): boolean => LEADS_TO_CHOICES.test(text.split(/[?？]/).pop()!)
+const asksIn = (text: string): boolean => ASKS.test(withoutOffers(text))
+const headsAList = (line: string, text: string, next = ''): boolean => !HEADING.test(line) && endsAsking(text) && ASKS_FOR_A_CHOICE.test(text) && LIST_LINE.test(next) && asksIn(text)
 
 export function questionIn(answer: string): string {
-  const lines = answer.replace(FENCED, '').split('\n').filter(line => writtenLines(line).length > 0)
-  const isHead = (line: string, index: number): boolean => headsAList(line, lines[index + 1])
-  const above = lines.slice(0, -CLOSING_LINES).findLastIndex((line, index) => !LIST_LINE.test(line) || isHead(line, index))
-  const isLeftOpen = above >= 0 && isHead(lines[above]!, above) && lines.slice(above + 1).every(line => LIST_LINE.test(line) || LEAVES_THE_CHOICE.test(line))
-  const found = lines.slice(-CLOSING_LINES).findLast(asksIn) ?? (isLeftOpen ? lines[above] : '')
+  const entries: { line: string; text: string }[] = []
+  for (const line of answer.replace(FENCED, '').split('\n')) {
+    const cleaned = writtenLines(line)
+    if (cleaned.length > 0) entries.push({ line, text: cleaned[0]! })
+  }
+  const isHead = (index: number): boolean => headsAList(entries[index]!.line, entries[index]!.text, entries[index + 1]?.line)
+  const above = entries.slice(0, -CLOSING_LINES).findLastIndex((entry, index) => !LIST_LINE.test(entry.line) || isHead(index))
+  const isLeftOpen = above >= 0 && isHead(above) && entries.slice(above + 1).every(entry => LIST_LINE.test(entry.line) || LEAVES_THE_CHOICE.test(entry.line))
+  const found = entries.slice(-CLOSING_LINES).findLast(entry => asksIn(entry.text)) ?? (isLeftOpen ? entries[above] : undefined)
   if (!found) return ''
-  const asked = writtenLines(found)[0]!
-  const isShownAsWritten = writtenLines(closingPart(answer)).includes(redact(asked))
-  return isShownAsWritten ? asking(withoutOffers(redact(asked))) : HIDDEN
+  const redacted = redact(found.text)
+  const isShownAsWritten = writtenLines(closingPart(answer)).includes(redacted)
+  return isShownAsWritten ? asking(withoutOffers(redacted)) : HIDDEN
 }
 
 export function reduce(state: State, event: Event): State {
@@ -158,18 +169,50 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   return state.outcome
 }
 
+export function bottomAction(stands: keyof typeof HEADLINES, { canArchive, canCheck }: { canArchive: boolean; canCheck: boolean }): BottomAction | null {
+  switch (stands) {
+    case 'done':
+      return canArchive ? BOTTOM_ACTIONS.archive : null
+    case 'waiting':
+      return canCheck ? BOTTOM_ACTIONS.check : null
+    case 'left':
+    case 'stopped':
+    case 'unknown':
+    case 'stuck':
+    case 'needs':
+    case 'working':
+    case 'checking':
+    case 'none':
+      return null
+    default: {
+      const _exhaustive: never = stands
+      return _exhaustive
+    }
+  }
+}
+
 export const FINISHED = 'everything the person asked for is finished, and nothing is left to do, merge, run, check or wait for'
 export const LEFT = 'some work is unfinished, still running, waiting, blocked, unmerged or planned for later'
 
 export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
 
-const visible = (said: string): string => said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
-const uncoloured = (said: string): string => visible(said.replace(TERMINAL_CODE, ''))
-const plain = (said: string): string => visible(said.replace(TERMINAL_CODE, '').replace(STRING_CODE, ''))
-const unwrapped = (said: string): string => plain(said.replace(WRAPPED_FOR_TMUX, ''))
-const readings = (said: string): string[] => [unwrapped(said), plain(said), uncoloured(said), visible(said)]
-
-export const safeName = (saved: string): string => (readings(saved).flatMap(reading => reading.split(NAME_BREAK)).some(mayHoldASecret) ? '' : unwrapped(saved))
+const CLEAN_VISIBLE = /^[\x20-\x7e]*$/
+const HAS_TERM = /[\u001b\u009b\u009d]/
+const HAS_STR = /[\u001b\u0090]/
+const stripTerm = (said: string): string => (HAS_TERM.test(said) ? said.replace(TERMINAL_CODE, '') : said)
+const visible = (said: string): string =>
+  CLEAN_VISIBLE.test(said) && !said.startsWith(' ') && !said.endsWith(' ') && !said.includes('  ') ? said : said.replace(UNSEEN, '').replace(UNEVEN_SPACE, ' ').trim()
+const uncoloured = (said: string): string => visible(stripTerm(said))
+const plain = (said: string): string => {
+  const step = stripTerm(said)
+  return visible(HAS_STR.test(step) ? step.replace(STRING_CODE, '') : step)
+}
+const unwrapped = (said: string): string => plain(HAS_STR.test(said) ? said.replace(WRAPPED_FOR_TMUX, '') : said)
+const readings = (said: string): string[] => [...new Set([unwrapped(said), plain(said), uncoloured(said), visible(said)])]
+export const safeName = (saved: string): string => {
+  const list = readings(saved)
+  return list.some(reading => reading.split(NAME_BREAK).some(mayHoldASecret)) ? '' : list[0]!
+}
 
 const MOST_REMEMBERED = 500
 
@@ -204,7 +247,7 @@ function headline(state: State, isWorking: boolean): string {
 }
 
 const MOST_TOLD_ROWS = 3
-const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'archive', 'doing']
+const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'action', 'doing']
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
@@ -215,7 +258,7 @@ const graphemeWidth = (cluster: string): number => (cluster.length === 1 && clus
 function wrappedRows(line: string, columns: number): number {
   if (!Number.isFinite(columns)) return 1
   const width = Math.max(1, Math.floor(columns))
-  if (line.length <= width && !WIDE.test(line)) return 1
+  if (line.length <= width && (ASCII.test(line) || !WIDE.test(line))) return 1
   let rows = 1
   let col = 0
   let space = 0
@@ -280,13 +323,13 @@ function widened(lines: readonly Words[], maxRows: number, columns: number): Lin
   return lines.map(line => ({ ...line, rows: rows.get(line)! + (line.tone === 'told' || line.tone === 'doing' ? 0 : share) }))
 }
 
-export function view(saved: State, isWorking: boolean, maxRows: number, { columns, isArchivable, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, isArchivable: false, told: '' }): Line[] {
+export function view(saved: State, isWorking: boolean, maxRows: number, { columns, action, told, doing = '', wholeAsk = '' }: Extras = { columns: Infinity, action: null, told: '' }): Line[] {
   const state = hiddenAgain(saved)
   const asked = wholeAsk ? redact(wholeAsk) : askedOf(state)
   const top: Words[] = maxRows === 1 && asked ? [{ text: `→ ${asked}`, tone: 'ask' }] : [{ text: headline(state, isWorking), tone: 'headline' }]
   if (asked && maxRows !== 1) top.push({ text: `→ ${asked}`, tone: 'ask' })
   const bottom: Words[] = []
-  if (isArchivable) bottom.push({ text: 'Archive', tone: 'archive' })
+  if (action) bottom.push({ text: action.label, tone: 'action', action })
   if (told) bottom.push({ text: told, tone: 'told' })
   while (bottom.length > Math.max(0, maxRows - top.length)) bottom.shift()
 
@@ -334,8 +377,12 @@ function taskName(task: unknown): string {
   return shortName(nameFrom(text(description), text(command)).slice(0, SCANNED)) || (Object.hasOwn(TASK_WORDS, kind) ? TASK_WORDS[kind]! : OTHER_TASK)
 }
 
+export function waitingItems(stop: Work): string[] {
+  return [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
+}
+
 export function waitingOn(stop: Work): string {
-  const all = [...listOf(stop.background_tasks).map(taskName), ...listOf(stop.session_crons).map(() => SCHEDULED)]
+  const all = waitingItems(stop)
   const shown = [...new Set(all)].slice(0, NAMES_SHOWN)
   const more = all.length > shown.length ? ` +${all.length - shown.length} more` : ''
   return `${shown.join(' · ')}${more}`

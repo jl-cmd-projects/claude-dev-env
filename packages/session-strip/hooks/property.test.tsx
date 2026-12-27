@@ -147,7 +147,8 @@ function movesIn(node: unknown): string[] {
   return isMoves(held) ? stringsIn(held) : movesIn(held.children ?? [])
 }
 
-const isHeadline = (line: string | undefined): boolean => (Object.values(HEADLINES) as unknown[]).includes(line) || /^⏳ Waiting on: \S/.test(line ?? '')
+const isHeadline = (line: string | undefined): boolean =>
+  (Object.values(HEADLINES) as unknown[]).includes(line) || /^⏳ Waiting on: \S/.test(line ?? '') || /^⚠️ Stuck on: \S/.test(line ?? '')
 
 for (const seed of SEEDS)
   test(`seed ${seed}: any run of events draws safely and keeps secrets off the screen, the saved state, the record and the small model`, async ($, on) => {
@@ -173,9 +174,11 @@ for (const seed of SEEDS)
         expect({ where, currentMove: moves.filter(line => line === '▶').length <= 1 }).toEqual({ where, currentMove: true })
       }
       await check()
-      if (await ui.find({ key: 'archive' })) {
-        await ui.press({ key: 'archive' })
-        await check()
+      for (const key of ['archive', 'check'] as const) {
+        if (await ui.find({ key })) {
+          await ui.press({ key })
+          await check()
+        }
       }
       await ui.unmount()
     }

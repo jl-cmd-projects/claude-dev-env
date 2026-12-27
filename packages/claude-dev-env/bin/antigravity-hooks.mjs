@@ -1,5 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+    copyFileSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    rmdirSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
 import { withNativeHookFallback } from './managed-native-hooks.mjs';
 
 import {
@@ -147,4 +157,93 @@ export function removeAntigravityHooks(antigravityConfigDirectory) {
     if (updatedText === currentText) return null;
     writeFileSync(hooksPath, updatedText);
     return hooksPath;
+}
+
+const ANTIGRAVITY_SESSION_STRIP_FILES = Object.freeze([
+    'plugin.json',
+    'hooks.json',
+    'strip.html',
+    'bin/core-loader.mjs',
+    'bin/store.mjs',
+    'bin/lifecycle-hook.mjs',
+    'bin/project.mjs',
+    'bin/server.mjs',
+]);
+
+function isSessionStripRepositoryRoot(candidateDirectory) {
+    if (!candidateDirectory) return false;
+    return existsSync(join(candidateDirectory, 'antigravity', 'session-strip', 'plugin.json'))
+        && existsSync(join(candidateDirectory, 'packages', 'session-strip', 'hooks', 'strip.ts'));
+}
+
+function resolveSessionStripRepositoryRoot(options) {
+    const allCandidates = [
+        options.explicitRepositoryRoot,
+        process.env.CDE_SESSION_STRIP_REPO_ROOT,
+        options.packageRoot ? resolve(options.packageRoot, '..', '..') : '',
+        options.claudeHomeDirectory
+            ? join(options.claudeHomeDirectory, 'plugins', 'marketplaces', 'claude-dev-env')
+            : '',
+    ].filter(Boolean);
+    for (const eachCandidate of allCandidates) {
+        const resolvedCandidate = resolve(eachCandidate);
+        if (isSessionStripRepositoryRoot(resolvedCandidate)) return resolvedCandidate;
+    }
+    return '';
+}
+
+function removeDirectoryOrSymlink(targetDirectory) {
+    const stat = lstatSync(targetDirectory, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (stat.isSymbolicLink()) {
+        if (process.platform === 'win32') {
+            try { rmdirSync(targetDirectory); } catch { unlinkSync(targetDirectory); }
+        } else {
+            unlinkSync(targetDirectory);
+        }
+        return true;
+    }
+    rmSync(targetDirectory, { recursive: true, force: true });
+    return true;
+}
+
+/**
+ * Install the Antigravity session-strip plugin directory into ~/.gemini/config/plugins/session-strip
+ * wired to the shared packages/session-strip core.
+ *
+ * @param {{antigravityConfigDirectory: string, claudeHomeDirectory?: string, packageRoot?: string, explicitRepositoryRoot?: string}} options Install locations.
+ * @returns {{installed: boolean, targetDirectory: string, repositoryRoot: string}} Outcome metadata.
+ */
+export function installAntigravitySessionStripPlugin(options) {
+    const targetDirectory = join(options.antigravityConfigDirectory, 'plugins', 'session-strip');
+    const repositoryRoot = resolveSessionStripRepositoryRoot(options);
+    if (!repositoryRoot) {
+        return { installed: false, targetDirectory, repositoryRoot: '' };
+    }
+    const sourceDirectory = join(repositoryRoot, 'antigravity', 'session-strip');
+    if (lstatSync(targetDirectory, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        removeDirectoryOrSymlink(targetDirectory);
+    }
+    mkdirSync(join(targetDirectory, 'bin'), { recursive: true });
+    for (const eachRelativePath of ANTIGRAVITY_SESSION_STRIP_FILES) {
+        copyFileSync(join(sourceDirectory, eachRelativePath), join(targetDirectory, eachRelativePath));
+    }
+    const mcpConfig = JSON.parse(readFileSync(join(sourceDirectory, 'mcp_config.json'), 'utf8'));
+    mcpConfig.mcpServers.strip.args = [
+        ...mcpConfig.mcpServers.strip.args.filter(eachArg => !eachArg.startsWith('--repo-root=')),
+        `--repo-root=${repositoryRoot.replaceAll('\\', '/')}`,
+    ];
+    writeFileSync(join(targetDirectory, 'mcp_config.json'), `${JSON.stringify(mcpConfig, null, 2)}\n`, 'utf8');
+    return { installed: true, targetDirectory, repositoryRoot };
+}
+
+/**
+ * Remove the Antigravity session-strip plugin directory when present.
+ *
+ * @param {string} antigravityConfigDirectory The ~/.gemini/config directory.
+ * @returns {string|null} The removed plugin directory path or null if absent.
+ */
+export function removeAntigravitySessionStripPlugin(antigravityConfigDirectory) {
+    const targetDirectory = join(antigravityConfigDirectory, 'plugins', 'session-strip');
+    return removeDirectoryOrSymlink(targetDirectory) ? targetDirectory : null;
 }

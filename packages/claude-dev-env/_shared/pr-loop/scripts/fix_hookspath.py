@@ -11,9 +11,11 @@ from pr_loop_shared_constants.fix_hookspath_constants import (  # noqa: E402
     ALL_CANONICAL_HOOKS_DIRECTORY_COMPONENTS,
     ALL_GIT_GLOBAL_GET_CORE_HOOKS_PATH_COMMAND,
     ALL_HOME_ENV_VAR_NAMES,
+    GIT_CONFIG_TIMEOUT_SECONDS,
     HOOKS_PATH_SUFFIX,
     PREFLIGHT_NO_PYTEST_FLAG,
     PREFLIGHT_REPO_ROOT_FLAG,
+    PREFLIGHT_RERUN_TIMEOUT_SECONDS,
 )
 from pr_loop_shared_constants.preflight_constants import GIT_DIRECTORY_NAME  # noqa: E402
 
@@ -75,6 +77,7 @@ def list_local_core_hooks_path_values(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=GIT_CONFIG_TIMEOUT_SECONDS,
         env=all_environment_overrides,
         creationflags=hidden_window_creation_flags(),
     )
@@ -117,6 +120,7 @@ def read_global_core_hooks_path(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=GIT_CONFIG_TIMEOUT_SECONDS,
         env=all_environment_overrides,
         creationflags=hidden_window_creation_flags(),
     )
@@ -159,6 +163,7 @@ def unset_local_core_hooks_path(
         capture_output=True,
         text=True,
         check=False,
+        timeout=GIT_CONFIG_TIMEOUT_SECONDS,
         env=all_environment_overrides,
         creationflags=hidden_window_creation_flags(),
     )
@@ -185,6 +190,7 @@ def set_global_core_hooks_path(
         capture_output=True,
         text=True,
         check=False,
+        timeout=GIT_CONFIG_TIMEOUT_SECONDS,
         env=all_environment_overrides,
         creationflags=hidden_window_creation_flags(),
     )
@@ -246,6 +252,7 @@ def rerun_preflight(
     completed_process = subprocess.run(
         rerun_command,
         check=False,
+        timeout=PREFLIGHT_RERUN_TIMEOUT_SECONDS,
         env=all_environment_overrides,
         startupinfo=inherited_stream_startup_info(),
     )
@@ -291,7 +298,7 @@ def main(
 
     Returns:
         Zero on success. Non-zero on the first failing git command, on a
-        hard-fail git stderr diagnostic (caught ``RuntimeError``), or on a
+        hard-fail git stderr diagnostic or subprocess timeout, or on a
         non-zero preflight rerun exit code.
     """
     arguments = parse_arguments(all_arguments)
@@ -319,7 +326,7 @@ def main(
             canonical_hooks_directory=canonical_hooks_directory,
             all_environment_overrides=all_environment_overrides,
         )
-    except RuntimeError as runtime_error:
+    except (RuntimeError, subprocess.TimeoutExpired) as runtime_error:
         print(f"fix_hookspath: {runtime_error}", file=sys.stderr)
         return 1
 

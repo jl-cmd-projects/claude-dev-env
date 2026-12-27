@@ -72,6 +72,7 @@ test('MCP server exposes SEP-1865 UI resource, persists interactive drill state 
       const openStrip = tools.result.tools.find(t => t.name === 'open_strip')
       assert.equal(openStrip._meta.ui.resourceUri, 'ui://session-strip/strip.html')
       assert.equal(openStrip._meta['com.google.antigravity/ui'].entrypoints.length, 2)
+      assert.equal(openStrip._meta['com.google.antigravity/ui'].entrypoints[0].tabKey, 'resourceUri')
 
       const resList = await srv.call('resources/list')
       assert.equal(resList.result.resources[0].mimeType, 'text/html;profile=mcp-app')

@@ -407,3 +407,21 @@ export function applyDrillAction(core, currentDrill, payload) {
       return drill
   }
 }
+
+export function formatInlineMarkdown(core, projected) {
+  if (!projected || typeof projected !== 'object') return ''
+  const hasMoves = Array.isArray(projected.moves) && projected.moves.length > 0
+  if (projected.standing === 'none' && !hasMoves && !projected.ask) return ''
+  const topParts = [`**${projected.headline}**`]
+  if (projected.doing && !projected.ask) topParts.push(projected.doing)
+  if (projected.goal) topParts.push(`⚑ ${projected.goal}`)
+  const lines = [topParts.join(' · ')]
+  if (hasMoves) {
+    const moveTokens = projected.moves.map(move =>
+      move.mark === 'now' ? `**${move.glyph} ${move.label}**` : `${move.glyph} ${move.label}`
+    )
+    lines.push(moveTokens.join(' · '))
+  }
+  if (projected.ask) lines.push(`> ${projected.ask}`)
+  return core.redact.redact(lines.join('\n'))
+}

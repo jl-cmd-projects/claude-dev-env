@@ -28,9 +28,13 @@ try:
     from hooks_constants.blocking_check_limits import RUFF_STDIN_ENCODING
     from hooks_constants.mypy_integration_constants import PYTHON_SOURCE_SUFFIX
     from hooks_constants.ruff_integration_constants import (
+        ALL_RUFF_FIX_COMMAND_PREFIX,
         FORCE_COLOR_ENVIRONMENT_VARIABLE_NAME,
         NO_COLOR_ENABLED_VALUE,
         NO_COLOR_ENVIRONMENT_VARIABLE_NAME,
+        RUFF_CHECK_TIMEOUT_SECONDS,
+        RUFF_STAGED_CHECK_TIMEOUT_SECONDS,
+        RUFF_VERSION_TIMEOUT_SECONDS,
     )
 except ModuleNotFoundError:
     if _hooks_directory not in sys.path:
@@ -38,9 +42,13 @@ except ModuleNotFoundError:
     from hooks_constants.blocking_check_limits import RUFF_STDIN_ENCODING
     from hooks_constants.mypy_integration_constants import PYTHON_SOURCE_SUFFIX
     from hooks_constants.ruff_integration_constants import (
+        ALL_RUFF_FIX_COMMAND_PREFIX,
         FORCE_COLOR_ENVIRONMENT_VARIABLE_NAME,
         NO_COLOR_ENABLED_VALUE,
         NO_COLOR_ENVIRONMENT_VARIABLE_NAME,
+        RUFF_CHECK_TIMEOUT_SECONDS,
+        RUFF_STAGED_CHECK_TIMEOUT_SECONDS,
+        RUFF_VERSION_TIMEOUT_SECONDS,
     )
 
 
@@ -51,6 +59,10 @@ class RuffResult:
     fixed_count: int
 
 
+def _ruff_timeout_result(timeout_seconds: int) -> RuffResult:
+    return RuffResult(passed=False, output=f"ruff timed out after {timeout_seconds}s", fixed_count=0)
+
+
 def check_ruff_available() -> bool:
     """Check if ruff is installed."""
     try:
@@ -59,10 +71,11 @@ def check_ruff_available() -> bool:
             check=False,
             capture_output=True,
             text=True,
+            timeout=RUFF_VERSION_TIMEOUT_SECONDS,
             creationflags=hidden_window_creation_flags(),
         )
         return result.returncode == 0
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
 
@@ -199,17 +212,14 @@ def _staged_ruff_result(
     is chosen over ``surrogateescape`` so the decoded text never plants a lone
     surrogate that would raise at a later strict re-encode.
     """
-    result = subprocess.run(
-        _staged_ruff_command(resolved_pyproject, stdin_filename),
-        check=False,
-        capture_output=True,
-        encoding=RUFF_STDIN_ENCODING,
-        errors="replace",
-        input=staged_content,
-        cwd=str(resolved_pyproject.parent),
-        env=_ruff_subprocess_environment(),
-        creationflags=hidden_window_creation_flags(),
-    )
+    try:
+        result = subprocess.run(
+            _staged_ruff_command(resolved_pyproject, stdin_filename), check=False, capture_output=True,
+            encoding=RUFF_STDIN_ENCODING, errors="replace", input=staged_content, cwd=str(resolved_pyproject.parent),
+            timeout=RUFF_STAGED_CHECK_TIMEOUT_SECONDS, env=_ruff_subprocess_environment(), creationflags=hidden_window_creation_flags(),
+        )
+    except subprocess.TimeoutExpired:
+        return _ruff_timeout_result(RUFF_STAGED_CHECK_TIMEOUT_SECONDS)
     return RuffResult(
         passed=result.returncode == 0,
         output=result.stdout or result.stderr or "No issues found",
@@ -284,15 +294,13 @@ def _run_native_ruff_check(
     """
     config_argument = _ruff_config_argument(config_source_path)
     concise_output_arguments = ["--output-format", "concise"]
-    result = subprocess.run(
-        ["ruff", "check", *config_argument, *concise_output_arguments] + all_python_files,
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=_native_ruff_working_directory(config_source_path),
-        env=_ruff_subprocess_environment(),
-        creationflags=hidden_window_creation_flags(),
-    )
+    try:
+        result = subprocess.run(
+            ["ruff", "check", *config_argument, *concise_output_arguments] + all_python_files, check=False, capture_output=True, text=True,
+            cwd=_native_ruff_working_directory(config_source_path), timeout=RUFF_CHECK_TIMEOUT_SECONDS, env=_ruff_subprocess_environment(), creationflags=hidden_window_creation_flags(),
+        )
+    except subprocess.TimeoutExpired:
+        return _ruff_timeout_result(RUFF_CHECK_TIMEOUT_SECONDS)
     return RuffResult(
         passed=result.returncode == 0,
         output=result.stdout or result.stderr or "No issues found",
@@ -347,14 +355,13 @@ def run_ruff_fix(all_files: list[Path]) -> RuffResult:
     ]
     if not py_files:
         return RuffResult(passed=True, output="No Python files", fixed_count=0)
-    result = subprocess.run(
-        ["ruff", "check", "--fix"] + py_files,
-        check=False,
-        capture_output=True,
-        text=True,
-        env=_ruff_subprocess_environment(),
-        creationflags=hidden_window_creation_flags(),
-    )
+    try:
+        result = subprocess.run(
+            [*ALL_RUFF_FIX_COMMAND_PREFIX, *py_files], check=False, capture_output=True, text=True,
+            timeout=RUFF_CHECK_TIMEOUT_SECONDS, env=_ruff_subprocess_environment(), creationflags=hidden_window_creation_flags(),
+        )
+    except subprocess.TimeoutExpired:
+        return _ruff_timeout_result(RUFF_CHECK_TIMEOUT_SECONDS)
     return RuffResult(
         passed=result.returncode == 0,
         output=result.stdout or "No fixes applied",

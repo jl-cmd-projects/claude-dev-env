@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
     GIT_HOOKS_OPT_OUT_FLAG,
+    GIT_METADATA_TIMEOUT_SECONDS,
     installAllGitHooks,
     KNOWN_GIT_HOOK_NAMES,
     shouldInstallGitHooks,
@@ -111,7 +112,9 @@ import {
     writeCursorAgentsGuidanceHooks,
 } from './cursor-agents-guidance.mjs';
 import {
+    installAntigravitySessionStripPlugin,
     removeAntigravityHooks,
+    removeAntigravitySessionStripPlugin,
     writeAntigravityHooks,
 } from './antigravity-hooks.mjs';
 import {
@@ -307,6 +310,25 @@ export const CORE_SKILLS = [
     'webgl-presents',
 ];
 
+const GIT_COMMAND_TIMEOUT_MS = GIT_METADATA_TIMEOUT_SECONDS * 1000;
+
+function safeDirectoryGitArguments(packageDirectory) {
+    const roots = new Set();
+    const seeds = [resolve(packageDirectory)];
+    try {
+        seeds.push((realpathSync.native || realpathSync)(packageDirectory));
+    } catch {}
+    for (const seed of seeds) {
+        for (let dir = seed; dir; dir = dirname(dir) === dir ? null : dirname(dir)) {
+            if (existsSync(join(dir, '.git'))) {
+                roots.add(dir.replaceAll('\\', '/'));
+                break;
+            }
+        }
+    }
+    return [...roots].flatMap(root => ['-c', `safe.directory=${root}`]);
+}
+
 export function collectPackageSourceConflicts(packageDirectory) {
     const gitConflictStatusCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
     const porcelainStatusLineMinLength = 4;
@@ -319,11 +341,12 @@ export function collectPackageSourceConflicts(packageDirectory) {
     try {
         porcelainOutput = execFileSync(
             'git',
-            ['status', '--porcelain', '-z', '--', '.'],
+            [...safeDirectoryGitArguments(packageDirectory), 'status', '--porcelain', '-z', '--', '.'],
             {
                 cwd: packageDirectory,
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'pipe'],
+                timeout: GIT_COMMAND_TIMEOUT_MS,
             },
         );
     } catch (gitInvocationError) {
@@ -1469,6 +1492,7 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'session/untracked_repo_detector.py',
     'session/gh_pr_author_session_cleanup.py',
     'session/style_reminder_prompt.py',
+    'session/task_tool_prompt.py',
     'observability/pr_description_writer_spawn_tracker.py',
     'blocking/plain_language_blocker.py',
     'lifecycle/config_change_guard.py',
@@ -3589,6 +3613,15 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 console.log(`  \u2713 ${settingsPath} (${outcomeLabel}: ${addedKeys.join(', ')})`);
             }
         }
+        const antigravitySessionStrip = installAntigravitySessionStripPlugin({
+            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+            claudeHomeDirectory: CLAUDE_HOME,
+            packageRoot: PACKAGE_ROOT,
+        });
+        summary.antigravitySessionStrip = antigravitySessionStrip;
+        if (antigravitySessionStrip.installed) {
+            console.log(`  \u2713 ${antigravitySessionStrip.targetDirectory} (Antigravity session-strip plugin)`);
+        }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
         const securityGuidancePlugin = installMarketplacePlugins([SECURITY_GUIDANCE_PLUGIN_SPEC], {
@@ -3728,7 +3761,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             const gitHookInstallationResult = installAllGitHooks({
                 claudeHomeDirectory: CLAUDE_HOME,
                 nativeHookBinary,
-                python: process.platform === 'win32' ? undefined : pythonFileAndPrefixArguments(pythonCommand),
+                python: pythonFileAndPrefixArguments(pythonCommand),
             });
             summary.gitHooks = {
                 shimPaths: gitHookInstallationResult.createdShimPaths,
@@ -4006,6 +4039,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         const { created, updated, pruned } = summary.skills;
         const staleClause = pruned > 0 ? `, ${pruned} stale moved aside` : '';
         console.log(`  skills: ${created + updated} files (${created} new, ${updated} updated${staleClause})`);
+        console.log('  ChatGPT personal skill setup: https://github.com/jl-cmd-projects/claude-dev-env#chatgpt-cloud-skills');
     }
     if (stalePrunedTotal > 0) {
         console.log(`  stale files moved aside: ${stalePrunedTotal} across managed roots, kept under ${PRUNED_SKILLS_BACKUP_DIRECTORY_NAME}/${basename(currentRunBackupRoot())}`);
@@ -4059,6 +4093,7 @@ function unsetGlobalGitHooksPathIfOurs() {
         currentHooksPath = execFileSync('git', ['config', '--global', '--get', 'core.hooksPath'], {
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'],
+            timeout: GIT_COMMAND_TIMEOUT_MS,
         }).trim();
     } catch (gitReadError) {
         if (gitReadError.status === 1) {
@@ -4072,7 +4107,7 @@ function unsetGlobalGitHooksPathIfOurs() {
         return 'other-path';
     }
     try {
-        execFileSync('git', ['config', '--global', '--unset', 'core.hooksPath'], { stdio: 'ignore' });
+        execFileSync('git', ['config', '--global', '--unset', 'core.hooksPath'], { stdio: 'ignore', timeout: GIT_COMMAND_TIMEOUT_MS });
         console.log('  Git hooks: unset global core.hooksPath');
     } catch (gitUnsetError) {
         console.warn(`  Git hooks: could not unset core.hooksPath (${gitUnsetError.message})`);
@@ -4243,6 +4278,7 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeCursorAgentsGuidanceHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeDeepStackCursorHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeAntigravityHooks(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+    removeAntigravitySessionStripPlugin(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
     removeCodexPackageGuidance(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory));
     if (activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION).antigravitySkillsInstallDirectory) {
         removeAntigravitySkillsManifestEntry({
@@ -4372,6 +4408,9 @@ ${PACKAGE_NAME} - Claude Code development standards installer
 
 Usage:
   npx ${PACKAGE_NAME}              Install everything into the main default root
+  npx ${PACKAGE_NAME} --cloud-plugin --read SKILL  Print the skill directory and instructions without installing
+  npx ${PACKAGE_NAME} --cloud-plugin  Install or check a private snapshot on the signed-in Codex account
+  npx ${PACKAGE_NAME} --cloud-plugin --export DIR  Write a skills plugin to a new folder without uploading it
   npx ${PACKAGE_NAME} --update     Full install: copy the package over the prior install, then prune files it no longer ships
   npx ${PACKAGE_NAME} --only X     Install specific groups
   npx ${PACKAGE_NAME} --target DIR Install into DIR instead of ~/.claude (overrides CLAUDE_CONFIG_DIR)
@@ -4551,6 +4590,14 @@ if (invokedAsEntryPoint(import.meta.url, process.argv[1])) {
     const rawArgs = process.argv.slice(2);
     if (rawArgs.includes('--help') || rawArgs.includes('-h')) {
         printHelp();
+    } else if (rawArgs.includes('--cloud-plugin')) {
+        try {
+            const { setupCloudPlugin } = await import('./cloud-package.mjs');
+            await setupCloudPlugin(rawArgs, PACKAGE_ROOT, collectFiles);
+        } catch (error) {
+            console.error(`Cloud plugin setup failed: ${error.message}`);
+            process.exitCode = 1;
+        }
     } else {
         let targetSelection;
         try {

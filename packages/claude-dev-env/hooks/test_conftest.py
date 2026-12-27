@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 
 from hooks_constants.harness_scratchpad_constants import (
     CLAUDE_SESSION_ID_ENVIRONMENT_VARIABLE_NAME,
@@ -40,3 +43,22 @@ def test_host_git_config_is_isolated_inside_each_test() -> None:
     assert global_config_path != ""
     assert "GIT_CONFIG_PARAMETERS" not in os.environ
     assert "GIT_CONFIG_COUNT" not in os.environ
+
+
+def test_setting_home_with_monkeypatch_updates_path_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert Path.home() == tmp_path
+
+
+@pytest.mark.parametrize("userprofile_first", [False, True])
+def test_explicit_userprofile_overrides_mirrored_home_on_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, userprofile_first: bool
+) -> None:
+    if sys.platform != "win32":
+        pytest.skip("USERPROFILE governs Path.home() only on Windows")
+    pairs = [("HOME", tmp_path / "first"), ("USERPROFILE", tmp_path / "second")]
+    for each_name, each_path in (reversed(pairs) if userprofile_first else pairs):
+        monkeypatch.setenv(each_name, str(each_path))
+    assert Path.home() == tmp_path / "second"

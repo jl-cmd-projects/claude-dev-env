@@ -1,5 +1,4 @@
 # Rules
-On a trigger match, read the linked guide and follow it in full.
 
 - **No contrast framing** ([guide](../docs/rule-guides/no-contrast-framing.md)). Any person-facing sentence.
 - **Research mode** ([guide](../docs/rule-guides/research-mode.md)). Claims, recommendations, or advice.
@@ -12,5 +11,5 @@ On a trigger match, read the linked guide and follow it in full.
 - **Destructive commands** ([guide](../docs/rule-guides/destructive-commands.md)). Removing files.
 - **Filesystem search** ([guide](../docs/rule-guides/filesystem-search.md)). Finding files by name, path, size, or date.
 - **Clean up temporary files** ([guide](../docs/rule-guides/cleanup-temp-files.md)). Scratch files or debug dumps.
-- **Pull request lifecycle**. Never rewrite a release bot's PR title or body (head `release-please--branches--*`). Never commit a PR's image; upload it with `python3 ~/.claude/scripts/gh_artifact_upload.py <file> <owner/repo>`. To split, review, or merge one, the `pr-lifecycle` skill can help; nothing requires it.
+- **Pull request lifecycle**. Never edit release bot titles or bodies. Upload images with `gh_artifact_upload.py`. See the `pr-lifecycle` skill.
 - **Durable facts only** ([guide](../docs/rule-guides/memory-stores-durable-facts.md)). Writing auto-memory or `MEMORY.md`.

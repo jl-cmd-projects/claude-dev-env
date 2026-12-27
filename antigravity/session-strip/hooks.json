@@ -38,6 +38,13 @@
         ]
       }
     ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node --experimental-strip-types bin/lifecycle-hook.mjs --event PostInvocation",
+        "timeout": 5
+      }
+    ],
     "Stop": [
       {
         "type": "command",

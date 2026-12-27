@@ -14,3 +14,4 @@ STARTUP_AND_OUTPUT_MARGIN_SECONDS = 5
 READS_RAN_OUT_SENTENCE = (
     " The gate's git and GitHub reads ran out of time on this run, so a second run may pass."
 )
+DEFAULT_WINDOWS_PATHEXT = ".COM;.EXE;.BAT;.CMD"

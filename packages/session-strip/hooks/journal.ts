@@ -31,7 +31,7 @@ export type JournalEvent =
   | { kind: 'turnStarted' }
   | { kind: 'turnEnded'; isAnswered: boolean; isStopped: boolean; question: string }
   | { kind: 'actionStarted'; id: string; shape: ActionKind; label: string; place: string; attempt: string }
-  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean }
+  | { kind: 'actionEnded'; id: string; shape: ActionKind; outcome: ActionOutcome; helperId: string; isRefused?: boolean; reason?: string }
   | { kind: 'asked'; question: string }
   | { kind: 'answered' }
   | { kind: 'refused' }
@@ -203,7 +203,12 @@ function actionEnded(journal: Journal, event: Extract<JournalEvent, { kind: 'act
   return withAction(
     isLaunched ? withHelper(journal, action, event.helperId) : journal,
     each => each.id === event.id,
-    each => ({ ...withEnd(each, event.id, event.outcome), kind: event.shape, ...(event.isRefused ? { isRefused: true } : {}) }),
+    each => ({
+      ...withEnd(each, event.id, event.outcome),
+      kind: event.shape,
+      ...(event.isRefused ? { isRefused: true } : {}),
+      ...(event.reason ? { reason: event.reason } : {}),
+    }),
   )
 }
 
@@ -291,10 +296,29 @@ const stepIdHidden = (id: string): string => (IDENTIFIER.test(id.replace(/^task:
 
 function hiddenIn(held: unknown, field = ''): unknown {
   if (RUNTIME_ID_FIELDS.has(field)) return held
-  if (typeof held === 'string') return STEP_ID_FIELDS.has(field) ? stepIdHidden(held) : redact(held)
-  if (Array.isArray(held)) return held.map(each => hiddenIn(each, field))
+  if (typeof held === 'string') return held === '' ? held : STEP_ID_FIELDS.has(field) ? stepIdHidden(held) : redact(held)
+  if (Array.isArray(held)) {
+    let copy: unknown[] | undefined
+    for (let i = 0; i < held.length; i += 1) {
+      const next = hiddenIn(held[i], field)
+      if (next !== held[i]) {
+        copy ??= held.slice()
+        copy[i] = next
+      }
+    }
+    return copy ?? held
+  }
   if (typeof held !== 'object' || held === null) return held
-  return Object.fromEntries(Object.entries(held).map(([name, value]) => [name, hiddenIn(value, name)]))
+  const source = held as Record<string, unknown>
+  let copy: Record<string, unknown> | undefined
+  for (const name of Object.keys(source)) {
+    const next = hiddenIn(source[name], name)
+    if (next !== source[name]) {
+      copy ??= { ...source }
+      copy[name] = next
+    }
+  }
+  return copy ?? held
 }
 
 function withWordsHidden(event: JournalEvent): JournalEvent {

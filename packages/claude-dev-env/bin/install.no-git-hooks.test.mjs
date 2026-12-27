@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -104,6 +104,10 @@ test('an install without the flag writes the git hook shims and sets core.hooksP
             readSandboxHooksPath(homeDirectory),
             /\.claude\/hooks\/git-hooks$/,
         );
+        if (process.platform === 'win32') {
+            const preCommitShim = readFileSync(shimPathsIn(homeDirectory)[0], 'utf8');
+            assert.doesNotMatch(preCommitShim, /^#!\/usr\/bin\/env python3\n|'python3' "\$0"/);
+        }
         assert.doesNotMatch(combinedOutput(installerRun), /left out/i);
     });
 });

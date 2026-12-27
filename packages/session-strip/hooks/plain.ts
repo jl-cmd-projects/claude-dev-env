@@ -248,6 +248,17 @@ export function plainOnly(said: string): string {
   return isPlain ? safe : ''
 }
 
+export function plainOrBigPicture(said: string): string {
+  if (!said) return ''
+  const safe = redact(said)
+  const words = safe.split(/\s+/).filter(Boolean)
+  if (untechnical(safe, said).join(' ') === words.join(' ') && uncounted(words).length === words.length) return safe
+  const title = said.replace(PLACE_IN_PLAN, '')
+  const safeTitle = title === said ? safe : redact(title)
+  const short = fewWordsOf(untechnical(safeTitle, title).join(' '), Number.POSITIVE_INFINITY)
+  return short && !isWider(safeTitle, title, short) ? short : ''
+}
+
 export const PLACE_IN_PLAN = /^\s*(?:(?:step|phase|part|stage|task)\s+\d+(?:\s*(?:of|\/)\s*\d+)?\s*(?:[:.)\u2013\u2014-]\s*|$)|\d+[.)]\s+)/i
 
 function isTurned(safeSaid: string, safeShort: string, rawSaid: string): boolean {
@@ -272,13 +283,15 @@ function dropsNeededCount(words: readonly string[], short: string, harmless: boo
 }
 
 export function losesMeaning(whole: string, short: string): boolean {
-  const openWords = rawWords(redact(unopened(whole)))
+  const opened = unopened(whole)
+  const safeOpened = redact(opened)
+  const openWords = rawWords(safeOpened)
   const verb = (openWords[0] ?? '').toLowerCase()
   const harmless = (HARMLESS.has(verb) || HARMLESS_UNDER_WAY.has(verb)) && !/\b(?:all|any|every\w*|each)\b/i.test(whole)
   if (dropsNeededCount(openWords, short, harmless)) return true
   const safeShort = redact(short)
   const count = (words: readonly string[]): number => words.filter((word, index, all) => /[\p{L}\p{N}]/u.test(word) && !word.includes('[hidden]') && !isSmall(word, index, all) && !isAmount(all, index)).length
-  return count(rawWords(safeShort)) < count(openWords) && (!harmless || (TURNING.test(whole) && isTurned(redact(whole), safeShort, whole)) || LIMITED.test(whole) || (CONDITION.test(whole) && !CONDITION.test(short)) || !/\s/.test(short))
+  return count(rawWords(safeShort)) < count(openWords) && (!harmless || (TURNING.test(whole) && isTurned(opened === whole ? safeOpened : redact(whole), safeShort, whole)) || LIMITED.test(whole) || (CONDITION.test(whole) && !CONDITION.test(short)) || !/\s/.test(short))
 }
 
 const isWider = (safeSaid: string, rawSaid: string, safeShort: string): boolean => isTurned(safeSaid, safeShort, rawSaid) || (SWEEPING.test(rawSaid) && LIMITED.test(rawSaid) && !LIMITED.test(safeShort))

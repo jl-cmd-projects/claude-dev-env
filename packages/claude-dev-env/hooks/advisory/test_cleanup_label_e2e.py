@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -11,6 +12,10 @@ from pathlib import Path
 import pytest
 
 _HOOKS_DIRECTORY = Path(__file__).resolve().parent.parent
+if str(_HOOKS_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(_HOOKS_DIRECTORY))
+
+from advisory import cleanup_label
 _PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/42"
 _GH_STAND_IN = """import json, os, pathlib, sys
 state = pathlib.Path(os.environ["GH_STATE"])
@@ -39,8 +44,13 @@ def home_with_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f'#!/bin/sh\nexec "{sys.executable}" "{program_directory}/gh.py" "$@"\n', encoding="utf-8"
     )
     gh_path.chmod(0o755)
+    if os.name == "nt":
+        (program_directory / "gh.cmd").write_text(
+            f'@"{sys.executable}" "{program_directory}\\gh.py" %*\r\n', encoding="utf-8"
+        )
     monkeypatch.setenv("PATH", f"{program_directory}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("GH_STATE", str(tmp_path))
     repository = tmp_path / "repo"
     git = ["git", "-C", str(repository), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -133,3 +143,20 @@ def test_a_broken_record_does_not_stop_the_others(
     (home_with_record / "opened").touch()
 
     assert _PULL_REQUEST_URL in _run_dispatcher("gh api user")
+
+
+def test_overall_budget_stops_starting_new_gh_api_calls(
+    home_with_record: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record_directory = home_with_record / ".claude" / "cleanup-full-mode"
+    (record_path,) = record_directory.glob("*.json")
+    (record_directory / "second.json").write_bytes(record_path.read_bytes())
+    (home_with_record / "opened").touch()
+    calls_path = home_with_record / "calls"
+    budget_over = float(cleanup_label.OVERALL_BUDGET_SECONDS + 1)
+    monkeypatch.setattr(cleanup_label.time, "monotonic", lambda: budget_over if calls_path.exists() else 0.0)
+    monkeypatch.setattr(cleanup_label.sys, "stdin", io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh api user"}})))
+    cleanup_label.main()
+    assert capsys.readouterr().out == ""
+    assert len(calls_path.read_text(encoding="utf-8").splitlines()) == 1
+    assert "label_error" not in json.loads(record_path.read_text(encoding="utf-8"))

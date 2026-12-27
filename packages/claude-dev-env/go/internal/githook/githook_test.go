@@ -396,3 +396,58 @@ func TestGitMetadataQueriesTimeOutAndFailOpen(t *testing.T) {
 		t.Fatalf("chainRepositoryHook took %v, expected prompt timeout", elapsed)
 	}
 }
+
+func TestRunWithArgsStopsOnChainStackEntry(t *testing.T) {
+	t.Setenv(TargetRepoEnvVar, "")
+	shimDir := t.TempDir()
+	shimPath := filepath.Join(shimDir, "pre-push")
+	if err := os.WriteFile(shimPath, []byte("#!/bin/sh\nexit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	markerPath := filepath.Join(shimDir, "gate-ran.txt")
+	gateScript := "open(" + `r"` + markerPath + `"` + ", 'w').write('ran')\nimport sys; sys.exit(9)\n"
+	if err := os.WriteFile(filepath.Join(shimDir, "cleanup_push_gate.py"), []byte(gateScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stackEntry := shimPath
+	if runtime.GOOS == "windows" {
+		stackEntry = strings.ReplaceAll(strings.ToUpper(shimPath), `\`, "/")
+	}
+	t.Setenv(ChainStackEnvVar, stackEntry)
+	var outBuf, errBuf bytes.Buffer
+	rc := RunWithArgs("pre-push", t.TempDir(), t.TempDir(), testPythonExe(t), shimPath, nil, strings.NewReader(""), &outBuf, &errBuf)
+	if rc != 0 {
+		t.Fatalf("expected exit 0 on re-entry, got %d (stderr=%q)", rc, errBuf.String())
+	}
+	if _, err := os.Stat(markerPath); !os.IsNotExist(err) {
+		t.Fatalf("cleanup gate ran despite shim being on %s", ChainStackEnvVar)
+	}
+}
+
+func TestCleanupPushGateTimesOutFailClosed(t *testing.T) {
+	t.Setenv(TargetRepoEnvVar, "")
+	previousTimeout := cleanupPushGateTimeout
+	cleanupPushGateTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { cleanupPushGateTimeout = previousTimeout })
+
+	hooksDir := t.TempDir()
+	gitHooksDir := filepath.Join(hooksDir, "git-hooks")
+	if err := os.MkdirAll(gitHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitHooksDir, "cleanup_push_gate.py"), []byte("import time\ntime.sleep(10)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var outBuf, errBuf bytes.Buffer
+	started := time.Now()
+	rc := Run("pre-push", t.TempDir(), hooksDir, testPythonExe(t), strings.NewReader(""), &outBuf, &errBuf)
+	if rc != 1 {
+		t.Fatalf("expected exit 1 on timeout, got %d (stderr=%q)", rc, errBuf.String())
+	}
+	if elapsed := time.Since(started); elapsed >= 5*time.Second {
+		t.Fatalf("cleanup push gate took %v, expected prompt timeout", elapsed)
+	}
+	if !strings.Contains(errBuf.String(), "timed out") {
+		t.Fatalf("expected timeout message, got %q", errBuf.String())
+	}
+}

@@ -16,7 +16,7 @@ import type { Mark, StepView } from './view.ts'
 
 export type Table = Pick<Elements['desktop'], 'Box' | 'Button' | 'Text'>
 export type Press = (next: (drill: Drill) => Drill) => () => Promise<unknown>
-export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean; doing?: string }
+export type Scene = { journal: Journal; drill: Drill; isWorking: boolean; isDone: boolean; columns: number; isTerminal: boolean; press: Press; openRows?: number; hideGoal?: boolean; hideBar?: boolean; doing?: string; moves?: readonly MoveView[] }
 type Sign = { glyph: string; ink: string }
 type Focus = 'none' | 'lit' | 'faded'
 
@@ -55,7 +55,7 @@ const OUTCOMES: Record<ActionOutcome, Sign & { word: string }> = {
 
 const trackOf = ({ isTerminal }: Scene): string => (isTerminal ? 'userMessageBackground' : 'promptBorder')
 
-const movesIn = ({ journal, isWorking, isDone }: Scene): MoveView[] => (isDone ? finishedMoves(journal) : movesOf(journal, isWorking))
+const movesIn = (scene: Scene): readonly MoveView[] => scene.moves ?? (scene.isDone ? finishedMoves(scene.journal) : movesOf(scene.journal, scene.isWorking))
 
 export const hasOpenMove = (scene: Scene): boolean => movesIn(scene).some(each => isOpen(scene.drill, each.id, each.isPlan))
 
@@ -178,9 +178,10 @@ const grown = (actions: readonly Action[], pages: number, isUnfolded: (held: rea
 const cellsOfTile = (tile: Tile, isTerminal: boolean): number => (tile.kind === 'fold' ? FOLD.length : !isTerminal ? DOT_WIDTH : tile.kind === 'stack' ? 2 : 1)
 
 function ribbonHeight({ isTerminal }: Scene, { tiles, hasEarlier }: Ribbon, cells: number): number {
-  let rows = 0
-  let filled = 0
-  for (const width of [...(hasEarlier ? [EARLIER.length] : []), ...tiles.map(tile => cellsOfTile(tile, isTerminal))]) {
+  let rows = hasEarlier ? 1 : 0
+  let filled = hasEarlier ? EARLIER.length : 0
+  for (const tile of tiles) {
+    const width = cellsOfTile(tile, isTerminal)
     if (rows === 0 || filled + GAP + width > cells) {
       rows += 1
       filled = width
@@ -221,7 +222,19 @@ function layoutOf(scene: Scene, { steps, hasEarlier, hasLater }: Shown): Layout 
     const full = laid(step => grown(step.actions, pages, () => false))
     if (!fits(full)) continue
     const canGrow = pages === drill.dotPages && fits(laid(step => grown(step.actions, pages + 1, () => false)))
-    return canGrow ? full : laid(step => ({ ...grown(step.actions, pages, () => false), hasEarlier: false }))
+    if (canGrow) return full
+    let hasClearedEarlier = false
+    const noEarlier = new Map<string, Ribbon>()
+    for (const [id, ribbon] of full.ribbons) {
+      if (ribbon.hasEarlier) {
+        hasClearedEarlier = true
+        noEarlier.set(id, { ...ribbon, hasEarlier: false })
+      } else {
+        noEarlier.set(id, ribbon)
+      }
+    }
+    if (!hasClearedEarlier) return full
+    return { ...full, ribbons: noEarlier, taken: steps.reduce((sum, step) => sum + rowHeight(scene, step, noEarlier.get(step.id)!, shape), around) }
   }
   const short = laid(step => newestRow(scene, step, shape.dotCells))
   return fits(short) ? short : null
@@ -297,13 +310,22 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
   let planned = 0
   let failedAction: Action | undefined
   let activeStep: StepView | undefined
+  let hasSeenStarted = false
+  let nextPlanned: StepView | undefined
   let learned = ''
   for (let i = 0; i < move.steps.length; i += 1) {
     const step = move.steps[i]!
     const mark = marks[i]
-    if (mark === 'done') done += 1
-    else if (mark === 'now') active += 1
-    else if (mark === 'planned') planned += 1
+    if (mark === 'done') {
+      done += 1
+      hasSeenStarted = true
+    } else if (mark === 'now') {
+      active += 1
+      hasSeenStarted = true
+    } else if (mark === 'planned') {
+      planned += 1
+      if (hasSeenStarted && !nextPlanned) nextPlanned = step
+    }
     if (move.mark === 'now' && mark === 'now' && (step.id === move.currentId || !activeStep)) activeStep = step
     const note = learnedNote(step, move.label)
     if (note) learned = note
@@ -324,14 +346,22 @@ function moveSummary(move: MoveView, marks: readonly Mark[]): string[] {
         ? `Now: ${activeStep.title}`
         : actionDetail || learned
       : learned
-  return [counts, detail]
+  const failedReason = failedAction?.reason ?? ''
+  const detailSubject = detail.replace(/^(?:Now|Failed|Learned):\s*/i, '')
+  const nextLine =
+    nextPlanned?.title && !samePhrase(nextPlanned.title, move.label) && nextPlanned.title !== detail && !samePhrase(nextPlanned.title, detailSubject)
+      ? `Next: ${nextPlanned.title}`
+      : ''
+  return [counts, detail, failedReason, nextLine]
 }
 
 function stepSummary(step: StepView, { moveLabel = '', hasInlineLearned = false, litActionId = '' } = {}): string[] {
   let failedCount = 0
+  let helperTotal = 0
   let latestFailed: Action | undefined
   let running: Action | undefined
   for (const action of step.actions) {
+    helperTotal += action.helperCalls
     if (action.outcome === 'failed') {
       failedCount += 1
       latestFailed = action
@@ -343,26 +373,37 @@ function stepSummary(step: StepView, { moveLabel = '', hasInlineLearned = false,
       : failedCount > 0
         ? `${countLabel(step.actions.length, 'action')} (${failedCount} failed)`
         : countLabel(step.actions.length, 'action')
+  const line1 = helperTotal > 0 ? `${counts} · ${countLabel(helperTotal, 'helper call')}` : counts
   const note = hasInlineLearned ? '' : learnedNote(step, moveLabel)
   const failedDetail = latestFailed && latestFailed.id !== litActionId ? `Failed: ${actionWords(latestFailed)}` : ''
+  const failedReason = !note && failedDetail && latestFailed?.reason ? latestFailed.reason : ''
   const runningDetail = running && running.id !== litActionId && !samePhrase(actionWords(running), step.title) ? `Now: ${actionWords(running)}` : ''
   const detail = note || failedDetail || runningDetail
-  return [counts, detail]
+  return [line1, detail, failedReason]
 }
 
 function tileSummary(tile: Extract<Tile, { kind: 'dot' | 'stack' }>): string[] {
   if (tile.kind === 'dot') {
     const outcome = OUTCOME_LABELS[tile.action.outcome]
     const status = tile.action.helperCalls > 0 ? `${outcome} (${countLabel(tile.action.helperCalls, 'helper call')})` : outcome
-    return [`${actionWords(tile.action)} · ${status}`]
+    const head = `${actionWords(tile.action)} · ${status}`
+    return tile.action.outcome === 'failed' && tile.action.reason ? [head, tile.action.reason] : [head]
   }
   let failedCount = 0
-  for (const action of tile.held) if (action.outcome === 'failed') failedCount += 1
+  let latestFailed: Action | undefined
+  for (const action of tile.held) {
+    if (action.outcome === 'failed') {
+      failedCount += 1
+      latestFailed = action
+    }
+  }
   const status = failedCount > 0 ? `${failedCount} failed` : OUTCOME_LABELS[outcomeOfAll(tile.held)].toLowerCase()
   const firstWords = actionWords(tile.first)
   const lastWords = actionWords(tile.held.at(-1)!)
   const span = firstWords === lastWords ? firstWords : `${firstWords} -> ${lastWords}`
-  return [`${countLabel(tile.held.length, 'action')} (${status})`, span]
+  const summary = [`${countLabel(tile.held.length, 'action')} (${status})`, span]
+  if (latestFailed?.reason) summary.push(`Failed: ${latestFailed.reason}`)
+  return summary
 }
 
 function underlined(table: Table, scene: Scene, actions: readonly Action[], button: RenderElement, hoverKey: string, summary: readonly string[]): RenderElement {
@@ -525,7 +566,8 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   const layout = layoutOf(scene, shown)
   const isLitDrawn = steps.some(step => step.actions.some(action => action.id === drill.actionId))
   const drawn: Scene = { ...scene, drill: { ...drill, actionId: isLitDrawn ? drill.actionId : '' } }
-  let pressed = layout ? steps.flatMap(step => step.actions).find(action => action.id === drill.actionId) : undefined
+  let pressed: Action | undefined
+  if (layout && drill.actionId !== '') for (const step of steps) if ((pressed = step.actions.find(action => action.id === drill.actionId))) break
   let spare = layout ? openRows - layout.taken : 0
   const ribbons = new Map(layout?.ribbons)
   for (const step of layout ? steps : []) {
@@ -550,6 +592,8 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
   const isWordsWhole = wordRows <= spare
   spare -= pressed ? (isWordsWhole ? wordRows : 1) : 0
   const hasOpenDetail = !isOneRow && !isCut && steps.some(step => step.id === drill.stepId)
+  const hasLitReason = pressed?.outcome === 'failed' && Boolean(pressed.reason) && !isOneRow && !hasOpenDetail && spare >= 1
+  if (hasLitReason) spare -= 1
   const inlineLearned = new Map<string, string>()
   if (!hasOpenDetail && !isOneRow && !isCut) {
     for (const step of steps) {
@@ -590,7 +634,16 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
               stepAnchor
             )}
             {lit && (
-              <Box paddingLeft={INDENT}>{marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}</Box>
+              <Box flexDirection="column" paddingLeft={INDENT}>
+                {marked(table, GAP, OUTCOMES[lit.outcome], <Text wrap={isWordsWhole ? 'wrap' : 'truncate-end'}>{inWords(lit)}</Text>)}
+                {hasLitReason && lit.outcome === 'failed' && lit.reason && (
+                  <Box paddingLeft={MARK_CELLS}>
+                    <Text dimColor wrap="truncate-end">
+                      {lit.reason}
+                    </Text>
+                  </Box>
+                )}
+              </Box>
             )}
             {preview && (
               <Box paddingLeft={INDENT}>
@@ -604,6 +657,53 @@ export function openMove(table: Table, scene: Scene): RenderElement | null {
       {steps.length === 0 && <Text dimColor>Nothing yet</Text>}
       {hasLater && <Button key="later:steps" plain dimColor label="Later" onPress={press(isAnchored ? anchorAt('start', from + steps.length) : showMore)} />}
       <Button key="close" plain dimColor label={CLOSE} onPress={press(pressClose)} />
+    </Box>
+  )
+}
+
+const STATUS_PREFIX = { waiting: '⏳ ', halted: '○ ' } as const
+
+export function statusPanel(
+  { Box, Button, Text }: Table,
+  scene: Scene,
+  { kind, items, room }: { kind: 'waiting' | 'halted'; items: readonly string[]; room: number },
+): RenderElement | null {
+  if (room < 1 || items.length === 0) return null
+  const prefix = STATUS_PREFIX[kind]
+  const safe = items.map(item => redact(item))
+  if (room === 1) {
+    const cutCells = Math.max(1, scene.columns - INDENT - cellsOf(prefix) - GAP - cellsOf(CLOSE))
+    return (
+      <Box flexDirection="row" gap={GAP} paddingLeft={INDENT}>
+        <Text wrap="truncate-end">{`${prefix}${clipCells(safe[0]!, cutCells)}`}</Text>
+        <Button key="close" plain dimColor label={CLOSE} onPress={scene.press(pressClose)} />
+      </Box>
+    )
+  }
+  const capacity = Math.max(1, room - 1)
+  const isTruncated = safe.length > capacity
+  const limit = isTruncated && capacity >= 2 ? capacity - 1 : capacity
+  const shown = safe.slice(0, limit)
+  const hiddenCount = safe.length - shown.length
+  const itemCells = Math.max(1, scene.columns - INDENT - cellsOf(prefix))
+  const moreLine = hiddenCount > 0 ? <Text dimColor wrap="truncate-end">{`+${hiddenCount} more`}</Text> : null
+  const closeButton = <Button key="close" plain dimColor label={CLOSE} onPress={scene.press(pressClose)} />
+  return (
+    <Box flexDirection="column" paddingLeft={INDENT}>
+      {shown.map(item => (
+        <Text wrap="truncate-end">
+          {`${prefix}${clipCells(item, itemCells)}`}
+        </Text>
+      ))}
+      {hiddenCount > 0 && capacity >= 2 && moreLine}
+      {hiddenCount > 0 && capacity === 1 ? (
+        <Box gap={GAP}>
+          {moreLine}
+          {closeButton}
+        </Box>
+      ) : (
+        closeButton
+      )}
     </Box>
   )
 }

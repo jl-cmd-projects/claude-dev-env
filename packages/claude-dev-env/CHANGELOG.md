@@ -1,5 +1,61 @@
 # Changelog
 
+## [8.232.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.232.0...claude-dev-env-v8.232.1) (2026-12-26)
+
+
+### Refactoring
+
+* trim agent prompts and remove duplicate task reminders ([#3376](https://github.com/jl-cmd-projects/claude-dev-env/issues/3376)) ([1629fe7](https://github.com/jl-cmd-projects/claude-dev-env/commit/1629fe7f631cafba8a9b9e13f04b403871f82581))
+
+## [8.232.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.231.0...claude-dev-env-v8.232.0) (2026-12-26)
+
+
+### Features
+
+* **codex:** read personal skills from the latest npm release on demand ([#3373](https://github.com/jl-cmd-projects/claude-dev-env/issues/3373)) ([1419edc](https://github.com/jl-cmd-projects/claude-dev-env/commit/1419edc2233c6af8d756ee960f4c1855864fd116))
+
+## [8.231.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.230.0...claude-dev-env-v8.231.0) (2026-12-26)
+
+
+### Features
+
+* **session-strip:** auto-install Antigravity plugin and emit inline strip ([#3366](https://github.com/jl-cmd-projects/claude-dev-env/issues/3366)) ([acc93dd](https://github.com/jl-cmd-projects/claude-dev-env/commit/acc93dd2a4bee73552d69621e7c2be3adcdbf064))
+
+## [8.230.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.3...claude-dev-env-v8.230.0) (2026-12-26)
+
+
+### Features
+
+* **codex:** install and verify a private cloud skills plugin ([#3364](https://github.com/jl-cmd-projects/claude-dev-env/issues/3364)) ([bf498e8](https://github.com/jl-cmd-projects/claude-dev-env/commit/bf498e8cf9ca5a2b83cf525f70c6839ded383572))
+
+## [8.229.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.2...claude-dev-env-v8.229.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** raise tight timeouts and harden push gates ([#3363](https://github.com/jl-cmd-projects/claude-dev-env/issues/3363)) ([1d04de6](https://github.com/jl-cmd-projects/claude-dev-env/commit/1d04de611a76c45ac597e4912c07b21f27c6554e))
+
+## [8.229.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.1...claude-dev-env-v8.229.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** harden Windows child process stubs, timing, and timeout cleanup ([#3361](https://github.com/jl-cmd-projects/claude-dev-env/issues/3361)) ([afed3f5](https://github.com/jl-cmd-projects/claude-dev-env/commit/afed3f58d1749ed3a39eafd90e5dac91c93cb5e4))
+
+## [8.229.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.229.0...claude-dev-env-v8.229.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **hooks:** fix git-hook chaining, Windows Python, and stale fallbacks ([#3358](https://github.com/jl-cmd-projects/claude-dev-env/issues/3358)) ([67fd17b](https://github.com/jl-cmd-projects/claude-dev-env/commit/67fd17bc1034b6f21639afcc8bdd7e5ce2926df4))
+
+## [8.229.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.3...claude-dev-env-v8.229.0) (2026-12-26)
+
+
+### Features
+
+* **session-strip:** add contextual bottom action buttons across halted, waiting, and stuck states ([#3355](https://github.com/jl-cmd-projects/claude-dev-env/issues/3355)) ([aa72cf4](https://github.com/jl-cmd-projects/claude-dev-env/commit/aa72cf4fb0a3ed822dbc2eb311015d2e506d8e9b))
+
 ## [8.228.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.228.2...claude-dev-env-v8.228.3) (2026-12-26)
 
 

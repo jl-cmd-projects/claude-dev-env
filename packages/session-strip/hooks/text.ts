@@ -13,7 +13,11 @@ export function unspoken(said: string): string {
   return named === said ? said : named.charAt(0).toUpperCase() + named.slice(1)
 }
 
+const ASCII_CLEAN_CLIP = /^[\x20-\x7e]*$/
+const DOUBLE_SPACE = '  '
+
 export function clip(text: string, limit: number): string {
+  if (limit >= 0 && text.length <= limit && !text.startsWith(' ') && !text.endsWith(' ') && !text.includes(DOUBLE_SPACE) && ASCII_CLEAN_CLIP.test(text)) return text
   const points = [...text.replace(/\s+/g, ' ').trim()]
   return points.length > limit ? `${points.slice(0, limit - 1).join('').trimEnd()}…` : points.join('')
 }
@@ -35,14 +39,23 @@ export const withoutOffers = (line: string): string => line.split(SENTENCE_BREAK
 export const safeLine = (said: string, limit: number): string => clip(unspoken(redact(said)), limit)
 
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f300}-\u{1faff}]/gu
+const ASCII_ONLY = /^[\x00-\x7f]*$/
 
-export const cellsOf = (said: string): number => said.length + (said.match(WIDE) ?? []).length
+export const cellsOf = (said: string): number => (ASCII_ONLY.test(said) ? said.length : said.length + (said.match(WIDE) ?? []).length)
 
 export function clipCells(said: string, cells: number): string {
   if (cellsOf(said) <= cells) return said
-  const kept = [...said]
-  while (kept.length > 0 && cellsOf(kept.join('')) >= cells) kept.pop()
-  return `${kept.join('').trimEnd()}…`
+  if (ASCII_ONLY.test(said)) return `${said.slice(0, Math.max(0, cells - 1)).trimEnd()}…`
+  let used = 0
+  let end = 0
+  for (const ch of said) {
+    WIDE.lastIndex = 0
+    const width = ch.length + (WIDE.test(ch) ? 1 : 0)
+    if (used + width >= cells) break
+    used += width
+    end += ch.length
+  }
+  return `${said.slice(0, end).trimEnd()}…`
 }
 
 export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length

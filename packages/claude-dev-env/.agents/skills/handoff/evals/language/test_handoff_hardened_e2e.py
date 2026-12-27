@@ -87,7 +87,7 @@ def test_shipped_samples_pass_hardened_contract_and_packet_round_trip(tmp_path: 
     assert all(non_repo_verdicts.values()), (non_repo_verdicts, non_repo_details)
 
     notes_file = tmp_path / "office-move-bids.md"
-    notes_file.write_text("Metro Movers: $7,400 Saturday.\n", encoding="utf-8")
+    notes_file.write_text("Metro Movers: $7,400 Saturday.\n", encoding="utf-8", newline="\n")
     draft_path = tmp_path / "non_repo_draft.md"
     built_path = tmp_path / "non_repo_built.md"
     draft_path.write_text(

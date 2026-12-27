@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, execSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
     buildAntigravityHookEntry,
+    installAntigravitySessionStripPlugin,
     removeAntigravityHooks,
+    removeAntigravitySessionStripPlugin,
     writeAntigravityHooks,
 } from './antigravity-hooks.mjs';
 
@@ -129,6 +131,39 @@ test('registered Windows hook enforces native decisions with no Bash on PATH', {
         assert.deepEqual(invoke('permitted'), { decision: 'allow' });
         assert.deepEqual(readFileSync(join(root, 'calls.txt'), 'utf8').trim().split(/\r?\n/),
             ['blocked', 'permitted']);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('installAntigravitySessionStripPlugin installs and cleanly removes without touching sibling plugins', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cde-ag-strip-'));
+    try {
+        const antigravityConfigDirectory = join(root, '.gemini', 'config');
+        const siblingDirectory = join(antigravityConfigDirectory, 'plugins', 'mod-deck');
+        mkdirSync(siblingDirectory, { recursive: true });
+        writeFileSync(join(siblingDirectory, 'plugin.json'), '{"name":"mod-deck"}\n');
+        const packageRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
+
+        const outcome = installAntigravitySessionStripPlugin({
+            antigravityConfigDirectory,
+            claudeHomeDirectory: join(root, '.claude'),
+            packageRoot,
+        });
+        assert.equal(outcome.installed, true);
+        assert.equal(existsSync(join(outcome.targetDirectory, 'plugin.json')), true);
+        assert.equal(existsSync(join(outcome.targetDirectory, 'hooks.json')), true);
+        assert.equal(existsSync(join(outcome.targetDirectory, 'strip.html')), true);
+        const mcpConfig = JSON.parse(readFileSync(join(outcome.targetDirectory, 'mcp_config.json'), 'utf8'));
+        assert.equal(
+            mcpConfig.mcpServers.strip.args.some(eachArg => eachArg.startsWith('--repo-root=')),
+            true,
+        );
+
+        const removedPath = removeAntigravitySessionStripPlugin(antigravityConfigDirectory);
+        assert.equal(removedPath, outcome.targetDirectory);
+        assert.equal(existsSync(outcome.targetDirectory), false);
+        assert.equal(existsSync(join(siblingDirectory, 'plugin.json')), true);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

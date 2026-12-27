@@ -1,14 +1,15 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, FINISHED, LEFT, asksBack, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingOn, waitsIn, withoutStopped } from './strip'
-import type { Event, Line, ToolCall, Work } from './strip'
+import { EMPTY, FINISHED, LEFT, asksBack, bottomAction, carried, hiddenAgain, isAllDone, isFromPerson, isRefused, questionAsked, reduce, rowsWanted, standing, verdictFrom, view, waitingItems, waitingOn, waitsIn, withoutStopped } from './strip'
+import type { BottomAction, Event, Line, ToolCall, Work } from './strip'
 import type { Drill } from '../types'
-import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf } from './draw.tsx'
+import { hasOpenMove, isDoingInMoves, moveOf, movesRow, openMove, rowsOf, statusPanel } from './draw.tsx'
 import type { Scene, Table } from './draw.tsx'
+import { finishedMoves, movesOf } from './moves.ts'
 import { planChange } from './calls.ts'
 import type { PlanChange } from './calls.ts'
-import { CLOSED, ROWS_PER_PAGE, drillFrom, pressNeeds, pressStuck } from './drill.ts'
+import { CLOSED, ROWS_PER_PAGE, drillFrom, pressHalted, pressNeeds, pressStuck, pressWaiting } from './drill.ts'
 import { stuckOn } from './journal.ts'
 import { failingNow, forget, hasSetAside, heldUpBy, holdPrompt, isUnknownTask, note, noteCall, noteEnding, noteHelpers, noteRequest, noteReturn, noteRun, noteSpawn, noteTurn, noteWaiting, noteWords, plannedSteps, recorded, restorePlan } from './recording.ts'
 import { closingRead, redact } from './redact.ts'
@@ -42,6 +43,7 @@ const rehold = ($: EngineInterface) => inTurn(() => apply($, { kind: 'heldUp', w
 const recheck = ($: EngineInterface) => inTurn(async () => apply($, { kind: 'failing', stuckOn: await failingNow($) }))
 
 let turns = 0
+let sessionEpoch = 0
 let closing = ''
 let work: Work = {}
 let beforeClear: readonly OtherSession[] = []
@@ -91,6 +93,10 @@ async function check($: EngineInterface): Promise<void> {
   else void reading.then(isChecking).then(isLate => isLate && settle()).catch(() => undefined)
 }
 
+async function recordNotice($: EngineInterface, said: string): Promise<void> {
+  if (said) await update($, notice, () => redact(said))
+}
+
 async function archive($: EngineInterface): Promise<void> {
   await update($, notice, () => '')
   const said = await $.tool
@@ -99,7 +105,54 @@ async function archive($: EngineInterface): Promise<void> {
       ran => (ran.deny ? `Not archived: ${ran.deny}` : (ran.text ?? '')),
       (error: Error) => `Not archived: ${error.message}`,
     )
-  if (said) await update($, notice, () => redact(said))
+  await recordNotice($, said)
+}
+
+async function checkStatus($: EngineInterface, expectedEpoch: number): Promise<void> {
+  if (sessionEpoch !== expectedEpoch) return
+  await update($, notice, () => '')
+  const busy = (await read($, sessions)).filter(each => each.isBusy)
+  if (sessionEpoch !== expectedEpoch || busy.length === 0) return
+  const tools = await $.tool.list().catch(() => [])
+  if (sessionEpoch !== expectedEpoch) return
+  const getSession = tools.find(tool => tool.name.endsWith('__get_session'))
+  const listSessions = tools.find(tool => tool.name.endsWith('__list_sessions'))
+  if (!getSession && !listSessions) {
+    await recordNotice($, 'Status check failed: session status tool unavailable')
+    return
+  }
+  const calls: ToolCall[] = getSession
+    ? busy.map(each => ({ tool: getSession.name, session_id: each.id }))
+    : [{ tool: listSessions!.name }]
+  let refused = ''
+  for (const call of calls) {
+    if (sessionEpoch !== expectedEpoch) return
+    const outcome = await $.tool.call(call as never).then(
+      ran => ({ ran }),
+      (error: Error) => ({ error: error.message }),
+    )
+    if (sessionEpoch !== expectedEpoch) return
+    if ('error' in outcome) {
+      refused ||= `Status check failed: ${outcome.error}`
+      continue
+    }
+    if (isRefused(outcome.ran)) {
+      const reason = outcome.ran.deny ?? (outcome.ran.text || 'refused')
+      refused ||= `Status check failed: ${reason}`
+      continue
+    }
+    await track($, held => afterCall(held, call, outcome.ran.text ?? ''))
+  }
+  if (sessionEpoch !== expectedEpoch) return
+  const latestSessions = await read($, sessions)
+  if (sessionEpoch !== expectedEpoch) return
+  const tasks = Array.isArray(work.background_tasks) ? work.background_tasks : []
+  work = { ...work, background_tasks: withSessions(tasks, latestSessions) }
+  await count($)
+  if (sessionEpoch !== expectedEpoch) return
+  if (waitsIn(work) === 0) await check($)
+  if (sessionEpoch !== expectedEpoch) return
+  await recordNotice($, refused)
 }
 
 export const register: Register = on => {
@@ -125,8 +178,10 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'unload') {
+      sessionEpoch += 1
       beforeClear = await read($, sessions)
       await forget($)
+      await inTurn(() => apply($, { kind: 'failing', stuckOn: '' }))
     }
     return next(e)
   })
@@ -169,7 +224,7 @@ export const register: Register = on => {
       const { ask } = await recorded($)
       await noteTurn($, e.text)
       if ((await recorded($)).ask !== ask) await update($, drill, () => CLOSED)
-      else await update($, drill, saved => (saved.isAskOpen ? { ...drillFrom(saved), isAskOpen: false } : saved))
+      else await update($, drill, saved => (saved.isAskOpen || saved.panel ? { ...drillFrom(saved), isAskOpen: false, panel: '' as const } : saved))
       await relist($)
       await update($, notice, () => '')
     }
@@ -248,11 +303,15 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    const expectedEpoch = sessionEpoch
     const table = $.ui.resolve(e) as Table
     const { Box, Button, Text } = table
     const current = await read($, state)
     const stands = standing(current, e.props.isWorking)
-    const isArchivable = stands === 'done' && (await read($, canArchive))
+    const action = bottomAction(stands, {
+      canArchive: stands === 'done' && (await read($, canArchive)),
+      canCheck: stands === 'waiting' && (await read($, sessions)).some(each => each.isBusy),
+    })
     const told = redact(await read($, notice))
     const journal = await recorded($)
     const candidateDoing = stands === 'working' && isMidTurn(journal) ? doingOf(journal) : ''
@@ -267,12 +326,17 @@ export const register: Register = on => {
       press: (change: (current: Drill) => Drill) => () => update($, drill, saved => change(drillFrom(saved))),
     }
     const wholeAsk = stands === 'needs' && scene.drill.isAskOpen ? journal.question || current.ask || current.waitingFor || '' : ''
+    const waited = stands === 'waiting' ? waitingItems(work) : []
+    const remaining = stands === 'left' || stands === 'stopped' ? hiddenAgain(current).steps.filter(step => step.content && step.status !== 'completed').map(step => step.content) : []
+    const activePanel = scene.drill.panel === 'waiting' && waited.length > 0 ? { kind: 'waiting' as const, items: waited } : scene.drill.panel === 'halted' && remaining.length > 0 ? { kind: 'halted' as const, items: remaining } : null
     const wantsMoves = hasWork(journal) && (isMidTurn(journal) || !e.props.isWorking)
+    const moves = wantsMoves ? (stands === 'done' ? finishedMoves(journal) : movesOf(journal, e.props.isWorking)) : []
+    scene = { ...scene, moves }
     const isDoingRepeated = wantsMoves && isDoingInMoves(scene, rawDoing)
     const doingForMoves = isDoingRepeated ? '' : rawDoing
     scene = { ...scene, doing: doingForMoves }
     let moveRows = wantsMoves ? rowsOf(scene) : 0
-    let extras = { columns: e.props.bodyColumns, isArchivable, told, doing: doingForMoves, wholeAsk }
+    let extras = { columns: e.props.bodyColumns, action, told, doing: doingForMoves, wholeAsk }
     let full = view(current, e.props.isWorking, e.props.maxRows, extras)
     const failing = stands === 'stuck' ? stuckOn(journal) : null
     const failingMove = failing ? moveOf(scene, failing.id) : undefined
@@ -287,7 +351,7 @@ export const register: Register = on => {
       full = view(current, e.props.isWorking, e.props.maxRows, extras)
       rowsHeld = full.reduce((sum, line) => sum + rowsWanted(line, e.props.bodyColumns), 0)
     }
-    if (hasMoves && hasOpenMove(scene) && e.props.maxRows - rowsHeld - moveRows < 1) {
+    if (hasMoves && (hasOpenMove(scene) || activePanel !== null) && e.props.maxRows - rowsHeld - moveRows < 1) {
       if (extras.doing) {
         extras = { ...extras, doing: '' }
         full = view(current, e.props.isWorking, e.props.maxRows, extras)
@@ -305,9 +369,21 @@ export const register: Register = on => {
     const lines = hasMoves ? view(current, e.props.isWorking, e.props.maxRows - moveRows, extras) : full
     const opening = { ...scene, openRows: e.props.maxRows - rowsHeld - moveRows }
     const isHeader = (tone: Line['tone']): boolean => tone === 'headline' || tone === 'doing' || tone === 'ask'
+    const renderAction = (item: BottomAction) => {
+      switch (item.kind) {
+        case 'archive':
+          return <Button key="archive" label={item.label} onPress={() => archive($)} />
+        case 'check':
+          return <Button key="check" label={item.label} onPress={() => checkStatus($, expectedEpoch)} />
+        default: {
+          const _exhaustive: never = item.kind
+          return _exhaustive
+        }
+      }
+    }
     const drawLine = (line: Line) =>
-      line.tone === 'archive' ? (
-        <Button key="archive" label={line.text} onPress={() => archive($)} />
+      line.tone === 'action' ? (
+        renderAction(line.action)
       ) : line.tone === 'headline' && stands === 'needs' ? (
         <Button key="needs" plain label={line.text} onPress={scene.press(pressNeeds)}>
           <Text bold maxLines={line.rows}>
@@ -316,6 +392,18 @@ export const register: Register = on => {
         </Button>
       ) : line.tone === 'headline' && stands === 'stuck' && failing && failingMove ? (
         <Button key="stuck" plain label={line.text} onPress={scene.press(pressStuck(failingMove.id, failing.id, failingMove.isPlan, stuckAnchor))}>
+          <Text bold maxLines={line.rows}>
+            {line.text}
+          </Text>
+        </Button>
+      ) : line.tone === 'headline' && stands === 'waiting' && waited.length > 0 ? (
+        <Button key="waiting" plain label={line.text} onPress={scene.press(pressWaiting)}>
+          <Text bold maxLines={line.rows}>
+            {line.text}
+          </Text>
+        </Button>
+      ) : line.tone === 'headline' && (stands === 'left' || stands === 'stopped') && remaining.length > 0 ? (
+        <Button key="halted" plain label={line.text} onPress={scene.press(pressHalted)}>
           <Text bold maxLines={line.rows}>
             {line.text}
           </Text>
@@ -331,7 +419,8 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {lines.filter(line => isHeader(line.tone)).map(drawLine)}
         {hasMoves && movesRow(table, opening)}
-        {hasMoves && openMove(table, opening)}
+        {hasMoves && !activePanel && openMove(table, opening)}
+        {activePanel && statusPanel(table, opening, { ...activePanel, room: e.props.maxRows - rowsHeld - (hasMoves ? moveRows : 0) })}
         {lines.filter(line => !isHeader(line.tone)).map(drawLine)}
         {below}
       </Box>

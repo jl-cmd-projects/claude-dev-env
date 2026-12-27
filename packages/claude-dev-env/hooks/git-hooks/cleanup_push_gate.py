@@ -262,7 +262,8 @@ def parse_pre_push_stdin(stdin_text: str) -> list[PushRefTarget]:
 def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str, ...] = ()) -> tuple[int, str]:
     try:
         completed = subprocess.run(
-            ["git", *all_git_prefix, *all_arguments], cwd=repo_dir, capture_output=True, text=True,
+            ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *all_git_prefix, *all_arguments],
+            cwd=repo_dir, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:

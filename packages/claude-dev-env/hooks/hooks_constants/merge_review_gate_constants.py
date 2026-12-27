@@ -261,8 +261,8 @@ CREATE_TEXT_OPTION_PATTERN = re.compile(
 ORIGIN_URL_PATTERN = re.compile(
     r"github\.com[:/](?P<owner>[\w.-]+)/(?P<repo>[\w.-]+?)(?:\.git)?/?$"
 )
-GIT_TIMEOUT_SECONDS = 3
-REMOTE_LOOKUP_TIMEOUT_SECONDS = 5
+GIT_TIMEOUT_SECONDS = 10
+REMOTE_LOOKUP_TIMEOUT_SECONDS = 10
 GITHUB_REMOTE_URL_TEMPLATE = "https://github.com/{owner}/{repo}.git"
 REMOTE_BRANCH_REFERENCE_TEMPLATE = "refs/heads/{branch}"
 LS_REMOTE_FIELD_SEPARATOR = "\t"

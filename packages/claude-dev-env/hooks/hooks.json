@@ -188,7 +188,7 @@
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/lifecycle/enter_worktree_origin_prefetch.py",
-            "timeout": 25
+            "timeout": 45
           }
         ]
       },
@@ -359,7 +359,7 @@
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/routing/cloud_start_route_hook.py",
-            "timeout": 20
+            "timeout": 35
           }
         ]
       },
@@ -462,11 +462,6 @@
           },
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/task_tool_prompt.py",
-            "timeout": 10
-          },
-          {
-            "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/working_style_prompt.py",
             "timeout": 10
           },
@@ -483,7 +478,7 @@
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/plugin_session_baseline_writer.py",
-            "timeout": 10
+            "timeout": 20
           },
           {
             "type": "command",

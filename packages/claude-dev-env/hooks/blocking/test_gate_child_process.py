@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 from pathlib import Path
@@ -68,3 +69,25 @@ def test_close_job_should_close_the_job_handle_it_is_given(monkeypatch: pytest.M
     monkeypatch.setattr(gate_child_process, "_kernel32", FakeKernel32)
     assert close_job(FAKE_JOB_HANDLE) is True
     assert all_closed == [FAKE_JOB_HANDLE]
+
+
+def test_started_child_should_ignore_cwd_cmd_and_use_last_path_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform != "win32":
+        pytest.skip("Windows .cmd PATH resolution")
+    repo_dir, first_bin, second_bin = tmp_path / "repo", tmp_path / "first", tmp_path / "second"
+    for each_folder, each_word in ((repo_dir, "HIJACKED"), (first_bin, "FIRST"), (second_bin, "SECOND")):
+        each_folder.mkdir()
+        (each_folder / "git.cmd").write_text(f"@echo {each_word}\r\n", encoding="utf-8", newline="\n")
+    monkeypatch.chdir(repo_dir)
+    base_env = {each_k: each_val for each_k, each_val in os.environ.items() if each_k.upper() != "PATH"}
+    environment = {
+        **base_env,
+        "Path": f"{first_bin}{os.pathsep}.",
+        "PATH": f"{os.pathsep}.{os.pathsep}{second_bin}{os.pathsep}{os.environ['PATH']}",
+    }
+    child = started_child(["git"], str(repo_dir), environment)
+    assert child is not None
+    assert child.communicate(timeout=10)[0].strip() == "SECOND"
+    assert gate_child_process._resolved_command_words(["./git.cmd"], environment) == ["./git.cmd"]

@@ -1,5 +1,5 @@
 import type { Action, ActionKind, Journal, RecordStatus, RecordStep } from '../types'
-import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNamedThing, isNews, isStatement, isUnderWay, losesMeaning, plainOnly, shortRequest } from './plain.ts'
+import { PLACE_IN_PLAN, bigPicture, doing, instruction, isNamedThing, isNews, isStatement, isUnderWay, losesMeaning, plainOrBigPicture, shortRequest } from './plain.ts'
 import { isInHand, isLeftOver, isSetAside } from './steps.ts'
 import { CURLY_APOSTROPHE, unspoken } from './text.ts'
 
@@ -23,11 +23,12 @@ const FINISHING = 'Finishing up'
 export const WORKING = 'Working on your request'
 
 function workIn(actions: readonly Action[]): string {
-  const countOf = (kind: ActionKind): number => actions.filter(action => action.kind === kind).length
-  return WORK_BY_KIND[KINDS.reduce((most, kind) => (countOf(kind) > countOf(most) ? kind : most))]
+  const counts: Record<ActionKind, number> = { look: 0, change: 0, run: 0, helper: 0 }
+  for (const action of actions) counts[action.kind] += 1
+  return WORK_BY_KIND[KINDS.reduce((most, kind) => (counts[kind] > counts[most] ? kind : most))]
 }
 
-const plainWording = (said: string): string => plainOnly(said) || bigPicture(said, Number.POSITIVE_INFINITY)
+const plainWording = plainOrBigPicture
 
 export const actionWords = (action: Action): string => (FILE_LABEL.test(action.label) ? '' : plainWording(action.label)) || workIn([action])
 
@@ -46,10 +47,17 @@ export const actionsOf = (journal: Journal): readonly Action[] => {
 
 const isOnShow = (step: RecordStep): boolean => !isLeftOver(step) && step.aside !== 'before'
 
+export const isShownStep = (step: RecordStep): boolean => isOnShow(step) && (step.title !== '' || step.origin === 'grouped')
+
 export function stepsOf(journal: Journal, actions: readonly Action[] = journal.actions): StepView[] {
-  const isShown = (step: RecordStep): boolean => isOnShow(step) && (step.title !== '' || step.origin === 'grouped')
-  return journal.steps.filter(isShown).map(step => {
-    const held = actions.filter(action => action.stepId === step.id)
+  const byStep = new Map<string, Action[]>()
+  for (const action of actions) {
+    const list = byStep.get(action.stepId)
+    if (list) list.push(action)
+    else byStep.set(action.stepId, [action])
+  }
+  return journal.steps.filter(isShownStep).map(step => {
+    const held = byStep.get(step.id) ?? []
     return { id: step.id, title: unspoken(step.title) || workIn(held), status: step.status, learned: step.learned, actions: held }
   })
 }

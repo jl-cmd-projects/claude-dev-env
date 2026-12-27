@@ -1,27 +1,16 @@
 ---
 name: e-teamwork
-description: >-
-  Run a long-horizon multi-agent team: a scoping interview turns the request
-  into one approved brief, then a Project Orchestrator runs milestones through
-  Explorers, Workers, and Critic, Challenger, and Auditor gates, and a Success
-  Auditor checks the whole result before the report. Use for multi-milestone
-  projects, repository-scale migrations, simulations, document reviews, and
-  proofs. Triggers: /e-teamwork.
+description: Coordinate a scoped multi-milestone project with independent success review.
 ---
+
+For independent parallel tasks use `/e-swarm`.
+
 
 # e-teamwork
 
 This session is the **Sentinel**. It runs the scoping interview, records the
 approved brief, starts the team, relays progress, and spawns the Success
 Auditor before it reports. The team does all of the execution.
-
-## When to use it
-
-| Pick | When |
-|---|---|
-| A plain subagent | One focused side task: a lookup, a browser check, a test run. |
-| `/e-swarm` | Broad work that splits cleanly into independent pieces that should start now. |
-| `/e-teamwork` | Work that spans hours or days, needs milestones, and needs gates at each one. |
 
 ## Phase 1: scoping interview
 
@@ -80,27 +69,3 @@ Auditor before it reports. The team does all of the execution.
 
 Then follow [the Sentinel duties](reference/sentinel-duties.md) until the
 Success Auditor passes.
-
-## Reference
-
-- [Scoping interview](reference/scoping-interview.md)
-- [Team workflow](reference/team-workflow.md)
-- [Sentinel duties](reference/sentinel-duties.md)
-- [Session spawn format](reference/session-spawn-format.md)
-
-## Layout
-
-| File | What it holds |
-|---|---|
-| `reference/session-spawn-format.md` | Which seat is a session, the call's fields, the brief's nine parts, and the fallback |
-| `scripts/session_spawn.py` | `build` prints one seat's session-start JSON, or writes it to `--out`; `check` lists each defect in one; `brief` prints the fallback subagent brief |
-| `scripts/session_spawn_constants/config/constants.py` | Field values, brief headings, limits, and defect lines |
-| `scripts/test_session_spawn.py` | Runs `check` against one defect at a time in a built call |
-| `test_e_teamwork_skill_contract.py` | Checks the skill text names every role, path, mode, and spawn rule |
-
-## Execution efficiency
-
-Apply the `Bounded` 2-agent fast track, shared `.teamwork/receipts/<short-sha>.md`
-verification receipts, event-driven wakeups, 40-line handoff reports, 2-second
-offline preflight, `.teamwork/ENV_QUIRKS.md`, and single branch owner gate in
-[the team workflow](reference/team-workflow.md).

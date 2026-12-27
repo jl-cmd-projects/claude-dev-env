@@ -67,6 +67,16 @@ function missingWords(expectedWords, actualWords) {
     return missing;
 }
 
+const BOTTOM_ACTION_LABELS = new Set(['Archive', 'Check status']);
+
+function hasBottomActionButton(node) {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some(hasBottomActionButton);
+    if (node.props?.display === 'none') return false;
+    if (node.type === 'Button' && BOTTOM_ACTION_LABELS.has(node.props?.label)) return true;
+    return hasBottomActionButton(node.children);
+}
+
 function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
     const problems = judge(afterTree, afterPicture).map(each => `${target}: ${each}`);
     const closedWords = wordsIn(closedTree).filter(word => word !== '▾');
@@ -74,13 +84,18 @@ function judgeClick(target, closedTree, prevTree, afterTree, afterPicture) {
     const afterRaw = wordsIn(afterTree);
     const prevWords = prevRaw.filter(word => word !== '▾');
     const afterWords = afterRaw.filter(word => word !== '▾');
-    for (const word of missingWords(closedWords, afterWords)) {
-        problems.push(`${target}: word "${word}" disappeared after pressing ${target}`);
+    if (target !== 'bottom-action') {
+        for (const word of missingWords(closedWords, afterWords)) {
+            problems.push(`${target}: word "${word}" disappeared after pressing ${target}`);
+        }
     }
-    const expectsClose = target !== 'close';
+    const expectsClose = target !== 'close' && target !== 'bottom-action';
     if (expectsClose && !afterWords.includes('Close')) problems.push(`${target}: Close button not visible after pressing ${target}`);
-    if (!expectsClose && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
-    if (target === 'action-dot' && afterWords.length <= prevWords.length) {
+    if (target === 'close' && afterWords.includes('Close')) problems.push('close: Close button remained visible after pressing close');
+    if (target === 'bottom-action') {
+        if (!hasBottomActionButton(prevTree)) problems.push('bottom-action: no bottom action button was visible before pressing bottom-action');
+        if (JSON.stringify(afterWords) === JSON.stringify(prevWords)) problems.push('bottom-action: pressing bottom action did not change the band');
+    } else if (target === 'action-dot' && afterWords.length <= prevWords.length) {
         problems.push('action-dot: pressing action dot did not show an action label');
     } else if (target === 'step-title') {
         const prevCarets = prevRaw.filter(word => word === '▾').length;
