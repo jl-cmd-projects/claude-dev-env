@@ -12,7 +12,7 @@ import json
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,26 @@ from hooks_constants.pieces_per_level_note_constants import (
     PRE_TOOL_USE_EVENT_NAME,
 )
 from hooks_constants.pre_tool_use_context_runner import run_context_hook
+
+
+def _own_stack(branch: str, base: str, all_requests: Iterable[dict[str, Any]]) -> set[str]:
+    """Return the new branch and every branch below it that the listed pull requests reach.
+
+    ::
+
+        new -> #9's branch -> #7's branch -> main    all four
+        #9 is in no list                             the new branch and #9's branch
+    """
+    base_by_branch = {
+        each["headRefName"]: each["baseRefName"]
+        for each in all_requests
+        if not each["isCrossRepository"]
+    }
+    all_own_branches = {branch}
+    while base and base not in all_own_branches:
+        all_own_branches.add(base)
+        base = base_by_branch.get(base, "")
+    return all_own_branches
 
 
 def _all_owner_texts(opening: Opening) -> Iterator[str]:
@@ -88,13 +108,14 @@ def _all_owner_texts(opening: Opening) -> Iterator[str]:
     if recent is None:
         return
     all_recent_commits = set(recent.split())
+    all_own_branches = _own_stack(branch, opening.base, request_by_number.values())
     all_matches.sort(key=lambda each_match: (-each_match[0], -each_match[1]["number"]))
     for each_held_count, each_request in all_matches:
         owner_branch = each_request["headRefName"]
         is_fork = each_request["isCrossRepository"]
         if owner_branch.startswith(size.RELEASE_BRANCH_PREFIX):
             continue
-        if owner_branch in (branch, opening.base) and not is_fork:
+        if owner_branch in all_own_branches and not is_fork:
             continue
         all_owner_tips = {each_request["headRefOid"]}
         if not is_fork:

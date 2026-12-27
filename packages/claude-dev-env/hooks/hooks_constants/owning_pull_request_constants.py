@@ -16,7 +16,7 @@ ALL_OPEN_LIST_WORDS = (
     "--limit",
     "100",
     "--json",
-    "number,headRefName,headRefOid,isCrossRepository,files",
+    "number,headRefName,baseRefName,headRefOid,isCrossRepository,files",
 )
 ALL_LIST_ORDERS = ((), ("--search", "sort:updated-desc"), ("--search", "sort:created-asc"))
 ALL_RECENT_COMMIT_WORDS = ("git", "rev-list", "--max-count=1000")
