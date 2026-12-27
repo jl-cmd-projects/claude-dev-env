@@ -110,12 +110,21 @@ def _printed(
     listed: str | None,
     needed_word: str = "gh",
     command: str = "",
+    paged: str = "",
+    all_calls: list[tuple[str, ...]] | None = None,
+    tool_input: dict[str, str] | None = None,
 ) -> str:
     def child_stdout(all_words: tuple[str, ...], *_all_limits: object) -> str | None:
+        if all_calls is not None:
+            all_calls.append(tuple(all_words))
+        if "api" in all_words:
+            return paged
         return listed if needed_word in all_words else CUT_LIST
 
     command = command or f"gh pr create --head {head} --base main --title t --body b"
     payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
+    if tool_input:
+        payload = {"tool_name": OPENING_TOOL_NAME, "cwd": str(checkout), "tool_input": tool_input}
     output, errors = io.StringIO(), io.StringIO()
     monkeypatch.setattr(note, "child_stdout", child_stdout)
     monkeypatch.setattr(owning, "NOTE_SECONDS", 600)
@@ -421,3 +430,36 @@ def test_a_github_repository_written_in_full_is_still_listed(
     listed = json.dumps([_request(checkout)])
     printed = _printed(checkout, monkeypatch, f"second-fix --repo {repository}", listed)
     assert "#7 (1 of 1)" in printed
+
+
+def test_a_file_past_the_listed_hundred_is_still_counted(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_listed = [{"path": f"other{each}.py"} for each in range(100)]
+    listed = json.dumps([_request(checkout, files=all_listed)])
+    printed = _printed(checkout, monkeypatch, "second-fix", listed, paged="x.py\nbadge.py\n")
+    assert "#7 (1 of 1)" in printed
+
+
+def test_two_openings_in_one_command_list_once(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_calls: list[tuple[str, ...]] = []
+    listed = json.dumps([_request(checkout)])
+    command = (
+        "gh pr create --head second-fix --base main --title t --body b && "
+        "gh pr create --head half-new --base main --title t --body b"
+    )
+    _printed(checkout, monkeypatch, "", listed, command=command, all_calls=all_calls)
+    assert len([each for each in all_calls if "list" in each]) == len(owning.ALL_LIST_ORDERS)
+
+
+def test_a_tool_call_compares_the_head_github_holds(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = json.dumps([_request(checkout, files=[{"path": "a.py"}, {"path": "b.py"}])])
+    wide_commit = _git(checkout, "rev-parse", "wide")
+    monkeypatch.setattr(note, "pushed_commit_of", lambda _opening: wide_commit, raising=False)
+    tool_input = {"owner": "o", "repo": "r", "head": "fork:second-fix", "base": "main"}
+    printed = _printed(checkout, monkeypatch, "", listed, tool_input=tool_input)
+    assert "#7 (2 of 3)" in printed

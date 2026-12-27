@@ -28,7 +28,13 @@ from blocking.gate_run_reads import (
     read_allowance,
     started_read_deadlines,
 )
-from blocking.pull_request_openings import Opening, all_openings, comparison_against_base, read
+from blocking.pull_request_openings import (
+    Opening,
+    all_openings,
+    comparison_against_base,
+    pushed_commit_of,
+    read,
+)
 from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import REPOSITORY_OPTION
@@ -88,23 +94,56 @@ def _changed_files(name_status: str) -> list[set[str]]:
     return all_files
 
 
-def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
-    if not (opening.is_readable and opening.is_head_read):
-        return
-    named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None)
-    if named_head is None:
-        return
-    branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
-    if branch.startswith(size.RELEASE_BRANCH_PREFIX):
-        return
-    if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
-        return
+def _held_count(all_owner_paths: set[str], all_files: list[set[str]]) -> int:
+    return sum(not each_file.isdisjoint(all_owner_paths) for each_file in all_files)
+
+
+def _is_most(all_owner_paths: set[str], all_files: list[set[str]]) -> bool:
+    held_count = _held_count(all_owner_paths, all_files)
+    return held_count * owning.HELD_SHARE_DIVISOR > len(all_files)
+
+
+def _all_paths_of(
+    opening: Opening, all_request_fields: dict[str, Any], all_files: list[set[str]]
+) -> set[str]:
+    """Return the paths an open pull request changes, read in full when the list cut them off.
+
+    ::
+
+        a list of 12 paths                        -> those paths
+        a full list that already holds most       -> those paths, no further read
+        a full list that does not hold most       -> every page of its files
+        the further read fails                    -> the listed paths
+
+    Args:
+        opening: The new pull request.
+        all_request_fields: One listed open pull request.
+        all_files: The new pull request's changed files.
+    """
+    all_listed_paths = {each["path"] for each in all_request_fields["files"] or ()}
+    is_cut_off = len(all_listed_paths) >= owning.LISTED_FILES_CAP
+    if not is_cut_off or _is_most(all_listed_paths, all_files):
+        return all_listed_paths
+    route = owning.FILES_ROUTE_TEMPLATE.format(
+        repository=opening.repository or owning.CURRENT_REPOSITORY_PLACEHOLDER,
+        number=all_request_fields["number"],
+    )
+    seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
+    if seconds is None:
+        return all_listed_paths
+    all_words = (*owning.ALL_FILES_WORDS, route, *owning.ALL_FILES_FILTER_WORDS)
+    paged = child_stdout(all_words, seconds, ReadSlice.FOLLOWUP, opening.folder)
+    return all_listed_paths | set((paged or "").splitlines())
+
+
+def _listed_requests(opening: Opening) -> dict[int, dict[str, Any]]:
+    """Return the open pull requests the three list orders give, keyed by number."""
     all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
     all_list_words = (*owning.ALL_OPEN_LIST_WORDS, *all_repository_words)
+    request_by_number: dict[int, dict[str, Any]] = {}
     list_seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
     if list_seconds is None:
-        return
-    request_by_number: dict[int, dict[str, Any]] = {}
+        return request_by_number
 
     def add_requests(*all_order_words: str) -> None:
         all_words = (*all_list_words, *all_order_words)
@@ -120,18 +159,38 @@ def _all_owner_texts(opening: Opening) -> Iterator[tuple[int, str]]:
     ]
     for each_lister in all_listers:
         each_lister.start()
-    comparison = comparison_against_base(opening, owning.ALL_CHANGED_PATH_WORDS)
     for each_lister in all_listers:
         each_lister.join()
+    return request_by_number
+
+
+def _all_owner_texts(
+    opening: Opening, listed_by_target: dict[tuple[str, str | None], dict[int, dict[str, Any]]]
+) -> Iterator[tuple[int, str]]:
+    if not (opening.is_readable and opening.is_head_read):
+        return
+    named_head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None)
+    if named_head is None:
+        return
+    branch = named_head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
+    if branch.startswith(size.RELEASE_BRANCH_PREFIX):
+        return
+    if opening.repository and not owning.REPOSITORY_SLUG_PATTERN.fullmatch(opening.repository):
+        return
+    pushed_commit = pushed_commit_of(opening)
+    comparison = comparison_against_base(opening, owning.ALL_CHANGED_PATH_WORDS, pushed_commit)
     if comparison is None:
         return
+    target = (opening.repository, opening.folder)
+    if target not in listed_by_target:
+        listed_by_target[target] = _listed_requests(opening)
+    request_by_number = listed_by_target[target]
     all_files = _changed_files(comparison.diff)
     all_matches = []
     for each_request in request_by_number.values():
-        all_owner_paths = {each["path"] for each in each_request["files"] or ()}
-        held_count = sum(not each_file.isdisjoint(all_owner_paths) for each_file in all_files)
-        if held_count * owning.HELD_SHARE_DIVISOR > len(all_files):
-            all_matches.append((held_count, each_request))
+        all_owner_paths = _all_paths_of(opening, each_request, all_files)
+        if _is_most(all_owner_paths, all_files):
+            all_matches.append((_held_count(all_owner_paths, all_files), each_request))
     if not all_matches:
         return
     recent = read((*owning.ALL_RECENT_COMMIT_WORDS, comparison.head, "--"), opening.folder, None)
@@ -169,8 +228,9 @@ def _owner_text(all_hook_fields: dict[str, object]) -> str:
     started_at = time.monotonic() + owning.READ_SECONDS - ReadSlice.FOLLOWUP.value
     started_read_deadlines.set(ReadDeadlines(time.monotonic, started_at))
     text_by_number: dict[int, str] = {}
+    listed_by_target: dict[tuple[str, str | None], dict[int, dict[str, Any]]] = {}
     for each_opening in all_openings(all_hook_fields):
-        for each_number, each_text in _all_owner_texts(each_opening):
+        for each_number, each_text in _all_owner_texts(each_opening, listed_by_target):
             text_by_number.setdefault(each_number, each_text)
             if len(text_by_number) == owning.MOST_OWNERS_NAMED:
                 return owning.NAME_SEPARATOR.join(text_by_number.values())

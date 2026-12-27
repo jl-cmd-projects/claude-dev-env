@@ -21,6 +21,11 @@ ALL_OPEN_LIST_WORDS = (
     "number,headRefName,baseRefName,headRefOid,isCrossRepository,files",
 )
 ALL_LIST_ORDERS = ((), ("--search", "sort:updated-desc"), ("--search", "sort:created-asc"))
+LISTED_FILES_CAP = 100
+CURRENT_REPOSITORY_PLACEHOLDER = "{owner}/{repo}"
+FILES_ROUTE_TEMPLATE = "repos/{repository}/pulls/{number}/files?per_page=100"
+ALL_FILES_WORDS = ("gh", "api", "--paginate")
+ALL_FILES_FILTER_WORDS = ("--jq", ".[] | .filename, (.previous_filename // empty)")
 ALL_RECENT_COMMIT_WORDS = ("git", "rev-list", "--max-count=1000")
 ALL_ORIGIN_TIP_WORDS = ("git", "for-each-ref", "--format=%(objectname)")
 ORIGIN_REF_PREFIX = "refs/remotes/origin/"

@@ -1228,7 +1228,9 @@ def _open_request(opening: Opening, remote: str, branch: str) -> OpenRequest:
     )
 
 
-def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
+def comparison_against_base(
+    opening: Opening, all_diff_words: Iterable[str], pushed_commit: str | None = None
+) -> Comparison | None:
     """Return the first nonempty ``git diff`` of the pull request, or None when git can read none.
 
     ::
@@ -1242,6 +1244,7 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
     Args:
         opening: The pull request.
         all_diff_words: The diff command without its range.
+        pushed_commit: The commit GitHub holds for the head, read in place of the tracking ref.
     """
     remote = base_remote(opening)
     if not remote:
@@ -1249,7 +1252,9 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
     branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
-    if opening.is_pushed:
+    if pushed_commit:
+        all_heads = [pushed_commit]
+    elif opening.is_pushed:
         all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
     for each_base, each_head in product(all_bases, all_heads):
@@ -1315,3 +1320,21 @@ def _first_change(
             return diff
         is_read = is_read or diff is not None
     return "" if is_read else None
+
+
+def pushed_commit_of(opening: Opening) -> str | None:
+    """Return the commit GitHub holds for a pushed opening's head, or None when none is read.
+
+    A ``user:branch`` head is read in the fork of ``user``.
+
+    Args:
+        opening: The pull request.
+    """
+    if not (opening.is_pushed and opening.head):
+        return None
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
+    request = _open_request(opening, base_remote(opening), branch)
+    tool_call = ToolOpenCall(
+        owner=request.owner, repo=request.repo, branch=opening.head, folder=opening.folder
+    )
+    return open_request_for(tool_call).head
