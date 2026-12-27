@@ -60,3 +60,5 @@ SUBAGENT_CREATED_PATTERN = re.compile(
 SUBAGENT_MESSAGE_HEADER_PATTERN = re.compile(
     r"(?:^|\n)\[Message\]\s+timestamp=\S+\s+sender=([^\s/]+)\s+priority=\S+\s+content=",
 )
+
+GIT_FOR_WINDOWS_KEY = r"SOFTWARE\GitForWindows"

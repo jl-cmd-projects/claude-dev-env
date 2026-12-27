@@ -7,12 +7,14 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
+
+if sys.platform == "win32":
+    import winreg
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -38,6 +40,7 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     DECISION_DENY,
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_CODE_BLOCK,
+    GIT_FOR_WINDOWS_KEY,
     MAX_SEEN_SUBAGENT_STOPS,
     MAX_TIMEOUT_SECONDS,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
@@ -550,18 +553,26 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
 
 
 def _bash_executable() -> str:
-    """Return Git's bash on Windows, where a bare name starts the WSL one.
+    """Return the bash that runs hook commands.
 
-    Windows looks in System32 before PATH, and the bash there runs inside
-    Linux, where the hook paths and programs do not exist.
+    On Windows a bare name is looked up in the current folder, which may be a
+    checkout, and then in System32, where bash runs inside Linux and finds
+    neither the hook paths nor their programs. So Windows takes the bash of the
+    Git install that the registry records, and keeps System32 without one.
     """
-    git_path = shutil.which("git") if os.name == "nt" else None
-    if git_path:
-        for each_folder in Path(git_path).resolve().parents:
-            git_bash = each_folder / "bin" / "bash.exe"
-            if git_bash.is_file():
-                return str(git_bash)
-    return "bash"
+    if sys.platform != "win32":
+        return "bash"
+    for each_hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            git_folder = winreg.QueryValueEx(
+                winreg.OpenKey(each_hive, GIT_FOR_WINDOWS_KEY), "InstallPath"
+            )[0]
+        except OSError:
+            continue
+        git_bash = Path(git_folder) / "bin" / "bash.exe"
+        if git_bash.is_file():
+            return str(git_bash)
+    return str(Path(os.environ["SystemRoot"]) / "System32" / "bash.exe")
 
 
 def _run_hook_command(

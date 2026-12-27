@@ -10,6 +10,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1155,8 +1156,37 @@ def test_pre_tool_use_skips_claude_agent_quota_throttle_and_sets_bridge_env(
     assert marker.read_text(encoding="utf-8") == "1"
 
 
-@pytest.mark.skipif(os.name != "nt", reason="only Windows finds the WSL bash first")
-def test_hook_command_runs_in_the_bash_beside_git() -> None:
+def test_hook_command_runs_in_a_bash_of_this_system() -> None:
     verdict = bridge._run_hook_command("uname -s >&2; exit 2", 30, {}, None, None)
     assert verdict["decision"] == "deny"
-    assert verdict["reason"].startswith("MINGW")
+    assert verdict["reason"].startswith("MINGW" if os.name == "nt" else os.uname().sysname)
+
+
+@pytest.mark.parametrize("is_git_recorded", [True, False])
+def test_windows_takes_bash_from_the_recorded_git_and_never_from_the_checkout(
+    is_git_recorded: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "checkout"
+    git_folder = tmp_path / "Git"
+    for each_folder in (checkout, git_folder / "bin"):
+        each_folder.mkdir(parents=True)
+        (each_folder / "bash.exe").touch()
+
+    def open_key(hive: str, key: str) -> str:
+        if hive == "machine" or not is_git_recorded:
+            raise FileNotFoundError(key)
+        return key
+
+    registry = SimpleNamespace(
+        HKEY_LOCAL_MACHINE="machine",
+        HKEY_CURRENT_USER="user",
+        OpenKey=open_key,
+        QueryValueEx=lambda key, name: (str(git_folder), 1),
+    )
+    monkeypatch.setattr(bridge, "winreg", registry, raising=False)
+    monkeypatch.setattr(bridge.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", str(tmp_path / "Windows"))
+    monkeypatch.chdir(checkout)
+    system_bash = tmp_path / "Windows" / "System32" / "bash.exe"
+    recorded_bash = git_folder / "bin" / "bash.exe"
+    assert bridge._bash_executable() == str(recorded_bash if is_git_recorded else system_bash)
