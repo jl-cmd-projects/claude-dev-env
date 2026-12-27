@@ -688,21 +688,21 @@ def _base_claude_payload(
     return claude_payload
 
 
-def _claude_result_entry(
+def _claude_tool_reply(
     call_id: str, content: str, is_success: bool
 ) -> dict[str, object]:
-    result_block = {
+    reply_block = {
         "type": "tool_result",
         "tool_use_id": call_id,
         "is_error": not is_success,
         "content": content,
     }
-    return {"type": "user", "message": {"content": [result_block]}}
+    return {"type": "user", "message": {"content": [reply_block]}}
 
 
-def _command_succeeded(result_text: str) -> bool:
+def _command_succeeded(command_text: str) -> bool:
     """Read the exit code line, which Antigravity writes above the command's output."""
-    exit_line = TRANSCRIPT_COMMAND_EXIT_PATTERN.search(result_text)
+    exit_line = TRANSCRIPT_COMMAND_EXIT_PATTERN.search(command_text)
     return exit_line is not None and exit_line["code"] == "0"
 
 
@@ -717,7 +717,7 @@ def _claude_transcript_entries(
     rewind uses step numbers again, so a planner step drops the older calls
     from its own number on::
 
-        USER_INPUT from USER_EXPLICIT       -> user prompt
+        input the user typed                -> user prompt
         planner step 7 with two calls       -> tool_use 8 and tool_use 9
         MODEL step 8, status DONE           -> tool_result 8
         the same for a command, exit code 1 -> tool_result 8 with is_error
@@ -741,7 +741,7 @@ def _claude_transcript_entries(
         elif step_source == TRANSCRIPT_SYSTEM_SOURCE and finished_task is not None:
             call_id, is_command = call_by_step.get(int(finished_task["step"]), ("", False))
             if is_command:
-                yield _claude_result_entry(
+                yield _claude_tool_reply(
                     call_id, step_text, _command_succeeded(step_text)
                 )
         elif step_source != TRANSCRIPT_MODEL_SOURCE or not isinstance(step_index, int):
@@ -772,7 +772,7 @@ def _claude_transcript_entries(
             is_success = each_step.get("status") == TRANSCRIPT_DONE_STATUS and (
                 not is_command or _command_succeeded(step_text)
             )
-            yield _claude_result_entry(call_id, step_text, is_success)
+            yield _claude_tool_reply(call_id, step_text, is_success)
 
 
 def _transcript_steps(transcript_path: Path) -> Iterator[dict[str, object]]:
