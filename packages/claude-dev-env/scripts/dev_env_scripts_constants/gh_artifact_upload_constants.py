@@ -4,8 +4,6 @@ Per the project's configuration conventions, script-level scalar constants
 live in dev_env_scripts_constants alongside timing.py.
 """
 
-import re
-
 ARTIFACTS_RELEASE_TAG: str = "artifacts"
 """Release tag that holds durable post artifacts."""
 
@@ -72,12 +70,18 @@ ALL_PICTURE_FORMATS_BY_SUFFIX: dict[str, str] = {
 }
 """Pillow format of each picture kind the upload takes. The upload refuses the rest."""
 
-ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT: dict[str, re.Pattern[bytes]] = {
-    "PNG": re.compile(rb"IEND\xaeB`\x82"),
-    JPEG_FORMAT: re.compile(rb"\xff\xd9"),
-    "GIF": re.compile(rb";\x00*\Z"),
+ALL_PICTURE_ENDINGS_BY_FORMAT: dict[str, bytes] = {
+    "PNG": b"\x00\x00\x00\x00IEND\xaeB`\x82",
+    JPEG_FORMAT: b"\xff\xd9",
+    "GIF": b";",
 }
-"""Bytes that end a whole picture. Pillow refuses a cut WebP by itself."""
+"""Last bytes of a whole picture. A WebP names its own length instead."""
+
+WEBP_LENGTH_FIELD: slice = slice(4, 8)
+"""Where a WebP holds the count of bytes after its first eight."""
+
+WEBP_BYTES_BEFORE_COUNT: int = 8
+"""Bytes at the start of a WebP that its own length leaves out."""
 
 MAXIMUM_PICTURE_BYTES: int = 10_000_000
 """Largest picture the upload takes, in bytes."""
@@ -90,8 +94,8 @@ WORKING_FILE_HOME_MESSAGE: str = (
 """Where a refused file belongs."""
 
 NOT_A_PICTURE_MESSAGE: str = (
-    "{name} is not a complete PNG, JPEG, GIF or WebP picture that matches its "
-    "file ending. "
+    "{name} is not a whole PNG, JPEG, GIF or WebP picture that matches its "
+    "file ending and holds nothing else. "
     + WORKING_FILE_HOME_MESSAGE
 )
 """Failure text for a file that is no picture of the kind its suffix names."""

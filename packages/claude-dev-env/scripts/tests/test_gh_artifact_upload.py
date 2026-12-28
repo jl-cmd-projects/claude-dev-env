@@ -49,6 +49,7 @@ def _picture_bytes(picture_format: str, frame_count: int = 1) -> bytes:
 
 _PNG_PICTURE = _picture_bytes("PNG")
 _WEBP_PICTURE = _picture_bytes("WEBP")
+_ZIP_BYTES = b"PK\x03\x04 a renamed zip"
 
 _REAL_WHICH = shutil.which
 _REAL_RUN = subprocess.run
@@ -324,7 +325,7 @@ def _assert_refused_before_github(
         ("clip.mp4", _PNG_PICTURE),
         ("kit", _PNG_PICTURE),
         ("sheet.png.zip", _PNG_PICTURE),
-        ("kit.png", b"PK\x03\x04 a renamed zip"),
+        ("kit.png", _ZIP_BYTES),
         ("sound.webp", b"RIFF\n\x00\x00\x00WAVE"),
         ("empty.jpg", b""),
         ("photo.png", _picture_bytes("JPEG")),
@@ -337,6 +338,11 @@ def _assert_refused_before_github(
         ("no_end.jpg", _picture_bytes("JPEG")[:-2]),
         ("no_end.gif", _picture_bytes("GIF")[:-1]),
         ("no_end.webp", _WEBP_PICTURE[:-1]),
+        ("no_length.png", _PNG_PICTURE[:-12] + _PNG_PICTURE[-8:]),
+        ("extra.png", _PNG_PICTURE + _ZIP_BYTES),
+        ("extra.jpg", _picture_bytes("JPEG") + _ZIP_BYTES),
+        ("extra.gif", _picture_bytes("GIF") + _ZIP_BYTES),
+        ("extra.webp", _WEBP_PICTURE + _ZIP_BYTES),
         ("header.webp", _WEBP_PICTURE[:12]),
     ],
     ids=lambda case_part: case_part if isinstance(case_part, str) else "content",
@@ -419,7 +425,9 @@ def test_upload_artifact_takes_a_picture_at_the_size_limit(
     file_name: str, picture_format: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / file_name
-    source_file.write_bytes(_picture_bytes(picture_format).ljust(10_000_000, b"\0"))
+    picture = _picture_bytes(picture_format)
+    source_file.write_bytes(picture)
+    monkeypatch.setattr(mod, "MAXIMUM_PICTURE_BYTES", len(picture))
     monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")

@@ -37,7 +37,7 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
-    ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT,
+    ALL_PICTURE_ENDINGS_BY_FORMAT,
     ALL_PICTURE_FORMATS_BY_SUFFIX,
     ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
@@ -63,6 +63,8 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     RELEASE_ASSETS_JSON_KEY,
     SIZE_REPORT_TEMPLATE,
     UTF8_ENCODING,
+    WEBP_BYTES_BEFORE_COUNT,
+    WEBP_LENGTH_FIELD,
 )
 
 from subprocess_window_access import hidden_window_creation_flags
@@ -331,6 +333,14 @@ def _uploaded_asset_download_url(
     return asset_url
 
 
+def _ends_with_the_picture(picture: bytes, picture_format: str) -> bool:
+    picture_ending = ALL_PICTURE_ENDINGS_BY_FORMAT.get(picture_format)
+    if picture_ending is not None:
+        return picture.endswith(picture_ending)
+    named_length = int.from_bytes(picture[WEBP_LENGTH_FIELD], "little")
+    return len(picture) == named_length + WEBP_BYTES_BEFORE_COUNT
+
+
 def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
     if Image is None:
         raise ArtifactUploadError(PILLOW_MISSING_MESSAGE)
@@ -349,8 +359,7 @@ def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
         Image.DecompressionBombError,
     ):
         return False
-    ending_pattern = ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT.get(picture_format)
-    return ending_pattern is None or bool(ending_pattern.search(source_path.read_bytes()))
+    return _ends_with_the_picture(source_path.read_bytes(), picture_format)
 
 
 def stage_small_picture(source_path: Path, staged_path: Path) -> None:
@@ -364,6 +373,7 @@ def stage_small_picture(source_path: Path, staged_path: Path) -> None:
         kit.zip                    ->  ArtifactUploadError naming Google Drive
         kit.zip named kit.png      ->  ArtifactUploadError naming Google Drive
         GIF without its last byte  ->  ArtifactUploadError naming Google Drive
+        photo.jpg with a zip after ->  ArtifactUploadError naming Google Drive
         wall.png, 12 MB            ->  ArtifactUploadError naming Google Drive
 
     Args:
