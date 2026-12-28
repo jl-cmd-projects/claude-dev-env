@@ -99,7 +99,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL)
     parser.add_argument("--label", default="", help="results folder name; defaults to the variant name")
     parser.add_argument("--direct", action="store_true", help="run every session and judge on this session's account, skipping the broker")
-    parser.add_argument("--hands-on", action="store_true", help="let each session edit its throwaway workspace and run the project's commands")
+    parser.add_argument("--hands-on", action="store_true", help="let each session edit its workspace and run its code, which can then do anything your account can")
     return parser.parse_args()
 
 

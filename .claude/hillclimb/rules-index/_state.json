@@ -11,6 +11,7 @@
     "pre-no-outs": {"ref": "d121b2f"},
     "pre-root-problem": {"ref": "180d564"},
     "pre-pull-request-slices": {"ref": "6ed0a2f8c"},
-    "pre-operating-principles": {"ref": "90a1f85f3"}
+    "pre-operating-principles": {"ref": "90a1f85f3"},
+    "whole-directive": {"ref": "7abcf1c88"}
   }
 }

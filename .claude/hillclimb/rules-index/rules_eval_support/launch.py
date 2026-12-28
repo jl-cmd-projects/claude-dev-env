@@ -39,7 +39,7 @@ def run_session(workspace: Path, prompt: str, settings: SessionSettings, is_dire
         prompt: The case's ask.
         settings: The model, effort, turn cap and wall-clock ceiling.
         is_direct: Whether to skip the broker and run on the caller's account.
-        is_hands_on: Whether the session may edit its workspace and run the project's own commands.
+        is_hands_on: Whether the session may edit its workspace and run the code there with the caller's rights.
 
     Returns:
         The stream, latency, exit code (None on timeout) and broker report.

@@ -38,9 +38,12 @@ def test_run_session_launches_through_launch_words_with_the_direct_flag(monkeypa
     assert all_direct_flags == [True]
 
 
-@pytest.mark.parametrize(("is_hands_on", "expected_mode"), [(True, ["acceptEdits"]), (False, [])])
+@pytest.mark.parametrize(
+    ("is_hands_on", "expected_grants"),
+    [(True, ["acceptEdits", "Bash(python -m jobs.cli:*),Bash(python -m pytest:*)"]), (False, [])],
+)
 def test_run_session_lets_only_a_hands_on_session_edit_its_workspace(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_hands_on: bool, expected_mode: list[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_hands_on: bool, expected_grants: list[str]
 ) -> None:
     all_started_commands: list[list[str]] = []
 
@@ -53,4 +56,4 @@ def test_run_session_lets_only_a_hands_on_session_edit_its_workspace(
     run_session(tmp_path, "case prompt", SessionSettings("model", "low", 1, 60), is_direct=True, is_hands_on=is_hands_on)
 
     words = all_started_commands[0]
-    assert [words[position + 1] for position, word in enumerate(words) if word == "--permission-mode"] == expected_mode
+    assert [words[position + 1] for position, word in enumerate(words) if word in {"--permission-mode", "--allowedTools"}] == expected_grants
