@@ -11,5 +11,5 @@
 - **Destructive commands** ([guide](../docs/rule-guides/destructive-commands.md)). Removing files.
 - **Filesystem search** ([guide](../docs/rule-guides/filesystem-search.md)). Finding files by name, path, size, or date.
 - **Clean up temporary files** ([guide](../docs/rule-guides/cleanup-temp-files.md)). Scratch files or debug dumps.
-- **Pull request lifecycle**. Never edit release bot titles or bodies. Upload images with `gh_artifact_upload.py`. See the `pr-lifecycle` skill.
+- **Pull request lifecycle**. Never edit release bot titles or bodies. Upload small pictures with `gh_artifact_upload.py`. Every other file goes to Google Drive, never to a GitHub release. See the `pr-lifecycle` skill.
 - **Durable facts only** ([guide](../docs/rule-guides/memory-stores-durable-facts.md)). Writing auto-memory or `MEMORY.md`.

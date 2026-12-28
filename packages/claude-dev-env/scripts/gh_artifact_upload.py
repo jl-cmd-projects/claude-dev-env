@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Upload a file to a repo's durable 'artifacts' release and print its URL.
+"""Upload a small picture to a repo's durable 'artifacts' release and print its URL.
 
 A durable GitHub post (issue, PR, comment, review) must not link a file under a
 job scratch directory or worktree, because that scratch is cleaned soon after
-the run while the post lives forever. Binary artifacts belong in a permanent
-place instead. This tool ensures the repo has a prerelease tagged ``artifacts``,
+the run while the post lives forever. A picture that a post shows belongs in a
+permanent place instead. Working files belong on Google Drive, so this tool
+refuses any other kind of file, and any picture over 10 MB, before it contacts
+GitHub. It then ensures the repo has a prerelease tagged ``artifacts``,
 shrinks a PNG losslessly with oxipng, uploads the file under a timestamped asset
 name, and prints the permanent download URL a post can safely link. The timestamped name keeps each upload a
 distinct asset. An upload never overwrites an earlier one. A same-name collision
@@ -14,7 +16,7 @@ GitHub holds 1,000 files on one release. At 900 files ``artifacts`` hands over t
 
 Usage::
 
-    python3 gh_artifact_upload.py <file-path> <owner/repo>
+    python3 gh_artifact_upload.py <picture-path> <owner/repo>
     -> https://github.com/<owner>/<repo>/releases/download/artifacts/20260707_140233_contact_sheet.png
 """
 
@@ -32,6 +34,7 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
+    ALL_PICTURE_SUFFIXES,
     ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
     ARTIFACTS_RELEASE_TAG,
@@ -44,9 +47,12 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ASSET_NAME_TIMESTAMP_FORMAT,
     ASSET_URL_JSON_KEY,
     GH_BINARY_NAME,
+    MAXIMUM_PICTURE_BYTES,
+    NOT_A_PICTURE_MESSAGE,
     NOTES_FILE_SUFFIX,
     OXIPNG_BINARY_NAME,
     OXIPNG_MISSING_MESSAGE,
+    PICTURE_TOO_LARGE_MESSAGE,
     PNG_SUFFIX,
     RELEASE_ASSETS_JSON_KEY,
     SIZE_REPORT_TEMPLATE,
@@ -314,26 +320,56 @@ def _uploaded_asset_download_url(
     return asset_url
 
 
+def require_small_picture(source_path: Path) -> None:
+    """Refuse a file that belongs on Google Drive.
+
+    ::
+
+        contact_sheet.png, 400 KB  ->  returns
+        kit.zip                    ->  ArtifactUploadError naming Google Drive
+        wall.png, 12 MB            ->  ArtifactUploadError naming Google Drive
+
+    Args:
+        source_path: The file to check.
+
+    Raises:
+        ArtifactUploadError: When the file is no picture, or is a picture over
+            the size limit.
+    """
+    if source_path.suffix.lower() not in ALL_PICTURE_SUFFIXES:
+        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
+    picture_bytes = source_path.stat().st_size
+    if picture_bytes > MAXIMUM_PICTURE_BYTES:
+        raise ArtifactUploadError(
+            PICTURE_TOO_LARGE_MESSAGE.format(
+                name=source_path.name,
+                size=picture_bytes,
+                limit=MAXIMUM_PICTURE_BYTES,
+            )
+        )
+
+
 def upload_artifact(file_path: str, repository: str) -> str:
-    """Upload a file to the artifacts release and return its permanent URL.
+    """Upload a small picture to the artifacts release and return its permanent URL.
 
     A PNG passes through oxipng on a staged copy first, so the source file
     stays unchanged.
 
     Args:
-        file_path: The source file to upload.
+        file_path: The picture to upload.
         repository: The ``owner/repo`` slug.
 
     Returns:
         The permanent download URL for the uploaded asset.
 
     Raises:
-        ArtifactUploadError: When the file is missing, oxipng cannot shrink
-            a PNG, or the upload fails.
+        ArtifactUploadError: When the file is missing or is no small picture,
+            oxipng cannot shrink a PNG, or the upload fails.
     """
     source_path = Path(file_path)
     if not source_path.is_file():
         raise ArtifactUploadError(f"file not found: {file_path}")
+    require_small_picture(source_path)
     release_tag = _release_tag_with_room(repository)
     asset_name = timestamped_asset_name(file_path)
     with tempfile.TemporaryDirectory() as staging_directory:
@@ -362,9 +398,9 @@ def main() -> int:
         ``0`` when the upload succeeds, ``1`` when it fails.
     """
     parser = argparse.ArgumentParser(
-        description="Upload a file to a repo's durable 'artifacts' release."
+        description="Upload a small picture to a repo's durable 'artifacts' release."
     )
-    parser.add_argument("file_path", help="Path to the file to upload.")
+    parser.add_argument("file_path", help="Path to the picture to upload.")
     parser.add_argument(
         "repository", metavar="owner/repo", help="Target GitHub repository slug."
     )
