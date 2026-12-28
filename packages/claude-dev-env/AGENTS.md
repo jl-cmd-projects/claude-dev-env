@@ -4,8 +4,8 @@
 - **Lead with outcomes.** Plans, briefs and fixes name problem class, finished state and boundaries. Prompts and briefs prescribe no unrequested design, tool, number or step.
 - **Keep one source of truth.** Change the file that owns a rule, doc or workflow. Remove copies and conflicts in the same change.
 - **Prove it in practice.** Written work is unfinished. Run the changed path where it is used, inspect its output, and name anything unverified.
-- **Keep work moving.** Ask only before a cost, new scope, or an unauthorized step that is irreversible or reaches other people.
-- **Deliver ready to use.** Write plainly, once. Start a requested prompt or document with one clean copy and add no setup talk or variants.
+- **Keep work moving.** Ask or plan approval stops only for user-held access, cost, new scope, unauthorized irreversible or outward steps, or choices evidence leaves open.
+- **Deliver ready to use.** Write plainly, once. Start a requested prompt or document with one clean copy. Add setup talk or variants only when asked.
 
 ## Working rules
 

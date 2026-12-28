@@ -2,23 +2,9 @@
 
 Write every GitHub issue for a human who has never seen the code, assuming it will be read on a **portrait phone (`390px` wide) in GitHub Dark Mode**. A reader should glance at the opening on a phone and know three things in five seconds: what is broken or needed, why it matters now, and what done looks like.
 
-## Phone-first and dark-mode rules
+Follow [the shared layout and noise rules](../../_shared/phone-first-posts.md).
 
-Every section, table, and diagram must stay high-contrast in Dark Mode (`#0d1117`) and Light Mode (`#ffffff`) and readable without horizontal scrolling or zooming on a `390px` phone:
-
-- **Zero gray or microscopic text.** Never use `<blockquote>` for callouts (GitHub Dark Mode dims blockquotes to muted gray). Use a bordered single-cell `<table width="100%">` notice box with a `<kbd>` label so text stays full foreground white. Avoid `<sub>` for captions; keep labels at normal body text size.
-- **2-column tables, max.** Use `<table width="100%">` with pixel column hints summing to `1000` (`500 + 500` for a 2x2 headline metric grid, `340 + 660` for detail cards, `400 + 600` for evidence or acceptance scorecards, `320 + 680` for scope and risk cards, `300 + 700` for rollout or rollback steps) so every table locks flush edge-to-edge on desktop and never overflows horizontally on a `390px` phone.
-- **Vertical Mermaid diagrams with top toolbar clearance.** GitHub overlays a floating zoom/pan/expand toolbar in the top-right corner of every Mermaid diagram, and scales wide horizontal diagrams down into tiny text on a phone.
-  - Use vertical `flowchart TD` (natural width `<= 340px`, `fontSize: "15px"`) for problem flows, epic roadmaps, and rollout steps.
-  - Add an invisible top spacer node (`SP(( ))` or `SP[" "]` styled `fill:none,stroke:none` linked with `SP ~~~ FirstNode`) so GitHub's top-right controls sit in empty breathing room and overlap zero nodes.
-  - Use saturated mid-tone fills with pure `#ffffff` text (`#1d4ed8` blue, `#6d28d9` purple, `#dc2626` red, `#15803d` green, `#334155` slate).
-- **Portrait transparent `xychart-beta` charts (when numbers compare cleanly).** Place the chart title in bold Markdown above the fence, set `xyChart: {width: 360, height: 260}` with vertical bars and open top-right headroom (`0 -->` above the tallest bar), set `"backgroundColor": "transparent"`, and omit `"theme"` so GitHub switches axis text cleanly between Dark and Light mode.
-
-## Zero machine noise in human sections
-
-Noise is anything written for a machine: file paths, folder paths, function names, class names, flags, commit hashes, environment variables, package names, internal test names, and raw command output.
-
-Keep every one of those out of every human section, table, and diagram. Put verbatim error lines, repo-relative file paths, reproduction commands, flag names, and raw logs inside a closed `<details><summary>Machine details</summary>` fold formatted with 2-column phone-first cards and fenced code blocks.
+Put verbatim error lines, repo-relative file paths, reproduction commands, flag names, and raw logs inside a closed `<details><summary>Machine details</summary>` fold formatted with 2-column phone-first cards and fenced code blocks.
 
 ## Tracker markers and linked pull requests
 

@@ -26,6 +26,9 @@ restore is one `git mv` back, plus the referrers named in its row.
 | `docs/rule-guides/features-start-with-an-eval.md`: the user approves the eval inputs and the grading method | Lead with outcomes, Keep work moving |
 | `docs/BDD_DISCOVERY_PROTOCOL.md`: the user approves the example map before any test is written | Keep work moving |
 | `.agents/skills/search-before-acting/playbooks/`: wait for the user's go before building, planning or delegating the missing part | Keep work moving |
+| `hooks/hooks_constants/spawn_readiness_hook_constants.py`: ask the user the scope questions before each spawn | Keep work moving |
+| `.agents/skills/_shared/end-of-run-gotcha-recommendations.md`: ask before filing each issue, in a fixed sentence template. No live file linked it. Restore it with `git mv packages/claude-dev-env/.agents/skills-archived/_shared/end-of-run-gotcha-recommendations.md packages/claude-dev-env/.agents/skills/_shared/` | Keep work moving, Lead with outcomes |
+| `.agents/skills/repairing-hook-boundaries/`, `build-eval/` and `issue-tracker/`: approval for the requested repair, for eval grading, and for refiling a closed issue | Keep work moving |
 | `docs/references/working-style.md`: pause before a high-impact decision | Keep work moving |
 | `docs/rule-guides/no-cross-skill-duplicate-helpers.md`: copy a large helper into each skill and accept drift | Keep one source of truth |
 | `docs/agents-guidance/` files `core.md`, `evidence.md`, `banned-word.md` and `tools.md`, which only pointed at another file | Keep one source of truth |
