@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from PIL import Image
+
 CONCURRENT_UPLOAD_COUNT = 5
 
 UPLOAD_SCRIPT = Path(__file__).resolve().parent.parent / "gh_artifact_upload.py"
@@ -96,8 +98,8 @@ def test_upload_command_moves_to_a_new_release_when_the_first_is_full(
         json.dumps({"assets": {"artifacts": full_release}, "calls": []}),
         encoding="utf-8",
     )
-    source_file = tmp_path / "log.txt"
-    source_file.write_text("proof", encoding="utf-8")
+    source_file = tmp_path / "log.webp"
+    Image.new("RGB", (8, 8)).save(source_file)
 
     completed = subprocess.run(
         [sys.executable, str(driver), str(source_file), "owner/repo"],
@@ -131,11 +133,11 @@ def test_interleaved_uploads_each_print_the_link_of_their_own_file(
     store = tmp_path / "store"
     store.mkdir()
     all_sources = [
-        tmp_path / f"sheet 0{each_number} (final).txt"
+        tmp_path / f"sheet 0{each_number} (final).webp"
         for each_number in range(1, CONCURRENT_UPLOAD_COUNT + 1)
     ]
-    for each_source in all_sources:
-        each_source.write_text(f"bytes of {each_source.name}", encoding="utf-8")
+    for each_width, each_source in enumerate(all_sources, start=1):
+        Image.new("RGB", (each_width, 8)).save(each_source)
 
     all_processes = [
         subprocess.Popen(
@@ -156,10 +158,11 @@ def test_interleaved_uploads_each_print_the_link_of_their_own_file(
     all_outputs = [each_process.communicate() for each_process in all_processes]
 
     assert [each_error for _, each_error in all_outputs] == [""] * len(all_sources)
-    all_linked_texts = [
-        (store / each_url.strip().rsplit("/", 1)[-1]).read_text(encoding="utf-8")
+    all_linked_pictures = [
+        (store / each_url.strip().rsplit("/", 1)[-1]).read_bytes()
         for each_url, _ in all_outputs
     ]
-    assert all_linked_texts == [
-        f"bytes of {each_source.name}" for each_source in all_sources
+    assert all_linked_pictures == [
+        each_source.read_bytes() for each_source in all_sources
     ]
+    assert len(set(all_linked_pictures)) == CONCURRENT_UPLOAD_COUNT
