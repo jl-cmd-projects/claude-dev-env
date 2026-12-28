@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: remind a session to read and ask before it spawns agents.
+"""PreToolUse hook: remind a session to read and settle scope before it spawns agents.
 
 Registered on ``Agent``, ``Task``, ``mcp__hearthbot__start_thread_session``,
 ``multi_agent_v1__spawn_agent``, ``Workflow``, and a workflow dispatch whose
@@ -9,8 +9,8 @@ things since the user's request:
 ::
 
     no read step after the request              -> context: investigate first
-    no interactive question, then an answer     -> context: interview first
-    brief line "Scope settled: <reason>"        -> interview check passes, logged
+    no interactive question, then an answer     -> context: settle scope first
+    brief line "Scope settled: <reason>"        -> scope check passes, logged
     both found                                  -> no output
     Codex payload (turn_id), no settled line    -> context: the Codex reminder
 
