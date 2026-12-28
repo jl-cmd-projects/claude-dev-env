@@ -2,11 +2,10 @@
 
 PR #101 on example-org/example-repo copied a Chrome-launch helper from the
 ``stp-recolor`` skill's ``scripts`` directory into the ``iconize-and-recolor-stp``
-skill's ``scripts`` directory. The two skills install on their own, so a shared
-module would couple them and break independent install; the copy is a defensible
-skill-isolation tradeoff. ``advise_cross_skill_duplicate_helper`` surfaces that
-copy as a non-blocking ``[CODE_RULES advisory]`` on stderr so a reviewer confirms
-the copy was intentional, without denying the write.
+skill's ``scripts`` directory. The two skills install on their own, so a small
+launch helper can live in each, and a large one belongs in a shared dependency.
+``advise_cross_skill_duplicate_helper`` surfaces the copy as a non-blocking
+``[CODE_RULES advisory]`` on stderr, without denying the write.
 
 The tests build a real ``skills/<name>/scripts`` layout on disk and run the
 advisory against it, so they exercise the on-disk cross-skill scan rather than a
@@ -98,6 +97,10 @@ def test_advises_when_helper_copied_from_another_skill(
         f"Expected the duplicated function named, got: {captured.err!r}"
     )
     assert "stp-recolor" in captured.err, f"Expected the source skill named, got: {captured.err!r}"
+    assert "shared dependency in both skills" in captured.err, (
+        f"Expected the guide's route for a large helper, got: {captured.err!r}"
+    )
+    assert "AskUserQuestion" not in captured.err
 
 
 def test_advisory_does_not_block(

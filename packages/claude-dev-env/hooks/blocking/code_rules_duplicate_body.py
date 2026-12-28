@@ -42,11 +42,11 @@ helper body.
 
 ``advise_cross_skill_duplicate_helper`` is the non-blocking companion for a
 different layout: a helper copied between two skills' ``scripts`` directories.
-Two skill folders install on their own, so a shared module would break
-independent install and a same-directory block would be a false positive on a
-sanctioned skill-isolation copy. The advisory prints a ``[CODE_RULES advisory]``
-line to stderr naming the source skill and function so a reviewer confirms the
-copy is intentional, and never enters the deny path. It fires only across skill
+Two skill folders install on their own, so a small launch helper can live in
+each skill, and a same-directory block would be a false positive on that copy. A
+large or behavior-bearing helper belongs in a shared dependency both skills
+declare. The advisory prints a ``[CODE_RULES advisory]`` line to stderr naming
+the source skill and function, and never enters the deny path. It fires only across skill
 folders; within one skill the blocking check above already covers the copy.
 """
 
@@ -922,10 +922,10 @@ def advise_cross_skill_duplicate_helper(content: str, file_path: str) -> None:
     A top-level function in the file being written whose normalized body matches a
     top-level function in another skill's ``scripts`` directory is surfaced as a
     ``[CODE_RULES advisory]`` line on stderr — never a block. Two skill folders
-    install on their own, so a shared module would break independent install; the
-    copy is a defensible skill-isolation tradeoff the writer confirms rather than
-    a violation the gate denies. Within one skill the blocking duplicate-body gate
-    already covers the copy, so this advisory fires only across skill folders.
+    install on their own, so a small launch helper can live in each, while a large
+    or behavior-bearing one belongs in a shared dependency both skills declare.
+    Within one skill the blocking duplicate-body gate already covers the copy, so
+    this advisory fires only across skill folders.
 
     Test files and ``__init__.py`` are skipped on both the writing side and the
     sibling side, mirroring the blocking gate.
