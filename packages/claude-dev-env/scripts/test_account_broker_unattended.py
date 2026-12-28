@@ -187,7 +187,7 @@ def test_print_trial_names_a_linked_rule_file_by_both_paths(account_home: Path, 
     assert shared_rule.resolve().as_posix() in all_excludes
 
 
-def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_claude_md_and_rules(
+def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_rules_and_keeps_the_user_claude_md(
     account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opt_in_path = _opt_in(tmp_path, monkeypatch, {"enabled": True})
@@ -198,10 +198,8 @@ def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_c
     assert launched_argv[1] == "--settings"
     assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
     profile = json.loads(Path(launched_argv[2]).read_text(encoding="utf-8"))
-    assert profile["claudeMdExcludes"][:2] == [
-        (account_home / "CLAUDE.md").as_posix(),
-        f"{(account_home / 'rules').as_posix()}/**",
-    ]
+    assert profile["claudeMdExcludes"][0] == f"{(account_home / 'rules').as_posix()}/**"
+    assert not any(each_pattern.endswith("CLAUDE.md") for each_pattern in profile["claudeMdExcludes"])
     assert profile["env"] == {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}
     assert exit_code == 3
 

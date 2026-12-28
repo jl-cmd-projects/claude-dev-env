@@ -49,7 +49,6 @@ TOOL_NAME_SEPARATOR: str = ","
 
 CLAUDE_MD_EXCLUDES_KEY: str = "claudeMdExcludes"
 SETTINGS_ENVIRONMENT_KEY: str = "env"
-USER_CLAUDE_MD_FILE_NAME: str = "CLAUDE.md"
 USER_RULES_DIRECTORY_NAME: str = "rules"
 ALL_FILES_GLOB: str = "**"
 EMPTY_MCP_CONFIG_TEXT: str = '{"mcpServers": {}}'

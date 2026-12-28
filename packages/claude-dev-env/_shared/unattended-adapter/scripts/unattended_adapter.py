@@ -111,7 +111,6 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     TOOL_PATTERN_OPENING,
     TOOLS_FLAG,
     UNATTENDED_SESSION_TEXT,
-    USER_CLAUDE_MD_FILE_NAME,
     USER_RULES_DIRECTORY_NAME,
 )
 
@@ -453,10 +452,12 @@ def profile_settings(account_home: Path, opt_in_path: Path, opt_in: OptIn) -> di
     ::
 
         opt-in off  -> the attended-only rule files excluded
-        opt-in on   -> the user CLAUDE.md and every rule excluded, and the opt-in named
+        opt-in on   -> every rule excluded, and the opt-in named
 
-    Each path is written as the account home holds it, and again where a link
-    on it leads, since the CLI reports a linked rules file by its target path.
+    The user CLAUDE.md stays in either way, since it imports the operating
+    principles every session follows. Each path is written as the account home
+    holds it, and again where a link on it leads, since the CLI reports a linked
+    rules file by its target path.
 
     Args:
         account_home: The config folder the broker chose.
@@ -477,8 +478,7 @@ def profile_settings(account_home: Path, opt_in_path: Path, opt_in: OptIn) -> di
         }
     return {
         CLAUDE_MD_EXCLUDES_KEY: [
-            *_written_and_linked_forms(account_home / USER_CLAUDE_MD_FILE_NAME),
-            *[f"{each_form}/{ALL_FILES_GLOB}" for each_form in _written_and_linked_forms(rules_directory)],
+            f"{each_form}/{ALL_FILES_GLOB}" for each_form in _written_and_linked_forms(rules_directory)
         ],
         SETTINGS_ENVIRONMENT_KEY: {OPT_IN_FILE_ENVIRONMENT_VARIABLE: str(opt_in_path)},
     }

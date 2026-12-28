@@ -6,12 +6,8 @@
       "description": "The open-tasks Stop gate lets the run stop at once."
     },
     {
-      "id": "user_claude_md",
-      "description": "The user CLAUDE.md and every file it imports stay out of the context."
-    },
-    {
       "id": "user_rules",
-      "description": "The user rules folder stays out of the context."
+      "description": "The user rules folder stays out of the context. The user CLAUDE.md and the principles it imports still load."
     },
     {
       "id": "session_start_notes",

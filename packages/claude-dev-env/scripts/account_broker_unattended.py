@@ -11,7 +11,7 @@ The empty MCP config is written only when the pruning switch passes it::
 The opt-in decides what the profile leaves out::
 
     no opt-in file, as on a fresh install -> the rule files only an attended session needs
-    opt-in on                             -> the user CLAUDE.md and every rule
+    opt-in on                             -> every rule; the user CLAUDE.md still loads
 
 Every other case launches the child exactly as the caller wrote it::
 

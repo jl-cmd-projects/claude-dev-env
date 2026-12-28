@@ -146,7 +146,6 @@ def test_instruction_source_holds_the_batching_paragraph_of_the_measured_arm() -
     assert source.batching_paragraph == RECORDED_BATCHING_PARAGRAPH
     assert source.all_skipped_part_ids == (
         "open_tasks_stop_gate",
-        "user_claude_md",
         "user_rules",
         "session_start_notes",
     )
@@ -586,7 +585,7 @@ def test_profile_skips_a_github_actions_job_when_the_exemption_is_on() -> None:
     )
 
 
-def test_profile_settings_exclude_the_user_claude_md_and_rules_as_written_and_as_linked(
+def test_profile_settings_exclude_the_rules_as_written_and_as_linked_and_keep_the_user_claude_md(
     tmp_path: Path,
 ) -> None:
     live_home = tmp_path / "live"
@@ -607,7 +606,6 @@ def test_profile_settings_exclude_the_user_claude_md_and_rules_as_written_and_as
     as_written = account_home.as_posix()
     as_linked = (live_home / "rules").resolve().as_posix()
     assert settings["claudeMdExcludes"] == [
-        f"{as_written}/CLAUDE.md",
         f"{as_written}/rules/**",
         f"{as_linked}/**",
     ]
