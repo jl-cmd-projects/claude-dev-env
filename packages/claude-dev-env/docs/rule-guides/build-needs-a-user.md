@@ -6,7 +6,7 @@ Full text behind [`rules/build-needs-a-user.md`](../../rules/build-needs-a-user.
 
 A caller can be a hook entry, workflow step, skill, command, or module in the same change. First use can be a date or a named event. Prior manual use and frequency show whether the job recurs. An unanswered point leaves the owner a one-line statement of the intended build and the missing answer while the rest of the task continues.
 
-A correction starts as a row in a rule file. [`correction-lens.md`](../../rules/correction-lens.md) describes when repetition warrants a hook or lint. The first implementation needs only the behavior its first caller uses.
+[`correction-lens.md`](../../rules/correction-lens.md) picks the layer for a correction. The first implementation needs only the behavior its first caller uses.
 
 ## Where the check runs
 

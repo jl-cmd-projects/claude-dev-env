@@ -98,19 +98,18 @@ MISSING_INVESTIGATION_REASON = (
     "count fit the task."
 )
 MISSING_INTERVIEW_REASON = (
-    "This spawn comes before an answered question to the user. Ask the open "
-    "scope, requirements, and goals questions through AskUserQuestion, a "
-    "decision card, or an interactive widget. When the request already "
-    "settles scope, add a brief line that starts with "
-    f'"{SCOPE_SETTLED_PREFIX}" and names the defaults you chose.'
+    "This brief names no settled scope. Settle it from the request and current "
+    "evidence, then add a brief line that starts with "
+    f'"{SCOPE_SETTLED_PREFIX}" and names the defaults you chose. Ask the user '
+    "only about a choice the evidence leaves open."
 )
 CODEX_TRANSCRIPT_REMINDER = (
     "This hook reads no Codex transcript, because Codex documents that format "
     "as unstable for hooks. Before this spawn, read what the request names, "
-    "size the agents to the independent pieces, and ask the user the open "
-    "scope questions. When the request already settles scope, add a brief "
+    "size the agents to the independent pieces, and settle the scope from "
+    "that evidence. Add a brief "
     f'line that starts with "{SCOPE_SETTLED_PREFIX}" and names the defaults '
-    "you chose."
+    "you chose. Ask the user only about a choice the evidence leaves open."
 )
 REASON_SEPARATOR = " "
 

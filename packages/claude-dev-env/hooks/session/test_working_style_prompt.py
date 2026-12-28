@@ -58,7 +58,7 @@ class TestWorkingStylePrompt:
         assert "Send the user only what they must act on or need to know." in guide_text
         assert "starts a turn and nothing in it needs the user, end the turn with no text." in guide_text
         assert "state your next action in one sentence" not in guide_text
-        assert "Pause for the user's choice before making a high-impact decision." in guide_text
+        assert "Pause for the user's choice" not in guide_text
 
     def test_build_session_directive_returns_the_shared_constant(self) -> None:
         assert starter.build_session_directive() == WORKING_STYLE_PROMPT

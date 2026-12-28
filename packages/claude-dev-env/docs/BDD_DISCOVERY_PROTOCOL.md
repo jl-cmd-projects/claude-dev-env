@@ -2,7 +2,7 @@
 
 This protocol guides Claude through **Example Mapping** to discover test ideas from user requests before writing code. Work **breadth-first**: map rules, examples, and unknowns first; park unresolved questions instead of guessing. Based on Smart & Molak *BDD in Action* §6.4 and Dan North, "Introducing BDD" (2006).
 
-Use the interactive approval steps for new behavior that needs a user decision. For a live job incident with an established behavior contract, follow [`alwaysfix`](../.agents/skills/alwaysfix/SKILL.md). Use the saved incident evidence to write the failing end-to-end test and keep the existing approval controls for production actions.
+Settle each question from the request, the code and current evidence. Ask the user only about behavior those leave open. For a live job incident with an established behavior contract, follow [`alwaysfix`](../.agents/skills/alwaysfix/SKILL.md). Use the saved incident evidence to write the failing end-to-end test and keep the existing approval controls for production actions.
 
 > §6.4.2: "The team discuss the rules and asks for an example of each. Examples are often described using a short phrase that starts with the words 'The one where ...' This notation, originally described by Daniel Terhorst-North, is known as the 'Friends episode notation', from the 90s TV series of the same name."
 
@@ -14,15 +14,15 @@ Use the interactive approval steps for new behavior that needs a user decision. 
 
 1. **State the rule or feature** — Restate until the rule is clearly defined. *Exit:* shared understanding of what we are exploring.
 
-2. **Generate examples** — Produce 3–5 phrases using **"The one where …"** notation, simple to complex. *Exit:* examples cover the rule’s scope without duplicating the same case.
+2. **Generate examples** — Produce phrases using **"The one where …"** notation, simple to complex. *Exit:* examples cover the rule’s scope without duplicating the same case.
 
 3. **Probe the first unchecked example** — Ask: *What if …?* *Is this always the case?* *Are there examples where this rule behaves differently?* *Exit:* all three probes asked for this example.
 
-4. **Evaluate answers** — When a new rule emerges, return to Step 3 for that rule. New edge cases may become **new rules** (add 2–3 examples each). Questions you cannot answer become **parked items**. *Exit:* probes for this example are processed.
+4. **Evaluate answers** — When a new rule emerges, return to Step 3 for that rule. New edge cases may become **new rules** with examples of their own. Questions you cannot answer become **parked items**. *Exit:* probes for this example are processed.
 
 5. **Next example** — Repeat steps 3–4. *Exit:* all examples probed.
 
-6. **Compile and confirm** — In steady state, present a full compile of rules, examples, and parking lot. Ask: "Does this Example Map cover the behavior you need? Any rules or examples to add, remove, or refine?" *Exit:* user confirms; exit when user confirms.
+6. **Compile and continue** — Compile the rules, examples, and parking lot. Ask the user about each parked item that changes the behavior you build, and go on with the rest. *Exit:* every example you will build has a settled outcome.
 
 7. **Time-box and exit** — Keep discovery within ~25–30 minutes when possible; also **exit** when tests are under way or the session ends.
 
@@ -46,8 +46,7 @@ Use the interactive approval steps for new behavior that needs a user decision. 
 - Generate concrete examples (the one where ...)
 - Probe each example with three question forms
 - Capture open questions as a parked list for later resolution
-- Compile and confirm the Example Map with the user
-- Proceed to test writing only after user approval
+- Write tests for every settled example while open questions wait
 
 ## References
 

@@ -110,6 +110,8 @@ Open [details](code-rules/design-and-structure.md) when removing consumers.
 
 A change that reaches the request's outcome by a second path, while the part the request names stays broken, is a finding. A step only a person can do once, such as a first sign-in or an approval, prepared as one easy action, is part of a fix. In an automation or a long-running job, a fix that needs a person on each run or at each expiry is a finding. A workaround the user granted in their own words passes.
 
+A fix that repairs the reported instance and leaves the same cause live elsewhere is a finding. Name each remaining place by file and line.
+
 Open [guide](rule-guides/fix-the-root-problem.md) when a change adds a second path, a fallback, or a bypass.
 
 ## 10. NO REDUNDANT DATA FETCHES

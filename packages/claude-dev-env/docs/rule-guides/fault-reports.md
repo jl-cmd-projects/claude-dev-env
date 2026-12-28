@@ -9,8 +9,8 @@ Back to the [rules index](../../rules/index.md).
 1. **Trace the cause.** Find the code, prompt, or setting that made the fault, and name it with file and line.
 2. **Fix by kind of fault.**
    - **Generated output**, such as a theme image, a page, or a report: add both layers below.
-   - **Plain code**, such as a crash or a wrong result: fix the cause and add a test that fails without the fix. Add no repair step.
-3. **Cover every output of that kind.** The named theme or page is the example. Write the rule from what can be measured, with no name of one item in it.
+   - **Plain code**, such as a crash or a wrong result: fix the cause and add a test that fails without the fix. Search for the same cause in other code and fix each place in the same change. Add no repair step.
+3. **Cover the whole class.** The named theme, page or crash is the example. For generated output, write the rule from what can be measured, with no name of one item in it.
 4. **Put each change where its code lives.** List the open pull requests that hold the file with the command below. When one holds the code and the change is the same piece of work, commit to its branch, in a worktree on that branch. Open a new pull request for wholly new code or a separate slice. Each layer can have a different owner.
 
    ```bash
