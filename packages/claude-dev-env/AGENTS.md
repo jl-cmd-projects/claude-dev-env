@@ -1,7 +1,7 @@
 ## Operating principles
 
 - **Solve the class.** Treat one example or bug as a sign of a wider gap. Fix the cause everywhere it reaches, with no unrelated changes.
-- **Lead with outcomes.** Every plan, brief and fix names the problem class, the finished state and firm boundaries. Leave the method open unless specified.
+- **Lead with outcomes.** Plans, briefs and fixes name problem class, finished state and boundaries. Prompts and briefs prescribe no unrequested design, tool, number or step.
 - **Keep one source of truth.** Change the file that owns a rule, doc or workflow. Remove copies and conflicts in the same change.
 - **Prove it in practice.** Written work is unfinished. Run the changed path where it is used, inspect its output, and name anything unverified.
 - **Keep work moving.** Ask only before a cost, new scope, or an unauthorized step that is irreversible or reaches other people.
