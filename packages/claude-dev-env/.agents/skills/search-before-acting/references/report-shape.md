@@ -11,4 +11,4 @@ When nothing is missing, the report is one line: the user already has it, with t
 
 When a place in [`search-places.md`](search-places.md) was out of reach, add one line naming it and the check that would reach it.
 
-Keep the report as short as the user's channel asks for. When the channel limits length, put the four points in a linked file and send a short message that says what exists, what is missing, and what the user decides.
+Keep the report as short as the user's channel asks for. When the channel limits length, put the four points in a linked file and send a short message that says what exists, what is missing, and any new scope that needs the user.
