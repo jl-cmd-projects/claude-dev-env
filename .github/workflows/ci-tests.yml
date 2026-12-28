@@ -514,7 +514,7 @@ jobs:
           cache: pip
 
       - name: Install Python test dependencies
-        run: pip install -e packages/claude-dev-env/ pytest
+        run: pip install -e packages/claude-dev-env/ pytest Pillow
 
       - name: Run windows-semantics node IDs
         shell: pwsh

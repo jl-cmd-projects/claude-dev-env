@@ -58,10 +58,13 @@ UTF8_ENCODING: str = "utf-8"
 PNG_SUFFIX: str = ".png"
 """Suffix of a file the upload shrinks with oxipng before it sends."""
 
+JPEG_FORMAT: str = "JPEG"
+"""Pillow name of the one picture kind that never holds an animation."""
+
 ALL_PICTURE_FORMATS_BY_SUFFIX: dict[str, str] = {
     PNG_SUFFIX: "PNG",
-    ".jpg": "JPEG",
-    ".jpeg": "JPEG",
+    ".jpg": JPEG_FORMAT,
+    ".jpeg": JPEG_FORMAT,
     ".gif": "GIF",
     ".webp": "WEBP",
 }
@@ -90,6 +93,11 @@ PICTURE_TOO_LARGE_MESSAGE: str = (
     + WORKING_FILE_HOME_MESSAGE
 )
 """Failure text for a picture over the size limit."""
+
+PILLOW_MISSING_MESSAGE: str = (
+    "Pillow is not installed. Run: python -m pip install Pillow, then upload again."
+)
+"""Failure text when the upload has no Pillow to read the picture with."""
 
 OXIPNG_BINARY_NAME: str = "oxipng"
 """The oxipng executable name, looked up on PATH."""

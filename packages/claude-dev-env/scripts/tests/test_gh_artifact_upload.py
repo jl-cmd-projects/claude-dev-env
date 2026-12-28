@@ -38,6 +38,15 @@ def _picture_bytes(picture_format: str) -> bytes:
     return picture_file.getvalue()
 
 
+def _cut_animation() -> bytes:
+    picture_file = io.BytesIO()
+    all_frames = [Image.effect_noise((64, 64), 80) for _ in range(3)]
+    all_frames[0].save(
+        picture_file, format="GIF", save_all=True, append_images=all_frames[1:]
+    )
+    return picture_file.getvalue()[:-2000]
+
+
 _PNG_PICTURE = _picture_bytes("PNG")
 _WEBP_PICTURE = _picture_bytes("WEBP")
 
@@ -309,6 +318,7 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
         ("cut.jpg", _picture_bytes("JPEG")[:1000]),
         ("cut.gif", _picture_bytes("GIF")[:1000]),
         ("cut.webp", _WEBP_PICTURE[: len(_WEBP_PICTURE) // 2]),
+        ("cut_animation.gif", _cut_animation()),
         ("header.webp", _WEBP_PICTURE[:12]),
     ],
     ids=lambda case_part: case_part if isinstance(case_part, str) else "content",
@@ -324,6 +334,23 @@ def test_upload_artifact_refuses_a_working_file_before_contacting_github(
     )
 
     with pytest.raises(mod.ArtifactUploadError, match="Google Drive"):
+        mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert recorded_calls == []
+
+
+def test_upload_artifact_names_pillow_when_it_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "out.png"
+    source_file.write_bytes(_PNG_PICTURE)
+    recorded_calls: list[list[str]] = []
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    monkeypatch.setattr(
+        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
+    )
+
+    with pytest.raises(mod.ArtifactUploadError, match="pip install Pillow"):
         mod.upload_artifact(str(source_file), "owner/repo")
 
     assert recorded_calls == []

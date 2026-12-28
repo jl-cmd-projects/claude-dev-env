@@ -47,18 +47,19 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ASSET_NAME_TIMESTAMP_FORMAT,
     ASSET_URL_JSON_KEY,
     GH_BINARY_NAME,
+    JPEG_FORMAT,
     MAXIMUM_PICTURE_BYTES,
     NOT_A_PICTURE_MESSAGE,
     NOTES_FILE_SUFFIX,
     OXIPNG_BINARY_NAME,
     OXIPNG_MISSING_MESSAGE,
     PICTURE_TOO_LARGE_MESSAGE,
+    PILLOW_MISSING_MESSAGE,
     PNG_SUFFIX,
     RELEASE_ASSETS_JSON_KEY,
     SIZE_REPORT_TEMPLATE,
     UTF8_ENCODING,
 )
-from PIL import Image, ImageSequence
 
 from subprocess_window_access import hidden_window_creation_flags
 
@@ -323,9 +324,15 @@ def _uploaded_asset_download_url(
 
 def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
     try:
+        from PIL import Image, ImageSequence
+    except ImportError as import_error:
+        raise ArtifactUploadError(PILLOW_MISSING_MESSAGE) from import_error
+    try:
         with Image.open(source_path, formats=[picture_format]) as picture:
-            for each_frame in ImageSequence.Iterator(picture):
-                each_frame.load()
+            picture.load()
+            if picture_format != JPEG_FORMAT:
+                for each_frame in ImageSequence.Iterator(picture):
+                    each_frame.load()
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return False
     return True
@@ -346,8 +353,8 @@ def require_small_picture(source_path: Path) -> None:
         source_path: The file to check.
 
     Raises:
-        ArtifactUploadError: When the file is no readable picture, or is over
-            the size limit.
+        ArtifactUploadError: When the file is no readable picture, is over the
+            size limit, or Pillow is missing.
     """
     picture_format = ALL_PICTURE_FORMATS_BY_SUFFIX.get(source_path.suffix.lower())
     if picture_format is None:
