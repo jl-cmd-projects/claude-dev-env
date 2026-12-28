@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
+from itertools import takewhile
 from pathlib import Path
 
 from git_hooks_constants import LOCAL_BRANCH_REFERENCE_PREFIX
@@ -175,14 +176,37 @@ def _is_empty_claim(repo_dir: Path, local_object: str, remote_ref: str) -> bool:
     return all_commit_lines[0] == f"tree {empty_tree}" and not all_commit_lines[1].startswith("parent ")
 
 
+def _raw_tree_and_parents(repo_dir: Path, all_raw_options: tuple[str, ...], commit: str) -> tuple[str, list[str]]:
+    tree_line, *all_later_lines = _git(repo_dir, *all_raw_options, "cat-file", "commit", commit).split("\n")
+    all_parent_lines = takewhile(lambda each_line: each_line.startswith("parent "), all_later_lines)
+    return tree_line.removeprefix("tree "), [each_line.removeprefix("parent ") for each_line in all_parent_lines]
+
+
+def _history_holds_only(
+    repo_dir: Path, all_raw_options: tuple[str, ...], tip: str, entry_pattern: re.Pattern[str]
+) -> bool:
+    all_pending = [tip]
+    all_checked: set[str] = set()
+    while all_pending:
+        commit = all_pending.pop()
+        if commit in all_checked:
+            continue
+        tree, all_parents = _raw_tree_and_parents(repo_dir, all_raw_options, commit)
+        if not entry_pattern.fullmatch(_git(repo_dir, *all_raw_options, "ls-tree", "--full-tree", tree)):
+            return False
+        all_checked.add(commit)
+        all_pending.extend(all_parents)
+    return all_checked.issuperset(_git(repo_dir, *all_raw_options, "rev-list", tip).splitlines())
+
+
 def is_review_result(
     repo_dir: Path, local_object: str, remote_ref: str, all_git_prefix: tuple[str, ...] = ()
 ) -> bool:
     """Return whether this push sends only the result file a finished review wrote.
 
-    Every commit it sends must hold that one file and nothing else. The raw parent lines
-    show a parent that a shallow file hides, so older files cannot ride along. The commit
-    names come from a list with no messages in it, so a message cannot fake one::
+    Every commit in its history must hold that one file and nothing else. The stored commits
+    name the parents a shallow file hides, and ``rev-list`` names the ones a graft adds, so
+    older files cannot ride along::
 
         pre-pr-record/<tree> <- pre-pr-record.json alone       True
         pre-pr-record/<tree> <- pre-pr-record.json and a.py    False
@@ -207,16 +231,7 @@ def is_review_result(
     entry_pattern = re.compile(RESULT_TREE_ENTRY_TEMPLATE.format(file_name=re.escape(all_file_names[0])))
     all_raw_options = (*all_git_prefix, "--no-replace-objects")
     try:
-        all_commits = set(_git(repo_dir, *all_raw_options, "rev-list", local_object).splitlines())
-        all_lines = _git(repo_dir, *all_raw_options, "rev-list", "--pretty=raw", local_object).splitlines()
-        all_trees, all_parents = (
-            {each_line.split()[1] for each_line in all_lines if each_line.startswith(each_kind)}
-            for each_kind in ("tree ", "parent ")
-        )
-        return bool(all_commits) and all_parents <= all_commits and all(
-            entry_pattern.fullmatch(_git(repo_dir, *all_raw_options, "ls-tree", "--full-tree", each_tree))
-            for each_tree in all_trees
-        )
+        return _history_holds_only(repo_dir, all_raw_options, local_object, entry_pattern)
     except (OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return False
 

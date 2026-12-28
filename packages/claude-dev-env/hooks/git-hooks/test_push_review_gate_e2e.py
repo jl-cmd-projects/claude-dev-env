@@ -568,6 +568,20 @@ def test_a_message_cannot_name_the_hidden_parent_of_a_review_result(repo: Path) 
     assert not _is_allowed_by_stdin_check(repo, result, _RECORD_REF)
 
 
+@pytest.mark.parametrize("encoding", ["UTF-16LE", "UTF-16", "IBM037"])
+def test_a_commit_encoding_cannot_hide_other_files(repo: Path, encoding: str) -> None:
+    plain = _result_commit(repo, {"work.py": "work\n"})
+    header, message = _git(repo, "cat-file", "commit", plain).split("\n\n", 1)
+    encoded = subprocess.run(
+        ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo,
+        input=f"{header}\nencoding {encoding}\n\n{message}\n".encode(),
+        capture_output=True,
+        check=True,
+    )
+    assert not _is_allowed_by_stdin_check(repo, encoded.stdout.decode().strip(), _RECORD_REF)
+
+
 def _unreviewed_log(repo: Path) -> str:
     return (repo.parent / "home" / ".claude" / "push-review" / "unreviewed.log").read_text(encoding="utf-8")
 
