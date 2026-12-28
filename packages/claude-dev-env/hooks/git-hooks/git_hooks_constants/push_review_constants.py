@@ -10,6 +10,11 @@ AGENT_SESSION_VALUE: str = "1"
 BLOCKING_ROUND_LIMIT: int = 3
 BRANCH_KEY_LENGTH: int = 16
 CLAIM_REFERENCE_PREFIX: str = "refs/heads/claude/pre-pr-claim/"
+ALL_RESULT_FILE_NAMES_BY_REFERENCE_PREFIX: dict[str, str] = {
+    "refs/heads/claude/pre-pr-record/": "pre-pr-record.json",
+    "refs/heads/claude/pre-pr-findings/": "findings.md",
+}
+RESULT_TREE_ENTRY_TEMPLATE: str = r"100644 blob [0-9a-f]+\t{file_name}\x00"
 FINDINGS_LINE_SEPARATOR: str = "\n"
 GIT_FAILURE_MESSAGE: str = "Review gate: git command failed ({error}); refusing push.\n"
 GIT_TIMEOUT_SECONDS: int = 15

@@ -34,7 +34,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     SUBCOMMAND_CHECK, SUBCOMMAND_WRITE_RECORD, TARGETED_THRESHOLD_LINES, TREE_SHA_PATTERN,
 )
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
-from push_review_gate import review_allows_push
+from push_review_gate import is_review_result, review_allows_push
 
 
 @dataclass(frozen=True)
@@ -397,7 +397,7 @@ def _evaluate_target(
     if should_skip_push_target(local_ref, target_commit, remote_ref, all_environment):
         return GateEvaluation(True, 0, "", "", "")
     commit_sha = _resolve_commit_sha(repo_dir, target_commit, all_git_prefix)
-    if not commit_sha:
+    if not commit_sha or is_review_result(repo_dir, commit_sha, remote_ref, all_git_prefix):
         return GateEvaluation(True, 0, "", "", "")
     pushed_branch = _pushed_branch_or_skip(repo_dir, commit_sha, local_ref, remote_ref, all_git_prefix, all_environment)
     if pushed_branch is None:
