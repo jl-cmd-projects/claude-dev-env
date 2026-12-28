@@ -4,8 +4,6 @@ Per the project's configuration conventions, script-level scalar constants
 live in dev_env_scripts_constants alongside timing.py.
 """
 
-import re
-
 ARTIFACTS_RELEASE_TAG: str = "artifacts"
 """Release tag that holds durable post artifacts."""
 
@@ -60,17 +58,14 @@ UTF8_ENCODING: str = "utf-8"
 PNG_SUFFIX: str = ".png"
 """Suffix of a file the upload shrinks with oxipng before it sends."""
 
-ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX: dict[str, re.Pattern[bytes]] = {
-    PNG_SUFFIX: re.compile(rb"\x89PNG\r\n\x1a\n"),
-    ".jpg": re.compile(rb"\xff\xd8\xff"),
-    ".jpeg": re.compile(rb"\xff\xd8\xff"),
-    ".gif": re.compile(rb"GIF8[79]a"),
-    ".webp": re.compile(rb"RIFF.{4}WEBP", re.DOTALL),
+ALL_PICTURE_FORMATS_BY_SUFFIX: dict[str, str] = {
+    PNG_SUFFIX: "PNG",
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".gif": "GIF",
+    ".webp": "WEBP",
 }
-"""First bytes of each picture kind the upload takes. The upload refuses the rest."""
-
-PICTURE_HEADER_BYTES: int = 12
-"""Bytes the longest header pattern needs to read."""
+"""Pillow format of each picture kind the upload takes. The upload refuses the rest."""
 
 MAXIMUM_PICTURE_BYTES: int = 10_000_000
 """Largest picture the upload takes, in bytes."""
@@ -83,7 +78,8 @@ WORKING_FILE_HOME_MESSAGE: str = (
 """Where a refused file belongs."""
 
 NOT_A_PICTURE_MESSAGE: str = (
-    "{name} is not a PNG, JPEG, GIF or WebP picture that matches its file ending. "
+    "{name} is not a complete PNG, JPEG, GIF or WebP picture that matches its "
+    "file ending. "
     + WORKING_FILE_HOME_MESSAGE
 )
 """Failure text for a file that is no picture of the kind its suffix names."""
