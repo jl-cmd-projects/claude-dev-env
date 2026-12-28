@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.2...claude-dev-env-v8.234.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **antigravity:** run GitHub hooks on Antigravity tool calls ([#3377](https://github.com/jl-cmd-projects/claude-dev-env/issues/3377)) ([ebe5c4d](https://github.com/jl-cmd-projects/claude-dev-env/commit/ebe5c4df2910c548721aa04b4d3be12b0f3dd7c5))
+
 ## [8.234.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.1...claude-dev-env-v8.234.2) (2026-12-28)
 
 
