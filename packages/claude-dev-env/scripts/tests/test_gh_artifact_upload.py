@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -352,7 +353,12 @@ def test_upload_artifact_names_pillow_when_it_is_missing(
     source_file.write_bytes(_PNG_PICTURE)
     monkeypatch.setitem(sys.modules, "PIL", None)
 
-    _assert_refused_before_github(source_file, "pip install Pillow", monkeypatch)
+    script_without_pillow = runpy.run_path(mod.__file__)
+
+    with pytest.raises(
+        script_without_pillow["ArtifactUploadError"], match="pip install Pillow"
+    ):
+        script_without_pillow["require_small_picture"](source_file)
 
 
 def test_upload_artifact_refuses_a_picture_over_the_size_limit(

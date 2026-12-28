@@ -63,6 +63,11 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
 
 from subprocess_window_access import hidden_window_creation_flags
 
+try:
+    from PIL import Image, ImageSequence
+except ImportError:
+    Image = None
+
 
 class ArtifactUploadError(Exception):
     """Raised when creating the release or uploading the asset fails."""
@@ -323,16 +328,14 @@ def _uploaded_asset_download_url(
 
 
 def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
-    try:
-        from PIL import Image, ImageSequence
-    except ImportError as import_error:
-        raise ArtifactUploadError(PILLOW_MISSING_MESSAGE) from import_error
+    if Image is None:
+        raise ArtifactUploadError(PILLOW_MISSING_MESSAGE)
     try:
         with Image.open(source_path, formats=[picture_format]) as picture:
-            picture.load()
-            if picture_format != JPEG_FORMAT:
-                for each_frame in ImageSequence.Iterator(picture):
-                    each_frame.load()
+            is_single_frame = picture_format == JPEG_FORMAT
+            all_frames = [picture] if is_single_frame else ImageSequence.Iterator(picture)
+            for each_frame in all_frames:
+                each_frame.load()
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return False
     return True
