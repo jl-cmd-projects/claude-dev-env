@@ -60,16 +60,17 @@ UTF8_ENCODING: str = "utf-8"
 PNG_SUFFIX: str = ".png"
 """Suffix of a file the upload shrinks with oxipng before it sends."""
 
-ALL_PICTURE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".gif", ".webp")
-"""Suffixes of the pictures a GitHub post can show. The upload refuses the rest."""
-
-PICTURE_CONTENT_PATTERN: re.Pattern[bytes] = re.compile(
-    rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF.{4}WEBP", re.DOTALL
-)
-"""First bytes of the pictures the upload takes."""
+ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX: dict[str, re.Pattern[bytes]] = {
+    PNG_SUFFIX: re.compile(rb"\x89PNG\r\n\x1a\n"),
+    ".jpg": re.compile(rb"\xff\xd8\xff"),
+    ".jpeg": re.compile(rb"\xff\xd8\xff"),
+    ".gif": re.compile(rb"GIF8[79]a"),
+    ".webp": re.compile(rb"RIFF.{4}WEBP", re.DOTALL),
+}
+"""First bytes of each picture kind the upload takes. The upload refuses the rest."""
 
 PICTURE_HEADER_BYTES: int = 12
-"""Bytes the content pattern needs to read."""
+"""Bytes the longest header pattern needs to read."""
 
 MAXIMUM_PICTURE_BYTES: int = 10_000_000
 """Largest picture the upload takes, in bytes."""
@@ -82,9 +83,10 @@ WORKING_FILE_HOME_MESSAGE: str = (
 """Where a refused file belongs."""
 
 NOT_A_PICTURE_MESSAGE: str = (
-    "{name} is not a PNG, JPEG, GIF or WebP picture. " + WORKING_FILE_HOME_MESSAGE
+    "{name} is not a PNG, JPEG, GIF or WebP picture that matches its file ending. "
+    + WORKING_FILE_HOME_MESSAGE
 )
-"""Failure text for a file whose suffix or content is no picture."""
+"""Failure text for a file that is no picture of the kind its suffix names."""
 
 PICTURE_TOO_LARGE_MESSAGE: str = (
     "{name} holds {size:,} bytes, over the {limit:,} byte limit for a picture. "

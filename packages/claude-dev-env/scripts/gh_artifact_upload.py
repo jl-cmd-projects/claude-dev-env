@@ -34,7 +34,7 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
-    ALL_PICTURE_SUFFIXES,
+    ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX,
     ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
     ARTIFACTS_RELEASE_TAG,
@@ -52,7 +52,6 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     NOTES_FILE_SUFFIX,
     OXIPNG_BINARY_NAME,
     OXIPNG_MISSING_MESSAGE,
-    PICTURE_CONTENT_PATTERN,
     PICTURE_HEADER_BYTES,
     PICTURE_TOO_LARGE_MESSAGE,
     PNG_SUFFIX,
@@ -341,8 +340,10 @@ def require_small_picture(source_path: Path) -> None:
     """
     with source_path.open("rb") as picture_file:
         header = picture_file.read(PICTURE_HEADER_BYTES)
-    is_picture = PICTURE_CONTENT_PATTERN.match(header) is not None
-    if source_path.suffix.lower() not in ALL_PICTURE_SUFFIXES or not is_picture:
+    header_pattern = ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX.get(
+        source_path.suffix.lower()
+    )
+    if header_pattern is None or header_pattern.match(header) is None:
         raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
     picture_bytes = source_path.stat().st_size
     if picture_bytes > MAXIMUM_PICTURE_BYTES:

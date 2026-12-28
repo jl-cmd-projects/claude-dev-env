@@ -97,7 +97,7 @@ def test_upload_command_moves_to_a_new_release_when_the_first_is_full(
         encoding="utf-8",
     )
     source_file = tmp_path / "log.webp"
-    source_file.write_bytes(b"GIF89a proof")
+    source_file.write_bytes(b"RIFF\n\x00\x00\x00WEBP proof")
 
     completed = subprocess.run(
         [sys.executable, str(driver), str(source_file), "owner/repo"],
@@ -135,7 +135,7 @@ def test_interleaved_uploads_each_print_the_link_of_their_own_file(
         for each_number in range(1, CONCURRENT_UPLOAD_COUNT + 1)
     ]
     for each_source in all_sources:
-        each_source.write_bytes(b"GIF89a " + each_source.name.encode())
+        each_source.write_bytes(b"RIFF\n\x00\x00\x00WEBP " + each_source.name.encode())
 
     all_processes = [
         subprocess.Popen(
@@ -161,5 +161,5 @@ def test_interleaved_uploads_each_print_the_link_of_their_own_file(
         for each_url, _ in all_outputs
     ]
     assert all_linked_texts == [
-        f"GIF89a {each_source.name}" for each_source in all_sources
+        f"RIFF\n\x00\x00\x00WEBP {each_source.name}" for each_source in all_sources
     ]

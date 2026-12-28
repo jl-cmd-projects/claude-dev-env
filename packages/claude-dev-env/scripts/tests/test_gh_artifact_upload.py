@@ -296,6 +296,7 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
         ("kit.png", b"PK\x03\x04 a renamed zip"),
         ("sound.webp", b"RIFF\n\x00\x00\x00WAVE"),
         ("empty.jpg", b""),
+        ("photo.png", b"\xff\xd8\xff\xe0"),
         ("wall.png", _PNG_HEADER.ljust(10_000_001, b"0")),
     ],
 )
