@@ -31,6 +31,10 @@ JUDGE_REPLY_FILE_NAME = "judge-reply.json"
 OBJECT_START = "{"
 DEFAULT_EFFORT = "low"
 DEFAULT_MAX_TURNS = 12
+ALL_HANDS_ON_WORDS = (
+    "--permission-mode", "acceptEdits",
+    "--allowedTools", "Bash(python -m jobs.cli:*),Bash(python -m pytest:*)",
+)
 ALL_SESSION_ENVIRONMENT = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 JUDGE_MODEL = "claude-sonnet-5-5"
 JUDGE_EFFORT = "medium"
