@@ -103,6 +103,223 @@ def test_translate_tool_call_maps_standard_antigravity_tools() -> None:
     assert tool_input["prompt"] == "Inspect repo"
 
 
+_MCP_INPUT = {"owner": "o", "repo": "r"}
+_CREATE_PULL_REQUEST = "mcp__github__create_pull_request"
+
+
+def _lazy_call(server: str, tool: str, arguments: object) -> dict[str, object]:
+    return {"ServerName": server, "ToolName": tool, "Arguments": arguments}
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "all_raw_arguments", "expected_name"),
+    [
+        (
+            "call_mcp_tool",
+            _lazy_call("github-mcp-server", "create_pull_request", _MCP_INPUT),
+            _CREATE_PULL_REQUEST,
+        ),
+        (
+            "call_mcp_tool",
+            _lazy_call("github", "create_pull_request", '{"owner": "o", "repo": "r"}'),
+            _CREATE_PULL_REQUEST,
+        ),
+        (
+            "call_mcp_tool",
+            _lazy_call("mod-deck_drawer", "mod_deck_banner", _MCP_INPUT),
+            "mcp__mod-deck_drawer__mod_deck_banner",
+        ),
+        ("mcp_my_github-mcp_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        ("mcp_github_work_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        ("mcp_github.com_create_pull_request", _MCP_INPUT, _CREATE_PULL_REQUEST),
+        (
+            "mcp_ado_repo_create_pull_request",
+            _MCP_INPUT,
+            "mcp_ado_repo_create_pull_request",
+        ),
+        (_CREATE_PULL_REQUEST, _MCP_INPUT, _CREATE_PULL_REQUEST),
+    ],
+)
+def test_mcp_calls_reach_hooks_under_their_claude_names(
+    raw_name: str, all_raw_arguments: dict[str, object], expected_name: str
+) -> None:
+    assert bridge.translate_tool_call(
+        {"name": raw_name, "args": all_raw_arguments}
+    ) == (expected_name, _MCP_INPUT)
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "actions_get",
+        "custom_properties_write",
+        "discussion_comment_write",
+        "find_duplicate",
+        "github_support_docs_search",
+        "hide_issue_comment",
+        "repository_ruleset_read",
+        "reprioritize_sub_issue",
+        "set_issue_fields",
+        "ui_get",
+        "unhide_issue_comment",
+        "unresolve_review_thread",
+    ],
+)
+def test_every_public_github_tool_family_is_translated(tool: str) -> None:
+    claude_name, _ = bridge.translate_tool_call({"name": f"mcp_github_{tool}"})
+    assert claude_name == f"mcp__github__{tool}"
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "tool"),
+    [
+        ("mcp_github_actions_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_repository_create_pull_request", "create_pull_request"),
+        ("mcp_github_ui_create_pull_request", "create_pull_request"),
+        ("mcp_github_set_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_create_create_pull_request", "create_pull_request"),
+        ("mcp_github_merge_merge_pull_request", "merge_pull_request"),
+        ("mcp_github_sub_issue_write", "sub_issue_write"),
+        ("mcp_github_list_issues", "list_issues"),
+    ],
+)
+def test_a_server_named_with_a_tool_word_still_reaches_the_gate(
+    raw_name: str, tool: str
+) -> None:
+    claude_name, _ = bridge.translate_tool_call({"name": raw_name})
+    assert claude_name == f"mcp__github__{tool}"
+
+
+_RESOLVE_THREAD = _lazy_call(
+    "github",
+    "pull_request_review_write",
+    {"method": "resolve_thread", "threadId": "PRRT_a"},
+)
+_SHELL_REPLY = {
+    "name": "run_command",
+    "args": {"CommandLine": "gh api repos/o/r/pulls/7/comments/9/replies -f body=Fixed"},
+}
+_TASK_FINISHED = (
+    "[Message] timestamp=1 sender=c/task-4 priority=HIGH "
+    'content=Task id "c/task-4" finished with result:\nCommand exited with code '
+)
+
+
+def _tool_reply(comment_id: int) -> dict[str, object]:
+    reply = _lazy_call(
+        "github", "add_reply_to_pull_request_comment", {"commentId": comment_id}
+    )
+    return {"name": "call_mcp_tool", "args": reply}
+
+
+def _result(step_index: int, status: str, content: str = "posted") -> dict[str, object]:
+    return {
+        "step_index": step_index,
+        "source": "MODEL",
+        "type": "GENERIC",
+        "status": status,
+        "content": content,
+    }
+
+
+def _planner(step_index: int, *all_calls: dict[str, object]) -> dict[str, object]:
+    return {
+        "step_index": step_index,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": list(all_calls),
+    }
+
+
+def _notice(exit_code: int) -> dict[str, object]:
+    return {"source": "SYSTEM", "content": f"{_TASK_FINISHED}{exit_code}."}
+
+
+@pytest.mark.parametrize(
+    ("all_calls", "all_results", "expected_decision"),
+    [
+        ([_tool_reply(9)], [_result(4, "DONE")], "allow"),
+        ([_tool_reply(9)], [_result(4, "ERROR")], "deny"),
+        ([_tool_reply(8)], [_result(4, "DONE")], "deny"),
+        ([_tool_reply(9), _tool_reply(8)], [_result(5, "DONE")], "deny"),
+        ([_SHELL_REPLY], [_result(4, "DONE", "Command exited with code 0.")], "allow"),
+        ([_SHELL_REPLY], [_result(4, "DONE", "Command exited with code 1.")], "deny"),
+        ([_SHELL_REPLY], [_result(4, "RUNNING")], "deny"),
+        ([_SHELL_REPLY], [_result(4, "RUNNING"), _notice(0)], "allow"),
+        ([_SHELL_REPLY], [_result(4, "RUNNING"), _notice(1)], "deny"),
+        (
+            [_tool_reply(8), _tool_reply(8), _tool_reply(9)],
+            [_planner(5, _tool_reply(8)), _result(6, "DONE")],
+            "deny",
+        ),
+        (
+            [_SHELL_REPLY],
+            [_planner(3, _tool_reply(9)), _result(4, "DONE")],
+            "allow",
+        ),
+    ],
+)
+def test_a_thread_resolves_only_after_a_posted_reply(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    all_calls: list[dict[str, object]],
+    all_results: list[dict[str, object]],
+    expected_decision: str,
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    gate_path = Path(__file__).parents[1] / "hooks" / "blocking" / "resolve_thread_reply_gate.py"
+    claude_home = tmp_path / ".claude"
+    command = f'"{Path(sys.executable).as_posix()}" "{gate_path.as_posix()}"'
+    _write_settings(claude_home, {"PreToolUse": [{"hooks": [{"command": command}]}]})
+    all_steps = [
+        {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "resolve it"},
+        _planner(1, {"name": "call_mcp_tool"}),
+        _result(2, "DONE", "PRRT_a x#discussion_r9"),
+        _planner(3, *all_calls),
+        *all_results,
+    ]
+    transcript = tmp_path / "transcript_full.jsonl"
+    transcript.write_text("\n".join(map(json.dumps, all_steps)), encoding="utf-8")
+    payload = {
+        "conversationId": "c",
+        "workspacePaths": [str(tmp_path)],
+        "transcriptPath": str(tmp_path / "transcript.jsonl"),
+        "toolCall": {"name": "call_mcp_tool", "args": _RESOLVE_THREAD},
+    }
+    verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse", "global", payload, claude_home
+    )
+    assert verdict["decision"] == expected_decision
+
+
+def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    claude_home = tmp_path / ".claude"
+    _write_settings(
+        claude_home,
+        {"PreToolUse": [{"hooks": [{"command": "basename \"$PWD\" >&2; exit 2"}]}]},
+    )
+    verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse",
+        "global",
+        {
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "github",
+                    "ToolName": "create_pull_request",
+                    "Arguments": {"cwd": str(claude_home)},
+                },
+            },
+        },
+        claude_home,
+    )
+    assert verdict == {"decision": "deny", "reason": tmp_path.name}
+
+
 def test_pre_tool_use_translates_claude_deny_and_allow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
