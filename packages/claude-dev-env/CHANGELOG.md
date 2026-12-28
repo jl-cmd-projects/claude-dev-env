@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.1...claude-dev-env-v8.234.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **hooks:** let a finished review result reach GitHub ([#3387](https://github.com/jl-cmd-projects/claude-dev-env/issues/3387)) ([065cfda](https://github.com/jl-cmd-projects/claude-dev-env/commit/065cfda97eb8ea5bca3a6516d158e7a9540e5152))
+
 ## [8.234.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.0...claude-dev-env-v8.234.1) (2026-12-27)
 
 
