@@ -15,6 +15,20 @@ restore is one `git mv` back, plus the referrers named in its row.
 | `agent-spawn-protocol.md` | House guidance on how to brief a subagent. Its substance is covered by the `search-before-acting` skill for context sufficiency and by `docs/agent-spawn-protocol.md`, which stays. | `git mv packages/claude-dev-env/rules-archived/agent-spawn-protocol.md packages/claude-dev-env/rules/` and restore its rows in `.agents/agents/clean-coder.md`, `.agents/agents/test_agent_frontmatter.py`, and `.agents/skills/orchestrator/SKILL.md`. |
 | `vault-context.md` | Names one person's Obsidian vault layout, so it is preference by definition. Archiving it costs a capability rather than removing noise: it is how an agent learns to search prior decisions before starting work. Restore it if agents stop finding earlier decisions. | `git mv packages/claude-dev-env/rules-archived/vault-context.md packages/claude-dev-env/rules/` and restore its assertion in `bin/install.test.mjs`. |
 | `file-global-constants.md` | "A module-level constant used by one caller belongs in that caller's scope" sets a reference-count threshold no style guide states. It was the one archived rule with a live check behind it, so `check_file_global_constants_use_count` and its tests went with the document rather than leaving code enforcing an unwritten rule. | `git mv packages/claude-dev-env/rules-archived/file-global-constants.md packages/claude-dev-env/rules/` and restore the check in `hooks/blocking/code_rules_constants_config.py`, its call in `code_rules_enforcer.py`, `hooks/blocking/test_code_rules_enforcer_file_global_constants.py`, and the rows in `clean-coder.md`, `docs/CODE_RULES.md` and `bin/install.agents-home.test.mjs`. |
+| `software-engineer.xml` | A system prompt no launcher, setting, script or skill loads. It asks for a user's yes before each push and pull request, which conflicts with the "Keep work moving" principle in `AGENTS.md`, and it repeats the comment policy that `docs/CODE_RULES.md` owns. | `git mv packages/claude-dev-env/rules-archived/software-engineer.xml packages/claude-dev-env/system-prompts/` and restore its two rows in `scripts/tests/test_rules.py`. |
+
+## Operating principles
+
+`AGENTS.md` "Operating principles" is the one source for these behaviors. Each row names a retired instruction and the principle that covers it.
+
+| Retired instruction | Trigger that covers it |
+|---|---|
+| `docs/rule-guides/features-start-with-an-eval.md`: the user approves the eval inputs and the grading method | Lead with outcomes, Keep work moving |
+| `docs/BDD_DISCOVERY_PROTOCOL.md`: the user approves the example map before any test is written | Keep work moving |
+| `.agents/skills/search-before-acting/playbooks/`: wait for the user's go before building, planning or delegating the missing part | Keep work moving |
+| `docs/references/working-style.md`: pause before a high-impact decision | Keep work moving |
+| `docs/rule-guides/no-cross-skill-duplicate-helpers.md`: copy a large helper into each skill and accept drift | Keep one source of truth |
+| `docs/agents-guidance/` files `core.md`, `evidence.md`, `banned-word.md` and `tools.md`, which only pointed at another file | Keep one source of truth |
 
 ## Archived hooks
 

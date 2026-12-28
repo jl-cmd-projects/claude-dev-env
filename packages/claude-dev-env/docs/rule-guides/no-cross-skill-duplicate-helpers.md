@@ -10,10 +10,7 @@ Each skill folder installs on its own. A shared module that lives in one skill w
 
 ## Dependency choices
 
-A large helper may hold business logic or drift in ways that change behavior. The user chooses between two arrangements:
-
-- Copy the helper into each skill and accept the drift risk.
-- Declare a shared dependency in both skills. A published package in both `requirements` files or a `_shared` module installed into each skill can survive independent installation.
+A large helper may hold business logic or drift in ways that change behavior. Declare a shared dependency in both skills, so one source owns the behavior. A published package in both `requirements` files or a `_shared` module installed into each skill can survive independent installation.
 
 ## What the advisory tells you
 

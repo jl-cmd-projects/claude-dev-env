@@ -87,7 +87,7 @@ def test_governed_paths_cover_instruction_surfaces_and_skip_archives() -> None:
     assert governs_path(".agents/skills/pr-lifecycle/SKILL.md")
     assert governs_path(".agents/skills/eli5/SKILL.md")
     assert governs_path("audit-rubrics/prompts/category-o-docstring-vs-impl-drift.md")
-    assert governs_path("system-prompts/software-engineer.xml")
+    assert governs_path("system-prompts/codex-sol.md")
     assert not governs_path("rules-archived/manifest.md")
     assert not governs_path("scripts/banned_prose_words.py")
     assert not governs_path("CHANGELOG.md")
