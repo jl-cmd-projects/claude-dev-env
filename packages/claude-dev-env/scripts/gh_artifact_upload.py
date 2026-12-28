@@ -357,18 +357,15 @@ def require_small_picture(source_path: Path) -> None:
             size limit, or Pillow is missing.
     """
     picture_format = ALL_PICTURE_FORMATS_BY_SUFFIX.get(source_path.suffix.lower())
-    if picture_format is None:
-        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
-    picture_bytes = source_path.stat().st_size
-    if picture_bytes > MAXIMUM_PICTURE_BYTES:
+    if picture_format and (size := source_path.stat().st_size) > MAXIMUM_PICTURE_BYTES:
         raise ArtifactUploadError(
             PICTURE_TOO_LARGE_MESSAGE.format(
                 name=source_path.name,
-                size=picture_bytes,
+                size=size,
                 limit=MAXIMUM_PICTURE_BYTES,
             )
         )
-    if not _is_readable_picture(source_path, picture_format):
+    if not picture_format or not _is_readable_picture(source_path, picture_format):
         raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
 
 

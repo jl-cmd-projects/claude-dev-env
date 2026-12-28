@@ -32,19 +32,18 @@ _OTHER_UPLOAD_ASSET = {
 }
 
 
-def _picture_bytes(picture_format: str) -> bytes:
+def _picture_bytes(picture_format: str, frame_count: int = 1) -> bytes:
     picture_file = io.BytesIO()
-    Image.effect_noise((64, 64), 80).save(picture_file, format=picture_format)
-    return picture_file.getvalue()
-
-
-def _cut_animation() -> bytes:
-    picture_file = io.BytesIO()
-    all_frames = [Image.effect_noise((64, 64), 80) for _ in range(3)]
-    all_frames[0].save(
-        picture_file, format="GIF", save_all=True, append_images=all_frames[1:]
+    first_frame, *later_frames = [
+        Image.effect_noise((64, 64), 80) for _ in range(frame_count)
+    ]
+    first_frame.save(
+        picture_file,
+        format=picture_format,
+        save_all=bool(later_frames),
+        append_images=later_frames,
     )
-    return picture_file.getvalue()[:-2000]
+    return picture_file.getvalue()
 
 
 _PNG_PICTURE = _picture_bytes("PNG")
@@ -301,6 +300,20 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
     assert recorded_calls == []
 
 
+def _assert_refused_before_github(
+    source_file: Path, message_pattern: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
+    )
+
+    with pytest.raises(mod.ArtifactUploadError, match=message_pattern):
+        mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert recorded_calls == []
+
+
 @pytest.mark.parametrize(
     ("file_name", "content"),
     [
@@ -318,7 +331,7 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
         ("cut.jpg", _picture_bytes("JPEG")[:1000]),
         ("cut.gif", _picture_bytes("GIF")[:1000]),
         ("cut.webp", _WEBP_PICTURE[: len(_WEBP_PICTURE) // 2]),
-        ("cut_animation.gif", _cut_animation()),
+        ("cut_animation.gif", _picture_bytes("GIF", frame_count=3)[:-2000]),
         ("header.webp", _WEBP_PICTURE[:12]),
     ],
     ids=lambda case_part: case_part if isinstance(case_part, str) else "content",
@@ -328,15 +341,8 @@ def test_upload_artifact_refuses_a_working_file_before_contacting_github(
 ) -> None:
     source_file = tmp_path / file_name
     source_file.write_bytes(content)
-    recorded_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
-    )
 
-    with pytest.raises(mod.ArtifactUploadError, match="Google Drive"):
-        mod.upload_artifact(str(source_file), "owner/repo")
-
-    assert recorded_calls == []
+    _assert_refused_before_github(source_file, "Google Drive", monkeypatch)
 
 
 def test_upload_artifact_names_pillow_when_it_is_missing(
@@ -344,16 +350,9 @@ def test_upload_artifact_names_pillow_when_it_is_missing(
 ) -> None:
     source_file = tmp_path / "out.png"
     source_file.write_bytes(_PNG_PICTURE)
-    recorded_calls: list[list[str]] = []
     monkeypatch.setitem(sys.modules, "PIL", None)
-    monkeypatch.setattr(
-        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
-    )
 
-    with pytest.raises(mod.ArtifactUploadError, match="pip install Pillow"):
-        mod.upload_artifact(str(source_file), "owner/repo")
-
-    assert recorded_calls == []
+    _assert_refused_before_github(source_file, "pip install Pillow", monkeypatch)
 
 
 def test_upload_artifact_refuses_a_picture_over_the_size_limit(
@@ -361,15 +360,10 @@ def test_upload_artifact_refuses_a_picture_over_the_size_limit(
 ) -> None:
     source_file = tmp_path / "wall.png"
     source_file.write_bytes(_PNG_PICTURE.ljust(10_000_001, b"0"))
-    recorded_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
+
+    _assert_refused_before_github(
+        source_file, "over the 10,000,000 byte limit", monkeypatch
     )
-
-    with pytest.raises(mod.ArtifactUploadError, match="over the 10,000,000 byte limit"):
-        mod.upload_artifact(str(source_file), "owner/repo")
-
-    assert recorded_calls == []
 
 
 @pytest.mark.parametrize(
