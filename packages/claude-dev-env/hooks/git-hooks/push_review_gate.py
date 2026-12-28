@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -39,6 +40,8 @@ from git_hooks_constants.push_review_constants import (
     REFUSAL_MESSAGE,
     REFUSED_PUSH_NAME_TEMPLATE,
     REMOTE_TRACKING_NAMESPACE_TEMPLATE,
+    RESULT_FILE_NAME_BY_REFERENCE_PREFIX,
+    RESULT_TREE_ENTRY_TEMPLATE,
     SECOND_TRY_LABEL,
     UNREVIEWED_LOG_NAME,
     UNREVIEWED_PUSH_MESSAGE,
@@ -172,6 +175,49 @@ def _is_empty_claim(repo_dir: Path, local_object: str, remote_ref: str) -> bool:
     return all_commit_lines[0] == f"tree {empty_tree}" and not all_commit_lines[1].startswith("parent ")
 
 
+def is_review_result(
+    repo_dir: Path, local_object: str, remote_ref: str, all_git_prefix: tuple[str, ...] = ()
+) -> bool:
+    """Return whether this push sends only the result file a finished review wrote.
+
+    Every commit it sends must hold that one file and nothing else. The raw parent lines
+    show a parent that a shallow file hides, so older files cannot ride along::
+
+        pre-pr-record/<tree> <- pre-pr-record.json alone       True
+        pre-pr-record/<tree> <- pre-pr-record.json and a.py    False
+        feat/work            <- pre-pr-record.json alone       False
+
+    Args:
+        repo_dir: The repository being pushed from.
+        local_object: The object name git is about to push.
+        remote_ref: The remote ref that receives it.
+        all_git_prefix: Git options that name the repository, such as ``--git-dir``.
+
+    Returns:
+        False for any other push, and when git cannot read the commits.
+    """
+    all_file_names = [
+        each_name
+        for each_prefix, each_name in RESULT_FILE_NAME_BY_REFERENCE_PREFIX.items()
+        if remote_ref.startswith(each_prefix)
+    ]
+    if not all_file_names:
+        return False
+    entry_pattern = re.compile(RESULT_TREE_ENTRY_TEMPLATE.format(file_name=re.escape(all_file_names[0])))
+    read_raw = (*all_git_prefix, "--no-replace-objects")
+    try:
+        all_lines = _git(repo_dir, *read_raw, "rev-list", "--pretty=raw", local_object).splitlines()
+        all_commits, all_trees, all_parents = (
+            {each_line.split()[1] for each_line in all_lines if each_line.startswith(each_kind)}
+            for each_kind in ("commit ", "tree ", "parent ")
+        )
+        return all_parents <= all_commits and all(
+            entry_pattern.fullmatch(_git(repo_dir, *read_raw, "ls-tree", each_tree)) for each_tree in all_trees
+        )
+    except (OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        return False
+
+
 def _refusal_path_for_addresses(all_addresses: list[str], branch_key: str, commit: str) -> Path:
     remote_key = hashlib.sha256(json.dumps(all_addresses).encode()).hexdigest()
     refusal_name = REFUSED_PUSH_NAME_TEMPLATE.format(branch_key=branch_key, commit=commit, remote_key=remote_key)
@@ -224,7 +270,7 @@ def record_review_report(report: object) -> None:
 def _review_target(
     repo_dir: Path, base_commit: str, local_object: str, remote_ref: str
 ) -> tuple[str, str, list[str], str] | None:
-    if _is_empty_claim(repo_dir, local_object, remote_ref):
+    if _is_empty_claim(repo_dir, local_object, remote_ref) or is_review_result(repo_dir, local_object, remote_ref):
         return None
     common_directory, commit = _git(
         repo_dir,
@@ -251,7 +297,8 @@ def review_allows_push(
     """Return whether this push may go ahead, explaining on stderr when it matters.
 
     A push to a repository on this machine is not checked. A parentless empty-tree commit
-    sent to a branch under the claim prefix needs no review. An unreviewed commit goes through
+    sent to a branch under the claim prefix needs no review, and neither does a review's own
+    result file sent to its result branch. An unreviewed commit goes through
     when this gate already refused it for the same remote ref and remote, or when
     ``CLAUDE_REVIEW_GATE_BYPASS`` names it by at least seven characters. The value names one
     commit, so a variable left set does not cover a later commit. Git runs this check once per
