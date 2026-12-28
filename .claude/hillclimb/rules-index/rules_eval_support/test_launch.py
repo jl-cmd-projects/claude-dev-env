@@ -36,3 +36,21 @@ def test_run_session_launches_through_launch_words_with_the_direct_flag(monkeypa
 
     assert session.all_events == [{"type": "result"}]
     assert all_direct_flags == [True]
+
+
+@pytest.mark.parametrize(("is_hands_on", "expected_mode"), [(True, ["acceptEdits"]), (False, [])])
+def test_run_session_lets_only_a_hands_on_session_edit_its_workspace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_hands_on: bool, expected_mode: list[str]
+) -> None:
+    all_started_commands: list[list[str]] = []
+
+    def record_the_command(report_path: Path, all_claude_words: list[str], is_direct: bool) -> list[str]:
+        all_started_commands.append(all_claude_words)
+        return [sys.executable, "-c", RESULT_EVENT_SCRIPT]
+
+    monkeypatch.setattr(launch, "launch_words", record_the_command)
+
+    run_session(tmp_path, "case prompt", SessionSettings("model", "low", 1, 60), is_direct=True, is_hands_on=is_hands_on)
+
+    words = all_started_commands[0]
+    assert [words[position + 1] for position, word in enumerate(words) if word == "--permission-mode"] == expected_mode

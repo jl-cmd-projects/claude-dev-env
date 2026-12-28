@@ -10,8 +10,8 @@ commit before the index. Variant ``index`` installs them from ``HEAD``. Each
 session loads project and local settings only, so the home config's rules,
 hooks and skills stay out of both arms. Rows land in
 ``<variant>/results.jsonl`` as each case finishes, each tagged with a run
-digest over the workspace files, the session settings, ``--direct`` and the
-harness source. A rerun skips every (case, rep) already there under the same
+digest over the workspace files, the session settings, ``--direct``,
+``--hands-on`` and the harness source. A rerun skips every (case, rep) already there under the same
 digest, and the headline counts only those rows and the errors no retry has
 scored. Any change to the digest, even a new --timeout-s or an edited harness
 comment, reruns every stored (case, rep), at the cost of a full run.
@@ -99,6 +99,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL)
     parser.add_argument("--label", default="", help="results folder name; defaults to the variant name")
     parser.add_argument("--direct", action="store_true", help="run every session and judge on this session's account, skipping the broker")
+    parser.add_argument("--hands-on", action="store_true", help="let each session edit its throwaway workspace and run the project's commands")
     return parser.parse_args()
 
 
@@ -137,20 +138,21 @@ class RunPlan:
     digest: str
     settings: SessionSettings
     is_direct: bool
+    is_hands_on: bool = False
 
 
 def _plan(arguments: argparse.Namespace, setting_by_name: dict[str, object]) -> RunPlan:
     bytes_by_target = workspace_files(variant_files(str(setting_by_name["ref"])))
     settings = SessionSettings(arguments.model, arguments.effort, arguments.max_turns, arguments.timeout_s)
     all_harness_paths = harness_sources(Path(grading.__file__).parent, Path(session_grading.__file__).parent, Path(__file__), Path(contrast_framing.__file__))
-    digest = run_digest(bytes_by_target, {**asdict(settings), "direct": arguments.direct}, all_harness_paths)
-    return RunPlan(FLOW_ROOT / (arguments.label or arguments.variant), bytes_by_target, digest, settings, arguments.direct)
+    digest = run_digest(bytes_by_target, {**asdict(settings), "direct": arguments.direct, "hands_on": arguments.hands_on}, all_harness_paths)
+    return RunPlan(FLOW_ROOT / (arguments.label or arguments.variant), bytes_by_target, digest, settings, arguments.direct, arguments.hands_on)
 
 
 def _run_one(case_by_field: dict[str, str], rep: int, plan: RunPlan) -> None:
     workspace = prepare_workspace(plan.bytes_by_target)
     try:
-        session = run_session(workspace, case_by_field["prompt"], plan.settings, plan.is_direct)
+        session = run_session(workspace, case_by_field["prompt"], plan.settings, plan.is_direct, plan.is_hands_on)
     finally:
         remove_workspace(workspace)
     failure = unscorable(session, plan.settings)
