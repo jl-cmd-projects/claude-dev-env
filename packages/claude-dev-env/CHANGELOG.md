@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.234.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.3...claude-dev-env-v8.234.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **rules:** make the operating principles the one shared source ([#3392](https://github.com/jl-cmd-projects/claude-dev-env/issues/3392)) ([0d8c6c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/0d8c6c3c62c5b08ce21398df84eba9105d4914f0))
+* **uploads:** refuse everything except small pictures on GitHub releases ([#3386](https://github.com/jl-cmd-projects/claude-dev-env/issues/3386)) ([25887a4](https://github.com/jl-cmd-projects/claude-dev-env/commit/25887a460d21c5ee46f43ccbd9f8f7caeddad3c3))
+
 ## [8.234.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.2...claude-dev-env-v8.234.3) (2026-12-28)
 
 
