@@ -10,7 +10,7 @@ AGENT_SESSION_VALUE: str = "1"
 BLOCKING_ROUND_LIMIT: int = 3
 BRANCH_KEY_LENGTH: int = 16
 CLAIM_REFERENCE_PREFIX: str = "refs/heads/claude/pre-pr-claim/"
-RESULT_FILE_NAME_BY_REFERENCE_PREFIX: dict[str, str] = {
+ALL_RESULT_FILE_NAMES_BY_REFERENCE_PREFIX: dict[str, str] = {
     "refs/heads/claude/pre-pr-record/": "pre-pr-record.json",
     "refs/heads/claude/pre-pr-findings/": "findings.md",
 }

@@ -478,7 +478,7 @@ def test_an_annotated_tag_of_a_claim_is_refused(repo: Path) -> None:
     assert checked.returncode != 0, checked.stderr
 
 
-def _result_commit(repo: Path, text_by_name: dict[str, str], *parents: str) -> str:
+def _result_commit(repo: Path, text_by_name: dict[str, str], *parents: str, message: str = "result") -> str:
     all_entries = []
     for each_name, each_text in text_by_name.items():
         scratch = repo.parent / "result.scratch"
@@ -488,7 +488,7 @@ def _result_commit(repo: Path, text_by_name: dict[str, str], *parents: str) -> s
     made_tree = subprocess.run(
         ["git", "mktree"], cwd=repo, input="".join(all_entries).encode(), capture_output=True, check=True
     )
-    return _git(repo, "commit-tree", made_tree.stdout.decode().strip(), *parents, "-m", "result")
+    return _git(repo, "commit-tree", made_tree.stdout.decode().strip(), *parents, "-m", message)
 
 
 def _is_allowed_by_stdin_check(repo: Path, commit: str, target: str) -> bool:
@@ -558,6 +558,13 @@ def test_older_files_cannot_ride_along_with_a_review_result(repo: Path, hiding_f
     if hiding_file:
         line = f"{result} {older}\n" if hiding_file == "info/grafts" else f"{result}\n"
         (repo / ".git" / hiding_file).write_text(line, encoding="utf-8", newline="\n")
+    assert not _is_allowed_by_stdin_check(repo, result, _RECORD_REF)
+
+
+def test_a_message_cannot_name_the_hidden_parent_of_a_review_result(repo: Path) -> None:
+    older = _commit(repo, "secret.txt")
+    result = _result_commit(repo, {_RECORD_NAME: "one\n"}, "-p", older, message=f"result\rcommit {older}")
+    (repo / ".git" / "shallow").write_text(f"{result}\n", encoding="utf-8", newline="\n")
     assert not _is_allowed_by_stdin_check(repo, result, _RECORD_REF)
 
 

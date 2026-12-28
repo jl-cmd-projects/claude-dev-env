@@ -18,6 +18,7 @@ from git_hooks_constants.push_review_constants import (
     AGENT_SESSION_ENVIRONMENT_VARIABLE,
     AGENT_SESSION_VALUE,
     ALL_DISABLED_PUSH_ADDRESSES,
+    ALL_RESULT_FILE_NAMES_BY_REFERENCE_PREFIX,
     ALL_STATE_DIRECTORY_SUBPATH,
     BLOCKED_COMMIT_MESSAGE,
     BLOCKED_KEY,
@@ -40,7 +41,6 @@ from git_hooks_constants.push_review_constants import (
     REFUSAL_MESSAGE,
     REFUSED_PUSH_NAME_TEMPLATE,
     REMOTE_TRACKING_NAMESPACE_TEMPLATE,
-    RESULT_FILE_NAME_BY_REFERENCE_PREFIX,
     RESULT_TREE_ENTRY_TEMPLATE,
     SECOND_TRY_LABEL,
     UNREVIEWED_LOG_NAME,
@@ -181,7 +181,8 @@ def is_review_result(
     """Return whether this push sends only the result file a finished review wrote.
 
     Every commit it sends must hold that one file and nothing else. The raw parent lines
-    show a parent that a shallow file hides, so older files cannot ride along::
+    show a parent that a shallow file hides, so older files cannot ride along. The commit
+    names come from a list with no messages in it, so a message cannot fake one::
 
         pre-pr-record/<tree> <- pre-pr-record.json alone       True
         pre-pr-record/<tree> <- pre-pr-record.json and a.py    False
@@ -198,21 +199,23 @@ def is_review_result(
     """
     all_file_names = [
         each_name
-        for each_prefix, each_name in RESULT_FILE_NAME_BY_REFERENCE_PREFIX.items()
+        for each_prefix, each_name in ALL_RESULT_FILE_NAMES_BY_REFERENCE_PREFIX.items()
         if remote_ref.startswith(each_prefix)
     ]
     if not all_file_names:
         return False
     entry_pattern = re.compile(RESULT_TREE_ENTRY_TEMPLATE.format(file_name=re.escape(all_file_names[0])))
-    read_raw = (*all_git_prefix, "--no-replace-objects")
+    all_raw_options = (*all_git_prefix, "--no-replace-objects")
     try:
-        all_lines = _git(repo_dir, *read_raw, "rev-list", "--pretty=raw", local_object).splitlines()
-        all_commits, all_trees, all_parents = (
+        all_commits = set(_git(repo_dir, *all_raw_options, "rev-list", local_object).splitlines())
+        all_lines = _git(repo_dir, *all_raw_options, "rev-list", "--pretty=raw", local_object).splitlines()
+        all_trees, all_parents = (
             {each_line.split()[1] for each_line in all_lines if each_line.startswith(each_kind)}
-            for each_kind in ("commit ", "tree ", "parent ")
+            for each_kind in ("tree ", "parent ")
         )
-        return all_parents <= all_commits and all(
-            entry_pattern.fullmatch(_git(repo_dir, *read_raw, "ls-tree", each_tree)) for each_tree in all_trees
+        return bool(all_commits) and all_parents <= all_commits and all(
+            entry_pattern.fullmatch(_git(repo_dir, *all_raw_options, "ls-tree", "--full-tree", each_tree))
+            for each_tree in all_trees
         )
     except (OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return False
