@@ -338,6 +338,52 @@ def test_upload_artifact_takes_a_picture_at_the_size_limit(
     assert asset_url.endswith(f"_{file_name}")
 
 
+def test_upload_artifact_uploads_staged_bytes_when_source_changes_mid_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "shot.webp"
+    validated_bytes = _WEBP_HEADER + b"original"
+    source_file.write_bytes(validated_bytes)
+    all_uploaded_bytes: list[bytes] = []
+
+    asset_name = "20260707_140233_000000_shot.webp"
+
+    def fake_run(
+        all_command_arguments: list[str], **_keyword_arguments: object
+    ) -> types.SimpleNamespace:
+        action = all_command_arguments[2]
+        if action == "view" and not all_uploaded_bytes:
+            source_file.write_bytes(b"PK\x03\x04" + b"x" * 100)
+            return types.SimpleNamespace(
+                returncode=0, stdout=json.dumps({"assets": []}), stderr=""
+            )
+        if action == "upload":
+            staged_path = Path(all_command_arguments[4])
+            all_uploaded_bytes.append(staged_path.read_bytes())
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "assets": [
+                        {
+                            "name": asset_name,
+                            "url": f"{_DOWNLOAD_ROOT}/artifacts/{asset_name}",
+                        }
+                    ]
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(mod, "timestamped_asset_name", lambda _path: asset_name)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert all_uploaded_bytes == [validated_bytes]
+
+
 def _stub_releases(
     monkeypatch: pytest.MonkeyPatch,
     file_count_by_tag: dict[str, int],

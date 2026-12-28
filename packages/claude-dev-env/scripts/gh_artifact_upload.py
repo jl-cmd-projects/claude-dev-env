@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -321,8 +322,30 @@ def _uploaded_asset_download_url(
     return asset_url
 
 
-def require_small_picture(source_path: Path) -> None:
-    """Refuse a file that belongs on Google Drive.
+def _picture_header_pattern(source_path: Path) -> re.Pattern[bytes]:
+    header_pattern = ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX.get(
+        source_path.suffix.lower()
+    )
+    if header_pattern is None:
+        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
+    return header_pattern
+
+
+def _require_picture_size(name: str, picture_bytes: int) -> None:
+    if picture_bytes > MAXIMUM_PICTURE_BYTES:
+        raise ArtifactUploadError(
+            PICTURE_TOO_LARGE_MESSAGE.format(
+                name=name,
+                size=picture_bytes,
+                limit=MAXIMUM_PICTURE_BYTES,
+            )
+        )
+
+
+def require_small_picture(
+    source_path: Path, staged_asset_path: Path | None = None
+) -> None:
+    """Refuse a file that belongs on Google Drive, optionally staging its bytes.
 
     ::
 
@@ -333,27 +356,34 @@ def require_small_picture(source_path: Path) -> None:
 
     Args:
         source_path: The file to check.
+        staged_asset_path: Optional destination that receives the checked bytes
+            from the same open file handle.
 
     Raises:
-        ArtifactUploadError: When the file is no picture, or is a picture over
-            the size limit.
+        ArtifactUploadError: When the file is no picture, cannot be read, or is
+            a picture over the size limit.
     """
-    with source_path.open("rb") as picture_file:
-        header = picture_file.read(PICTURE_HEADER_BYTES)
-    header_pattern = ALL_PICTURE_HEADER_PATTERNS_BY_SUFFIX.get(
-        source_path.suffix.lower()
-    )
-    if header_pattern is None or header_pattern.match(header) is None:
-        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
-    picture_bytes = source_path.stat().st_size
-    if picture_bytes > MAXIMUM_PICTURE_BYTES:
-        raise ArtifactUploadError(
-            PICTURE_TOO_LARGE_MESSAGE.format(
-                name=source_path.name,
-                size=picture_bytes,
-                limit=MAXIMUM_PICTURE_BYTES,
+    header_pattern = _picture_header_pattern(source_path)
+    try:
+        with source_path.open("rb") as picture_file:
+            header = picture_file.read(PICTURE_HEADER_BYTES)
+            if header_pattern.match(header) is None:
+                raise ArtifactUploadError(
+                    NOT_A_PICTURE_MESSAGE.format(name=source_path.name)
+                )
+            _require_picture_size(
+                source_path.name, os.fstat(picture_file.fileno()).st_size
             )
-        )
+            if staged_asset_path is None:
+                return
+            remaining_limit = MAXIMUM_PICTURE_BYTES - len(header) + 1
+            body = picture_file.read(remaining_limit)
+            _require_picture_size(source_path.name, len(header) + len(body))
+            with staged_asset_path.open("wb") as staged_file:
+                staged_file.write(header)
+                staged_file.write(body)
+    except OSError as read_error:
+        raise ArtifactUploadError(f"could not read {source_path}: {read_error}")
 
 
 def upload_artifact(file_path: str, repository: str) -> str:
@@ -376,12 +406,11 @@ def upload_artifact(file_path: str, repository: str) -> str:
     source_path = Path(file_path)
     if not source_path.is_file():
         raise ArtifactUploadError(f"file not found: {file_path}")
-    require_small_picture(source_path)
-    release_tag = _release_tag_with_room(repository)
     asset_name = timestamped_asset_name(file_path)
     with tempfile.TemporaryDirectory() as staging_directory:
         staged_asset_path = Path(staging_directory) / asset_name
-        shutil.copyfile(source_path, staged_asset_path)
+        require_small_picture(source_path, staged_asset_path)
+        release_tag = _release_tag_with_room(repository)
         optimize_png_losslessly(staged_asset_path)
         completion = _run_gh(
             [
