@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.4...claude-dev-env-v8.234.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **rules:** match the copied-helper notice to its guide ([#3393](https://github.com/jl-cmd-projects/claude-dev-env/issues/3393)) ([490dcb5](https://github.com/jl-cmd-projects/claude-dev-env/commit/490dcb5bed72671565055a8aacd69c7f031af602))
+
 ## [8.234.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.3...claude-dev-env-v8.234.4) (2026-12-28)
 
 
