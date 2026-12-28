@@ -192,7 +192,7 @@ def _history_holds_only(
         if commit in all_checked:
             continue
         tree, all_parents = _raw_tree_and_parents(repo_dir, all_raw_options, commit)
-        if not entry_pattern.fullmatch(_git(repo_dir, *all_raw_options, "ls-tree", "--full-tree", tree)):
+        if not entry_pattern.fullmatch(_git(repo_dir, *all_raw_options, "ls-tree", "-z", "--full-tree", tree)):
             return False
         all_checked.add(commit)
         all_pending.extend(all_parents)

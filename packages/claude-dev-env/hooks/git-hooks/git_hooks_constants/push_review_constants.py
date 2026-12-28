@@ -14,7 +14,7 @@ ALL_RESULT_FILE_NAMES_BY_REFERENCE_PREFIX: dict[str, str] = {
     "refs/heads/claude/pre-pr-record/": "pre-pr-record.json",
     "refs/heads/claude/pre-pr-findings/": "findings.md",
 }
-RESULT_TREE_ENTRY_TEMPLATE: str = r"100644 blob [0-9a-f]+\t{file_name}"
+RESULT_TREE_ENTRY_TEMPLATE: str = r"100644 blob [0-9a-f]+\t{file_name}\x00"
 FINDINGS_LINE_SEPARATOR: str = "\n"
 GIT_FAILURE_MESSAGE: str = "Review gate: git command failed ({error}); refusing push.\n"
 GIT_TIMEOUT_SECONDS: int = 15

@@ -539,7 +539,7 @@ def test_only_a_lone_review_result_skips_the_cleanup_record(repo: Path) -> None:
 
 @pytest.mark.parametrize(
     "text_by_name",
-    [{_RECORD_NAME: "one\n", "work.py": "work\n"}, {"work.py": "work\n"}, {"findings.md": "one\n"}],
+    [{_RECORD_NAME: "one\n", "work.py": "work\n"}, {"findings.md": "one\n"}, {f"{_RECORD_NAME} ": "one\n"}],
 )
 def test_other_files_on_a_record_branch_are_refused(repo: Path, text_by_name: dict[str, str]) -> None:
     assert not _is_pushed(repo, _result_commit(repo, text_by_name), _RECORD_REF)
