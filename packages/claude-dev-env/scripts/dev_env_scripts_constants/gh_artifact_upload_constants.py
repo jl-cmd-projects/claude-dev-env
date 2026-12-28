@@ -17,7 +17,7 @@ ARTIFACTS_RELEASE_TITLE: str = "Durable post artifacts"
 """Human-readable title for the artifacts release."""
 
 ARTIFACTS_RELEASE_NOTES: str = (
-    "Permanent storage for binary artifacts linked from GitHub issue and pull "
+    "Permanent storage for small pictures linked from GitHub issue and pull "
     "request posts. Job scratch directories are ephemeral and get cleaned soon "
     "after a run; assets uploaded to this prerelease persist so a durable post "
     "can link a stable URL."
@@ -57,6 +57,60 @@ UTF8_ENCODING: str = "utf-8"
 
 PNG_SUFFIX: str = ".png"
 """Suffix of a file the upload shrinks with oxipng before it sends."""
+
+JPEG_FORMAT: str = "JPEG"
+"""Pillow name of the one picture kind that never holds an animation."""
+
+ALL_PICTURE_FORMATS_BY_SUFFIX: dict[str, str] = {
+    PNG_SUFFIX: "PNG",
+    ".jpg": JPEG_FORMAT,
+    ".jpeg": JPEG_FORMAT,
+    ".gif": "GIF",
+    ".webp": "WEBP",
+}
+"""Pillow format of each picture kind the upload takes. The upload refuses the rest."""
+
+ALL_PICTURE_ENDINGS_BY_FORMAT: dict[str, bytes] = {
+    "PNG": b"\x00\x00\x00\x00IEND\xaeB`\x82",
+    JPEG_FORMAT: b"\xff\xd9",
+    "GIF": b";",
+}
+"""Last bytes of a whole picture. A WebP names its own length instead."""
+
+WEBP_LENGTH_FIELD: slice = slice(4, 8)
+"""Where a WebP holds the count of bytes after its first eight."""
+
+WEBP_BYTES_BEFORE_COUNT: int = 8
+"""Bytes at the start of a WebP that its own length leaves out."""
+
+MAXIMUM_PICTURE_BYTES: int = 10_000_000
+"""Largest picture the upload takes, in bytes."""
+
+WORKING_FILE_HOME_MESSAGE: str = (
+    "GitHub is not file storage. Save the file to Google Drive and share its "
+    "Drive link. In a checkout that has tools/drive_upload.py, run: "
+    "python -m tools.drive_upload <file> --project <name>"
+)
+"""Where a refused file belongs."""
+
+NOT_A_PICTURE_MESSAGE: str = (
+    "{name} is not a whole PNG, JPEG, GIF or WebP picture that matches its "
+    "file ending and holds nothing else. "
+    + WORKING_FILE_HOME_MESSAGE
+)
+"""Failure text for a file that is no picture of the kind its suffix names."""
+
+PICTURE_TOO_LARGE_MESSAGE: str = (
+    "{name} holds {size:,} bytes, over the {limit:,} byte limit for a picture. "
+    "To show it in a post, upload a smaller copy. "
+    + WORKING_FILE_HOME_MESSAGE
+)
+"""Failure text for a picture over the size limit."""
+
+PILLOW_MISSING_MESSAGE: str = (
+    "Pillow is not installed. Run: python -m pip install Pillow, then upload again."
+)
+"""Failure text when the upload has no Pillow to read the picture with."""
 
 OXIPNG_BINARY_NAME: str = "oxipng"
 """The oxipng executable name, looked up on PATH."""

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -11,6 +13,7 @@ import types
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -29,6 +32,24 @@ _OTHER_UPLOAD_ASSET = {
     "createdAt": "2026-07-07T14:02:33Z",
 }
 
+
+def _picture_bytes(picture_format: str, frame_count: int = 1) -> bytes:
+    picture_file = io.BytesIO()
+    first_frame, *later_frames = [
+        Image.effect_noise((64, 64), 80) for _ in range(frame_count)
+    ]
+    first_frame.save(
+        picture_file,
+        format=picture_format,
+        save_all=bool(later_frames),
+        append_images=later_frames,
+    )
+    return picture_file.getvalue()
+
+
+_PNG_PICTURE = _picture_bytes("PNG")
+_WEBP_PICTURE = _picture_bytes("WEBP")
+_ZIP_BYTES = b"PK\x03\x04 a renamed zip"
 
 _REAL_WHICH = shutil.which
 _REAL_RUN = subprocess.run
@@ -106,7 +127,7 @@ def test_upload_artifact_returns_the_readback_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / "contact_sheet.png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     recorded_calls: list[list[str]] = []
     monkeypatch.setattr(
         subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
@@ -123,7 +144,7 @@ def test_upload_artifact_prints_the_sanitized_url_github_serves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / "My Report (v2)...png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")
@@ -142,7 +163,7 @@ def test_upload_artifact_raises_when_asset_missing_on_readback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source_file = tmp_path / "out.png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     monkeypatch.setattr(
         subprocess,
         "run",
@@ -157,7 +178,7 @@ def test_upload_artifact_uploads_to_tag_without_clobber(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / "out.png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     recorded_calls: list[list[str]] = []
     monkeypatch.setattr(
         subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
@@ -174,7 +195,7 @@ def test_upload_artifact_creates_release_when_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / "out.png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     recorded_calls: list[list[str]] = []
     monkeypatch.setattr(
         subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=1)
@@ -255,7 +276,7 @@ def test_upload_artifact_refuses_a_png_when_oxipng_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / "out.png"
-    source_file.write_bytes(b"binary")
+    source_file.write_bytes(_PNG_PICTURE)
     recorded_calls: list[list[str]] = []
     monkeypatch.setattr(shutil, "which", lambda _name: None)
     monkeypatch.setattr(subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0))
@@ -279,6 +300,185 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
 
     assert source_file.read_bytes() == b"PK archive"
     assert recorded_calls == []
+
+
+def _assert_refused_before_github(
+    source_file: Path, message_pattern: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        subprocess, "run", _make_gh_stub(recorded_calls, view_return_code=0)
+    )
+
+    with pytest.raises(mod.ArtifactUploadError, match=message_pattern):
+        mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert recorded_calls == []
+
+
+@pytest.mark.parametrize(
+    ("file_name", "content"),
+    [
+        ("kit.zip", _PNG_PICTURE),
+        ("theme.stp", _PNG_PICTURE),
+        ("log.txt", _PNG_PICTURE),
+        ("clip.mp4", _PNG_PICTURE),
+        ("kit", _PNG_PICTURE),
+        ("sheet.png.zip", _PNG_PICTURE),
+        ("kit.png", _ZIP_BYTES),
+        ("sound.webp", b"RIFF\n\x00\x00\x00WAVE"),
+        ("empty.jpg", b""),
+        ("photo.png", _picture_bytes("JPEG")),
+        ("cut.png", _PNG_PICTURE[: len(_PNG_PICTURE) // 2]),
+        ("cut.jpg", _picture_bytes("JPEG")[:1000]),
+        ("cut.gif", _picture_bytes("GIF")[:1000]),
+        ("cut.webp", _WEBP_PICTURE[: len(_WEBP_PICTURE) // 2]),
+        ("cut_animation.gif", _picture_bytes("GIF", frame_count=3)[:-2000] + b";"),
+        ("no_end.png", _PNG_PICTURE[:-12]),
+        ("no_end.jpg", _picture_bytes("JPEG")[:-2]),
+        ("no_end.gif", _picture_bytes("GIF")[:-1]),
+        ("no_end.webp", _WEBP_PICTURE[:-1]),
+        ("no_length.png", _PNG_PICTURE[:-12] + _PNG_PICTURE[-8:]),
+        ("extra.png", _PNG_PICTURE + _ZIP_BYTES),
+        ("extra.jpg", _picture_bytes("JPEG") + _ZIP_BYTES),
+        ("extra.gif", _picture_bytes("GIF") + _ZIP_BYTES),
+        ("extra.webp", _WEBP_PICTURE + _ZIP_BYTES),
+        ("header.webp", _WEBP_PICTURE[:12]),
+    ],
+    ids=lambda case_part: case_part if isinstance(case_part, str) else "content",
+)
+def test_upload_artifact_refuses_a_working_file_before_contacting_github(
+    file_name: str, content: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / file_name
+    source_file.write_bytes(content)
+
+    _assert_refused_before_github(source_file, "Google Drive", monkeypatch)
+
+
+def test_stage_small_picture_should_name_a_picture_it_cannot_read(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(mod.ArtifactUploadError, match="could not read .*gone.png"):
+        mod.stage_small_picture(tmp_path / "gone.png", tmp_path / "staged")
+
+
+def test_stage_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
+    tmp_path: Path,
+) -> None:
+    source_file = tmp_path / "cut.gif"
+    all_frames = [Image.linear_gradient("L").rotate(each) for each in (0, 90, 180)]
+    all_frames[0].resize((16, 16)).save(
+        source_file,
+        save_all=True,
+        append_images=[each.resize((16, 16)) for each in all_frames[1:]],
+    )
+    whole_picture = source_file.read_bytes()
+    refused_count = 0
+    for each_length in range(len(whole_picture)):
+        source_file.write_bytes(whole_picture[:each_length])
+        try:
+            mod.stage_small_picture(source_file, tmp_path / "staged")
+        except mod.ArtifactUploadError:
+            refused_count += 1
+
+    assert refused_count == len(whole_picture)
+
+
+def test_upload_artifact_names_pillow_when_it_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "out.png"
+    source_file.write_bytes(_PNG_PICTURE)
+    monkeypatch.setitem(sys.modules, "PIL", None)
+
+    script_without_pillow = runpy.run_path(mod.__file__)
+
+    with pytest.raises(
+        script_without_pillow["ArtifactUploadError"], match="pip install Pillow"
+    ):
+        script_without_pillow["stage_small_picture"](source_file, tmp_path / "staged")
+
+
+def test_upload_artifact_refuses_a_picture_over_the_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "wall.png"
+    source_file.write_bytes(_PNG_PICTURE.ljust(10_000_001, b"0"))
+
+    _assert_refused_before_github(
+        source_file, "over the 10,000,000 byte limit", monkeypatch
+    )
+
+
+@pytest.mark.parametrize(
+    ("file_name", "picture_format"),
+    [
+        ("a.png", "PNG"),
+        ("a.JPG", "JPEG"),
+        ("a.jpeg", "JPEG"),
+        ("a.gif", "GIF"),
+        ("a.webp", "WEBP"),
+    ],
+)
+def test_upload_artifact_takes_a_picture_at_the_size_limit(
+    file_name: str, picture_format: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / file_name
+    picture = _picture_bytes(picture_format)
+    source_file.write_bytes(picture)
+    monkeypatch.setattr(mod, "MAXIMUM_PICTURE_BYTES", len(picture))
+    monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
+
+    asset_url = mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert asset_url.endswith(f"_{file_name}")
+
+
+def test_upload_artifact_uploads_staged_bytes_when_source_changes_mid_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "shot.webp"
+    validated_bytes = _WEBP_PICTURE
+    source_file.write_bytes(validated_bytes)
+    all_uploaded_bytes: list[bytes] = []
+
+    asset_name = "20260707_140233_000000_shot.webp"
+
+    def fake_run(
+        all_command_arguments: list[str], **_keyword_arguments: object
+    ) -> types.SimpleNamespace:
+        action = all_command_arguments[2]
+        if action == "view" and not all_uploaded_bytes:
+            source_file.write_bytes(b"PK\x03\x04" + b"x" * 100)
+            return types.SimpleNamespace(
+                returncode=0, stdout=json.dumps({"assets": []}), stderr=""
+            )
+        if action == "upload":
+            staged_path = Path(all_command_arguments[4])
+            all_uploaded_bytes.append(staged_path.read_bytes())
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "assets": [
+                        {
+                            "name": asset_name,
+                            "url": f"{_DOWNLOAD_ROOT}/artifacts/{asset_name}",
+                        }
+                    ]
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(mod, "timestamped_asset_name", lambda _path: asset_name)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert all_uploaded_bytes == [validated_bytes]
 
 
 def _stub_releases(
@@ -329,8 +529,8 @@ def test_upload_artifact_lands_on_the_first_release_with_room(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source_file = tmp_path / "out.zip"
-    source_file.write_bytes(b"binary")
+    source_file = tmp_path / "out.webp"
+    source_file.write_bytes(_WEBP_PICTURE)
     _stub_releases(monkeypatch, dict(file_count_by_tag), rival_tag)
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")
@@ -341,8 +541,8 @@ def test_upload_artifact_lands_on_the_first_release_with_room(
 def test_upload_artifact_raises_when_a_release_with_room_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source_file = tmp_path / "out.zip"
-    source_file.write_bytes(b"binary")
+    source_file = tmp_path / "out.webp"
+    source_file.write_bytes(_WEBP_PICTURE)
     _stub_releases(monkeypatch, {"artifacts": 5}, is_upload_refused=True)
 
     with pytest.raises(mod.ArtifactUploadError, match="422"):

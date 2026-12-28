@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Upload a file to a repo's durable 'artifacts' release and print its URL.
+"""Upload a small picture to a repo's durable 'artifacts' release and print its URL.
 
 A durable GitHub post (issue, PR, comment, review) must not link a file under a
 job scratch directory or worktree, because that scratch is cleaned soon after
-the run while the post lives forever. Binary artifacts belong in a permanent
-place instead. This tool ensures the repo has a prerelease tagged ``artifacts``,
+the run while the post lives forever. A picture that a post shows belongs in a
+permanent place instead. Working files belong on Google Drive, so this tool
+refuses any other kind of file, and any picture over 10 MB, before it contacts
+GitHub. It then ensures the repo has a prerelease tagged ``artifacts``,
 shrinks a PNG losslessly with oxipng, uploads the file under a timestamped asset
 name, and prints the permanent download URL a post can safely link. The timestamped name keeps each upload a
 distinct asset. An upload never overwrites an earlier one. A same-name collision
@@ -12,9 +14,11 @@ fails loudly instead of replacing the bytes an existing URL already serves.
 GitHub holds 1,000 files on one release. At 900 files ``artifacts`` hands over to
 ``artifacts-2``, then ``artifacts-3``, each created when it is missing.
 
+The picture check needs Pillow: ``python3 -m pip install Pillow``.
+
 Usage::
 
-    python3 gh_artifact_upload.py <file-path> <owner/repo>
+    python3 gh_artifact_upload.py <picture-path> <owner/repo>
     -> https://github.com/<owner>/<repo>/releases/download/artifacts/20260707_140233_contact_sheet.png
 """
 
@@ -25,6 +29,7 @@ import datetime
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,6 +37,8 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
+    ALL_PICTURE_ENDINGS_BY_FORMAT,
+    ALL_PICTURE_FORMATS_BY_SUFFIX,
     ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
     ARTIFACTS_RELEASE_TAG,
@@ -44,16 +51,28 @@ from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ASSET_NAME_TIMESTAMP_FORMAT,
     ASSET_URL_JSON_KEY,
     GH_BINARY_NAME,
+    JPEG_FORMAT,
+    MAXIMUM_PICTURE_BYTES,
+    NOT_A_PICTURE_MESSAGE,
     NOTES_FILE_SUFFIX,
     OXIPNG_BINARY_NAME,
     OXIPNG_MISSING_MESSAGE,
+    PICTURE_TOO_LARGE_MESSAGE,
+    PILLOW_MISSING_MESSAGE,
     PNG_SUFFIX,
     RELEASE_ASSETS_JSON_KEY,
     SIZE_REPORT_TEMPLATE,
     UTF8_ENCODING,
+    WEBP_BYTES_BEFORE_COUNT,
+    WEBP_LENGTH_FIELD,
 )
 
 from subprocess_window_access import hidden_window_creation_flags
+
+try:
+    from PIL import Image, ImageSequence
+except ImportError:
+    Image = None
 
 
 class ArtifactUploadError(Exception):
@@ -314,31 +333,104 @@ def _uploaded_asset_download_url(
     return asset_url
 
 
+def _ends_with_the_picture(picture: bytes, picture_format: str) -> bool:
+    picture_ending = ALL_PICTURE_ENDINGS_BY_FORMAT.get(picture_format)
+    if picture_ending is not None:
+        return picture.endswith(picture_ending)
+    named_length = int.from_bytes(picture[WEBP_LENGTH_FIELD], "little")
+    return len(picture) == named_length + WEBP_BYTES_BEFORE_COUNT
+
+
+def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
+    if Image is None:
+        raise ArtifactUploadError(PILLOW_MISSING_MESSAGE)
+    try:
+        with Image.open(source_path, formats=[picture_format]) as picture:
+            is_single_frame = picture_format == JPEG_FORMAT
+            all_frames = [picture] if is_single_frame else ImageSequence.Iterator(picture)
+            for each_frame in all_frames:
+                each_frame.load()
+    except (
+        OSError,
+        SyntaxError,
+        ValueError,
+        IndexError,
+        struct.error,
+        Image.DecompressionBombError,
+    ):
+        return False
+    return _ends_with_the_picture(source_path.read_bytes(), picture_format)
+
+
+def stage_small_picture(source_path: Path, staged_path: Path) -> None:
+    """Copy a small picture for the upload, or refuse a file that belongs on Google Drive.
+
+    The check reads the copy, so a source that changes later cannot slip past it.
+
+    ::
+
+        contact_sheet.png, 400 KB  ->  copied to staged_path
+        kit.zip                    ->  ArtifactUploadError naming Google Drive
+        kit.zip named kit.png      ->  ArtifactUploadError naming Google Drive
+        GIF without its last byte  ->  ArtifactUploadError naming Google Drive
+        photo.jpg with a zip after ->  ArtifactUploadError naming Google Drive
+        wall.png, 12 MB            ->  ArtifactUploadError naming Google Drive
+
+    Args:
+        source_path: The file to check.
+        staged_path: Where the checked copy goes.
+
+    Raises:
+        ArtifactUploadError: When the file cannot be read, is no readable
+            picture, is over the size limit, or Pillow is missing.
+    """
+    picture_format = ALL_PICTURE_FORMATS_BY_SUFFIX.get(source_path.suffix.lower())
+    if picture_format is None:
+        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
+    try:
+        with source_path.open("rb") as picture_file:
+            picture = picture_file.read(MAXIMUM_PICTURE_BYTES + 1)
+        size = source_path.stat().st_size
+    except OSError as read_error:
+        raise ArtifactUploadError(f"could not read {source_path}: {read_error}")
+    if len(picture) > MAXIMUM_PICTURE_BYTES:
+        raise ArtifactUploadError(
+            PICTURE_TOO_LARGE_MESSAGE.format(
+                name=source_path.name,
+                size=size,
+                limit=MAXIMUM_PICTURE_BYTES,
+            )
+        )
+    staged_path.write_bytes(picture)
+    if not _is_readable_picture(staged_path, picture_format):
+        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
+
+
 def upload_artifact(file_path: str, repository: str) -> str:
-    """Upload a file to the artifacts release and return its permanent URL.
+    """Upload a small picture to the artifacts release and return its permanent URL.
 
     A PNG passes through oxipng on a staged copy first, so the source file
     stays unchanged.
 
     Args:
-        file_path: The source file to upload.
+        file_path: The picture to upload.
         repository: The ``owner/repo`` slug.
 
     Returns:
         The permanent download URL for the uploaded asset.
 
     Raises:
-        ArtifactUploadError: When the file is missing, oxipng cannot shrink
-            a PNG, or the upload fails.
+        ArtifactUploadError: When the file is missing or is no small picture,
+            oxipng cannot shrink a PNG, or the upload fails.
     """
     source_path = Path(file_path)
     if not source_path.is_file():
         raise ArtifactUploadError(f"file not found: {file_path}")
-    release_tag = _release_tag_with_room(repository)
     asset_name = timestamped_asset_name(file_path)
     with tempfile.TemporaryDirectory() as staging_directory:
         staged_asset_path = Path(staging_directory) / asset_name
-        shutil.copyfile(source_path, staged_asset_path)
+        stage_small_picture(source_path, staged_asset_path)
+        release_tag = _release_tag_with_room(repository)
         optimize_png_losslessly(staged_asset_path)
         completion = _run_gh(
             [
@@ -362,9 +454,9 @@ def main() -> int:
         ``0`` when the upload succeeds, ``1`` when it fails.
     """
     parser = argparse.ArgumentParser(
-        description="Upload a file to a repo's durable 'artifacts' release."
+        description="Upload a small picture to a repo's durable 'artifacts' release."
     )
-    parser.add_argument("file_path", help="Path to the file to upload.")
+    parser.add_argument("file_path", help="Path to the picture to upload.")
     parser.add_argument(
         "repository", metavar="owner/repo", help="Target GitHub repository slug."
     )
