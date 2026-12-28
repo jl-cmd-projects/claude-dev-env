@@ -332,7 +332,11 @@ def _assert_refused_before_github(
         ("cut.jpg", _picture_bytes("JPEG")[:1000]),
         ("cut.gif", _picture_bytes("GIF")[:1000]),
         ("cut.webp", _WEBP_PICTURE[: len(_WEBP_PICTURE) // 2]),
-        ("cut_animation.gif", _picture_bytes("GIF", frame_count=3)[:-2000]),
+        ("cut_animation.gif", _picture_bytes("GIF", frame_count=3)[:-2000] + b";"),
+        ("no_end.png", _PNG_PICTURE[:-12]),
+        ("no_end.jpg", _picture_bytes("JPEG")[:-2]),
+        ("no_end.gif", _picture_bytes("GIF")[:-1]),
+        ("no_end.webp", _WEBP_PICTURE[:-1]),
         ("header.webp", _WEBP_PICTURE[:12]),
     ],
     ids=lambda case_part: case_part if isinstance(case_part, str) else "content",
@@ -372,7 +376,7 @@ def test_stage_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
         except mod.ArtifactUploadError:
             refused_count += 1
 
-    assert refused_count > len(whole_picture) // 2
+    assert refused_count == len(whole_picture)
 
 
 def test_upload_artifact_names_pillow_when_it_is_missing(
@@ -415,7 +419,7 @@ def test_upload_artifact_takes_a_picture_at_the_size_limit(
     file_name: str, picture_format: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source_file = tmp_path / file_name
-    source_file.write_bytes(_picture_bytes(picture_format).ljust(10_000_000, b"0"))
+    source_file.write_bytes(_picture_bytes(picture_format).ljust(10_000_000, b"\0"))
     monkeypatch.setattr(subprocess, "run", _make_gh_stub([], view_return_code=0))
 
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")

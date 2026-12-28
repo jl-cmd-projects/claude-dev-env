@@ -4,6 +4,8 @@ Per the project's configuration conventions, script-level scalar constants
 live in dev_env_scripts_constants alongside timing.py.
 """
 
+import re
+
 ARTIFACTS_RELEASE_TAG: str = "artifacts"
 """Release tag that holds durable post artifacts."""
 
@@ -69,6 +71,13 @@ ALL_PICTURE_FORMATS_BY_SUFFIX: dict[str, str] = {
     ".webp": "WEBP",
 }
 """Pillow format of each picture kind the upload takes. The upload refuses the rest."""
+
+ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT: dict[str, re.Pattern[bytes]] = {
+    "PNG": re.compile(rb"IEND\xaeB`\x82"),
+    JPEG_FORMAT: re.compile(rb"\xff\xd9"),
+    "GIF": re.compile(rb";\x00*\Z"),
+}
+"""Bytes that end a whole picture. Pillow refuses a cut WebP by itself."""
 
 MAXIMUM_PICTURE_BYTES: int = 10_000_000
 """Largest picture the upload takes, in bytes."""

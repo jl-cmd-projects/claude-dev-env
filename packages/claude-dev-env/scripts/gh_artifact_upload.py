@@ -14,6 +14,8 @@ fails loudly instead of replacing the bytes an existing URL already serves.
 GitHub holds 1,000 files on one release. At 900 files ``artifacts`` hands over to
 ``artifacts-2``, then ``artifacts-3``, each created when it is missing.
 
+The picture check needs Pillow: ``python3 -m pip install Pillow``.
+
 Usage::
 
     python3 gh_artifact_upload.py <picture-path> <owner/repo>
@@ -35,6 +37,7 @@ from pathlib import Path, PureWindowsPath
 
 from dev_env_scripts_constants.gh_artifact_upload_constants import (
     ALL_OXIPNG_LOSSLESS_ARGUMENTS,
+    ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT,
     ALL_PICTURE_FORMATS_BY_SUFFIX,
     ARTIFACTS_RELEASE_ASSET_LIMIT,
     ARTIFACTS_RELEASE_NOTES,
@@ -346,7 +349,8 @@ def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
         Image.DecompressionBombError,
     ):
         return False
-    return True
+    ending_pattern = ALL_PICTURE_ENDING_PATTERNS_BY_FORMAT.get(picture_format)
+    return ending_pattern is None or bool(ending_pattern.search(source_path.read_bytes()))
 
 
 def stage_small_picture(source_path: Path, staged_path: Path) -> None:
@@ -359,7 +363,7 @@ def stage_small_picture(source_path: Path, staged_path: Path) -> None:
         contact_sheet.png, 400 KB  ->  copied to staged_path
         kit.zip                    ->  ArtifactUploadError naming Google Drive
         kit.zip named kit.png      ->  ArtifactUploadError naming Google Drive
-        half of a GIF              ->  ArtifactUploadError naming Google Drive
+        GIF without its last byte  ->  ArtifactUploadError naming Google Drive
         wall.png, 12 MB            ->  ArtifactUploadError naming Google Drive
 
     Args:
