@@ -9,9 +9,9 @@ DRY violation where a block of logic is copied instead of called from one shared
 home, so a fix that lands in one copy leaves the other carrying the bug.
 
 The ``CROSS_SKILL_*`` and ``SKILL*`` constants feed the non-blocking companion
-advisory: a helper copied between two skills' ``scripts`` directories, where a
-shared module would break independent install. That advisory names the source
-skill on stderr rather than denying the write.
+advisory: a helper copied between two skills' ``scripts`` directories, which
+install on their own. That advisory names the source skill on stderr rather than
+denying the write.
 """
 
 MINIMUM_DUPLICATE_BODY_STATEMENTS: int = 3
@@ -42,9 +42,8 @@ SKILL_SCRIPTS_DIRECTORY_NAME: str = "scripts"
 MAX_CROSS_SKILL_ADVISORY_ISSUES: int = 25
 CROSS_SKILL_ADVISORY_PREFIX: str = "[CODE_RULES advisory]"
 CROSS_SKILL_DUPLICATE_GUIDANCE: str = (
-    "two skill folders install on their own, so this copy is a defensible "
-    "skill-isolation tradeoff; a shared module would couple the skills and "
-    "break independent install. Confirm the copy is intentional, or for a "
-    "large or behavior-bearing body raise the choice through AskUserQuestion "
+    "two skill folders install on their own, so a small launch helper can live "
+    "in each skill. Give a large or behavior-bearing body one source: declare "
+    "a shared dependency in both skills "
     "(see the no-cross-skill-duplicate-helpers rule)"
 )
