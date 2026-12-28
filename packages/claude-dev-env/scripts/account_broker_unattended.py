@@ -8,12 +8,9 @@ The empty MCP config is written only when the pruning switch passes it::
     ~/.claude/account-broker/unattended-profiles/<digest of the profile text>.json
     ~/.claude/account-broker/unattended-profiles/empty-mcp-config.json
 
-The opt-in decides what the profile leaves out::
-
-    no opt-in file, as on a fresh install -> the rule files only an attended session needs
-    opt-in on                             -> every rule; the user CLAUDE.md still loads
-
-Every other case launches the child exactly as the caller wrote it::
+The profile leaves the user CLAUDE.md and rules in place, so a print run loads
+the same instructions as any other session. It applies only while the opt-in is
+on. Every other case launches the child exactly as the caller wrote it::
 
     a codex child, an interactive claude          -> unchanged
     a claude command whose -p comes after "--"     -> unchanged
@@ -22,7 +19,7 @@ Every other case launches the child exactly as the caller wrote it::
     the adapter import, an adapter call, or a profile write raises -> unchanged
     a profile folder path with a cmd.exe metacharacter -> unchanged
     CI exemption on and a GitHub Actions job      -> unchanged
-    the opt-in file sets "enabled" to false       -> unchanged
+    no opt-in file, or "enabled" is not true      -> unchanged
 """
 
 from __future__ import annotations
@@ -86,10 +83,10 @@ def _write_if_changed(target_path: Path, file_text: str) -> None:
             raise
 
 
-def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_home: Path, state_directory: Path) -> list[str]:
+def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], state_directory: Path) -> list[str]:
     opt_in_path = adapter.opt_in_file_path(os.environ, Path.home())
     opt_in = adapter.read_opt_in(opt_in_path)
-    profile_fields = adapter.profile_settings(account_home, opt_in_path, opt_in)
+    profile_fields = adapter.profile_settings(opt_in_path)
     profile_text = json.dumps(profile_fields, indent=PROFILE_JSON_INDENT) + "\n"
     profile_directory = state_directory / PROFILE_DIRECTORY_NAME
     if any(each_character in str(profile_directory) for each_character in CMD_SHELL_METACHARACTERS):
@@ -108,12 +105,11 @@ def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_ho
     return launch_arguments
 
 
-def unattended_launch_arguments(all_argv: Sequence[str], account_home: Path, state_directory: Path) -> list[str]:
+def unattended_launch_arguments(all_argv: Sequence[str], state_directory: Path) -> list[str]:
     """Return the child command with the unattended profile flags added, or the command unchanged.
 
     Args:
         all_argv: The child command the caller asked the broker to run.
-        account_home: The config folder the broker chose for this attempt.
         state_directory: The broker state folder, which holds the profile files.
 
     Returns:
@@ -124,6 +120,6 @@ def unattended_launch_arguments(all_argv: Sequence[str], account_home: Path, sta
     if adapter is None:
         return list(all_argv)
     try:
-        return _profiled_arguments(adapter, all_argv, account_home, state_directory)
+        return _profiled_arguments(adapter, all_argv, state_directory)
     except ALL_ADAPTER_FAILURE_TYPES:
         return list(all_argv)

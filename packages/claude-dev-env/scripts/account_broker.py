@@ -486,11 +486,10 @@ def _job_environment(context: _RunContext, account: Account) -> dict[str, str]:
 def _launch_arguments(context: _RunContext, all_environment: dict[str, str]) -> list[str]:
     if context.product is not Product.CLAUDE:
         return context.all_argv
-    account_home = Path(all_environment[context.active.environment_variable])
     state_directory = broker_state_path().parent
     try:
         unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
-        return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, state_directory)
+        return unattended_launch.unattended_launch_arguments(context.all_argv, state_directory)
     except ALL_ADAPTER_FAILURE_TYPES:
         return context.all_argv
 

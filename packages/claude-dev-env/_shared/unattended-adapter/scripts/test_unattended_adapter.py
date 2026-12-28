@@ -146,7 +146,6 @@ def test_instruction_source_holds_the_batching_paragraph_of_the_measured_arm() -
     assert source.batching_paragraph == RECORDED_BATCHING_PARAGRAPH
     assert source.all_skipped_part_ids == (
         "open_tasks_stop_gate",
-        "user_rules",
         "session_start_notes",
     )
     assert source.all_pruned_built_in_tools == (
@@ -342,13 +341,8 @@ def test_security_review_argv_passes_the_broker_byte_identical(opt_in: OptIn) ->
     assert _profile_for(SECURITY_REVIEW_ARGUMENTS, opt_in) == SECURITY_REVIEW_ARGUMENTS
 
 
-def test_profile_without_the_opt_in_adds_the_settings_file_and_prunes_nothing() -> None:
-    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False, False)) == [
-        "claude",
-        "--settings",
-        "profile.json",
-        *TRIAL_ARGUMENTS[1:],
-    ]
+def test_profile_without_the_opt_in_leaves_the_print_trial_as_written() -> None:
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False, False)) == TRIAL_ARGUMENTS
 
 
 def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
@@ -585,32 +579,11 @@ def test_profile_skips_a_github_actions_job_when_the_exemption_is_on() -> None:
     )
 
 
-def test_profile_settings_exclude_the_rules_as_written_and_as_linked_and_keep_the_user_claude_md(
-    tmp_path: Path,
-) -> None:
-    live_home = tmp_path / "live"
-    (live_home / "rules").mkdir(parents=True)
-    (live_home / "CLAUDE.md").write_text("@../AGENTS.md\n", encoding="utf-8")
-    account_home = tmp_path / "account"
-    account_home.mkdir()
-    opt_in_path = tmp_path / "live" / "unattended-adapter.json"
-    try:
-        (account_home / "rules").symlink_to(
-            live_home / "rules", target_is_directory=True
-        )
-    except OSError:
-        pytest.skip("this host cannot create a directory link")
+def test_profile_settings_name_the_opt_in_and_leave_no_instruction_file_out(tmp_path: Path) -> None:
+    opt_in_path = tmp_path / "unattended-adapter.json"
 
-    settings = profile_settings(account_home, opt_in_path, OptIn(True, False, False, False))
-
-    as_written = account_home.as_posix()
-    as_linked = (live_home / "rules").resolve().as_posix()
-    assert settings["claudeMdExcludes"] == [
-        f"{as_written}/rules/**",
-        f"{as_linked}/**",
-    ]
-    assert settings["env"] == {
-        "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)
+    assert profile_settings(opt_in_path) == {
+        "env": {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}
     }
 
 
