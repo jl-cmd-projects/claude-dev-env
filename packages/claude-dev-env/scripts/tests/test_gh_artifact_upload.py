@@ -346,6 +346,28 @@ def test_upload_artifact_refuses_a_working_file_before_contacting_github(
     _assert_refused_before_github(source_file, "Google Drive", monkeypatch)
 
 
+def test_require_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
+    tmp_path: Path,
+) -> None:
+    source_file = tmp_path / "cut.gif"
+    all_frames = [Image.linear_gradient("L").rotate(each) for each in (0, 90, 180)]
+    all_frames[0].resize((16, 16)).save(
+        source_file,
+        save_all=True,
+        append_images=[each.resize((16, 16)) for each in all_frames[1:]],
+    )
+    whole_picture = source_file.read_bytes()
+    refused_count = 0
+    for each_length in range(len(whole_picture)):
+        source_file.write_bytes(whole_picture[:each_length])
+        try:
+            mod.require_small_picture(source_file)
+        except mod.ArtifactUploadError:
+            refused_count += 1
+
+    assert refused_count > len(whole_picture) // 2
+
+
 def test_upload_artifact_names_pillow_when_it_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

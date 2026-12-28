@@ -27,6 +27,7 @@ import datetime
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -336,7 +337,14 @@ def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
             all_frames = [picture] if is_single_frame else ImageSequence.Iterator(picture)
             for each_frame in all_frames:
                 each_frame.load()
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+    except (
+        OSError,
+        SyntaxError,
+        ValueError,
+        IndexError,
+        struct.error,
+        Image.DecompressionBombError,
+    ):
         return False
     return True
 
