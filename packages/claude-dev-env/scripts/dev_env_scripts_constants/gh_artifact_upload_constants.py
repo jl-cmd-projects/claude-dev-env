@@ -4,6 +4,8 @@ Per the project's configuration conventions, script-level scalar constants
 live in dev_env_scripts_constants alongside timing.py.
 """
 
+import re
+
 ARTIFACTS_RELEASE_TAG: str = "artifacts"
 """Release tag that holds durable post artifacts."""
 
@@ -61,6 +63,14 @@ PNG_SUFFIX: str = ".png"
 ALL_PICTURE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 """Suffixes of the pictures a GitHub post can show. The upload refuses the rest."""
 
+PICTURE_CONTENT_PATTERN: re.Pattern[bytes] = re.compile(
+    rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF.{4}WEBP", re.DOTALL
+)
+"""First bytes of the pictures the upload takes."""
+
+PICTURE_HEADER_BYTES: int = 12
+"""Bytes the content pattern needs to read."""
+
 MAXIMUM_PICTURE_BYTES: int = 10_000_000
 """Largest picture the upload takes, in bytes."""
 
@@ -71,11 +81,14 @@ WORKING_FILE_HOME_MESSAGE: str = (
 )
 """Where a refused file belongs."""
 
-NOT_A_PICTURE_MESSAGE: str = "{name} is not a picture. " + WORKING_FILE_HOME_MESSAGE
-"""Failure text for a file whose suffix is no picture suffix."""
+NOT_A_PICTURE_MESSAGE: str = (
+    "{name} is not a PNG, JPEG, GIF or WebP picture. " + WORKING_FILE_HOME_MESSAGE
+)
+"""Failure text for a file whose suffix or content is no picture."""
 
 PICTURE_TOO_LARGE_MESSAGE: str = (
     "{name} holds {size:,} bytes, over the {limit:,} byte limit for a picture. "
+    "To show it in a post, upload a smaller copy. "
     + WORKING_FILE_HOME_MESSAGE
 )
 """Failure text for a picture over the size limit."""
