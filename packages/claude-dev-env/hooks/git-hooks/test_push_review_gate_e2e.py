@@ -19,6 +19,8 @@ _GIT_HOOKS_DIRECTORY = Path(__file__).resolve().parent
 _GATE_SCRIPT = _GIT_HOOKS_DIRECTORY / "cleanup_push_gate.py"
 _RECORDER_SCRIPT = _GIT_HOOKS_DIRECTORY.parent / "lifecycle" / "push_review_record.py"
 _CLAIM_REF = "refs/heads/claude/pre-pr-claim/abc-def"
+_RECORD_REF = "refs/heads/claude/pre-pr-record/" + "a" * 40
+_RECORD_NAME = "pre-pr-record.json"
 
 
 def _git(repo: Path, *arguments: str) -> str:
@@ -474,6 +476,110 @@ def test_an_annotated_tag_of_a_claim_is_refused(repo: Path) -> None:
         check=False,
     )
     assert checked.returncode != 0, checked.stderr
+
+
+def _result_commit(repo: Path, text_by_name: dict[str, str], *parents: str, message: str = "result") -> str:
+    all_entries = []
+    for each_name, each_text in text_by_name.items():
+        scratch = repo.parent / "result.scratch"
+        scratch.write_text(each_text, encoding="utf-8", newline="\n")
+        blob = _git(repo, "hash-object", "-w", str(scratch))
+        all_entries.append(f"100644 blob {blob}\t{each_name}\n")
+    made_tree = subprocess.run(
+        ["git", "mktree"], cwd=repo, input="".join(all_entries).encode(), capture_output=True, check=True
+    )
+    return _git(repo, "commit-tree", made_tree.stdout.decode().strip(), *parents, "-m", message)
+
+
+def _is_allowed_by_stdin_check(repo: Path, commit: str, target: str) -> bool:
+    checked = subprocess.run(
+        [sys.executable, str(_GATE_SCRIPT), "check", "--stdin", "--remote", "origin"],
+        cwd=repo,
+        input=f"HEAD {commit} {target} {'0' * 40}\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return checked.returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [(_RECORD_NAME, _RECORD_REF), ("findings.md", "refs/heads/claude/pre-pr-findings/fix-x")],
+)
+def test_a_review_result_and_its_rerun_need_no_review(repo: Path, name: str, target: str) -> None:
+    first = _result_commit(repo, {name: "one\n"})
+    assert _is_pushed(repo, first, target)
+    rerun = _result_commit(repo, {name: "two\n"}, "-p", first)
+    assert _is_pushed(repo, rerun, target)
+    assert not (repo.parent / "home" / ".claude" / "push-review").exists()
+
+
+def test_only_a_lone_review_result_skips_the_cleanup_record(repo: Path) -> None:
+    long_result = {_RECORD_NAME: "line\n" * 500}
+    first = _result_commit(repo, long_result)
+    rerun = _result_commit(repo, {_RECORD_NAME: "other\n" * 500}, "-p", first)
+    with_work = _result_commit(repo, long_result, "-p", "main")
+    all_codes = [
+        subprocess.run(
+            [sys.executable, str(_GATE_SCRIPT), "check", "--base", base]
+            + ["--commit", commit, "--remote-ref", target],
+            cwd=repo,
+            capture_output=True,
+            check=False,
+        ).returncode
+        for commit, base, target in (
+            (rerun, first, _RECORD_REF),
+            (rerun, first, "refs/heads/feat/other"),
+            (with_work, "main", _RECORD_REF),
+        )
+    ]
+    assert all_codes == [0, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "text_by_name",
+    [{_RECORD_NAME: "one\n", "work.py": "work\n"}, {"findings.md": "one\n"}, {f"{_RECORD_NAME} ": "one\n"}],
+)
+def test_other_files_on_a_record_branch_are_refused(repo: Path, text_by_name: dict[str, str]) -> None:
+    assert not _is_pushed(repo, _result_commit(repo, text_by_name), _RECORD_REF)
+
+
+@pytest.mark.parametrize("target", ["refs/heads/main", "refs/heads/feat/other", "refs/heads/claude/pre-pr-records/x"])
+def test_a_review_result_sent_elsewhere_is_refused(repo: Path, target: str) -> None:
+    assert not _is_pushed(repo, _result_commit(repo, {_RECORD_NAME: "one\n"}), target, "--force")
+
+
+@pytest.mark.parametrize("hiding_file", ["", "shallow", "info/grafts"])
+def test_older_files_cannot_ride_along_with_a_review_result(repo: Path, hiding_file: str) -> None:
+    older = _commit(repo, "secret.txt")
+    all_parents = () if hiding_file == "info/grafts" else ("-p", older)
+    result = _result_commit(repo, {_RECORD_NAME: "one\n"}, *all_parents)
+    if hiding_file:
+        line = f"{result} {older}\n" if hiding_file == "info/grafts" else f"{result}\n"
+        (repo / ".git" / hiding_file).write_text(line, encoding="utf-8", newline="\n")
+    assert not _is_allowed_by_stdin_check(repo, result, _RECORD_REF)
+
+
+def test_a_message_cannot_name_the_hidden_parent_of_a_review_result(repo: Path) -> None:
+    older = _commit(repo, "secret.txt")
+    result = _result_commit(repo, {_RECORD_NAME: "one\n"}, "-p", older, message=f"result\rcommit {older}")
+    (repo / ".git" / "shallow").write_text(f"{result}\n", encoding="utf-8", newline="\n")
+    assert not _is_allowed_by_stdin_check(repo, result, _RECORD_REF)
+
+
+@pytest.mark.parametrize("encoding", ["UTF-16LE", "UTF-16", "IBM037"])
+def test_a_commit_encoding_cannot_hide_other_files(repo: Path, encoding: str) -> None:
+    plain = _result_commit(repo, {"work.py": "work\n"})
+    header, message = _git(repo, "cat-file", "commit", plain).split("\n\n", 1)
+    encoded = subprocess.run(
+        ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo,
+        input=f"{header}\nencoding {encoding}\n\n{message}\n".encode(),
+        capture_output=True,
+        check=True,
+    )
+    assert not _is_allowed_by_stdin_check(repo, encoded.stdout.decode().strip(), _RECORD_REF)
 
 
 def _unreviewed_log(repo: Path) -> str:

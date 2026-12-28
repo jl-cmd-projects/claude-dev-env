@@ -346,7 +346,14 @@ def test_upload_artifact_refuses_a_working_file_before_contacting_github(
     _assert_refused_before_github(source_file, "Google Drive", monkeypatch)
 
 
-def test_require_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
+def test_stage_small_picture_should_name_a_picture_it_cannot_read(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(mod.ArtifactUploadError, match="could not read .*gone.png"):
+        mod.stage_small_picture(tmp_path / "gone.png", tmp_path / "staged")
+
+
+def test_stage_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
     tmp_path: Path,
 ) -> None:
     source_file = tmp_path / "cut.gif"
@@ -361,7 +368,7 @@ def test_require_small_picture_should_refuse_cleanly_wherever_a_gif_is_cut(
     for each_length in range(len(whole_picture)):
         source_file.write_bytes(whole_picture[:each_length])
         try:
-            mod.require_small_picture(source_file)
+            mod.stage_small_picture(source_file, tmp_path / "staged")
         except mod.ArtifactUploadError:
             refused_count += 1
 
@@ -380,7 +387,7 @@ def test_upload_artifact_names_pillow_when_it_is_missing(
     with pytest.raises(
         script_without_pillow["ArtifactUploadError"], match="pip install Pillow"
     ):
-        script_without_pillow["require_small_picture"](source_file)
+        script_without_pillow["stage_small_picture"](source_file, tmp_path / "staged")
 
 
 def test_upload_artifact_refuses_a_picture_over_the_size_limit(
@@ -414,6 +421,52 @@ def test_upload_artifact_takes_a_picture_at_the_size_limit(
     asset_url = mod.upload_artifact(str(source_file), "owner/repo")
 
     assert asset_url.endswith(f"_{file_name}")
+
+
+def test_upload_artifact_uploads_staged_bytes_when_source_changes_mid_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "shot.webp"
+    validated_bytes = _WEBP_PICTURE
+    source_file.write_bytes(validated_bytes)
+    all_uploaded_bytes: list[bytes] = []
+
+    asset_name = "20260707_140233_000000_shot.webp"
+
+    def fake_run(
+        all_command_arguments: list[str], **_keyword_arguments: object
+    ) -> types.SimpleNamespace:
+        action = all_command_arguments[2]
+        if action == "view" and not all_uploaded_bytes:
+            source_file.write_bytes(b"PK\x03\x04" + b"x" * 100)
+            return types.SimpleNamespace(
+                returncode=0, stdout=json.dumps({"assets": []}), stderr=""
+            )
+        if action == "upload":
+            staged_path = Path(all_command_arguments[4])
+            all_uploaded_bytes.append(staged_path.read_bytes())
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "assets": [
+                        {
+                            "name": asset_name,
+                            "url": f"{_DOWNLOAD_ROOT}/artifacts/{asset_name}",
+                        }
+                    ]
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(mod, "timestamped_asset_name", lambda _path: asset_name)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert all_uploaded_bytes == [validated_bytes]
 
 
 def _stub_releases(

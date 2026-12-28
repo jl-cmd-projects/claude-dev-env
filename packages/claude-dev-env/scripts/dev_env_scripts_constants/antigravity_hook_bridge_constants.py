@@ -42,6 +42,46 @@ ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS: dict[str, str] = {
     "list_dir": "Glob",
 }
 MULTI_EDIT_CLAUDE_TOOL_NAME = "MultiEdit"
+MCP_LAZY_TOOL_NAME = "call_mcp_tool"
+MCP_EAGER_GITHUB_SERVER_PATTERN = r"mcp_(?:[^_].*?)?github.*?_"
+MCP_GITHUB_GATED_TOOL_PATTERN = (
+    r"actions_run_trigger|add_issue_comment|add_reply_to_pull_request_comment|create_or_update_file|create_pull_request|create_pull_request_with_copilot"
+    r"|delete_file|enable_pr_auto_merge|enable_pull_request_auto_merge|issue_write|merge_pull_request|pull_request_review_write"
+    r"|push_files|resolve_review_thread|sub_issue_write|subscribe_pr_activity|update_issue_comment|update_pull_request"
+)
+MCP_GITHUB_ANY_TOOL_PATTERN = (
+    r"(?:actions|add|assign|create|custom_properties|delete|disable|discussion_comment|dismiss|enable|find|fork|get|github_support|hide|issue|label|list"
+    r"|manage|mark|merge|projects|pull_request|push|remove|repository|reprioritize|request|resolve|run|search|set|star|sub_issue|submit|ui|unhide|unresolve|unstar|update)_.+"
+)
+ALL_MCP_EAGER_GITHUB_PATTERNS = tuple(
+    re.compile(
+        f"{MCP_EAGER_GITHUB_SERVER_PATTERN}(?P<tool>{each_tool_pattern})",
+        re.IGNORECASE,
+    )
+    for each_tool_pattern in (
+        MCP_GITHUB_GATED_TOOL_PATTERN,
+        MCP_GITHUB_ANY_TOOL_PATTERN,
+    )
+)
+MCP_GITHUB_SERVER_NAME = "github"
+MCP_REVIEW_WRITE_METHOD_KEY = "method"
+REVIEW_THREAD_RESOLVE_PATTERN = re.compile(r"resolve_(?:review_)?thread", re.IGNORECASE)
+TRANSCRIPT_USER_TYPE = "USER_INPUT"
+TRANSCRIPT_USER_SOURCE = "USER_EXPLICIT"
+TRANSCRIPT_MODEL_SOURCE = "MODEL"
+TRANSCRIPT_PLANNER_TYPE = "PLANNER_RESPONSE"
+TRANSCRIPT_SYSTEM_SOURCE = "SYSTEM"
+TRANSCRIPT_DONE_STATUS = "DONE"
+TRANSCRIPT_COMMAND_EXIT_PATTERN = re.compile(
+    r"^Command exited with code (?P<code>-?\d+)", re.MULTILINE
+)
+TRANSCRIPT_TASK_FINISHED_PATTERN = re.compile(
+    r"[^\[]*\[Message\] timestamp=\S+ sender=(?P<task>\S+/task-(?P<step>\d+)) priority=\S+ "
+    r'content=Task id "(?P=task)" finished with result:'
+)
+TRANSCRIPT_COPY_PREFIX = "claude-transcript-"
+MCP_CLAUDE_TOOL_NAME_PREFIX = "mcp__"
+MCP_CLAUDE_TOOL_NAME_TEMPLATE = "mcp__{server}__{tool}"
 SWARM_TOOL_NAME = "swarm"
 SWARM_ADD_ACTION = "add"
 SWARM_ADD_CLAUDE_TOOL_NAME = "Agent"

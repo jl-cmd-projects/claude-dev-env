@@ -349,12 +349,14 @@ def _is_readable_picture(source_path: Path, picture_format: str) -> bool:
     return True
 
 
-def require_small_picture(source_path: Path) -> None:
-    """Refuse a file that belongs on Google Drive.
+def stage_small_picture(source_path: Path, staged_path: Path) -> None:
+    """Copy a small picture for the upload, or refuse a file that belongs on Google Drive.
+
+    The check reads the copy, so a source that changes later cannot slip past it.
 
     ::
 
-        contact_sheet.png, 400 KB  ->  returns
+        contact_sheet.png, 400 KB  ->  copied to staged_path
         kit.zip                    ->  ArtifactUploadError naming Google Drive
         kit.zip named kit.png      ->  ArtifactUploadError naming Google Drive
         half of a GIF              ->  ArtifactUploadError naming Google Drive
@@ -362,13 +364,22 @@ def require_small_picture(source_path: Path) -> None:
 
     Args:
         source_path: The file to check.
+        staged_path: Where the checked copy goes.
 
     Raises:
-        ArtifactUploadError: When the file is no readable picture, is over the
-            size limit, or Pillow is missing.
+        ArtifactUploadError: When the file cannot be read, is no readable
+            picture, is over the size limit, or Pillow is missing.
     """
     picture_format = ALL_PICTURE_FORMATS_BY_SUFFIX.get(source_path.suffix.lower())
-    if picture_format and (size := source_path.stat().st_size) > MAXIMUM_PICTURE_BYTES:
+    if picture_format is None:
+        raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
+    try:
+        with source_path.open("rb") as picture_file:
+            picture = picture_file.read(MAXIMUM_PICTURE_BYTES + 1)
+        size = source_path.stat().st_size
+    except OSError as read_error:
+        raise ArtifactUploadError(f"could not read {source_path}: {read_error}")
+    if len(picture) > MAXIMUM_PICTURE_BYTES:
         raise ArtifactUploadError(
             PICTURE_TOO_LARGE_MESSAGE.format(
                 name=source_path.name,
@@ -376,7 +387,8 @@ def require_small_picture(source_path: Path) -> None:
                 limit=MAXIMUM_PICTURE_BYTES,
             )
         )
-    if not picture_format or not _is_readable_picture(source_path, picture_format):
+    staged_path.write_bytes(picture)
+    if not _is_readable_picture(staged_path, picture_format):
         raise ArtifactUploadError(NOT_A_PICTURE_MESSAGE.format(name=source_path.name))
 
 
@@ -400,12 +412,11 @@ def upload_artifact(file_path: str, repository: str) -> str:
     source_path = Path(file_path)
     if not source_path.is_file():
         raise ArtifactUploadError(f"file not found: {file_path}")
-    require_small_picture(source_path)
-    release_tag = _release_tag_with_room(repository)
     asset_name = timestamped_asset_name(file_path)
     with tempfile.TemporaryDirectory() as staging_directory:
         staged_asset_path = Path(staging_directory) / asset_name
-        shutil.copyfile(source_path, staged_asset_path)
+        stage_small_picture(source_path, staged_asset_path)
+        release_tag = _release_tag_with_room(repository)
         optimize_png_losslessly(staged_asset_path)
         completion = _run_gh(
             [

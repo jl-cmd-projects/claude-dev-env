@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Iterator
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
@@ -23,6 +25,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ALL_MCP_EAGER_GITHUB_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -39,7 +42,13 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     EXIT_CODE_BLOCK,
     MAX_SEEN_SUBAGENT_STOPS,
     MAX_TIMEOUT_SECONDS,
+    MCP_CLAUDE_TOOL_NAME_PREFIX,
+    MCP_CLAUDE_TOOL_NAME_TEMPLATE,
+    MCP_GITHUB_SERVER_NAME,
+    MCP_LAZY_TOOL_NAME,
+    MCP_REVIEW_WRITE_METHOD_KEY,
     MULTI_EDIT_CLAUDE_TOOL_NAME,
+    REVIEW_THREAD_RESOLVE_PATTERN,
     SCOPE_ALL,
     SCOPE_GLOBAL,
     SCOPE_WORKSPACE,
@@ -53,8 +62,17 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SWARM_ADD_ACTION,
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
+    TRANSCRIPT_COMMAND_EXIT_PATTERN,
     TRANSCRIPT_COMPACT_NAME,
+    TRANSCRIPT_COPY_PREFIX,
+    TRANSCRIPT_DONE_STATUS,
     TRANSCRIPT_FULL_NAME,
+    TRANSCRIPT_MODEL_SOURCE,
+    TRANSCRIPT_PLANNER_TYPE,
+    TRANSCRIPT_SYSTEM_SOURCE,
+    TRANSCRIPT_TASK_FINISHED_PATTERN,
+    TRANSCRIPT_USER_SOURCE,
+    TRANSCRIPT_USER_TYPE,
 )
 from hooks_constants.background_silence_prompt_constants import (
     ALL_ANTIGRAVITY_NON_PROMPTS,
@@ -243,6 +261,53 @@ def _translate_swarm_add(
     return translated
 
 
+def _mcp_arguments(raw_arguments: object) -> dict[str, object]:
+    if isinstance(raw_arguments, str):
+        try:
+            raw_arguments = json.loads(raw_arguments)
+        except json.JSONDecodeError:
+            return {}
+    return raw_arguments if isinstance(raw_arguments, dict) else {}
+
+
+def _translate_mcp_call(
+    raw_name: str, all_tool_arguments: dict[str, object]
+) -> tuple[str, dict[str, object]] | None:
+    """Return the Claude name and input of an MCP call, or None for any other call.
+
+    Antigravity sends an MCP call in one of two shapes. The user picks the name
+    of a GitHub server, so every one becomes the ``github`` that hooks match::
+
+        call_mcp_tool {ServerName: github-mcp-server, ToolName: create_pull_request}
+            -> mcp__github__create_pull_request, with the nested Arguments
+        mcp_github_create_pull_request
+            -> mcp__github__create_pull_request
+        mcp_github_ui_create_pull_request
+            -> mcp__github__create_pull_request, since gated tool names are read first
+        mcp_drawer_open
+            -> None, since the server and tool names cannot be told apart
+    """
+    if raw_name == MCP_LAZY_TOOL_NAME:
+        server = _string_field(all_tool_arguments, "ServerName")
+        tool = _string_field(all_tool_arguments, "ToolName")
+        if not server or not tool:
+            return None
+        if MCP_GITHUB_SERVER_NAME in server.lower():
+            server = MCP_GITHUB_SERVER_NAME
+        tool_input = _mcp_arguments(all_tool_arguments.get("Arguments"))
+    else:
+        all_eager_matches = (
+            each_pattern.fullmatch(raw_name)
+            for each_pattern in ALL_MCP_EAGER_GITHUB_PATTERNS
+        )
+        eager_match = next(filter(None, all_eager_matches), None)
+        if eager_match is None:
+            return None
+        server, tool = MCP_GITHUB_SERVER_NAME, eager_match["tool"]
+        tool_input = dict(all_tool_arguments)
+    return MCP_CLAUDE_TOOL_NAME_TEMPLATE.format(server=server, tool=tool), tool_input
+
+
 def _translate_tool_arguments(
     raw_name: str,
     all_tool_arguments: dict[str, object],
@@ -308,6 +373,9 @@ def translate_tool_call(
     all_tool_arguments: dict[str, object] = (
         raw_arguments if isinstance(raw_arguments, dict) else {}
     )
+    mcp_call = _translate_mcp_call(raw_name, all_tool_arguments)
+    if mcp_call is not None:
+        return mcp_call
     claude_name = ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS.get(raw_name, raw_name)
     tool_input = _translate_tool_arguments(
         raw_name, all_tool_arguments, default_cwd=default_cwd
@@ -317,6 +385,15 @@ def translate_tool_call(
     if _is_swarm_add(raw_name, all_tool_arguments):
         claude_name = SWARM_ADD_CLAUDE_TOOL_NAME
     return claude_name, tool_input
+
+
+def _tool_cwd(
+    claude_name: str, all_tool_input: dict[str, object], default_cwd: str
+) -> str:
+    """Return the call's folder; an MCP argument named cwd belongs to its server."""
+    if claude_name.startswith(MCP_CLAUDE_TOOL_NAME_PREFIX):
+        return default_cwd
+    return str(all_tool_input.get("cwd") or default_cwd)
 
 
 def _conversation_key(conversation_id: str) -> str:
@@ -609,6 +686,129 @@ def _base_claude_payload(
     if model_name:
         claude_payload["model"] = model_name
     return claude_payload
+
+
+def _claude_tool_reply(
+    call_id: str, content: str, is_success: bool
+) -> dict[str, object]:
+    reply_block = {
+        "type": "tool_result",
+        "tool_use_id": call_id,
+        "is_error": not is_success,
+        "content": content,
+    }
+    return {"type": "user", "message": {"content": [reply_block]}}
+
+
+def _command_succeeded(command_text: str) -> bool:
+    """Read the exit code line, which Antigravity writes above the command's output."""
+    exit_line = TRANSCRIPT_COMMAND_EXIT_PATTERN.search(command_text)
+    return exit_line is not None and exit_line["code"] == "0"
+
+
+def _claude_transcript_entries(
+    all_steps: Iterable[dict[str, object]],
+) -> Iterator[dict[str, object]]:
+    """Yield Antigravity transcript steps in the layout Claude hooks read.
+
+    The calls of planner step 7 get their results on steps 8, 9 and so on, so a
+    step number names each call. A command that runs on in the background gets
+    a second result from the notice that it finished. A retried response or a
+    rewind uses step numbers again, so a planner step drops the older calls
+    from its own number on::
+
+        input the user typed                -> user prompt
+        planner step 7 with two calls       -> tool_use 8 and tool_use 9
+        MODEL step 8, status DONE           -> tool_result 8
+        the same for a command, exit code 1 -> tool_result 8 with is_error
+        MODEL step 9, any other status      -> tool_result 9 with is_error
+        notice that task 9 exited with 0    -> tool_result 9
+
+    A past file write keeps its name and drops its input, since translating an
+    append reads the file.
+    """
+    call_by_step: dict[int, tuple[str, bool]] = {}
+    for each_position, each_step in enumerate(all_steps):
+        step_text = _string_field(each_step, "content")
+        step_source = each_step.get("source")
+        step_index = each_step.get("step_index")
+        finished_task = TRANSCRIPT_TASK_FINISHED_PATTERN.match(step_text)
+        if (
+            each_step.get("type") == TRANSCRIPT_USER_TYPE
+            and step_source == TRANSCRIPT_USER_SOURCE
+        ):
+            yield {"type": "user", "message": {"content": step_text}}
+        elif step_source == TRANSCRIPT_SYSTEM_SOURCE and finished_task is not None:
+            call_id, is_command = call_by_step.get(int(finished_task["step"]), ("", False))
+            if is_command:
+                yield _claude_tool_reply(
+                    call_id, step_text, _command_succeeded(step_text)
+                )
+        elif step_source != TRANSCRIPT_MODEL_SOURCE or not isinstance(step_index, int):
+            continue
+        elif each_step.get("type") == TRANSCRIPT_PLANNER_TYPE:
+            while call_by_step and next(reversed(call_by_step)) >= step_index:
+                call_by_step.popitem()
+            all_calls = each_step.get("tool_calls")
+            all_blocks: list[dict[str, object]] = []
+            for each_index, each_call in enumerate(
+                all_calls if isinstance(all_calls, list) else [], start=step_index + 1
+            ):
+                past_call = each_call if isinstance(each_call, dict) else {}
+                call_id = f"{each_position}-{each_index}"
+                call_by_step[each_index] = (
+                    call_id,
+                    past_call.get("name") == "run_command",
+                )
+                if past_call.get("name") == "write_file":
+                    past_call = {"name": "write_file"}
+                name, tool_input = translate_tool_call(past_call)
+                all_blocks.append(
+                    {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
+                )
+            yield {"type": "assistant", "message": {"content": all_blocks}}
+        elif step_index in call_by_step:
+            call_id, is_command = call_by_step[step_index]
+            is_success = each_step.get("status") == TRANSCRIPT_DONE_STATUS and (
+                not is_command or _command_succeeded(step_text)
+            )
+            yield _claude_tool_reply(call_id, step_text, is_success)
+
+
+def _transcript_steps(transcript_path: Path) -> Iterator[dict[str, object]]:
+    with transcript_path.open(encoding="utf-8", errors="replace") as transcript:
+        for each_line in transcript:
+            try:
+                step = json.loads(each_line)
+            except ValueError:
+                continue
+            if isinstance(step, dict):
+                yield step
+
+
+def _claude_transcript_path(transcript_path: str) -> str:
+    """Write a copy of the transcript in Claude's layout and return its path.
+
+    The compact transcript shortens arguments, so the full one is read when it
+    exists. The copy goes when the bridge exits. A transcript that cannot be
+    read keeps its own path.
+    """
+    source_path = Path(transcript_path)
+    try:
+        full_path = source_path.with_name(TRANSCRIPT_FULL_NAME)
+        all_steps = _transcript_steps(full_path if full_path.is_file() else source_path)
+        all_lines = [
+            json.dumps(each_entry) + "\n"
+            for each_entry in _claude_transcript_entries(all_steps)
+        ]
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix=TRANSCRIPT_COPY_PREFIX, delete=False
+        ) as claude_transcript:
+            atexit.register(Path(claude_transcript.name).unlink, missing_ok=True)
+            claude_transcript.writelines(all_lines)
+    except (OSError, ValueError):
+        return transcript_path
+    return claude_transcript.name
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
@@ -1000,10 +1200,18 @@ def _dispatch_pre_tool_use(
     claude_name, tool_input = translate_tool_call(
         tool_call_dict, default_cwd=default_cwd
     )
-    tool_cwd = str(tool_input.get("cwd") or default_cwd)
+    tool_cwd = _tool_cwd(claude_name, tool_input, default_cwd)
     claude_payload = _base_claude_payload(all_payload_fields, "PreToolUse", tool_cwd)
     claude_payload["tool_name"] = claude_name
     claude_payload["tool_input"] = tool_input
+    if claude_name.startswith(MCP_CLAUDE_TOOL_NAME_PREFIX) and (
+        REVIEW_THREAD_RESOLVE_PATTERN.search(
+            f"{claude_name} {tool_input.get(MCP_REVIEW_WRITE_METHOD_KEY)}"
+        )
+    ):
+        claude_payload["transcript_path"] = _claude_transcript_path(
+            str(claude_payload["transcript_path"])
+        )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     ask_reason = ""
     for each_settings_path, each_project_dir in all_sources:
@@ -1048,7 +1256,7 @@ def _dispatch_post_tool_use(
     claude_name, tool_input = translate_tool_call(
         tool_call_dict, default_cwd=default_cwd
     )
-    tool_cwd = str(tool_input.get("cwd") or default_cwd)
+    tool_cwd = _tool_cwd(claude_name, tool_input, default_cwd)
     error_text = str(all_payload_fields.get("error", ""))
     claude_event = "PostToolUseFailure" if error_text else "PostToolUse"
     claude_payload = _base_claude_payload(all_payload_fields, claude_event, tool_cwd)
