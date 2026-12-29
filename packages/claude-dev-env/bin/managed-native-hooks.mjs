@@ -96,11 +96,11 @@ export function wireDaemonHooks(configuration, {
     if (!binary?.path) return false;
     const hooks = configuration?.hooks;
     if (!hooks || typeof hooks !== 'object') return false;
-    let changed = false;
+    let didChange = false;
     for (const [event, groups] of Object.entries(hooks)) {
         if (!Array.isArray(groups)) continue;
         const keptGroups = [];
-        let sawOwned = false;
+        let didSeeOwned = false;
         for (const group of groups) {
             if (!Array.isArray(group?.hooks)) {
                 keptGroups.push(group);
@@ -109,12 +109,12 @@ export function wireDaemonHooks(configuration, {
             const keptHooks = group.hooks.filter(hook => {
                 const cmd = typeof hook?.command === 'string' ? hook.command : '';
                 const owned = isDaemonHookCommand(cmd, [runtime]) || Boolean(cmd && isOwnedCommand(cmd));
-                if (owned) sawOwned = true;
+                if (owned) didSeeOwned = true;
                 return !owned;
             });
             if (keptHooks.length > 0) keptGroups.push({ ...group, hooks: keptHooks });
         }
-        if (!sawOwned) continue;
+        if (!didSeeOwned) continue;
         const command = daemonCallCommand({ binary, runtime, event, configDir, hooksDir, formatPath });
         const timeout = timeoutsByEvent[event] ?? 60;
         const entry = { hooks: [{ type: 'command', command, timeout }] };
@@ -122,9 +122,9 @@ export function wireDaemonHooks(configuration, {
             entry.matcher = '*';
         }
         hooks[event] = [...keptGroups, entry];
-        changed = true;
+        didChange = true;
     }
-    return changed;
+    return didChange;
 }
 
 export function cursorDaemonHooks({ binary, configDir, hooksDir, formatPath }) {

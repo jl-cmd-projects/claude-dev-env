@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -177,13 +178,13 @@ func TestOpenProcessWatcherReportsTimeoutAndExit(t *testing.T) {
 
 func TestEnsureAndCallDoesNotRetryAfterRequestSent(t *testing.T) {
 	stateDir := t.TempDir()
-	calls := 0
+	var calls atomic.Int32
 	srv := &Server{
 		StateDir:    stateDir,
 		UseTCP:      true,
 		IdleTimeout: 5 * time.Second,
 		Handler: func(req Request) Response {
-			calls++
+			calls.Add(1)
 			time.Sleep(150 * time.Millisecond)
 			return Response{ExitCode: 0, Stdout: "late\n"}
 		},
@@ -203,7 +204,7 @@ func TestEnsureAndCallDoesNotRetryAfterRequestSent(t *testing.T) {
 		t.Fatalf("expected WasRequestSent error, got %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if calls != 1 {
-		t.Fatalf("expected exactly 1 server execution, got %d", calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 server execution, got %d", got)
 	}
 }
