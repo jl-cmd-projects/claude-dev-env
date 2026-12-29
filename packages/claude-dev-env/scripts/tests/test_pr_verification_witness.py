@@ -18,6 +18,7 @@ from pr_verification.config.witness_constants import (
     SAFE_EXIT_CODE,
     UTF8_ENCODING,
 )
+from pr_verification.witness import worktree as worktree_module
 from pr_verification.witness.cli import main as cli_main
 from pr_verification.witness.corpus import load_recorded_inputs
 from pr_verification.witness.engine import (
@@ -53,7 +54,6 @@ from pr_verification.witness.runner import (
 )
 from pr_verification.witness.targets import discover_changed_targets
 from pr_verification.witness.visual import compare_visual_files
-from pr_verification.witness import worktree as worktree_module
 from pr_verification.witness.worktree import (
     ChangedFile,
     open_worktree_pair,
@@ -1102,8 +1102,11 @@ def test_open_worktree_pair_adds_worktrees_sequentially(
             active_calls -= 1
         return ""
 
+    scratch_dir = tmp_path / "scratch"
+    scratch_dir.mkdir()
     monkeypatch.setattr(worktree_module, "_run_git", fake_run_git)
     monkeypatch.setattr(worktree_module, "_cleanup_worktrees", lambda *_args: None)
+    monkeypatch.setattr(worktree_module.tempfile, "mkdtemp", lambda prefix="": str(scratch_dir))
     with open_worktree_pair(tmp_path, "base-sha", "head-sha") as pair:
         assert pair.base_path.name == "base"
         assert pair.head_path.name == "head"
