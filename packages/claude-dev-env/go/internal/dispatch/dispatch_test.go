@@ -66,23 +66,223 @@ func writeTinyPNG(t *testing.T, path string, w uint32, h uint32) {
 	}
 }
 
-func TestImageExceedsCap(t *testing.T) {
+func writeTinyBMP(t *testing.T, path string, w int32, h int32) {
+	t.Helper()
+	buf := make([]byte, 26)
+	buf[0] = 'B'
+	buf[1] = 'M'
+	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
+	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
+	if err := os.WriteFile(path, buf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 	tmp := t.TempDir()
-	small := filepath.Join(tmp, "small.png")
-	large := filepath.Join(tmp, "large.png")
+	smallPNG := filepath.Join(tmp, "small.png")
+	largePNG := filepath.Join(tmp, "large.png")
+	extensionlessPNG := filepath.Join(tmp, "large image with no suffix")
+	disguisedPNG := filepath.Join(tmp, "disguised.bmp")
+	largeBMP := filepath.Join(tmp, "large.bmp")
 	txt := filepath.Join(tmp, "notes.md")
-	writeTinyPNG(t, small, 256, 512)
-	writeTinyPNG(t, large, 1440, 2560)
+	writeTinyPNG(t, smallPNG, 256, 512)
+	writeTinyPNG(t, largePNG, 1440, 2560)
+	writeTinyPNG(t, extensionlessPNG, 513, 512)
+	writeTinyPNG(t, disguisedPNG, 800, 600)
+	writeTinyBMP(t, largeBMP, 800, 600)
 	_ = os.WriteFile(txt, []byte("hello"), 0o600)
 
-	if imageExceedsCap(small) {
-		t.Fatalf("256x512 must pass cap")
+	check := func(path string) bool {
+		payload, _ := json.Marshal(map[string]any{
+			"tool_name":  "Read",
+			"tool_input": map[string]any{"file_path": path},
+		})
+		return ManagedHookIsQuiet("read-image", payload)
 	}
-	if !imageExceedsCap(large) {
-		t.Fatalf("1440x2560 must exceed cap")
+	if !check(smallPNG) {
+		t.Fatalf("256x512 PNG must be quiet")
 	}
-	if imageExceedsCap(txt) {
-		t.Fatalf("non-image file must pass")
+	if check(largePNG) {
+		t.Fatalf("1440x2560 PNG must not be quiet")
+	}
+	if check(extensionlessPNG) {
+		t.Fatalf("extensionless 513x512 PNG must not be quiet")
+	}
+	if check(disguisedPNG) {
+		t.Fatalf("oversized PNG disguised with .bmp extension must not be quiet")
+	}
+	if !check(largeBMP) {
+		t.Fatalf("800x600 BMP must be quiet because Python fallback ignores BMP")
+	}
+	if !check(txt) {
+		t.Fatalf("non-image file must be quiet")
+	}
+}
+
+func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	testBinaryPath, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	allScripts := []string{
+		"blocking/haiku_spawn_slim_gate.py",
+		"routing/agent_quota_throttle_hook.py",
+		"routing/subagent_effort_route_hook.py",
+		"routing/spawn_readiness_hook.py",
+		"routing/spawn_oversight_hook.py",
+		"routing/thread_spawn_pace_hook.py",
+		"blocking/pr_lifecycle_skill_gate.py",
+		"blocking/pull_request_judge.py",
+		"advisory/owning_pull_request_note.py",
+		"advisory/pieces_per_level_note.py",
+		"blocking/merge_review_gate.py",
+		"blocking/pr_babysit_model_gate.py",
+		"session/artifact_template_pointer.py",
+		"blocking/ask_judge.py",
+		"blocking/operator_route_message_gate.py",
+		"blocking/text_art_gate.py",
+		"blocking/deferred_pull_request_gate.py",
+		"blocking/edit_marker_gate.py",
+		"blocking/handoff_packet_gate.py",
+		"blocking/send_user_file_worktree_root_gate.py",
+		"blocking/sent_file_question_gate.py",
+		"blocking/plain_language_post_gate.py",
+		"blocking/chosen_account_gate.py",
+		"session/tracking_nudge.py",
+		"session/child_session_logs_prompt.py",
+		"lifecycle/push_review_record.py",
+		"blocking/final_reply_gate.py",
+		"blocking/open_tasks_stop_gate.py",
+		"blocking/auto_mode_refusal_stop_gate.py",
+		"blocking/agent_status_refresh_stop_gate.py",
+		"blocking/turn_review_gate.py",
+	}
+
+	cases := []struct {
+		event   string
+		payload string
+		want    []string
+	}{
+		{"PreToolUse", `{"tool_name":"Agent","tool_input":{}}`, []string{
+			"blocking/haiku_spawn_slim_gate.py",
+			"routing/agent_quota_throttle_hook.py",
+			"routing/subagent_effort_route_hook.py",
+			"routing/spawn_readiness_hook.py",
+			"routing/spawn_oversight_hook.py",
+		}},
+		{"PreToolUse", `{"tool_name":"Skill","tool_input":{}}`, []string{
+			"blocking/pr_babysit_model_gate.py",
+			"session/artifact_template_pointer.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__hearthbot__start_thread_session","tool_input":{}}`, []string{
+			"blocking/handoff_packet_gate.py",
+			"blocking/haiku_spawn_slim_gate.py",
+			"routing/thread_spawn_pace_hook.py",
+			"routing/spawn_readiness_hook.py",
+			"routing/spawn_oversight_hook.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__github__create_pull_request","tool_input":{}}`, []string{
+			"blocking/pr_lifecycle_skill_gate.py",
+			"blocking/pull_request_judge.py",
+			"advisory/owning_pull_request_note.py",
+			"advisory/pieces_per_level_note.py",
+			"blocking/merge_review_gate.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__github__actions_run_trigger","tool_input":{}}`, []string{
+			"routing/spawn_readiness_hook.py",
+			"routing/spawn_oversight_hook.py",
+			"blocking/pr_lifecycle_skill_gate.py",
+			"blocking/pull_request_judge.py",
+			"advisory/owning_pull_request_note.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__github__subscribe_pr_activity","tool_input":{}}`, []string{
+			"blocking/pr_babysit_model_gate.py",
+		}},
+		{"PreToolUse", `{"tool_name":"AskUserQuestion","tool_input":{}}`, []string{
+			"blocking/ask_judge.py",
+			"blocking/operator_route_message_gate.py",
+			"blocking/text_art_gate.py",
+			"blocking/deferred_pull_request_gate.py",
+		}},
+		{"PreToolUse", `{"tool_name":"SendUserFile","tool_input":{}}`, []string{
+			"blocking/handoff_packet_gate.py",
+			"blocking/send_user_file_worktree_root_gate.py",
+			"blocking/sent_file_question_gate.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__hearthbot__update_message","tool_input":{}}`, []string{
+			"blocking/ask_judge.py",
+			"blocking/operator_route_message_gate.py",
+			"blocking/text_art_gate.py",
+			"blocking/deferred_pull_request_gate.py",
+			"blocking/edit_marker_gate.py",
+			"blocking/handoff_packet_gate.py",
+			"blocking/plain_language_post_gate.py",
+		}},
+		{"PreToolUse", `{"tool_name":"mcp__other__noop","tool_input":{}}`, nil},
+		{"UserPromptSubmit", `{"prompt":"hello"}`, []string{
+			"blocking/chosen_account_gate.py",
+			"session/tracking_nudge.py",
+			"session/child_session_logs_prompt.py",
+		}},
+		{"SubagentStop", `{}`, []string{"lifecycle/push_review_record.py"}},
+		{"Stop", `{}`, []string{
+			"blocking/final_reply_gate.py",
+			"blocking/deferred_pull_request_gate.py",
+			"blocking/open_tasks_stop_gate.py",
+			"blocking/auto_mode_refusal_stop_gate.py",
+			"blocking/agent_status_refresh_stop_gate.py",
+			"blocking/turn_review_gate.py",
+		}},
+	}
+
+	for _, tc := range cases {
+		hooksDir := t.TempDir()
+		callLogPath := filepath.Join(hooksDir, "calls.log")
+		t.Setenv(pythonCallLogVariable, callLogPath)
+		for _, script := range allScripts {
+			stubPath := filepath.Join(hooksDir, filepath.FromSlash(script))
+			if mkErr := os.MkdirAll(filepath.Dir(stubPath), 0o700); mkErr != nil {
+				t.Fatal(mkErr)
+			}
+			if wrErr := os.WriteFile(stubPath, []byte(""), 0o600); wrErr != nil {
+				t.Fatal(wrErr)
+			}
+		}
+		runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: testBinaryPath}
+		res := runner.Dispatch(tc.event, []byte(tc.payload))
+		if res.ExitCode != 0 {
+			t.Errorf("%s %s exited %d (stderr=%q)", tc.event, tc.payload, res.ExitCode, res.Stderr)
+		}
+		if len(tc.want) == 0 {
+			if _, statErr := os.Stat(callLogPath); !os.IsNotExist(statErr) {
+				t.Errorf("%s %s expected no hook calls, got log file", tc.event, tc.payload)
+			}
+			continue
+		}
+		loggedBytes, readErr := os.ReadFile(callLogPath)
+		if readErr != nil {
+			t.Fatalf("%s %s missing call log: %v", tc.event, tc.payload, readErr)
+		}
+		lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(loggedBytes), `\`, "/")), "\n")
+		var got []string
+		for _, line := range lines {
+			if !strings.HasSuffix(line, " exit=0") {
+				t.Errorf("%s %s had non-zero hook call: %q", tc.event, tc.payload, line)
+				continue
+			}
+			prefix := strings.TrimSuffix(line, " exit=0")
+			rel, relErr := filepath.Rel(hooksDir, filepath.FromSlash(prefix))
+			if relErr != nil {
+				t.Fatalf("filepath.Rel(%q, %q): %v", hooksDir, prefix, relErr)
+			}
+			got = append(got, filepath.ToSlash(rel))
+		}
+		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("%s %s got calls:\n  %v\nwant exact order:\n  %v", tc.event, tc.payload, got, tc.want)
+		}
 	}
 }
 

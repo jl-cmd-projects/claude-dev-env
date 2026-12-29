@@ -12,7 +12,7 @@ import (
 const MaxImageLongEdge = 512
 
 func CheckImageRead(filePath string) Verdict {
-	if filePath == "" || IsBenignReadPath(filePath) {
+	if filePath == "" {
 		return Verdict{}
 	}
 	w, h, ok := readImageDimensions(filePath)
@@ -33,6 +33,10 @@ func CheckImageRead(filePath string) Verdict {
 }
 
 func readImageDimensions(filePath string) (int, int, bool) {
+	info, err := os.Stat(filePath)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, 0, false
+	}
 	f, err := os.Open(filePath)
 	if err != nil {
 		return 0, 0, false
@@ -50,8 +54,8 @@ func readImageDimensions(filePath string) (int, int, bool) {
 	if len(buf) >= 4 && buf[0] == 0xff && buf[1] == 0xd8 {
 		pos := 2
 		for pos+4 < len(buf) {
-			for pos < len(buf) && buf[pos] != 0xff {
-				pos++
+			if buf[pos] != 0xff {
+				break
 			}
 			for pos < len(buf) && buf[pos] == 0xff {
 				pos++
