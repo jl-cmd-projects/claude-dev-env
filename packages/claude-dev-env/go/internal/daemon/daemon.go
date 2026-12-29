@@ -297,16 +297,28 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
+	deadline := time.Now().Add(timeout)
 	ep, err := ReadEndpoint(stateDir)
 	if err != nil {
 		return Response{}, err
 	}
-	resp, err := CallEndpoint(ep, Request{Action: "stop"}, timeout)
+	var waitExit func(time.Duration) error
+	var closeWatcher func()
+	if ep.PID > 0 && ep.PID != os.Getpid() {
+		waitExit, closeWatcher = openProcessWatcher(ep.PID)
+		if closeWatcher != nil {
+			defer closeWatcher()
+		}
+	}
+	resp, err := CallEndpoint(ep, Request{Action: "stop"}, time.Until(deadline))
 	if err != nil {
 		return Response{}, err
 	}
-	if ep.PID > 0 && ep.PID != os.Getpid() {
-		waitProcessExit(ep.PID, timeout)
+	if resp.ExitCode != 0 || waitExit == nil {
+		return resp, nil
+	}
+	if waitErr := waitExit(time.Until(deadline)); waitErr != nil {
+		return resp, waitErr
 	}
 	return resp, nil
 }

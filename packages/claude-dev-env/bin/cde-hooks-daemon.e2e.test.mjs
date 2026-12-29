@@ -15,6 +15,8 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
     const binaryPath = join(sandboxDir, `cde-hooks${extension}`);
     const stateDir = join(sandboxDir, 'state');
 
+    let daemonStarted = false;
+    let testError;
     try {
         const build = spawnSync('go', ['build', '-buildvcs=false', '-o', binaryPath, './cmd/cde-hooks'], {
             cwd: GO_MODULE_DIR,
@@ -22,11 +24,14 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         });
         assert.equal(build.status, 0, build.stderr);
 
-        const callDaemon = (runtimeName, eventName, payload) => spawnSync(
-            binaryPath,
-            ['call', runtimeName, eventName, '--state-dir', stateDir],
-            { input: JSON.stringify(payload), encoding: 'utf8' },
-        );
+        const callDaemon = (runtimeName, eventName, payload) => {
+            daemonStarted = true;
+            return spawnSync(
+                binaryPath,
+                ['call', runtimeName, eventName, '--state-dir', stateDir],
+                { input: JSON.stringify(payload), encoding: 'utf8' },
+            );
+        };
 
         const benign = callDaemon('claude', 'PreToolUse', {
             hook_event_name: 'PreToolUse',
@@ -60,9 +65,19 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             tool_input: { CommandLine: 'git push --force' },
         });
         assert.equal(JSON.parse(antigravityForcePush.stdout).decision, 'deny');
+    } catch (error) {
+        testError = error;
+        throw error;
     } finally {
-        const stop = spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
-        assert.equal(stop.status, 0, stop.stderr);
-        rmSync(sandboxDir, { recursive: true, force: true });
+        try {
+            if (daemonStarted) {
+                const stop = spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
+                if (!testError) {
+                    assert.equal(stop.status, 0, stop.stderr);
+                }
+            }
+        } finally {
+            rmSync(sandboxDir, { recursive: true, force: true });
+        }
     }
 });

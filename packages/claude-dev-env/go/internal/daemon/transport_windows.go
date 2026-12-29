@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -32,16 +34,43 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 	}
 }
 
-func waitProcessExit(pid int, timeout time.Duration) {
-	const processSynchronize = 0x00100000
-	handle, err := syscall.OpenProcess(processSynchronize, false, uint32(pid))
+func openProcessWatcher(pid int) (func(time.Duration) error, func()) {
+	if pid <= 0 || pid > math.MaxUint32 {
+		return func(time.Duration) error { return fmt.Errorf("invalid daemon pid %d", pid) }, nil
+	}
+	const errorInvalidParameter = syscall.Errno(87)
+	handle, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
-		return
+		if err == errorInvalidParameter {
+			return func(time.Duration) error { return nil }, nil
+		}
+		return func(time.Duration) error { return fmt.Errorf("open daemon pid %d: %w", pid, err) }, nil
 	}
-	defer syscall.CloseHandle(handle)
-	waitMs := uint32(timeout / time.Millisecond)
-	if waitMs == 0 {
-		waitMs = 1
+	waitFn := func(remaining time.Duration) error {
+		var waitMs uint32
+		if remaining > 0 {
+			ms := remaining / time.Millisecond
+			if ms >= math.MaxUint32 {
+				waitMs = math.MaxUint32 - 1
+			} else if ms == 0 {
+				waitMs = 1
+			} else {
+				waitMs = uint32(ms)
+			}
+		}
+		status, waitErr := syscall.WaitForSingleObject(handle, waitMs)
+		switch status {
+		case syscall.WAIT_OBJECT_0:
+			return nil
+		case syscall.WAIT_TIMEOUT:
+			return fmt.Errorf("timed out waiting for daemon pid %d to exit", pid)
+		default:
+			if waitErr != nil {
+				return fmt.Errorf("wait for daemon pid %d: %w", pid, waitErr)
+			}
+			return fmt.Errorf("unexpected wait status %d for daemon pid %d", status, pid)
+		}
 	}
-	_, _ = syscall.WaitForSingleObject(handle, waitMs)
+	closeFn := func() { _ = syscall.CloseHandle(handle) }
+	return waitFn, closeFn
 }

@@ -230,6 +230,9 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		if resp.Stdout != "" {
 			_, _ = io.WriteString(stdout, resp.Stdout)
 		}
+		if resp.Stderr != "" {
+			_, _ = io.WriteString(stderr, resp.Stderr)
+		}
 		return resp.ExitCode
 	case "managed-hook":
 		if len(args) < 4 {

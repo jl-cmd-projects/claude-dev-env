@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -48,13 +49,22 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
-func waitProcessExit(pid int, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		err := syscall.Kill(pid, 0)
-		if errors.Is(err, syscall.ESRCH) {
-			return
+func openProcessWatcher(pid int) (func(time.Duration) error, func()) {
+	waitFn := func(remaining time.Duration) error {
+		deadline := time.Now().Add(remaining)
+		for {
+			err := syscall.Kill(pid, 0)
+			if errors.Is(err, syscall.ESRCH) {
+				return nil
+			}
+			if errors.Is(err, syscall.EPERM) {
+				return fmt.Errorf("permission denied checking daemon pid %d: %w", pid, err)
+			}
+			if !time.Now().Before(deadline) {
+				return fmt.Errorf("timed out waiting for daemon pid %d to exit", pid)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+	return waitFn, nil
 }
