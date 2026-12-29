@@ -214,13 +214,24 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		if err := fs.Parse(args[1:]); err != nil {
 			return 1
 		}
-		resp, err := daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
+		var (
+			resp daemon.Response
+			err  error
+		)
+		if args[0] == "stop" {
+			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
+		} else {
+			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		if resp.Stdout != "" {
 			_, _ = io.WriteString(stdout, resp.Stdout)
+		}
+		if resp.Stderr != "" {
+			_, _ = io.WriteString(stderr, resp.Stderr)
 		}
 		return resp.ExitCode
 	case "managed-hook":
@@ -480,13 +491,30 @@ func handleDaemonRequest(req daemon.Request) daemon.Response {
 }
 
 func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool) {
-	toolName, _ := payload["tool_name"].(string)
-	toolInput, _ := payload["tool_input"].(map[string]any)
+	isNativeToolCall := false
+	var toolName string
+	var toolInput map[string]any
+	if toolCall, ok := payload["toolCall"].(map[string]any); ok {
+		isNativeToolCall = true
+		toolName, _ = toolCall["name"].(string)
+		toolInput, _ = toolCall["args"].(map[string]any)
+	} else {
+		toolName, _ = payload["tool_name"].(string)
+		toolInput, _ = payload["tool_input"].(map[string]any)
+	}
 	switch toolName {
 	case "Bash", "PowerShell", "run_command", "exec_command", "shell_command":
-		cmdText, _ := toolInput["command"].(string)
-		if cmdText == "" {
+		var cmdText string
+		if toolName == "run_command" {
 			cmdText, _ = toolInput["CommandLine"].(string)
+			if cmdText == "" && !isNativeToolCall {
+				cmdText, _ = toolInput["command"].(string)
+			}
+		} else {
+			cmdText, _ = toolInput["command"].(string)
+			if cmdText == "" && !isNativeToolCall {
+				cmdText, _ = toolInput["CommandLine"].(string)
+			}
 		}
 		if v := policy.CheckShellCommand(cmdText); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
@@ -494,20 +522,28 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		if v := policy.CheckGitHubMergeCommand(cmdText); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
 		}
-		if !policy.NeedsPythonBashDispatcher(cmdText) {
+		if !isNativeToolCall && !policy.NeedsPythonBashDispatcher(cmdText) {
 			return map[string]any{"decision": "allow"}, true
 		}
 	case "Read", "view_file":
-		filePath, _ := toolInput["file_path"].(string)
-		if filePath == "" {
+		var filePath string
+		if toolName == "view_file" {
 			filePath, _ = toolInput["AbsolutePath"].(string)
+			if filePath == "" && !isNativeToolCall {
+				filePath, _ = toolInput["file_path"].(string)
+			}
+		} else {
+			filePath, _ = toolInput["file_path"].(string)
+			if filePath == "" && !isNativeToolCall {
+				filePath, _ = toolInput["AbsolutePath"].(string)
+			}
 		}
 		if v := policy.CheckImageRead(filePath); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
 		}
-		return map[string]any{"decision": "allow"}, true
+		if !isNativeToolCall {
+			return map[string]any{"decision": "allow"}, true
+		}
 	}
 	return nil, false
 }
-
-

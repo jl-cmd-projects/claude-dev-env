@@ -2,6 +2,10 @@ package daemon
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -89,5 +93,84 @@ func TestServerIdleShutdown(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		srv.Stop()
 		t.Fatal("daemon did not shut down after idle timeout")
+	}
+}
+
+func TestStopAndWaitSkipsWaitOnUnauthorizedResponse(t *testing.T) {
+	stateDir := t.TempDir()
+	srv := &Server{
+		StateDir:    stateDir,
+		UseTCP:      true,
+		IdleTimeout: 5 * time.Second,
+	}
+	ep, err := srv.Start()
+	if err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve() }()
+	defer func() {
+		srv.Stop()
+		<-done
+	}()
+
+	var sleeper *exec.Cmd
+	if runtime.GOOS == "windows" {
+		sleeper = exec.Command("cmd", "/c", "ping -n 10 127.0.0.1 >nul")
+	} else {
+		sleeper = exec.Command("sleep", "10")
+	}
+	if err := sleeper.Start(); err != nil {
+		t.Fatalf("failed to start sleeper process: %v", err)
+	}
+	defer func() {
+		_ = sleeper.Process.Kill()
+		_ = sleeper.Wait()
+	}()
+
+	ep.Token = "wrong-token"
+	ep.PID = sleeper.Process.Pid
+	badEp, _ := json.Marshal(ep)
+	if err := os.WriteFile(filepath.Join(stateDir, "endpoint.json"), badEp, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	resp, err := StopAndWait(stateDir, 2*time.Second)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("expected nil error on unauthorized reply, got %v", err)
+	}
+	if resp.ExitCode != 1 || resp.Stderr != "unauthorized" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("expected immediate return on non-zero stop reply, took %v", elapsed)
+	}
+}
+
+func TestOpenProcessWatcherReportsTimeoutAndExit(t *testing.T) {
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", "ping -n 10 127.0.0.1 >nul")
+	} else {
+		cmd = exec.Command("sleep", "10")
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("failed to start helper process: %v", err)
+	}
+	waitFn, closeFn := openProcessWatcher(cmd.Process.Pid)
+	if closeFn != nil {
+		defer closeFn()
+	}
+	if err := waitFn(30 * time.Millisecond); err == nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("expected timeout error while process is still running")
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if err := waitFn(2 * time.Second); err != nil {
+		t.Fatalf("expected nil error after process exited, got %v", err)
 	}
 }

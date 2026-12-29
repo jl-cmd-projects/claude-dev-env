@@ -287,3 +287,62 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 		t.Fatalf("bad fallback python: rc=%d stderr=%q", rc, errBuf.String())
 	}
 }
+
+func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
+	denyVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_input": map[string]any{},
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "git push --force origin main"},
+		},
+	})
+	if !handled || denyVerdict["decision"] != "deny" {
+		t.Fatalf("expected native toolCall force push denied, got handled=%v verdict=%v", handled, denyVerdict)
+	}
+
+	hijackVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"command": "ls", "CommandLine": "git push --force origin main"},
+		},
+	})
+	if !handled || hijackVerdict["decision"] != "deny" {
+		t.Fatalf("expected CommandLine checked over unused command field, got handled=%v verdict=%v", handled, hijackVerdict)
+	}
+
+	_, handled = tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "view_file",
+			"args": map[string]any{"AbsolutePath": filepath.Join(t.TempDir(), "notes.md")},
+		},
+	})
+	if handled {
+		t.Fatalf("expected non-blocked native toolCall view_file to fall through to bridge.DispatchEvent")
+	}
+
+	_, handled = tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+		},
+	})
+	if handled {
+		t.Fatalf("expected non-blocked native toolCall run_command to fall through to bridge.DispatchEvent")
+	}
+
+	legacyCmdVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_name":  "run_command",
+		"tool_input": map[string]any{"command": "git push --force origin main"},
+	})
+	if !handled || legacyCmdVerdict["decision"] != "deny" {
+		t.Fatalf("expected flat legacy run_command command field denied, got handled=%v verdict=%v", handled, legacyCmdVerdict)
+	}
+
+	legacyReadVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_name":  "view_file",
+		"tool_input": map[string]any{"file_path": filepath.Join(t.TempDir(), "notes.md")},
+	})
+	if !handled || legacyReadVerdict["decision"] != "allow" {
+		t.Fatalf("expected flat legacy view_file file_path allowed, got handled=%v verdict=%v", handled, legacyReadVerdict)
+	}
+}
