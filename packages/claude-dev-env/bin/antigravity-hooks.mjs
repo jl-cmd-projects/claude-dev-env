@@ -29,7 +29,7 @@ function defaultQuotedPath(pathValue) {
  * Build the Antigravity hooks.json entry that delegates lifecycle events to
  * the installed Claude/Codex hook bridge script.
  *
- * @param {{scriptsDirectory: string, claudeHomeDirectory: string, pythonCommand?: string, formatPathArgument?: (pathValue: string) => string}} options Install paths, detected Python interpreter, and platform path quoting.
+ * @param {{scriptsDirectory: string, claudeHomeDirectory: string, pythonCommand?: string, formatPathArgument?: (pathValue: string) => string, nativeHookBinary?: object|null, useDaemon?: boolean}} options Install paths, detected Python interpreter, platform path quoting, and optional daemon mode.
  * @returns {object} One named Antigravity hook entry covering all bridged events.
  */
 export function buildAntigravityHookEntry(options) {

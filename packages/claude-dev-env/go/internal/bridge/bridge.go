@@ -241,8 +241,8 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	case "read_url_content":
 		return claudeName, map[string]any{"url": strOrEmpty(args["Url"])}
 	case "invoke_subagent":
-		subagents, _ := args["Subagents"].([]any)
-		if len(subagents) == 0 {
+		subagents, hasSubagents := args["Subagents"].([]any)
+		if !hasSubagents {
 			translated := map[string]any{
 				"prompt":      strOrEmpty(args["Prompt"]),
 				"description": strOrEmpty(args["Role"]),

@@ -163,4 +163,36 @@ func TestTranslateInvokeSubagentSinglePrompt(t *testing.T) {
 	if toolName != "Agent" || toolInput["prompt"] != "Outcome: review diff" || toolInput["description"] != "Reviewer" || toolInput["subagent_type"] != "research" || toolInput["model"] != "inherit" {
 		t.Fatalf("unexpected translation: name=%q input=%+v", toolName, toolInput)
 	}
+
+	_, minimal := TranslateToolCall(map[string]any{
+		"name": "invoke_subagent",
+		"args": map[string]any{"Prompt": "hello"},
+	})
+	if _, hasType := minimal["subagent_type"]; hasType {
+		t.Fatalf("expected omitted subagent_type, got %+v", minimal)
+	}
+	if _, hasModel := minimal["model"]; hasModel {
+		t.Fatalf("expected omitted model, got %+v", minimal)
+	}
+
+	_, emptyBatch := TranslateToolCall(map[string]any{
+		"name": "invoke_subagent",
+		"args": map[string]any{"Subagents": []any{}},
+	})
+	if _, hasSubagents := emptyBatch["subagents"]; !hasSubagents {
+		t.Fatalf("expected explicit empty Subagents to keep batch shape, got %+v", emptyBatch)
+	}
+
+	_, batch := TranslateToolCall(map[string]any{
+		"name": "invoke_subagent",
+		"args": map[string]any{
+			"Subagents": []any{
+				map[string]any{"Prompt": "first"},
+				map[string]any{"Prompt": "second"},
+			},
+		},
+	})
+	if batch["prompt"] != "first\n\nsecond" {
+		t.Fatalf("unexpected batch prompt: %+v", batch)
+	}
 }

@@ -197,9 +197,21 @@ func (s *Server) watchIdle() {
 	}
 }
 
+type requestSentError struct {
+	err error
+}
+
+func (e requestSentError) Error() string { return e.err.Error() }
+func (e requestSentError) Unwrap() error { return e.err }
+
+func WasRequestSent(err error) bool {
+	var sent requestSentError
+	return errors.As(err, &sent)
+}
+
 func (s *Server) handleConn(conn net.Conn) {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Minute))
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
@@ -276,11 +288,11 @@ func CallEndpoint(ep Endpoint, req Request, timeout time.Duration) (Response, er
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
-		return Response{}, err
+		return Response{}, requestSentError{err: err}
 	}
 	var resp Response
 	if err := json.Unmarshal(line, &resp); err != nil {
-		return Response{}, err
+		return Response{}, requestSentError{err: err}
 	}
 	return resp, nil
 }

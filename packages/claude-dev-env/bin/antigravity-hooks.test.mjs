@@ -40,6 +40,15 @@ test('buildAntigravityHookEntry emits daemon call commands when useDaemon is ena
     assert.equal(entry.PreToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PreToolUse --scope global --config-dir '/managed'");
     assert.equal(entry.PostToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PostToolUse --scope global --config-dir '/managed'");
     assert.equal(entry.Stop[0].command, "'/managed/hooks/cde-hooks' call antigravity Stop --scope global --config-dir '/managed'");
+
+    const fallback = buildAntigravityHookEntry({
+        scriptsDirectory: '/managed/scripts',
+        claudeHomeDirectory: '/managed',
+        pythonCommand: 'python3',
+        useDaemon: true,
+        nativeHookBinary: null,
+    });
+    assert.match(fallback.PreToolUse[0].hooks[0].command, /^python3 .*antigravity_hook_bridge\.py/);
 });
 
 test('writeAntigravityHooks writes managed entry, preserves user entries, and removes cleanly', () => {

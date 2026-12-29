@@ -15,6 +15,8 @@ test('a whole-event dispatcher command is recognized and a single hook command i
     assert.equal(isNativeDispatchHookCommand('"/home/a/.claude/hooks/cde-hooks" claude PreToolUse'), true);
     assert.equal(isNativeDispatchHookCommand('C:/Users/a/.claude/bin/cde-hooks.exe call claude PreToolUse --config-dir C:/Users/a/.claude --hooks-dir C:/Users/a/.claude/hooks'), true);
     assert.equal(isNativeDispatchHookCommand('"/home/a/.claude/hooks/cde-hooks" call codex Stop'), true);
+    assert.equal(isNativeDispatchHookCommand('"C:/Users/100"^%"dev/.claude/hooks/cde-hooks.exe" call claude PreToolUse --config-dir "C:/Users/100"^%"dev/.claude"'), true);
+    assert.equal(isNativeDispatchHookCommand("'/home/o'\\''brien/.claude/hooks/cde-hooks' call codex Stop --config-dir '/home/o'\\''brien/.codex'"), true);
     assert.equal(isNativeDispatchHookCommand('C:/Users/a/.claude/bin/cde-hooks.exe call antigravity PreToolUse --scope global'), false);
     assert.equal(isNativeDispatchHookCommand(GATE_COMMAND), false);
     assert.equal(isNativeDispatchHookCommand(WRAPPED_COMMAND), false);

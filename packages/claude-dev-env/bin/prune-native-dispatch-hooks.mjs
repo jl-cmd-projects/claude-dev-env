@@ -1,4 +1,4 @@
-const NATIVE_DISPATCH_COMMAND_PATTERN = /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:call\s+)?(?:claude|codex)\s+[A-Za-z]+(?:\s+--(?:config-dir|hooks-dir|state-dir|scope)\s+(?:"[^"]*"|'[^']*'|\S+))*\s*$/;
+import { isDaemonHookCommand } from './managed-native-hooks.mjs';
 
 /**
  * True when a hook command hands a whole Claude or Codex event to the native dispatcher.
@@ -14,7 +14,7 @@ const NATIVE_DISPATCH_COMMAND_PATTERN = /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(
  * @returns {boolean} True when this entry runs every hook of one event through the dispatcher.
  */
 export function isNativeDispatchHookCommand(command) {
-    return typeof command === 'string' && NATIVE_DISPATCH_COMMAND_PATTERN.test(command.trim());
+    return isDaemonHookCommand(command, ['claude', 'codex']);
 }
 
 /**

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"cdehooks/internal/dispatch"
 	"cdehooks/internal/githook"
 )
 
@@ -286,6 +287,21 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 	if rc := run([]string{"git-hook", "pre-push", "--hooks-dir", staleHooksRoot, "--fallback-python", filepath.Join(tmpDir, "missing-python"), "--fallback-shim", shimPath}, strings.NewReader(payload), &outBuf, &errBuf); rc != 1 || !strings.Contains(errBuf.String(), "cleanup push gate failed to run") {
 		t.Fatalf("bad fallback python: rc=%d stderr=%q", rc, errBuf.String())
 	}
+}
+
+func TestCursorNativePayloadAndDenyFormat(t *testing.T) {
+	normalized := normalizeCursorPayload([]byte(`{"command":"git push --force origin main","cwd":"/repo"}`), "/default")
+	if !strings.Contains(string(normalized), `"tool_name":"Bash"`) || !strings.Contains(string(normalized), `"git push --force origin main"`) {
+		t.Fatalf("unexpected normalized cursor payload: %s", normalized)
+	}
+	res := formatCursorResponse(denyTestResult("blocked force push"))
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, `"permission":"deny"`) || !strings.Contains(res.Stdout, `"blocked force push"`) {
+		t.Fatalf("unexpected cursor deny response: %+v", res)
+	}
+}
+
+func denyTestResult(reason string) dispatch.HookResult {
+	return dispatch.HookResult{ExitCode: 2, Stderr: reason}
 }
 
 func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {

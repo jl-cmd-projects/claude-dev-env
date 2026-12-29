@@ -61,6 +61,20 @@ export function managedHookCommand({ binary, eventType, sourceCommand, pythonCom
     return withNativeHookFallback(binary, policy, pythonCommand, quotePath);
 }
 
+const QUOTED_TOKEN = String.raw`(?:(?:"[^"]*"|'[^']*')(?:\\'|\\?['"^%]*)*(?:"[^"]*"|'[^']*')*|\S+)`;
+
+function makeDaemonCommandPattern(runtimes) {
+    const rtGroup = runtimes.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    return new RegExp(
+        String.raw`(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:call\s+)?(?:${rtGroup})\s+[A-Za-z]+(?:\s+--(?:config-dir|hooks-dir|state-dir|scope|timeout)\s+${QUOTED_TOKEN})*\s*$`,
+    );
+}
+
+export function isDaemonHookCommand(command, runtimes = ['claude', 'codex']) {
+    if (typeof command !== 'string' || runtimes.length === 0) return false;
+    return makeDaemonCommandPattern(runtimes).test(command.trim());
+}
+
 export function daemonCallCommand({ binary, runtime, event, configDir, hooksDir, scope, formatPath }) {
     const quote = formatPath ?? (value => value);
     const parts = [quote(binary.path), 'call', runtime, event];
@@ -93,7 +107,8 @@ export function wireDaemonHooks(configuration, {
                 continue;
             }
             const keptHooks = group.hooks.filter(hook => {
-                const owned = isOwnedCommand(hook?.command);
+                const cmd = typeof hook?.command === 'string' ? hook.command : '';
+                const owned = isDaemonHookCommand(cmd, [runtime]) || Boolean(cmd && isOwnedCommand(cmd));
                 if (owned) sawOwned = true;
                 return !owned;
             });

@@ -328,4 +328,27 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
     assert.deepEqual(Object.keys(cursor), ['beforeShellExecution', 'preToolUse']);
     assert.match(cursor.beforeShellExecution[0].command, / call cursor beforeShellExecution /);
     assert.match(cursor.preToolUse[0].command, / call cursor preToolUse /);
+
+    const codexConfig = {
+        hooks: {
+            PreToolUse: [
+                { matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.codex/hooks/blocking/secret_input_gate.py' }] },
+                { matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.codex/hooks/blocking/other_gate.py' }] },
+            ],
+        },
+    };
+    const codexOpts = {
+        binary,
+        runtime: 'codex',
+        configDir: 'C:/Users/dev/.codex',
+        hooksDir: 'C:/Users/dev/.codex/hooks',
+        formatPath: formatPath,
+        isOwnedCommand: command => command.includes('/.codex/hooks/') && !command.includes('secret_input_gate.py'),
+    };
+    assert.equal(wireDaemonHooks(codexConfig, codexOpts), true);
+    assert.equal(codexConfig.hooks.PreToolUse.length, 2);
+    assert.equal(wireDaemonHooks(codexConfig, codexOpts), true);
+    assert.equal(codexConfig.hooks.PreToolUse.length, 2);
+    assert.equal(wireDaemonHooks(codexConfig, { ...codexOpts, binary: null }), false);
+    assert.equal(wireDaemonHooks({}, codexOpts), false);
 });
