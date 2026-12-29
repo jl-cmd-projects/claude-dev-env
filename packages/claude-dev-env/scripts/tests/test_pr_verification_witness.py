@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
+import time
 from io import BytesIO
 from pathlib import Path
 
@@ -51,7 +53,12 @@ from pr_verification.witness.runner import (
 )
 from pr_verification.witness.targets import discover_changed_targets
 from pr_verification.witness.visual import compare_visual_files
-from pr_verification.witness.worktree import ChangedFile, safe_join_in_root
+from pr_verification.witness import worktree as worktree_module
+from pr_verification.witness.worktree import (
+    ChangedFile,
+    open_worktree_pair,
+    safe_join_in_root,
+)
 
 
 def _git(repository_path: Path, *all_args: str) -> str:
@@ -1072,4 +1079,34 @@ def test_cli_exits_error_code_on_missing_revision(tmp_path: Path) -> None:
     repo = _init_temp_repo(tmp_path, {"a.py": "def f():\n    return 1\n"})
     exit_code = cli_main(["--repo", str(repo), "--base", "does-not-exist", "--head", "HEAD"])
     assert exit_code == ERROR_EXIT_CODE
+
+
+def test_open_worktree_pair_adds_worktrees_sequentially(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock = threading.Lock()
+    active_calls = 0
+    max_active_calls = 0
+    all_recorded_targets: list[tuple[str, str]] = []
+
+    def fake_run_git(_repo: Path, all_arguments: tuple[str, ...]) -> str:
+        nonlocal active_calls, max_active_calls
+        assert all_arguments[:3] == ("worktree", "add", "--detach")
+        with lock:
+            active_calls += 1
+            max_active_calls = max(max_active_calls, active_calls)
+            all_recorded_targets.append((Path(all_arguments[3]).name, all_arguments[4]))
+        time.sleep(0.02)
+        with lock:
+            active_calls -= 1
+        return ""
+
+    monkeypatch.setattr(worktree_module, "_run_git", fake_run_git)
+    monkeypatch.setattr(worktree_module, "_cleanup_worktrees", lambda *_args: None)
+    with open_worktree_pair(tmp_path, "base-sha", "head-sha") as pair:
+        assert pair.base_path.name == "base"
+        assert pair.head_path.name == "head"
+    assert max_active_calls == 1
+    assert all_recorded_targets == [("base", "base-sha"), ("head", "head-sha")]
 
