@@ -168,17 +168,25 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		return 0
 	case "call":
 		if len(args) < 3 {
-			fmt.Fprintln(stderr, "usage: cde-hooks call <claude|codex|cursor|antigravity> <event> [--state-dir DIR] [--config-dir DIR] [--hooks-dir DIR]")
+			fmt.Fprintln(stderr, "usage: cde-hooks call <claude|codex|cursor|antigravity> <event> [--state-dir DIR] [--config-dir DIR] [--hooks-dir DIR] [--scope SCOPE] [--timeout SECONDS]")
 			return 1
 		}
 		rtName := args[1]
 		eventName := args[2]
+		defaultTimeout := 120
+		switch eventName {
+		case "SessionStart":
+			defaultTimeout = 1800
+		case "Stop":
+			defaultTimeout = 300
+		}
 		fs := flag.NewFlagSet("call", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
 		configDir := fs.String("config-dir", defaultConfigDir(rtName == "codex"), "")
 		hooksDir := fs.String("hooks-dir", "", "")
 		scope := fs.String("scope", bridge.ScopeGlobal, "")
+		timeoutSec := fs.Int("timeout", defaultTimeout, "")
 		if err := fs.Parse(args[3:]); err != nil {
 			return 1
 		}
@@ -196,8 +204,16 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			Cwd:       cwd,
 			Payload:   payload,
 		}
-		resp, err := daemon.EnsureAndCall(*stateDir, "", req, 15*time.Second)
+		callTimeout := time.Duration(*timeoutSec) * time.Second
+		if callTimeout <= 0 {
+			callTimeout = 120 * time.Second
+		}
+		resp, err := daemon.EnsureAndCall(*stateDir, "", req, callTimeout)
 		if err != nil {
+			if daemon.WasRequestSent(err) {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			resp = handleDaemonRequest(req)
 		}
 		if resp.Stdout != "" {
@@ -474,6 +490,10 @@ func handleDaemonRequest(req daemon.Request) daemon.Response {
 		encoded, _ := json.Marshal(verdict)
 		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 	}
+	rawPayload := req.Payload
+	if req.Runtime == "cursor" {
+		rawPayload = normalizeCursorPayload(rawPayload, req.Cwd)
+	}
 	runner := &dispatch.Runner{
 		HooksDir:      hooksDir,
 		ConfigDir:     configDir,
@@ -482,7 +502,84 @@ func handleDaemonRequest(req daemon.Request) daemon.Response {
 		ResolveNode:   resolveNode,
 		IsCodex:       req.Runtime == "codex",
 	}
-	res := runner.Dispatch(req.Event, req.Payload)
+	res := runner.Dispatch(req.Event, rawPayload)
+	if req.Runtime == "cursor" {
+		return formatCursorResponse(res)
+	}
+	return daemon.Response{
+		ExitCode: res.ExitCode,
+		Stdout:   res.Stdout,
+		Stderr:   res.Stderr,
+	}
+}
+
+func normalizeCursorPayload(raw []byte, defaultCwd string) []byte {
+	var payload map[string]any
+	if json.Unmarshal(raw, &payload) != nil || payload == nil {
+		return raw
+	}
+	if toolName, hasToolName := payload["tool_name"].(string); hasToolName {
+		if toolName == "Shell" {
+			payload["tool_name"] = "Bash"
+			if normalized, err := json.Marshal(payload); err == nil {
+				return normalized
+			}
+		}
+		return raw
+	}
+	cmdText, hasCmd := payload["command"].(string)
+	if !hasCmd || cmdText == "" {
+		return raw
+	}
+	cwd, _ := payload["cwd"].(string)
+	if cwd == "" {
+		cwd = defaultCwd
+	}
+	normalized, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"tool_input":      map[string]any{"command": cmdText},
+		"cwd":             cwd,
+	})
+	if err != nil {
+		return raw
+	}
+	return normalized
+}
+
+func cursorPermissionResponse(permission, reason string) daemon.Response {
+	if reason == "" {
+		reason = "Blocked by hook."
+	}
+	encoded, _ := json.Marshal(map[string]any{
+		"permission":    permission,
+		"user_message":  reason,
+		"agent_message": reason,
+	})
+	return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+}
+
+func formatCursorResponse(res dispatch.HookResult) daemon.Response {
+	if res.ExitCode == 2 {
+		return cursorPermissionResponse("deny", strings.TrimSpace(res.Stderr))
+	}
+	trimmed := strings.TrimSpace(res.Stdout)
+	if strings.HasPrefix(trimmed, "{") {
+		var parsed map[string]any
+		if json.Unmarshal([]byte(trimmed), &parsed) == nil {
+			if decision, _ := parsed["decision"].(string); decision == "block" || decision == "deny" {
+				reason, _ := parsed["reason"].(string)
+				return cursorPermissionResponse("deny", reason)
+			}
+			if spec, ok := parsed["hookSpecificOutput"].(map[string]any); ok {
+				decision, _ := spec["permissionDecision"].(string)
+				reason, _ := spec["permissionDecisionReason"].(string)
+				if decision == "deny" || decision == "ask" {
+					return cursorPermissionResponse(decision, reason)
+				}
+			}
+		}
+	}
 	return daemon.Response{
 		ExitCode: res.ExitCode,
 		Stdout:   res.Stdout,
