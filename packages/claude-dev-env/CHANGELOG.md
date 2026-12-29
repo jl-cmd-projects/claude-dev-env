@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.5...claude-dev-env-v8.234.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **unattended-adapter:** load every rule in background runs ([#3396](https://github.com/jl-cmd-projects/claude-dev-env/issues/3396)) ([f946be7](https://github.com/jl-cmd-projects/claude-dev-env/commit/f946be7d5de4d66fa53c621a9681d5d6114bcd97))
+
 ## [8.234.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.4...claude-dev-env-v8.234.5) (2026-12-28)
 
 
