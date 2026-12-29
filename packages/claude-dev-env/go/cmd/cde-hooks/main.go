@@ -214,13 +214,24 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		if err := fs.Parse(args[1:]); err != nil {
 			return 1
 		}
-		resp, err := daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
+		var (
+			resp daemon.Response
+			err  error
+		)
+		if args[0] == "stop" {
+			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
+		} else {
+			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		if resp.Stdout != "" {
 			_, _ = io.WriteString(stdout, resp.Stdout)
+		}
+		if resp.Stderr != "" {
+			_, _ = io.WriteString(stderr, resp.Stderr)
 		}
 		return resp.ExitCode
 	case "managed-hook":

@@ -293,6 +293,40 @@ func Call(stateDir string, req Request, timeout time.Duration) (Response, error)
 	return CallEndpoint(ep, req, timeout)
 }
 
+func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	ep, err := ReadEndpoint(stateDir)
+	if err != nil {
+		return Response{}, err
+	}
+	var waitExit func(time.Duration) error
+	var closeWatcher func()
+	if ep.PID > 0 && ep.PID != os.Getpid() {
+		waitExit, closeWatcher = openProcessWatcher(ep.PID)
+		if closeWatcher != nil {
+			defer closeWatcher()
+		}
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return Response{}, fmt.Errorf("timed out before sending stop request to daemon pid %d", ep.PID)
+	}
+	resp, err := CallEndpoint(ep, Request{Action: "stop"}, remaining)
+	if err != nil {
+		return Response{}, err
+	}
+	if resp.ExitCode != 0 || waitExit == nil {
+		return resp, nil
+	}
+	if waitErr := waitExit(time.Until(deadline)); waitErr != nil {
+		return resp, waitErr
+	}
+	return resp, nil
+}
+
 func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time.Duration) (Response, error) {
 	if resp, err := Call(stateDir, req, timeout); err == nil {
 		return resp, nil
