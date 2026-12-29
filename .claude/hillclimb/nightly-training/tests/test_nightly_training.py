@@ -335,3 +335,41 @@ def test_parse_stream_json_and_prompt_sanitization() -> None:
     assert "test_hooks.py" not in prompt
     assert is_test_path("packages/claude-dev-env/hooks/test_foo.py")
     assert is_production_code_path("packages/claude-dev-env/hooks/foo.py")
+
+
+def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
+    from setup_host import certify_split, check_prerequisites, main as setup_main
+
+    prereqs = check_prerequisites(require_claude_auth=False, require_docker=False)
+    assert prereqs["ready"] is True
+
+    repo = _build_synthetic_repo(tmp_path)
+    data_dir = tmp_path / "host-data"
+    rc = setup_main(
+        [
+            "--repo-root",
+            str(repo),
+            "--data-dir",
+            str(data_dir),
+            "--cutoff-date",
+            "2026-12-10T00:00:00Z",
+            "--skip-docker",
+            "--skip-auth-check",
+            "--certify-workers",
+            "2",
+        ]
+    )
+    assert rc == 0
+    train_cert = json.loads((data_dir / "sealed-tasks" / "train_tasks" / "certified_manifest.json").read_text())
+    holdout_cert = json.loads((data_dir / "sealed-tasks" / "holdout_vault" / "certified_manifest.json").read_text())
+    assert train_cert["task_ids"] == ["pr-101"]
+    assert holdout_cert["task_ids"] == ["pr-202"]
+
+    second_pass = certify_split(
+        repo,
+        data_dir / "sealed-tasks" / "train_tasks",
+        data_dir / "sealed-tasks" / "grader_vault" / "train",
+    )
+    assert second_pass["checked_now"] == 0
+    assert second_pass["cached_certified"] == 1
+

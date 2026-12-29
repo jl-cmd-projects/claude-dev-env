@@ -81,8 +81,10 @@ def append_decision_row(
 
 
 def load_train_tasks(train_tasks_dir: Path, limit: int | None = None) -> list[TaskSpec]:
-    """Load public training TaskSpecs in manifest order."""
-    manifest = json.loads((train_tasks_dir / "manifest.json").read_text(encoding="utf-8"))
+    """Load public training TaskSpecs in manifest order, preferring certified tasks."""
+    certified_path = train_tasks_dir / "certified_manifest.json"
+    manifest_path = certified_path if certified_path.is_file() else (train_tasks_dir / "manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("split") != "train":
         raise ValueError(f"Refusing non-train manifest in training loop: {manifest.get('split')}")
     task_ids = list(manifest["task_ids"])

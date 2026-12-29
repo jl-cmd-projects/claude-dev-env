@@ -20,7 +20,9 @@ from setup_config import bare_install_setup, current_default_setup
 
 def load_holdout_tasks(holdout_vault_dir: Path, limit: int | None = None) -> list[TaskSpec]:
     """Load sealed holdout tasks strictly from the separate holdout vault."""
-    manifest = json.loads((holdout_vault_dir / "manifest.json").read_text(encoding="utf-8"))
+    certified_path = holdout_vault_dir / "certified_manifest.json"
+    manifest_path = certified_path if certified_path.is_file() else (holdout_vault_dir / "manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("split") != "holdout":
         raise ValueError(f"Expected holdout manifest, got {manifest.get('split')}")
     task_ids = list(manifest["task_ids"])
