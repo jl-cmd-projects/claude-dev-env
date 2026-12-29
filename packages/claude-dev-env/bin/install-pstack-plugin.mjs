@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
 import { SETTINGS_FILE_NAME } from './install-constants.mjs';
@@ -545,13 +545,13 @@ const ORPHANED_VERSION_MARKER = '.orphaned_at';
  * @param {string|undefined} versionsDirectory The plugin's cache directory.
  * @returns {string[]} The version directories removed.
  */
-export function removeOrphanedPluginVersions(versionsDirectory) {
+export function removeOrphanedPluginVersions(versionsDirectory, onlyOrphaned = true) {
     if (!versionsDirectory || !existsSync(versionsDirectory)) return [];
     const removedPaths = [];
     for (const versionName of readdirSync(versionsDirectory)) {
         const versionPath = join(versionsDirectory, versionName);
-        if (!existsSync(join(versionPath, ORPHANED_VERSION_MARKER))) continue;
-        rmSync(versionPath, { recursive: true, force: true });
+        if (onlyOrphaned && !existsSync(join(versionPath, ORPHANED_VERSION_MARKER))) continue;
+        rmSync(versionPath, { recursive: true, force: true, maxRetries: 3 });
         removedPaths.push(versionPath);
     }
     return removedPaths;
@@ -617,14 +617,20 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
 
 const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json');
 
-function installedPluginEntries(claudeRoot, pluginIdentifier) {
-    let installedPlugins;
+function readInstalledPluginsRegistry(claudeRoot) {
+    const registryPath = join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH);
+    if (!existsSync(registryPath)) return null;
     try {
-        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
+        const parsedText = readFileSync(registryPath, 'utf8');
+        const parsed = JSON.parse(parsedText);
+        return isPlainObject(parsed) && isPlainObject(parsed.plugins) ? { registryPath, parsedText, parsed } : null;
     } catch {
-        return [];
+        return null;
     }
-    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
+}
+
+function installedPluginEntries(claudeRoot, pluginIdentifier) {
+    const allEntries = readInstalledPluginsRegistry(claudeRoot)?.parsed.plugins[pluginIdentifier];
     return Array.isArray(allEntries) ? allEntries : [];
 }
 
@@ -940,21 +946,128 @@ export function installMarketplacePlugins(allSpecs, options = {}, dependencies =
     return { status, hosts: hostOutcomes, warning: warnings.join(' ') || null, restartNotice: notice };
 }
 
+function deduplicatedRegistryEntries(rawEntries) {
+    if (!Array.isArray(rawEntries)) return [];
+    const seenKeys = new Set();
+    const entries = [];
+    for (const eachEntry of rawEntries) {
+        if (!isPlainObject(eachEntry)) continue;
+        const scope = typeof eachEntry.scope === 'string' && eachEntry.scope ? eachEntry.scope : 'user';
+        const projectPath = typeof eachEntry.projectPath === 'string' ? eachEntry.projectPath : '';
+        const dedupKey = `${scope}\0${projectPath}`;
+        if (seenKeys.has(dedupKey)) continue;
+        seenKeys.add(dedupKey);
+        entries.push({ scope, projectPath });
+    }
+    return entries;
+}
+
+function pruneDeadRegistryEntries(claudeRoot, pluginIdentifier, deadEntries) {
+    const registry = readInstalledPluginsRegistry(claudeRoot);
+    if (!registry) return;
+    const currentEntries = registry.parsed.plugins[pluginIdentifier];
+    if (!Array.isArray(currentEntries)) return;
+    const remainingEntries = currentEntries.filter(
+        eachEntry => !deadEntries.some(
+            dead => dead.scope === (typeof eachEntry?.scope === 'string' && eachEntry.scope ? eachEntry.scope : 'user')
+                && dead.projectPath === (typeof eachEntry?.projectPath === 'string' ? eachEntry.projectPath : ''),
+        ),
+    );
+    if (remainingEntries.length === currentEntries.length) return;
+    if (remainingEntries.length === 0) {
+        delete registry.parsed.plugins[pluginIdentifier];
+    } else {
+        registry.parsed.plugins[pluginIdentifier] = remainingEntries;
+    }
+    const indentation = hostConfigurationIndent(registry.parsedText, '  ');
+    writeFileAtomically(registry.registryPath, JSON.stringify(registry.parsed, null, indentation) + '\n');
+}
+
+function pruneRetiredEnabledPlugin(claudeRoot, pluginIdentifier) {
+    const settingsPath = join(claudeRoot, SETTINGS_FILE_NAME);
+    if (!existsSync(settingsPath)) return false;
+    try {
+        const settingsText = readClaudeSettingsText(settingsPath);
+        const settings = loadClaudeSettingsObject(settingsPath, settingsText);
+        if (!isPlainObject(settings.enabledPlugins) || !Object.hasOwn(settings.enabledPlugins, pluginIdentifier)) {
+            return false;
+        }
+        delete settings.enabledPlugins[pluginIdentifier];
+        writeFileAtomically(settingsPath, JSON.stringify(settings, null, hostConfigurationIndent(settingsText, '    ')) + '\n');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function clearVersionsDirectory(versionsDirectory, onlyOrphaned) {
+    const removedPaths = removeOrphanedPluginVersions(versionsDirectory, onlyOrphaned);
+    if ((removedPaths.length > 0 || !onlyOrphaned) && existsSync(versionsDirectory) && readdirSync(versionsDirectory).length === 0) {
+        rmSync(versionsDirectory, { recursive: true, force: true, maxRetries: 3 });
+    }
+    return removedPaths;
+}
+
+function runProjectScopedUninstall(executable, commandArguments, commandEnvironment, projectPath, runCommand) {
+    const outcome = runCommand(executable, commandArguments, { environment: commandEnvironment, cwd: projectPath });
+    if (outcome.status === 0 && !outcome.error) return outcome;
+    let canonicalPath = projectPath;
+    try {
+        canonicalPath = (realpathSync.native || realpathSync)(projectPath);
+    } catch {}
+    if (canonicalPath === projectPath || !/not installed in (?:project|local) scope/i.test(commandFailureDetail(outcome))) {
+        return outcome;
+    }
+    return runCommand(executable, commandArguments, { environment: commandEnvironment, cwd: canonicalPath });
+}
+
+function uninstallRecordedEntries(entries, pluginIdentifier, executable, uninstallVerb, claudeRoot, runCommand) {
+    const commandEnvironment = { [HOST_DEFINITIONS.claude.homeVariable]: claudeRoot };
+    const deadEntries = [];
+    const failedDetails = [];
+    let isHostAbsent = false;
+    for (const eachEntry of entries) {
+        const isScopedProject = eachEntry.scope === 'project' || eachEntry.scope === 'local';
+        if (isScopedProject && (!eachEntry.projectPath || !existsSync(eachEntry.projectPath))) {
+            deadEntries.push(eachEntry);
+            continue;
+        }
+        const commandArguments = eachEntry.scope === 'user'
+            ? ['plugin', uninstallVerb, pluginIdentifier]
+            : ['plugin', uninstallVerb, pluginIdentifier, '--scope', eachEntry.scope];
+        const outcome = isScopedProject
+            ? runProjectScopedUninstall(executable, commandArguments, commandEnvironment, eachEntry.projectPath, runCommand)
+            : runCommand(executable, commandArguments, { environment: commandEnvironment });
+        if (namesAnAbsentCommand(outcome)) {
+            isHostAbsent = true;
+            break;
+        }
+        if (outcome.status !== 0 || outcome.error) {
+            failedDetails.push(commandFailureDetail(outcome));
+        }
+    }
+    if (!isHostAbsent && deadEntries.length > 0) {
+        pruneDeadRegistryEntries(claudeRoot, pluginIdentifier, deadEntries);
+    }
+    return { isHostAbsent, failedDetails };
+}
+
 /**
  * Uninstall each retired plugin a Claude home still holds.
  *
- * A home holds a retired plugin when its plugin cache folder holds a version.
- * For each such plugin the step runs `claude plugin uninstall`, deletes the
- * cached versions Claude Code marked as orphaned, and deletes the plugin
- * folder once no version is left. A home with no cached version runs no
- * command, so a fresh install and a second update both leave the home as it
- * stands. A missing `claude` command skips the step. A failed
- * uninstall is recorded in `failedRemovals` with its detail, and its cached
- * versions stay on disk.
+ * When `installed_plugins.json` is readable, each recorded scope entry is
+ * uninstalled in its own scope and project folder, dead project-folder records
+ * are pruned from the registry, and leftover cache folders with no remaining
+ * registry entry are deleted without calling the CLI. When `installed_plugins.json`
+ * is absent or unreadable, a home with non-orphaned cached versions falls back
+ * to `claude plugin uninstall` and deletes orphaned versions afterward. When
+ * `options.pruneEnabledPlugins` is true and no registry entry remains, the
+ * retired plugin key is also removed from `settings.json` `enabledPlugins`.
  *
  * @param {ReadonlyArray<{name: string, marketplaceName: string, pluginIdentifier: string}>} allRetiredSpecs The retired plugins.
  * @param {object} options Removal targets.
  * @param {string|undefined} options.claudeRoot The managed Claude root.
+ * @param {boolean} [options.pruneEnabledPlugins] Remove retired `enabledPlugins` keys from user `settings.json` when no install remains.
  * @param {Record<string, string|undefined>} [options.environment] The process environment.
  * @param {object} [dependencies] Seams for the command runner.
  * @returns {{removedIdentifiers: string[], removedVersionPaths: string[], failedRemovals: Array<{pluginIdentifier: string, detail: string}>}} What the step removed and what it could not.
@@ -968,8 +1081,37 @@ export function removeRetiredMarketplacePlugins(allRetiredSpecs, options, depend
     const removedVersionPaths = [];
     const failedRemovals = [];
     if (!options.claudeRoot) return { removedIdentifiers, removedVersionPaths, failedRemovals };
+    const registry = readInstalledPluginsRegistry(options.claudeRoot);
     for (const eachSpec of allRetiredSpecs) {
         const versionsDirectory = hostDefinition.orphanedVersionsDirectory(options.claudeRoot, eachSpec);
+        if (registry) {
+            const entries = deduplicatedRegistryEntries(registry.parsed.plugins[eachSpec.pluginIdentifier]);
+            if (entries.length === 0) {
+                const removedCache = clearVersionsDirectory(versionsDirectory, false);
+                removedVersionPaths.push(...removedCache);
+                const removedSetting = options.pruneEnabledPlugins
+                    ? pruneRetiredEnabledPlugin(options.claudeRoot, eachSpec.pluginIdentifier)
+                    : false;
+                if (removedCache.length > 0 || removedSetting) removedIdentifiers.push(eachSpec.pluginIdentifier);
+                continue;
+            }
+            const { isHostAbsent, failedDetails } = uninstallRecordedEntries(
+                entries, eachSpec.pluginIdentifier, executable, hostDefinition.uninstallVerb, options.claudeRoot, runCommand,
+            );
+            if (isHostAbsent) break;
+            removedVersionPaths.push(...clearVersionsDirectory(versionsDirectory, true));
+            if (failedDetails.length > 0) {
+                failedRemovals.push({ pluginIdentifier: eachSpec.pluginIdentifier, detail: failedDetails.join('; ') });
+                continue;
+            }
+            removedIdentifiers.push(eachSpec.pluginIdentifier);
+            if (installedPluginEntries(options.claudeRoot, eachSpec.pluginIdentifier).length === 0) {
+                removedVersionPaths.push(...clearVersionsDirectory(versionsDirectory, false));
+                if (options.pruneEnabledPlugins) pruneRetiredEnabledPlugin(options.claudeRoot, eachSpec.pluginIdentifier);
+            }
+            continue;
+        }
+        removedVersionPaths.push(...clearVersionsDirectory(versionsDirectory, true));
         if (!existsSync(versionsDirectory) || readdirSync(versionsDirectory).length === 0) continue;
         const outcome = runCommand(
             executable,
@@ -978,13 +1120,11 @@ export function removeRetiredMarketplacePlugins(allRetiredSpecs, options, depend
         );
         if (namesAnAbsentCommand(outcome)) break;
         if (outcome.status !== 0 || outcome.error) {
-            const detail = commandFailureDetail(outcome);
-            failedRemovals.push({ pluginIdentifier: eachSpec.pluginIdentifier, detail });
+            failedRemovals.push({ pluginIdentifier: eachSpec.pluginIdentifier, detail: commandFailureDetail(outcome) });
             continue;
         }
         removedIdentifiers.push(eachSpec.pluginIdentifier);
-        removedVersionPaths.push(...removeOrphanedPluginVersions(versionsDirectory));
-        if (readdirSync(versionsDirectory).length === 0) rmSync(versionsDirectory, { recursive: true, force: true });
+        removedVersionPaths.push(...clearVersionsDirectory(versionsDirectory, true));
     }
     return { removedIdentifiers, removedVersionPaths, failedRemovals };
 }

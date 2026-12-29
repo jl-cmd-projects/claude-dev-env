@@ -4292,3 +4292,54 @@ test('install reports that global git hook shims chain an opted-in repository .g
     );
     assert.match(installedShim, /_chain_repository_hook/);
 });
+
+test('a full install uninstalls project-scoped retired plugins and prunes retired enabledPlugins entries', t => {
+    const sandbox = pstackPluginSandbox(t);
+    const claudeRoot = join(sandbox.homeDirectory, '.claude');
+    const projectDirectory = join(sandbox.homeDirectory, 'my-project');
+    const htmlPlanCache = join(claudeRoot, 'plugins', 'cache', 'claude-community', 'html-plan', '1.0.0');
+    const leftoverDeepenCache = join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'deepen-first-prompt', '0.1.0');
+    mkdirSync(projectDirectory, { recursive: true });
+    mkdirSync(htmlPlanCache, { recursive: true });
+    mkdirSync(leftoverDeepenCache, { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins'), { recursive: true });
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: {
+            'html-plan@claude-community': [
+                { scope: 'project', projectPath: projectDirectory, installPath: htmlPlanCache, version: '1.0.0' },
+            ],
+        },
+    }));
+    writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
+        enabledPlugins: {
+            'deepen-first-prompt@claude-dev-env': true,
+            'keep@other': true,
+        },
+    }, null, 2));
+
+    const installerOutput = runPstackInstaller(
+        sandbox.homeDirectory,
+        [
+            '--no-pstack',
+            '--no-deepstack',
+            '--no-pele',
+            '--no-usage-wrapup',
+            '--no-subagent-models',
+            '--no-session-strip',
+            '--no-security-guidance',
+            '--no-ibelick-skills',
+        ],
+        sandbox.environment,
+    );
+
+    assert.deepEqual(sandbox.recordedCommands(), [
+        'claude plugin uninstall html-plan@claude-community --scope project',
+    ]);
+    assert.match(installerOutput, /Retired plugin uninstalled: html-plan@claude-community/);
+    assert.match(installerOutput, /Retired plugin uninstalled: deepen-first-prompt@claude-dev-env/);
+    assert.equal(existsSync(leftoverDeepenCache), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(claudeRoot, 'settings.json'), 'utf8')).enabledPlugins, {
+        'keep@other': true,
+    });
+});
