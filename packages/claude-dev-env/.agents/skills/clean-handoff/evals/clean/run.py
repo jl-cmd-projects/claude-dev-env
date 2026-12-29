@@ -59,11 +59,11 @@ def prompt(case: dict, instructions: str) -> str:
     )
 
 
-def _write_handoff(case: dict, instructions: str) -> str:
+def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) -> str:
     with tempfile.TemporaryDirectory() as workspace:
         reply_path = Path(workspace) / "reply.md"
         subprocess.run(
-            ["codex", *ALL_CODEX_ARGUMENTS, "--output-last-message", str(reply_path)],
+            [*all_codex_words, *ALL_CODEX_ARGUMENTS, "--output-last-message", str(reply_path)],
             input=prompt(case, instructions),
             cwd=workspace,
             capture_output=True,
@@ -75,10 +75,12 @@ def _write_handoff(case: dict, instructions: str) -> str:
         return reply_path.read_text(encoding="utf-8")
 
 
-def _fresh_handoffs(all_cases: list[dict], instructions: str) -> dict[str, str]:
+def _fresh_handoffs(
+    all_cases: list[dict], instructions: str, all_codex_words: list[str]
+) -> dict[str, str]:
     with ThreadPoolExecutor(WORKER_COUNT) as pool:
         all_handoffs = pool.map(
-            lambda each_case: _write_handoff(each_case, instructions), all_cases
+            lambda each_case: _write_handoff(each_case, instructions, all_codex_words), all_cases
         )
         return {
             each_case["id"]: each_handoff
@@ -115,6 +117,7 @@ def main() -> int:
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--plain", action="store_true", help="leave the skill out")
     parser.add_argument("--skill", type=Path, default=SKILL_PATH)
+    parser.add_argument("--codex", nargs="+", default=["codex"])
     settings = parser.parse_args()
     all_cases = json.loads(CASES_PATH.read_text(encoding="utf-8-sig"))
     if settings.live:
@@ -122,7 +125,7 @@ def main() -> int:
             PLAIN_REQUEST if settings.plain else skill_text(settings.skill)
         )
         settings.responses.write_text(
-            json.dumps(_fresh_handoffs(all_cases, instructions), indent=JSON_INDENT)
+            json.dumps(_fresh_handoffs(all_cases, instructions, settings.codex), indent=JSON_INDENT)
             + "\n",
             encoding="utf-8",
         )
