@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git nodejs npm ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir pytest
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_INDEX=1 \
+    NPM_CONFIG_OFFLINE=true \
+    GIT_TERMINAL_PROMPT=0
+
+WORKDIR /workspace
