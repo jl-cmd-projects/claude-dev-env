@@ -518,7 +518,13 @@ func normalizeCursorPayload(raw []byte, defaultCwd string) []byte {
 	if json.Unmarshal(raw, &payload) != nil || payload == nil {
 		return raw
 	}
-	if _, hasToolName := payload["tool_name"].(string); hasToolName {
+	if toolName, hasToolName := payload["tool_name"].(string); hasToolName {
+		if toolName == "Shell" {
+			payload["tool_name"] = "Bash"
+			if normalized, err := json.Marshal(payload); err == nil {
+				return normalized
+			}
+		}
 		return raw
 	}
 	cmdText, hasCmd := payload["command"].(string)
@@ -541,34 +547,36 @@ func normalizeCursorPayload(raw []byte, defaultCwd string) []byte {
 	return normalized
 }
 
+func cursorPermissionResponse(permission, reason string) daemon.Response {
+	if reason == "" {
+		reason = "Blocked by hook."
+	}
+	encoded, _ := json.Marshal(map[string]any{
+		"permission":    permission,
+		"user_message":  reason,
+		"agent_message": reason,
+	})
+	return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+}
+
 func formatCursorResponse(res dispatch.HookResult) daemon.Response {
 	if res.ExitCode == 2 {
-		reason := strings.TrimSpace(res.Stderr)
-		if reason == "" {
-			reason = "Blocked by hook."
-		}
-		encoded, _ := json.Marshal(map[string]any{
-			"permission":    "deny",
-			"user_message":  reason,
-			"agent_message": reason,
-		})
-		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+		return cursorPermissionResponse("deny", strings.TrimSpace(res.Stderr))
 	}
 	trimmed := strings.TrimSpace(res.Stdout)
 	if strings.HasPrefix(trimmed, "{") {
 		var parsed map[string]any
 		if json.Unmarshal([]byte(trimmed), &parsed) == nil {
-			if spec, ok := parsed["hookSpecificOutput"].(map[string]any); ok && spec["permissionDecision"] == "deny" {
+			if spec, ok := parsed["hookSpecificOutput"].(map[string]any); ok {
+				decision, _ := spec["permissionDecision"].(string)
 				reason, _ := spec["permissionDecisionReason"].(string)
-				if reason == "" {
-					reason = "Blocked by hook."
+				if decision == "deny" || decision == "ask" {
+					return cursorPermissionResponse(decision, reason)
 				}
-				encoded, _ := json.Marshal(map[string]any{
-					"permission":    "deny",
-					"user_message":  reason,
-					"agent_message": reason,
-				})
-				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+			}
+			if decision, _ := parsed["decision"].(string); decision == "block" || decision == "deny" {
+				reason, _ := parsed["reason"].(string)
+				return cursorPermissionResponse("deny", reason)
 			}
 		}
 	}

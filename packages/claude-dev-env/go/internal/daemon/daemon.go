@@ -340,8 +340,8 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 }
 
 func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time.Duration) (Response, error) {
-	if resp, err := Call(stateDir, req, timeout); err == nil {
-		return resp, nil
+	if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
+		return resp, err
 	}
 	if binaryPath == "" {
 		exe, err := os.Executable()
@@ -355,8 +355,8 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if resp, err := Call(stateDir, req, timeout); err == nil {
-			return resp, nil
+		if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
+			return resp, err
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

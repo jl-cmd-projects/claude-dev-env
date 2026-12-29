@@ -294,9 +294,21 @@ func TestCursorNativePayloadAndDenyFormat(t *testing.T) {
 	if !strings.Contains(string(normalized), `"tool_name":"Bash"`) || !strings.Contains(string(normalized), `"git push --force origin main"`) {
 		t.Fatalf("unexpected normalized cursor payload: %s", normalized)
 	}
+	shellMapped := normalizeCursorPayload([]byte(`{"tool_name":"Shell","tool_input":{"command":"rm -rf ~"}}`), "/default")
+	if !strings.Contains(string(shellMapped), `"tool_name":"Bash"`) {
+		t.Fatalf("expected Cursor Shell mapped to Bash: %s", shellMapped)
+	}
 	res := formatCursorResponse(denyTestResult("blocked force push"))
 	if res.ExitCode != 0 || !strings.Contains(res.Stdout, `"permission":"deny"`) || !strings.Contains(res.Stdout, `"blocked force push"`) {
 		t.Fatalf("unexpected cursor deny response: %+v", res)
+	}
+	blockRes := formatCursorResponse(dispatch.HookResult{ExitCode: 0, Stdout: `{"decision":"block","reason":"nope"}`})
+	if !strings.Contains(blockRes.Stdout, `"permission":"deny"`) || !strings.Contains(blockRes.Stdout, `"nope"`) {
+		t.Fatalf("unexpected cursor block translation: %+v", blockRes)
+	}
+	askRes := formatCursorResponse(dispatch.HookResult{ExitCode: 0, Stdout: `{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"confirm?"}}`})
+	if !strings.Contains(askRes.Stdout, `"permission":"ask"`) || !strings.Contains(askRes.Stdout, `"confirm?"`) {
+		t.Fatalf("unexpected cursor ask translation: %+v", askRes)
 	}
 }
 

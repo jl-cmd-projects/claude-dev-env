@@ -61,7 +61,7 @@ export function managedHookCommand({ binary, eventType, sourceCommand, pythonCom
     return withNativeHookFallback(binary, policy, pythonCommand, quotePath);
 }
 
-const QUOTED_TOKEN = String.raw`(?:(?:"[^"]*"|'[^']*')(?:\\'|\\?['"^%]*)*(?:"[^"]*"|'[^']*')*|\S+)`;
+const QUOTED_TOKEN = String.raw`(?:"[^"]*"(?:\^%"[^"]*")*|'[^']*'(?:\\''[^']*')*|[^\s;&|]+)`;
 
 function makeDaemonCommandPattern(runtimes) {
     const rtGroup = runtimes.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
@@ -130,7 +130,7 @@ export function wireDaemonHooks(configuration, {
 export function cursorDaemonHooks({ binary, configDir, hooksDir, formatPath }) {
     if (!binary?.path) return {};
     const makeEntry = event => ({
-        command: daemonCallCommand({ binary, runtime: 'cursor', event, configDir, hooksDir, formatPath }),
+        command: `${daemonCallCommand({ binary, runtime: 'cursor', event, configDir, hooksDir, formatPath })} --timeout 30`,
         timeout: 30,
     });
     return {

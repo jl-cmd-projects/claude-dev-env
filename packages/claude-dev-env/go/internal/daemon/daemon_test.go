@@ -174,3 +174,36 @@ func TestOpenProcessWatcherReportsTimeoutAndExit(t *testing.T) {
 		t.Fatalf("expected nil error after process exited, got %v", err)
 	}
 }
+
+func TestEnsureAndCallDoesNotRetryAfterRequestSent(t *testing.T) {
+	stateDir := t.TempDir()
+	calls := 0
+	srv := &Server{
+		StateDir:    stateDir,
+		UseTCP:      true,
+		IdleTimeout: 5 * time.Second,
+		Handler: func(req Request) Response {
+			calls++
+			time.Sleep(150 * time.Millisecond)
+			return Response{ExitCode: 0, Stdout: "late\n"}
+		},
+	}
+	if _, err := srv.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve() }()
+	defer func() {
+		srv.Stop()
+		<-done
+	}()
+
+	_, err := EnsureAndCall(stateDir, "/nonexistent/cde-hooks", Request{Runtime: "claude", Event: "PreToolUse"}, 40*time.Millisecond)
+	if !WasRequestSent(err) {
+		t.Fatalf("expected WasRequestSent error, got %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if calls != 1 {
+		t.Fatalf("expected exactly 1 server execution, got %d", calls)
+	}
+}
