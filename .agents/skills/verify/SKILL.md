@@ -41,6 +41,8 @@ For a change to what a mod draws above the message box, follow the [mod-in-deskt
 
 For a change to the babysit gate or its registration, run `verify-babysit-handover.mjs run`. It drives live Opus sessions on the signed-in plan, with and without the gate.
 
+For a pull request side-by-side behavioral and visual diff against `origin/main`, run `python3 packages/claude-dev-env/scripts/change_witness.py --repo . --base origin/main --head HEAD --request "<title and body>"` per [Change witness](features/change-witness.md).
+
 For other changes, use the matching file in [features](features/README.md). Exercise each changed feature before you verify.
 
 ## Policy linter
