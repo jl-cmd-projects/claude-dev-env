@@ -62,6 +62,10 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         assert.equal(JSON.parse(antigravityForcePush.stdout).decision, 'deny');
     } finally {
         spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
-        rmSync(sandboxDir, { recursive: true, force: true });
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+            const probe = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
+            if (probe.status !== 0) break;
+        }
+        rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
 });
