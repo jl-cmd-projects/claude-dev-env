@@ -303,6 +303,19 @@ def evaluate_pair(
     )
 
 
+def _evaluate_holdout_verdict(
+    all_baseline_outcomes: Sequence[TrialOutcome],
+    all_candidate_outcomes: Sequence[TrialOutcome],
+    target_gain_ratio: Decimal,
+) -> PairedVerdict:
+    return evaluate_pair(
+        all_baseline_outcomes,
+        all_candidate_outcomes,
+        min_pairs=1,
+        min_gain_ratio=target_gain_ratio,
+    )
+
+
 def evaluate_holdout_target(
     all_baseline_outcomes: Sequence[TrialOutcome],
     all_candidate_outcomes: Sequence[TrialOutcome],
@@ -319,11 +332,10 @@ def evaluate_holdout_target(
     Returns:
         Dictionary containing ``goal_met``, per-pass costs, and serialized verdict.
     """
-    verdict = evaluate_pair(
+    verdict = _evaluate_holdout_verdict(
         all_baseline_outcomes,
         all_candidate_outcomes,
-        min_pairs=1,
-        min_gain_ratio=target_gain_ratio,
+        target_gain_ratio,
     )
     passes_non_inferior = verdict.candidate_passes >= verdict.baseline_passes
     cost_per_pass_base = (

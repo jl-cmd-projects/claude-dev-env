@@ -631,6 +631,42 @@ def _handle_control_command(parsed_args: argparse.Namespace) -> dict[str, object
     return None
 
 
+def _execute_training_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
+    run_model = parsed_args.model or MODEL_OPUS
+    run_effort: ReasoningEffort = parsed_args.effort or "high"
+    executor = ClaudeCodeExecutor(
+        parsed_args.repo_root,
+        parsed_args.train_vault_dir,
+        docker_image=parsed_args.docker_image,
+        account_broker_script=parsed_args.account_broker,
+    )
+    if parsed_args.baseline_only:
+        return run_baseline_only(
+            parsed_args.repo_root,
+            parsed_args.train_tasks_dir,
+            parsed_args.state_dir,
+            executor,
+            pairs_per_verdict=parsed_args.pairs_per_verdict,
+            model=run_model,
+            reasoning_effort=run_effort,
+            max_spend_per_account_usd=parsed_args.max_spend_per_account_usd,
+            max_total_spend_usd=parsed_args.max_total_spend_usd,
+        )
+    return run_nightly_session(
+        parsed_args.repo_root,
+        parsed_args.train_tasks_dir,
+        parsed_args.state_dir,
+        executor,
+        pairs_per_verdict=parsed_args.pairs_per_verdict,
+        min_pairs=parsed_args.min_pairs,
+        max_verdicts=parsed_args.max_verdicts,
+        max_spend_per_account_usd=parsed_args.max_spend_per_account_usd,
+        max_total_spend_usd=parsed_args.max_total_spend_usd,
+        model=run_model,
+        reasoning_effort=run_effort,
+    )
+
+
 def main(all_argv: list[str]) -> int:
     """CLI entry point for nightly training sessions and pause/resume/reaction control.
 
@@ -656,41 +692,7 @@ def main(all_argv: list[str]) -> int:
             "--repo-root, --train-tasks-dir, and --train-vault-dir are required for training runs"
         )
 
-    run_model = parsed_args.model or MODEL_OPUS
-    run_effort: ReasoningEffort = parsed_args.effort or "high"
-    executor = ClaudeCodeExecutor(
-        parsed_args.repo_root,
-        parsed_args.train_vault_dir,
-        docker_image=parsed_args.docker_image,
-        account_broker_script=parsed_args.account_broker,
-    )
-    if parsed_args.baseline_only:
-        summary = run_baseline_only(
-            parsed_args.repo_root,
-            parsed_args.train_tasks_dir,
-            parsed_args.state_dir,
-            executor,
-            pairs_per_verdict=parsed_args.pairs_per_verdict,
-            model=run_model,
-            reasoning_effort=run_effort,
-            max_spend_per_account_usd=parsed_args.max_spend_per_account_usd,
-            max_total_spend_usd=parsed_args.max_total_spend_usd,
-        )
-    else:
-        summary = run_nightly_session(
-            parsed_args.repo_root,
-            parsed_args.train_tasks_dir,
-            parsed_args.state_dir,
-            executor,
-            pairs_per_verdict=parsed_args.pairs_per_verdict,
-            min_pairs=parsed_args.min_pairs,
-            max_verdicts=parsed_args.max_verdicts,
-            max_spend_per_account_usd=parsed_args.max_spend_per_account_usd,
-            max_total_spend_usd=parsed_args.max_total_spend_usd,
-            model=run_model,
-            reasoning_effort=run_effort,
-        )
-    emit_json_stdout(summary)
+    emit_json_stdout(_execute_training_cli(parsed_args))
     return 0
 
 

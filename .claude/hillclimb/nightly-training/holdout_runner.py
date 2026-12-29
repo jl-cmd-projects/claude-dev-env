@@ -117,6 +117,27 @@ def run_holdout_evaluation(
     return report
 
 
+def _run_holdout_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
+    candidate = SetupConfig.from_dict(
+        json.loads(parsed_args.candidate_config.read_text(encoding="utf-8"))
+    )
+    executor = ClaudeCodeExecutor(
+        parsed_args.repo_root,
+        parsed_args.holdout_vault_dir,
+        docker_image=parsed_args.docker_image,
+        account_broker_script=parsed_args.account_broker,
+    )
+    return run_holdout_evaluation(
+        parsed_args.repo_root,
+        parsed_args.holdout_vault_dir,
+        candidate,
+        parsed_args.out_dir,
+        executor,
+        target_gain_ratio=parsed_args.target_gain,
+        limit=parsed_args.limit,
+    )
+
+
 def main(all_argv: list[str]) -> int:
     """CLI entry point to evaluate a winning setup on sealed holdout specs.
 
@@ -139,24 +160,7 @@ def main(all_argv: list[str]) -> int:
     parser.add_argument("--account-broker", type=Path, default=None)
     parsed_args = parser.parse_args(all_argv)
 
-    candidate = SetupConfig.from_dict(
-        json.loads(parsed_args.candidate_config.read_text(encoding="utf-8"))
-    )
-    executor = ClaudeCodeExecutor(
-        parsed_args.repo_root,
-        parsed_args.holdout_vault_dir,
-        docker_image=parsed_args.docker_image,
-        account_broker_script=parsed_args.account_broker,
-    )
-    report = run_holdout_evaluation(
-        parsed_args.repo_root,
-        parsed_args.holdout_vault_dir,
-        candidate,
-        parsed_args.out_dir,
-        executor,
-        target_gain_ratio=parsed_args.target_gain,
-        limit=parsed_args.limit,
-    )
+    report = _run_holdout_cli(parsed_args)
     emit_json_stdout(report)
     return 0 if report["vs_current_default"]["goal_met"] else 1
 

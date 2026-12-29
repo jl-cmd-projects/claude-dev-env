@@ -479,6 +479,15 @@ def harvest_tasks(
     }
 
 
+def _run_harvest_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
+    return harvest_tasks(
+        parsed_args.repo_root,
+        parsed_args.out_dir,
+        parsed_args.cutoff_date,
+        limit=parsed_args.limit,
+    )
+
+
 def main(all_argv: list[str]) -> int:
     """CLI entry point to harvest merged fix commits into sealed task vaults.
 
@@ -512,12 +521,7 @@ def main(all_argv: list[str]) -> int:
         help="Optional maximum number of tasks to harvest.",
     )
     parsed_args = parser.parse_args(all_argv)
-    summary = harvest_tasks(
-        parsed_args.repo_root,
-        parsed_args.out_dir,
-        parsed_args.cutoff_date,
-        limit=parsed_args.limit,
-    )
+    summary = _run_harvest_cli(parsed_args)
     emit_json_stdout(summary)
     return 0
 

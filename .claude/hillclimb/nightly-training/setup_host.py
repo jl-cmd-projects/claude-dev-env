@@ -337,6 +337,31 @@ def _harvest_and_certify(
     }
 
 
+def _execute_host_setup(parsed_args: argparse.Namespace) -> tuple[int, dict[str, object]]:
+    prereqs = check_prerequisites(
+        should_require_claude_auth=not parsed_args.skip_auth_check,
+        should_require_docker=not parsed_args.skip_docker,
+    )
+    if not prereqs["ready"]:
+        return PREREQ_FAILURE_EXIT_CODE, {"step": "prerequisites", **prereqs}
+
+    is_docker_built = False
+    if not parsed_args.skip_docker:
+        is_ok, tail = build_task_docker_image(
+            parsed_args.repo_root, image_tag=parsed_args.docker_image
+        )
+        if not is_ok:
+            return DOCKER_BUILD_FAILURE_EXIT_CODE, {
+                "step": "docker_build",
+                "ok": False,
+                "tail": tail,
+            }
+        is_docker_built = True
+
+    image_for_cert = parsed_args.docker_image if is_docker_built else None
+    return 0, _harvest_and_certify(parsed_args, image_for_cert)
+
+
 def main(all_argv: list[str]) -> int:
     """CLI entry point to bootstrap, harvest, and certify sealed train and holdout splits.
 
@@ -347,27 +372,9 @@ def main(all_argv: list[str]) -> int:
         Zero on success, two on prerequisite failure, or three on Docker build failure.
     """
     parsed_args = _build_arg_parser().parse_args(all_argv)
-    prereqs = check_prerequisites(
-        should_require_claude_auth=not parsed_args.skip_auth_check,
-        should_require_docker=not parsed_args.skip_docker,
-    )
-    if not prereqs["ready"]:
-        emit_json_stdout({"step": "prerequisites", **prereqs})
-        return PREREQ_FAILURE_EXIT_CODE
-
-    is_docker_built = False
-    if not parsed_args.skip_docker:
-        is_ok, tail = build_task_docker_image(
-            parsed_args.repo_root, image_tag=parsed_args.docker_image
-        )
-        if not is_ok:
-            emit_json_stdout({"step": "docker_build", "ok": False, "tail": tail})
-            return DOCKER_BUILD_FAILURE_EXIT_CODE
-        is_docker_built = True
-
-    image_for_cert = parsed_args.docker_image if is_docker_built else None
-    emit_json_stdout(_harvest_and_certify(parsed_args, image_for_cert))
-    return 0
+    exit_code, payload = _execute_host_setup(parsed_args)
+    emit_json_stdout(payload)
+    return exit_code
 
 
 if __name__ == "__main__":
