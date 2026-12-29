@@ -30,7 +30,8 @@ import {
     writeAntigravitySkillsManifest,
 } from './skill-invocation-policy.mjs';
 import {
-    installNativeHookBinary, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
+    cursorDaemonHooks, installNativeHookBinary, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
+    wireDaemonHooks,
 } from './managed-native-hooks.mjs';
 import {
     MANAGED_PERMISSION_LIST_NAMES,
@@ -111,6 +112,7 @@ import {
     removeCursorAgentsGuidanceHooks,
     writeCursorAgentsGuidanceHooks,
 } from './cursor-agents-guidance.mjs';
+import { updateCursorHooksFile, withOwnedCursorHooks } from './cursor-native-hooks.mjs';
 import {
     installAntigravitySessionStripPlugin,
     removeAntigravityHooks,
@@ -695,6 +697,61 @@ function removeRetiredSessionContinuityHooks(hosts = ['claude', 'codex', 'cursor
  *
  * @returns {number} How many registrations this run removed.
  */
+function wireDaemonHookRegistrations(nativeHookBinary) {
+    const configurationPaths = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION);
+    const timeoutsByEvent = {
+        SessionStart: 1800,
+        UserPromptSubmit: 60,
+        PreToolUse: 120,
+        PostToolUse: 60,
+        Stop: 300,
+    };
+    const isUnder = (command, directory) => typeof command === 'string'
+        && command.replace(/\\/g, '/').includes(`${directory.replace(/\\/g, '/')}/`);
+    for (const host of ['claude', 'codex']) {
+        const configurationPath = configurationPaths[host];
+        if (!existsSync(configurationPath)) continue;
+        const configurationText = readFileSync(configurationPath, 'utf8');
+        if (!configurationText.trim()) continue;
+        const configuration = JSON.parse(configurationText);
+        const configDir = host === 'claude' ? CLAUDE_HOME : dirname(configurationPath);
+        const hooksDir = join(configDir, MANAGED_HOOKS_DIRECTORY_NAME);
+        const changed = wireDaemonHooks(configuration, {
+            binary: nativeHookBinary,
+            runtime: host,
+            configDir,
+            hooksDir,
+            formatPath: commandArgumentFromPath,
+            timeoutsByEvent,
+            isOwnedCommand: command => isUnder(command, hooksDir)
+                && (host !== 'codex' || (!command.includes('secret_input_gate.py') && !command.includes('pr_babysit_model_gate.py'))),
+        });
+        if (!changed) continue;
+        writeFileAtomically(
+            configurationPath,
+            JSON.stringify(configuration, null, hostConfigurationIndent(configurationText)) + '\n',
+        );
+        console.log(`  Native daemon: wired ${host} hooks in ${configurationPath}`);
+    }
+    const cursorDirectory = INSTALL_ROOT_RESOLUTION.cursorInstallDirectory;
+    if (cursorDirectory && existsSync(cursorDirectory)) {
+        const claudeHooksDirectory = join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME);
+        const isOwnedCursorDaemon = command => /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+call\s+cursor\s+/.test(command);
+        const cursorEntries = cursorDaemonHooks({
+            binary: nativeHookBinary,
+            configDir: CLAUDE_HOME,
+            hooksDir: claudeHooksDirectory,
+            formatPath: commandArgumentFromPath,
+        });
+        const cursorHooksPath = updateCursorHooksFile(
+            cursorDirectory,
+            configuration => withOwnedCursorHooks(configuration, isOwnedCursorDaemon, cursorEntries),
+            { createWhenMissing: true },
+        );
+        if (cursorHooksPath) console.log(`  Native daemon: wired cursor hooks in ${cursorHooksPath}`);
+    }
+}
+
 function removeNativeDispatchHookRegistrations() {
     const configurationPaths = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION);
     let totalRemovedCount = 0;
@@ -3734,6 +3791,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             totalHookGroups += groupCount;
             totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
         }
+        const useDaemonHooks = process.env.CDE_HOOKS_DAEMON === '1' && Boolean(nativeHookBinary?.path);
         if (!selectedGroups) {
             const antigravityHooksPath = writeAntigravityHooks({
                 antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
@@ -3742,6 +3800,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 pythonCommand,
                 formatPathArgument: commandArgumentFromPath,
                 nativeHookBinary,
+                useDaemon: useDaemonHooks,
             });
             if (antigravityHooksPath) {
                 console.log(`  \u2713 ${antigravityHooksPath} (Antigravity lifecycle hook bridge)`);
@@ -3751,7 +3810,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         console.log(`  Hook files: ${totalHooksCreated} new, ${totalHooksUpdated} updated`);
         summary.hookGroups = totalHookGroups;
         summary.codexHookGroups = totalCodexHookGroups;
-        if (!selectedGroups) summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
+        if (!selectedGroups) {
+            if (useDaemonHooks) {
+                wireDaemonHookRegistrations(nativeHookBinary);
+                summary.nativeDispatchHooksRemoved = 0;
+            } else {
+                summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
+            }
+        }
         console.log(`  Hook groups: ${totalHookGroups} merged into settings.json, ${totalCodexHookGroups} merged into hooks.json`);
         syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
         throwIfFault(FAULT_PHASES.AFTER_SETTINGS_WRITE);

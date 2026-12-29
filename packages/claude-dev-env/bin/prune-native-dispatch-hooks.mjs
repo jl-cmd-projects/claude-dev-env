@@ -1,4 +1,4 @@
-const NATIVE_DISPATCH_COMMAND_PATTERN = /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:claude|codex)\s+[A-Za-z]+\s*$/;
+const NATIVE_DISPATCH_COMMAND_PATTERN = /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:call\s+)?(?:claude|codex)\s+[A-Za-z]+(?:\s+--(?:config-dir|hooks-dir|state-dir|scope)\s+(?:"[^"]*"|'[^']*'|\S+))*\s*$/;
 
 /**
  * True when a hook command hands a whole Claude or Codex event to the native dispatcher.

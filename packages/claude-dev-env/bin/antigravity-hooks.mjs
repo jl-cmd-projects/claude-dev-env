@@ -10,7 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { withNativeHookFallback } from './managed-native-hooks.mjs';
+import { daemonCallCommand, withNativeHookFallback } from './managed-native-hooks.mjs';
 
 import {
     ANTIGRAVITY_HOOKS_ENTRY_NAME,
@@ -38,6 +38,16 @@ export function buildAntigravityHookEntry(options) {
     const bridgeScript = formatPath(join(options.scriptsDirectory, ANTIGRAVITY_HOOK_BRIDGE_SCRIPT_NAME));
     const claudeHomeArgument = formatPath(options.claudeHomeDirectory);
     const commandFor = eventName => {
+        if (options.useDaemon && options.nativeHookBinary?.path) {
+            return daemonCallCommand({
+                binary: options.nativeHookBinary,
+                runtime: 'antigravity',
+                event: eventName,
+                scope: 'global',
+                configDir: options.claudeHomeDirectory,
+                formatPath,
+            });
+        }
         const pythonBridge = `${pythonCommand} ${bridgeScript} --event ${eventName} --scope global --claude-home ${claudeHomeArgument}`;
         return eventName === 'PreToolUse'
             ? withNativeHookFallback(options.nativeHookBinary, 'antigravity-bridge', pythonBridge, formatPath)

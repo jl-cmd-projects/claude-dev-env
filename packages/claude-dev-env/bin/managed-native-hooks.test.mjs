@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { PACKAGE_ROOT, scratchHomeEnvironment } from '../scripts/ci/scratch-home-install.mjs';
-import { installNativeHookBinary } from './managed-native-hooks.mjs';
+import {
+    cursorDaemonHooks,
+    daemonCallCommand,
+    installNativeHookBinary,
+    wireDaemonHooks,
+} from './managed-native-hooks.mjs';
 import { commandArgumentFromPath } from './install.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -266,4 +271,61 @@ test('the npm tarball installs matching native hooks and preserves Python result
     assert.equal(existsSync(installedBinary), false);
     assert.doesNotMatch(readFileSync(claudeSettings, 'utf8'), /managed-hook read-image/);
     assert.doesNotMatch(readFileSync(codexSettings, 'utf8'), /managed-hook closing-cards/);
+});
+
+test('daemon wiring helpers collapse owned entries and preserve foreign hooks', () => {
+    const binary = { path: 'C:/Users/dev/.claude/bin/cde-hooks.exe' };
+    const formatPath = value => (value.includes(' ') ? `"${value}"` : value);
+    const config = {
+        hooks: {
+            SessionStart: [
+                { matcher: '', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/sync_skills.py' }] },
+                { matcher: '', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.claude/hooks/session/a.py' }] },
+            ],
+            PreToolUse: [
+                { matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.claude/hooks/blocking/b.py' }] },
+                { matcher: 'Read', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.claude/hooks/blocking/c.py' }] },
+            ],
+            Notification: [
+                { matcher: 'permission_prompt', hooks: [{ type: 'command', command: 'node waiting_hook.mjs' }] },
+            ],
+        },
+    };
+    const changed = wireDaemonHooks(config, {
+        binary,
+        runtime: 'claude',
+        configDir: 'C:/Users/dev/.claude',
+        hooksDir: 'C:/Users/dev/.claude/hooks',
+        formatPath,
+        timeoutsByEvent: { PreToolUse: 120 },
+        isOwnedCommand: command => typeof command === 'string' && command.includes('/.claude/hooks/'),
+    });
+    assert.equal(changed, true);
+    assert.equal(config.hooks.SessionStart.length, 2);
+    assert.equal(config.hooks.SessionStart[0].hooks[0].command, 'python3 C:/Users/dev/sync_skills.py');
+    assert.equal(config.hooks.PreToolUse.length, 1);
+    assert.equal(config.hooks.PreToolUse[0].matcher, '*');
+    assert.equal(config.hooks.PreToolUse[0].hooks[0].timeout, 120);
+    assert.equal(
+        config.hooks.PreToolUse[0].hooks[0].command,
+        daemonCallCommand({
+            binary,
+            runtime: 'claude',
+            event: 'PreToolUse',
+            configDir: 'C:/Users/dev/.claude',
+            hooksDir: 'C:/Users/dev/.claude/hooks',
+            formatPath,
+        }),
+    );
+    assert.equal(config.hooks.Notification[0].hooks[0].command, 'node waiting_hook.mjs');
+
+    const cursor = cursorDaemonHooks({
+        binary,
+        configDir: 'C:/Users/dev/.claude',
+        hooksDir: 'C:/Users/dev/.claude/hooks',
+        formatPath,
+    });
+    assert.deepEqual(Object.keys(cursor), ['beforeShellExecution', 'preToolUse']);
+    assert.match(cursor.beforeShellExecution[0].command, / call cursor beforeShellExecution /);
+    assert.match(cursor.preToolUse[0].command, / call cursor preToolUse /);
 });
