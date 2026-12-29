@@ -566,6 +566,205 @@ test('a failed retired plugin uninstall is reported as failed and keeps its cach
     assert.equal(existsSync(cachedVersion), true);
 });
 
+test('uninstalls a retired plugin across user, project, and local scopes using each entry projectPath', (context) => {
+    const home = mkdtempSync(join(tmpdir(), 'retired-scopes-'));
+    context.after(() => rmSync(home, { recursive: true, force: true }));
+    const claudeRoot = join(home, '.claude');
+    const projectA = join(home, 'repo-a');
+    const projectB = join(home, 'repo-b');
+    const cachedVersion = join(claudeRoot, 'plugins', 'cache', 'claude-community', 'html-plan', '1.0.0');
+    mkdirSync(projectA, { recursive: true });
+    mkdirSync(projectB, { recursive: true });
+    mkdirSync(cachedVersion, { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins'), { recursive: true });
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: {
+            'html-plan@claude-community': [
+                { scope: 'user', installPath: cachedVersion, version: '1.0.0' },
+                { scope: 'project', projectPath: projectA, installPath: cachedVersion, version: '1.0.0' },
+                { scope: 'local', projectPath: projectB, installPath: cachedVersion, version: '1.0.0' },
+            ],
+        },
+    }));
+    const runner = recordingRunner(() => {
+        writeFileSync(join(cachedVersion, '.orphaned_at'), '1');
+        return { status: 0, stderr: '' };
+    });
+    const outcome = removeRetiredMarketplacePlugins(ALL_RETIRED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
+    assert.deepEqual(
+        runner.calls.map(call => ({ args: call.commandArguments, cwd: call.cwd })),
+        [
+            { args: ['plugin', 'uninstall', 'html-plan@claude-community'], cwd: undefined },
+            { args: ['plugin', 'uninstall', 'html-plan@claude-community', '--scope', 'project'], cwd: projectA },
+            { args: ['plugin', 'uninstall', 'html-plan@claude-community', '--scope', 'local'], cwd: projectB },
+        ],
+    );
+    assert.deepEqual(outcome.failedRemovals, []);
+    assert.deepEqual(outcome.removedIdentifiers, ['html-plan@claude-community']);
+    assert.equal(existsSync(cachedVersion), false);
+});
+
+test('prunes a retired plugin registry entry whose projectPath no longer exists on disk', (context) => {
+    const home = mkdtempSync(join(tmpdir(), 'retired-missing-proj-'));
+    context.after(() => rmSync(home, { recursive: true, force: true }));
+    const claudeRoot = join(home, '.claude');
+    const deletedProject = join(home, 'deleted-repo');
+    const cachedVersion = join(claudeRoot, 'plugins', 'cache', 'claude-community', 'html-plan', '1.0.0');
+    mkdirSync(cachedVersion, { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins'), { recursive: true });
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: {
+            'html-plan@claude-community': [
+                { scope: 'project', projectPath: deletedProject, installPath: cachedVersion, version: '1.0.0' },
+            ],
+            'other@marketplace': [
+                { scope: 'user', version: '1.0.0' },
+            ],
+        },
+    }));
+    const runner = recordingRunner();
+    const outcome = removeRetiredMarketplacePlugins(ALL_RETIRED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
+    assert.deepEqual(runner.calls, []);
+    assert.deepEqual(outcome.failedRemovals, []);
+    assert.deepEqual(outcome.removedIdentifiers, ['html-plan@claude-community']);
+    assert.equal(existsSync(cachedVersion), false);
+    const registryAfter = JSON.parse(readFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), 'utf8'));
+    assert.deepEqual(Object.keys(registryAfter.plugins), ['other@marketplace']);
+});
+
+test('cleans leftover cache and retired enabledPlugins when installed_plugins.json holds no record', (context) => {
+    const home = mkdtempSync(join(tmpdir(), 'retired-orphan-cache-'));
+    context.after(() => rmSync(home, { recursive: true, force: true }));
+    const claudeRoot = join(home, '.claude');
+    const cachedVersion = join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'usage-wrapup', '0.3.0');
+    mkdirSync(cachedVersion, { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins'), { recursive: true });
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: {},
+    }));
+    writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
+        enabledPlugins: {
+            'usage-wrapup@claude-dev-env': true,
+            'usage-wrapup@mod-deck': true,
+        },
+    }, null, 2));
+    const runner = recordingRunner();
+    const outcome = removeRetiredMarketplacePlugins(
+        ALL_REPLACED_PLUGIN_SPECS,
+        { claudeRoot, environment: {}, pruneEnabledPlugins: true },
+        runner,
+    );
+    assert.deepEqual(runner.calls, []);
+    assert.deepEqual(outcome.failedRemovals, []);
+    assert.deepEqual(outcome.removedIdentifiers, ['usage-wrapup@claude-dev-env']);
+    assert.equal(existsSync(cachedVersion), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(claudeRoot, 'settings.json'), 'utf8')).enabledPlugins, {
+        'usage-wrapup@mod-deck': true,
+    });
+});
+
+test('account-synced cleanup preserves enabledPlugins while pruning marketplace copy', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    const cachedVersion = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155');
+    mkdirSync(cachedVersion, { recursive: true });
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: {
+            [PSTACK_PLUGIN_IDENTIFIER]: [
+                { scope: 'user', installPath: cachedVersion, version: '0.9.155' },
+            ],
+        },
+    }));
+    writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
+        enabledPlugins: { [PSTACK_PLUGIN_IDENTIFIER]: true },
+    }));
+    const runner = recordingRunner(() => {
+        writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: {} }));
+        writeFileSync(join(cachedVersion, '.orphaned_at'), '1');
+        return { status: 0, stderr: '' };
+    });
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'skipped');
+    assert.deepEqual(JSON.parse(readFileSync(join(claudeRoot, 'settings.json'), 'utf8')).enabledPlugins, {
+        [PSTACK_PLUGIN_IDENTIFIER]: true,
+    });
+});
+
+test('live claude CLI uninstalls retired and replaced plugins across project scope and leftover caches without warnings', (context) => {
+    if (runHostCommand('claude', ['--version']).status !== 0) {
+        context.skip('claude CLI is not installed');
+        return;
+    }
+    const home = mkdtempSync(join(tmpdir(), 'retired-live-'));
+    context.after(() => rmSync(home, { recursive: true, force: true }));
+    const claudeRoot = join(home, '.claude');
+    const projectDir = join(home, 'project');
+    mkdirSync(join(projectDir, '.claude'), { recursive: true });
+    const specsAndScopes = [
+        { id: 'html-plan@claude-community', mp: 'claude-community', name: 'html-plan', scopes: ['project'] },
+        { id: 'drawer-core@claude-mods-framework', mp: 'claude-mods-framework', name: 'drawer-core', scopes: ['user', 'project'] },
+        { id: 'usage-wrapup@claude-mods-framework', mp: 'claude-mods-framework', name: 'usage-wrapup', scopes: ['project'] },
+        { id: 'subagent-models@claude-mods-framework', mp: 'claude-mods-framework', name: 'subagent-models', scopes: ['project'] },
+    ];
+    const pluginsMap = {};
+    const projectEnabled = {};
+    for (const item of specsAndScopes) {
+        const cacheDir = join(claudeRoot, 'plugins', 'cache', item.mp, item.name, '0.4.0');
+        mkdirSync(join(cacheDir, '.claude-plugin'), { recursive: true });
+        writeFileSync(join(cacheDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: item.name, version: '0.4.0' }));
+        pluginsMap[item.id] = item.scopes.map(scope => (
+            scope === 'project'
+                ? { scope, projectPath: projectDir, installPath: cacheDir, version: '0.4.0' }
+                : { scope, installPath: cacheDir, version: '0.4.0' }
+        ));
+        if (item.scopes.includes('project')) projectEnabled[item.id] = true;
+    }
+    for (const name of ['usage-wrapup', 'subagent-models']) {
+        const leftoverDir = join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', name, '0.3.0');
+        mkdirSync(join(leftoverDir, '.claude-plugin'), { recursive: true });
+        writeFileSync(join(leftoverDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version: '0.3.0' }));
+    }
+    writeFileSync(join(projectDir, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: projectEnabled }));
+    writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
+        enabledPlugins: {
+            'html-plan@claude-community': true,
+            'usage-wrapup@claude-dev-env': true,
+            'subagent-models@claude-dev-env': true,
+        },
+    }));
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: pluginsMap }));
+
+    const retiredOutcome = removeRetiredMarketplacePlugins(ALL_RETIRED_PLUGIN_SPECS, {
+        claudeRoot,
+        environment: {},
+        pruneEnabledPlugins: true,
+    });
+    const replacedOutcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, {
+        claudeRoot,
+        environment: {},
+        pruneEnabledPlugins: true,
+    });
+
+    assert.deepEqual(retiredOutcome.failedRemovals, []);
+    assert.deepEqual(replacedOutcome.failedRemovals, []);
+    assert.deepEqual(JSON.parse(readFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), 'utf8')).plugins, {});
+    assert.deepEqual(JSON.parse(readFileSync(join(claudeRoot, 'settings.json'), 'utf8')).enabledPlugins, {});
+    assert.deepEqual(JSON.parse(readFileSync(join(projectDir, '.claude', 'settings.json'), 'utf8')).enabledPlugins, {});
+    for (const item of specsAndScopes) {
+        assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', item.mp, item.name)), false);
+    }
+    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'usage-wrapup')), false);
+    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'subagent-models')), false);
+});
+
+
 test('should refuse one plan for plugins from two marketplaces', () => {
     assert.throws(
         () => marketplacePluginsPlan([PSTACK_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC], 'claude'),
