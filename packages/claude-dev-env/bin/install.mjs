@@ -617,7 +617,10 @@ function printPluginHostOutcomes(allSpecs, pluginOutcome) {
 }
 
 function removeAndReportRetiredPlugins(allRetiredSpecs) {
-    const retiredPlugins = removeRetiredMarketplacePlugins(allRetiredSpecs, { claudeRoot: CLAUDE_HOME });
+    const retiredPlugins = removeRetiredMarketplacePlugins(allRetiredSpecs, {
+        claudeRoot: CLAUDE_HOME,
+        pruneEnabledPlugins: true,
+    });
     for (const eachIdentifier of retiredPlugins.removedIdentifiers) {
         console.log(`  Retired plugin uninstalled: ${eachIdentifier}`);
     }
