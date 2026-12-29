@@ -79,6 +79,9 @@ from hooks_constants.shell_command_mutation import is_mutating_shell_command
 from hooks_constants.transcript_poll import transcript_scans
 from hooks_constants.verify_before_acting_constants import (
     ADVISORY_CONTEXT_TEMPLATE,
+    AGENT_ID_KEY,
+    AGENT_ID_PATTERN,
+    AGENT_TRANSCRIPT_PATH_KEY,
     ALL_ADVISORY_TOOL_NAMES,
     ALL_ALWAYS_MUTATING_TOOL_NAMES,
     ALL_FILE_PATH_KEYS,
@@ -122,6 +125,8 @@ from hooks_constants.verify_before_acting_constants import (
     REASON_KEY,
     SCRATCH_FILE_PATTERN,
     SCRATCH_ROOT_PATTERN,
+    SUBAGENT_TRANSCRIPT_DIRECTORY_NAME,
+    SUBAGENT_TRANSCRIPT_FILE_TEMPLATE,
     THINKING_BLOCK_TYPE,
     THINKING_JOINER,
     THINKING_TEXT_KEY,
@@ -373,6 +378,27 @@ def _log_decision(
         pass
 
 
+def _target_transcript_path(all_hook_fields: dict[str, object]) -> str | None:
+    """Return the transcript path that owns this call, isolating helper calls from the parent transcript."""
+    agent_transcript_path = all_hook_fields.get(AGENT_TRANSCRIPT_PATH_KEY)
+    if isinstance(agent_transcript_path, str) and agent_transcript_path:
+        return agent_transcript_path
+    transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
+    agent_id = all_hook_fields.get(AGENT_ID_KEY)
+    if isinstance(agent_id, str) and agent_id:
+        if not isinstance(transcript_path, str) or not transcript_path:
+            return None
+        if AGENT_ID_PATTERN.fullmatch(agent_id) is None:
+            return None
+        subagent_path = (
+            Path(transcript_path).with_suffix("")
+            / SUBAGENT_TRANSCRIPT_DIRECTORY_NAME
+            / SUBAGENT_TRANSCRIPT_FILE_TEMPLATE.format(agent_id=agent_id)
+        )
+        return str(subagent_path)
+    return transcript_path if isinstance(transcript_path, str) and transcript_path else None
+
+
 def _call_reasoning(all_hook_fields: dict[str, object]) -> str | None:
     """Return the call's reasoning, polling to a deadline while its record is unwritten.
 
@@ -382,7 +408,7 @@ def _call_reasoning(all_hook_fields: dict[str, object]) -> str | None:
     tool_use_id = all_hook_fields.get(TOOL_USE_ID_KEY)
     if not isinstance(tool_use_id, str) or not tool_use_id:
         return None
-    transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
+    transcript_path = _target_transcript_path(all_hook_fields)
     for _ in transcript_scans(
         transcript_path, TRANSCRIPT_POLL_LIMIT_SECONDS, TRANSCRIPT_POLL_INTERVAL_SECONDS, time
     ):
