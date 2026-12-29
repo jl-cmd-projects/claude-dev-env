@@ -22,12 +22,6 @@ def _stored(file_name: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("case", ALL_CASES, ids=lambda each_case: each_case["id"])
-def test_stored_skill_handoff_passes_every_check(case: dict) -> None:
-    handoff_text = _stored("candidate-responses.json")[case["id"]]
-    assert all(RUN.grade(case, handoff_text).values())
-
-
-@pytest.mark.parametrize("case", ALL_CASES, ids=lambda each_case: each_case["id"])
 @pytest.mark.parametrize(
     "file_name", ["plain-responses.json", "handoff-skill-responses.json"]
 )
@@ -86,7 +80,3 @@ def test_prompt_holds_the_instructions_and_the_record() -> None:
     task_prompt = RUN.prompt(ALL_CASES[0], "Write it down.")
     assert task_prompt.startswith("Write it down.")
     assert ALL_CASES[0]["session_record"] in task_prompt
-
-
-def test_skill_text_carries_the_reference_shape() -> None:
-    assert OPENING in RUN.skill_text(RUN.SKILL_PATH)

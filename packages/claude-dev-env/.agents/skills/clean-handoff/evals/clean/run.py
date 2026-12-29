@@ -87,15 +87,6 @@ def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) ->
         return reply_path.read_text(encoding="utf-8")
 
 
-def _fresh_handoffs(
-    all_cases: list[dict], instructions: str, all_codex_words: list[str]
-) -> dict[str, str]:
-    return {
-        each_case["id"]: _write_handoff(each_case, instructions, all_codex_words)
-        for each_case in all_cases
-    }
-
-
 def _report(case: dict, handoff_text: str) -> bool:
     grade_by_check = grade(case, handoff_text)
     all_failures = [
@@ -129,13 +120,13 @@ def main() -> int:
     settings = parser.parse_args()
     all_cases = json.loads(CASES_PATH.read_text(encoding="utf-8-sig"))
     if settings.live:
-        instructions = (
-            PLAIN_REQUEST if settings.plain else skill_text(settings.skill)
-        )
+        instructions = PLAIN_REQUEST if settings.plain else skill_text(settings.skill)
+        fresh_by_case = {
+            each_case["id"]: _write_handoff(each_case, instructions, settings.codex)
+            for each_case in all_cases
+        }
         settings.responses.write_text(
-            json.dumps(_fresh_handoffs(all_cases, instructions, settings.codex), indent=JSON_INDENT)
-            + "\n",
-            encoding="utf-8",
+            json.dumps(fresh_by_case, indent=JSON_INDENT) + "\n", encoding="utf-8"
         )
     handoff_by_case = json.loads(settings.responses.read_text(encoding="utf-8-sig"))
     all_verdicts = [
