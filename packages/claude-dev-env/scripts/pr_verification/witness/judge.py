@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Sequence
 
 from ..config.witness_constants import (
     ALL_BUGFIX_KEYWORDS,
     ALL_EXPLICIT_CHANGE_KEYWORDS,
+    ALL_NEGATION_KEYWORDS,
     ALL_RAISE_INTENT_KEYWORDS,
     ALL_REFACTOR_KEYWORDS,
     ALL_STOPWORDS,
@@ -32,14 +34,48 @@ from .models import (
     WitnessVerdict,
 )
 
+_PYTHON_FILE_MENTION_PATTERN = re.compile(
+    r"[A-Za-z0-9_./\\-]+\.py(?:::[A-Za-z0-9_]+)?"
+)
+_NEGATION_WINDOW_CHARS = 32
+
+
+@functools.lru_cache(maxsize=256)
+def _compiled_phrase_pattern(phrase: str) -> re.Pattern[str]:
+    return re.compile(WORD_BOUNDARY_PATTERN_TEMPLATE.format(phrase=re.escape(phrase)))
+
 
 def _contains_whole_phrase(lowered_text: str, phrase: str) -> bool:
-    pattern = WORD_BOUNDARY_PATTERN_TEMPLATE.format(phrase=re.escape(phrase))
-    return re.search(pattern, lowered_text) is not None
+    return _compiled_phrase_pattern(phrase).search(lowered_text) is not None
+
+
+def _contains_unnegated_phrase(lowered_text: str, phrase: str) -> bool:
+    for each_match in _compiled_phrase_pattern(phrase).finditer(lowered_text):
+        prefix = lowered_text[max(0, each_match.start() - _NEGATION_WINDOW_CHARS) : each_match.start()]
+        if prefix.endswith(("(", ",", ";", ":")):
+            prefix = prefix[:-1]
+        trimmed_prefix = prefix.lstrip()
+        clause_start = max(
+            trimmed_prefix.rfind("."),
+            trimmed_prefix.rfind(";"),
+            trimmed_prefix.rfind(","),
+            trimmed_prefix.rfind("("),
+        )
+        local_prefix = trimmed_prefix[clause_start + 1 :] if clause_start != -1 else trimmed_prefix
+        if not any(each_neg in local_prefix for each_neg in ALL_NEGATION_KEYWORDS):
+            return True
+    return False
 
 
 def _contains_any_phrase(lowered_text: str, all_phrases: Sequence[str]) -> bool:
     return any(_contains_whole_phrase(lowered_text, each_phrase) for each_phrase in all_phrases)
+
+
+def _contains_any_unnegated_phrase(lowered_text: str, all_phrases: Sequence[str]) -> bool:
+    return any(
+        _contains_unnegated_phrase(lowered_text, each_phrase)
+        for each_phrase in all_phrases
+    )
 
 
 def classify_request_intent(request_text: str) -> RequestIntent:
@@ -54,7 +90,7 @@ def classify_request_intent(request_text: str) -> RequestIntent:
     lowered = request_text.strip().lower()
     if not lowered:
         return RequestIntent.VAGUE
-    if _contains_any_phrase(lowered, ALL_REFACTOR_KEYWORDS):
+    if _contains_any_unnegated_phrase(lowered, ALL_REFACTOR_KEYWORDS):
         return RequestIntent.REFACTOR
     is_vague_phrased = _contains_any_phrase(lowered, ALL_VAGUE_REQUEST_PATTERNS)
     all_meaningful = _meaningful_tokens(lowered)
@@ -79,6 +115,7 @@ def render_verdict(
     all_visual_changes: Sequence[VisualChange],
     all_syntax_errors: Sequence[tuple[str, str]],
     all_unobservable_targets: Sequence[str],
+    request_intent: RequestIntent | None = None,
 ) -> WitnessVerdict:
     """Produce one fail-closed verdict from differential execution evidence.
 
@@ -89,6 +126,7 @@ def render_verdict(
         all_visual_changes: Observed image or theme visual diffs.
         all_syntax_errors: Syntax or corrupt-artifact errors in head files.
         all_unobservable_targets: Changed files or symbols that could not be run.
+        request_intent: Optional precomputed RequestIntent matching request_text.
 
     Returns:
         A single WitnessVerdict of SAFE, BROKEN, or QUESTION.
@@ -101,7 +139,11 @@ def render_verdict(
             all_unobservable_targets=tuple(all_unobservable_targets),
             all_visual_changes=tuple(all_visual_changes),
         )
-    intent = classify_request_intent(request_text)
+    intent = (
+        request_intent
+        if request_intent is not None
+        else classify_request_intent(request_text)
+    )
     broken = _check_broken_conditions(
         request_text, intent, all_behavior_changes, all_visual_changes, all_unobservable_targets
     )
@@ -120,6 +162,12 @@ def render_verdict(
             summary="No differential inputs ran against the changed code.",
             question="No executable inputs covered this change. Confirm whether it is safe to merge.",
             all_matched_changes=all_matched,
+        )
+    if intent == RequestIntent.BUGFIX and not all_matched:
+        return WitnessVerdict(
+            kind=VerdictKind.QUESTION,
+            summary=f"Bugfix request reproduced zero behavior changes across {executed_input_count} input(s).",
+            question="The requested bugfix produced identical behavior on all executed inputs. Confirm the fix ran on a failing case.",
         )
     return _build_safe_verdict(intent, executed_input_count, all_matched)
 
@@ -151,8 +199,8 @@ def _check_broken_conditions(
         return WitnessVerdict(
             kind=VerdictKind.BROKEN,
             summary=f"Refactor altered visual artifact {first_visual.relative_path}",
-            before_summary=str(first_visual.before_path),
-            after_summary=str(first_visual.after_path),
+            before_summary=first_visual.before_path or "missing",
+            after_summary=first_visual.after_path or "missing",
             all_visual_changes=tuple(all_visual_changes),
             all_unobservable_targets=tuple(all_unobservable_targets),
         )
@@ -228,6 +276,19 @@ def _partition_changes_by_request(
     return tuple(all_matched), tuple(all_unmatched)
 
 
+def _request_mentions_other_module(lowered_request: str, target_label: str) -> bool:
+    if "::" not in target_label:
+        return False
+    module_path = target_label.split("::", 1)[0].replace("\\", "/").lower()
+    module_name = module_path.rsplit("/", 1)[-1]
+    for each_match in _PYTHON_FILE_MENTION_PATTERN.finditer(lowered_request):
+        mentioned = each_match.group(0).replace("\\", "/").lower()
+        mentioned_path = mentioned.split("::", 1)[0]
+        if mentioned_path != module_path and mentioned_path != module_name:
+            return True
+    return False
+
+
 def _match_change_to_request(
     request_text: str,
     intent: RequestIntent,
@@ -236,6 +297,8 @@ def _match_change_to_request(
     if intent in (RequestIntent.VAGUE, RequestIntent.REFACTOR):
         return None
     lowered_request = request_text.lower()
+    if _request_mentions_other_module(lowered_request, change.target_label):
+        return None
     symbol_name = change.target_label.split("::")[-1].lower()
     has_symbol = _contains_whole_phrase(lowered_request, symbol_name)
     if change.change_kind == ChangeKind.FIX_CRASH and intent == RequestIntent.BUGFIX:
@@ -254,7 +317,9 @@ def _request_allows_new_exception(
     change: BehaviorChange,
 ) -> bool:
     lowered = request_text.lower()
-    if not _contains_any_phrase(lowered, ALL_RAISE_INTENT_KEYWORDS):
+    if _request_mentions_other_module(lowered, change.target_label):
+        return False
+    if not _contains_any_unnegated_phrase(lowered, ALL_RAISE_INTENT_KEYWORDS):
         return False
     exception_name = (change.after.exception_type or "").lower()
     symbol_name = change.target_label.split("::")[-1].lower()
@@ -307,8 +372,8 @@ def _visual_question_verdict(
         kind=VerdictKind.QUESTION,
         summary=f"{len(all_visual_changes)} visual change(s) need before/after confirmation.",
         question=question,
-        before_summary=str(first_visual.before_path),
-        after_summary=str(first_visual.after_path),
+        before_summary=first_visual.before_path or "missing",
+        after_summary=first_visual.after_path or "missing",
         all_matched_changes=all_matched,
         all_unmatched_changes=all_unmatched,
         all_unobservable_targets=tuple(all_unobservable_targets),
@@ -378,6 +443,8 @@ def format_observation(observation: ExecutionObservation) -> str:
     if not observation.did_succeed:
         return f"{observation.exception_type}({observation.exception_message or ''})"
     if observation.return_repr is not None:
+        if observation.return_repr == "None" and observation.stdout_text:
+            return f"None stdout={observation.stdout_text!r}"
         return observation.return_repr
     if observation.stdout_text:
         return f"exit={observation.exit_code} stdout={observation.stdout_text!r}"

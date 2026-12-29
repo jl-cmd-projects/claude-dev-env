@@ -5,16 +5,23 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from subprocess_window_access import hidden_window_creation_flags
+
 from ..config.witness_constants import (
+    ALL_PYTHON_312_VERSION_PARTS,
     GIT_COMMAND_TIMEOUT_SECONDS,
     GIT_EXECUTABLE,
     GIT_STATUS_FIELD_COUNT,
+    GIT_TERMINAL_PROMPT_ENV_KEY,
+    PAIR_EXECUTOR_WORKERS,
     SPACE_SEPARATOR,
     UTF8_ENCODING,
     WITNESS_CONFIG_FILENAME,
@@ -42,6 +49,35 @@ class WorktreePair:
     head_path: Path
 
 
+def safe_join_in_root(resolved_root: Path, relative_path: str) -> Path | None:
+    """Resolve relative_path inside resolved_root, rejecting escapes and drive paths.
+
+    Args:
+        resolved_root: Already-resolved root directory to confine paths within.
+        relative_path: Candidate relative path string.
+
+    Returns:
+        Resolved Path inside resolved_root, or None when the candidate escapes or is absolute.
+    """
+    candidate = Path(relative_path)
+    if candidate.is_absolute() or candidate.drive or candidate.root:
+        return None
+    resolved_target = (resolved_root / candidate).resolve()
+    if not resolved_target.is_relative_to(resolved_root):
+        return None
+    return resolved_target
+
+
+def _git_environment() -> dict[str, str]:
+    environment = {
+        each_key: each_setting
+        for each_key, each_setting in os.environ.items()
+        if not each_key.upper().startswith("GIT_")
+    }
+    environment[GIT_TERMINAL_PROMPT_ENV_KEY] = "0"
+    return environment
+
+
 def _run_git(repository_path: Path, all_arguments: tuple[str, ...]) -> str:
     try:
         completed = subprocess.run(
@@ -50,8 +86,11 @@ def _run_git(repository_path: Path, all_arguments: tuple[str, ...]) -> str:
             capture_output=True,
             text=True,
             encoding=UTF8_ENCODING,
+            errors="replace",
             check=False,
             timeout=GIT_COMMAND_TIMEOUT_SECONDS,
+            env=_git_environment(),
+            creationflags=hidden_window_creation_flags(),
         )
     except (OSError, subprocess.SubprocessError) as failure:
         raise GitWorktreeError(str(failure)) from failure
@@ -72,7 +111,10 @@ def resolve_revision(repository_path: Path, revision: str) -> str:
     Returns:
         Full 40-character commit SHA string.
     """
-    return _run_git(repository_path, ("rev-parse", "--verify", revision)).strip()
+    return _run_git(
+        repository_path,
+        ("rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"),
+    ).strip()
 
 
 def list_changed_files(
@@ -88,33 +130,27 @@ def list_changed_files(
         head_revision: New commit SHA or git ref.
 
     Returns:
-        Tuple of ChangedFile records from git diff --name-status.
+        Tuple of ChangedFile records from git diff --name-status -z.
     """
     diff_text = _run_git(
         repository_path,
         (
-            "-c",
-            "core.quotepath=false",
             "diff",
             "--name-status",
+            "-z",
             "--no-renames",
             base_revision,
             head_revision,
         ),
     )
+    all_tokens = [each_token for each_token in diff_text.split("\0") if each_token]
     all_changed: list[ChangedFile] = []
-    for each_line in diff_text.splitlines():
-        if not each_line.strip():
-            continue
-        all_parts = each_line.split("\t", maxsplit=1)
-        if len(all_parts) != GIT_STATUS_FIELD_COUNT:
-            continue
-        all_changed.append(
-            ChangedFile(
-                relative_path=all_parts[1].strip(),
-                status=all_parts[0].strip(),
-            )
-        )
+    index = 0
+    while index + 1 < len(all_tokens):
+        status = all_tokens[index]
+        relative_path = all_tokens[index + 1]
+        all_changed.append(ChangedFile(relative_path=relative_path, status=status))
+        index += GIT_STATUS_FIELD_COUNT
     return tuple(all_changed)
 
 
@@ -139,18 +175,28 @@ def open_worktree_pair(
     head_path = scratch_root / "head"
     all_created_paths: list[Path] = []
     try:
-        _run_git(
-            repository_path,
-            ("worktree", "add", "--detach", str(base_path), base_revision),
-        )
-        all_created_paths.append(base_path)
-        _run_git(
-            repository_path,
-            ("worktree", "add", "--detach", str(head_path), head_revision),
-        )
-        all_created_paths.append(head_path)
+        with ThreadPoolExecutor(max_workers=PAIR_EXECUTOR_WORKERS) as executor:
+            base_future = executor.submit(
+                _run_git,
+                repository_path,
+                ("worktree", "add", "--detach", str(base_path), base_revision),
+            )
+            head_future = executor.submit(
+                _run_git,
+                repository_path,
+                ("worktree", "add", "--detach", str(head_path), head_revision),
+            )
+            for each_future, each_path in (
+                (base_future, base_path),
+                (head_future, head_path),
+            ):
+                each_future.result()
+                all_created_paths.append(each_path)
         yield WorktreePair(base_path=base_path, head_path=head_path)
     finally:
+        for each_candidate in (base_path, head_path):
+            if each_candidate.exists() and each_candidate not in all_created_paths:
+                all_created_paths.append(each_candidate)
         _cleanup_worktrees(repository_path, all_created_paths, scratch_root)
 
 
@@ -168,16 +214,59 @@ def _cleanup_worktrees(
     all_created_paths: list[Path],
     scratch_root: Path,
 ) -> None:
+    git_env = _git_environment()
+    creation_flags = hidden_window_creation_flags()
     for each_path in reversed(all_created_paths):
-        subprocess.run(
-            [GIT_EXECUTABLE, "worktree", "remove", "--force", str(each_path)],
-            cwd=repository_path,
-            capture_output=True,
-            check=False,
-            timeout=GIT_COMMAND_TIMEOUT_SECONDS,
-        )
+        try:
+            subprocess.run(
+                [GIT_EXECUTABLE, "worktree", "remove", "--force", str(each_path)],
+                cwd=repository_path,
+                capture_output=True,
+                check=False,
+                timeout=GIT_COMMAND_TIMEOUT_SECONDS,
+                env=git_env,
+                creationflags=creation_flags,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
     if scratch_root.exists():
-        shutil.rmtree(scratch_root, onexc=_handle_readonly_remove)
+        if sys.version_info >= ALL_PYTHON_312_VERSION_PARTS:
+            shutil.rmtree(scratch_root, onexc=_handle_readonly_remove)
+        else:
+            shutil.rmtree(scratch_root, onerror=_handle_readonly_remove)
+
+
+def load_probe_definitions_checked(
+    worktree_path: Path,
+) -> tuple[tuple[ProbeDefinition, ...], str | None]:
+    """Load optional differential probe commands from .pr-witness.json with error reporting.
+
+    Args:
+        worktree_path: Root directory of the worktree to inspect.
+
+    Returns:
+        Pair of parsed ProbeDefinition records and an optional error string.
+    """
+    config_path = safe_join_in_root(worktree_path.resolve(), WITNESS_CONFIG_FILENAME)
+    if config_path is None:
+        return (), f"{WITNESS_CONFIG_FILENAME} escapes worktree root"
+    if not config_path.is_file():
+        return (), None
+    try:
+        payload = json.loads(config_path.read_text(encoding=UTF8_ENCODING))
+    except (OSError, ValueError) as failure:
+        return (), f"{WITNESS_CONFIG_FILENAME}: {failure}"
+    if not isinstance(payload, dict):
+        return (), f"{WITNESS_CONFIG_FILENAME}: top-level JSON must be an object"
+    raw_probes = payload.get("probes")
+    if not isinstance(raw_probes, list):
+        return (), f"{WITNESS_CONFIG_FILENAME}: probes must be a list"
+    all_probes = [
+        parsed
+        for each_entry in raw_probes
+        if (parsed := _parse_probe_entry(each_entry)) is not None
+    ]
+    return tuple(all_probes), None
 
 
 def load_probe_definitions(worktree_path: Path) -> tuple[ProbeDefinition, ...]:
@@ -189,24 +278,8 @@ def load_probe_definitions(worktree_path: Path) -> tuple[ProbeDefinition, ...]:
     Returns:
         Tuple of parsed ProbeDefinition records.
     """
-    config_path = worktree_path / WITNESS_CONFIG_FILENAME
-    if not config_path.is_file():
-        return ()
-    try:
-        payload = json.loads(config_path.read_text(encoding=UTF8_ENCODING))
-    except (OSError, ValueError):
-        return ()
-    if not isinstance(payload, dict):
-        return ()
-    raw_probes = payload.get("probes")
-    if not isinstance(raw_probes, list):
-        return ()
-    all_probes = [
-        parsed
-        for each_entry in raw_probes
-        if (parsed := _parse_probe_entry(each_entry)) is not None
-    ]
-    return tuple(all_probes)
+    all_probes, _error = load_probe_definitions_checked(worktree_path)
+    return all_probes
 
 
 def _parse_probe_entry(raw_entry: object) -> ProbeDefinition | None:
@@ -218,7 +291,10 @@ def _parse_probe_entry(raw_entry: object) -> ProbeDefinition | None:
         return None
     if not isinstance(raw_command, list) or not raw_command:
         return None
-    if not all(isinstance(each_token, str) for each_token in raw_command):
+    if not all(
+        isinstance(each_token, str) and bool(each_token.strip())
+        for each_token in raw_command
+    ):
         return None
     return ProbeDefinition(
         name=name.strip(),

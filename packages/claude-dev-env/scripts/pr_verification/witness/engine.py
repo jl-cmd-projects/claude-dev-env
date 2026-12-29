@@ -25,9 +25,10 @@ from .visual import compare_visual_files
 from .worktree import (
     ChangedFile,
     list_changed_files,
-    load_probe_definitions,
+    load_probe_definitions_checked,
     open_worktree_pair,
     resolve_revision,
+    safe_join_in_root,
 )
 
 
@@ -98,6 +99,7 @@ def _evaluate_worktree_pair(
     visual_summary = compare_visual_files(
         base_root, head_root, tuple(dict.fromkeys(all_visual_paths)), artifact_directory
     )
+    request_intent = classify_request_intent(request_text)
     all_hard_errors = (*discovery.all_syntax_errors, *visual_summary.all_corrupt_head_images)
     verdict = render_verdict(
         request_text,
@@ -106,12 +108,13 @@ def _evaluate_worktree_pair(
         visual_summary.all_changes,
         all_hard_errors,
         all_remaining_gaps,
+        request_intent=request_intent,
     )
     return WitnessReport(
         base_revision=base_revision,
         head_revision=head_revision,
         request_text=request_text,
-        request_intent=classify_request_intent(request_text),
+        request_intent=request_intent,
         all_changed_files=tuple(each_file.relative_path for each_file in all_changed),
         executed_input_count=executed_count,
         all_behavior_changes=tuple(all_behavior_changes),
@@ -129,7 +132,16 @@ def _execute_discovered_targets(
     max_generated: int,
     seed: int,
 ) -> tuple[int, list[BehaviorChange], list[str]]:
-    all_recorded = load_recorded_inputs(base_root, all_targets)
+    all_modified_targets = [
+        each_target
+        for each_target in all_targets
+        if each_target.change_status == SYMBOL_STATUS_MODIFIED
+    ]
+    all_recorded = (
+        load_recorded_inputs(base_root, all_modified_targets)
+        if all_modified_targets
+        else ()
+    )
     all_behavior_changes: list[BehaviorChange] = []
     all_unobservable = list(all_initial_gaps)
     executed_count = 0
@@ -140,10 +152,11 @@ def _execute_discovered_targets(
         all_inputs = generate_inputs_for_target(
             each_target, all_recorded, max_generated=max_generated, seed=seed
         )
-        executed_count += len(all_inputs)
         summary = compare_target_side_by_side(
             base_root, head_root, each_target, all_inputs, EXECUTION_TIMEOUT_SECONDS
         )
+        if summary.was_observable or summary.all_changes:
+            executed_count += len(all_inputs)
         all_behavior_changes.extend(summary.all_changes)
         if not summary.was_observable:
             all_unobservable.append(each_target.target_label)
@@ -152,12 +165,33 @@ def _execute_discovered_targets(
     return executed_count, all_behavior_changes, all_unobservable
 
 
+def _probe_artifact_images_present(
+    base_root: Path,
+    head_root: Path,
+    probe: ProbeDefinition,
+) -> bool:
+    if not probe.all_artifact_image_paths:
+        return True
+    resolved_base = base_root.resolve()
+    resolved_head = head_root.resolve()
+    for each_image in probe.all_artifact_image_paths:
+        base_image = safe_join_in_root(resolved_base, each_image)
+        head_image = safe_join_in_root(resolved_head, each_image)
+        has_base = base_image is not None and base_image.is_file()
+        has_head = head_image is not None and head_image.is_file()
+        if not (has_base or has_head):
+            return False
+    return True
+
+
 def _run_matching_probes(
     base_root: Path,
     head_root: Path,
     all_changed: Sequence[ChangedFile],
 ) -> tuple[int, list[BehaviorChange], list[str], list[str], list[str]]:
-    all_probes = load_probe_definitions(base_root)
+    all_probes, config_error = load_probe_definitions_checked(base_root)
+    if config_error is not None:
+        return 0, [], [], [], [config_error]
     if not all_probes:
         return 0, [], [], [], []
     all_changed_paths = tuple(each_file.relative_path for each_file in all_changed)
@@ -177,10 +211,23 @@ def _run_matching_probes(
             all_changes.append(probe_summary.change)
         if probe_summary.did_succeed_on_either_side:
             all_images.extend(each_probe.all_artifact_image_paths)
-            all_covered_prefixes.extend(each_probe.all_path_prefixes)
+            if _probe_artifact_images_present(base_root, head_root, each_probe):
+                all_covered_prefixes.extend(each_probe.all_path_prefixes)
+            else:
+                all_failed_probes.append(f"probe::{each_probe.name} (missing images)")
         else:
             all_failed_probes.append(f"probe::{each_probe.name}")
     return executed_count, all_changes, all_images, all_covered_prefixes, all_failed_probes
+
+
+def _matches_path_prefix(candidate_path: str, prefix: str) -> bool:
+    normalized_path = candidate_path.replace("\\", "/")
+    normalized_prefix = prefix.replace("\\", "/").rstrip("/")
+    if not normalized_prefix:
+        return False
+    return normalized_path == normalized_prefix or normalized_path.startswith(
+        normalized_prefix + "/"
+    )
 
 
 def _probe_matches_paths(
@@ -190,7 +237,7 @@ def _probe_matches_paths(
     if not probe.all_path_prefixes:
         return True
     return any(
-        each_path.startswith(each_prefix)
+        _matches_path_prefix(each_path, each_prefix)
         for each_path in all_changed_paths
         for each_prefix in probe.all_path_prefixes
     )
@@ -205,5 +252,9 @@ def _filter_covered_gaps(
     return tuple(
         each_path
         for each_path in all_unobservable
-        if not any(each_path.startswith(each_prefix) for each_prefix in all_covered_prefixes)
+        if "::" in each_path
+        or not any(
+            _matches_path_prefix(each_path, each_prefix)
+            for each_prefix in all_covered_prefixes
+        )
     )

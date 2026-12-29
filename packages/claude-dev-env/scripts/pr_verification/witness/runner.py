@@ -3,17 +3,25 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
+import signal
 import subprocess
 import sys
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from subprocess_window_access import hidden_window_creation_flags
+
 from ..config.witness_constants import (
+    ALL_ALLOWED_SUBPROCESS_ENV_KEYS,
     BATCH_TIMEOUT_MULTIPLIER,
     EXECUTION_TIMEOUT_SECONDS,
     MAX_REPR_LENGTH,
+    PAIR_EXECUTOR_WORKERS,
     PROBE_TIMEOUT_SECONDS,
+    PROCESS_KILL_TIMEOUT_SECONDS,
     UTF8_ENCODING,
     WORKER_SCRIPT,
 )
@@ -65,8 +73,15 @@ def compare_target_side_by_side(
     """
     if not all_inputs:
         return TargetRunSummary(all_changes=(), was_observable=False)
-    all_base = _execute_inputs_in_worktree(base_root, target, all_inputs, timeout_seconds)
-    all_head = _execute_inputs_in_worktree(head_root, target, all_inputs, timeout_seconds)
+    with ThreadPoolExecutor(max_workers=PAIR_EXECUTOR_WORKERS) as executor:
+        base_future = executor.submit(
+            _execute_inputs_in_worktree, base_root, target, all_inputs, timeout_seconds
+        )
+        head_future = executor.submit(
+            _execute_inputs_in_worktree, head_root, target, all_inputs, timeout_seconds
+        )
+        all_base = base_future.result()
+        all_head = head_future.result()
     all_changes: list[BehaviorChange] = []
     has_load_on_both = any(each_obs.did_load for each_obs in all_base) and any(
         each_obs.did_load for each_obs in all_head
@@ -74,9 +89,12 @@ def compare_target_side_by_side(
     has_success_on_either = any(each_obs.did_succeed for each_obs in all_base) or any(
         each_obs.did_succeed for each_obs in all_head
     )
+    has_mutual_timeout = False
     for each_input, each_before, each_after in zip(
         all_inputs, all_base, all_head, strict=True
     ):
+        if each_before.did_timeout and each_after.did_timeout:
+            has_mutual_timeout = True
         change_kind = classify_observation_pair(each_before, each_after)
         if change_kind != ChangeKind.UNCHANGED:
             all_changes.append(
@@ -88,7 +106,9 @@ def compare_target_side_by_side(
                     after=each_after,
                 )
             )
-    was_observable = (has_load_on_both and has_success_on_either) or bool(all_changes)
+    was_observable = (
+        has_load_on_both and has_success_on_either and not has_mutual_timeout
+    ) or (bool(all_changes) and not has_mutual_timeout)
     return TargetRunSummary(all_changes=tuple(all_changes), was_observable=was_observable)
 
 
@@ -109,8 +129,11 @@ def compare_probe_side_by_side(
     Returns:
         ProbeRunSummary with any detected BehaviorChange and success flag.
     """
-    before_obs = _run_probe_command(base_root, probe, timeout_seconds)
-    after_obs = _run_probe_command(head_root, probe, timeout_seconds)
+    with ThreadPoolExecutor(max_workers=PAIR_EXECUTOR_WORKERS) as executor:
+        base_future = executor.submit(_run_probe_command, base_root, probe, timeout_seconds)
+        head_future = executor.submit(_run_probe_command, head_root, probe, timeout_seconds)
+        before_obs = base_future.result()
+        after_obs = head_future.result()
     did_succeed_either = before_obs.did_succeed or after_obs.did_succeed
     change_kind = classify_observation_pair(before_obs, after_obs)
     if change_kind == ChangeKind.UNCHANGED:
@@ -150,7 +173,7 @@ def classify_observation_pair(
     if after.did_timeout and not before.did_timeout:
         return ChangeKind.TIMEOUT
     if before.did_timeout and not after.did_timeout:
-        return ChangeKind.FIX_CRASH
+        return ChangeKind.FIX_CRASH if after.did_succeed else ChangeKind.EXCEPTION_CHANGED
     if before.did_load and not after.did_load:
         return ChangeKind.REGRESSION_CRASH
     if before.did_succeed and not after.did_succeed:
@@ -161,11 +184,15 @@ def classify_observation_pair(
         before_err = (
             before.exception_type,
             before.exception_digest or before.exception_message,
+            before.stdout_digest or before.stdout_text,
+            before.stderr_digest or before.stderr_text,
             before.exit_code,
         )
         after_err = (
             after.exception_type,
             after.exception_digest or after.exception_message,
+            after.stdout_digest or after.stdout_text,
+            after.stderr_digest or after.stderr_text,
             after.exit_code,
         )
         return ChangeKind.EXCEPTION_CHANGED if before_err != after_err else ChangeKind.UNCHANGED
@@ -229,38 +256,101 @@ def _run_single_input_or_timeout(
     )
 
 
+def _sanitized_environment() -> dict[str, str]:
+    allowed_upper = {each_key.upper() for each_key in ALL_ALLOWED_SUBPROCESS_ENV_KEYS}
+    environment = {
+        each_key: each_setting
+        for each_key, each_setting in os.environ.items()
+        if each_key.upper() in allowed_upper
+    }
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    environment["PYTHONHASHSEED"] = "0"
+    environment["PYTHONNOUSERSITE"] = "1"
+    return environment
+
+
+def _kill_process_tree(process: subprocess.Popen[str]) -> None:
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+                timeout=PROCESS_KILL_TIMEOUT_SECONDS,
+                creationflags=hidden_window_creation_flags(),
+            )
+        except (OSError, subprocess.SubprocessError):
+            process.kill()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        process.kill()
+
+
+def _run_subprocess_bounded(
+    all_command_tokens: Sequence[str],
+    cwd: Path,
+    timeout_seconds: float,
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    popen_kwargs: dict[str, object] = {
+        "cwd": cwd,
+        "stdin": subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": UTF8_ENCODING,
+        "errors": "replace",
+        "env": _sanitized_environment(),
+        "creationflags": hidden_window_creation_flags(),
+    }
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
+    process = subprocess.Popen(list(all_command_tokens), **popen_kwargs)
+    try:
+        stdout_text, stderr_text = process.communicate(
+            input=input_text, timeout=timeout_seconds
+        )
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(process)
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(
+        args=list(all_command_tokens),
+        returncode=process.returncode or 0,
+        stdout=stdout_text or "",
+        stderr=stderr_text or "",
+    )
+
+
 def _run_worker_batch(
     worktree_root: Path,
     target: CallableTarget,
     all_inputs: Sequence[WitnessInput],
     timeout_seconds: float,
 ) -> tuple[ExecutionObservation, ...] | None:
-    payload = _serialize_worker_payload(worktree_root, target, all_inputs)
-    environment = dict(os.environ)
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    reply_sentinel = f"__WITNESS_REPLY_{secrets.token_hex(8)}__:"
+    payload = _serialize_worker_payload(worktree_root, target, all_inputs, reply_sentinel)
     try:
-        completed = subprocess.run(
-            [sys.executable, "-c", WORKER_SCRIPT],
+        completed = _run_subprocess_bounded(
+            (sys.executable, "-c", WORKER_SCRIPT),
             cwd=worktree_root,
-            input=payload,
-            capture_output=True,
-            text=True,
-            encoding=UTF8_ENCODING,
-            check=False,
-            timeout=timeout_seconds,
-            env=environment,
+            timeout_seconds=timeout_seconds,
+            input_text=payload,
         )
     except subprocess.TimeoutExpired:
         return None
     except (OSError, subprocess.SubprocessError) as failure:
         return _broadcast_error(all_inputs, type(failure).__name__, str(failure), 0)
-    return _parse_worker_reply(completed, all_inputs)
+    return _parse_worker_reply(completed, all_inputs, reply_sentinel)
 
 
 def _serialize_worker_payload(
     worktree_root: Path,
     target: CallableTarget,
     all_inputs: Sequence[WitnessInput],
+    reply_sentinel: str,
 ) -> str:
     return json.dumps(
         {
@@ -269,6 +359,7 @@ def _serialize_worker_payload(
             "module_name": target.module_name,
             "symbol_name": target.symbol_name,
             "max_repr": MAX_REPR_LENGTH,
+            "reply_sentinel": reply_sentinel,
             "inputs": [
                 {
                     "args": list(each_input.all_positional_arguments),
@@ -283,6 +374,7 @@ def _serialize_worker_payload(
 def _parse_worker_reply(
     completed: subprocess.CompletedProcess[str],
     all_inputs: Sequence[WitnessInput],
+    reply_sentinel: str,
 ) -> tuple[ExecutionObservation, ...] | None:
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()[:MAX_REPR_LENGTH]
@@ -292,12 +384,36 @@ def _parse_worker_reply(
             detail or f"exit {completed.returncode}",
             completed.returncode,
         )
+    marker_index = completed.stdout.rfind(reply_sentinel)
+    if marker_index == -1:
+        detail = (completed.stderr or completed.stdout).strip()[:MAX_REPR_LENGTH]
+        return _broadcast_error(
+            all_inputs,
+            "SubprocessError",
+            detail or "Worker emitted no framed reply",
+            completed.returncode,
+        )
+    raw_json = completed.stdout[marker_index + len(reply_sentinel) :].strip()
     try:
-        raw_records = json.loads(completed.stdout)
-    except ValueError:
-        return None
-    if not isinstance(raw_records, list) or len(raw_records) != len(all_inputs):
-        return None
+        raw_records = json.loads(raw_json)
+    except ValueError as failure:
+        return _broadcast_error(
+            all_inputs,
+            "SubprocessError",
+            f"Worker emitted malformed JSON: {failure}",
+            completed.returncode,
+        )
+    if (
+        not isinstance(raw_records, list)
+        or len(raw_records) != len(all_inputs)
+        or not all(isinstance(each_record, dict) for each_record in raw_records)
+    ):
+        return _broadcast_error(
+            all_inputs,
+            "SubprocessError",
+            "Worker reply shape did not match input count",
+            completed.returncode,
+        )
     return tuple(_observation_from_mapping(each_record) for each_record in raw_records)
 
 
@@ -352,14 +468,10 @@ def _run_probe_command(
     timeout_seconds: float,
 ) -> ExecutionObservation:
     try:
-        completed = subprocess.run(
-            list(probe.all_command_tokens),
+        completed = _run_subprocess_bounded(
+            probe.all_command_tokens,
             cwd=worktree_root,
-            capture_output=True,
-            text=True,
-            encoding=UTF8_ENCODING,
-            check=False,
-            timeout=timeout_seconds,
+            timeout_seconds=timeout_seconds,
         )
     except subprocess.TimeoutExpired:
         return ExecutionObservation(

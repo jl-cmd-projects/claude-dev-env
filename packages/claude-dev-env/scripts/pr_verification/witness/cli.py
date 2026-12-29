@@ -143,7 +143,7 @@ def main(all_arguments: Sequence[str] | None = None) -> int:
             max_generated=parsed.max_generated,
             seed=parsed.seed,
         )
-    except GitWorktreeError as failure:
+    except (GitWorktreeError, OSError, UnicodeError, ValueError) as failure:
         print(f"ERROR :: {failure}", file=sys.stderr)
         return ERROR_EXIT_CODE
     if parsed.should_emit_json:

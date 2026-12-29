@@ -3,15 +3,22 @@ from __future__ import annotations
 import itertools
 import json
 import random
+import re
 from collections.abc import Sequence
 
 from ..config.witness_constants import (
+    ALL_BOOL_NAME_WORDS,
     ALL_BOUNDARY_BOOLEANS,
     ALL_BOUNDARY_FLOATS,
     ALL_BOUNDARY_INTEGERS,
     ALL_BOUNDARY_STRINGS,
+    ALL_FLOAT_NAME_WORDS,
+    ALL_INT_NAME_WORDS,
     ALL_MAPPING_HINT_TOKENS,
+    ALL_MAPPING_NAME_WORDS,
     ALL_SEQUENCE_HINT_TOKENS,
+    ALL_SEQUENCE_NAME_WORDS,
+    ALL_TEXT_NAME_WORDS,
     CARTESIAN_PRODUCT_MULTIPLIER,
     DEFAULT_MAX_GENERATED_INPUTS_PER_TARGET,
     DEFAULT_OMISSION_MAX_COMBINATIONS,
@@ -66,6 +73,8 @@ def _synthesize_boundary_inputs(
     max_generated: int,
     seed: int,
 ) -> list[WitnessInput]:
+    if max_generated <= 0:
+        return []
     if not target.all_parameters:
         return [
             WitnessInput(
@@ -80,7 +89,9 @@ def _synthesize_boundary_inputs(
     all_generated: list[WitnessInput] = []
     if target.has_signature_change and target.all_base_parameters:
         all_generated.extend(_base_signature_inputs(target, seed))
-    all_generated.extend(_default_omission_inputs(target))
+    all_generated.extend(_default_omission_inputs(target, seed))
+    if len(all_generated) >= max_generated:
+        return all_generated[:max_generated]
     all_pools = [_samples_for_parameter(each_spec) for each_spec in target.all_parameters]
     remaining = max(0, max_generated - len(all_generated))
     all_combinations = _bounded_combinations(all_pools, remaining, seed)
@@ -95,7 +106,7 @@ def _synthesize_boundary_inputs(
                 source_note=f"boundary#{each_index}",
             )
         )
-    return all_generated
+    return all_generated[:max_generated]
 
 
 def _base_signature_inputs(target: CallableTarget, seed: int) -> list[WitnessInput]:
@@ -106,7 +117,7 @@ def _base_signature_inputs(target: CallableTarget, seed: int) -> list[WitnessInp
         all_parameters=target.all_base_parameters,
         change_status=target.change_status,
     )
-    all_inputs = _default_omission_inputs(base_target)
+    all_inputs = _default_omission_inputs(base_target, seed)
     all_base_pools = [
         _samples_for_parameter(each_spec)[:DEFAULT_OMISSION_SAMPLES_PER_PARAM]
         for each_spec in target.all_base_parameters
@@ -128,7 +139,7 @@ def _base_signature_inputs(target: CallableTarget, seed: int) -> list[WitnessInp
     return all_inputs
 
 
-def _default_omission_inputs(target: CallableTarget) -> list[WitnessInput]:
+def _default_omission_inputs(target: CallableTarget, seed: int) -> list[WitnessInput]:
     if not any(each_spec.has_default for each_spec in target.all_parameters):
         return []
     all_required = [each_spec for each_spec in target.all_parameters if not each_spec.has_default]
@@ -147,7 +158,7 @@ def _default_omission_inputs(target: CallableTarget) -> list[WitnessInput]:
         for each_spec in all_required
     ]
     all_combos = _bounded_combinations(
-        all_pools, DEFAULT_OMISSION_MAX_COMBINATIONS, DEFAULT_RANDOM_SEED
+        all_pools, DEFAULT_OMISSION_MAX_COMBINATIONS, seed
     )
     all_inputs: list[WitnessInput] = []
     for each_index, each_combo in enumerate(all_combos):
@@ -178,43 +189,55 @@ def _split_by_parameter_kind(
     return tuple(all_positional), tuple(all_keywords)
 
 
+_CAMEL_BOUNDARY_PATTERN = re.compile(r"([a-z0-9])([A-Z])")
+_IDENTIFIER_WORD_PATTERN = re.compile(r"[a-z0-9]+")
+
+
+def _identifier_words(raw_text: str) -> set[str]:
+    split_text = _CAMEL_BOUNDARY_PATTERN.sub(r"\1_\2", raw_text)
+    return set(_IDENTIFIER_WORD_PATTERN.findall(split_text.lower()))
+
+
 def _samples_for_parameter(spec: ParameterSpec) -> tuple[object, ...]:
-    normalized_hint = spec.type_hint.replace(" ", "").lower()
-    is_optional = "none" in normalized_hint or "optional" in normalized_hint
+    all_hint_words = _identifier_words(spec.type_hint)
+    is_optional = "none" in all_hint_words or "optional" in all_hint_words
     all_samples: list[object] = [None] if is_optional else []
-    all_samples.extend(_samples_from_type_hint(normalized_hint, spec.name))
+    all_samples.extend(_samples_from_type_hint(all_hint_words, spec.name))
     return tuple(_dedupe_preserving_order(all_samples))
 
 
-def _samples_from_type_hint(normalized_hint: str, parameter_name: str) -> tuple[object, ...]:
-    if any(each_token in normalized_hint for each_token in ALL_MAPPING_HINT_TOKENS):
-        return ({}, {"key": "alpha"}, {"": 0, "count": 1})
-    if any(each_token in normalized_hint for each_token in ALL_SEQUENCE_HINT_TOKENS):
-        return ([], [0], [1, -1], ["", "alpha"])
-    if "bool" in normalized_hint:
-        return ALL_BOUNDARY_BOOLEANS
-    if "int" in normalized_hint and "float" not in normalized_hint:
-        return ALL_BOUNDARY_INTEGERS
-    if "float" in normalized_hint:
-        return ALL_BOUNDARY_FLOATS
-    if "str" in normalized_hint:
-        return ALL_BOUNDARY_STRINGS
+def _samples_from_type_hint(all_hint_words: set[str], parameter_name: str) -> tuple[object, ...]:
+    all_samples: list[object] = []
+    if all_hint_words & set(ALL_MAPPING_HINT_TOKENS):
+        all_samples.extend(({}, {"key": "alpha"}, {"": 0, "count": 1}))
+    if all_hint_words & set(ALL_SEQUENCE_HINT_TOKENS):
+        all_samples.extend(([], [0], [1, -1], ["", "alpha"]))
+    if "bool" in all_hint_words:
+        all_samples.extend(ALL_BOUNDARY_BOOLEANS)
+    if "int" in all_hint_words and "float" not in all_hint_words:
+        all_samples.extend(ALL_BOUNDARY_INTEGERS)
+    if "float" in all_hint_words:
+        all_samples.extend(ALL_BOUNDARY_FLOATS)
+    if "str" in all_hint_words:
+        all_samples.extend(ALL_BOUNDARY_STRINGS)
+    if all_samples:
+        return tuple(all_samples)
     return _infer_samples_from_name(parameter_name)
 
 
 def _infer_samples_from_name(parameter_name: str) -> tuple[object, ...]:
-    lowered = parameter_name.lower()
-    if any(each_token in lowered for each_token in ("count", "index", "limit", "size", "num", "age", "max", "min")):
+    all_words = _identifier_words(parameter_name)
+    if all_words & ALL_INT_NAME_WORDS:
         return ALL_BOUNDARY_INTEGERS
-    if any(each_token in lowered for each_token in ("ratio", "rate", "score", "weight", "threshold")):
+    if all_words & ALL_FLOAT_NAME_WORDS:
         return ALL_BOUNDARY_FLOATS
-    if any(each_token in lowered for each_token in ("is_", "has_", "should_", "flag", "enabled")):
+    if all_words & ALL_BOOL_NAME_WORDS:
         return ALL_BOUNDARY_BOOLEANS
-    if any(each_token in lowered for each_token in ("items", "all_", "list", "entries", "records", "lines", "tokens")):
+    if all_words & ALL_SEQUENCE_NAME_WORDS:
         return ([], [1], [1, 2], ["a", "b"])
-    if any(each_token in lowered for each_token in ("map", "dict", "fields", "payload", "config", "options")):
+    if all_words & ALL_MAPPING_NAME_WORDS:
         return ({}, {"a": 1}, {"key": ""})
-    if any(each_token in lowered for each_token in ("text", "name", "path", "slug", "line", "message", "prefix")):
+    if all_words & ALL_TEXT_NAME_WORDS:
         return ALL_BOUNDARY_STRINGS
     return (0, 1, -1, "", "alpha", [], {}, None)
 
@@ -314,11 +337,12 @@ def _input_dedupe_key(
     all_positional: Sequence[object],
     all_keywords: Sequence[tuple[str, object]],
 ) -> str:
+    sorted_keywords = sorted(all_keywords, key=lambda each_pair: each_pair[0])
     try:
         return json.dumps(
-            {"args": list(all_positional), "kwargs": list(all_keywords)},
+            {"args": list(all_positional), "kwargs": sorted_keywords},
             sort_keys=True,
             default=repr,
         )
     except TypeError:
-        return repr((tuple(all_positional), tuple(all_keywords)))
+        return repr((tuple(all_positional), tuple(sorted_keywords)))

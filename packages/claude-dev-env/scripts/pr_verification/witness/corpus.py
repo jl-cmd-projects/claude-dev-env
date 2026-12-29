@@ -42,7 +42,9 @@ def _load_corpus_directory_inputs(
     if not corpus_root.is_dir():
         return []
     all_by_label = {each_target.target_label: each_target for each_target in all_targets}
-    all_by_symbol = {each_target.symbol_name: each_target for each_target in all_targets}
+    all_by_symbol: dict[str, list[CallableTarget]] = {}
+    for each_target in all_targets:
+        all_by_symbol.setdefault(each_target.symbol_name, []).append(each_target)
     all_inputs: list[WitnessInput] = []
     for each_path in sorted(corpus_root.rglob("*")):
         if not each_path.is_file() or each_path.suffix.lower() not in ALL_CORPUS_FILE_SUFFIXES:
@@ -57,36 +59,38 @@ def _inputs_from_corpus_file(
     base_root: Path,
     file_path: Path,
     all_by_label: dict[str, CallableTarget],
-    all_by_symbol: dict[str, CallableTarget],
+    all_by_symbol: dict[str, list[CallableTarget]],
 ) -> list[WitnessInput]:
     all_inputs: list[WitnessInput] = []
     relative_note = file_path.relative_to(base_root).as_posix()
     for each_index, each_record in enumerate(_read_corpus_records(file_path)):
-        target = _match_corpus_target(each_record, all_by_label, all_by_symbol)
-        if target is None:
+        all_matched_targets = _match_corpus_targets(each_record, all_by_label, all_by_symbol)
+        if not all_matched_targets:
             continue
         raw_args = each_record.get("args", [])
         raw_kwargs = each_record.get("kwargs", {})
         if not isinstance(raw_args, list) or not isinstance(raw_kwargs, dict):
             continue
-        all_inputs.append(
-            WitnessInput(
-                target_label=target.target_label,
-                origin=InputOrigin.RECORDED,
-                all_positional_arguments=tuple(raw_args),
-                all_keyword_arguments=tuple(
-                    (str(each_key), each_bound) for each_key, each_bound in raw_kwargs.items()
-                ),
-                source_note=f"{relative_note}#{each_index}",
+        for each_target in all_matched_targets:
+            all_inputs.append(
+                WitnessInput(
+                    target_label=each_target.target_label,
+                    origin=InputOrigin.RECORDED,
+                    all_positional_arguments=tuple(raw_args),
+                    all_keyword_arguments=tuple(
+                        (str(each_key), each_bound)
+                        for each_key, each_bound in raw_kwargs.items()
+                    ),
+                    source_note=f"{relative_note}#{each_index}",
+                )
             )
-        )
     return all_inputs
 
 
 def _read_corpus_records(file_path: Path) -> list[dict[str, object]]:
     try:
         content = file_path.read_text(encoding=UTF8_ENCODING)
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return []
     if file_path.suffix.lower() == JSONL_FILE_SUFFIX:
         return _parse_jsonl_records(content)
@@ -114,18 +118,18 @@ def _parse_jsonl_records(content: str) -> list[dict[str, object]]:
     return all_records
 
 
-def _match_corpus_target(
+def _match_corpus_targets(
     all_record_fields: dict[str, object],
     all_by_label: dict[str, CallableTarget],
-    all_by_symbol: dict[str, CallableTarget],
-) -> CallableTarget | None:
+    all_by_symbol: dict[str, list[CallableTarget]],
+) -> tuple[CallableTarget, ...]:
     target_key = all_record_fields.get("target")
     if isinstance(target_key, str) and target_key in all_by_label:
-        return all_by_label[target_key]
+        return (all_by_label[target_key],)
     symbol_key = all_record_fields.get("symbol")
     if isinstance(symbol_key, str) and symbol_key in all_by_symbol:
-        return all_by_symbol[symbol_key]
-    return None
+        return tuple(all_by_symbol[symbol_key])
+    return ()
 
 
 def _extract_base_test_call_inputs(
@@ -145,47 +149,71 @@ def _extract_base_test_call_inputs(
     return all_inputs
 
 
+def _module_matches_import(import_module: str | None, target_module_name: str) -> bool:
+    if not import_module:
+        return True
+    if not target_module_name:
+        return False
+    return (
+        import_module == target_module_name
+        or target_module_name.endswith("." + import_module)
+        or import_module.endswith("." + target_module_name)
+    )
+
+
 def _scan_test_file_calls(
     file_path: Path,
     relative_path: str,
     all_by_symbol: dict[str, list[CallableTarget]],
 ) -> list[WitnessInput]:
     try:
-        tree = ast.parse(file_path.read_text(encoding=UTF8_ENCODING), filename=relative_path)
-    except (OSError, SyntaxError):
+        source_text = file_path.read_text(encoding=UTF8_ENCODING)
+    except (OSError, UnicodeDecodeError):
         return []
-    all_imported = _imported_symbol_names(tree)
-    all_inputs: list[WitnessInput] = []
+    if not any(each_symbol in source_text for each_symbol in all_by_symbol):
+        return []
+    try:
+        tree = ast.parse(source_text, filename=relative_path)
+    except SyntaxError:
+        return []
+    all_imported_sources: dict[str, set[str | None]] = {}
+    all_calls: list[ast.Call] = []
     for each_node in ast.walk(tree):
-        if not isinstance(each_node, ast.Call) or not isinstance(each_node.func, ast.Name):
-            continue
+        if isinstance(each_node, ast.ImportFrom):
+            for each_alias in each_node.names:
+                local_name = each_alias.asname or each_alias.name
+                all_imported_sources.setdefault(local_name, set()).add(each_node.module)
+        elif (
+            isinstance(each_node, ast.Call)
+            and isinstance(each_node.func, ast.Name)
+            and each_node.func.id in all_by_symbol
+        ):
+            all_calls.append(each_node)
+    all_inputs: list[WitnessInput] = []
+    for each_node in all_calls:
         called_name = each_node.func.id
-        if called_name not in all_by_symbol or called_name not in all_imported:
+        all_sources = all_imported_sources.get(called_name)
+        if not all_sources:
             continue
         literal_call = _extract_json_safe_call(each_node)
         if literal_call is None:
             continue
         positional, keywords = literal_call
         for each_target in all_by_symbol[called_name]:
-            all_inputs.append(
-                WitnessInput(
-                    target_label=each_target.target_label,
-                    origin=InputOrigin.TEST_EXTRACTED,
-                    all_positional_arguments=positional,
-                    all_keyword_arguments=keywords,
-                    source_note=f"{relative_path}:L{each_node.lineno}",
+            if any(
+                _module_matches_import(each_module, each_target.module_name)
+                for each_module in all_sources
+            ):
+                all_inputs.append(
+                    WitnessInput(
+                        target_label=each_target.target_label,
+                        origin=InputOrigin.TEST_EXTRACTED,
+                        all_positional_arguments=positional,
+                        all_keyword_arguments=keywords,
+                        source_note=f"{relative_path}:L{each_node.lineno}",
+                    )
                 )
-            )
     return all_inputs
-
-
-def _imported_symbol_names(tree: ast.Module) -> set[str]:
-    all_names: set[str] = set()
-    for each_node in ast.walk(tree):
-        if isinstance(each_node, ast.ImportFrom):
-            for each_alias in each_node.names:
-                all_names.add(each_alias.asname or each_alias.name)
-    return all_names
 
 
 def _extract_json_safe_call(

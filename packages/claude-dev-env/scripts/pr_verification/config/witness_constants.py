@@ -179,8 +179,50 @@ PERCENTAGE_DECIMALS = 2
 VAGUE_TOKEN_EXTRA_MARGIN = 2
 WORD_BOUNDARY_PATTERN_TEMPLATE = r"\b{phrase}\b"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]+")
+PAIR_EXECUTOR_WORKERS = 2
+PROCESS_KILL_TIMEOUT_SECONDS = 5.0
+ARTIFACT_HASH_PREFIX_LENGTH = 8
+ALL_PYTHON_312_VERSION_PARTS = (3, 12)
+GIT_TERMINAL_PROMPT_ENV_KEY = "GIT_TERMINAL_PROMPT"
+ALL_INT_NAME_WORDS = frozenset({"count", "index", "limit", "size", "num", "age", "max", "min"})
+ALL_FLOAT_NAME_WORDS = frozenset({"ratio", "rate", "score", "weight", "threshold"})
+ALL_BOOL_NAME_WORDS = frozenset({"is", "has", "should", "flag", "enabled"})
+ALL_SEQUENCE_NAME_WORDS = frozenset({"items", "all", "list", "entries", "records", "lines", "tokens"})
+ALL_MAPPING_NAME_WORDS = frozenset({"map", "dict", "fields", "payload", "config", "options"})
+ALL_TEXT_NAME_WORDS = frozenset({"text", "name", "path", "slug", "line", "message", "prefix"})
+ALL_ALLOWED_SUBPROCESS_ENV_KEYS = (
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "HOME",
+    "USERPROFILE",
+    "LANG",
+    "LC_ALL",
+)
+ALL_NEGATION_KEYWORDS = (
+    "not ",
+    "no ",
+    "never ",
+    "without ",
+    "avoid ",
+    "cannot ",
+    "can't ",
+    "don't ",
+    "does not ",
+    "do not ",
+    "must not ",
+    "should not ",
+    "no longer ",
+    "stop ",
+    "prevent ",
+)
 WORKER_SCRIPT = """
-import contextlib, copy, hashlib, importlib, importlib.util, io, json, pathlib, sys
+import contextlib, hashlib, importlib, importlib.util, io, json, pathlib, sys
 
 raw_stdout = sys.stdout
 payload = json.loads(sys.stdin.read())
@@ -189,9 +231,8 @@ module_path = worktree / payload["module_path"]
 module_name = payload["module_name"]
 symbol_name = payload["symbol_name"]
 max_repr = int(payload["max_repr"])
+reply_sentinel = payload["reply_sentinel"]
 sys.path.insert(0, str(worktree))
-if module_path.parent != worktree:
-    sys.path.insert(1, str(module_path.parent))
 
 def clip(text):
     if len(text) <= max_repr:
@@ -201,15 +242,31 @@ def clip(text):
 def digest(text):
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
+def emit(all_records):
+    raw_stdout.write("\\n" + reply_sentinel + json.dumps(all_records) + "\\n")
+    raw_stdout.flush()
+
+def load_from_path():
+    spec_name = module_name or "_witness_target"
+    spec = importlib.util.spec_from_file_location(spec_name, module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec_name] = module
+    spec.loader.exec_module(module)
+    return module
+
 def load_target():
+    if not module_name:
+        module = load_from_path()
+        return getattr(module, symbol_name)
     try:
         module = importlib.import_module(module_name)
-    except Exception:
-        spec = importlib.util.spec_from_file_location("_witness_target", module_path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"Cannot load {module_path}")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+    except ModuleNotFoundError as failure:
+        top_package = module_name.split(".", 1)[0]
+        if failure.name not in (module_name, top_package):
+            raise
+        module = load_from_path()
     return getattr(module, symbol_name)
 
 import_stdout = io.StringIO()
@@ -237,15 +294,14 @@ except BaseException as failure:
             "exit_code": 0,
             "did_timeout": False,
         })
-    raw_stdout.write(json.dumps(all_observations))
-    raw_stdout.flush()
+    emit(all_observations)
     sys.exit(0)
 
 for entry in payload["inputs"]:
     stdout_buffer = io.StringIO()
     stderr_buffer = io.StringIO()
-    call_args = copy.deepcopy(entry["args"])
-    call_kwargs = copy.deepcopy(entry["kwargs"])
+    call_args = entry["args"]
+    call_kwargs = entry["kwargs"]
     try:
         with contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stderr_buffer):
             returned = callable_target(*call_args, **call_kwargs)
@@ -289,6 +345,5 @@ for entry in payload["inputs"]:
             "did_timeout": False,
         })
 
-raw_stdout.write(json.dumps(all_observations))
-raw_stdout.flush()
+emit(all_observations)
 """

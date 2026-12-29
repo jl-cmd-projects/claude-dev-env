@@ -8,15 +8,50 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pr_verification.config.witness_constants import (
     BROKEN_EXIT_CODE,
+    ERROR_EXIT_CODE,
     QUESTION_EXIT_CODE,
     SAFE_EXIT_CODE,
     UTF8_ENCODING,
 )
 from pr_verification.witness.cli import main as cli_main
-from pr_verification.witness.engine import run_change_witness
-from pr_verification.witness.models import ChangeKind, VerdictKind
+from pr_verification.witness.corpus import load_recorded_inputs
+from pr_verification.witness.engine import (
+    _filter_covered_gaps,
+    _matches_path_prefix,
+    run_change_witness,
+)
+from pr_verification.witness.inputs import (
+    _input_dedupe_key,
+    _samples_for_parameter,
+    generate_inputs_for_target,
+)
+from pr_verification.witness.judge import (
+    classify_request_intent,
+    format_observation,
+    render_verdict,
+)
+from pr_verification.witness.models import (
+    BehaviorChange,
+    CallableTarget,
+    ChangeKind,
+    ExecutionObservation,
+    InputOrigin,
+    ParameterSpec,
+    RequestIntent,
+    VerdictKind,
+    WitnessInput,
+)
+from pr_verification.witness.runner import (
+    _parse_worker_reply,
+    _sanitized_environment,
+    classify_observation_pair,
+)
+from pr_verification.witness.targets import discover_changed_targets
+from pr_verification.witness.visual import compare_visual_files
+from pr_verification.witness.worktree import ChangedFile, safe_join_in_root
 
 
 def _git(repository_path: Path, *all_args: str) -> str:
@@ -273,6 +308,14 @@ def test_recorded_corpus_and_base_tests_catch_hidden_bug(tmp_path: Path) -> None
     assert report.verdict.kind == VerdictKind.BROKEN
     assert report.verdict.failing_input is not None
     assert report.verdict.failing_input.all_positional_arguments == ("  MAGIC_42  ",)
+    extracted = load_recorded_inputs(
+        repo, (CallableTarget("parser.py", "parser", "normalize_tag", (), "modified"),)
+    )
+    assert any(
+        each_in.origin == InputOrigin.TEST_EXTRACTED
+        and each_in.all_positional_arguments == ("  Theme_V2  ",)
+        for each_in in extracted
+    )
 
 
 def test_visual_theme_change_produces_question_with_side_by_side_image(
@@ -806,4 +849,221 @@ def test_failing_probe_on_both_sides_does_not_clear_unobservable_gap(
     report = run_change_witness(repo, "base_ref", "HEAD", "Refactor config")
     assert report.verdict.kind == VerdictKind.QUESTION
     assert "probe::broken-probe" in report.all_unobservable_targets
+
+
+def _dummy_input(label: str = "main.py::parse") -> WitnessInput:
+    return WitnessInput(
+        target_label=label,
+        origin=InputOrigin.GENERATED,
+        all_positional_arguments=(0,),
+        all_keyword_arguments=(),
+        source_note="unit",
+    )
+
+
+def test_timeout_to_crash_classifies_as_exception_changed_not_fix() -> None:
+    before = ExecutionObservation(
+        did_succeed=False, did_load=True, did_timeout=True, exception_type="TimeoutError"
+    )
+    after = ExecutionObservation(
+        did_succeed=False, did_load=True, did_timeout=False, exception_type="ZeroDivisionError"
+    )
+    assert classify_observation_pair(before, after) == ChangeKind.EXCEPTION_CHANGED
+    verdict = render_verdict(
+        "Fix TimeoutError in parse",
+        1,
+        (BehaviorChange("main.py::parse", ChangeKind.EXCEPTION_CHANGED, _dummy_input(), before, after),),
+        (),
+        (),
+        (),
+    )
+    assert verdict.kind == VerdictKind.QUESTION
+
+
+def test_cross_module_fix_crash_does_not_match_request() -> None:
+    before = ExecutionObservation(did_succeed=False, did_load=True, exception_type="ValueError")
+    after = ExecutionObservation(did_succeed=True, did_load=True, return_repr="1")
+    change = BehaviorChange("other/helper.py::parse", ChangeKind.FIX_CRASH, _dummy_input("other/helper.py::parse"), before, after)
+    verdict = render_verdict("Fix ValueError in main.py::parse", 1, (change,), (), (), ())
+    assert verdict.kind == VerdictKind.QUESTION
+
+
+def test_negated_raise_intent_stays_broken_and_negated_refactor_is_bugfix() -> None:
+    assert classify_request_intent("Fix ZeroDivisionError in foo (not a refactor)") == RequestIntent.BUGFIX
+    before = ExecutionObservation(did_succeed=True, did_load=True, return_repr="0")
+    after = ExecutionObservation(did_succeed=False, did_load=True, exception_type="ValueError")
+    change = BehaviorChange("foo.py::foo", ChangeKind.REGRESSION_CRASH, _dummy_input("foo.py::foo"), before, after)
+    verdict = render_verdict("Fix foo so it does not raise ValueError", 1, (change,), (), (), ())
+    assert verdict.kind == VerdictKind.BROKEN
+
+
+def test_bugfix_with_zero_observed_changes_asks_question() -> None:
+    verdict = render_verdict("Fix crash in divide", 12, (), (), (), ())
+    assert verdict.kind == VerdictKind.QUESTION
+
+
+def test_targets_catch_broken_test_file_non_utf8_and_redefined_function(
+    tmp_path: Path,
+) -> None:
+    base_root = tmp_path / "base"
+    head_root = tmp_path / "head"
+    base_root.mkdir()
+    head_root.mkdir()
+    (base_root / "dup.py").write_text("def foo():\n    return 1\nX = foo()\ndef foo():\n    return 2\n", encoding=UTF8_ENCODING)
+    (head_root / "dup.py").write_text("def foo():\n    return 9\nX = foo()\ndef foo():\n    return 2\n", encoding=UTF8_ENCODING)
+    (head_root / "test_broken.py").write_text("def bad(:\n", encoding=UTF8_ENCODING)
+    (head_root / "bad_bytes.py").write_bytes(b"def f(): return '\xff'\n")
+    discovery = discover_changed_targets(
+        base_root,
+        head_root,
+        (
+            ChangedFile("dup.py", "M"),
+            ChangedFile("test_broken.py", "A"),
+            ChangedFile("bad_bytes.py", "A"),
+        ),
+    )
+    all_error_paths = {each_path for each_path, _err in discovery.all_syntax_errors}
+    assert "test_broken.py" in all_error_paths
+    assert "bad_bytes.py" in all_error_paths
+    assert "dup.py::foo (redefined)" in discovery.all_unobservable_files
+
+
+def test_failing_runs_with_different_stdout_detect_change() -> None:
+    before = ExecutionObservation(
+        did_succeed=False, did_load=True, exception_type="ValueError", stdout_text="a", stdout_digest="d1"
+    )
+    after = ExecutionObservation(
+        did_succeed=False, did_load=True, exception_type="ValueError", stdout_text="b", stdout_digest="d2"
+    )
+    assert classify_observation_pair(before, after) == ChangeKind.EXCEPTION_CHANGED
+
+
+def test_probe_prefix_respects_path_segment_boundary() -> None:
+    assert _matches_path_prefix("src/app/main.yaml", "src/app")
+    assert not _matches_path_prefix("src/app_other.yaml", "src/app")
+    all_gaps = ("src/app/main.yaml", "src/app_other.yaml", "src/app/mod.py::func (signature changed)")
+    assert _filter_covered_gaps(all_gaps, ("src/app",)) == (
+        "src/app_other.yaml",
+        "src/app/mod.py::func (signature changed)",
+    )
+
+
+def test_safe_join_in_root_rejects_drive_and_root_relative_paths(tmp_path: Path) -> None:
+    resolved_root = tmp_path.resolve()
+    assert safe_join_in_root(resolved_root, "nested/file.png") is not None
+    assert safe_join_in_root(resolved_root, "../escape.png") is None
+    assert safe_join_in_root(resolved_root, r"\root.png") is None
+    if sys.platform == "win32":
+        assert safe_join_in_root(resolved_root, "C:relative.png") is None
+
+
+def test_visual_ignores_metadata_only_diff_and_avoids_artifact_collisions(
+    tmp_path: Path,
+) -> None:
+    base_root = tmp_path / "base"
+    head_root = tmp_path / "head"
+    artifacts = tmp_path / "artifacts"
+    for each_rel in ("meta.png", "a/b_c.png", "a_b/c.png"):
+        (base_root / each_rel).parent.mkdir(parents=True, exist_ok=True)
+        (head_root / each_rel).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (8, 8), (10, 20, 30, 255)).save(base_root / each_rel)
+    info = PngInfo()
+    info.add_text("author", "test")
+    Image.new("RGBA", (8, 8), (10, 20, 30, 255)).save(head_root / "meta.png", pnginfo=info)
+    Image.new("RGBA", (8, 8), (200, 20, 30, 255)).save(head_root / "a/b_c.png")
+    Image.new("RGBA", (8, 8), (20, 200, 30, 255)).save(head_root / "a_b/c.png")
+    summary = compare_visual_files(
+        base_root, head_root, ("meta.png", "a/b_c.png", "a_b/c.png"), artifacts
+    )
+    assert summary.all_corrupt_head_images == ()
+    all_paths = [each_change.relative_path for each_change in summary.all_changes]
+    assert all_paths == ["a/b_c.png", "a_b/c.png"]
+    all_compare_paths = [each_change.comparison_image_path for each_change in summary.all_changes]
+    assert len(set(all_compare_paths)) == 2
+    assert all(each_path is not None and not each_path.endswith(".png.png") for each_path in all_compare_paths)
+
+
+def test_inputs_respect_max_generated_word_matching_and_keyword_dedupe() -> None:
+    target = CallableTarget(
+        module_path="m.py",
+        module_name="m",
+        symbol_name="f",
+        all_parameters=(ParameterSpec("x", "int", True, "0", "positional_or_keyword"),),
+        change_status="modified",
+        has_signature_change=True,
+        all_base_parameters=(ParameterSpec("x", "int", False, None, "positional_or_keyword"),),
+    )
+    assert generate_inputs_for_target(target, max_generated=0) == ()
+    assert len(generate_inputs_for_target(target, max_generated=2)) <= 2
+    assert all(isinstance(each_val, str) for each_val in _samples_for_parameter(ParameterSpec("message", "", False, None, "positional_or_keyword")))
+    assert None not in _samples_for_parameter(ParameterSpec("s", "NonEmptyStr", False, None, "positional_or_keyword"))
+    assert _input_dedupe_key((), (("b", 2), ("a", 1))) == _input_dedupe_key((), (("a", 1), ("b", 2)))
+
+
+def test_recorded_inputs_handle_symbol_collision_and_import_module_check(
+    tmp_path: Path,
+) -> None:
+    corpus_dir = tmp_path / ".pr-witness" / "corpus"
+    corpus_dir.mkdir(parents=True)
+    (corpus_dir / "c.jsonl").write_text('{"symbol": "parse", "args": ["x"]}\n', encoding=UTF8_ENCODING)
+    (tmp_path / "test_unrelated.py").write_text(
+        "from unrelated_pkg import parse\ndef test_u():\n    parse('unrelated')\n",
+        encoding=UTF8_ENCODING,
+    )
+    (tmp_path / "test_pkg_a.py").write_text(
+        "from pkg_a import parse\ndef test_a():\n    parse('from_a')\n",
+        encoding=UTF8_ENCODING,
+    )
+    targets = (
+        CallableTarget("pkg_a.py", "pkg_a", "parse", (), "modified"),
+        CallableTarget("pkg_b.py", "pkg_b", "parse", (), "modified"),
+    )
+    all_inputs = load_recorded_inputs(tmp_path, targets)
+    all_recorded_targets = {
+        each_in.target_label for each_in in all_inputs if each_in.origin == InputOrigin.RECORDED
+    }
+    assert all_recorded_targets == {"pkg_a.py::parse", "pkg_b.py::parse"}
+    all_test_args = {
+        (each_in.target_label, each_in.all_positional_arguments)
+        for each_in in all_inputs
+        if each_in.origin == InputOrigin.TEST_EXTRACTED
+    }
+    assert all_test_args == {("pkg_a.py::parse", ("from_a",))}
+
+
+def test_sanitized_environment_strips_secrets_and_pins_hash_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-token-value")
+    monkeypatch.setenv("PYTHONSTARTUP", "evil.py")
+    env = _sanitized_environment()
+    assert "GITHUB_TOKEN" not in env
+    assert "PYTHONSTARTUP" not in env
+    assert env["PYTHONHASHSEED"] == "0"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_worker_handles_noisy_stdout_and_rejects_bad_json() -> None:
+    sentinel = "__WITNESS_REPLY_TEST__:"
+    noisy_ok = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=f'fd1-noise\n{sentinel}[{{"did_succeed": true}}]\n', stderr=""
+    )
+    parsed = _parse_worker_reply(noisy_ok, (_dummy_input(),), sentinel)
+    assert parsed is not None and len(parsed) == 1 and parsed[0].did_succeed
+    bad_shape = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=f"{sentinel}[1]\n", stderr=""
+    )
+    rejected = _parse_worker_reply(bad_shape, (_dummy_input(),), sentinel)
+    assert rejected is not None and not rejected[0].did_succeed and rejected[0].exception_type == "SubprocessError"
+
+
+def test_format_observation_includes_stdout_when_returning_none() -> None:
+    obs = ExecutionObservation(did_succeed=True, did_load=True, return_repr="None", stdout_text="hi")
+    assert "stdout='hi'" in format_observation(obs)
+
+
+def test_cli_exits_error_code_on_missing_revision(tmp_path: Path) -> None:
+    repo = _init_temp_repo(tmp_path, {"a.py": "def f():\n    return 1\n"})
+    exit_code = cli_main(["--repo", str(repo), "--base", "does-not-exist", "--head", "HEAD"])
+    assert exit_code == ERROR_EXIT_CODE
 

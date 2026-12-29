@@ -21,7 +21,7 @@ from ..config.witness_constants import (
     UTF8_ENCODING,
 )
 from .models import CallableTarget, ParameterSpec
-from .worktree import ChangedFile
+from .worktree import ChangedFile, safe_join_in_root
 
 
 @dataclass(frozen=True)
@@ -83,16 +83,27 @@ def discover_changed_targets(
     all_syntax_errors: list[tuple[str, str]] = []
     all_unobservable_files: list[str] = []
 
+    resolved_base_root = base_root.resolve()
+    resolved_head_root = head_root.resolve()
     for each_file in all_changed_files:
         relative_path = each_file.relative_path
         if is_image_path(relative_path):
             all_visual_files.append(relative_path)
         elif not relative_path.endswith(PYTHON_FILE_SUFFIX):
             all_unobservable_files.append(relative_path)
-        elif not is_test_python_path(relative_path):
+        elif is_test_python_path(relative_path):
+            _syntax_check_test_file(
+                head_root,
+                resolved_head_root,
+                relative_path,
+                all_syntax_errors,
+            )
+        else:
             _collect_python_file_targets(
                 base_root,
                 head_root,
+                resolved_base_root,
+                resolved_head_root,
                 relative_path,
                 all_targets,
                 all_syntax_errors,
@@ -107,16 +118,29 @@ def discover_changed_targets(
     )
 
 
+def _syntax_check_test_file(
+    head_root: Path,
+    resolved_head_root: Path,
+    relative_path: str,
+    all_syntax_errors: list[tuple[str, str]],
+) -> None:
+    _tree, head_error = _parse_module(head_root, resolved_head_root, relative_path)
+    if head_error is not None:
+        all_syntax_errors.append((relative_path, head_error))
+
+
 def _collect_python_file_targets(
     base_root: Path,
     head_root: Path,
+    resolved_base_root: Path,
+    resolved_head_root: Path,
     relative_path: str,
     all_targets: list[CallableTarget],
     all_syntax_errors: list[tuple[str, str]],
     all_unobservable_files: list[str],
 ) -> None:
-    base_tree, base_error = _parse_module(base_root / relative_path)
-    head_tree, head_error = _parse_module(head_root / relative_path)
+    base_tree, base_error = _parse_module(base_root, resolved_base_root, relative_path)
+    head_tree, head_error = _parse_module(head_root, resolved_head_root, relative_path)
     if head_error is not None:
         all_syntax_errors.append((relative_path, head_error))
         return
@@ -124,63 +148,74 @@ def _collect_python_file_targets(
         all_unobservable_files.append(relative_path)
         return
 
-    all_base_functions = _top_level_functions(base_tree)
-    all_head_functions = _top_level_functions(head_tree)
+    all_base_functions, all_base_other, all_base_dups = _partition_module_body(base_tree)
+    all_head_functions, all_head_other, all_head_dups = _partition_module_body(head_tree)
+    all_redefined = sorted(all_base_dups | all_head_dups)
+    for each_dup in all_redefined:
+        all_unobservable_files.append(f"{relative_path}::{each_dup} (redefined)")
+        all_base_functions.pop(each_dup, None)
+        all_head_functions.pop(each_dup, None)
     all_file_targets = _diff_function_maps(relative_path, all_base_functions, all_head_functions)
     all_targets.extend(all_file_targets)
 
-    all_non_func_gaps = _diff_non_function_body(relative_path, base_tree, head_tree)
+    all_non_func_gaps = _diff_non_function_nodes(relative_path, all_base_other, all_head_other)
     all_unobservable_files.extend(all_non_func_gaps)
-    if not all_file_targets and not all_non_func_gaps:
+    if not all_file_targets and not all_non_func_gaps and not all_redefined:
         all_unobservable_files.append(relative_path)
 
 
-def _parse_module(file_path: Path) -> tuple[ast.Module | None, str | None]:
+def _parse_module(
+    worktree_root: Path,
+    resolved_root: Path,
+    relative_path: str,
+) -> tuple[ast.Module | None, str | None]:
+    file_path = safe_join_in_root(resolved_root, relative_path)
+    if file_path is None:
+        return None, "Python path escapes worktree root"
     if not file_path.is_file():
         return None, None
     try:
         source_text = file_path.read_text(encoding=UTF8_ENCODING)
-        return ast.parse(source_text, filename=str(file_path)), None
-    except (OSError, SyntaxError) as failure:
+        return ast.parse(source_text, filename=relative_path), None
+    except (OSError, SyntaxError, UnicodeDecodeError) as failure:
         return None, str(failure)
 
 
-def _top_level_functions(tree: ast.Module | None) -> dict[str, ast.FunctionDef]:
+def _is_public_top_level_function(node: ast.stmt) -> bool:
+    return isinstance(node, ast.FunctionDef) and not (
+        node.name.startswith("__") and node.name.endswith("__")
+    )
+
+
+def _partition_module_body(
+    tree: ast.Module | None,
+) -> tuple[dict[str, ast.FunctionDef], list[ast.stmt], set[str]]:
     if tree is None:
-        return {}
-    return {
-        each_node.name: each_node
-        for each_node in tree.body
-        if isinstance(each_node, ast.FunctionDef)
-        and not (each_node.name.startswith("__") and each_node.name.endswith("__"))
-    }
+        return {}, [], set()
+    all_functions: dict[str, ast.FunctionDef] = {}
+    all_other: list[ast.stmt] = []
+    all_duplicates: set[str] = set()
+    for each_node in tree.body:
+        if _is_public_top_level_function(each_node) and isinstance(each_node, ast.FunctionDef):
+            if each_node.name in all_functions:
+                all_duplicates.add(each_node.name)
+            all_functions[each_node.name] = each_node
+        else:
+            all_other.append(each_node)
+    return all_functions, all_other, all_duplicates
 
 
-def _diff_non_function_body(
+def _diff_non_function_nodes(
     relative_path: str,
-    base_tree: ast.Module | None,
-    head_tree: ast.Module | None,
+    all_base_other: list[ast.stmt],
+    all_head_other: list[ast.stmt],
 ) -> list[str]:
-    all_base_other = _non_function_nodes(base_tree)
-    all_head_other = _non_function_nodes(head_tree)
-    if [ast.dump(each_node) for each_node in all_base_other] == [
-        ast.dump(each_node) for each_node in all_head_other
-    ]:
-        return []
-    return [f"{relative_path}::<module-body>"]
-
-
-def _non_function_nodes(tree: ast.Module | None) -> list[ast.stmt]:
-    if tree is None:
-        return []
-    return [
-        each_node
-        for each_node in tree.body
-        if not (
-            isinstance(each_node, ast.FunctionDef)
-            and not (each_node.name.startswith("__") and each_node.name.endswith("__"))
-        )
-    ]
+    if len(all_base_other) != len(all_head_other):
+        return [f"{relative_path}::<module-body>"]
+    for each_base, each_head in zip(all_base_other, all_head_other, strict=True):
+        if ast.dump(each_base) != ast.dump(each_head):
+            return [f"{relative_path}::<module-body>"]
+    return []
 
 
 def _diff_function_maps(
