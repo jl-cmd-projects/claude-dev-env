@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.236.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.235.1...claude-dev-env-v8.236.0) (2026-12-29)
+
+
+### Features
+
+* **hooks:** add persistent native guard, policy checks, and write broker ([#3403](https://github.com/jl-cmd-projects/claude-dev-env/issues/3403)) ([dc41eb0](https://github.com/jl-cmd-projects/claude-dev-env/commit/dc41eb05ecc4e76e6387b8d3889a6f2590aab35f))
+
+## [8.235.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.235.0...claude-dev-env-v8.235.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **hooks:** stop helper write checks from polling parent transcript ([#3402](https://github.com/jl-cmd-projects/claude-dev-env/issues/3402)) ([c018090](https://github.com/jl-cmd-projects/claude-dev-env/commit/c0180902b30ba82fe57e4db1b35d93859d67317e))
+
 ## [8.235.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.7...claude-dev-env-v8.235.0) (2026-12-29)
 
 

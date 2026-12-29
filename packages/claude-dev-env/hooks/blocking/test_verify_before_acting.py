@@ -1063,3 +1063,114 @@ def test_should_emit_one_payload_across_two_hook_processes_for_one_call(tmp_path
     assert second_run.stdout == ""
     assert second_run.stderr == ""
     assert logged_outcomes(tmp_path) == ["blocked"]
+
+
+def test_should_not_poll_parent_transcript_when_helper_transcript_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    parent_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, CLEAN_SENTENCE)])
+    sleep_calls: list[float] = []
+    monkeypatch.setattr(verify_before_acting.time, "sleep", sleep_calls.append)
+    hook_input = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git commit -m test"},
+        "tool_use_id": TOOL_USE_ID,
+        "transcript_path": str(parent_transcript),
+        "agent_id": "helper_1",
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert verify_before_acting.main() == 0
+    assert capsys.readouterr().out == ""
+    assert sleep_calls == []
+    assert logged_outcomes(tmp_path) == ["reasoning_unseen"]
+
+
+def test_should_read_derived_subagent_transcript_when_agent_id_is_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    parent_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, CLEAN_SENTENCE)])
+    subagent_dir = parent_transcript.with_suffix("") / "subagents"
+    subagent_dir.mkdir(parents=True)
+    subagent_transcript = subagent_dir / "agent-helper_2.jsonl"
+    subagent_transcript.write_text(
+        "\n".join(
+            [
+                json.dumps(thinking_record(ACTING_MESSAGE_ID, HEDGED_SENTENCE)),
+                json.dumps(tool_use_record(ACTING_MESSAGE_ID, TOOL_USE_ID, "Write", WRITE_INPUT)),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    hook_input = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": WRITE_INPUT,
+        "tool_use_id": TOOL_USE_ID,
+        "transcript_path": str(parent_transcript),
+        "agent_id": "helper_2",
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert verify_before_acting.main() == 0
+    assert json.loads(capsys.readouterr().out) == expected_block("Write")
+    assert logged_outcomes(tmp_path) == ["blocked"]
+
+
+def test_should_prefer_explicit_agent_transcript_path_for_helper_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    parent_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, CLEAN_SENTENCE)])
+    explicit_dir = tmp_path / "explicit"
+    explicit_dir.mkdir()
+    explicit_transcript = acting_transcript(explicit_dir, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    hook_input = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": WRITE_INPUT,
+        "tool_use_id": TOOL_USE_ID,
+        "transcript_path": str(parent_transcript),
+        "agent_id": "helper_3",
+        "agent_transcript_path": str(explicit_transcript),
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert verify_before_acting.main() == 0
+    assert json.loads(capsys.readouterr().out) == expected_block("Write")
+
+
+def test_should_reject_invalid_agent_id_without_polling_parent_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    parent_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, CLEAN_SENTENCE)])
+    sleep_calls: list[float] = []
+    monkeypatch.setattr(verify_before_acting.time, "sleep", sleep_calls.append)
+    hook_input = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git commit -m test"},
+        "tool_use_id": TOOL_USE_ID,
+        "transcript_path": str(parent_transcript),
+        "agent_id": "../escape",
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert verify_before_acting.main() == 0
+    assert capsys.readouterr().out == ""
+    assert sleep_calls == []
+    assert logged_outcomes(tmp_path) == ["reasoning_unseen"]
+
