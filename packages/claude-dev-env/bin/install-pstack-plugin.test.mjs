@@ -764,7 +764,6 @@ test('live claude CLI uninstalls retired and replaced plugins across project sco
     assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'subagent-models')), false);
 });
 
-
 test('should refuse one plan for plugins from two marketplaces', () => {
     assert.throws(
         () => marketplacePluginsPlan([PSTACK_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC], 'claude'),

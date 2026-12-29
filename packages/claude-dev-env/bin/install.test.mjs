@@ -4343,4 +4343,3 @@ test('a full install uninstalls project-scoped retired plugins and prunes retire
         'keep@other': true,
     });
 });
-
