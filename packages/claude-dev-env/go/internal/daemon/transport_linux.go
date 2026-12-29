@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"errors"
 	"net"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, error) {
@@ -44,4 +46,15 @@ func listenLoopbackTCP() (net.Listener, Endpoint, error) {
 
 func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
+
+func waitProcessExit(pid int, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

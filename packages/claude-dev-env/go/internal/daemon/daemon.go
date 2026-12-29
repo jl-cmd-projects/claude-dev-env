@@ -293,6 +293,24 @@ func Call(stateDir string, req Request, timeout time.Duration) (Response, error)
 	return CallEndpoint(ep, req, timeout)
 }
 
+func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	ep, err := ReadEndpoint(stateDir)
+	if err != nil {
+		return Response{}, err
+	}
+	resp, err := CallEndpoint(ep, Request{Action: "stop"}, timeout)
+	if err != nil {
+		return Response{}, err
+	}
+	if ep.PID > 0 && ep.PID != os.Getpid() {
+		waitProcessExit(ep.PID, timeout)
+	}
+	return resp, nil
+}
+
 func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time.Duration) (Response, error) {
 	if resp, err := Call(stateDir, req, timeout); err == nil {
 		return resp, nil

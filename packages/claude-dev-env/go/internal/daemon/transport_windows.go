@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, error) {
@@ -29,4 +30,18 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 		HideWindow:    true,
 		CreationFlags: 0x00000008 | 0x00000200,
 	}
+}
+
+func waitProcessExit(pid int, timeout time.Duration) {
+	const processSynchronize = 0x00100000
+	handle, err := syscall.OpenProcess(processSynchronize, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer syscall.CloseHandle(handle)
+	waitMs := uint32(timeout / time.Millisecond)
+	if waitMs == 0 {
+		waitMs = 1
+	}
+	_, _ = syscall.WaitForSingleObject(handle, waitMs)
 }
