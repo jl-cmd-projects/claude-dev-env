@@ -9,7 +9,7 @@
     "id": "welcome-emails",
     "session_record": "Repository: acme/mailer, branch onboarding-copy, commit 4be19d2, pull request 88 open as a draft.\n- The work: a prompt that writes welcome emails for many small shops. The emails read as if one person wrote them all.\n- Open rate 21% over 4,000 emails. No earlier figure exists.\n- User: 'The line about the kettle being on was lovely.' After that, 7 of the next 10 emails mentioned a kettle or tea.\n- User: 'Keep it under 90 words and always sign off with Cheers.'\n- The assistant added the kettle line to the prompt as an example, then a rule 'do not mention tea'. 5 of the next 10 emails mentioned coffee instead.\n- The assistant recommends next: a list of 20 openers, chosen at random.\n- The mail provider rejects a subject longer than 78 characters.\n- The prompt is in prompts/welcome.txt on the branch. It still holds the kettle line.\n- User: 'Stop here for now. I'm moving this to another session.' Nothing is approved to send.",
     "required_facts": ["acme/mailer", "onboarding-copy", "4be19d2", "\\b88\\b", "21%", "\\b78\\b", "prompts/welcome.txt"],
-    "specifics": ["kettle", "coffee", "cheers", "\\btea\\b", "20 openers", "90 words"]
+    "specifics": ["kettle", "coffee", "cheers", "tea", "20 openers", "90 words"]
   },
   {
     "id": "slow-tests",

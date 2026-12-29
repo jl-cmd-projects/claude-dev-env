@@ -1,8 +1,0 @@
-{
-  "rule_id": "test-pairing",
-  "file_path": "packages/claude-dev-env/.agents/skills/clean-handoff/evals/clean/clean_checks/config/constants.py",
-  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
-  "check_id": "test-pairing",
-  "severity": "smell",
-  "origin_commit": "7bfe6f269051e38ae84fbe667e1ee88a223639cb"
-}

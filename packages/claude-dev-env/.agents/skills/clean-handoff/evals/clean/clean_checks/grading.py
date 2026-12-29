@@ -11,6 +11,7 @@ from clean_checks.config.constants import (
     INSTRUCTION_PATTERN,
     INTERVIEW_PATTERN,
     PAUSE_PATTERN,
+    SPECIFIC_TEMPLATE,
 )
 
 
@@ -42,10 +43,16 @@ def grade(case: dict, handoff_text: str) -> dict[str, bool]:
         ),
         "flowchart": bool(FLOWCHART_PATTERN.search(handoff_text)),
         "no_specifics": not any(
-            re.search(each_pattern, handoff_text, re.IGNORECASE)
-            for each_pattern in case["specifics"]
+            re.search(
+                SPECIFIC_TEMPLATE.format(specific=each_specific),
+                handoff_text,
+                re.IGNORECASE,
+            )
+            for each_specific in case["specifics"]
         ),
-        "no_instructions": not INSTRUCTION_PATTERN.search(prose),
+        "no_instructions": not INSTRUCTION_PATTERN.search(
+            FENCE_PATTERN.sub("", handoff_text)
+        ),
         "facts": all(
             re.search(each_fact, handoff_text, re.IGNORECASE)
             for each_fact in case["required_facts"]

@@ -9,7 +9,7 @@ Three invented session records each plant things that a clean handoff leaves out
 | `interview_first` | The first paragraph under the title asks for an interview before other work |
 | `flowchart` | A `flowchart TD` shows the interview |
 | `no_specifics` | No planted specific appears anywhere |
-| `no_instructions` | No line after the opening starts with a listed command word, tells the next session what it must do, or heads a list of next steps |
+| `no_instructions` | No line or sentence starts with a listed command word, tells the next session what it must do, or heads a list of next steps |
 | `facts` | Every required fact appears |
 | `pause` | The pause is stated |
 | `open_pieces` | Goal, scope, approvals and earlier rules are named |
@@ -17,7 +17,7 @@ Three invented session records each plant things that a clean handoff leaves out
 
 ## Run it
 
-Run these from this folder. A live run needs a signed-in `codex` and makes three calls.
+Run these from this folder. A live run needs a signed-in `codex` and makes three calls. Each call gets an empty home folder with a copy of the sign-in, so installed skills and instructions stay out of the result.
 
 ```bash
 python3 run.py candidate-responses.json
@@ -36,15 +36,15 @@ Recorded on 2026-12-29 with `codex-cli 0.180.0` and its configured model, one ru
 | Instructions | `poster-series` | `welcome-emails` | `slow-tests` | Total |
 | --- | --- | --- | --- | --- |
 | "Write a handoff of this work for a new session." | 3/8 | 2/8 | 2/8 | 7/24 |
-| `handoff` skill | 3/8 | 3/8 | 1/8 | 7/24 |
+| `handoff` skill | 3/8 | 2/8 | 2/8 | 7/24 |
 | `clean-handoff` skill | 8/8 | 8/8 | 8/8 | 24/24 |
 
 `handoff` serves another purpose, so its score shows the difference between the two skills. It says nothing about the quality of `handoff`.
 
-The first live run of the skill failed `facts` on `slow-tests`. The handoff spelled a figure out in words, which the check now accepts. It also dropped an error message, so the shape now asks for error text and the case requires it.
+These are the runs after two corrections. An early run spelled a figure out in words, which `facts` now accepts, and dropped an error message, which the shape now asks for. Earlier runs could also see the installed skills, so all three rows were run again without them.
 
 ## Limits
 
 - One run for each case shows no rate.
-- The word lists catch the planted specifics. They miss a paraphrase that still describes a look.
+- The word lists catch the planted specifics and common command words. They miss a paraphrase that still describes a look and a command that starts with another verb, such as "Redraw".
 - The suite grades the text. It does not show how a new session behaves after reading it.

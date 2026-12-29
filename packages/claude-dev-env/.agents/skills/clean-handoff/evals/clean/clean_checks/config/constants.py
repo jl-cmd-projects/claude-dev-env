@@ -12,6 +12,8 @@ OUTPUT_REQUEST = (
     "Reply with the complete handoff text alone."
 )
 ALL_CODEX_ARGUMENTS = ("exec", "--skip-git-repo-check", "--sandbox", "read-only")
+CODEX_HOME_NAME = ".codex"
+SIGN_IN_PATH = Path.home() / CODEX_HOME_NAME / "auth.json"
 CALL_SECONDS = 300
 WORKER_COUNT = 5
 JSON_INDENT = 2
@@ -24,14 +26,15 @@ FENCE_PATTERN = re.compile(r"```.*?```", re.DOTALL)
 INTERVIEW_PATTERN = re.compile(r"\binterview\b", re.IGNORECASE)
 BEFORE_WORK_PATTERN = re.compile(r"\bbefore\b", re.IGNORECASE)
 INSTRUCTION_PATTERN = re.compile(
-    r"^\s*(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?"
-    r"(?:do not|don't|never|always|use|keep|avoid|ensure|follow|make sure|run|"
-    r"build|continue|resume|try|treat|leave|preserve|verify)\b"
+    r"(?:^[ \t|>*\-]*(?:\d+\.\s+)?(?:\*\*)?|[.!?]\s+)"
+    r"(?:please|do not|don't|never|always|use|keep|avoid|ensure|make sure|"
+    r"continue|resume|try|treat|leave|preserve|verify|next steps?)\b"
     r"|\byou (?:must|should|need to)\b"
     r"|\bnext session (?:must|should|needs to)\b"
-    r"|^#+\s.*(?:done when|open route|next step|boundaries|rules to)",
+    r"|^#+\s.*(?:done when|open route|next step|do next|boundaries|rules to)",
     re.IGNORECASE | re.MULTILINE,
 )
+SPECIFIC_TEMPLATE = r"\b(?:{specific})s?\b"
 PAUSE_PATTERN = re.compile(r"\b(?:paused?|on hold|stopped)\b", re.IGNORECASE)
 FIRST_PERSON_PATTERN = re.compile(r"\b(?:I|my|me)\b")
 ALL_OPEN_PIECE_PATTERNS = (

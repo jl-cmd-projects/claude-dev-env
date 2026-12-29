@@ -3,6 +3,8 @@
 import argparse
 import json
 import logging
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,10 +20,12 @@ from clean_checks.config.constants import (
     CALL_SECONDS,
     CASES_PATH,
     CHECK_SEPARATOR,
+    CODEX_HOME_NAME,
     JSON_INDENT,
     OUTPUT_REQUEST,
     PLAIN_REQUEST,
     SECTION_SEPARATOR,
+    SIGN_IN_PATH,
     SKILL_PATH,
     WORKER_COUNT,
 )
@@ -62,10 +66,20 @@ def prompt(case: dict, instructions: str) -> str:
 def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) -> str:
     with tempfile.TemporaryDirectory() as workspace:
         reply_path = Path(workspace) / "reply.md"
+        codex_home = Path(workspace) / CODEX_HOME_NAME
+        codex_home.mkdir()
+        if SIGN_IN_PATH.is_file():
+            shutil.copy(SIGN_IN_PATH, codex_home)
         subprocess.run(
             [*all_codex_words, *ALL_CODEX_ARGUMENTS, "--output-last-message", str(reply_path)],
             input=prompt(case, instructions),
             cwd=workspace,
+            env={
+                **os.environ,
+                "HOME": workspace,
+                "USERPROFILE": workspace,
+                "CODEX_HOME": str(codex_home),
+            },
             capture_output=True,
             text=True,
             encoding="utf-8",

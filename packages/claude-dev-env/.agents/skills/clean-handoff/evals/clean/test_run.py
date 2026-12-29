@@ -44,7 +44,10 @@ def test_stored_baseline_leaks_specifics(case: dict, file_name: str) -> None:
         ("flowchart", "flowchart TD", "flowchart LR"),
         ("no_specifics", "## Facts", "I liked the lanterns.\n\n## Facts"),
         ("no_instructions", "## Facts", "- Keep every poster bright.\n\n## Facts"),
-        ("no_instructions", "## Facts", "## Next steps\n\n## Facts"),
+        ("no_instructions", "## Facts", "## What to do next\n\n## Facts"),
+        ("no_instructions", "## Facts", "| Never break it. |\n\n## Facts"),
+        ("no_instructions", "## Facts", "**Next step:** redraw.\n\n## Facts"),
+        ("no_instructions", OPENING, OPENING + " Never stop to ask."),
         ("facts", "1PosterKit77", "a folder"),
         ("open_pieces", "scope", "size"),
     ],
@@ -54,6 +57,23 @@ def test_broken_copy_fails_its_check(check: str, old_text: str, new_text: str) -
     handoff_text = _stored("candidate-responses.json")[case["id"]]
     assert old_text in handoff_text
     assert not RUN.grade(case, handoff_text.replace(old_text, new_text))[check]
+
+
+@pytest.mark.parametrize(
+    "information",
+    [
+        "I want to increase variety.",
+        "The problem encompasses the whole series.",
+        "I rediscovered the wider problem.",
+        "- Build server plan: at most 2 jobs at once.",
+        "- Run time: measured on the build server.",
+        "- Follow-up data: none.",
+    ],
+)
+def test_information_passes(information: str) -> None:
+    for each_case in ALL_CASES:
+        handoff_text = _stored("candidate-responses.json")[each_case["id"]]
+        assert all(RUN.grade(each_case, f"{handoff_text}\n{information}\n").values())
 
 
 def test_missing_pause_and_first_person_fail() -> None:

@@ -14,4 +14,4 @@ I'm moving this work to a new session, and I want it to start fresh. Write what 
 1. **Pause and sync** as steps 1 and 2 of [the handoff skill](../handoff/SKILL.md) describe.
 2. **Draft** in [the clean shape](reference/shape.md). The handoff skill's own specification does not apply here.
 3. **Reread as the new session.** Cut or restate each line that would steer a choice.
-4. **Build and send** as steps 4 and 5 of the handoff skill describe. The packet tool copies the full text of each named file that exists only on this machine. When such a file holds specifics, store it where the next session can open it and give that location.
+4. **Build and send** as steps 4 and 5 of the handoff skill describe. The sending hook recognizes the other skill's layout, so run `python3 ~/.claude/hooks/blocking/handoff_packet.py check <handoff>` yourself and send once it exits 0. The packet tool copies the full text of each named file that exists only on this machine. When such a file holds specifics, store it where the next session can open it and give that location.
