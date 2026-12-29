@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.234.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.6...claude-dev-env-v8.234.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **installer:** uninstall retired plugins across all recorded scopes ([#3398](https://github.com/jl-cmd-projects/claude-dev-env/issues/3398)) ([7cf8322](https://github.com/jl-cmd-projects/claude-dev-env/commit/7cf832202db6421a4f529ead2c71e4f67de2a508))
+
 ## [8.234.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.5...claude-dev-env-v8.234.6) (2026-12-29)
 
 
