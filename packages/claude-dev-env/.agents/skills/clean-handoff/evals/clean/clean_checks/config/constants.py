@@ -11,11 +11,17 @@ OUTPUT_REQUEST = (
     "The files and links in the record cannot be opened here. "
     "Reply with the complete handoff text alone."
 )
-ALL_CODEX_ARGUMENTS = ("exec", "--skip-git-repo-check", "--sandbox", "read-only")
+ALL_CODEX_ARGUMENTS = (
+    "exec",
+    "--model",
+    "gpt-6.3-astra",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only",
+)
 CODEX_HOME_NAME = ".codex"
 SIGN_IN_PATH = Path.home() / CODEX_HOME_NAME / "auth.json"
 CALL_SECONDS = 300
-WORKER_COUNT = 5
 JSON_INDENT = 2
 SECTION_SEPARATOR = "\n\n"
 CHECK_SEPARATOR = ", "

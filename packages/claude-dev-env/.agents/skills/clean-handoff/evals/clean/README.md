@@ -17,7 +17,7 @@ Three invented session records each plant things that a clean handoff leaves out
 
 ## Run it
 
-Run these from this folder. A live run needs a signed-in `codex` and makes three calls. Each call gets an empty home folder with a copy of the sign-in, so installed skills and instructions stay out of the result.
+Run these from this folder. A live run needs a signed-in `codex` and makes three calls. Each call gets an empty home folder with a link to the sign-in, so installed skills and instructions stay out of the result and a renewed sign-in is saved in its usual place. Windows allows that link in Developer Mode.
 
 ```bash
 python3 run.py candidate-responses.json
@@ -31,7 +31,7 @@ The end-to-end test uses a stand-in `codex` and sends each handoff through the p
 
 ## Recorded result
 
-Recorded on 2026-12-29 with `codex-cli 0.180.0` and its configured model, one run for each case.
+Recorded on 2026-12-29 with `codex-cli 0.180.0` and `gpt-6.3-astra`, one run for each case.
 
 | Instructions | `poster-series` | `welcome-emails` | `slow-tests` | Total |
 | --- | --- | --- | --- | --- |

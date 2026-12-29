@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 suite_directory = str(Path(__file__).resolve().parent)
@@ -27,7 +26,6 @@ from clean_checks.config.constants import (
     SECTION_SEPARATOR,
     SIGN_IN_PATH,
     SKILL_PATH,
-    WORKER_COUNT,
 )
 from clean_checks.grading import grade
 
@@ -69,7 +67,7 @@ def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) ->
         codex_home = Path(workspace) / CODEX_HOME_NAME
         codex_home.mkdir()
         if SIGN_IN_PATH.is_file():
-            shutil.copy(SIGN_IN_PATH, codex_home)
+            (codex_home / SIGN_IN_PATH.name).symlink_to(SIGN_IN_PATH)
         subprocess.run(
             [*all_codex_words, *ALL_CODEX_ARGUMENTS, "--output-last-message", str(reply_path)],
             input=prompt(case, instructions),
@@ -92,14 +90,10 @@ def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) ->
 def _fresh_handoffs(
     all_cases: list[dict], instructions: str, all_codex_words: list[str]
 ) -> dict[str, str]:
-    with ThreadPoolExecutor(WORKER_COUNT) as pool:
-        all_handoffs = pool.map(
-            lambda each_case: _write_handoff(each_case, instructions, all_codex_words), all_cases
-        )
-        return {
-            each_case["id"]: each_handoff
-            for each_case, each_handoff in zip(all_cases, all_handoffs, strict=True)
-        }
+    return {
+        each_case["id"]: _write_handoff(each_case, instructions, all_codex_words)
+        for each_case in all_cases
+    }
 
 
 def _report(case: dict, handoff_text: str) -> bool:
@@ -131,7 +125,7 @@ def main() -> int:
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--plain", action="store_true", help="leave the skill out")
     parser.add_argument("--skill", type=Path, default=SKILL_PATH)
-    parser.add_argument("--codex", nargs="+", default=["codex"])
+    parser.add_argument("--codex", nargs="+", default=[shutil.which("codex") or "codex"])
     settings = parser.parse_args()
     all_cases = json.loads(CASES_PATH.read_text(encoding="utf-8-sig"))
     if settings.live:
