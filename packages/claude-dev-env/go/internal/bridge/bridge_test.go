@@ -149,3 +149,18 @@ func TestBridgeCommandTimeouts(t *testing.T) {
 		t.Fatalf("unexpected command timeouts: %+v", commands)
 	}
 }
+
+func TestTranslateInvokeSubagentSinglePrompt(t *testing.T) {
+	toolName, toolInput := TranslateToolCall(map[string]any{
+		"name": "invoke_subagent",
+		"args": map[string]any{
+			"TypeName": "research",
+			"Role":     "Reviewer",
+			"Model":    "inherit",
+			"Prompt":   "Outcome: review diff",
+		},
+	})
+	if toolName != "Agent" || toolInput["prompt"] != "Outcome: review diff" || toolInput["description"] != "Reviewer" || toolInput["subagent_type"] != "research" || toolInput["model"] != "inherit" {
+		t.Fatalf("unexpected translation: name=%q input=%+v", toolName, toolInput)
+	}
+}
