@@ -114,7 +114,22 @@ func TestStopAndWaitSkipsWaitOnUnauthorizedResponse(t *testing.T) {
 		<-done
 	}()
 
+	var sleeper *exec.Cmd
+	if runtime.GOOS == "windows" {
+		sleeper = exec.Command("cmd", "/c", "ping -n 10 127.0.0.1 >nul")
+	} else {
+		sleeper = exec.Command("sleep", "10")
+	}
+	if err := sleeper.Start(); err != nil {
+		t.Fatalf("failed to start sleeper process: %v", err)
+	}
+	defer func() {
+		_ = sleeper.Process.Kill()
+		_ = sleeper.Wait()
+	}()
+
 	ep.Token = "wrong-token"
+	ep.PID = sleeper.Process.Pid
 	badEp, _ := json.Marshal(ep)
 	if err := os.WriteFile(filepath.Join(stateDir, "endpoint.json"), badEp, 0o600); err != nil {
 		t.Fatal(err)

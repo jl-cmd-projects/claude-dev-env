@@ -310,7 +310,11 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 			defer closeWatcher()
 		}
 	}
-	resp, err := CallEndpoint(ep, Request{Action: "stop"}, time.Until(deadline))
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return Response{}, fmt.Errorf("timed out before sending stop request to daemon pid %d", ep.PID)
+	}
+	resp, err := CallEndpoint(ep, Request{Action: "stop"}, remaining)
 	if err != nil {
 		return Response{}, err
 	}

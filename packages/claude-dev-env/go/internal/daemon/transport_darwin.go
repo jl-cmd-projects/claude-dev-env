@@ -60,6 +60,9 @@ func openProcessWatcher(pid int) (func(time.Duration) error, func()) {
 			if errors.Is(err, syscall.EPERM) {
 				return fmt.Errorf("permission denied checking daemon pid %d: %w", pid, err)
 			}
+			if err != nil {
+				return fmt.Errorf("check daemon pid %d: %w", pid, err)
+			}
 			if !time.Now().Before(deadline) {
 				return fmt.Errorf("timed out waiting for daemon pid %d to exit", pid)
 			}
