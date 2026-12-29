@@ -46,6 +46,8 @@ def materialize_clean_workspace(
         with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
             archive.extractall(dest_dir, filter="data")
     finally:
+        while proc.stdout.read(65536):
+            pass
         proc.stdout.close()
         stderr_bytes = proc.stderr.read() if proc.stderr is not None else b""
         if proc.stderr is not None:
@@ -69,11 +71,35 @@ def materialize_clean_workspace(
 
 
 def extract_production_patch(workspace: Path, task: TaskSpec) -> str:
-    """Extract a unified diff restricted strictly to task.production_paths."""
+    """Extract a unified diff from the root base commit restricted to task.production_paths."""
     if not task.production_paths:
         return ""
+    root_res = subprocess.run(
+        ["git", "rev-list", "--max-parents=0", "HEAD"],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    root_lines = [line.strip() for line in (root_res.stdout or "").splitlines() if line.strip()]
+    base_ref = root_lines[0] if root_res.returncode == 0 and root_lines else "HEAD"
+
+    existing_paths = [p for p in task.production_paths if (workspace / p).exists()]
+    if existing_paths:
+        subprocess.run(
+            ["git", "add", "-N", "--", *existing_paths],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
     result = subprocess.run(
-        ["git", "diff", "--binary", "HEAD", "--", *task.production_paths],
+        ["git", "diff", "--binary", base_ref, "--", *task.production_paths],
         cwd=workspace,
         capture_output=True,
         text=True,
@@ -103,7 +129,6 @@ def run_in_docker_sandbox(
     workspace: Path,
     command: list[str],
     *,
-    config_dir: Path | None = None,
     timeout_seconds: int = 300,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
@@ -120,8 +145,6 @@ def run_in_docker_sandbox(
         "-w",
         "/workspace",
     ]
-    if config_dir is not None:
-        docker_cmd.extend(["-v", f"{config_dir.resolve()}:/claude-config:ro", "-e", "CLAUDE_CONFIG_DIR=/claude-config"])
     for key, value in (env or {}).items():
         docker_cmd.extend(["-e", f"{key}={value}"])
     docker_cmd.append(image)

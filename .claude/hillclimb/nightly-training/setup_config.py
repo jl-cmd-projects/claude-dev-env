@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from models import SetupConfig
+from models import ReasoningEffort, SetupConfig
 
 HOOK_SCRIPT_RE = re.compile(r"([A-Za-z0-9_.-]+\.(?:py|mjs|js|sh|ts))")
 
@@ -69,7 +69,7 @@ def current_default_setup(
     repo_root: Path,
     *,
     model: str = "opus",
-    reasoning_effort: str = "high",
+    reasoning_effort: ReasoningEffort = "high",
 ) -> SetupConfig:
     """Snapshot today's full claude-dev-env setup as the primary baseline."""
     inv = discover_inventory(repo_root)
@@ -92,7 +92,7 @@ def current_default_setup(
 def bare_install_setup(
     *,
     model: str = "opus",
-    reasoning_effort: str = "high",
+    reasoning_effort: ReasoningEffort = "high",
 ) -> SetupConfig:
     """Return the bare baseline with zero hooks, rules, skills, plugins, or MCP servers."""
     return SetupConfig(
@@ -111,7 +111,12 @@ def bare_install_setup(
     )
 
 
-def filter_hooks_json(hooks_data: dict[str, object], enabled_hooks: set[str]) -> dict[str, object]:
+def filter_hooks_json(
+    hooks_data: dict[str, object],
+    enabled_hooks: set[str],
+    *,
+    plugin_root_replacement: str | None = None,
+) -> dict[str, object]:
     """Return a hooks.json structure containing only enabled hook IDs."""
     source_hooks = hooks_data.get("hooks", hooks_data)
     filtered_events: dict[str, list[dict[str, object]]] = {}
@@ -121,11 +126,15 @@ def filter_hooks_json(hooks_data: dict[str, object], enabled_hooks: set[str]) ->
                 continue
             kept_matchers: list[dict[str, object]] = []
             for entry in matchers:
-                kept_cmds = [
-                    hook
-                    for hook in entry.get("hooks", [])
-                    if _hook_id(event_name, str(hook.get("command", ""))) in enabled_hooks
-                ]
+                kept_cmds: list[dict[str, object]] = []
+                for hook in entry.get("hooks", []):
+                    cmd = str(hook.get("command", ""))
+                    if _hook_id(event_name, cmd) not in enabled_hooks:
+                        continue
+                    hook_copy = dict(hook)
+                    if plugin_root_replacement is not None and "${CLAUDE_PLUGIN_ROOT}" in cmd:
+                        hook_copy["command"] = cmd.replace("${CLAUDE_PLUGIN_ROOT}", plugin_root_replacement)
+                    kept_cmds.append(hook_copy)
                 if kept_cmds:
                     new_entry = dict(entry)
                     new_entry["hooks"] = kept_cmds
@@ -162,24 +171,22 @@ def materialize_setup(repo_root: Path, config: SetupConfig, target_dir: Path) ->
     enabled_hooks = set(config.enabled_hooks)
     hooks_src = pkg_root / "hooks" / "hooks.json"
     if enabled_hooks and hooks_src.is_file():
-        filtered = filter_hooks_json(json.loads(hooks_src.read_text(encoding="utf-8")), enabled_hooks)
+        filtered = filter_hooks_json(
+            json.loads(hooks_src.read_text(encoding="utf-8")),
+            enabled_hooks,
+            plugin_root_replacement=pkg_root.resolve().as_posix(),
+        )
         filtered_json = json.dumps(filtered, indent=2) + "\n"
-        hooks_out = target_dir / "hooks"
-        hooks_out.mkdir(parents=True, exist_ok=True)
-        (hooks_out / "hooks.json").write_text(filtered_json, encoding="utf-8", newline="\n")
         plugin_hooks_out = plugin_root / "hooks"
         plugin_hooks_out.mkdir(parents=True, exist_ok=True)
         (plugin_hooks_out / "hooks.json").write_text(filtered_json, encoding="utf-8", newline="\n")
 
     rules_src = pkg_root / "rules"
     if config.enabled_rules and rules_src.is_dir():
-        rules_out = target_dir / "rules"
-        rules_out.mkdir(parents=True, exist_ok=True)
         rule_sections: list[str] = []
         for rule_name in config.enabled_rules:
             src_file = rules_src / rule_name
             if src_file.is_file():
-                shutil.copy2(src_file, rules_out / rule_name)
                 rule_body = src_file.read_text(encoding="utf-8").strip()
                 rule_sections.append(f"# Rule: {rule_name}\n\n{rule_body}")
         if rule_sections:
@@ -191,14 +198,11 @@ def materialize_setup(repo_root: Path, config: SetupConfig, target_dir: Path) ->
 
     skills_src = pkg_root / ".agents" / "skills"
     if config.enabled_skills and skills_src.is_dir():
-        skills_out = target_dir / "skills"
-        skills_out.mkdir(parents=True, exist_ok=True)
         plugin_skills_out = plugin_root / "skills"
         plugin_skills_out.mkdir(parents=True, exist_ok=True)
         for skill_name in config.enabled_skills:
             src_dir = skills_src / skill_name
             if src_dir.is_dir():
-                shutil.copytree(src_dir, skills_out / skill_name)
                 shutil.copytree(src_dir, plugin_skills_out / skill_name)
 
     plugins_out = target_dir / "plugins"

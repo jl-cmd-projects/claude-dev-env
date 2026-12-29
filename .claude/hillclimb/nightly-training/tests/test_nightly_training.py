@@ -18,13 +18,15 @@ if str(NIGHTLY_ROOT) not in sys.path:
 from holdout_runner import run_holdout_evaluation
 from paired_stats import evaluate_holdout_target, evaluate_pair, exact_mcnemar_two_sided_p
 from grader import grade_patch, verify_task_oracle
-from models import ReactionHypothesis, SetupConfig, TaskSpec, TrialOutcome
+from models import HiddenTestBundle, ReactionHypothesis, SetupConfig, TaskSpec, TrialOutcome
 from nightly_loop import (
     BudgetCapReachedError,
     ClaudeCodeExecutor,
     QuotaExhaustedError,
+    TrialExecutionError,
     generate_search_proposals,
     load_reactions,
+    load_recorded_outcomes,
     load_train_tasks,
     main as nightly_main,
     parse_stream_json_usage,
@@ -34,6 +36,7 @@ from nightly_loop import (
     resume_loop,
     run_baseline_only,
     run_nightly_session,
+    run_paired_comparison,
 )
 from pricing import price_tokens, summarize_token_reduction_dollars
 from sandbox import extract_production_patch, materialize_clean_workspace
@@ -183,7 +186,11 @@ def test_setup_inventory_and_materializer(tmp_path: Path) -> None:
         enabled_plugins=("lean-start",),
     )
     mat_dir = materialize_setup(REPO_ROOT, pruned, tmp_path / "cfg")
-    hooks_json = json.loads((mat_dir / "hooks" / "hooks.json").read_text())
+    assert not (mat_dir / "hooks").exists()
+    assert not (mat_dir / "rules").exists()
+    assert not (mat_dir / "skills").exists()
+
+    hooks_json = json.loads((mat_dir / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     all_cmds = [
         h["command"]
         for matchers in hooks_json["hooks"].values()
@@ -191,8 +198,12 @@ def test_setup_inventory_and_materializer(tmp_path: Path) -> None:
         for h in entry["hooks"]
     ]
     assert len(all_cmds) >= 1
-    assert list((mat_dir / "rules").iterdir()) == [mat_dir / "rules" / inv["rules"][0]]
-    assert (mat_dir / "skills" / inv["skills"][0] / "SKILL.md").is_file()
+    expected_pkg_root = (REPO_ROOT / "packages" / "claude-dev-env").resolve().as_posix()
+    assert all("${CLAUDE_PLUGIN_ROOT}" not in cmd for cmd in all_cmds)
+    assert any(expected_pkg_root in cmd for cmd in all_cmds)
+    assert (mat_dir / "rules_prompt.md").is_file()
+    assert f"# Rule: {inv['rules'][0]}" in (mat_dir / "rules_prompt.md").read_text(encoding="utf-8")
+    assert (mat_dir / "plugin" / "skills" / inv["skills"][0] / "SKILL.md").is_file()
     assert (mat_dir / "plugins" / "lean-start").is_dir()
 
     cli = build_claude_cli_args(pruned, "fix bug")
@@ -216,6 +227,7 @@ def test_evaluator_paired_verdicts_and_holdout_target() -> None:
 
     holdout_pass = evaluate_holdout_target(base, cand_4x, target_gain_ratio=Decimal("4.0"))
     assert holdout_pass["goal_met"] is True
+    assert holdout_pass["cost_target_met"] is True
 
     cand_worse_passes = [
         TrialOutcome(f"t-{i}", "cand-bad", "c2", "claude-haiku-5-5", i < 10, Decimal("0.10"), 0, 0, 0, 0, 4, 0.5, "success")
@@ -670,5 +682,316 @@ def test_pause_resume_spend_cap_and_reaction_hypotheses(tmp_path: Path) -> None:
     ) == 0
     assert len(load_reactions(cli_state)) == 1
     assert issubclass(BudgetCapReachedError, QuotaExhaustedError)
+
+
+def test_broker_exit_codes_and_trial_execution_errors(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path)
+    out_dir = tmp_path / "sealed"
+    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+    spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
+    setup = bare_install_setup(model="sonnet", reasoning_effort="medium")
+
+    fake_broker = tmp_path / "fake_broker_modes.py"
+    fake_broker.write_text(
+        "\n".join(
+            [
+                "import json, os, sys",
+                "from pathlib import Path",
+                "argv = sys.argv[1:]",
+                "report_path = Path(argv[argv.index('--report') + 1])",
+                "mode = os.environ.get('BROKER_MODE', 'ok')",
+                "if mode == 'exit4':",
+                "    report_path.write_text(json.dumps({'status': 'no_usable_account', 'final_decision': {'action': 'wait', 'account': None}}), encoding='utf-8')",
+                "    raise SystemExit(4)",
+                "if mode == 'exit2':",
+                "    sys.stderr.write('invalid broker config\\n')",
+                "    raise SystemExit(2)",
+                "if mode == 'cli_crash':",
+                "    report_path.write_text(json.dumps({'status': 'command_failed', 'final_decision': {'action': 'run', 'account': 'acct-beta'}}), encoding='utf-8')",
+                "    sys.stderr.write('cli crashed before response\\n')",
+                "    raise SystemExit(5)",
+                "Path('calc.py').write_text('def add(a, b):\\n    return a + b\\n', encoding='utf-8')",
+                "report_path.write_text(json.dumps({'status': 'served', 'final_decision': {'action': 'run', 'account': 'acct-final'}}), encoding='utf-8')",
+                "print(json.dumps({'type': 'assistant', 'message': {'id': 'm1', 'model': 'claude-sonnet-5-6', 'usage': {'input_tokens': 50, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0, 'output_tokens': 20}}}))",
+                "print(json.dumps({'type': 'result', 'subtype': 'success'}))",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    executor = ClaudeCodeExecutor(repo, out_dir / "grader_vault" / "train", account_broker_script=fake_broker)
+
+    old_mode = os.environ.get("BROKER_MODE")
+    try:
+        os.environ["BROKER_MODE"] = "ok"
+        ok_outcome = executor.run_task(spec, setup)
+        assert ok_outcome.account_name == "acct-final"
+
+        os.environ["BROKER_MODE"] = "exit4"
+        with pytest.raises(QuotaExhaustedError):
+            executor.run_task(spec, setup)
+
+        os.environ["BROKER_MODE"] = "exit2"
+        trials_path = tmp_path / "trials.jsonl"
+        with pytest.raises(TrialExecutionError):
+            run_paired_comparison([spec], setup, bare_install_setup(model="haiku"), executor, trials_path, min_pairs=1)
+        assert load_recorded_outcomes(trials_path) == {}
+
+        os.environ["BROKER_MODE"] = "cli_crash"
+        with pytest.raises(TrialExecutionError):
+            executor.run_task(spec, setup)
+    finally:
+        if old_mode is None:
+            os.environ.pop("BROKER_MODE", None)
+        else:
+            os.environ["BROKER_MODE"] = old_mode
+
+
+def test_extract_production_patch_captures_untracked_files_and_commits(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path)
+    out_dir = tmp_path / "sealed"
+    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+    base_spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
+    spec = TaskSpec(
+        task_id=base_spec.task_id,
+        pr_number=base_spec.pr_number,
+        merged_at=base_spec.merged_at,
+        split=base_spec.split,
+        base_commit=base_spec.base_commit,
+        prompt=base_spec.prompt,
+        test_runner=base_spec.test_runner,
+        production_paths=("calc.py", "helper.py"),
+    )
+    workspace = materialize_clean_workspace(repo, spec.base_commit, tmp_path / "clean-commits")
+
+    (workspace / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    _git(workspace, "add", "calc.py")
+    _git(workspace, "commit", "-q", "-m", "agent commit")
+
+    (workspace / "helper.py").write_text("def double(x):\n    return x * 2\n", encoding="utf-8")
+    (workspace / "test_calc.py").write_text("assert False\n", encoding="utf-8")
+
+    patch = extract_production_patch(workspace, spec)
+    assert "calc.py" in patch
+    assert "return a + b" in patch
+    assert "helper.py" in patch
+    assert "def double(x):" in patch
+    assert "test_calc.py" not in patch
+
+
+def test_nightly_loop_regenerates_proposals_after_keep_verdict(tmp_path: Path) -> None:
+    train_dir = tmp_path / "train_tasks"
+    train_dir.mkdir()
+    task_ids = [f"pr-{3000 + i}" for i in range(6)]
+    for tid in task_ids:
+        spec = TaskSpec(tid, int(tid.split("-")[1]), "2026-12-01T00:00:00Z", "train", "a" * 40, "fix", "pytest", ("x.py",))
+        (train_dir / tid).mkdir()
+        (train_dir / tid / "task.json").write_text(json.dumps(spec.to_dict()), encoding="utf-8")
+    (train_dir / "manifest.json").write_text(
+        json.dumps({"split": "train", "count": len(task_ids), "task_ids": task_ids}),
+        encoding="utf-8",
+    )
+
+    seen_setups: list[SetupConfig] = []
+
+    class CheaperBareThenSonnetExecutor:
+        def run_task(self, task: TaskSpec, setup: SetupConfig) -> TrialOutcome:
+            seen_setups.append(setup)
+            if setup.name == "current-default":
+                cost = Decimal("1.00")
+            elif setup.name == "bare-install":
+                cost = Decimal("0.20")
+            elif setup.model == "sonnet":
+                cost = Decimal("0.05")
+            else:
+                cost = Decimal("0.50")
+            return TrialOutcome(
+                task_id=task.task_id,
+                setup_name=setup.name,
+                setup_digest=setup.config_digest,
+                model=setup.model,
+                passed=True,
+                cost_usd=cost,
+                uncached_input_tokens=100,
+                cache_write_tokens=0,
+                cache_read_tokens=0,
+                output_tokens=100,
+                requests=2,
+                duration_seconds=0.2,
+                terminal_status="success",
+            )
+
+    state_dir = tmp_path / "regen-state"
+    summary = run_nightly_session(
+        REPO_ROOT,
+        train_dir,
+        state_dir,
+        CheaperBareThenSonnetExecutor(),
+        pairs_per_verdict=6,
+        min_pairs=6,
+        max_verdicts=2,
+        max_spend_per_account_usd=None,
+    )
+    assert summary["verdicts_completed"] == 2
+    assert summary["verdicts"][0]["candidate_name"] == "bare-install"
+    assert summary["verdicts"][0]["verdict"] == "keep"
+    assert summary["verdicts"][1]["baseline_name"] == "bare-install"
+    assert summary["verdicts"][1]["candidate_name"] == "sonnet-medium"
+    winning = SetupConfig.from_dict(json.loads((state_dir / "incumbent.json").read_text(encoding="utf-8")))
+    assert winning.model == "sonnet"
+    assert winning.mcp_servers == "none"
+    assert len(winning.enabled_hooks) == 0
+
+
+def test_harvester_utc_offset_comparison_and_pr_deduplication(tmp_path: Path) -> None:
+    repo = tmp_path / "tz-repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "app.py").write_text("VALUE = 0\n", encoding="utf-8")
+    (repo / "test_app.py").write_text("from app import VALUE\n\ndef test_v():\n    assert VALUE == 0\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "chore: init", date="2026-11-01T00:00:00Z")
+
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "test_app.py").write_text("from app import VALUE\n\ndef test_v():\n    assert VALUE == 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "fix(app): first attempt (#555)", date="2026-12-10T01:00:00+02:00")
+
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "test_app.py").write_text("from app import VALUE\n\ndef test_v():\n    assert VALUE == 2\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "fix(app): duplicate pr number (#555)", date="2026-12-10T00:30:00+02:00")
+
+    (repo / "app.py").write_text("VALUE = 3\n", encoding="utf-8")
+    (repo / "test_app.py").write_text("from app import VALUE\n\ndef test_v():\n    assert VALUE == 3\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "fix(app): after cutoff in utc (#556)", date="2026-12-09T23:30:00-02:00")
+
+    out_dir = tmp_path / "tz-sealed"
+    summary = harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+    assert summary["train_count"] == 1
+    assert summary["holdout_count"] == 1
+    train_manifest = json.loads((out_dir / "train_tasks" / "manifest.json").read_text(encoding="utf-8"))
+    holdout_manifest = json.loads((out_dir / "holdout_vault" / "manifest.json").read_text(encoding="utf-8"))
+    assert train_manifest["task_ids"] == ["pr-555"]
+    assert holdout_manifest["task_ids"] == ["pr-556"]
+
+
+def test_models_validate_literal_fields() -> None:
+    with pytest.raises(ValueError, match="split"):
+        TaskSpec.from_dict(
+            {
+                "task_id": "pr-1",
+                "pr_number": 1,
+                "merged_at": "2026-12-01T00:00:00Z",
+                "split": "invalid",
+                "base_commit": "a" * 40,
+                "prompt": "fix",
+                "test_runner": "pytest",
+                "production_paths": ["a.py"],
+            }
+        )
+    with pytest.raises(ValueError, match="test_runner"):
+        TaskSpec.from_dict(
+            {
+                "task_id": "pr-1",
+                "pr_number": 1,
+                "merged_at": "2026-12-01T00:00:00Z",
+                "split": "train",
+                "base_commit": "a" * 40,
+                "prompt": "fix",
+                "test_runner": "cargo",
+                "production_paths": ["a.py"],
+            }
+        )
+    with pytest.raises(ValueError, match="split"):
+        HiddenTestBundle.from_dict(
+            {
+                "task_id": "pr-1",
+                "fix_commit": "b" * 40,
+                "split": "bogus",
+                "test_files": ["test_a.py"],
+                "test_commands": [["pytest"]],
+                "test_patch_sha256": "0",
+                "gold_patch_sha256": "0",
+                "verified_fail_at_base": False,
+                "verified_pass_at_gold": False,
+            }
+        )
+    with pytest.raises(ValueError, match="reasoning_effort"):
+        SetupConfig.from_dict(
+            {
+                "name": "bad",
+                "model": "opus",
+                "reasoning_effort": "turbo",
+                "built_in_tools": None,
+                "mcp_servers": "none",
+                "enabled_hooks": [],
+                "enabled_rules": [],
+                "enabled_skills": [],
+                "enabled_plugins": [],
+            }
+        )
+    with pytest.raises(ValueError, match="mcp_servers"):
+        SetupConfig.from_dict(
+            {
+                "name": "bad",
+                "model": "opus",
+                "reasoning_effort": "high",
+                "built_in_tools": None,
+                "mcp_servers": "all",
+                "enabled_hooks": [],
+                "enabled_rules": [],
+                "enabled_skills": [],
+                "enabled_plugins": [],
+            }
+        )
+    with pytest.raises(ValueError, match="reasoning_effort"):
+        ReactionHypothesis.from_dict(
+            {
+                "reaction_id": "r1",
+                "created_at": "2026-12-01T00:00:00Z",
+                "note": "bad effort",
+                "reasoning_effort": "ultra",
+            }
+        )
+
+
+def test_cli_add_reaction_equals_syntax_and_defaults(tmp_path: Path) -> None:
+    state_dir = tmp_path / "reaction-cli"
+    rc = nightly_main(
+        [
+            "--state-dir",
+            str(state_dir),
+            "--add-reaction",
+            "--reaction-note",
+            "try sonnet medium",
+            "--model=sonnet",
+            "--effort=medium",
+        ]
+    )
+    assert rc == 0
+    reactions = load_reactions(state_dir)
+    assert len(reactions) == 1
+    assert reactions[0].model == "sonnet"
+    assert reactions[0].reasoning_effort == "medium"
+
+    rc2 = nightly_main(
+        [
+            "--state-dir",
+            str(state_dir),
+            "--add-reaction",
+            "--reaction-note",
+            "no model override",
+        ]
+    )
+    assert rc2 == 0
+    reactions = load_reactions(state_dir)
+    assert len(reactions) == 2
+    assert reactions[1].model is None
+    assert reactions[1].reasoning_effort is None
+
 
 

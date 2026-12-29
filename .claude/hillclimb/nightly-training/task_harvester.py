@@ -10,7 +10,7 @@ import argparse
 import json
 import re
 import subprocess
-import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from models import HiddenTestBundle, SplitName, TaskSpec, TestRunnerKind, canonical_json, sha256_text
@@ -144,6 +144,30 @@ def _git_optional_parent(repo_root: Path, commit: str) -> str | None:
     return (result.stdout or "").strip()
 
 
+def _parse_utc_timestamp(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _write_harvested_task(
+    spec: TaskSpec,
+    hidden: HiddenTestBundle,
+    test_patch: str,
+    gold_patch: str,
+    *,
+    task_dir: Path,
+    vault_dir: Path,
+) -> None:
+    task_dir.mkdir(parents=True, exist_ok=True)
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    (task_dir / "task.json").write_text(json.dumps(spec.to_dict(), indent=2) + "\n", encoding="utf-8", newline="\n")
+    (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=2) + "\n", encoding="utf-8", newline="\n")
+    (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
+    (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
+
+
 def harvest_tasks(
     repo_root: Path,
     out_dir: Path,
@@ -151,11 +175,12 @@ def harvest_tasks(
     limit: int | None = None,
 ) -> dict[str, object]:
     """Harvest merged fix commits into separate train and sealed holdout directories."""
+    cutoff_utc = _parse_utc_timestamp(cutoff_date)
     raw_log = _git(
         repo_root,
         "log",
         "--first-parent",
-        "--format=%H\x1f%aI\x1f%s\x1f%b\x1e",
+        "--format=%H\x1f%cI\x1f%s\x1f%b\x1e",
         "HEAD",
     )
 
@@ -167,6 +192,7 @@ def harvest_tasks(
 
     train_specs: list[TaskSpec] = []
     holdout_specs: list[TaskSpec] = []
+    seen_task_ids: set[str] = set()
     skipped = 0
 
     for entry in raw_log.split("\x1e"):
@@ -185,6 +211,10 @@ def harvest_tasks(
         if pr_match is None:
             continue
         pr_number = int(pr_match.group(1))
+        task_id = f"pr-{pr_number}"
+        if task_id in seen_task_ids:
+            skipped += 1
+            continue
         base_commit = _git_optional_parent(repo_root, fix_commit)
         if base_commit is None:
             skipped += 1
@@ -212,8 +242,8 @@ def harvest_tasks(
             skipped += 1
             continue
 
-        split: SplitName = "holdout" if merged_at >= cutoff_date else "train"
-        task_id = f"pr-{pr_number}"
+        merged_utc = _parse_utc_timestamp(merged_at)
+        split: SplitName = "holdout" if merged_utc >= cutoff_utc else "train"
         prompt = sanitize_prompt(subject, body, prod_files)
 
         spec = TaskSpec(
@@ -239,24 +269,26 @@ def harvest_tasks(
         )
 
         if split == "train":
-            task_dir = train_public_dir / task_id
-            task_dir.mkdir(parents=True, exist_ok=True)
-            (task_dir / "task.json").write_text(json.dumps(spec.to_dict(), indent=2) + "\n", encoding="utf-8")
-
-            vault_dir = train_vault_dir / task_id
-            vault_dir.mkdir(parents=True, exist_ok=True)
-            (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=2) + "\n", encoding="utf-8")
-            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
-            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
+            _write_harvested_task(
+                spec,
+                hidden,
+                test_patch,
+                gold_patch,
+                task_dir=train_public_dir / task_id,
+                vault_dir=train_vault_dir / task_id,
+            )
             train_specs.append(spec)
         else:
-            vault_dir = holdout_vault_dir / task_id
-            vault_dir.mkdir(parents=True, exist_ok=True)
-            (vault_dir / "task.json").write_text(json.dumps(spec.to_dict(), indent=2) + "\n", encoding="utf-8")
-            (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=2) + "\n", encoding="utf-8")
-            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
-            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
+            _write_harvested_task(
+                spec,
+                hidden,
+                test_patch,
+                gold_patch,
+                task_dir=holdout_vault_dir / task_id,
+                vault_dir=holdout_vault_dir / task_id,
+            )
             holdout_specs.append(spec)
+        seen_task_ids.add(task_id)
 
         if limit is not None and (len(train_specs) + len(holdout_specs)) >= limit:
             break

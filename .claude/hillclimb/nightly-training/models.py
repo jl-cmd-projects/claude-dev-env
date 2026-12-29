@@ -14,6 +14,18 @@ McpMode = Literal["default", "none"]
 ReasoningEffort = Literal["low", "medium", "high", "xhigh", "max"]
 VerdictKind = Literal["keep", "revert", "inconclusive"]
 
+VALID_SPLITS: frozenset[str] = frozenset({"train", "holdout"})
+VALID_TEST_RUNNERS: frozenset[str] = frozenset({"pytest", "node", "mixed"})
+VALID_MCP_MODES: frozenset[str] = frozenset({"default", "none"})
+VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+
+def _validate_literal(value: object, valid: frozenset[str], field_name: str) -> str:
+    text = str(value)
+    if text not in valid:
+        raise ValueError(f"Invalid {field_name}: {text!r} (expected one of {sorted(valid)})")
+    return text
+
 
 def canonical_json(payload: object) -> str:
     """Serialize a payload to deterministic ASCII JSON for hashing and persistence."""
@@ -56,10 +68,10 @@ class TaskSpec:
             task_id=str(data["task_id"]),
             pr_number=int(data["pr_number"]),
             merged_at=str(data["merged_at"]),
-            split=str(data["split"]),
+            split=_validate_literal(data["split"], VALID_SPLITS, "split"),
             base_commit=str(data["base_commit"]),
             prompt=str(data["prompt"]),
-            test_runner=str(data["test_runner"]),
+            test_runner=_validate_literal(data["test_runner"], VALID_TEST_RUNNERS, "test_runner"),
             production_paths=tuple(str(p) for p in data["production_paths"]),
         )
 
@@ -96,7 +108,7 @@ class HiddenTestBundle:
         return cls(
             task_id=str(data["task_id"]),
             fix_commit=str(data["fix_commit"]),
-            split=str(data["split"]),
+            split=_validate_literal(data["split"], VALID_SPLITS, "split"),
             test_files=tuple(str(p) for p in data["test_files"]),
             test_commands=tuple(tuple(str(arg) for arg in cmd) for cmd in data["test_commands"]),
             test_patch_sha256=str(data["test_patch_sha256"]),
@@ -178,9 +190,9 @@ class SetupConfig:
         return cls(
             name=str(data["name"]),
             model=str(data["model"]),
-            reasoning_effort=str(data["reasoning_effort"]),
+            reasoning_effort=_validate_literal(data["reasoning_effort"], VALID_REASONING_EFFORTS, "reasoning_effort"),
             built_in_tools=tools,
-            mcp_servers=str(data["mcp_servers"]),
+            mcp_servers=_validate_literal(data["mcp_servers"], VALID_MCP_MODES, "mcp_servers"),
             enabled_hooks=tuple(str(h) for h in data["enabled_hooks"]),
             enabled_rules=tuple(str(r) for r in data["enabled_rules"]),
             enabled_skills=tuple(str(s) for s in data["enabled_skills"]),
@@ -293,7 +305,11 @@ class ReactionHypothesis:
             drop_skills=tuple(str(item) for item in data.get("drop_skills", ())),
             drop_plugins=tuple(str(item) for item in data.get("drop_plugins", ())),
             model=str(raw_model) if raw_model is not None else None,
-            reasoning_effort=str(raw_effort) if raw_effort is not None else None,
+            reasoning_effort=(
+                _validate_literal(raw_effort, VALID_REASONING_EFFORTS, "reasoning_effort")
+                if raw_effort is not None
+                else None
+            ),
         )
 
 

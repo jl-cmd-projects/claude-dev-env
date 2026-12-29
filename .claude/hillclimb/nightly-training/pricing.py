@@ -18,22 +18,8 @@ from models import CostBreakdown, ModelRates
 ONE_MILLION = Decimal("1000000")
 
 DEFAULT_MODEL_RATES: dict[str, ModelRates] = {
-    "claude-fable-5-2": ModelRates(
-        model="claude-fable-5-2",
-        uncached_input_per_mtok=Decimal("15.00"),
-        cache_write_per_mtok=Decimal("18.75"),
-        cache_read_per_mtok=Decimal("1.50"),
-        output_per_mtok=Decimal("75.00"),
-    ),
     "claude-opus-5-5": ModelRates(
         model="claude-opus-5-5",
-        uncached_input_per_mtok=Decimal("15.00"),
-        cache_write_per_mtok=Decimal("18.75"),
-        cache_read_per_mtok=Decimal("1.50"),
-        output_per_mtok=Decimal("75.00"),
-    ),
-    "claude-opus-5-6": ModelRates(
-        model="claude-opus-5-6",
         uncached_input_per_mtok=Decimal("15.00"),
         cache_write_per_mtok=Decimal("18.75"),
         cache_read_per_mtok=Decimal("1.50"),
@@ -46,54 +32,12 @@ DEFAULT_MODEL_RATES: dict[str, ModelRates] = {
         cache_read_per_mtok=Decimal("0.30"),
         output_per_mtok=Decimal("15.00"),
     ),
-    "claude-sonnet-5-6": ModelRates(
-        model="claude-sonnet-5-6",
-        uncached_input_per_mtok=Decimal("3.00"),
-        cache_write_per_mtok=Decimal("3.75"),
-        cache_read_per_mtok=Decimal("0.30"),
-        output_per_mtok=Decimal("15.00"),
-    ),
     "claude-haiku-5-5": ModelRates(
         model="claude-haiku-5-5",
         uncached_input_per_mtok=Decimal("0.80"),
         cache_write_per_mtok=Decimal("1.00"),
         cache_read_per_mtok=Decimal("0.08"),
         output_per_mtok=Decimal("4.00"),
-    ),
-    "claude-haiku-5-6": ModelRates(
-        model="claude-haiku-5-6",
-        uncached_input_per_mtok=Decimal("0.80"),
-        cache_write_per_mtok=Decimal("1.00"),
-        cache_read_per_mtok=Decimal("0.08"),
-        output_per_mtok=Decimal("4.00"),
-    ),
-    "opus": ModelRates(
-        model="opus",
-        uncached_input_per_mtok=Decimal("15.00"),
-        cache_write_per_mtok=Decimal("18.75"),
-        cache_read_per_mtok=Decimal("1.50"),
-        output_per_mtok=Decimal("75.00"),
-    ),
-    "sonnet": ModelRates(
-        model="sonnet",
-        uncached_input_per_mtok=Decimal("3.00"),
-        cache_write_per_mtok=Decimal("3.75"),
-        cache_read_per_mtok=Decimal("0.30"),
-        output_per_mtok=Decimal("15.00"),
-    ),
-    "haiku": ModelRates(
-        model="haiku",
-        uncached_input_per_mtok=Decimal("0.80"),
-        cache_write_per_mtok=Decimal("1.00"),
-        cache_read_per_mtok=Decimal("0.08"),
-        output_per_mtok=Decimal("4.00"),
-    ),
-    "fable": ModelRates(
-        model="fable",
-        uncached_input_per_mtok=Decimal("15.00"),
-        cache_write_per_mtok=Decimal("18.75"),
-        cache_read_per_mtok=Decimal("1.50"),
-        output_per_mtok=Decimal("75.00"),
     ),
     "gpt-6.2-sol": ModelRates(
         model="gpt-6.2-sol",
@@ -105,7 +49,7 @@ DEFAULT_MODEL_RATES: dict[str, ModelRates] = {
 }
 
 FAMILY_FALLBACKS: tuple[tuple[str, str], ...] = (
-    ("fable", "claude-fable-5-2"),
+    ("fable", "claude-opus-5-5"),
     ("opus", "claude-opus-5-5"),
     ("sonnet", "claude-sonnet-5-5"),
     ("haiku", "claude-haiku-5-5"),

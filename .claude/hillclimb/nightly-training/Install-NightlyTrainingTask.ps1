@@ -19,7 +19,7 @@ param(
     [int]$MaxVerdicts = 2,
 
     [Parameter(ParameterSetName = 'Install')]
-    [string]$MaxSpendPerAccountUsd = '2.00',
+    [decimal]$MaxSpendPerAccountUsd = 2.00,
 
     [Parameter(ParameterSetName = 'Install')]
     [string]$DockerImage = '',
@@ -55,6 +55,22 @@ function Test-IsAdministrator {
     return $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Format-NativeArg {
+    param(
+        [AllowEmptyString()]
+        [string]$Value
+    )
+    if ($null -eq $Value -or $Value.Length -eq 0) {
+        return '""'
+    }
+    if ($Value -notmatch '[\s"]') {
+        return $Value
+    }
+    $Escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
+    $Escaped = [regex]::Replace($Escaped, '(\\+)$', '$1$1')
+    return '"' + $Escaped + '"'
+}
+
 function Invoke-ElevatedSelf {
     param(
         [hashtable]$BoundParams
@@ -68,7 +84,7 @@ function Invoke-ElevatedSelf {
         '-ExecutionPolicy'
         'Bypass'
         '-File'
-        """$PSCommandPath"""
+        (Format-NativeArg $PSCommandPath)
     )
     foreach ($Entry in $BoundParams.GetEnumerator()) {
         $Key = $Entry.Key
@@ -80,10 +96,12 @@ function Invoke-ElevatedSelf {
             if ($Val.IsPresent) {
                 $ArgTokens += "-$Key"
             }
-        } else {
-            $Escaped = ([string]$Val).Replace('"', '\"')
+        } elseif ($Val -is [decimal]) {
             $ArgTokens += "-$Key"
-            $ArgTokens += """$Escaped"""
+            $ArgTokens += $Val.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        } else {
+            $ArgTokens += "-$Key"
+            $ArgTokens += (Format-NativeArg ([string]$Val))
         }
     }
     $ArgTokens += '-NoElevate'
@@ -97,7 +115,7 @@ if ($Pause) {
         paused_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
         reason    = if ([string]::IsNullOrWhiteSpace($Reason)) { 'paused by user' } else { $Reason.Trim() }
     } | ConvertTo-Json -Depth 3
-    Set-Content -Path $PauseFile -Value $Payload -Encoding utf8NoBOM
+    [System.IO.File]::WriteAllText($PauseFile, $Payload + "`n", [System.Text.UTF8Encoding]::new($false))
     Write-Output "Paused nightly training in $PauseFile ($Reason)."
     exit 0
 }
@@ -178,21 +196,28 @@ $TrainVaultDir = Join-Path $DataDir 'sealed-tasks\grader_vault\train'
 
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 
+$SpendCapText = $MaxSpendPerAccountUsd.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
 $ArgParts = [System.Collections.Generic.List[string]]::new()
-$ArgParts.Add('--headless')
-$ArgParts.Add("""$PythonPath""")
-$ArgParts.Add("""$NightlyScript""")
-$ArgParts.Add("--repo-root ""$RepoRoot""")
-$ArgParts.Add("--train-tasks-dir ""$TrainTasksDir""")
-$ArgParts.Add("--train-vault-dir ""$TrainVaultDir""")
-$ArgParts.Add("--state-dir ""$StateDir""")
-$ArgParts.Add("--pairs-per-verdict $PairsPerVerdict")
-$ArgParts.Add("--max-verdicts $MaxVerdicts")
-$ArgParts.Add("--max-spend-per-account-usd $MaxSpendPerAccountUsd")
-if (-not [string]::IsNullOrWhiteSpace($DockerImage)) {
-    $ArgParts.Add("--docker-image ""$DockerImage""")
+foreach ($Token in @(
+    '--headless',
+    $PythonPath,
+    $NightlyScript,
+    '--repo-root', $RepoRoot,
+    '--train-tasks-dir', $TrainTasksDir,
+    '--train-vault-dir', $TrainVaultDir,
+    '--state-dir', $StateDir,
+    '--pairs-per-verdict', [string]$PairsPerVerdict,
+    '--max-verdicts', [string]$MaxVerdicts,
+    '--max-spend-per-account-usd', $SpendCapText
+)) {
+    $ArgParts.Add((Format-NativeArg $Token))
 }
-$ArgParts.Add("--account-broker ""$BrokerScript""")
+if (-not [string]::IsNullOrWhiteSpace($DockerImage)) {
+    $ArgParts.Add('--docker-image')
+    $ArgParts.Add((Format-NativeArg $DockerImage))
+}
+$ArgParts.Add('--account-broker')
+$ArgParts.Add((Format-NativeArg $BrokerScript))
 $ArgList = $ArgParts -join ' '
 
 $Action = New-ScheduledTaskAction -Execute $ConhostPath -Argument $ArgList -WorkingDirectory $RepoRoot

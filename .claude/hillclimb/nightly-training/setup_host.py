@@ -17,6 +17,7 @@ from pathlib import Path
 
 from grader import verify_task_oracle
 from models import HiddenTestBundle, TaskSpec, canonical_json, sha256_text
+from state import write_json_atomic
 from task_harvester import harvest_tasks
 
 
@@ -115,6 +116,7 @@ def certify_split(
 
     specs_to_check: list[TaskSpec] = []
     certified_ids: list[str] = []
+    failed_task_ids: list[str] = []
     skipped_cached = 0
 
     for tid in task_ids:
@@ -142,11 +144,17 @@ def certify_split(
                 for spec in specs_to_check
             }
             for future in concurrent.futures.as_completed(futures):
-                outcome = future.result()
+                tid = futures[future]
+                try:
+                    outcome = future.result()
+                except Exception:
+                    failed_task_ids.append(tid)
+                    continue
                 if outcome["certified"]:
                     certified_ids.append(str(outcome["task_id"]))
 
     ordered_certified = [tid for tid in task_ids if tid in set(certified_ids)]
+    ordered_failed = [tid for tid in task_ids if tid in set(failed_task_ids)]
     certified_manifest = {
         "cutoff_date": manifest.get("cutoff_date"),
         "split": split,
@@ -155,7 +163,7 @@ def certify_split(
         "manifest_sha256": sha256_text(canonical_json(ordered_certified)),
     }
     certified_manifest_path = tasks_dir / "certified_manifest.json"
-    certified_manifest_path.write_text(json.dumps(certified_manifest, indent=2) + "\n", encoding="utf-8")
+    write_json_atomic(certified_manifest_path, certified_manifest)
 
     return {
         "split": split,
@@ -163,6 +171,7 @@ def certify_split(
         "cached_certified": skipped_cached,
         "total_certified": len(ordered_certified),
         "total_candidates": len(task_ids),
+        "failed_task_ids": ordered_failed,
         "certified_manifest": str(certified_manifest_path),
     }
 

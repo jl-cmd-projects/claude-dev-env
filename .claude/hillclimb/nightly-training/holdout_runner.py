@@ -12,26 +12,16 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-from paired_stats import evaluate_holdout_target
+from executor import ClaudeCodeExecutor, TaskExecutor
 from models import SetupConfig, TaskSpec
-from nightly_loop import ClaudeCodeExecutor, TaskExecutor, load_recorded_outcomes, record_outcome
+from paired_stats import evaluate_holdout_target
 from setup_config import bare_install_setup, current_default_setup
+from state import load_recorded_outcomes, load_split_tasks, record_outcome, write_json_atomic
 
 
 def load_holdout_tasks(holdout_vault_dir: Path, limit: int | None = None) -> list[TaskSpec]:
     """Load sealed holdout tasks strictly from the separate holdout vault."""
-    certified_path = holdout_vault_dir / "certified_manifest.json"
-    manifest_path = certified_path if certified_path.is_file() else (holdout_vault_dir / "manifest.json")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("split") != "holdout":
-        raise ValueError(f"Expected holdout manifest, got {manifest.get('split')}")
-    task_ids = list(manifest["task_ids"])
-    if limit is not None:
-        task_ids = task_ids[:limit]
-    return [
-        TaskSpec.from_dict(json.loads((holdout_vault_dir / tid / "task.json").read_text(encoding="utf-8")))
-        for tid in task_ids
-    ]
+    return load_split_tasks(holdout_vault_dir, "holdout", limit=limit)
 
 
 def run_holdout_evaluation(
@@ -75,7 +65,7 @@ def run_holdout_evaluation(
         "vs_current_default": vs_default,
         "vs_bare_install": vs_bare,
     }
-    (out_dir / "holdout_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    write_json_atomic(out_dir / "holdout_report.json", report)
     return report
 
 

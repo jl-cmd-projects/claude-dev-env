@@ -17,7 +17,10 @@ Final holdout predicate: on unseen fixes merged on or after the cut-off date, th
 - `sandbox.py` and `docker/Dockerfile.task`: exports single-commit workspaces from `git archive <base_commit>` with no remotes or future commits and optionally runs grading inside `--network=none` Docker containers.
 - `grader.py`: digest-verifies hidden patches, pipes raw UTF-8 LF bytes to `git apply --whitespace=nowarn -`, resolves `python3` to `sys.executable` for local Windows runs, and certifies tasks in a single checkout (`fail_at_base` then `pass_at_gold`).
 - `paired_stats.py`: computes paired tasks-per-dollar gain, exact two-sided McNemar p-value, 95% paired bootstrap confidence intervals, and `keep` / `revert` / `inconclusive` verdicts with `max_pass_rate_drop = 0.0`.
-- `nightly_loop.py`: runs quota-aware, spend-capped nightly sessions via `account_broker.py`, supports pause/resume sentinels, baseline-only runs, and user reaction hypotheses queued ahead of the default sweep, and logs every decision to `decision.tsv`.
+- `state.py`: atomic JSON writes, split-validated task loading, trial checkpoints, pause/resume sentinels, user reactions, and `decision.tsv` logging.
+- `executor.py`: headless Claude Code trial runner, `account_broker.py` exit-code and report handling, and stream-json token usage parsing.
+- `proposals.py`: ordered search and binary-ablation candidate proposal generation from the current incumbent and user reactions.
+- `nightly_loop.py`: runs quota-aware, spend-capped nightly sessions via `account_broker.py`, regenerates proposals after every `keep` verdict, and exposes pause/resume/status/reaction CLI commands.
 - `holdout_runner.py`: one-way holdout evaluator that reads only `holdout_vault/` and checks the final target against `current-default` and `bare-install`.
 - `Install-NightlyTrainingTask.ps1`: Windows 11 Task Scheduler helper. Runs `-Status`, `-Pause`, and `-Resume` unprivileged and spawns a UAC prompt only for `-Install` and `-Remove`.
 

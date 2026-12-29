@@ -195,16 +195,16 @@ def evaluate_holdout_target(
         if verdict.candidate_passes > 0
         else Decimal("0")
     )
-    quarter_cost_met = (
+    cost_target_met = (
         cost_per_pass_base > 0
         and verdict.candidate_passes > 0
         and cost_per_pass_cand <= (cost_per_pass_base / target_gain_ratio)
     )
-    goal_met = passes_non_inferior and quarter_cost_met and verdict.gain_ratio >= target_gain_ratio
+    goal_met = passes_non_inferior and cost_target_met
     return {
         "goal_met": goal_met,
         "passes_non_inferior": passes_non_inferior,
-        "quarter_cost_met": quarter_cost_met,
+        "cost_target_met": cost_target_met,
         "baseline_cost_per_pass_usd": f"{cost_per_pass_base:.6f}",
         "candidate_cost_per_pass_usd": f"{cost_per_pass_cand:.6f}",
         "verdict": verdict.to_dict(),
