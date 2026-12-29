@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -47,6 +48,7 @@ from setup_config import (
     discover_inventory,
     materialize_setup,
 )
+from setup_host import certify_split, check_prerequisites, main as setup_main
 from task_harvester import harvest_tasks, is_production_code_path, is_test_path, sanitize_prompt
 
 REPO_ROOT = NIGHTLY_ROOT.parent.parent.parent
@@ -112,7 +114,7 @@ def test_pricing_reflects_cache_discount_and_reprices_committed_records() -> Non
 
     token_reduction_dir = REPO_ROOT / ".claude" / "hillclimb" / "token-reduction"
     rows = summarize_token_reduction_dollars(token_reduction_dir)
-    by_key = {(r["harness"], r["arm"]): r for r in rows}
+    by_key = {(each_row["harness"], each_row["arm"]): each_row for each_row in rows}
     assert ("claude-code", "batched-turns-s1") in by_key
     assert ("claude-code", "tool-output-compaction-s1") in by_key
     assert Decimal(str(by_key[("claude-code", "tool-output-compaction-s1")]["total_usd"])) < Decimal(
@@ -192,10 +194,10 @@ def test_setup_inventory_and_materializer(tmp_path: Path) -> None:
 
     hooks_json = json.loads((mat_dir / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     all_cmds = [
-        h["command"]
+        each_hook["command"]
         for matchers in hooks_json["hooks"].values()
         for entry in matchers
-        for h in entry["hooks"]
+        for each_hook in entry["hooks"]
     ]
     assert len(all_cmds) >= 1
     expected_pkg_root = (REPO_ROOT / "packages" / "claude-dev-env").resolve().as_posix()
@@ -290,7 +292,7 @@ def test_nightly_loop_resumes_after_quota_and_respects_holdout_firewall(tmp_path
                 uncached_input_tokens=100,
                 cache_write_tokens=1000,
                 cache_read_tokens=5000,
-                output_tokens=200,
+                completion_tokens=200,
                 requests=4,
                 duration_seconds=1.0,
                 terminal_status="success",
@@ -340,7 +342,7 @@ def test_nightly_loop_resumes_after_quota_and_respects_holdout_firewall(tmp_path
     assert holdout_report["vs_current_default"]["goal_met"] is True
 
 
-def test_parse_stream_json_and_prompt_sanitization() -> None:
+def test_parse_stream_json_usage_and_prompt_sanitization() -> None:
     stream = "\n".join(
         [
             json.dumps(
@@ -380,14 +382,14 @@ def test_parse_stream_json_and_prompt_sanitization() -> None:
 
 
 def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
-    from setup_host import certify_split, check_prerequisites, main as setup_main
-
-    prereqs = check_prerequisites(require_claude_auth=False, require_docker=False)
+    prereqs = check_prerequisites(
+        should_require_claude_auth=False, should_require_docker=False
+    )
     assert prereqs["ready"] is True
 
     repo = _build_synthetic_repo(tmp_path)
     data_dir = tmp_path / "host-data"
-    rc = setup_main(
+    exit_code = setup_main(
         [
             "--repo-root",
             str(repo),
@@ -401,7 +403,7 @@ def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
             "2",
         ]
     )
-    assert rc == 0
+    assert exit_code == 0
     train_cert = json.loads((data_dir / "sealed-tasks" / "train_tasks" / "certified_manifest.json").read_text())
     holdout_cert = json.loads((data_dir / "sealed-tasks" / "holdout_vault" / "certified_manifest.json").read_text())
     assert train_cert["task_ids"] == ["pr-101"]
@@ -417,8 +419,6 @@ def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
 
 
 def test_all_text_subprocesses_specify_utf8_encoding() -> None:
-    import ast
-
     for py_file in NIGHTLY_ROOT.rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -605,7 +605,7 @@ def test_pause_resume_spend_cap_and_reaction_hypotheses(tmp_path: Path) -> None:
                 uncached_input_tokens=100,
                 cache_write_tokens=0,
                 cache_read_tokens=0,
-                output_tokens=100,
+                completion_tokens=100,
                 requests=2,
                 duration_seconds=0.5,
                 terminal_status="success",
@@ -652,13 +652,13 @@ def test_pause_resume_spend_cap_and_reaction_hypotheses(tmp_path: Path) -> None:
     reaction = record_reaction(
         state_dir,
         note="Drop noisy hook first",
-        drop_hooks=(inv["hooks"][0],),
+        all_drop_hooks=(inv["hooks"][0],),
     )
     loaded = load_reactions(state_dir)
     assert len(loaded) == 1
     assert loaded[0] == ReactionHypothesis.from_dict(reaction.to_dict())
 
-    proposals = generate_search_proposals(incumbent, reactions=loaded)
+    proposals = generate_search_proposals(incumbent, all_reactions=loaded)
     assert proposals[0].phase == "reaction-hypothesis"
     assert proposals[0].hypothesis == "Drop noisy hook first"
     assert inv["hooks"][0] not in proposals[0].setup.enabled_hooks
@@ -817,7 +817,7 @@ def test_nightly_loop_regenerates_proposals_after_keep_verdict(tmp_path: Path) -
                 uncached_input_tokens=100,
                 cache_write_tokens=0,
                 cache_read_tokens=0,
-                output_tokens=100,
+                completion_tokens=100,
                 requests=2,
                 duration_seconds=0.2,
                 terminal_status="success",
@@ -961,7 +961,7 @@ def test_models_validate_literal_fields() -> None:
 
 def test_cli_add_reaction_equals_syntax_and_defaults(tmp_path: Path) -> None:
     state_dir = tmp_path / "reaction-cli"
-    rc = nightly_main(
+    exit_code = nightly_main(
         [
             "--state-dir",
             str(state_dir),
@@ -972,13 +972,13 @@ def test_cli_add_reaction_equals_syntax_and_defaults(tmp_path: Path) -> None:
             "--effort=medium",
         ]
     )
-    assert rc == 0
+    assert exit_code == 0
     reactions = load_reactions(state_dir)
     assert len(reactions) == 1
     assert reactions[0].model == "sonnet"
     assert reactions[0].reasoning_effort == "medium"
 
-    rc2 = nightly_main(
+    second_exit_code = nightly_main(
         [
             "--state-dir",
             str(state_dir),
@@ -987,7 +987,7 @@ def test_cli_add_reaction_equals_syntax_and_defaults(tmp_path: Path) -> None:
             "no model override",
         ]
     )
-    assert rc2 == 0
+    assert second_exit_code == 0
     reactions = load_reactions(state_dir)
     assert len(reactions) == 2
     assert reactions[1].model is None

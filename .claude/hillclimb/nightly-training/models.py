@@ -8,38 +8,60 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Literal
 
+from config.nightly_training_constants import (
+    ALL_VALID_MCP_MODES,
+    ALL_VALID_REASONING_EFFORTS,
+    ALL_VALID_SPLITS,
+    ALL_VALID_TEST_RUNNERS,
+    CONFIG_DIGEST_LENGTH,
+    DEFAULT_MAX_TURNS,
+)
+
 SplitName = Literal["train", "holdout"]
 TestRunnerKind = Literal["pytest", "node", "mixed"]
 McpMode = Literal["default", "none"]
 ReasoningEffort = Literal["low", "medium", "high", "xhigh", "max"]
 VerdictKind = Literal["keep", "revert", "inconclusive"]
 
-VALID_SPLITS: frozenset[str] = frozenset({"train", "holdout"})
-VALID_TEST_RUNNERS: frozenset[str] = frozenset({"pytest", "node", "mixed"})
-VALID_MCP_MODES: frozenset[str] = frozenset({"default", "none"})
-VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "max"})
 
-
-def _validate_literal(value: object, valid: frozenset[str], field_name: str) -> str:
-    text = str(value)
-    if text not in valid:
-        raise ValueError(f"Invalid {field_name}: {text!r} (expected one of {sorted(valid)})")
+def _validate_literal(
+    raw_field: object, all_valid: frozenset[str], field_name: str
+) -> str:
+    text = str(raw_field)
+    if text not in all_valid:
+        raise ValueError(
+            f"Invalid {field_name}: {text!r} (expected one of {sorted(all_valid)})"
+        )
     return text
 
 
 def canonical_json(payload: object) -> str:
-    """Serialize a payload to deterministic ASCII JSON for hashing and persistence."""
+    """Serialize a payload to deterministic ASCII JSON for hashing and persistence.
+
+    Args:
+        payload: JSON-serializable object to encode.
+
+    Returns:
+        Compact sorted ASCII JSON string.
+    """
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
 def sha256_text(text: str) -> str:
-    """Return the hex SHA-256 digest of UTF-8 text."""
+    """Return the hex SHA-256 digest of UTF-8 text.
+
+    Args:
+        text: UTF-8 string to hash.
+
+    Returns:
+        Lowercase hexadecimal SHA-256 digest.
+    """
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
 class TaskSpec:
-    """Public task specification exposed to the agent under test."""
+    """Public task specification exposed to the agent under test, with to_dict and from_dict serialization."""
 
     task_id: str
     pr_number: int
@@ -51,6 +73,11 @@ class TaskSpec:
     production_paths: tuple[str, ...]
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize this task specification into a JSON-ready dictionary.
+
+        Returns:
+            Dictionary mapping field names to JSON-serializable values.
+        """
         return {
             "task_id": self.task_id,
             "pr_number": self.pr_number,
@@ -63,22 +90,34 @@ class TaskSpec:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, object]) -> TaskSpec:
+    def from_dict(cls, all_fields: dict[str, object]) -> TaskSpec:
+        """Construct a validated TaskSpec from a decoded JSON dictionary.
+
+        Args:
+            all_fields: Decoded task JSON dictionary.
+
+        Returns:
+            Validated immutable TaskSpec instance.
+        """
         return cls(
-            task_id=str(data["task_id"]),
-            pr_number=int(data["pr_number"]),
-            merged_at=str(data["merged_at"]),
-            split=_validate_literal(data["split"], VALID_SPLITS, "split"),
-            base_commit=str(data["base_commit"]),
-            prompt=str(data["prompt"]),
-            test_runner=_validate_literal(data["test_runner"], VALID_TEST_RUNNERS, "test_runner"),
-            production_paths=tuple(str(p) for p in data["production_paths"]),
+            task_id=str(all_fields["task_id"]),
+            pr_number=int(all_fields["pr_number"]),
+            merged_at=str(all_fields["merged_at"]),
+            split=_validate_literal(all_fields["split"], ALL_VALID_SPLITS, "split"),
+            base_commit=str(all_fields["base_commit"]),
+            prompt=str(all_fields["prompt"]),
+            test_runner=_validate_literal(
+                all_fields["test_runner"], ALL_VALID_TEST_RUNNERS, "test_runner"
+            ),
+            production_paths=tuple(
+                str(each_path) for each_path in all_fields["production_paths"]
+            ),
         )
 
 
 @dataclass(frozen=True)
 class HiddenTestBundle:
-    """Sealed test metadata stored only in the separate grader vault."""
+    """Sealed test metadata stored only in the separate grader vault, with to_dict and from_dict serialization."""
 
     task_id: str
     fix_commit: str
@@ -91,12 +130,17 @@ class HiddenTestBundle:
     verified_pass_at_gold: bool
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize this hidden test bundle into a JSON-ready dictionary.
+
+        Returns:
+            Dictionary mapping field names to JSON-serializable values.
+        """
         return {
             "task_id": self.task_id,
             "fix_commit": self.fix_commit,
             "split": self.split,
             "test_files": list(self.test_files),
-            "test_commands": [list(cmd) for cmd in self.test_commands],
+            "test_commands": [list(each_cmd) for each_cmd in self.test_commands],
             "test_patch_sha256": self.test_patch_sha256,
             "gold_patch_sha256": self.gold_patch_sha256,
             "verified_fail_at_base": self.verified_fail_at_base,
@@ -104,17 +148,30 @@ class HiddenTestBundle:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, object]) -> HiddenTestBundle:
+    def from_dict(cls, all_fields: dict[str, object]) -> HiddenTestBundle:
+        """Construct a validated HiddenTestBundle from a decoded JSON dictionary.
+
+        Args:
+            all_fields: Decoded hidden test JSON dictionary.
+
+        Returns:
+            Validated immutable HiddenTestBundle instance.
+        """
         return cls(
-            task_id=str(data["task_id"]),
-            fix_commit=str(data["fix_commit"]),
-            split=_validate_literal(data["split"], VALID_SPLITS, "split"),
-            test_files=tuple(str(p) for p in data["test_files"]),
-            test_commands=tuple(tuple(str(arg) for arg in cmd) for cmd in data["test_commands"]),
-            test_patch_sha256=str(data["test_patch_sha256"]),
-            gold_patch_sha256=str(data["gold_patch_sha256"]),
-            verified_fail_at_base=bool(data["verified_fail_at_base"]),
-            verified_pass_at_gold=bool(data["verified_pass_at_gold"]),
+            task_id=str(all_fields["task_id"]),
+            fix_commit=str(all_fields["fix_commit"]),
+            split=_validate_literal(all_fields["split"], ALL_VALID_SPLITS, "split"),
+            test_files=tuple(
+                str(each_path) for each_path in all_fields["test_files"]
+            ),
+            test_commands=tuple(
+                tuple(str(each_arg) for each_arg in each_cmd)
+                for each_cmd in all_fields["test_commands"]
+            ),
+            test_patch_sha256=str(all_fields["test_patch_sha256"]),
+            gold_patch_sha256=str(all_fields["gold_patch_sha256"]),
+            verified_fail_at_base=bool(all_fields["verified_fail_at_base"]),
+            verified_pass_at_gold=bool(all_fields["verified_pass_at_gold"]),
         )
 
 
@@ -126,26 +183,36 @@ class ModelRates:
     uncached_input_per_mtok: Decimal
     cache_write_per_mtok: Decimal
     cache_read_per_mtok: Decimal
-    output_per_mtok: Decimal
+    completion_per_mtok: Decimal
 
 
 @dataclass(frozen=True)
 class CostBreakdown:
-    """Exact plan-dollar breakdown for one trial or request."""
+    """Exact plan-dollar breakdown for one trial or request, with total_usd summation."""
 
     uncached_input_usd: Decimal
     cache_write_usd: Decimal
     cache_read_usd: Decimal
-    output_usd: Decimal
+    completion_usd: Decimal
 
     @property
     def total_usd(self) -> Decimal:
-        return self.uncached_input_usd + self.cache_write_usd + self.cache_read_usd + self.output_usd
+        """Return total plan dollars summed across all four token buckets.
+
+        Returns:
+            Exact Decimal total cost in US dollars.
+        """
+        return (
+            self.uncached_input_usd
+            + self.cache_write_usd
+            + self.cache_read_usd
+            + self.completion_usd
+        )
 
 
 @dataclass(frozen=True)
 class SetupConfig:
-    """Declarative representation of one candidate agent setup."""
+    """Declarative representation of one candidate agent setup, with config_digest, to_dict, and from_dict."""
 
     name: str
     model: str
@@ -158,20 +225,32 @@ class SetupConfig:
     enabled_plugins: tuple[str, ...]
     prompt_prefix: str = ""
     setting_sources: str | None = None
-    max_turns: int = 40
+    max_turns: int = DEFAULT_MAX_TURNS
 
     @property
     def config_digest(self) -> str:
+        """Return a stable short SHA-256 digest of this setup excluding its display name.
+
+        Returns:
+            Fixed-length hex digest identifying the setup behavior.
+        """
         payload = self.to_dict()
         payload.pop("name", None)
-        return sha256_text(canonical_json(payload))[:16]
+        return sha256_text(canonical_json(payload))[:CONFIG_DIGEST_LENGTH]
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize this setup configuration into a JSON-ready dictionary.
+
+        Returns:
+            Dictionary mapping setup fields to JSON-serializable values.
+        """
         return {
             "name": self.name,
             "model": self.model,
             "reasoning_effort": self.reasoning_effort,
-            "built_in_tools": list(self.built_in_tools) if self.built_in_tools is not None else None,
+            "built_in_tools": (
+                list(self.built_in_tools) if self.built_in_tools is not None else None
+            ),
             "mcp_servers": self.mcp_servers,
             "enabled_hooks": list(self.enabled_hooks),
             "enabled_rules": list(self.enabled_rules),
@@ -183,29 +262,55 @@ class SetupConfig:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, object]) -> SetupConfig:
-        raw_tools = data.get("built_in_tools")
-        tools = tuple(str(t) for t in raw_tools) if raw_tools is not None else None
-        raw_sources = data.get("setting_sources")
+    def from_dict(cls, all_fields: dict[str, object]) -> SetupConfig:
+        """Construct a validated SetupConfig from a decoded JSON dictionary.
+
+        Args:
+            all_fields: Decoded setup JSON dictionary.
+
+        Returns:
+            Validated immutable SetupConfig instance.
+        """
+        raw_tools = all_fields.get("built_in_tools")
+        tools = (
+            tuple(str(each_tool) for each_tool in raw_tools)
+            if raw_tools is not None
+            else None
+        )
+        raw_sources = all_fields.get("setting_sources")
         return cls(
-            name=str(data["name"]),
-            model=str(data["model"]),
-            reasoning_effort=_validate_literal(data["reasoning_effort"], VALID_REASONING_EFFORTS, "reasoning_effort"),
+            name=str(all_fields["name"]),
+            model=str(all_fields["model"]),
+            reasoning_effort=_validate_literal(
+                all_fields["reasoning_effort"],
+                ALL_VALID_REASONING_EFFORTS,
+                "reasoning_effort",
+            ),
             built_in_tools=tools,
-            mcp_servers=_validate_literal(data["mcp_servers"], VALID_MCP_MODES, "mcp_servers"),
-            enabled_hooks=tuple(str(h) for h in data["enabled_hooks"]),
-            enabled_rules=tuple(str(r) for r in data["enabled_rules"]),
-            enabled_skills=tuple(str(s) for s in data["enabled_skills"]),
-            enabled_plugins=tuple(str(p) for p in data["enabled_plugins"]),
-            prompt_prefix=str(data.get("prompt_prefix", "")),
+            mcp_servers=_validate_literal(
+                all_fields["mcp_servers"], ALL_VALID_MCP_MODES, "mcp_servers"
+            ),
+            enabled_hooks=tuple(
+                str(each_hook) for each_hook in all_fields["enabled_hooks"]
+            ),
+            enabled_rules=tuple(
+                str(each_rule) for each_rule in all_fields["enabled_rules"]
+            ),
+            enabled_skills=tuple(
+                str(each_skill) for each_skill in all_fields["enabled_skills"]
+            ),
+            enabled_plugins=tuple(
+                str(each_plugin) for each_plugin in all_fields["enabled_plugins"]
+            ),
+            prompt_prefix=str(all_fields.get("prompt_prefix", "")),
             setting_sources=str(raw_sources) if raw_sources is not None else None,
-            max_turns=int(data.get("max_turns", 40)),
+            max_turns=int(all_fields.get("max_turns", DEFAULT_MAX_TURNS)),
         )
 
 
 @dataclass(frozen=True)
 class TrialOutcome:
-    """Recorded outcome and dollar cost of one setup running one sealed task."""
+    """Recorded outcome and dollar cost of one setup running one sealed task, with to_dict and from_dict."""
 
     task_id: str
     setup_name: str
@@ -216,7 +321,7 @@ class TrialOutcome:
     uncached_input_tokens: int
     cache_write_tokens: int
     cache_read_tokens: int
-    output_tokens: int
+    completion_tokens: int
     requests: int
     duration_seconds: float
     terminal_status: str
@@ -224,6 +329,11 @@ class TrialOutcome:
     account_name: str | None = None
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize this trial outcome into a JSON-ready dictionary.
+
+        Returns:
+            Dictionary mapping outcome fields to JSON-serializable values.
+        """
         return {
             "task_id": self.task_id,
             "setup_name": self.setup_name,
@@ -234,7 +344,7 @@ class TrialOutcome:
             "uncached_input_tokens": self.uncached_input_tokens,
             "cache_write_tokens": self.cache_write_tokens,
             "cache_read_tokens": self.cache_read_tokens,
-            "output_tokens": self.output_tokens,
+            "output_tokens": self.completion_tokens,
             "requests": self.requests,
             "duration_seconds": self.duration_seconds,
             "terminal_status": self.terminal_status,
@@ -243,23 +353,31 @@ class TrialOutcome:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, object]) -> TrialOutcome:
-        raw_err = data.get("error_reason")
-        raw_account = data.get("account_name")
+    def from_dict(cls, all_fields: dict[str, object]) -> TrialOutcome:
+        """Construct a TrialOutcome from a decoded JSON dictionary.
+
+        Args:
+            all_fields: Decoded trial outcome JSON dictionary.
+
+        Returns:
+            Immutable TrialOutcome instance.
+        """
+        raw_err = all_fields.get("error_reason")
+        raw_account = all_fields.get("account_name")
         return cls(
-            task_id=str(data["task_id"]),
-            setup_name=str(data["setup_name"]),
-            setup_digest=str(data["setup_digest"]),
-            model=str(data["model"]),
-            passed=bool(data["passed"]),
-            cost_usd=Decimal(str(data["cost_usd"])),
-            uncached_input_tokens=int(data["uncached_input_tokens"]),
-            cache_write_tokens=int(data["cache_write_tokens"]),
-            cache_read_tokens=int(data["cache_read_tokens"]),
-            output_tokens=int(data["output_tokens"]),
-            requests=int(data["requests"]),
-            duration_seconds=float(data["duration_seconds"]),
-            terminal_status=str(data["terminal_status"]),
+            task_id=str(all_fields["task_id"]),
+            setup_name=str(all_fields["setup_name"]),
+            setup_digest=str(all_fields["setup_digest"]),
+            model=str(all_fields["model"]),
+            passed=bool(all_fields["passed"]),
+            cost_usd=Decimal(str(all_fields["cost_usd"])),
+            uncached_input_tokens=int(all_fields["uncached_input_tokens"]),
+            cache_write_tokens=int(all_fields["cache_write_tokens"]),
+            cache_read_tokens=int(all_fields["cache_read_tokens"]),
+            completion_tokens=int(all_fields["output_tokens"]),
+            requests=int(all_fields["requests"]),
+            duration_seconds=float(all_fields["duration_seconds"]),
+            terminal_status=str(all_fields["terminal_status"]),
             error_reason=str(raw_err) if raw_err is not None else None,
             account_name=str(raw_account) if raw_account is not None else None,
         )
@@ -267,7 +385,7 @@ class TrialOutcome:
 
 @dataclass(frozen=True)
 class ReactionHypothesis:
-    """User reaction logged as a testable setup hypothesis for the training loop."""
+    """User reaction logged as a testable setup hypothesis, with to_dict and from_dict serialization."""
 
     reaction_id: str
     created_at: str
@@ -280,6 +398,11 @@ class ReactionHypothesis:
     reasoning_effort: ReasoningEffort | None = None
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize this reaction hypothesis into a JSON-ready dictionary.
+
+        Returns:
+            Dictionary mapping reaction fields to JSON-serializable values.
+        """
         return {
             "reaction_id": self.reaction_id,
             "created_at": self.created_at,
@@ -293,20 +416,38 @@ class ReactionHypothesis:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, object]) -> ReactionHypothesis:
-        raw_model = data.get("model")
-        raw_effort = data.get("reasoning_effort")
+    def from_dict(cls, all_fields: dict[str, object]) -> ReactionHypothesis:
+        """Construct a validated ReactionHypothesis from a decoded JSON dictionary.
+
+        Args:
+            all_fields: Decoded reaction JSON dictionary.
+
+        Returns:
+            Validated immutable ReactionHypothesis instance.
+        """
+        raw_model = all_fields.get("model")
+        raw_effort = all_fields.get("reasoning_effort")
         return cls(
-            reaction_id=str(data["reaction_id"]),
-            created_at=str(data["created_at"]),
-            note=str(data["note"]),
-            drop_hooks=tuple(str(item) for item in data.get("drop_hooks", ())),
-            drop_rules=tuple(str(item) for item in data.get("drop_rules", ())),
-            drop_skills=tuple(str(item) for item in data.get("drop_skills", ())),
-            drop_plugins=tuple(str(item) for item in data.get("drop_plugins", ())),
+            reaction_id=str(all_fields["reaction_id"]),
+            created_at=str(all_fields["created_at"]),
+            note=str(all_fields["note"]),
+            drop_hooks=tuple(
+                str(each_hook) for each_hook in all_fields.get("drop_hooks", ())
+            ),
+            drop_rules=tuple(
+                str(each_rule) for each_rule in all_fields.get("drop_rules", ())
+            ),
+            drop_skills=tuple(
+                str(each_skill) for each_skill in all_fields.get("drop_skills", ())
+            ),
+            drop_plugins=tuple(
+                str(each_plugin) for each_plugin in all_fields.get("drop_plugins", ())
+            ),
             model=str(raw_model) if raw_model is not None else None,
             reasoning_effort=(
-                _validate_literal(raw_effort, VALID_REASONING_EFFORTS, "reasoning_effort")
+                _validate_literal(
+                    raw_effort, ALL_VALID_REASONING_EFFORTS, "reasoning_effort"
+                )
                 if raw_effort is not None
                 else None
             ),
@@ -315,7 +456,7 @@ class ReactionHypothesis:
 
 @dataclass(frozen=True)
 class PairedVerdict:
-    """Paired statistical comparison of candidate against baseline on identical tasks."""
+    """Paired statistical comparison of candidate against baseline on identical tasks, with to_dict serialization."""
 
     baseline_name: str
     candidate_name: str
@@ -339,13 +480,18 @@ class PairedVerdict:
     reason: str
 
     def to_dict(self) -> dict[str, object]:
-        result = asdict(self)
-        for key in (
+        """Serialize this paired verdict with Decimal fields encoded as strings.
+
+        Returns:
+            JSON-serializable dictionary of paired verdict metrics.
+        """
+        serialized = asdict(self)
+        for each_key in (
             "baseline_cost_usd",
             "candidate_cost_usd",
             "baseline_tasks_per_dollar",
             "candidate_tasks_per_dollar",
             "gain_ratio",
         ):
-            result[key] = str(result[key])
-        return result
+            serialized[each_key] = str(serialized[each_key])
+        return serialized

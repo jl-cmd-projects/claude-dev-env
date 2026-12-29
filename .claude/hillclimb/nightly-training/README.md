@@ -1,6 +1,6 @@
 # Nightly setup training loop
 
-This directory runs the nightly training loop for `claude-dev-env` on Windows 11 and Linux. It harvests merged fix pull requests into sealed tasks with hidden tests, compares candidate setups in pairs by plan dollars per passed task without dropping pass rate, prunes hooks, rules, and skills that earn nothing, and verifies winners once against sealed holdout fixes merged after the cut-off date.
+This directory runs the nightly training loop for `claude-dev-env` on Windows 11 and Linux. It harvests merged fix pull requests into sealed tasks with hidden tests, compares candidate setups in pairs by plan dollars per passed task while keeping `pass_rate_delta` at or above zero, prunes hooks, rules, and skills that earn nothing, and verifies winners once against sealed holdout fixes merged after the cut-off date.
 
 ## Goal and metric
 

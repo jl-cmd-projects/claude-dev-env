@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from config.nightly_training_constants import (
+    ALL_COARSE_MODEL_CANDIDATES,
+    ALL_CORE_BUILT_IN_TOOLS,
+    BINARY_ABLATION_DIVISOR,
+)
 from models import ReactionHypothesis, SetupConfig
 
 
@@ -35,40 +40,45 @@ def _apply_reaction_to_setup(
             else incumbent.reasoning_effort
         ),
         enabled_hooks=tuple(
-            item for item in incumbent.enabled_hooks if item not in drop_hooks
+            each_hook for each_hook in incumbent.enabled_hooks if each_hook not in drop_hooks
         ),
         enabled_rules=tuple(
-            item for item in incumbent.enabled_rules if item not in drop_rules
+            each_rule for each_rule in incumbent.enabled_rules if each_rule not in drop_rules
         ),
         enabled_skills=tuple(
-            item for item in incumbent.enabled_skills if item not in drop_skills
+            each_skill
+            for each_skill in incumbent.enabled_skills
+            if each_skill not in drop_skills
         ),
         enabled_plugins=tuple(
-            item for item in incumbent.enabled_plugins if item not in drop_plugins
+            each_plugin
+            for each_plugin in incumbent.enabled_plugins
+            if each_plugin not in drop_plugins
         ),
     )
 
 
-def generate_search_proposals(
-    incumbent: SetupConfig,
-    reactions: Sequence[ReactionHypothesis] = (),
+def _reaction_proposals(
+    incumbent: SetupConfig, all_reactions: Sequence[ReactionHypothesis]
 ) -> list[Proposal]:
-    """Generate ordered search and ablation proposals from the current incumbent setup."""
     proposals: list[Proposal] = []
-
-    for reaction in reactions:
-        candidate = _apply_reaction_to_setup(incumbent, reaction)
+    for each_reaction in all_reactions:
+        candidate = _apply_reaction_to_setup(incumbent, each_reaction)
         if candidate.config_digest == incumbent.config_digest:
             continue
         proposals.append(
             Proposal(
                 phase="reaction-hypothesis",
-                hypothesis=reaction.note
-                or f"Test user reaction {reaction.reaction_id}",
+                hypothesis=each_reaction.note
+                or f"Test user reaction {each_reaction.reaction_id}",
                 setup=candidate,
             )
         )
+    return proposals
 
+
+def _coarse_proposals(incumbent: SetupConfig) -> list[Proposal]:
+    proposals: list[Proposal] = []
     if incumbent.mcp_servers != "none" or incumbent.built_in_tools is None:
         proposals.append(
             Proposal(
@@ -77,33 +87,26 @@ def generate_search_proposals(
                 setup=replace(
                     incumbent,
                     name="prune-tools-no-mcp",
-                    built_in_tools=("Read", "Edit", "Write", "Glob", "Grep", "Bash"),
+                    built_in_tools=ALL_CORE_BUILT_IN_TOOLS,
                     mcp_servers="none",
                 ),
             )
         )
-
-    for model, effort in (
-        ("sonnet", "medium"),
-        ("sonnet", "high"),
-        ("haiku", "high"),
-        ("opus", "medium"),
-    ):
-        if incumbent.model == model and incumbent.reasoning_effort == effort:
+    for each_model, each_effort in ALL_COARSE_MODEL_CANDIDATES:
+        if incumbent.model == each_model and incumbent.reasoning_effort == each_effort:
             continue
         proposals.append(
             Proposal(
                 phase="coarse-model",
-                hypothesis=f"Switch to {model} at {effort} effort to test tasks per plan dollar",
+                hypothesis=f"Switch to {each_model} at {each_effort} effort to test tasks_per_dollar",
                 setup=replace(
                     incumbent,
-                    name=f"{model}-{effort}",
-                    model=model,
-                    reasoning_effort=effort,
+                    name=f"{each_model}-{each_effort}",
+                    model=each_model,
+                    reasoning_effort=each_effort,
                 ),
             )
         )
-
     if "lean-start" not in incumbent.enabled_plugins:
         proposals.append(
             Proposal(
@@ -118,7 +121,56 @@ def generate_search_proposals(
                 ),
             )
         )
+    return proposals
 
+
+def _binary_group_ablation(
+    incumbent: SetupConfig,
+    kind: str,
+    field_name: str,
+    all_group: tuple[str, ...],
+) -> list[Proposal]:
+    if len(all_group) > 1:
+        half = len(all_group) // BINARY_ABLATION_DIVISOR
+        first_half = all_group[:half]
+        second_half = all_group[half:]
+        return [
+            Proposal(
+                phase=f"ablation-{kind}-split",
+                hypothesis=f"Drop first half of {kind}s ({len(first_half)} entries) via binary ablation",
+                setup=replace(
+                    incumbent,
+                    name=f"drop-{kind}s-first-half",
+                    **{field_name: second_half},
+                ),
+            ),
+            Proposal(
+                phase=f"ablation-{kind}-split",
+                hypothesis=f"Drop second half of {kind}s ({len(second_half)} entries) via binary ablation",
+                setup=replace(
+                    incumbent,
+                    name=f"drop-{kind}s-second-half",
+                    **{field_name: first_half},
+                ),
+            ),
+        ]
+    if len(all_group) == 1:
+        return [
+            Proposal(
+                phase=f"ablation-{kind}-single",
+                hypothesis=f"Drop single {kind} {all_group[0]} to verify it earns positive value",
+                setup=replace(
+                    incumbent,
+                    name=f"drop-{kind}-{all_group[0]}",
+                    **{field_name: ()},
+                ),
+            )
+        ]
+    return []
+
+
+def _ablation_proposals(incumbent: SetupConfig) -> list[Proposal]:
+    proposals: list[Proposal] = []
     if incumbent.enabled_skills:
         proposals.append(
             Proposal(
@@ -143,47 +195,32 @@ def generate_search_proposals(
                 setup=replace(incumbent, name="drop-all-hooks", enabled_hooks=()),
             )
         )
-
-    for kind, field_name, items in (
+    for each_kind, each_field_name, each_group in (
         ("hook", "enabled_hooks", incumbent.enabled_hooks),
         ("rule", "enabled_rules", incumbent.enabled_rules),
         ("skill", "enabled_skills", incumbent.enabled_skills),
     ):
-        if len(items) > 1:
-            half = len(items) // 2
-            first_half = items[:half]
-            second_half = items[half:]
-            proposals.append(
-                Proposal(
-                    phase=f"ablation-{kind}-split",
-                    hypothesis=f"Drop first half of {kind}s ({len(first_half)} items) via binary ablation",
-                    setup=replace(
-                        incumbent,
-                        name=f"drop-{kind}s-first-half",
-                        **{field_name: second_half},
-                    ),
-                )
-            )
-            proposals.append(
-                Proposal(
-                    phase=f"ablation-{kind}-split",
-                    hypothesis=f"Drop second half of {kind}s ({len(second_half)} items) via binary ablation",
-                    setup=replace(
-                        incumbent,
-                        name=f"drop-{kind}s-second-half",
-                        **{field_name: first_half},
-                    ),
-                )
-            )
-        elif len(items) == 1:
-            proposals.append(
-                Proposal(
-                    phase=f"ablation-{kind}-single",
-                    hypothesis=f"Drop single {kind} {items[0]} to verify it earns positive value",
-                    setup=replace(
-                        incumbent, name=f"drop-{kind}-{items[0]}", **{field_name: ()}
-                    ),
-                )
-            )
-
+        proposals.extend(
+            _binary_group_ablation(incumbent, each_kind, each_field_name, each_group)
+        )
     return proposals
+
+
+def generate_search_proposals(
+    incumbent: SetupConfig,
+    all_reactions: Sequence[ReactionHypothesis] = (),
+) -> list[Proposal]:
+    """Generate ordered search and ablation proposals from the current incumbent setup.
+
+    Args:
+        incumbent: Current best SetupConfig.
+        all_reactions: Stored reaction hypotheses prioritized before coarse search.
+
+    Returns:
+        Ordered list of candidate Proposal records.
+    """
+    return [
+        *_reaction_proposals(incumbent, all_reactions),
+        *_coarse_proposals(incumbent),
+        *_ablation_proposals(incumbent),
+    ]

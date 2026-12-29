@@ -8,144 +8,242 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Sequence
 
+from config.nightly_training_constants import (
+    BINOMIAL_BASE,
+    BOOTSTRAP_CI_DECIMALS,
+    BOOTSTRAP_HIGH_QUANTILE,
+    BOOTSTRAP_LOW_QUANTILE,
+    DEFAULT_BOOTSTRAP_RESAMPLES,
+    DEFAULT_BOOTSTRAP_SEED,
+    DEFAULT_HOLDOUT_TARGET_GAIN,
+    DEFAULT_MIN_GAIN_RATIO,
+    DEFAULT_MIN_PAIRS,
+    MAX_PASS_RATE_DROP,
+    MCNEMAR_ALPHA,
+    VERDICT_INCONCLUSIVE,
+    VERDICT_KEEP,
+    VERDICT_REVERT,
+)
 from models import PairedVerdict, TrialOutcome, VerdictKind
 
 
 def exact_mcnemar_two_sided_p(baseline_only: int, candidate_only: int) -> float:
-    """Compute exact two-sided McNemar binomial p-value for discordant pairs."""
-    n = baseline_only + candidate_only
-    if n == 0:
+    """Compute exact two-sided McNemar binomial p-value for discordant pairs.
+
+    Args:
+        baseline_only: Count of tasks passed only by baseline.
+        candidate_only: Count of tasks passed only by candidate.
+
+    Returns:
+        Two-sided exact binomial p-value clamped to ``[0.0, 1.0]``.
+    """
+    discordant_count = baseline_only + candidate_only
+    if discordant_count == 0:
         return 1.0
-    k = min(baseline_only, candidate_only)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
+    smaller_count = min(baseline_only, candidate_only)
+    tail = sum(
+        math.comb(discordant_count, each_index)
+        for each_index in range(smaller_count + 1)
+    ) / (BINOMIAL_BASE**discordant_count)
     return min(1.0, 2.0 * tail)
 
 
 def paired_bootstrap_gain_ci(
-    pairs: Sequence[tuple[TrialOutcome, TrialOutcome]],
-    resamples: int = 2000,
-    seed: int = 20261229,
+    all_pairs: Sequence[tuple[TrialOutcome, TrialOutcome]],
+    resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
+    seed: int = DEFAULT_BOOTSTRAP_SEED,
 ) -> tuple[float, float]:
-    """Compute a 95% paired bootstrap confidence interval for tasks-per-dollar gain ratio."""
-    n = len(pairs)
-    if n == 0:
+    """Compute a 95% paired bootstrap confidence interval for tasks_per_dollar gain ratio.
+
+    Args:
+        all_pairs: Paired ``(baseline, candidate)`` trial outcomes on shared tasks.
+        resamples: Number of bootstrap draws.
+        seed: Deterministic PRNG seed.
+
+    Returns:
+        Tuple of ``(low, high)`` rounded gain-ratio bounds.
+    """
+    pair_count = len(all_pairs)
+    if pair_count == 0:
         return (0.0, 0.0)
     rng = random.Random(seed)
     ratios: list[float] = []
     for _ in range(resamples):
-        b_pass = 0
-        c_pass = 0
-        b_cost = 0.0
-        c_cost = 0.0
-        for _ in range(n):
-            b, c = pairs[rng.randrange(n)]
-            if b.passed:
-                b_pass += 1
-            if c.passed:
-                c_pass += 1
-            b_cost += float(b.cost_usd)
-            c_cost += float(c.cost_usd)
-        if b_pass == 0 or b_cost <= 0.0 or c_cost <= 0.0:
+        base_pass = 0
+        cand_pass = 0
+        base_cost = 0.0
+        cand_cost = 0.0
+        for _ in range(pair_count):
+            base_outcome, cand_outcome = all_pairs[rng.randrange(pair_count)]
+            if base_outcome.passed:
+                base_pass += 1
+            if cand_outcome.passed:
+                cand_pass += 1
+            base_cost += float(base_outcome.cost_usd)
+            cand_cost += float(cand_outcome.cost_usd)
+        if base_pass == 0 or base_cost <= 0.0 or cand_cost <= 0.0:
             continue
-        b_rate = b_pass / b_cost
-        c_rate = c_pass / c_cost
-        ratios.append(c_rate / b_rate)
+        ratios.append((cand_pass / cand_cost) / (base_pass / base_cost))
     if not ratios:
         return (0.0, 0.0)
     ratios.sort()
-    low_idx = max(0, int(0.025 * len(ratios)))
-    high_idx = min(len(ratios) - 1, int(0.975 * len(ratios)))
-    return (round(ratios[low_idx], 4), round(ratios[high_idx], 4))
+    low_idx = max(0, int(BOOTSTRAP_LOW_QUANTILE * len(ratios)))
+    high_idx = min(len(ratios) - 1, int(BOOTSTRAP_HIGH_QUANTILE * len(ratios)))
+    return (
+        round(ratios[low_idx], BOOTSTRAP_CI_DECIMALS),
+        round(ratios[high_idx], BOOTSTRAP_CI_DECIMALS),
+    )
 
 
-def evaluate_pair(
-    baseline_outcomes: Sequence[TrialOutcome],
-    candidate_outcomes: Sequence[TrialOutcome],
-    *,
-    min_pairs: int = 20,
-    max_pass_rate_drop: float = 0.0,
-    min_gain_ratio: Decimal = Decimal("1.05"),
-    bootstrap_resamples: int = 2000,
-    seed: int = 20261229,
-) -> PairedVerdict:
-    """Compare candidate against baseline on the exact intersection of task IDs."""
-    base_by_task = {row.task_id: row for row in baseline_outcomes}
-    cand_by_task = {row.task_id: row for row in candidate_outcomes}
-    shared_ids = sorted(set(base_by_task) & set(cand_by_task))
+def _empty_paired_verdict(baseline_name: str, candidate_name: str) -> PairedVerdict:
+    return PairedVerdict(
+        baseline_name=baseline_name,
+        candidate_name=candidate_name,
+        n_pairs=0,
+        baseline_passes=0,
+        candidate_passes=0,
+        both_pass=0,
+        both_fail=0,
+        baseline_only_passes=0,
+        candidate_only_passes=0,
+        baseline_cost_usd=Decimal("0"),
+        candidate_cost_usd=Decimal("0"),
+        baseline_tasks_per_dollar=Decimal("0"),
+        candidate_tasks_per_dollar=Decimal("0"),
+        gain_ratio=Decimal("0"),
+        pass_rate_delta=0.0,
+        mcnemar_two_sided_p=1.0,
+        gain_ratio_ci_low=0.0,
+        gain_ratio_ci_high=0.0,
+        verdict="inconclusive",
+        reason="no shared tasks between baseline and candidate",
+    )
 
-    baseline_name = baseline_outcomes[0].setup_name if baseline_outcomes else "baseline"
-    candidate_name = candidate_outcomes[0].setup_name if candidate_outcomes else "candidate"
 
-    if not shared_ids:
-        return PairedVerdict(
-            baseline_name=baseline_name,
-            candidate_name=candidate_name,
-            n_pairs=0,
-            baseline_passes=0,
-            candidate_passes=0,
-            both_pass=0,
-            both_fail=0,
-            baseline_only_passes=0,
-            candidate_only_passes=0,
-            baseline_cost_usd=Decimal("0"),
-            candidate_cost_usd=Decimal("0"),
-            baseline_tasks_per_dollar=Decimal("0"),
-            candidate_tasks_per_dollar=Decimal("0"),
-            gain_ratio=Decimal("0"),
-            pass_rate_delta=0.0,
-            mcnemar_two_sided_p=1.0,
-            gain_ratio_ci_low=0.0,
-            gain_ratio_ci_high=0.0,
-            verdict="inconclusive",
-            reason="no shared tasks between baseline and candidate",
+def _decide_paired_verdict(
+    n_pairs: int,
+    min_pairs: int,
+    baseline_passes: int,
+    pass_rate_delta: float,
+    mcnemar_p: float,
+    gain_ratio: Decimal,
+    min_gain_ratio: Decimal,
+    ci_low: float,
+    ci_high: float,
+) -> tuple[VerdictKind, str]:
+    if n_pairs < min_pairs:
+        return VERDICT_INCONCLUSIVE, f"fewer than {min_pairs} paired tasks ({n_pairs})"
+    if baseline_passes == 0:
+        return (
+            VERDICT_INCONCLUSIVE,
+            "baseline passed 0 tasks; tasks_per_dollar ratio undefined",
         )
+    if pass_rate_delta < -MAX_PASS_RATE_DROP and mcnemar_p < MCNEMAR_ALPHA:
+        return (
+            VERDICT_REVERT,
+            f"statistically significant pass_rate_delta drop ({pass_rate_delta:+.3f}, p={mcnemar_p:.4f})",
+        )
+    if pass_rate_delta < -MAX_PASS_RATE_DROP:
+        return (
+            VERDICT_REVERT,
+            f"pass_rate_delta ({pass_rate_delta:+.3f}) exceeds tolerance (-{MAX_PASS_RATE_DROP:.3f})",
+        )
+    if gain_ratio >= min_gain_ratio and Decimal(str(ci_low)) > Decimal("1.0"):
+        return (
+            VERDICT_KEEP,
+            f"gain {gain_ratio:.2f}x tasks/dollar (95% CI [{ci_low:.2f}x, {ci_high:.2f}x]) with non-inferior passes",
+        )
+    if gain_ratio < Decimal("1.0"):
+        return VERDICT_REVERT, f"worse tasks/dollar ({gain_ratio:.2f}x)"
+    return (
+        VERDICT_INCONCLUSIVE,
+        f"gain {gain_ratio:.2f}x within noise (95% CI [{ci_low:.2f}x, {ci_high:.2f}x])",
+    )
 
-    pairs = [(base_by_task[tid], cand_by_task[tid]) for tid in shared_ids]
-    n_pairs = len(pairs)
-    both_pass = sum(1 for b, c in pairs if b.passed and c.passed)
-    both_fail = sum(1 for b, c in pairs if not b.passed and not c.passed)
-    baseline_only = sum(1 for b, c in pairs if b.passed and not c.passed)
-    candidate_only = sum(1 for b, c in pairs if not b.passed and c.passed)
+
+def _summarize_pair_metrics(
+    all_pairs: Sequence[tuple[TrialOutcome, TrialOutcome]],
+) -> tuple[int, int, int, int, Decimal, Decimal, Decimal, Decimal, Decimal]:
+    both_pass = sum(
+        1 for base_out, cand_out in all_pairs if base_out.passed and cand_out.passed
+    )
+    both_fail = sum(
+        1
+        for base_out, cand_out in all_pairs
+        if not base_out.passed and not cand_out.passed
+    )
+    baseline_only = sum(
+        1 for base_out, cand_out in all_pairs if base_out.passed and not cand_out.passed
+    )
+    candidate_only = sum(
+        1 for base_out, cand_out in all_pairs if not base_out.passed and cand_out.passed
+    )
     baseline_passes = both_pass + baseline_only
     candidate_passes = both_pass + candidate_only
-
-    baseline_cost = sum((b.cost_usd for b, _ in pairs), Decimal("0"))
-    candidate_cost = sum((c.cost_usd for _, c in pairs), Decimal("0"))
-
-    baseline_tpd = (Decimal(baseline_passes) / baseline_cost) if baseline_cost > 0 else Decimal("0")
-    candidate_tpd = (Decimal(candidate_passes) / candidate_cost) if candidate_cost > 0 else Decimal("0")
+    baseline_cost = sum((base_out.cost_usd for base_out, _ in all_pairs), Decimal("0"))
+    candidate_cost = sum((cand_out.cost_usd for _, cand_out in all_pairs), Decimal("0"))
+    baseline_tpd = (
+        (Decimal(baseline_passes) / baseline_cost)
+        if baseline_cost > 0
+        else Decimal("0")
+    )
+    candidate_tpd = (
+        (Decimal(candidate_passes) / candidate_cost)
+        if candidate_cost > 0
+        else Decimal("0")
+    )
     gain_ratio = (candidate_tpd / baseline_tpd) if baseline_tpd > 0 else Decimal("0")
+    return (
+        both_pass,
+        both_fail,
+        baseline_only,
+        candidate_only,
+        baseline_cost,
+        candidate_cost,
+        baseline_tpd,
+        candidate_tpd,
+        gain_ratio,
+    )
 
+
+def _build_paired_verdict(
+    baseline_name: str,
+    candidate_name: str,
+    all_pairs: Sequence[tuple[TrialOutcome, TrialOutcome]],
+    min_pairs: int,
+    min_gain_ratio: Decimal,
+) -> PairedVerdict:
+    n_pairs = len(all_pairs)
+    (
+        both_pass,
+        both_fail,
+        baseline_only,
+        candidate_only,
+        baseline_cost,
+        candidate_cost,
+        baseline_tpd,
+        candidate_tpd,
+        gain_ratio,
+    ) = _summarize_pair_metrics(all_pairs)
+    baseline_passes = both_pass + baseline_only
+    candidate_passes = both_pass + candidate_only
     pass_rate_delta = (candidate_passes - baseline_passes) / n_pairs
     mcnemar_p = exact_mcnemar_two_sided_p(baseline_only, candidate_only)
-    ci_low, ci_high = paired_bootstrap_gain_ci(pairs, resamples=bootstrap_resamples, seed=seed)
-
-    verdict: VerdictKind
-    if n_pairs < min_pairs:
-        verdict = "inconclusive"
-        reason = f"fewer than {min_pairs} paired tasks ({n_pairs})"
-    elif baseline_passes == 0:
-        verdict = "inconclusive"
-        reason = "baseline passed 0 tasks; tasks-per-dollar ratio undefined"
-    elif pass_rate_delta < -max_pass_rate_drop and mcnemar_p < 0.05:
-        verdict = "revert"
-        reason = f"statistically significant pass-rate drop ({pass_rate_delta:+.3f}, p={mcnemar_p:.4f})"
-    elif pass_rate_delta < -max_pass_rate_drop:
-        verdict = "revert"
-        reason = f"pass-rate drop ({pass_rate_delta:+.3f}) exceeds tolerance (-{max_pass_rate_drop:.3f})"
-    elif gain_ratio >= min_gain_ratio and Decimal(str(ci_low)) > Decimal("1.0"):
-        verdict = "keep"
-        reason = f"gain {gain_ratio:.2f}x tasks/dollar (95% CI [{ci_low:.2f}x, {ci_high:.2f}x]) with non-inferior passes"
-    elif gain_ratio < Decimal("1.0"):
-        verdict = "revert"
-        reason = f"worse tasks/dollar ({gain_ratio:.2f}x)"
-    else:
-        verdict = "inconclusive"
-        reason = f"gain {gain_ratio:.2f}x within noise (95% CI [{ci_low:.2f}x, {ci_high:.2f}x])"
-
+    ci_low, ci_high = paired_bootstrap_gain_ci(all_pairs)
+    verdict, reason = _decide_paired_verdict(
+        n_pairs,
+        min_pairs,
+        baseline_passes,
+        pass_rate_delta,
+        mcnemar_p,
+        gain_ratio,
+        min_gain_ratio,
+        ci_low,
+        ci_high,
+    )
     return PairedVerdict(
         baseline_name=baseline_name,
         candidate_name=candidate_name,
@@ -170,18 +268,61 @@ def evaluate_pair(
     )
 
 
-def evaluate_holdout_target(
-    baseline_outcomes: Sequence[TrialOutcome],
-    candidate_outcomes: Sequence[TrialOutcome],
+def evaluate_pair(
+    all_baseline_outcomes: Sequence[TrialOutcome],
+    all_candidate_outcomes: Sequence[TrialOutcome],
     *,
-    target_gain_ratio: Decimal = Decimal("4.0"),
+    min_pairs: int = DEFAULT_MIN_PAIRS,
+    min_gain_ratio: Decimal = DEFAULT_MIN_GAIN_RATIO,
+) -> PairedVerdict:
+    """Compare candidate against baseline on the exact intersection of task IDs.
+
+    Args:
+        all_baseline_outcomes: Baseline trial outcomes.
+        all_candidate_outcomes: Candidate trial outcomes.
+        min_pairs: Minimum shared task pairs required before emitting keep or revert.
+        min_gain_ratio: Minimum tasks_per_dollar ratio required to emit keep.
+
+    Returns:
+        PairedVerdict with counts, costs, confidence interval, and verdict.
+    """
+    base_by_task = {row.task_id: row for row in all_baseline_outcomes}
+    cand_by_task = {row.task_id: row for row in all_candidate_outcomes}
+    shared_ids = sorted(set(base_by_task) & set(cand_by_task))
+    baseline_name = (
+        all_baseline_outcomes[0].setup_name if all_baseline_outcomes else "baseline"
+    )
+    candidate_name = (
+        all_candidate_outcomes[0].setup_name if all_candidate_outcomes else "candidate"
+    )
+    if not shared_ids:
+        return _empty_paired_verdict(baseline_name, candidate_name)
+    pairs = [(base_by_task[tid], cand_by_task[tid]) for tid in shared_ids]
+    return _build_paired_verdict(
+        baseline_name, candidate_name, pairs, min_pairs, min_gain_ratio
+    )
+
+
+def evaluate_holdout_target(
+    all_baseline_outcomes: Sequence[TrialOutcome],
+    all_candidate_outcomes: Sequence[TrialOutcome],
+    *,
+    target_gain_ratio: Decimal = DEFAULT_HOLDOUT_TARGET_GAIN,
 ) -> dict[str, object]:
-    """Check the final holdout predicate: at least as many passes at <= 1/target cost each."""
+    """Check the final holdout predicate: at least as many passes at <= 1/target cost each.
+
+    Args:
+        all_baseline_outcomes: Holdout outcomes for the reference setup.
+        all_candidate_outcomes: Holdout outcomes for the candidate setup.
+        target_gain_ratio: Required cost reduction multiple per passed task.
+
+    Returns:
+        Dictionary containing ``goal_met``, per-pass costs, and serialized verdict.
+    """
     verdict = evaluate_pair(
-        baseline_outcomes,
-        candidate_outcomes,
+        all_baseline_outcomes,
+        all_candidate_outcomes,
         min_pairs=1,
-        max_pass_rate_drop=0.0,
         min_gain_ratio=target_gain_ratio,
     )
     passes_non_inferior = verdict.candidate_passes >= verdict.baseline_passes
