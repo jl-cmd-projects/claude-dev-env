@@ -567,16 +567,16 @@ func formatCursorResponse(res dispatch.HookResult) daemon.Response {
 	if strings.HasPrefix(trimmed, "{") {
 		var parsed map[string]any
 		if json.Unmarshal([]byte(trimmed), &parsed) == nil {
+			if decision, _ := parsed["decision"].(string); decision == "block" || decision == "deny" {
+				reason, _ := parsed["reason"].(string)
+				return cursorPermissionResponse("deny", reason)
+			}
 			if spec, ok := parsed["hookSpecificOutput"].(map[string]any); ok {
 				decision, _ := spec["permissionDecision"].(string)
 				reason, _ := spec["permissionDecisionReason"].(string)
 				if decision == "deny" || decision == "ask" {
 					return cursorPermissionResponse(decision, reason)
 				}
-			}
-			if decision, _ := parsed["decision"].(string); decision == "block" || decision == "deny" {
-				reason, _ := parsed["reason"].(string)
-				return cursorPermissionResponse("deny", reason)
 			}
 		}
 	}

@@ -61,7 +61,7 @@ export function managedHookCommand({ binary, eventType, sourceCommand, pythonCom
     return withNativeHookFallback(binary, policy, pythonCommand, quotePath);
 }
 
-const QUOTED_TOKEN = String.raw`(?:"[^"]*"(?:\^%"[^"]*")*|'[^']*'(?:\\''[^']*')*|[^\s;&|]+)`;
+const QUOTED_TOKEN = String.raw`(?:"[^"]*"(?:\^%"[^"]*")*|'[^']*'(?:\\''[^']*')*|[^\s;&|"'$` + '`<>]+)';
 
 function makeDaemonCommandPattern(runtimes) {
     const rtGroup = runtimes.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
