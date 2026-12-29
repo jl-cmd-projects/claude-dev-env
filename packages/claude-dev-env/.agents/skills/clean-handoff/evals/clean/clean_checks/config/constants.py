@@ -1,5 +1,6 @@
 """Settings for the clean-handoff evaluation."""
 
+import os
 import re
 from pathlib import Path
 
@@ -20,7 +21,10 @@ ALL_CODEX_ARGUMENTS = (
     "read-only",
 )
 CODEX_HOME_NAME = ".codex"
-SIGN_IN_PATH = Path.home() / CODEX_HOME_NAME / "auth.json"
+SIGN_IN_PATH = (
+    Path(os.environ.get("CODEX_HOME") or Path.home() / CODEX_HOME_NAME).resolve()
+    / "auth.json"
+)
 CALL_SECONDS = 300
 JSON_INDENT = 2
 SECTION_SEPARATOR = "\n\n"

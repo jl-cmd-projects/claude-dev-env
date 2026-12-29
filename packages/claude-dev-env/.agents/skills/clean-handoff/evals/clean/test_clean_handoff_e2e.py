@@ -1,6 +1,7 @@
 """Write a clean handoff through the runner, then send it through the packet tool."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,7 @@ def test_runner_handoffs_pass_the_checks_and_the_packet_tool(tmp_path: Path) -> 
             sys.executable,
             str(stand_in),
         ],
+        env=dict(os.environ, CODEX_HOME=str(tmp_path / "signed-out")),
         capture_output=True,
         text=True,
         check=False,
