@@ -496,11 +496,14 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		var cmdText string
 		if toolName == "run_command" {
 			cmdText, _ = toolInput["CommandLine"].(string)
+			if cmdText == "" && !isNativeToolCall {
+				cmdText, _ = toolInput["command"].(string)
+			}
 		} else {
 			cmdText, _ = toolInput["command"].(string)
-		}
-		if cmdText == "" && !isNativeToolCall {
-			cmdText, _ = toolInput["CommandLine"].(string)
+			if cmdText == "" && !isNativeToolCall {
+				cmdText, _ = toolInput["CommandLine"].(string)
+			}
 		}
 		if v := policy.CheckShellCommand(cmdText); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
@@ -515,11 +518,14 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		var filePath string
 		if toolName == "view_file" {
 			filePath, _ = toolInput["AbsolutePath"].(string)
+			if filePath == "" && !isNativeToolCall {
+				filePath, _ = toolInput["file_path"].(string)
+			}
 		} else {
 			filePath, _ = toolInput["file_path"].(string)
-		}
-		if filePath == "" && !isNativeToolCall {
-			filePath, _ = toolInput["AbsolutePath"].(string)
+			if filePath == "" && !isNativeToolCall {
+				filePath, _ = toolInput["AbsolutePath"].(string)
+			}
 		}
 		if v := policy.CheckImageRead(filePath); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true

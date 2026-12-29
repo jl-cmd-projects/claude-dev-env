@@ -329,4 +329,20 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	if handled {
 		t.Fatalf("expected non-blocked native toolCall run_command to fall through to bridge.DispatchEvent")
 	}
+
+	legacyCmdVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_name":  "run_command",
+		"tool_input": map[string]any{"command": "git push --force origin main"},
+	})
+	if !handled || legacyCmdVerdict["decision"] != "deny" {
+		t.Fatalf("expected flat legacy run_command command field denied, got handled=%v verdict=%v", handled, legacyCmdVerdict)
+	}
+
+	legacyReadVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_name":  "view_file",
+		"tool_input": map[string]any{"file_path": filepath.Join(t.TempDir(), "notes.md")},
+	})
+	if !handled || legacyReadVerdict["decision"] != "allow" {
+		t.Fatalf("expected flat legacy view_file file_path allowed, got handled=%v verdict=%v", handled, legacyReadVerdict)
+	}
 }

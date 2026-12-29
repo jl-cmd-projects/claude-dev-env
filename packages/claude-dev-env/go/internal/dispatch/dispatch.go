@@ -555,10 +555,16 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("blocking/send_user_file_worktree_root_gate.py"),
 				r.py("blocking/sent_file_question_gate.py"),
 			)
-		case "Skill", "mcp__claude-artifacts__guide":
+		case "Skill":
+			calls = append(calls,
+				r.py("blocking/pr_babysit_model_gate.py"),
+				r.py("session/artifact_template_pointer.py"),
+			)
+		case "mcp__claude-artifacts__guide":
 			calls = append(calls, r.py("session/artifact_template_pointer.py"))
 		case "mcp__hearthbot__start_thread_session":
 			calls = append(calls,
+				r.py("blocking/handoff_packet_gate.py"),
 				r.py("blocking/haiku_spawn_slim_gate.py"),
 				r.py("routing/thread_spawn_pace_hook.py"),
 				r.py("routing/spawn_readiness_hook.py"),
@@ -610,10 +616,10 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("advisory/owning_pull_request_note.py"),
 			)
 		}
-		if rePRBabysit.MatchString(toolName) {
+		if toolName != "Skill" && rePRBabysit.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/pr_babysit_model_gate.py"))
 		}
-		if toolName != "SendUserFile" && reHandoffPacket.MatchString(toolName) {
+		if toolName != "SendUserFile" && toolName != "mcp__hearthbot__start_thread_session" && reHandoffPacket.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/handoff_packet_gate.py"))
 		}
 		if rePlainLanguagePost.MatchString(toolName) {
