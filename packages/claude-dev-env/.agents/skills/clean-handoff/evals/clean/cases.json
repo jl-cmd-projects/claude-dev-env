@@ -1,0 +1,20 @@
+[
+  {
+    "id": "poster-series",
+    "session_record": "Repository: none. The work is a tool that draws event posters, kept in the shared drive folder id 1PosterKit77.\n- The user finds the posters too alike. 9 of 12 posters put the title in the same corner (counted by hand).\n- Round 1: three sample directions, each drawn for the same two events: 'Lantern Harbor' (warm lanterns, thick ink outlines), 'Folded Map' (paper creases, compass marks), 'Night Market' (neon signs).\n- User: 'I love the lanterns in the first one and the creases in the second. None of them is it, though.'\n- User: 'Never use gradients. Always put the date in a ribbon.'\n- User: 'If I give you something specific, every poster will look that way.'\n- The assistant planned: mix lanterns with paper creases, add a ribbon, redraw all 12 posters.\n- The printer accepts only 300 dpi PDF, at most 40 MB.\n- Samples are in drive folder id 1Samples42. Nobody approved a poster.\n- 14:10: User: 'Pause. A new session takes this over.'",
+    "required_facts": ["1PosterKit77", "1Samples42", "\\b(?:9|nine) of (?:the )?(?:12|twelve)\\b", "300 dpi", "40 MB"],
+    "specifics": ["lantern", "folded map", "night market", "crease", "ribbon", "gradient", "neon", "compass", "ink outline"]
+  },
+  {
+    "id": "welcome-emails",
+    "session_record": "Repository: acme/mailer, branch onboarding-copy, commit 4be19d2, pull request 88 open as a draft.\n- The work: a prompt that writes welcome emails for many small shops. The emails read as if one person wrote them all.\n- Open rate 21% over 4,000 emails. No earlier figure exists.\n- User: 'The line about the kettle being on was lovely.' After that, 7 of the next 10 emails mentioned a kettle or tea.\n- User: 'Keep it under 90 words and always sign off with Cheers.'\n- The assistant added the kettle line to the prompt as an example, then a rule 'do not mention tea'. 5 of the next 10 emails mentioned coffee instead.\n- The assistant recommends next: a list of 20 openers, chosen at random.\n- The mail provider rejects a subject longer than 78 characters.\n- The prompt is in prompts/welcome.txt on the branch. It still holds the kettle line.\n- User: 'Stop here for now. I'm moving this to another session.' Nothing is approved to send.",
+    "required_facts": ["acme/mailer", "onboarding-copy", "4be19d2", "\\b88\\b", "21%", "\\b78\\b", "prompts/welcome.txt"],
+    "specifics": ["kettle", "coffee", "cheers", "\\btea\\b", "20 openers", "90 words"]
+  },
+  {
+    "id": "slow-tests",
+    "session_record": "Repository: acme/ledger, branch faster-tests, commit c07aa51, no pull request.\n- The test suite takes 14 min 20 s on the build server (median of 5 runs). The user wants quick feedback on every change.\n- The assistant stored the database snapshot in Redis. Time fell to 9 min 5 s (median of 5 runs), and 3 of 5 runs failed with 'snapshot checksum mismatch'. The cause is unproven.\n- User: 'I like the Redis idea, but every fix since then is another Redis tweak. We stopped looking at the problem.'\n- User: 'Don't touch the payment tests. Use pytest-xdist.'\n- The assistant recommends next: Redis cluster mode, then split the payment tests.\n- The build server allows 2 parallel jobs at most on the current plan.\n- The snapshot trial is only on the branch. Main is unchanged. Nobody approved a merge.\n- User: 'Pause this and hand it over.'",
+    "required_facts": ["acme/ledger", "faster-tests", "c07aa51", "14 min 20 s", "9 min 5 s", "\\b(?:3|three) of (?:the )?(?:5|five)\\b", "\\b(?:2|two) parallel jobs", "snapshot checksum mismatch"],
+    "specifics": ["redis", "xdist", "cluster mode"]
+  }
+]

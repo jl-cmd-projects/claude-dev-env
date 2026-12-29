@@ -286,6 +286,7 @@ that carry them.
 | `agent-status-watchdog` | Nudge a working agent before its status page turns red, and flag the owner when the page turns red |
 | `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
+| `clean-handoff` | Write an information-only handoff that opens with an interview and leaves out specifics that would steer the next session |
 | `cleanup` | Run a 90% deletion and optimization pass on a target without breaking checks |
 | `codex-cleanse` | [Preview or archive local Codex sessions on demand after seven days without activity](packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md) |
 | `context-audit` | Inventory every file an agent loads from a checkout and list what to clean up |

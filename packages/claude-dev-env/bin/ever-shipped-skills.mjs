@@ -16,6 +16,7 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'bugteam',
     'caveman',
     'cert-classification-rule',
+    'clean-handoff',
     'cleanup',
     'closeout',
     'code',
