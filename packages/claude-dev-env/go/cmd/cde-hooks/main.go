@@ -480,20 +480,26 @@ func handleDaemonRequest(req daemon.Request) daemon.Response {
 }
 
 func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool) {
-	toolName, _ := payload["tool_name"].(string)
-	toolInput, _ := payload["tool_input"].(map[string]any)
+	isNativeToolCall := false
+	var toolName string
+	var toolInput map[string]any
 	if toolCall, ok := payload["toolCall"].(map[string]any); ok {
-		if toolName == "" {
-			toolName, _ = toolCall["name"].(string)
-		}
-		if toolInput == nil {
-			toolInput, _ = toolCall["args"].(map[string]any)
-		}
+		isNativeToolCall = true
+		toolName, _ = toolCall["name"].(string)
+		toolInput, _ = toolCall["args"].(map[string]any)
+	} else {
+		toolName, _ = payload["tool_name"].(string)
+		toolInput, _ = payload["tool_input"].(map[string]any)
 	}
 	switch toolName {
 	case "Bash", "PowerShell", "run_command", "exec_command", "shell_command":
-		cmdText, _ := toolInput["command"].(string)
-		if cmdText == "" {
+		var cmdText string
+		if toolName == "run_command" {
+			cmdText, _ = toolInput["CommandLine"].(string)
+		} else {
+			cmdText, _ = toolInput["command"].(string)
+		}
+		if cmdText == "" && !isNativeToolCall {
 			cmdText, _ = toolInput["CommandLine"].(string)
 		}
 		if v := policy.CheckShellCommand(cmdText); v.Blocked {
@@ -502,20 +508,25 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		if v := policy.CheckGitHubMergeCommand(cmdText); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
 		}
-		if !policy.NeedsPythonBashDispatcher(cmdText) {
+		if !isNativeToolCall && !policy.NeedsPythonBashDispatcher(cmdText) {
 			return map[string]any{"decision": "allow"}, true
 		}
 	case "Read", "view_file":
-		filePath, _ := toolInput["file_path"].(string)
-		if filePath == "" {
+		var filePath string
+		if toolName == "view_file" {
+			filePath, _ = toolInput["AbsolutePath"].(string)
+		} else {
+			filePath, _ = toolInput["file_path"].(string)
+		}
+		if filePath == "" && !isNativeToolCall {
 			filePath, _ = toolInput["AbsolutePath"].(string)
 		}
 		if v := policy.CheckImageRead(filePath); v.Blocked {
 			return map[string]any{"decision": "deny", "reason": v.Reason}, true
 		}
-		return map[string]any{"decision": "allow"}, true
+		if !isNativeToolCall {
+			return map[string]any{"decision": "allow"}, true
+		}
 	}
 	return nil, false
 }
-
-

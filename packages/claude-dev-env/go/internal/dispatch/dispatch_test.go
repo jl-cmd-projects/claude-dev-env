@@ -82,10 +82,12 @@ func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 	tmp := t.TempDir()
 	smallPNG := filepath.Join(tmp, "small.png")
 	largePNG := filepath.Join(tmp, "large.png")
+	extensionlessPNG := filepath.Join(tmp, "large image with no suffix")
 	largeBMP := filepath.Join(tmp, "large.bmp")
 	txt := filepath.Join(tmp, "notes.md")
 	writeTinyPNG(t, smallPNG, 256, 512)
 	writeTinyPNG(t, largePNG, 1440, 2560)
+	writeTinyPNG(t, extensionlessPNG, 513, 512)
 	writeTinyBMP(t, largeBMP, 800, 600)
 	_ = os.WriteFile(txt, []byte("hello"), 0o600)
 
@@ -102,8 +104,11 @@ func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 	if check(largePNG) {
 		t.Fatalf("1440x2560 PNG must not be quiet")
 	}
-	if check(largeBMP) {
-		t.Fatalf("800x600 BMP must not be quiet")
+	if check(extensionlessPNG) {
+		t.Fatalf("extensionless 513x512 PNG must not be quiet")
+	}
+	if !check(largeBMP) {
+		t.Fatalf("800x600 BMP must be quiet because Python fallback ignores BMP")
 	}
 	if !check(txt) {
 		t.Fatalf("non-image file must be quiet")
@@ -111,15 +116,11 @@ func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 }
 
 func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
-	hooksDir := t.TempDir()
-	callLogPath := filepath.Join(hooksDir, "calls.log")
-	t.Setenv(pythonCallLogVariable, callLogPath)
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	testBinaryPath, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: testBinaryPath}
 
 	cases := []struct {
 		event   string
@@ -127,18 +128,22 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 		want    []string
 	}{
 		{"PreToolUse", `{"tool_name":"Agent","tool_input":{}}`, []string{"routing/spawn_oversight_hook.py"}},
-		{"PreToolUse", `{"tool_name":"mcp__github__create_pull_request","tool_input":{}}`, []string{"blocking/pull_request_judge.py", "advisory/owning_pull_request_note.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__github__create_pull_request","tool_input":{}}`, []string{"blocking/pr_lifecycle_skill_gate.py", "blocking/pull_request_judge.py", "advisory/owning_pull_request_note.py", "advisory/pieces_per_level_note.py", "blocking/merge_review_gate.py"}},
 		{"PreToolUse", `{"tool_name":"mcp__github__actions_run_trigger","tool_input":{}}`, []string{"blocking/pr_lifecycle_skill_gate.py", "blocking/pull_request_judge.py", "advisory/owning_pull_request_note.py"}},
 		{"PreToolUse", `{"tool_name":"mcp__github__subscribe_pr_activity","tool_input":{}}`, []string{"blocking/pr_babysit_model_gate.py"}},
 		{"PreToolUse", `{"tool_name":"AskUserQuestion","tool_input":{}}`, []string{"blocking/ask_judge.py", "blocking/operator_route_message_gate.py", "blocking/text_art_gate.py", "blocking/deferred_pull_request_gate.py"}},
-		{"PreToolUse", `{"tool_name":"SendUserFile","tool_input":{}}`, []string{"blocking/handoff_packet_gate.py"}},
-		{"PreToolUse", `{"tool_name":"mcp__hearthbot__post_message","tool_input":{}}`, []string{"blocking/plain_language_post_gate.py", "blocking/handoff_packet_gate.py"}},
-		{"UserPromptSubmit", `{"prompt":"hello"}`, []string{"blocking/chosen_account_gate.py", "session/child_session_logs_prompt.py"}},
+		{"PreToolUse", `{"tool_name":"SendUserFile","tool_input":{}}`, []string{"blocking/handoff_packet_gate.py", "blocking/send_user_file_worktree_root_gate.py", "blocking/sent_file_question_gate.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__hearthbot__update_message","tool_input":{}}`, []string{"blocking/ask_judge.py", "blocking/operator_route_message_gate.py", "blocking/text_art_gate.py", "blocking/deferred_pull_request_gate.py", "blocking/edit_marker_gate.py", "blocking/handoff_packet_gate.py", "blocking/plain_language_post_gate.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__other__noop","tool_input":{}}`, nil},
+		{"UserPromptSubmit", `{"prompt":"hello"}`, []string{"blocking/chosen_account_gate.py", "session/tracking_nudge.py", "session/child_session_logs_prompt.py"}},
 		{"SubagentStop", `{}`, []string{"lifecycle/push_review_record.py"}},
 		{"Stop", `{}`, []string{"blocking/deferred_pull_request_gate.py"}},
 	}
 
 	for _, tc := range cases {
+		hooksDir := t.TempDir()
+		callLogPath := filepath.Join(hooksDir, "calls.log")
+		t.Setenv(pythonCallLogVariable, callLogPath)
 		for _, wantScript := range tc.want {
 			stubPath := filepath.Join(hooksDir, filepath.FromSlash(wantScript))
 			if mkErr := os.MkdirAll(filepath.Dir(stubPath), 0o700); mkErr != nil {
@@ -148,14 +153,34 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 				t.Fatal(wrErr)
 			}
 		}
-		_ = os.Remove(callLogPath)
-		runner.Dispatch(tc.event, []byte(tc.payload))
-		loggedBytes, _ := os.ReadFile(callLogPath)
-		logged := strings.ReplaceAll(string(loggedBytes), `\`, "/")
-		for _, wantScript := range tc.want {
-			if !strings.Contains(logged, wantScript) {
-				t.Errorf("%s %s missing %s in log:\n%s", tc.event, tc.payload, wantScript, logged)
+		runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: testBinaryPath}
+		res := runner.Dispatch(tc.event, []byte(tc.payload))
+		if res.ExitCode != 0 {
+			t.Errorf("%s %s exited %d (stderr=%q)", tc.event, tc.payload, res.ExitCode, res.Stderr)
+		}
+		if len(tc.want) == 0 {
+			if _, statErr := os.Stat(callLogPath); !os.IsNotExist(statErr) {
+				t.Errorf("%s %s expected no hook calls, got log file", tc.event, tc.payload)
 			}
+			continue
+		}
+		loggedBytes, readErr := os.ReadFile(callLogPath)
+		if readErr != nil {
+			t.Fatalf("%s %s missing call log: %v", tc.event, tc.payload, readErr)
+		}
+		logged := strings.ReplaceAll(string(loggedBytes), `\`, "/")
+		lastIdx := -1
+		for _, wantScript := range tc.want {
+			needle := wantScript + " exit=0"
+			idx := strings.Index(logged, needle)
+			if idx < 0 {
+				t.Errorf("%s %s missing %q in log:\n%s", tc.event, tc.payload, needle, logged)
+				continue
+			}
+			if idx < lastIdx {
+				t.Errorf("%s %s ran %s out of order in log:\n%s", tc.event, tc.payload, wantScript, logged)
+			}
+			lastIdx = idx
 		}
 	}
 }

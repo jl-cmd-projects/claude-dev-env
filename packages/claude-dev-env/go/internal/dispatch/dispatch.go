@@ -32,15 +32,15 @@ type Runner struct {
 }
 
 var (
-	reCreatePR         = regexp.MustCompile(`^mcp__.*__create_pull_request$`)
-	rePRLifecycle      = regexp.MustCompile(`^mcp__.*__(create_pull_request|actions_run_trigger)$`)
-	reResolveThread    = regexp.MustCompile(`^(mcp__.*__resolve_review_thread|mcp__.*__pull_request_review_write)$`)
-	reMergeReview      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)$`)
-	reUpdateMessage    = regexp.MustCompile(`^mcp__.*__update_message$`)
-	reIssueComment     = regexp.MustCompile(`^mcp__.*__(add_issue_comment|issue_write|update_issue_comment)$`)
-	reWakeup           = regexp.MustCompile(`^(ScheduleWakeup|CronCreate|mcp__.*__(send_later|create_trigger|update_trigger))$`)
-	reOwnedPRPost      = regexp.MustCompile(`^(exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
-	reCodexOwnedPRPost = regexp.MustCompile(`^(Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
+	reCreatePR          = regexp.MustCompile(`^mcp__.*__create_pull_request$`)
+	rePRLifecycle       = regexp.MustCompile(`^mcp__.*__(create_pull_request|actions_run_trigger)$`)
+	reResolveThread     = regexp.MustCompile(`^(mcp__.*__resolve_review_thread|mcp__.*__pull_request_review_write)$`)
+	reMergeReview       = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)$`)
+	reUpdateMessage     = regexp.MustCompile(`^mcp__.*__update_message$`)
+	reIssueComment      = regexp.MustCompile(`^mcp__.*__(add_issue_comment|issue_write|update_issue_comment)$`)
+	reWakeup            = regexp.MustCompile(`^(ScheduleWakeup|CronCreate|mcp__.*__(send_later|create_trigger|update_trigger))$`)
+	reOwnedPRPost       = regexp.MustCompile(`^(exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
+	reCodexOwnedPRPost  = regexp.MustCompile(`^(Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
 	reVerifyBeforeAct   = regexp.MustCompile(`^(Write|Edit|MultiEdit|NotebookEdit|Agent|Task|apply_patch|mcp__.*)$`)
 	rePRBabysit         = regexp.MustCompile(`^(Skill|Read|Monitor|mcp__.*__subscribe_pr_activity)$`)
 	reAskCardGate       = regexp.MustCompile(`^(AskUserQuestion|mcp__hearthbot__(ask_decision|post_message|reply|request_decision|this_task|update_message)|request_user_input|request_user_input_async)$`)
@@ -551,6 +551,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			)
 		case "SendUserFile":
 			calls = append(calls,
+				r.py("blocking/handoff_packet_gate.py"),
 				r.py("blocking/send_user_file_worktree_root_gate.py"),
 				r.py("blocking/sent_file_question_gate.py"),
 			)
@@ -568,6 +569,13 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		case "mcp__hearthbot__start_rc_session", "mcp__hearthbot__start_remote_control":
 			calls = append(calls, r.py("routing/spawn_oversight_hook.py"))
 		default:
+			if rePRLifecycle.MatchString(toolName) {
+				calls = append(calls,
+					r.py("blocking/pr_lifecycle_skill_gate.py"),
+					r.py("blocking/pull_request_judge.py"),
+					r.py("advisory/owning_pull_request_note.py"),
+				)
+			}
 			if reResolveThread.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/resolve_thread_reply_gate.py"))
 			}
@@ -576,6 +584,14 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			}
 			if reMergeReview.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/merge_review_gate.py"))
+			}
+			if reAskCardGate.MatchString(toolName) {
+				calls = append(calls,
+					r.py("blocking/ask_judge.py"),
+					r.py("blocking/operator_route_message_gate.py"),
+					r.py("blocking/text_art_gate.py"),
+					r.py("blocking/deferred_pull_request_gate.py"),
+				)
 			}
 			if reUpdateMessage.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/edit_marker_gate.py"))
@@ -587,7 +603,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				calls = append(calls, r.py("blocking/wakeup_cap_gate.py"))
 			}
 		}
-		if rePRLifecycle.MatchString(toolName) {
+		if toolName == "mcp__github__actions_run_trigger" {
 			calls = append(calls,
 				r.py("blocking/pr_lifecycle_skill_gate.py"),
 				r.py("blocking/pull_request_judge.py"),
@@ -597,15 +613,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if rePRBabysit.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/pr_babysit_model_gate.py"))
 		}
-		if reAskCardGate.MatchString(toolName) {
-			calls = append(calls,
-				r.py("blocking/ask_judge.py"),
-				r.py("blocking/operator_route_message_gate.py"),
-				r.py("blocking/text_art_gate.py"),
-				r.py("blocking/deferred_pull_request_gate.py"),
-			)
-		}
-		if reHandoffPacket.MatchString(toolName) {
+		if toolName != "SendUserFile" && reHandoffPacket.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/handoff_packet_gate.py"))
 		}
 		if rePlainLanguagePost.MatchString(toolName) {
@@ -647,10 +655,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 	case "UserPromptSubmit":
 		prompt := stringField(payload, "prompt")
 		transcript := stringField(payload, "transcript_path")
-		calls = append(calls,
-			r.py("blocking/chosen_account_gate.py"),
-			r.py("session/child_session_logs_prompt.py"),
-		)
+		calls = append(calls, r.py("blocking/chosen_account_gate.py"))
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
@@ -672,6 +677,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if strings.Contains(strings.ToLower(prompt), "nocards") {
 			calls = append(calls, r.py("session/closing_question_gate_bypass.py"))
 		}
+		calls = append(calls, r.py("session/child_session_logs_prompt.py"))
 		return r.runCalls(event, calls, raw, false)
 
 	case "Stop":

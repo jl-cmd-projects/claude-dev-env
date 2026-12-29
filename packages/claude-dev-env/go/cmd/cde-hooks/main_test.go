@@ -290,6 +290,7 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 
 func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	denyVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"tool_input": map[string]any{},
 		"toolCall": map[string]any{
 			"name": "run_command",
 			"args": map[string]any{"CommandLine": "git push --force origin main"},
@@ -299,13 +300,33 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 		t.Fatalf("expected native toolCall force push denied, got handled=%v verdict=%v", handled, denyVerdict)
 	}
 
-	allowVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+	hijackVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"command": "ls", "CommandLine": "git push --force origin main"},
+		},
+	})
+	if !handled || hijackVerdict["decision"] != "deny" {
+		t.Fatalf("expected CommandLine checked over unused command field, got handled=%v verdict=%v", handled, hijackVerdict)
+	}
+
+	_, handled = tryFastAntigravityPreToolUse(map[string]any{
 		"toolCall": map[string]any{
 			"name": "view_file",
 			"args": map[string]any{"AbsolutePath": filepath.Join(t.TempDir(), "notes.md")},
 		},
 	})
-	if !handled || allowVerdict["decision"] != "allow" {
-		t.Fatalf("expected native toolCall view_file allowed, got handled=%v verdict=%v", handled, allowVerdict)
+	if handled {
+		t.Fatalf("expected non-blocked native toolCall view_file to fall through to bridge.DispatchEvent")
+	}
+
+	_, handled = tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+		},
+	})
+	if handled {
+		t.Fatalf("expected non-blocked native toolCall run_command to fall through to bridge.DispatchEvent")
 	}
 }

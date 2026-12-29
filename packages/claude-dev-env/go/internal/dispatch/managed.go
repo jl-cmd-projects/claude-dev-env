@@ -3,6 +3,7 @@ package dispatch
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -38,6 +39,9 @@ func readImageIsQuiet(path string) bool {
 	}
 	if !info.Mode().IsRegular() {
 		return false
+	}
+	if strings.EqualFold(filepath.Ext(path), ".bmp") {
+		return true
 	}
 	return !policy.CheckImageRead(path).Blocked
 }
