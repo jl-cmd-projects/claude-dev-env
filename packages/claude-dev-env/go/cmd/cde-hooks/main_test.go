@@ -287,3 +287,25 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 		t.Fatalf("bad fallback python: rc=%d stderr=%q", rc, errBuf.String())
 	}
 }
+
+func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
+	denyVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "git push --force origin main"},
+		},
+	})
+	if !handled || denyVerdict["decision"] != "deny" {
+		t.Fatalf("expected native toolCall force push denied, got handled=%v verdict=%v", handled, denyVerdict)
+	}
+
+	allowVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "view_file",
+			"args": map[string]any{"AbsolutePath": filepath.Join(t.TempDir(), "notes.md")},
+		},
+	})
+	if !handled || allowVerdict["decision"] != "allow" {
+		t.Fatalf("expected native toolCall view_file allowed, got handled=%v verdict=%v", handled, allowVerdict)
+	}
+}

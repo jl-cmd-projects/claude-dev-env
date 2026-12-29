@@ -482,6 +482,14 @@ func handleDaemonRequest(req daemon.Request) daemon.Response {
 func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool) {
 	toolName, _ := payload["tool_name"].(string)
 	toolInput, _ := payload["tool_input"].(map[string]any)
+	if toolCall, ok := payload["toolCall"].(map[string]any); ok {
+		if toolName == "" {
+			toolName, _ = toolCall["name"].(string)
+		}
+		if toolInput == nil {
+			toolInput, _ = toolCall["args"].(map[string]any)
+		}
+	}
 	switch toolName {
 	case "Bash", "PowerShell", "run_command", "exec_command", "shell_command":
 		cmdText, _ := toolInput["command"].(string)

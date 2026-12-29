@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"os"
@@ -42,8 +41,11 @@ var (
 	reWakeup           = regexp.MustCompile(`^(ScheduleWakeup|CronCreate|mcp__.*__(send_later|create_trigger|update_trigger))$`)
 	reOwnedPRPost      = regexp.MustCompile(`^(exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
 	reCodexOwnedPRPost = regexp.MustCompile(`^(Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
-	reVerifyBeforeAct  = regexp.MustCompile(`^(Write|Edit|MultiEdit|NotebookEdit|Agent|Task|apply_patch|mcp__.*)$`)
-	reImageExt         = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|bmp|tiff?)$`)
+	reVerifyBeforeAct   = regexp.MustCompile(`^(Write|Edit|MultiEdit|NotebookEdit|Agent|Task|apply_patch|mcp__.*)$`)
+	rePRBabysit         = regexp.MustCompile(`^(Skill|Read|Monitor|mcp__.*__subscribe_pr_activity)$`)
+	reAskCardGate       = regexp.MustCompile(`^(AskUserQuestion|mcp__hearthbot__(ask_decision|post_message|reply|request_decision|this_task|update_message)|request_user_input|request_user_input_async)$`)
+	reHandoffPacket     = regexp.MustCompile(`^(mcp__hearthbot__(reply|post_message|update_message|start_thread_session|message_thread)|mcp__.*__send_message|SendUserFile)$`)
+	rePlainLanguagePost = regexp.MustCompile(`^mcp__hearthbot__(post_message|reply|this_task|update_message|update_status)$`)
 )
 
 func isCloudSession() bool {
@@ -94,69 +96,6 @@ func needsNestedProjectHooks() bool {
 		return false
 	}
 	return 1 == 1
-}
-
-func imageExceedsCap(filePath string) bool {
-	if filePath == "" || !reImageExt.MatchString(filePath) {
-		return false
-	}
-	f, err := os.Open(filePath)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	buf := make([]byte, 65536)
-	n, _ := f.Read(buf)
-	buf = buf[:n]
-	if len(buf) >= 24 && bytes.Equal(buf[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
-		w := int(binary.BigEndian.Uint32(buf[16:20]))
-		h := int(binary.BigEndian.Uint32(buf[20:24]))
-		return w > 512 || h > 512
-	}
-	if len(buf) >= 10 && (bytes.Equal(buf[:6], []byte("GIF87a")) || bytes.Equal(buf[:6], []byte("GIF89a"))) {
-		w := int(binary.LittleEndian.Uint16(buf[6:8]))
-		h := int(binary.LittleEndian.Uint16(buf[8:10]))
-		return w > 512 || h > 512
-	}
-	if len(buf) >= 4 && buf[0] == 0xff && buf[1] == 0xd8 {
-		pos := 2
-		for pos+4 < len(buf) {
-			for pos < len(buf) && buf[pos] != 0xff {
-				pos++
-			}
-			for pos < len(buf) && buf[pos] == 0xff {
-				pos++
-			}
-			if pos >= len(buf) {
-				break
-			}
-			marker := buf[pos]
-			pos++
-			if marker == 0xd9 || marker == 0xda {
-				break
-			}
-			if marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8) {
-				continue
-			}
-			if pos+2 > len(buf) {
-				break
-			}
-			segLen := int(binary.BigEndian.Uint16(buf[pos : pos+2]))
-			if segLen < 2 || pos+segLen > len(buf) {
-				break
-			}
-			if (marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf) {
-				if pos+7 <= len(buf) {
-					h := int(binary.BigEndian.Uint16(buf[pos+3 : pos+5]))
-					w := int(binary.BigEndian.Uint16(buf[pos+5 : pos+7]))
-					return w > 512 || h > 512
-				}
-			}
-			pos += segLen
-		}
-		return false
-	}
-	return false
 }
 
 func isContextBudgetCandidate(toolName string, toolInput map[string]any, cwd string) bool {
@@ -583,6 +522,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("routing/agent_quota_throttle_hook.py"),
 				r.py("routing/subagent_effort_route_hook.py"),
 				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
 			)
 		case "multi_agent_v1__spawn_agent":
 			calls = append(calls,
@@ -595,9 +535,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("routing/spawn_readiness_hook.py"),
 				r.py("routing/spawn_oversight_hook.py"),
 			)
-			if toolName == "mcp__github__actions_run_trigger" {
-				calls = append(calls, r.py("blocking/pr_lifecycle_skill_gate.py"))
-			}
 		case "EnterWorktree":
 			calls = append(calls, r.py("lifecycle/enter_worktree_origin_prefetch.py"))
 		case "TaskCreate", "TaskUpdate", "TodoWrite":
@@ -631,9 +568,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		case "mcp__hearthbot__start_rc_session", "mcp__hearthbot__start_remote_control":
 			calls = append(calls, r.py("routing/spawn_oversight_hook.py"))
 		default:
-			if rePRLifecycle.MatchString(toolName) {
-				calls = append(calls, r.py("blocking/pr_lifecycle_skill_gate.py"))
-			}
 			if reResolveThread.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/resolve_thread_reply_gate.py"))
 			}
@@ -652,6 +586,30 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			if reWakeup.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/wakeup_cap_gate.py"))
 			}
+		}
+		if rePRLifecycle.MatchString(toolName) {
+			calls = append(calls,
+				r.py("blocking/pr_lifecycle_skill_gate.py"),
+				r.py("blocking/pull_request_judge.py"),
+				r.py("advisory/owning_pull_request_note.py"),
+			)
+		}
+		if rePRBabysit.MatchString(toolName) {
+			calls = append(calls, r.py("blocking/pr_babysit_model_gate.py"))
+		}
+		if reAskCardGate.MatchString(toolName) {
+			calls = append(calls,
+				r.py("blocking/ask_judge.py"),
+				r.py("blocking/operator_route_message_gate.py"),
+				r.py("blocking/text_art_gate.py"),
+				r.py("blocking/deferred_pull_request_gate.py"),
+			)
+		}
+		if reHandoffPacket.MatchString(toolName) {
+			calls = append(calls, r.py("blocking/handoff_packet_gate.py"))
+		}
+		if rePlainLanguagePost.MatchString(toolName) {
+			calls = append(calls, r.py("blocking/plain_language_post_gate.py"))
 		}
 		if needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
@@ -689,6 +647,10 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 	case "UserPromptSubmit":
 		prompt := stringField(payload, "prompt")
 		transcript := stringField(payload, "transcript_path")
+		calls = append(calls,
+			r.py("blocking/chosen_account_gate.py"),
+			r.py("session/child_session_logs_prompt.py"),
+		)
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
@@ -715,12 +677,17 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 	case "Stop":
 		calls = append(calls,
 			r.py("blocking/final_reply_gate.py"),
+			r.py("blocking/deferred_pull_request_gate.py"),
 			r.py("blocking/open_tasks_stop_gate.py"),
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
 			r.py("blocking/agent_status_refresh_stop_gate.py"),
 			r.py("blocking/turn_review_gate.py"),
 		)
 		return r.runCalls(event, calls, raw, 1 == 1)
+
+	case "SubagentStop":
+		calls = append(calls, r.py("lifecycle/push_review_record.py"))
+		return r.runCalls(event, calls, raw, false)
 
 	case "SessionStart":
 		source := stringField(payload, "source")

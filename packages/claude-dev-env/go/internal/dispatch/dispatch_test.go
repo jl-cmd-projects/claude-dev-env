@@ -66,23 +66,97 @@ func writeTinyPNG(t *testing.T, path string, w uint32, h uint32) {
 	}
 }
 
-func TestImageExceedsCap(t *testing.T) {
+func writeTinyBMP(t *testing.T, path string, w int32, h int32) {
+	t.Helper()
+	buf := make([]byte, 26)
+	buf[0] = 'B'
+	buf[1] = 'M'
+	binary.LittleEndian.PutUint32(buf[18:22], uint32(w))
+	binary.LittleEndian.PutUint32(buf[22:26], uint32(h))
+	if err := os.WriteFile(path, buf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 	tmp := t.TempDir()
-	small := filepath.Join(tmp, "small.png")
-	large := filepath.Join(tmp, "large.png")
+	smallPNG := filepath.Join(tmp, "small.png")
+	largePNG := filepath.Join(tmp, "large.png")
+	largeBMP := filepath.Join(tmp, "large.bmp")
 	txt := filepath.Join(tmp, "notes.md")
-	writeTinyPNG(t, small, 256, 512)
-	writeTinyPNG(t, large, 1440, 2560)
+	writeTinyPNG(t, smallPNG, 256, 512)
+	writeTinyPNG(t, largePNG, 1440, 2560)
+	writeTinyBMP(t, largeBMP, 800, 600)
 	_ = os.WriteFile(txt, []byte("hello"), 0o600)
 
-	if imageExceedsCap(small) {
-		t.Fatalf("256x512 must pass cap")
+	check := func(path string) bool {
+		payload, _ := json.Marshal(map[string]any{
+			"tool_name":  "Read",
+			"tool_input": map[string]any{"file_path": path},
+		})
+		return ManagedHookIsQuiet("read-image", payload)
 	}
-	if !imageExceedsCap(large) {
-		t.Fatalf("1440x2560 must exceed cap")
+	if !check(smallPNG) {
+		t.Fatalf("256x512 PNG must be quiet")
 	}
-	if imageExceedsCap(txt) {
-		t.Fatalf("non-image file must pass")
+	if check(largePNG) {
+		t.Fatalf("1440x2560 PNG must not be quiet")
+	}
+	if check(largeBMP) {
+		t.Fatalf("800x600 BMP must not be quiet")
+	}
+	if !check(txt) {
+		t.Fatalf("non-image file must be quiet")
+	}
+}
+
+func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
+	hooksDir := t.TempDir()
+	callLogPath := filepath.Join(hooksDir, "calls.log")
+	t.Setenv(pythonCallLogVariable, callLogPath)
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	testBinaryPath, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: testBinaryPath}
+
+	cases := []struct {
+		event   string
+		payload string
+		want    []string
+	}{
+		{"PreToolUse", `{"tool_name":"Agent","tool_input":{}}`, []string{"routing/spawn_oversight_hook.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__github__create_pull_request","tool_input":{}}`, []string{"blocking/pull_request_judge.py", "advisory/owning_pull_request_note.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__github__actions_run_trigger","tool_input":{}}`, []string{"blocking/pr_lifecycle_skill_gate.py", "blocking/pull_request_judge.py", "advisory/owning_pull_request_note.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__github__subscribe_pr_activity","tool_input":{}}`, []string{"blocking/pr_babysit_model_gate.py"}},
+		{"PreToolUse", `{"tool_name":"AskUserQuestion","tool_input":{}}`, []string{"blocking/ask_judge.py", "blocking/operator_route_message_gate.py", "blocking/text_art_gate.py", "blocking/deferred_pull_request_gate.py"}},
+		{"PreToolUse", `{"tool_name":"SendUserFile","tool_input":{}}`, []string{"blocking/handoff_packet_gate.py"}},
+		{"PreToolUse", `{"tool_name":"mcp__hearthbot__post_message","tool_input":{}}`, []string{"blocking/plain_language_post_gate.py", "blocking/handoff_packet_gate.py"}},
+		{"UserPromptSubmit", `{"prompt":"hello"}`, []string{"blocking/chosen_account_gate.py", "session/child_session_logs_prompt.py"}},
+		{"SubagentStop", `{}`, []string{"lifecycle/push_review_record.py"}},
+		{"Stop", `{}`, []string{"blocking/deferred_pull_request_gate.py"}},
+	}
+
+	for _, tc := range cases {
+		for _, wantScript := range tc.want {
+			stubPath := filepath.Join(hooksDir, filepath.FromSlash(wantScript))
+			if mkErr := os.MkdirAll(filepath.Dir(stubPath), 0o700); mkErr != nil {
+				t.Fatal(mkErr)
+			}
+			if wrErr := os.WriteFile(stubPath, []byte(""), 0o600); wrErr != nil {
+				t.Fatal(wrErr)
+			}
+		}
+		_ = os.Remove(callLogPath)
+		runner.Dispatch(tc.event, []byte(tc.payload))
+		loggedBytes, _ := os.ReadFile(callLogPath)
+		logged := strings.ReplaceAll(string(loggedBytes), `\`, "/")
+		for _, wantScript := range tc.want {
+			if !strings.Contains(logged, wantScript) {
+				t.Errorf("%s %s missing %s in log:\n%s", tc.event, tc.payload, wantScript, logged)
+			}
+		}
 	}
 }
 
