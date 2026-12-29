@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"cdehooks/internal/daemon"
 )
 
 const (
@@ -456,6 +458,7 @@ func runHookCommand(command string, timeoutSec int, stdinFields map[string]any, 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	daemon.HideSubprocessWindow(cmd)
 	if projectDir != "" {
 		cmd.Dir = projectDir
 	} else if cwd != "" {

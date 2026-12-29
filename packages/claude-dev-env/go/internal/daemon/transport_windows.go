@@ -28,9 +28,19 @@ func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, erro
 }
 
 func configureDetachedProcess(cmd *exec.Cmd) {
+	const createNoWindow = 0x08000000
+	const createNewProcessGroup = 0x00000200
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: 0x00000008 | 0x00000200,
+		CreationFlags: createNoWindow | createNewProcessGroup,
+	}
+}
+
+func HideSubprocessWindow(cmd *exec.Cmd) {
+	const createNoWindow = 0x08000000
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
 	}
 }
 
