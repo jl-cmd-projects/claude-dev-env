@@ -24,10 +24,10 @@ python3 run.py candidate-responses.json
 python3 run.py new-responses.json --live
 python3 run.py new-responses.json --live --plain
 python3 run.py new-responses.json --live --skill ../../../handoff/SKILL.md
-python3 -m pytest test_run.py
+python3 -m pytest .
 ```
 
-The first command grades the stored handoffs and makes no model call.
+The end-to-end test uses a stand-in `codex` and sends each handoff through the packet tool. The first command grades the stored handoffs and makes no model call.
 
 ## Recorded result
 
@@ -47,4 +47,4 @@ The first live run of the skill failed `facts` on `slow-tests`. The handoff spel
 
 - One run for each case shows no rate.
 - The word lists catch the planted specifics. They miss a paraphrase that still describes a look.
-- The suite grades the text. It does not show how a new session behaves after reading it, and it does not run the packet tool.
+- The suite grades the text. It does not show how a new session behaves after reading it.
