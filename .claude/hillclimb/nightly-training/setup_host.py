@@ -38,9 +38,11 @@ def check_prerequisites(*, require_claude_auth: bool = True, require_docker: boo
             [claude_bin, "auth", "status"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
-        raw = proc.stdout.strip() or proc.stderr.strip()
+        raw = (proc.stdout or "").strip() or (proc.stderr or "").strip()
         try:
             parsed = json.loads(raw)
             claude_logged_in = bool(parsed.get("loggedIn"))
@@ -62,10 +64,12 @@ def check_prerequisites(*, require_claude_auth: bool = True, require_docker: boo
             [docker_bin, "info", "--format", "{{.ServerVersion}}"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         docker_ok = proc.returncode == 0
-        docker_detail = (proc.stdout.strip() or proc.stderr.strip())[:200]
+        docker_detail = ((proc.stdout or "").strip() or (proc.stderr or "").strip())[:200]
     checks["docker"] = {
         "ok": (docker_ok or not require_docker),
         "running": docker_ok,
@@ -81,12 +85,14 @@ def build_task_docker_image(repo_root: Path, image_tag: str = "cde-sealed-task:l
     """Build the offline hermetic Docker image from docker/Dockerfile.task."""
     dockerfile = repo_root / ".claude" / "hillclimb" / "nightly-training" / "docker" / "Dockerfile.task"
     proc = subprocess.run(
-        ["docker", "build", "-t", image_tag, "-f", str(dockerfile), str(repo_root)],
+        ["docker", "build", "-t", image_tag, "-f", str(dockerfile), str(dockerfile.parent)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
-    tail = (proc.stdout + "\n" + proc.stderr).strip()[-400:]
+    tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-400:]
     return proc.returncode == 0, tail
 
 

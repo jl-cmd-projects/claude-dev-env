@@ -56,6 +56,8 @@ def _git(cwd: Path, *args: str, date: str | None = None) -> str:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     ).stdout
 
@@ -372,4 +374,23 @@ def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
     )
     assert second_pass["checked_now"] == 0
     assert second_pass["cached_certified"] == 1
+
+
+def test_all_text_subprocesses_specify_utf8_encoding() -> None:
+    import ast
+
+    for py_file in NIGHTLY_ROOT.rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "run":
+                kw = {k.arg: k.value for k in node.keywords if k.arg is not None}
+                if isinstance(kw.get("text"), ast.Constant) and kw["text"].value is True:
+                    enc = kw.get("encoding")
+                    assert isinstance(enc, ast.Constant) and enc.value == "utf-8", (
+                        f"{py_file.name}:{node.lineno} calls subprocess.run(text=True) without encoding='utf-8'"
+                    )
+
 

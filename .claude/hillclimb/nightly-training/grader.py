@@ -52,9 +52,11 @@ def _apply_patch(workspace: Path, patch_text: str) -> tuple[bool, str]:
         input=patch_text,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
-    return result.returncode == 0, result.stderr.strip()
+    return result.returncode == 0, (result.stderr or "").strip()
 
 
 def grade_patch(
@@ -113,6 +115,8 @@ def grade_patch(
                         env=env,
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         timeout=timeout_seconds,
                         check=False,
                     )
@@ -126,7 +130,7 @@ def grade_patch(
                     reason=f"hidden test command timed out after {timeout_seconds}s",
                 )
             if completed.returncode != 0:
-                combined = (completed.stdout + "\n" + completed.stderr).strip()
+                combined = ((completed.stdout or "") + "\n" + (completed.stderr or "")).strip()
                 return GradeResult(
                     task_id=task.task_id,
                     passed=False,

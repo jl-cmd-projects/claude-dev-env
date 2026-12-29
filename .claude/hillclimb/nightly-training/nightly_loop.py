@@ -204,6 +204,8 @@ class ClaudeCodeExecutor:
                     env=env,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=self.timeout_seconds,
                     check=False,
                 )
@@ -228,7 +230,7 @@ class ClaudeCodeExecutor:
             if self.account_broker_script is not None and completed.returncode == 3:
                 raise QuotaExhaustedError("account broker reported quota wait (exit 3)")
 
-            usage = parse_stream_json_usage(completed.stdout, fallback_model=setup.model)
+            usage = parse_stream_json_usage(completed.stdout or "", fallback_model=setup.model)
             cost = price_tokens(
                 str(usage["model"]),
                 int(usage["uncached"]),

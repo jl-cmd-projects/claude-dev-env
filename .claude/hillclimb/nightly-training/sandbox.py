@@ -77,11 +77,13 @@ def extract_production_patch(workspace: Path, task: TaskSpec) -> str:
         cwd=workspace,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if result.returncode != 0:
         return ""
-    return result.stdout
+    return result.stdout or ""
 
 
 def build_offline_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -129,6 +131,8 @@ def run_in_docker_sandbox(
         docker_cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout_seconds,
         check=False,
     )

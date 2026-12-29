@@ -122,9 +122,11 @@ def _git(repo_root: Path, *args: str) -> str:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
-    return result.stdout
+    return result.stdout or ""
 
 
 def _git_optional_parent(repo_root: Path, commit: str) -> str | None:
@@ -133,11 +135,13 @@ def _git_optional_parent(repo_root: Path, commit: str) -> str | None:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if result.returncode != 0:
         return None
-    return result.stdout.strip()
+    return (result.stdout or "").strip()
 
 
 def harvest_tasks(
