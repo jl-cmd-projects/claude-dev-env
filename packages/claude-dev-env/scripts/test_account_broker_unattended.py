@@ -137,72 +137,36 @@ def _launched(
     return all_launches[0][0], all_launches[0][1], outcome.returncode
 
 
-@pytest.mark.parametrize("all_fields", [None, {"enabled": "yes"}], ids=["no-file", "not-a-boolean"])
-def test_print_trial_leaves_out_only_the_attended_rules_while_the_opt_in_is_off(
-    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object] | None
+@pytest.mark.usefixtures("account_home")
+@pytest.mark.parametrize(
+    "all_fields", [None, {"enabled": "yes"}, {"enabled": False}], ids=["no-file", "not-a-boolean", "off"]
+)
+def test_print_trial_launches_as_written_while_the_opt_in_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object] | None
 ) -> None:
     if all_fields is not None:
         _opt_in(tmp_path, monkeypatch, all_fields)
 
     launched_argv, launched_environment, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
 
-    assert launched_argv[:2] == ["claude", "--settings"]
-    assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
-    rules_directory = (account_home / "rules").as_posix()
-    assert json.loads(Path(launched_argv[2]).read_text(encoding="utf-8")) == {
-        "claudeMdExcludes": [
-            f"{rules_directory}/attended-sessions.md",
-            f"{rules_directory}/correction-lens.md",
-            f"{rules_directory}/question-presentation.md",
-        ]
-    }
+    assert launched_argv == list(TRIAL_ARGUMENTS)
     assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
     assert exit_code == 3
 
 
-def test_print_trial_launches_as_written_when_the_opt_in_file_says_false(
-    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _opt_in(tmp_path, monkeypatch, {"enabled": False})
-
-    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
-
-    assert launched_argv == list(TRIAL_ARGUMENTS)
-    assert exit_code == 3
-
-
-def test_print_trial_names_a_linked_rule_file_by_both_paths(account_home: Path, tmp_path: Path) -> None:
-    shared_rule = tmp_path / "shared" / "correction-lens.md"
-    shared_rule.parent.mkdir()
-    shared_rule.write_text("# Correction lens\n", encoding="utf-8")
-    try:
-        (account_home / "rules" / "correction-lens.md").symlink_to(shared_rule)
-    except OSError:
-        pytest.skip("this host cannot create a file link")
-
-    launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
-
-    all_excludes = json.loads(Path(launched_argv[2]).read_text(encoding="utf-8"))["claudeMdExcludes"]
-    assert (account_home / "rules" / "correction-lens.md").as_posix() in all_excludes
-    assert shared_rule.resolve().as_posix() in all_excludes
-
-
-def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_claude_md_and_rules(
-    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("account_home")
+def test_opted_in_print_trial_gets_a_profile_that_leaves_no_instruction_file_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opt_in_path = _opt_in(tmp_path, monkeypatch, {"enabled": True})
 
     launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
 
-    assert launched_argv[0] == "claude"
-    assert launched_argv[1] == "--settings"
+    assert launched_argv[:2] == ["claude", "--settings"]
     assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
-    profile = json.loads(Path(launched_argv[2]).read_text(encoding="utf-8"))
-    assert profile["claudeMdExcludes"][:2] == [
-        (account_home / "CLAUDE.md").as_posix(),
-        f"{(account_home / 'rules').as_posix()}/**",
-    ]
-    assert profile["env"] == {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}
+    assert json.loads(Path(launched_argv[2]).read_text(encoding="utf-8")) == {
+        "env": {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}
+    }
     assert exit_code == 3
 
 
@@ -340,12 +304,12 @@ def test_missing_unattended_launch_module_launches_the_print_trial_unchanged_and
 
 @pytest.mark.parametrize("folder_name", ["Tom&Co", "50%", "Hi!", "a^b"])
 def test_profile_folder_with_a_cmd_metacharacter_leaves_the_print_trial_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, account_home: Path, folder_name: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder_name: str
 ) -> None:
     _opt_in(tmp_path, monkeypatch, {"enabled": True})
     state_directory = tmp_path / folder_name / "account-broker"
 
-    launched_argv = account_broker_unattended.unattended_launch_arguments(TRIAL_ARGUMENTS, account_home, state_directory)
+    launched_argv = account_broker_unattended.unattended_launch_arguments(TRIAL_ARGUMENTS, state_directory)
 
     assert launched_argv == list(TRIAL_ARGUMENTS)
     assert not state_directory.exists()

@@ -519,13 +519,13 @@ def should_keep_the_shipped_unattended_profile_off_for_the_launched_words(
     monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(enabled_opt_in))
     stripped_words = _without_settings_pair(all_child_words)
     profiled_words = unattended.unattended_launch_arguments(
-        stripped_words, fake.account_home, state_directory
+        stripped_words, state_directory
     )
     assert profiled_words != stripped_words
     assert "--settings" in profiled_words
     assert (
         unattended.unattended_launch_arguments(
-            all_child_words, fake.account_home, state_directory
+            all_child_words, state_directory
         )
         == all_child_words
     )
@@ -535,7 +535,7 @@ def should_keep_the_shipped_unattended_profile_off_for_the_launched_words(
     monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", launcher_opt_in)
     assert (
         unattended.unattended_launch_arguments(
-            stripped_words, fake.account_home, state_directory
+            stripped_words, state_directory
         )
         == stripped_words
     )

@@ -7,7 +7,6 @@ BATCHING_PARAGRAPH_KEY: str = "batching_paragraph"
 SKIPPED_PARTS_KEY: str = "skipped_in_unattended_runs"
 SKIPPED_PART_ID_KEY: str = "id"
 PRUNED_BUILT_IN_TOOLS_KEY: str = "pruned_built_in_tools"
-ATTENDED_ONLY_RULE_FILES_KEY: str = "attended_only_rule_files"
 
 OPT_IN_FILE_NAME: str = "unattended-adapter.json"
 OPT_IN_FILE_ENVIRONMENT_VARIABLE: str = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"
@@ -47,11 +46,7 @@ ALL_MCP_FLAGS: frozenset[str] = frozenset({MCP_CONFIG_FLAG, STRICT_MCP_CONFIG_FL
 FLAG_VALUE_SEPARATOR: str = "="
 TOOL_NAME_SEPARATOR: str = ","
 
-CLAUDE_MD_EXCLUDES_KEY: str = "claudeMdExcludes"
 SETTINGS_ENVIRONMENT_KEY: str = "env"
-USER_CLAUDE_MD_FILE_NAME: str = "CLAUDE.md"
-USER_RULES_DIRECTORY_NAME: str = "rules"
-ALL_FILES_GLOB: str = "**"
 EMPTY_MCP_CONFIG_TEXT: str = '{"mcpServers": {}}'
 
 PROC_COMMAND_LINE_TEMPLATE: str = "/proc/{process_id}/cmdline"
