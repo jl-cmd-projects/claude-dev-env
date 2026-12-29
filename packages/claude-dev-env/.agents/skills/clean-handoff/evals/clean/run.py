@@ -74,12 +74,12 @@ def _write_handoff(case: dict, instructions: str, all_codex_words: list[str]) ->
             [*all_codex_words, *ALL_CODEX_ARGUMENTS, "--output-last-message", str(reply_path)],
             input=prompt(case, instructions),
             cwd=workspace,
-            env={
-                **os.environ,
-                "HOME": workspace,
-                "USERPROFILE": workspace,
-                "CODEX_HOME": str(codex_home),
-            },
+            env=dict(
+                os.environ,
+                HOME=workspace,
+                USERPROFILE=workspace,
+                CODEX_HOME=str(codex_home),
+            ),
             capture_output=True,
             text=True,
             encoding="utf-8",
