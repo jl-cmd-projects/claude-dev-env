@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,10 +15,14 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"cdehooks/internal/bridge"
+	"cdehooks/internal/daemon"
 	"cdehooks/internal/dispatch"
+	"cdehooks/internal/ghbroker"
 	"cdehooks/internal/githook"
+	"cdehooks/internal/policy"
 	"cdehooks/internal/prune"
 )
 
@@ -116,6 +122,107 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 	switch args[0] {
 	case "check-install":
 		return 0
+	case "serve":
+		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
+		idle := fs.Duration("idle", 15*time.Minute, "")
+		useTCP := fs.Bool("tcp", false, "")
+		ghProxyAddr := fs.String("gh-proxy-addr", "", "")
+		ghUpstream := fs.String("gh-upstream", "https://api.github.com", "")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 1
+		}
+		var ghSrv *http.Server
+		if *ghProxyAddr != "" {
+			proxyHandler, err := ghbroker.NewProxy(*ghUpstream, ghbroker.DefaultTokenSource(), nil)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			ln, err := net.Listen("tcp", *ghProxyAddr)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			ghSrv = &http.Server{Handler: proxyHandler}
+			go func() { _ = ghSrv.Serve(ln) }()
+			defer func() { _ = ghSrv.Close() }()
+		}
+		srv := &daemon.Server{
+			StateDir:    *stateDir,
+			UseTCP:      *useTCP,
+			IdleTimeout: *idle,
+			Handler: func(req daemon.Request) daemon.Response {
+				return handleDaemonRequest(req)
+			},
+		}
+		if _, err := srv.Start(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := srv.Serve(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	case "call":
+		if len(args) < 3 {
+			fmt.Fprintln(stderr, "usage: cde-hooks call <claude|codex|cursor|antigravity> <event> [--state-dir DIR] [--config-dir DIR] [--hooks-dir DIR]")
+			return 1
+		}
+		rtName := args[1]
+		eventName := args[2]
+		fs := flag.NewFlagSet("call", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
+		configDir := fs.String("config-dir", defaultConfigDir(rtName == "codex"), "")
+		hooksDir := fs.String("hooks-dir", "", "")
+		scope := fs.String("scope", bridge.ScopeGlobal, "")
+		if err := fs.Parse(args[3:]); err != nil {
+			return 1
+		}
+		payload, err := io.ReadAll(stdin)
+		if err != nil {
+			return 0
+		}
+		cwd, _ := os.Getwd()
+		req := daemon.Request{
+			Runtime:   rtName,
+			Event:     eventName,
+			Scope:     *scope,
+			ConfigDir: *configDir,
+			HooksDir:  *hooksDir,
+			Cwd:       cwd,
+			Payload:   payload,
+		}
+		resp, err := daemon.EnsureAndCall(*stateDir, "", req, 15*time.Second)
+		if err != nil {
+			resp = handleDaemonRequest(req)
+		}
+		if resp.Stdout != "" {
+			_, _ = io.WriteString(stdout, resp.Stdout)
+		}
+		if resp.Stderr != "" {
+			_, _ = io.WriteString(stderr, resp.Stderr)
+		}
+		return resp.ExitCode
+	case "ping", "stop":
+		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 1
+		}
+		resp, err := daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if resp.Stdout != "" {
+			_, _ = io.WriteString(stdout, resp.Stdout)
+		}
+		return resp.ExitCode
 	case "managed-hook":
 		if len(args) < 4 {
 			fmt.Fprintln(stderr, "usage: cde-hooks managed-hook <policy> <python> <script> ...")
@@ -326,3 +433,81 @@ func runFallback(executable string, args []string, payload []byte, stdout io.Wri
 	}
 	return 0
 }
+
+func handleDaemonRequest(req daemon.Request) daemon.Response {
+	configDir := req.ConfigDir
+	if configDir == "" {
+		configDir = defaultConfigDir(req.Runtime == "codex")
+	}
+	hooksDir := req.HooksDir
+	if hooksDir == "" {
+		hooksDir = filepath.Join(configDir, "hooks")
+	}
+	if req.Runtime == "antigravity" {
+		scope := req.Scope
+		if scope == "" {
+			scope = bridge.ScopeGlobal
+		}
+		var payload map[string]any
+		_ = json.Unmarshal(req.Payload, &payload)
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		if req.Event == "PreToolUse" {
+			if fastVerdict, handled := tryFastAntigravityPreToolUse(payload); handled {
+				encoded, _ := json.Marshal(fastVerdict)
+				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+			}
+		}
+		verdict := bridge.DispatchEvent(req.Event, scope, payload, configDir)
+		encoded, _ := json.Marshal(verdict)
+		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
+	}
+	runner := &dispatch.Runner{
+		HooksDir:      hooksDir,
+		ConfigDir:     configDir,
+		ResolvePython: func() string { return resolvePython("") },
+		ResolvePy313:  resolvePython313,
+		ResolveNode:   resolveNode,
+		IsCodex:       req.Runtime == "codex",
+	}
+	res := runner.Dispatch(req.Event, req.Payload)
+	return daemon.Response{
+		ExitCode: res.ExitCode,
+		Stdout:   res.Stdout,
+		Stderr:   res.Stderr,
+	}
+}
+
+func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool) {
+	toolName, _ := payload["tool_name"].(string)
+	toolInput, _ := payload["tool_input"].(map[string]any)
+	switch toolName {
+	case "Bash", "PowerShell", "run_command", "exec_command", "shell_command":
+		cmdText, _ := toolInput["command"].(string)
+		if cmdText == "" {
+			cmdText, _ = toolInput["CommandLine"].(string)
+		}
+		if v := policy.CheckShellCommand(cmdText); v.Blocked {
+			return map[string]any{"decision": "deny", "reason": v.Reason}, true
+		}
+		if v := policy.CheckGitHubMergeCommand(cmdText); v.Blocked {
+			return map[string]any{"decision": "deny", "reason": v.Reason}, true
+		}
+		if !policy.NeedsPythonBashDispatcher(cmdText) {
+			return map[string]any{"decision": "allow"}, true
+		}
+	case "Read", "view_file":
+		filePath, _ := toolInput["file_path"].(string)
+		if filePath == "" {
+			filePath, _ = toolInput["AbsolutePath"].(string)
+		}
+		if v := policy.CheckImageRead(filePath); v.Blocked {
+			return map[string]any{"decision": "deny", "reason": v.Reason}, true
+		}
+		return map[string]any{"decision": "allow"}, true
+	}
+	return nil, false
+}
+
+
