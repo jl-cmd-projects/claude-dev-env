@@ -272,13 +272,15 @@ def _sanitized_environment() -> dict[str, str]:
 def _kill_process_tree(process: subprocess.Popen[str]) -> None:
     if os.name == "nt":
         try:
-            subprocess.run(
+            completed = subprocess.run(
                 ["taskkill", "/T", "/F", "/PID", str(process.pid)],
                 capture_output=True,
                 check=False,
                 timeout=PROCESS_KILL_TIMEOUT_SECONDS,
                 creationflags=hidden_window_creation_flags(),
             )
+            if completed.returncode != 0:
+                process.kill()
         except (OSError, subprocess.SubprocessError):
             process.kill()
         return
@@ -314,7 +316,14 @@ def _run_subprocess_bounded(
         )
     except subprocess.TimeoutExpired:
         _kill_process_tree(process)
-        process.communicate()
+        try:
+            process.communicate(timeout=PROCESS_KILL_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            if process.stdout is not None:
+                process.stdout.close()
+            if process.stderr is not None:
+                process.stderr.close()
         raise
     return subprocess.CompletedProcess(
         args=list(all_command_tokens),

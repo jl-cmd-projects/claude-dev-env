@@ -890,11 +890,16 @@ def test_cross_module_fix_crash_does_not_match_request() -> None:
 
 def test_negated_raise_intent_stays_broken_and_negated_refactor_is_bugfix() -> None:
     assert classify_request_intent("Fix ZeroDivisionError in foo (not a refactor)") == RequestIntent.BUGFIX
+    assert classify_request_intent("Fix ZeroDivisionError in foo (doesn't refactor)") == RequestIntent.BUGFIX
     before = ExecutionObservation(did_succeed=True, did_load=True, return_repr="0")
     after = ExecutionObservation(did_succeed=False, did_load=True, exception_type="ValueError")
     change = BehaviorChange("foo.py::foo", ChangeKind.REGRESSION_CRASH, _dummy_input("foo.py::foo"), before, after)
     verdict = render_verdict("Fix foo so it does not raise ValueError", 1, (change,), (), (), ())
     assert verdict.kind == VerdictKind.BROKEN
+    contraction_verdict = render_verdict("Fix foo so it doesn't raise ValueError", 1, (change,), (), (), ())
+    assert contraction_verdict.kind == VerdictKind.BROKEN
+    piano_verdict = render_verdict("Fix foo: for piano raise ValueError", 1, (change,), (), (), ())
+    assert piano_verdict.kind == VerdictKind.QUESTION
 
 
 def test_bugfix_with_zero_observed_changes_asks_question() -> None:
@@ -952,8 +957,9 @@ def test_safe_join_in_root_rejects_drive_and_root_relative_paths(tmp_path: Path)
     resolved_root = tmp_path.resolve()
     assert safe_join_in_root(resolved_root, "nested/file.png") is not None
     assert safe_join_in_root(resolved_root, "../escape.png") is None
-    assert safe_join_in_root(resolved_root, r"\root.png") is None
+    assert safe_join_in_root(resolved_root, "/root.png") is None
     if sys.platform == "win32":
+        assert safe_join_in_root(resolved_root, r"\root.png") is None
         assert safe_join_in_root(resolved_root, "C:relative.png") is None
 
 

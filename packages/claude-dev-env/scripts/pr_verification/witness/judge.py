@@ -62,7 +62,7 @@ def _contains_unnegated_phrase(lowered_text: str, phrase: str) -> bool:
             trimmed_prefix.rfind("("),
         )
         local_prefix = trimmed_prefix[clause_start + 1 :] if clause_start != -1 else trimmed_prefix
-        if not any(each_neg in local_prefix for each_neg in ALL_NEGATION_KEYWORDS):
+        if not any(_contains_whole_phrase(local_prefix, each_neg) for each_neg in ALL_NEGATION_KEYWORDS):
             return True
     return False
 

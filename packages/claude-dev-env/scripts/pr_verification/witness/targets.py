@@ -93,15 +93,12 @@ def discover_changed_targets(
             all_unobservable_files.append(relative_path)
         elif is_test_python_path(relative_path):
             _syntax_check_test_file(
-                head_root,
                 resolved_head_root,
                 relative_path,
                 all_syntax_errors,
             )
         else:
             _collect_python_file_targets(
-                base_root,
-                head_root,
                 resolved_base_root,
                 resolved_head_root,
                 relative_path,
@@ -119,19 +116,16 @@ def discover_changed_targets(
 
 
 def _syntax_check_test_file(
-    head_root: Path,
     resolved_head_root: Path,
     relative_path: str,
     all_syntax_errors: list[tuple[str, str]],
 ) -> None:
-    _tree, head_error = _parse_module(head_root, resolved_head_root, relative_path)
+    _tree, head_error = _parse_module(resolved_head_root, relative_path)
     if head_error is not None:
         all_syntax_errors.append((relative_path, head_error))
 
 
 def _collect_python_file_targets(
-    base_root: Path,
-    head_root: Path,
     resolved_base_root: Path,
     resolved_head_root: Path,
     relative_path: str,
@@ -139,8 +133,8 @@ def _collect_python_file_targets(
     all_syntax_errors: list[tuple[str, str]],
     all_unobservable_files: list[str],
 ) -> None:
-    base_tree, base_error = _parse_module(base_root, resolved_base_root, relative_path)
-    head_tree, head_error = _parse_module(head_root, resolved_head_root, relative_path)
+    base_tree, base_error = _parse_module(resolved_base_root, relative_path)
+    head_tree, head_error = _parse_module(resolved_head_root, relative_path)
     if head_error is not None:
         all_syntax_errors.append((relative_path, head_error))
         return
@@ -165,7 +159,6 @@ def _collect_python_file_targets(
 
 
 def _parse_module(
-    worktree_root: Path,
     resolved_root: Path,
     relative_path: str,
 ) -> tuple[ast.Module | None, str | None]:
