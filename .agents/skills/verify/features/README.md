@@ -19,3 +19,4 @@ Use the feature file that matches the changed user path:
 - [PR visual](pr-visual.md)
 - [Lean session plugins](lean-session-plugins.md)
 - [Session strip](session-strip.md)
+- [Change witness](change-witness.md)
