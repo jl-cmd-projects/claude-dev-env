@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.235.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.7...claude-dev-env-v8.235.0) (2026-12-29)
+
+
+### Features
+
+* **skills:** add clean-handoff, an information-only handoff ([#3399](https://github.com/jl-cmd-projects/claude-dev-env/issues/3399)) ([cc5f69f](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc5f69fcf5caa84f18666cc800cabab8eeaf7682))
+
 ## [8.234.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.234.6...claude-dev-env-v8.234.7) (2026-12-29)
 
 
