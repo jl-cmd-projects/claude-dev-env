@@ -71,7 +71,7 @@ def grade_patch(
 
     with tempfile.TemporaryDirectory(prefix=f"grade-{task.task_id}-") as tmp:
         workspace = Path(tmp) / "repo"
-        materialize_clean_workspace(repo_root, task.base_commit, workspace)
+        materialize_clean_workspace(repo_root, task.base_commit, workspace, init_git=False)
 
         ok_prod, err_prod = _apply_patch(workspace, production_patch)
         if not ok_prod:

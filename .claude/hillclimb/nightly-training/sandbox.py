@@ -10,7 +10,6 @@ import os
 import shutil
 import subprocess
 import tarfile
-import tempfile
 from pathlib import Path
 
 from models import TaskSpec
@@ -24,36 +23,48 @@ STRIPPED_ENV_KEYS = (
 )
 
 
-def materialize_clean_workspace(repo_root: Path, base_commit: str, dest_dir: Path) -> Path:
-    """Export base_commit into dest_dir as a single-commit git repo with no remotes or future history."""
+def materialize_clean_workspace(
+    repo_root: Path,
+    base_commit: str,
+    dest_dir: Path,
+    *,
+    init_git: bool = True,
+) -> Path:
+    """Export base_commit into dest_dir with no remotes or future history."""
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.NamedTemporaryFile(suffix=".tar", delete=False) as tmp_tar:
-        tar_path = Path(tmp_tar.name)
+    proc = subprocess.Popen(
+        ["git", "archive", "--format=tar", base_commit],
+        cwd=repo_root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
     try:
-        subprocess.run(
-            ["git", "archive", "--format=tar", f"--output={tar_path}", base_commit],
-            cwd=repo_root,
-            check=True,
-            capture_output=True,
-        )
-        with tarfile.open(tar_path, "r") as archive:
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
             archive.extractall(dest_dir, filter="data")
     finally:
-        tar_path.unlink(missing_ok=True)
+        proc.stdout.close()
+        stderr_bytes = proc.stderr.read() if proc.stderr is not None else b""
+        if proc.stderr is not None:
+            proc.stderr.close()
+        rc = proc.wait()
+        if rc != 0:
+            raise subprocess.CalledProcessError(rc, ["git", "archive", base_commit], stderr=stderr_bytes.decode("utf-8", errors="replace"))
 
-    git_env = {
-        **os.environ,
-        "GIT_AUTHOR_NAME": "sealed-task",
-        "GIT_AUTHOR_EMAIL": "sealed@local",
-        "GIT_COMMITTER_NAME": "sealed-task",
-        "GIT_COMMITTER_EMAIL": "sealed@local",
-    }
-    subprocess.run(["git", "init", "-q"], cwd=dest_dir, check=True, env=git_env)
-    subprocess.run(["git", "add", "-A"], cwd=dest_dir, check=True, env=git_env)
-    subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=dest_dir, check=True, env=git_env)
+    if init_git:
+        git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "sealed-task",
+            "GIT_AUTHOR_EMAIL": "sealed@local",
+            "GIT_COMMITTER_NAME": "sealed-task",
+            "GIT_COMMITTER_EMAIL": "sealed@local",
+        }
+        subprocess.run(["git", "init", "-q"], cwd=dest_dir, check=True, env=git_env)
+        subprocess.run(["git", "add", "-A"], cwd=dest_dir, check=True, env=git_env)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=dest_dir, check=True, env=git_env)
     return dest_dir
 
 
@@ -61,9 +72,8 @@ def extract_production_patch(workspace: Path, task: TaskSpec) -> str:
     """Extract a unified diff restricted strictly to task.production_paths."""
     if not task.production_paths:
         return ""
-    existing_or_tracked = [p for p in task.production_paths]
     result = subprocess.run(
-        ["git", "diff", "--binary", "HEAD", "--", *existing_or_tracked],
+        ["git", "diff", "--binary", "HEAD", "--", *task.production_paths],
         cwd=workspace,
         capture_output=True,
         text=True,

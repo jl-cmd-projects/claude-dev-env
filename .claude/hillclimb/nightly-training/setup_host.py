@@ -122,7 +122,6 @@ def certify_split(
                 continue
         specs_to_check.append(spec)
 
-    results: list[dict[str, object]] = []
     if specs_to_check:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
             futures = {
@@ -138,7 +137,6 @@ def certify_split(
             }
             for future in concurrent.futures.as_completed(futures):
                 outcome = future.result()
-                results.append(outcome)
                 if outcome["certified"]:
                     certified_ids.append(str(outcome["task_id"]))
 
