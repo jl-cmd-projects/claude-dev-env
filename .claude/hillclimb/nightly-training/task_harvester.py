@@ -246,16 +246,16 @@ def harvest_tasks(
             vault_dir = train_vault_dir / task_id
             vault_dir.mkdir(parents=True, exist_ok=True)
             (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=2) + "\n", encoding="utf-8")
-            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8")
-            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8")
+            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
+            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
             train_specs.append(spec)
         else:
             vault_dir = holdout_vault_dir / task_id
             vault_dir.mkdir(parents=True, exist_ok=True)
             (vault_dir / "task.json").write_text(json.dumps(spec.to_dict(), indent=2) + "\n", encoding="utf-8")
             (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=2) + "\n", encoding="utf-8")
-            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8")
-            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8")
+            (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
+            (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
             holdout_specs.append(spec)
 
         if limit is not None and (len(train_specs) + len(holdout_specs)) >= limit:

@@ -68,7 +68,7 @@ def discover_inventory(repo_root: Path) -> dict[str, tuple[str, ...]]:
 def current_default_setup(
     repo_root: Path,
     *,
-    model: str = "claude-opus-5-5",
+    model: str = "opus",
     reasoning_effort: str = "high",
 ) -> SetupConfig:
     """Snapshot today's full claude-dev-env setup as the primary baseline."""
@@ -91,7 +91,7 @@ def current_default_setup(
 
 def bare_install_setup(
     *,
-    model: str = "claude-opus-5-5",
+    model: str = "opus",
     reasoning_effort: str = "high",
 ) -> SetupConfig:
     """Return the bare baseline with zero hooks, rules, skills, plugins, or MCP servers."""
@@ -139,37 +139,67 @@ def filter_hooks_json(hooks_data: dict[str, object], enabled_hooks: set[str]) ->
 
 
 def materialize_setup(repo_root: Path, config: SetupConfig, target_dir: Path) -> Path:
-    """Materialize a SetupConfig into an isolated CLAUDE_CONFIG_DIR."""
+    """Materialize a SetupConfig into an isolated candidate setup directory."""
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
 
     pkg_root = repo_root / "packages" / "claude-dev-env"
+    plugin_root = target_dir / "plugin"
+    plugin_manifest_dir = plugin_root / ".claude-plugin"
+    plugin_manifest_dir.mkdir(parents=True, exist_ok=True)
+    plugin_manifest = {
+        "name": "cde-trial-setup",
+        "version": "0.1.0",
+        "description": "Materialized nightly training candidate",
+    }
+    (plugin_manifest_dir / "plugin.json").write_text(
+        json.dumps(plugin_manifest, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
     enabled_hooks = set(config.enabled_hooks)
     hooks_src = pkg_root / "hooks" / "hooks.json"
     if enabled_hooks and hooks_src.is_file():
         filtered = filter_hooks_json(json.loads(hooks_src.read_text(encoding="utf-8")), enabled_hooks)
+        filtered_json = json.dumps(filtered, indent=2) + "\n"
         hooks_out = target_dir / "hooks"
         hooks_out.mkdir(parents=True, exist_ok=True)
-        (hooks_out / "hooks.json").write_text(json.dumps(filtered, indent=2) + "\n", encoding="utf-8")
+        (hooks_out / "hooks.json").write_text(filtered_json, encoding="utf-8", newline="\n")
+        plugin_hooks_out = plugin_root / "hooks"
+        plugin_hooks_out.mkdir(parents=True, exist_ok=True)
+        (plugin_hooks_out / "hooks.json").write_text(filtered_json, encoding="utf-8", newline="\n")
 
     rules_src = pkg_root / "rules"
     if config.enabled_rules and rules_src.is_dir():
         rules_out = target_dir / "rules"
         rules_out.mkdir(parents=True, exist_ok=True)
+        rule_sections: list[str] = []
         for rule_name in config.enabled_rules:
             src_file = rules_src / rule_name
             if src_file.is_file():
                 shutil.copy2(src_file, rules_out / rule_name)
+                rule_body = src_file.read_text(encoding="utf-8").strip()
+                rule_sections.append(f"# Rule: {rule_name}\n\n{rule_body}")
+        if rule_sections:
+            (target_dir / "rules_prompt.md").write_text(
+                "\n\n".join(rule_sections) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
 
     skills_src = pkg_root / ".agents" / "skills"
     if config.enabled_skills and skills_src.is_dir():
         skills_out = target_dir / "skills"
         skills_out.mkdir(parents=True, exist_ok=True)
+        plugin_skills_out = plugin_root / "skills"
+        plugin_skills_out.mkdir(parents=True, exist_ok=True)
         for skill_name in config.enabled_skills:
             src_dir = skills_src / skill_name
             if src_dir.is_dir():
                 shutil.copytree(src_dir, skills_out / skill_name)
+                shutil.copytree(src_dir, plugin_skills_out / skill_name)
 
     plugins_out = target_dir / "plugins"
     if config.enabled_plugins:
@@ -186,13 +216,20 @@ def materialize_setup(repo_root: Path, config: SetupConfig, target_dir: Path) ->
     (target_dir / "setup-config.json").write_text(
         json.dumps(config.to_dict(), indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return target_dir
 
 
-def build_claude_cli_args(config: SetupConfig, prompt: str) -> list[str]:
+def build_claude_cli_args(
+    config: SetupConfig,
+    prompt: str,
+    *,
+    materialized_dir: Path | None = None,
+) -> list[str]:
     """Build headless claude CLI arguments for a SetupConfig."""
     full_prompt = f"{config.prompt_prefix}{prompt}" if config.prompt_prefix else prompt
+    setting_sources = config.setting_sources if config.setting_sources is not None else ""
     args = [
         "claude",
         "-p",
@@ -200,17 +237,31 @@ def build_claude_cli_args(config: SetupConfig, prompt: str) -> list[str]:
         "--output-format",
         "stream-json",
         "--verbose",
+        "--dangerously-skip-permissions",
         "--model",
         config.model,
         "--effort",
         config.reasoning_effort,
         "--max-turns",
         str(config.max_turns),
+        "--setting-sources",
+        setting_sources,
     ]
     if config.built_in_tools is not None:
         args.extend(["--tools", ",".join(config.built_in_tools)])
     if config.mcp_servers == "none":
         args.extend(["--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config"])
-    if config.setting_sources is not None:
-        args.extend(["--setting-sources", config.setting_sources])
+    if materialized_dir is not None:
+        plugin_dir = materialized_dir / "plugin"
+        if (plugin_dir / ".claude-plugin" / "plugin.json").is_file() and (
+            config.enabled_hooks or config.enabled_skills
+        ):
+            args.extend(["--plugin-dir", str(plugin_dir)])
+        for plugin_name in config.enabled_plugins:
+            sibling_dir = materialized_dir / "plugins" / plugin_name
+            if sibling_dir.is_dir():
+                args.extend(["--plugin-dir", str(sibling_dir)])
+        rules_prompt = materialized_dir / "rules_prompt.md"
+        if rules_prompt.is_file():
+            args.extend(["--append-system-prompt-file", str(rules_prompt)])
     return args

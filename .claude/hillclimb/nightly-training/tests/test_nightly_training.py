@@ -18,11 +18,21 @@ if str(NIGHTLY_ROOT) not in sys.path:
 from holdout_runner import run_holdout_evaluation
 from paired_stats import evaluate_holdout_target, evaluate_pair, exact_mcnemar_two_sided_p
 from grader import grade_patch, verify_task_oracle
-from models import SetupConfig, TaskSpec, TrialOutcome
+from models import ReactionHypothesis, SetupConfig, TaskSpec, TrialOutcome
 from nightly_loop import (
+    BudgetCapReachedError,
+    ClaudeCodeExecutor,
     QuotaExhaustedError,
+    generate_search_proposals,
+    load_reactions,
     load_train_tasks,
+    main as nightly_main,
     parse_stream_json_usage,
+    pause_loop,
+    read_pause_state,
+    record_reaction,
+    resume_loop,
+    run_baseline_only,
     run_nightly_session,
 )
 from pricing import price_tokens, summarize_token_reduction_dollars
@@ -276,12 +286,30 @@ def test_nightly_loop_resumes_after_quota_and_respects_holdout_firewall(tmp_path
 
     state_dir = tmp_path / "state"
     exec1 = FakeExecutor(quota_after=10)
-    res1 = run_nightly_session(REPO_ROOT, train_dir, state_dir, exec1, pairs_per_verdict=20, min_pairs=20, max_verdicts=2)
+    res1 = run_nightly_session(
+        REPO_ROOT,
+        train_dir,
+        state_dir,
+        exec1,
+        pairs_per_verdict=20,
+        min_pairs=20,
+        max_verdicts=2,
+        max_spend_per_account_usd=None,
+    )
     assert res1["paused_for_quota"] is True
     assert exec1.calls == 10
 
     exec2 = FakeExecutor(quota_after=None)
-    res2 = run_nightly_session(REPO_ROOT, train_dir, state_dir, exec2, pairs_per_verdict=20, min_pairs=20, max_verdicts=2)
+    res2 = run_nightly_session(
+        REPO_ROOT,
+        train_dir,
+        state_dir,
+        exec2,
+        pairs_per_verdict=20,
+        min_pairs=20,
+        max_verdicts=2,
+        max_spend_per_account_usd=None,
+    )
     assert res2["paused_for_quota"] is False
     assert res2["verdicts_completed"] == 2
     assert (state_dir / "decision.tsv").is_file()
@@ -392,5 +420,255 @@ def test_all_text_subprocesses_specify_utf8_encoding() -> None:
                     assert isinstance(enc, ast.Constant) and enc.value == "utf-8", (
                         f"{py_file.name}:{node.lineno} calls subprocess.run(text=True) without encoding='utf-8'"
                     )
+
+
+def test_lf_patches_and_single_workspace_oracle(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path)
+    out_dir = tmp_path / "sealed"
+    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+
+    for split_vault, tid in (
+        (out_dir / "grader_vault" / "train", "pr-101"),
+        (out_dir / "holdout_vault", "pr-202"),
+    ):
+        test_bytes = (split_vault / tid / "test.patch").read_bytes()
+        gold_bytes = (split_vault / tid / "gold.patch").read_bytes()
+        assert b"\r\n" not in test_bytes
+        assert b"\r\n" not in gold_bytes
+
+    train_spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
+    oracle = verify_task_oracle(repo, out_dir / "grader_vault" / "train", train_spec)
+    assert oracle["certified"] is True
+    assert oracle["fail_at_base"] is True
+    assert oracle["pass_at_gold"] is True
+
+
+def test_materialized_plugin_and_cli_args(tmp_path: Path) -> None:
+    inv = discover_inventory(REPO_ROOT)
+    default_cfg = current_default_setup(REPO_ROOT)
+    bare_cfg = bare_install_setup()
+    assert default_cfg.model == "opus"
+    assert bare_cfg.model == "opus"
+
+    candidate = SetupConfig(
+        name="candidate-hermetic",
+        model="sonnet",
+        reasoning_effort="medium",
+        built_in_tools=("Read", "Edit", "Bash"),
+        mcp_servers="none",
+        enabled_hooks=(inv["hooks"][0],),
+        enabled_rules=(inv["rules"][0],),
+        enabled_skills=(inv["skills"][0],),
+        enabled_plugins=("lean-start",),
+    )
+    mat_dir = materialize_setup(REPO_ROOT, candidate, tmp_path / "mat")
+    assert (mat_dir / "plugin" / ".claude-plugin" / "plugin.json").is_file()
+    assert (mat_dir / "plugin" / "hooks" / "hooks.json").is_file()
+    assert (mat_dir / "plugin" / "skills" / inv["skills"][0] / "SKILL.md").is_file()
+    rules_prompt = mat_dir / "rules_prompt.md"
+    assert rules_prompt.is_file()
+    assert f"# Rule: {inv['rules'][0]}" in rules_prompt.read_text(encoding="utf-8")
+
+    cli = build_claude_cli_args(candidate, "fix bug", materialized_dir=mat_dir)
+    assert "--dangerously-skip-permissions" in cli
+    ss_idx = cli.index("--setting-sources")
+    assert cli[ss_idx + 1] == ""
+    assert "--plugin-dir" in cli
+    assert str(mat_dir / "plugin") in cli
+    assert str(mat_dir / "plugins" / "lean-start") in cli
+    assert "--append-system-prompt-file" in cli
+    assert str(rules_prompt) in cli
+
+
+def test_pricing_aliases_and_5_6_models() -> None:
+    for model_id in ("opus", "sonnet", "haiku", "fable", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-6"):
+        cost = price_tokens(model_id, 1000, 1000, 1000, 1000)
+        assert cost.total_usd > Decimal("0")
+
+
+def test_account_broker_command_and_report_parsing(tmp_path: Path) -> None:
+    repo = _build_synthetic_repo(tmp_path)
+    out_dir = tmp_path / "sealed"
+    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+    spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
+    setup = bare_install_setup(model="sonnet", reasoning_effort="medium")
+
+    capture_path = tmp_path / "broker-capture.json"
+    fake_broker = tmp_path / "fake_broker.py"
+    fake_broker.write_text(
+        "\n".join(
+            [
+                "import json, os, sys",
+                "from pathlib import Path",
+                "argv = sys.argv[1:]",
+                "report_idx = argv.index('--report') + 1",
+                "report_path = Path(argv[report_idx])",
+                f"Path({str(capture_path)!r}).write_text(json.dumps({{'argv': argv, 'has_claude_config_dir': 'CLAUDE_CONFIG_DIR' in os.environ}}), encoding='utf-8')",
+                "if os.environ.get('FAKE_BROKER_WAIT') == '1':",
+                "    report_path.write_text(json.dumps({'status': 'wait', 'events': []}), encoding='utf-8')",
+                "    raise SystemExit(3)",
+                "Path('calc.py').write_text('def add(a, b):\\n    return a + b\\n', encoding='utf-8')",
+                "report_path.write_text(json.dumps({'status': 'served', 'events': [{'type': 'pick', 'decision': {'account': 'acct-alpha'}}]}), encoding='utf-8')",
+                "print(json.dumps({'type': 'assistant', 'message': {'id': 'm1', 'model': 'claude-sonnet-5-6', 'usage': {'input_tokens': 100, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0, 'output_tokens': 50}}}))",
+                "print(json.dumps({'type': 'result', 'subtype': 'success'}))",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    executor = ClaudeCodeExecutor(
+        repo,
+        out_dir / "grader_vault" / "train",
+        account_broker_script=fake_broker,
+    )
+    outcome = executor.run_task(spec, setup)
+    assert outcome.passed is True
+    assert outcome.account_name == "acct-alpha"
+    assert outcome.cost_usd > Decimal("0")
+
+    captured = json.loads(capture_path.read_text(encoding="utf-8"))
+    assert captured["argv"][:4] == ["run", "--product", "claude", "--report"]
+    assert "--" in captured["argv"]
+    assert captured["has_claude_config_dir"] is False
+
+    old_val = os.environ.get("FAKE_BROKER_WAIT")
+    os.environ["FAKE_BROKER_WAIT"] = "1"
+    try:
+        with pytest.raises(QuotaExhaustedError):
+            executor.run_task(spec, setup)
+    finally:
+        if old_val is None:
+            os.environ.pop("FAKE_BROKER_WAIT", None)
+        else:
+            os.environ["FAKE_BROKER_WAIT"] = old_val
+
+
+def test_max_pass_rate_drop_defaults_to_zero() -> None:
+    base = [
+        TrialOutcome(f"t-{i}", "base", "b1", "opus", i < 16, Decimal("1.00"), 0, 0, 0, 0, 5, 1.0, "success")
+        for i in range(20)
+    ]
+    cand_one_fewer = [
+        TrialOutcome(f"t-{i}", "cand", "c1", "sonnet", i < 15, Decimal("0.10"), 0, 0, 0, 0, 4, 0.8, "success")
+        for i in range(20)
+    ]
+    verdict = evaluate_pair(base, cand_one_fewer, min_pairs=20)
+    assert verdict.verdict == "revert"
+    assert verdict.pass_rate_delta < 0
+
+
+def test_pause_resume_spend_cap_and_reaction_hypotheses(tmp_path: Path) -> None:
+    train_dir = tmp_path / "train_tasks"
+    train_dir.mkdir()
+    task_ids = [f"pr-{2000 + i}" for i in range(6)]
+    for tid in task_ids:
+        spec = TaskSpec(tid, int(tid.split("-")[1]), "2026-12-01T00:00:00Z", "train", "a" * 40, "fix", "pytest", ("x.py",))
+        (train_dir / tid).mkdir()
+        (train_dir / tid / "task.json").write_text(json.dumps(spec.to_dict()), encoding="utf-8")
+    (train_dir / "manifest.json").write_text(
+        json.dumps({"split": "train", "count": len(task_ids), "task_ids": task_ids}),
+        encoding="utf-8",
+    )
+
+    state_dir = tmp_path / "state"
+    pause_info = pause_loop(state_dir, reason="maintenance window")
+    assert read_pause_state(state_dir)["reason"] == "maintenance window"
+    assert pause_info["paused_at"]
+
+    class CountingExecutor:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def run_task(self, task: TaskSpec, setup: SetupConfig) -> TrialOutcome:
+            self.calls += 1
+            return TrialOutcome(
+                task_id=task.task_id,
+                setup_name=setup.name,
+                setup_digest=setup.config_digest,
+                model=setup.model,
+                passed=True,
+                cost_usd=Decimal("0.75"),
+                uncached_input_tokens=100,
+                cache_write_tokens=0,
+                cache_read_tokens=0,
+                output_tokens=100,
+                requests=2,
+                duration_seconds=0.5,
+                terminal_status="success",
+                account_name="acct-1",
+            )
+
+    exec_paused = CountingExecutor()
+    paused_res = run_nightly_session(REPO_ROOT, train_dir, state_dir, exec_paused, pairs_per_verdict=4, min_pairs=4)
+    assert paused_res["paused"] is True
+    assert paused_res["verdicts_completed"] == 0
+    assert exec_paused.calls == 0
+
+    assert resume_loop(state_dir) is True
+    assert read_pause_state(state_dir) is None
+    assert resume_loop(state_dir) is False
+
+    exec_budget = CountingExecutor()
+    budget_res = run_nightly_session(
+        REPO_ROOT,
+        train_dir,
+        state_dir,
+        exec_budget,
+        pairs_per_verdict=6,
+        min_pairs=4,
+        max_spend_per_account_usd=Decimal("1.50"),
+    )
+    assert budget_res["paused_for_budget"] is True
+    assert exec_budget.calls == 2
+    assert "paused-budget" in (state_dir / "decision.tsv").read_text(encoding="utf-8")
+
+    baseline_res = run_baseline_only(
+        REPO_ROOT,
+        train_dir,
+        tmp_path / "baseline-state",
+        CountingExecutor(),
+        pairs_per_verdict=2,
+        max_spend_per_account_usd=Decimal("5.00"),
+    )
+    assert baseline_res["tasks_evaluated"] == 2
+    assert baseline_res["passes"] == 2
+
+    inv = discover_inventory(REPO_ROOT)
+    incumbent = current_default_setup(REPO_ROOT)
+    reaction = record_reaction(
+        state_dir,
+        note="Drop noisy hook first",
+        drop_hooks=(inv["hooks"][0],),
+    )
+    loaded = load_reactions(state_dir)
+    assert len(loaded) == 1
+    assert loaded[0] == ReactionHypothesis.from_dict(reaction.to_dict())
+
+    proposals = generate_search_proposals(incumbent, reactions=loaded)
+    assert proposals[0].phase == "reaction-hypothesis"
+    assert proposals[0].hypothesis == "Drop noisy hook first"
+    assert inv["hooks"][0] not in proposals[0].setup.enabled_hooks
+
+    cli_state = tmp_path / "cli-state"
+    assert nightly_main(["--state-dir", str(cli_state), "--pause", "--reaction-note", "cli pause"]) == 0
+    assert read_pause_state(cli_state)["reason"] == "cli pause"
+    assert nightly_main(["--state-dir", str(cli_state), "--status"]) == 0
+    assert nightly_main(["--state-dir", str(cli_state), "--resume"]) == 0
+    assert read_pause_state(cli_state) is None
+    assert nightly_main(
+        [
+            "--state-dir",
+            str(cli_state),
+            "--add-reaction",
+            "--reaction-note",
+            "try dropping rule",
+            "--drop-rule",
+            inv["rules"][0],
+        ]
+    ) == 0
+    assert len(load_reactions(cli_state)) == 1
+    assert issubclass(BudgetCapReachedError, QuotaExhaustedError)
 
 

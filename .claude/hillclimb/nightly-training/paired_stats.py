@@ -66,7 +66,7 @@ def evaluate_pair(
     candidate_outcomes: Sequence[TrialOutcome],
     *,
     min_pairs: int = 20,
-    max_pass_rate_drop: float = 0.02,
+    max_pass_rate_drop: float = 0.0,
     min_gain_ratio: Decimal = Decimal("1.05"),
     bootstrap_resamples: int = 2000,
     seed: int = 20261229,

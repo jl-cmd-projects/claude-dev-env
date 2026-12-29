@@ -4,6 +4,9 @@ param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path,
 
     [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Status')]
+    [Parameter(ParameterSetName = 'Pause')]
+    [Parameter(ParameterSetName = 'Resume')]
     [string]$DataDir = (Join-Path $HOME 'cde-nightly-training'),
 
     [Parameter(ParameterSetName = 'Install')]
@@ -16,34 +19,139 @@ param(
     [int]$MaxVerdicts = 2,
 
     [Parameter(ParameterSetName = 'Install')]
-    [string]$DockerImage = 'cde-sealed-task:latest',
+    [string]$MaxSpendPerAccountUsd = '2.00',
+
+    [Parameter(ParameterSetName = 'Install')]
+    [string]$DockerImage = '',
 
     [Parameter(ParameterSetName = 'Status', Mandatory = $true)]
     [switch]$Status,
 
     [Parameter(ParameterSetName = 'Remove', Mandatory = $true)]
-    [switch]$Remove
+    [switch]$Remove,
+
+    [Parameter(ParameterSetName = 'Pause', Mandatory = $true)]
+    [switch]$Pause,
+
+    [Parameter(ParameterSetName = 'Pause')]
+    [string]$Reason = 'paused by user',
+
+    [Parameter(ParameterSetName = 'Resume', Mandatory = $true)]
+    [switch]$Resume,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Remove')]
+    [switch]$NoElevate
 )
 
 $ErrorActionPreference = 'Stop'
 $TaskName = 'ClaudeDevEnv-NightlySetupTraining'
+$StateDir = Join-Path $DataDir 'nightly-state'
+$PauseFile = Join-Path $StateDir 'PAUSE'
+
+function Test-IsAdministrator {
+    $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $Principal = [Security.Principal.WindowsPrincipal]::new($Identity)
+    return $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Invoke-ElevatedSelf {
+    param(
+        [hashtable]$BoundParams
+    )
+    $ShellCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+    if (-not $ShellCmd) {
+        $ShellCmd = Get-Command powershell.exe -ErrorAction Stop
+    }
+    $ArgTokens = @(
+        '-NoProfile'
+        '-ExecutionPolicy'
+        'Bypass'
+        '-File'
+        """$PSCommandPath"""
+    )
+    foreach ($Entry in $BoundParams.GetEnumerator()) {
+        $Key = $Entry.Key
+        $Val = $Entry.Value
+        if ($Key -eq 'NoElevate') {
+            continue
+        }
+        if ($Val -is [switch]) {
+            if ($Val.IsPresent) {
+                $ArgTokens += "-$Key"
+            }
+        } else {
+            $Escaped = ([string]$Val).Replace('"', '\"')
+            $ArgTokens += "-$Key"
+            $ArgTokens += """$Escaped"""
+        }
+    }
+    $ArgTokens += '-NoElevate'
+    $Proc = Start-Process -FilePath $ShellCmd.Source -ArgumentList $ArgTokens -Verb RunAs -Wait -PassThru
+    exit $Proc.ExitCode
+}
+
+if ($Pause) {
+    New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+    $Payload = [ordered]@{
+        paused_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        reason    = if ([string]::IsNullOrWhiteSpace($Reason)) { 'paused by user' } else { $Reason.Trim() }
+    } | ConvertTo-Json -Depth 3
+    Set-Content -Path $PauseFile -Value $Payload -Encoding utf8NoBOM
+    Write-Output "Paused nightly training in $PauseFile ($Reason)."
+    exit 0
+}
+
+if ($Resume) {
+    if (Test-Path -LiteralPath $PauseFile) {
+        Remove-Item -LiteralPath $PauseFile -Force
+        Write-Output "Resumed nightly training (removed $PauseFile)."
+    } else {
+        Write-Output "Nightly training is not paused."
+    }
+    exit 0
+}
 
 if ($Status) {
+    $IsPaused = Test-Path -LiteralPath $PauseFile
+    $PauseReason = ''
+    if ($IsPaused) {
+        try {
+            $PauseJson = Get-Content -LiteralPath $PauseFile -Raw | ConvertFrom-Json
+            $PauseReason = [string]$PauseJson.reason
+        } catch {
+            $PauseReason = (Get-Content -LiteralPath $PauseFile -Raw).Trim()
+        }
+    }
     $Task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if (-not $Task) {
-        Write-Output "Task '$TaskName' is not registered."
+        [PSCustomObject]@{
+            TaskName    = $TaskName
+            Registered  = $false
+            Paused      = $IsPaused
+            PauseReason = $PauseReason
+            StateDir    = $StateDir
+        } | Format-List
         exit 0
     }
     $Info = Get-ScheduledTaskInfo -TaskName $TaskName
     [PSCustomObject]@{
         TaskName       = $TaskName
+        Registered     = $true
         State          = $Task.State
         PrincipalType  = $Task.Principal.LogonType
         LastRunTime    = $Info.LastRunTime
         LastTaskResult = $Info.LastTaskResult
         NextRunTime    = $Info.NextRunTime
+        Paused         = $IsPaused
+        PauseReason    = $PauseReason
+        StateDir       = $StateDir
     } | Format-List
     exit 0
+}
+
+if (-not (Test-IsAdministrator) -and -not $NoElevate) {
+    Invoke-ElevatedSelf -BoundParams $PSBoundParameters
 }
 
 if ($Remove) {
@@ -67,23 +175,25 @@ $NightlyScript = Join-Path $RepoRoot '.claude\hillclimb\nightly-training\nightly
 $BrokerScript = Join-Path $RepoRoot 'packages\claude-dev-env\scripts\account_broker.py'
 $TrainTasksDir = Join-Path $DataDir 'sealed-tasks\train_tasks'
 $TrainVaultDir = Join-Path $DataDir 'sealed-tasks\grader_vault\train'
-$StateDir = Join-Path $DataDir 'nightly-state'
 
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 
-$ArgList = @(
-    "--headless"
-    """$PythonPath"""
-    """$NightlyScript"""
-    "--repo-root ""$RepoRoot"""
-    "--train-tasks-dir ""$TrainTasksDir"""
-    "--train-vault-dir ""$TrainVaultDir"""
-    "--state-dir ""$StateDir"""
-    "--pairs-per-verdict $PairsPerVerdict"
-    "--max-verdicts $MaxVerdicts"
-    "--docker-image ""$DockerImage"""
-    "--account-broker ""$BrokerScript"""
-) -join ' '
+$ArgParts = [System.Collections.Generic.List[string]]::new()
+$ArgParts.Add('--headless')
+$ArgParts.Add("""$PythonPath""")
+$ArgParts.Add("""$NightlyScript""")
+$ArgParts.Add("--repo-root ""$RepoRoot""")
+$ArgParts.Add("--train-tasks-dir ""$TrainTasksDir""")
+$ArgParts.Add("--train-vault-dir ""$TrainVaultDir""")
+$ArgParts.Add("--state-dir ""$StateDir""")
+$ArgParts.Add("--pairs-per-verdict $PairsPerVerdict")
+$ArgParts.Add("--max-verdicts $MaxVerdicts")
+$ArgParts.Add("--max-spend-per-account-usd $MaxSpendPerAccountUsd")
+if (-not [string]::IsNullOrWhiteSpace($DockerImage)) {
+    $ArgParts.Add("--docker-image ""$DockerImage""")
+}
+$ArgParts.Add("--account-broker ""$BrokerScript""")
+$ArgList = $ArgParts -join ' '
 
 $Action = New-ScheduledTaskAction -Execute $ConhostPath -Argument $ArgList -WorkingDirectory $RepoRoot
 
@@ -109,5 +219,5 @@ try {
     $PrincipalKind = 'Interactive'
 }
 
-Write-Output "Registered '$TaskName' ($PrincipalKind principal, daily at $StartTime, state in $StateDir)."
-Write-Output "Teardown: Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false"
+Write-Output "Registered '$TaskName' ($PrincipalKind principal, daily at $StartTime, cap `$$MaxSpendPerAccountUsd/account, state in $StateDir)."
+Write-Output "Teardown: pwsh -File `"$PSCommandPath`" -Remove"

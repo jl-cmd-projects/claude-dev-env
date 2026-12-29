@@ -1,60 +1,88 @@
 # Nightly setup training loop
 
-This directory contains the nightly training loop for `claude-dev-env`. It converts merged fix pull requests into sealed tasks with hidden tests, compares candidate setups in pairs by finished tasks per plan dollar, prunes hooks, rules, and skills that earn nothing, and checks the winner once against sealed holdout fixes merged after the cut-off date.
+This directory runs the nightly training loop for `claude-dev-env` on Windows 11 and Linux. It harvests merged fix pull requests into sealed tasks with hidden tests, compares candidate setups in pairs by plan dollars per passed task without dropping pass rate, prunes hooks, rules, and skills that earn nothing, and verifies winners once against sealed holdout fixes merged after the cut-off date.
 
 ## Goal and metric
 
-Primary metric: finished tasks per plan dollar (`passes / total_usd`), where a task finishes only when the original pull request's hidden tests pass in a separate grader.
+Primary metric: lower plan dollars per passed task (`total_usd / passes`, reported alongside `passes / total_usd`) with pass rate at or above baseline (`max_pass_rate_drop = 0.0`). A task passes only when the original pull request's hidden tests pass in a separate grader.
 
-Final holdout predicate: on fixes merged on or after the cut-off date, the winning setup finishes at least as many tasks as `current-default` at no more than a quarter of the dollar cost per finished task (at least 4x finished tasks per plan dollar).
+Final holdout predicate: on unseen fixes merged on or after the cut-off date, the winning setup passes at least as many tasks as `current-default` at no more than a quarter of the dollar cost per passed task.
 
 ## Components
 
-- `models.py`: immutable records for `TaskSpec`, `HiddenTestBundle`, `SetupConfig`, `TrialOutcome`, and `PairedVerdict`.
-- `task_harvester.py`: harvests merged fix commits that change both production code and tests, sanitizes prompts, and writes `train_tasks/` + `grader_vault/train/` for pre-cutoff fixes and `holdout_vault/` for post-cutoff fixes.
-- `pricing.py`: prices uncached input, cache write, cache read, and output tokens in exact `Decimal` plan dollars. Includes `--reprice-token-reduction` to re-price committed trials in `.claude/hillclimb/token-reduction/`.
-- `setup_config.py`: enumerates all hooks, rules, skills, and local plugins in `claude-dev-env`, defines the `current-default` and `bare-install` baselines, and materializes any candidate into an isolated `CLAUDE_CONFIG_DIR`.
-- `sandbox.py` and `docker/Dockerfile.task`: builds single-commit workspaces from `git archive <base_commit>` with no remotes or future commits and runs commands inside `--network=none` Docker containers.
-- `grader.py`: digest-verifies hidden `test.patch` and `gold.patch` from the separate vault, applies only the submitted `production_paths` diff plus `test.patch`, runs the hidden test commands, and certifies tasks (`fail_at_base` and `pass_at_gold`).
-- `paired_stats.py`: computes paired tasks-per-dollar gain, exact two-sided McNemar p-value, 95% paired bootstrap confidence intervals, and `keep` / `revert` / `inconclusive` verdicts.
-- `nightly_loop.py`: runs quota-bounded nightly sessions (default 2 verdicts per night, 200 interleaved pairs per verdict), resumes from `trials.jsonl` after quota pauses, and logs every decision to `decision.tsv`.
-- `holdout_runner.py`: one-way holdout runner that reads only `holdout_vault/` and checks the final 4x predicate against both `current-default` and `bare-install`.
+- `models.py`: immutable records for `TaskSpec`, `HiddenTestBundle`, `SetupConfig`, `TrialOutcome`, `ReactionHypothesis`, and `PairedVerdict`.
+- `task_harvester.py`: harvests merged fix commits that change both production code and tests, sanitizes prompts, and writes LF-normalized `test.patch` and `gold.patch` into `train_tasks/` + `grader_vault/train/` and `holdout_vault/`.
+- `pricing.py`: prices uncached input, cache write, cache read, and output tokens in exact `Decimal` plan dollars for model aliases (`opus`, `sonnet`, `haiku`, `fable`) and versioned IDs.
+- `setup_config.py`: enumerates hooks, rules, skills, and local plugins in `claude-dev-env`, defines `current-default` and `bare-install` baselines (default model `opus`), materializes isolated candidate plugin directories and `rules_prompt.md`, and builds `--setting-sources ""` Claude CLI invocations.
+- `sandbox.py` and `docker/Dockerfile.task`: exports single-commit workspaces from `git archive <base_commit>` with no remotes or future commits and optionally runs grading inside `--network=none` Docker containers.
+- `grader.py`: digest-verifies hidden patches, pipes raw UTF-8 LF bytes to `git apply --whitespace=nowarn -`, resolves `python3` to `sys.executable` for local Windows runs, and certifies tasks in a single checkout (`fail_at_base` then `pass_at_gold`).
+- `paired_stats.py`: computes paired tasks-per-dollar gain, exact two-sided McNemar p-value, 95% paired bootstrap confidence intervals, and `keep` / `revert` / `inconclusive` verdicts with `max_pass_rate_drop = 0.0`.
+- `nightly_loop.py`: runs quota-aware, spend-capped nightly sessions via `account_broker.py`, supports pause/resume sentinels, baseline-only runs, and user reaction hypotheses queued ahead of the default sweep, and logs every decision to `decision.tsv`.
+- `holdout_runner.py`: one-way holdout evaluator that reads only `holdout_vault/` and checks the final target against `current-default` and `bare-install`.
+- `Install-NightlyTrainingTask.ps1`: Windows 11 Task Scheduler helper. Runs `-Status`, `-Pause`, and `-Resume` unprivileged and spawns a UAC prompt only for `-Install` and `-Remove`.
 
-## Usage
+## Windows 11 usage
 
-1. Build the offline task container image:
+1. Harvest and certify sealed train and holdout tasks:
 
-	docker build -t cde-sealed-task:latest -f .claude/hillclimb/nightly-training/docker/Dockerfile.task .
+```powershell
+python .claude/hillclimb/nightly-training/setup_host.py `
+  --repo-root . `
+  --data-dir "$HOME\cde-nightly-training" `
+  --cutoff-date 2026-12-18T00:00:00Z `
+  --skip-docker
+```
 
-2. Harvest 300+ merged fix pull requests into sealed train and holdout vaults (keep `holdout_vault` outside the training agent's directory):
+2. Run one baseline-only live check through `account_broker.py`:
 
-	PYTHONPATH=.claude/hillclimb/nightly-training python3 .claude/hillclimb/nightly-training/task_harvester.py \
-		--repo-root . \
-		--out-dir /var/tmp/cde-sealed-tasks \
-		--cutoff-date 2026-12-18T00:00:00Z
+```powershell
+python .claude/hillclimb/nightly-training/nightly_loop.py `
+  --repo-root . `
+  --train-tasks-dir "$HOME\cde-nightly-training\sealed-tasks\train_tasks" `
+  --train-vault-dir "$HOME\cde-nightly-training\sealed-tasks\grader_vault\train" `
+  --state-dir "$HOME\cde-nightly-training\nightly-state" `
+  --baseline-only `
+  --pairs-per-verdict 1 `
+  --max-spend-per-account-usd 2.00 `
+  --account-broker packages/claude-dev-env/scripts/account_broker.py
+```
 
-3. Run one quota-bounded nightly training session (repeatable via cron or Task Scheduler):
+3. Install the nightly 2:00 AM scheduled task (prompts for UAC only on install or remove):
 
-	PYTHONPATH=.claude/hillclimb/nightly-training python3 .claude/hillclimb/nightly-training/nightly_loop.py \
-		--repo-root . \
-		--train-tasks-dir /var/tmp/cde-sealed-tasks/train_tasks \
-		--train-vault-dir /var/tmp/cde-sealed-tasks/grader_vault/train \
-		--state-dir /var/tmp/cde-nightly-state \
-		--pairs-per-verdict 200 \
-		--max-verdicts 2 \
-		--docker-image cde-sealed-task:latest \
-		--account-broker packages/claude-dev-env/scripts/account_broker.py
+```powershell
+pwsh -File .claude/hillclimb/nightly-training/Install-NightlyTrainingTask.ps1 `
+  -DataDir "$HOME\cde-nightly-training" `
+  -StartTime 02:00 `
+  -MaxSpendPerAccountUsd 2.00
+```
 
-4. Run the one-way final check on the sealed holdout vault once training converges:
+4. Check status, pause, resume, or log a reaction hypothesis (all run unprivileged):
 
-	PYTHONPATH=.claude/hillclimb/nightly-training python3 .claude/hillclimb/nightly-training/holdout_runner.py \
-		--repo-root . \
-		--holdout-vault-dir /var/tmp/cde-sealed-tasks/holdout_vault \
-		--candidate-config /var/tmp/cde-nightly-state/incumbent.json \
-		--out-dir /var/tmp/cde-holdout-report \
-		--docker-image cde-sealed-task:latest \
-		--account-broker packages/claude-dev-env/scripts/account_broker.py
+```powershell
+pwsh -File .claude/hillclimb/nightly-training/Install-NightlyTrainingTask.ps1 -Status
+pwsh -File .claude/hillclimb/nightly-training/Install-NightlyTrainingTask.ps1 -Pause -Reason "pausing during release week"
+pwsh -File .claude/hillclimb/nightly-training/Install-NightlyTrainingTask.ps1 -Resume
 
-5. Run the test suite:
+python .claude/hillclimb/nightly-training/nightly_loop.py `
+  --state-dir "$HOME\cde-nightly-training\nightly-state" `
+  --add-reaction `
+  --reaction-note "Drop verbose rule to cut prompt tokens" `
+  --drop-rule some-rule.md
+```
 
-	python3 -m pytest -q -p no:cacheprovider .claude/hillclimb/nightly-training/tests
+5. Run the one-way sealed holdout check once training converges:
+
+```powershell
+python .claude/hillclimb/nightly-training/holdout_runner.py `
+  --repo-root . `
+  --holdout-vault-dir "$HOME\cde-nightly-training\sealed-tasks\holdout_vault" `
+  --candidate-config "$HOME\cde-nightly-training\nightly-state\incumbent.json" `
+  --out-dir "$HOME\cde-nightly-training\holdout-report" `
+  --account-broker packages/claude-dev-env/scripts/account_broker.py
+```
+
+6. Run the test suite:
+
+```powershell
+python -m pytest -q -p no:cacheprovider .claude/hillclimb/nightly-training/tests
+```

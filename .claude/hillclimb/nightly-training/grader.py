@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,17 +47,96 @@ def load_hidden_bundle(vault_dir: Path, task_id: str) -> tuple[HiddenTestBundle,
 def _apply_patch(workspace: Path, patch_text: str) -> tuple[bool, str]:
     if not patch_text.strip():
         return True, ""
+    patch_bytes = patch_text.encode("utf-8")
     result = subprocess.run(
         ["git", "apply", "--whitespace=nowarn", "-"],
         cwd=workspace,
-        input=patch_text,
+        input=patch_bytes,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        text=False,
         check=False,
     )
-    return result.returncode == 0, (result.stderr or "").strip()
+    if result.returncode != 0:
+        fallback = subprocess.run(
+            ["git", "apply", "--whitespace=nowarn", "--ignore-whitespace", "-"],
+            cwd=workspace,
+            input=patch_bytes,
+            capture_output=True,
+            text=False,
+            check=False,
+        )
+        if fallback.returncode == 0:
+            return True, ""
+    stderr_text = (result.stderr or b"").decode("utf-8", errors="replace").strip()
+    return result.returncode == 0, stderr_text
+
+
+def _resolve_local_command(cmd: tuple[str, ...]) -> list[str]:
+    resolved = list(cmd)
+    if resolved and resolved[0] == "python3":
+        resolved[0] = sys.executable
+    return resolved
+
+
+def _run_hidden_commands(
+    workspace: Path,
+    task: TaskSpec,
+    hidden: HiddenTestBundle,
+    *,
+    docker_image: str | None = None,
+    timeout_seconds: int = 120,
+) -> GradeResult:
+    env = build_offline_env({"PYTHONPATH": str(workspace)})
+    for cmd in hidden.test_commands:
+        try:
+            if docker_image:
+                completed = run_in_docker_sandbox(
+                    docker_image,
+                    workspace,
+                    list(cmd),
+                    timeout_seconds=timeout_seconds,
+                    env={"PYTHONPATH": "/workspace", "PYTHONDONTWRITEBYTECODE": "1"},
+                )
+            else:
+                completed = subprocess.run(
+                    _resolve_local_command(cmd),
+                    cwd=workspace,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_seconds,
+                    check=False,
+                )
+        except subprocess.TimeoutExpired:
+            return GradeResult(
+                task_id=task.task_id,
+                passed=False,
+                exit_code=124,
+                failed_command=cmd,
+                stderr_tail="timed out",
+                reason=f"hidden test command timed out after {timeout_seconds}s",
+            )
+        if completed.returncode != 0:
+            combined = ((completed.stdout or "") + "\n" + (completed.stderr or "")).strip()
+            return GradeResult(
+                task_id=task.task_id,
+                passed=False,
+                exit_code=completed.returncode,
+                failed_command=cmd,
+                stderr_tail=combined[-500:],
+                reason="hidden tests failed",
+            )
+
+    return GradeResult(
+        task_id=task.task_id,
+        passed=True,
+        exit_code=0,
+        failed_command=None,
+        stderr_tail="",
+        reason="all hidden tests passed",
+    )
 
 
 def grade_patch(
@@ -97,57 +177,13 @@ def grade_patch(
                 reason="hidden test.patch failed to apply",
             )
 
-        env = build_offline_env({"PYTHONPATH": str(workspace)})
-        for cmd in hidden.test_commands:
-            try:
-                if docker_image:
-                    completed = run_in_docker_sandbox(
-                        docker_image,
-                        workspace,
-                        list(cmd),
-                        timeout_seconds=timeout_seconds,
-                        env={"PYTHONPATH": "/workspace", "PYTHONDONTWRITEBYTECODE": "1"},
-                    )
-                else:
-                    completed = subprocess.run(
-                        list(cmd),
-                        cwd=workspace,
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=timeout_seconds,
-                        check=False,
-                    )
-            except subprocess.TimeoutExpired:
-                return GradeResult(
-                    task_id=task.task_id,
-                    passed=False,
-                    exit_code=124,
-                    failed_command=cmd,
-                    stderr_tail="timed out",
-                    reason=f"hidden test command timed out after {timeout_seconds}s",
-                )
-            if completed.returncode != 0:
-                combined = ((completed.stdout or "") + "\n" + (completed.stderr or "")).strip()
-                return GradeResult(
-                    task_id=task.task_id,
-                    passed=False,
-                    exit_code=completed.returncode,
-                    failed_command=cmd,
-                    stderr_tail=combined[-500:],
-                    reason="hidden tests failed",
-                )
-
-    return GradeResult(
-        task_id=task.task_id,
-        passed=True,
-        exit_code=0,
-        failed_command=None,
-        stderr_tail="",
-        reason="all hidden tests passed",
-    )
+        return _run_hidden_commands(
+            workspace,
+            task,
+            hidden,
+            docker_image=docker_image,
+            timeout_seconds=timeout_seconds,
+        )
 
 
 def verify_task_oracle(
@@ -159,23 +195,50 @@ def verify_task_oracle(
     timeout_seconds: int = 120,
 ) -> dict[str, object]:
     """Prove that hidden tests fail at base_commit and pass with gold.patch."""
-    hidden, _, gold_patch = load_hidden_bundle(vault_dir, task.task_id)
-    base_grade = grade_patch(
-        repo_root,
-        vault_dir,
-        task,
-        production_patch="",
-        docker_image=docker_image,
-        timeout_seconds=timeout_seconds,
-    )
-    gold_grade = grade_patch(
-        repo_root,
-        vault_dir,
-        task,
-        production_patch=gold_patch,
-        docker_image=docker_image,
-        timeout_seconds=timeout_seconds,
-    )
+    hidden, test_patch, gold_patch = load_hidden_bundle(vault_dir, task.task_id)
+
+    with tempfile.TemporaryDirectory(prefix=f"oracle-{task.task_id}-") as tmp:
+        workspace = Path(tmp) / "repo"
+        materialize_clean_workspace(repo_root, task.base_commit, workspace, init_git=False)
+
+        ok_test, err_test = _apply_patch(workspace, test_patch)
+        if not ok_test:
+            base_grade = GradeResult(
+                task_id=task.task_id,
+                passed=False,
+                exit_code=3,
+                failed_command=None,
+                stderr_tail=err_test[-500:],
+                reason="hidden test.patch failed to apply",
+            )
+            gold_grade = base_grade
+        else:
+            base_grade = _run_hidden_commands(
+                workspace,
+                task,
+                hidden,
+                docker_image=docker_image,
+                timeout_seconds=timeout_seconds,
+            )
+            ok_gold, err_gold = _apply_patch(workspace, gold_patch)
+            if not ok_gold:
+                gold_grade = GradeResult(
+                    task_id=task.task_id,
+                    passed=False,
+                    exit_code=2,
+                    failed_command=None,
+                    stderr_tail=err_gold[-500:],
+                    reason="production patch failed to apply",
+                )
+            else:
+                gold_grade = _run_hidden_commands(
+                    workspace,
+                    task,
+                    hidden,
+                    docker_image=docker_image,
+                    timeout_seconds=timeout_seconds,
+                )
+
     certified = (not base_grade.passed) and gold_grade.passed
 
     updated = HiddenTestBundle(

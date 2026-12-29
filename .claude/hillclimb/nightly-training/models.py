@@ -209,6 +209,7 @@ class TrialOutcome:
     duration_seconds: float
     terminal_status: str
     error_reason: str | None = None
+    account_name: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -226,11 +227,13 @@ class TrialOutcome:
             "duration_seconds": self.duration_seconds,
             "terminal_status": self.terminal_status,
             "error_reason": self.error_reason,
+            "account_name": self.account_name,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> TrialOutcome:
         raw_err = data.get("error_reason")
+        raw_account = data.get("account_name")
         return cls(
             task_id=str(data["task_id"]),
             setup_name=str(data["setup_name"]),
@@ -246,6 +249,51 @@ class TrialOutcome:
             duration_seconds=float(data["duration_seconds"]),
             terminal_status=str(data["terminal_status"]),
             error_reason=str(raw_err) if raw_err is not None else None,
+            account_name=str(raw_account) if raw_account is not None else None,
+        )
+
+
+@dataclass(frozen=True)
+class ReactionHypothesis:
+    """User reaction logged as a testable setup hypothesis for the training loop."""
+
+    reaction_id: str
+    created_at: str
+    note: str
+    drop_hooks: tuple[str, ...] = ()
+    drop_rules: tuple[str, ...] = ()
+    drop_skills: tuple[str, ...] = ()
+    drop_plugins: tuple[str, ...] = ()
+    model: str | None = None
+    reasoning_effort: ReasoningEffort | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "reaction_id": self.reaction_id,
+            "created_at": self.created_at,
+            "note": self.note,
+            "drop_hooks": list(self.drop_hooks),
+            "drop_rules": list(self.drop_rules),
+            "drop_skills": list(self.drop_skills),
+            "drop_plugins": list(self.drop_plugins),
+            "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, object]) -> ReactionHypothesis:
+        raw_model = data.get("model")
+        raw_effort = data.get("reasoning_effort")
+        return cls(
+            reaction_id=str(data["reaction_id"]),
+            created_at=str(data["created_at"]),
+            note=str(data["note"]),
+            drop_hooks=tuple(str(item) for item in data.get("drop_hooks", ())),
+            drop_rules=tuple(str(item) for item in data.get("drop_rules", ())),
+            drop_skills=tuple(str(item) for item in data.get("drop_skills", ())),
+            drop_plugins=tuple(str(item) for item in data.get("drop_plugins", ())),
+            model=str(raw_model) if raw_model is not None else None,
+            reasoning_effort=str(raw_effort) if raw_effort is not None else None,
         )
 
 
