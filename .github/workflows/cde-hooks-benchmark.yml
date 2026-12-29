@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'packages/claude-dev-env/go/**'
-      - 'packages/claude-dev-env/scripts/benchmark_cde_hooks.py'
       - '.github/workflows/cde-hooks-benchmark.yml'
   workflow_dispatch:
 
@@ -20,11 +19,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Run Go tests
+      - name: Run Go unit and end-to-end latency benchmark tests
         working-directory: packages/claude-dev-env/go
-        run: go test ./...
-      - name: Run daemon latency, attack-set, and honest-replay benchmark
-        run: python packages/claude-dev-env/scripts/benchmark_cde_hooks.py
+        run: go test -v ./...
