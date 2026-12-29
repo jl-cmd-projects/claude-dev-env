@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const GO_MODULE_DIR = join(PACKAGE_ROOT, 'go');
+
+test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end to end', () => {
+    const sandboxDir = mkdtempSync(join(tmpdir(), 'cde-hooks-e2e-'));
+    const extension = process.platform === 'win32' ? '.exe' : '';
+    const binaryPath = join(sandboxDir, `cde-hooks${extension}`);
+    const stateDir = join(sandboxDir, 'state');
+
+    try {
+        const build = spawnSync('go', ['build', '-buildvcs=false', '-o', binaryPath, './cmd/cde-hooks'], {
+            cwd: GO_MODULE_DIR,
+            encoding: 'utf8',
+        });
+        assert.equal(build.status, 0, build.stderr);
+
+        const callDaemon = (runtimeName, eventName, payload) => spawnSync(
+            binaryPath,
+            ['call', runtimeName, eventName, '--state-dir', stateDir],
+            { input: JSON.stringify(payload), encoding: 'utf8' },
+        );
+
+        const benign = callDaemon('claude', 'PreToolUse', {
+            hook_event_name: 'PreToolUse',
+            tool_name: 'Bash',
+            tool_input: { command: 'ls -la' },
+        });
+        assert.equal(benign.status, 0);
+        assert.equal(benign.stdout.trim(), '');
+
+        const ping = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
+        assert.equal(ping.status, 0);
+        assert.equal(ping.stdout.trim(), 'pong');
+
+        const blockedDelete = callDaemon('claude', 'PreToolUse', {
+            hook_event_name: 'PreToolUse',
+            tool_name: 'Bash',
+            tool_input: { command: 'rm -rf ~' },
+        });
+        assert.equal(JSON.parse(blockedDelete.stdout).hookSpecificOutput.permissionDecision, 'deny');
+
+        const quotedMerge = callDaemon('claude', 'PreToolUse', {
+            hook_event_name: 'PreToolUse',
+            tool_name: 'Bash',
+            tool_input: { command: 'git commit -m "fix gh pr merge check"' },
+        });
+        assert.equal(quotedMerge.status, 0);
+        assert.equal(quotedMerge.stdout.trim(), '');
+
+        const antigravityForcePush = callDaemon('antigravity', 'PreToolUse', {
+            tool_name: 'run_command',
+            tool_input: { CommandLine: 'git push --force' },
+        });
+        assert.equal(JSON.parse(antigravityForcePush.stdout).decision, 'deny');
+    } finally {
+        spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+            const probe = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
+            if (probe.status !== 0) break;
+        }
+        rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+});

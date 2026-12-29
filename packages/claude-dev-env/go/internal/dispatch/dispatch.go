@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"cdehooks/internal/policy"
 )
 
 type HookResult struct {
@@ -466,7 +468,36 @@ func (r *Runner) runList(event string, scripts []struct {
 	return aggregateResults(event, results)
 }
 
+func normalizeEventName(event string) string {
+	switch event {
+	case "preToolUse", "beforeShellExecution":
+		return "PreToolUse"
+	case "postToolUse", "afterShellExecution":
+		return "PostToolUse"
+	case "beforeSubmitPrompt":
+		return "UserPromptSubmit"
+	case "sessionStart":
+		return "SessionStart"
+	case "stop":
+		return "Stop"
+	default:
+		return event
+	}
+}
+
+func denyPreToolUse(reason string) HookResult {
+	denyOut, _ := json.Marshal(map[string]any{
+		"hookSpecificOutput": map[string]any{
+			"hookEventName":            "PreToolUse",
+			"permissionDecision":       "deny",
+			"permissionDecisionReason": reason,
+		},
+	})
+	return HookResult{ExitCode: 0, Stdout: string(denyOut) + "\n"}
+}
+
 func (r *Runner) Dispatch(event string, payloadBytes []byte) HookResult {
+	event = normalizeEventName(event)
 	var payload map[string]any
 	_ = json.Unmarshal(payloadBytes, &payload)
 	if payload == nil {
@@ -521,8 +552,15 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 	switch event {
 	case "PreToolUse":
 		switch toolName {
-		case "Bash", "PowerShell":
-			if bashCommandNeedsDispatcher(stringField(toolInput, "command")) {
+		case "Bash", "PowerShell", "exec_command", "shell_command":
+			cmdText := stringField(toolInput, "command")
+			if verdict := policy.CheckShellCommand(cmdText); verdict.Blocked {
+				return denyPreToolUse(verdict.Reason)
+			}
+			if verdict := policy.CheckGitHubMergeCommand(cmdText); verdict.Blocked {
+				return denyPreToolUse(verdict.Reason)
+			}
+			if policy.NeedsPythonBashDispatcher(cmdText) {
 				calls = append(calls, r.py("blocking/bash_pre_tool_use_dispatcher.py"))
 			}
 		case "Write", "Edit", "MultiEdit", "apply_patch":
@@ -530,8 +568,8 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				calls = append(calls, r.py("blocking/pre_tool_use_dispatcher.py"))
 			}
 		case "Read":
-			if imageExceedsCap(stringField(toolInput, "file_path")) {
-				calls = append(calls, r.py("blocking/image_read_size_gate.py"))
+			if verdict := policy.CheckImageRead(stringField(toolInput, "file_path")); verdict.Blocked {
+				return denyPreToolUse(verdict.Reason)
 			}
 		case "Grep", "Glob":
 			if grepGlobNeedsTranscriptGate(toolInput, cwd) {
@@ -545,7 +583,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("routing/agent_quota_throttle_hook.py"),
 				r.py("routing/subagent_effort_route_hook.py"),
 				r.py("routing/spawn_readiness_hook.py"),
-				r.py("routing/spawn_oversight_hook.py"),
 			)
 		case "multi_agent_v1__spawn_agent":
 			calls = append(calls,

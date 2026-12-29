@@ -1,0 +1,327 @@
+package daemon
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+)
+
+type Request struct {
+	Token     string            `json:"token,omitempty"`
+	Action    string            `json:"action,omitempty"`
+	Runtime   string            `json:"runtime,omitempty"`
+	Event     string            `json:"event,omitempty"`
+	Scope     string            `json:"scope,omitempty"`
+	ConfigDir string            `json:"config_dir,omitempty"`
+	HooksDir  string            `json:"hooks_dir,omitempty"`
+	Cwd       string            `json:"cwd,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Payload   json.RawMessage   `json:"payload,omitempty"`
+}
+
+type Response struct {
+	ExitCode int    `json:"exit_code"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+}
+
+type Endpoint struct {
+	Network string `json:"network"`
+	Address string `json:"address"`
+	Token   string `json:"token,omitempty"`
+	PID     int    `json:"pid"`
+}
+
+type Handler func(Request) Response
+
+type Server struct {
+	StateDir    string
+	UseTCP      bool
+	IdleTimeout time.Duration
+	Handler     Handler
+
+	mu       sync.Mutex
+	listener net.Listener
+	endpoint Endpoint
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	activity chan struct{}
+}
+
+func DefaultStateDir() string {
+	if env := os.Getenv("CDE_HOOKS_STATE_DIR"); env != "" {
+		return env
+	}
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			return filepath.Join(local, "cde-hooks")
+		}
+	}
+	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
+		return filepath.Join(xdg, "cde-hooks")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(os.TempDir(), "cde-hooks")
+	}
+	return filepath.Join(home, ".claude", "state", "cde-hooks")
+}
+
+func endpointFilePath(stateDir string) string {
+	return filepath.Join(stateDir, "endpoint.json")
+}
+
+func socketFilePath(stateDir string) string {
+	return filepath.Join(stateDir, "cde-hooks.sock")
+}
+
+func generateToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func (s *Server) Start() (Endpoint, error) {
+	if err := os.MkdirAll(s.StateDir, 0o700); err != nil {
+		return Endpoint{}, err
+	}
+	if s.IdleTimeout <= 0 {
+		s.IdleTimeout = 15 * time.Minute
+	}
+	s.stopCh = make(chan struct{})
+	s.activity = make(chan struct{}, 1)
+
+	ln, ep, err := listenTransport(s.StateDir, s.UseTCP)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	s.listener = ln
+	s.endpoint = ep
+
+	raw, err := json.Marshal(ep)
+	if err != nil {
+		_ = ln.Close()
+		return Endpoint{}, err
+	}
+	tmpPath := endpointFilePath(s.StateDir) + fmt.Sprintf(".%d.tmp", os.Getpid())
+	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
+		_ = ln.Close()
+		return Endpoint{}, err
+	}
+	if err := os.Rename(tmpPath, endpointFilePath(s.StateDir)); err != nil {
+		_ = os.Remove(tmpPath)
+		_ = ln.Close()
+		return Endpoint{}, err
+	}
+	return ep, nil
+}
+
+func (s *Server) Serve() error {
+	defer s.cleanup()
+	go s.watchIdle()
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			select {
+			case <-s.stopCh:
+				return nil
+			default:
+				return err
+			}
+		}
+		s.touchActivity()
+		go s.handleConn(conn)
+	}
+}
+
+func (s *Server) Stop() {
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+		if s.listener != nil {
+			_ = s.listener.Close()
+		}
+	})
+}
+
+func (s *Server) cleanup() {
+	if s.listener != nil {
+		_ = s.listener.Close()
+	}
+	if s.endpoint.Network == "unix" && s.endpoint.Address != "" {
+		_ = os.Remove(s.endpoint.Address)
+	}
+	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur.PID == os.Getpid() {
+		_ = os.Remove(endpointFilePath(s.StateDir))
+	}
+}
+
+func (s *Server) touchActivity() {
+	select {
+	case s.activity <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Server) watchIdle() {
+	timer := time.NewTimer(s.IdleTimeout)
+	defer timer.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-s.activity:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(s.IdleTimeout)
+		case <-timer.C:
+			s.Stop()
+			return
+		}
+	}
+}
+
+func (s *Server) handleConn(conn net.Conn) {
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	reader := bufio.NewReaderSize(conn, 64*1024)
+	line, err := reader.ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return
+	}
+	var req Request
+	if err := json.Unmarshal(line, &req); err != nil {
+		writeResponse(conn, Response{ExitCode: 1, Stderr: "invalid daemon request"})
+		return
+	}
+	if s.endpoint.Token != "" {
+		if subtle.ConstantTimeCompare([]byte(req.Token), []byte(s.endpoint.Token)) != 1 {
+			writeResponse(conn, Response{ExitCode: 1, Stderr: "unauthorized"})
+			return
+		}
+	}
+	switch req.Action {
+	case "ping":
+		writeResponse(conn, Response{ExitCode: 0, Stdout: "pong\n"})
+		return
+	case "stop":
+		writeResponse(conn, Response{ExitCode: 0, Stdout: "stopping\n"})
+		go s.Stop()
+		return
+	}
+	resp := Response{}
+	if s.Handler != nil {
+		resp = s.Handler(req)
+	}
+	writeResponse(conn, resp)
+}
+
+func writeResponse(conn net.Conn, resp Response) {
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		return
+	}
+	_, _ = conn.Write(append(raw, '\n'))
+}
+
+func ReadEndpoint(stateDir string) (Endpoint, error) {
+	raw, err := os.ReadFile(endpointFilePath(stateDir))
+	if err != nil {
+		return Endpoint{}, err
+	}
+	var ep Endpoint
+	if err := json.Unmarshal(raw, &ep); err != nil {
+		return Endpoint{}, err
+	}
+	if ep.Network == "" || ep.Address == "" {
+		return Endpoint{}, errors.New("incomplete endpoint")
+	}
+	return ep, nil
+}
+
+func CallEndpoint(ep Endpoint, req Request, timeout time.Duration) (Response, error) {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	conn, err := net.DialTimeout(ep.Network, ep.Address, timeout)
+	if err != nil {
+		return Response{}, err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	req.Token = ep.Token
+	encoded, err := json.Marshal(req)
+	if err != nil {
+		return Response{}, err
+	}
+	if _, err := conn.Write(append(encoded, '\n')); err != nil {
+		return Response{}, err
+	}
+	reader := bufio.NewReaderSize(conn, 64*1024)
+	line, err := reader.ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return Response{}, err
+	}
+	var resp Response
+	if err := json.Unmarshal(line, &resp); err != nil {
+		return Response{}, err
+	}
+	return resp, nil
+}
+
+func Call(stateDir string, req Request, timeout time.Duration) (Response, error) {
+	ep, err := ReadEndpoint(stateDir)
+	if err != nil {
+		return Response{}, err
+	}
+	return CallEndpoint(ep, req, timeout)
+}
+
+func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time.Duration) (Response, error) {
+	if resp, err := Call(stateDir, req, timeout); err == nil {
+		return resp, nil
+	}
+	if binaryPath == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return Response{}, err
+		}
+		binaryPath = exe
+	}
+	if err := startDetached(binaryPath, stateDir); err != nil {
+		return Response{}, err
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if resp, err := Call(stateDir, req, timeout); err == nil {
+			return resp, nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return Call(stateDir, req, timeout)
+}
+
+func startDetached(binaryPath string, stateDir string) error {
+	cmd := exec.Command(binaryPath, "serve", "--state-dir", stateDir)
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	configureDetachedProcess(cmd)
+	return cmd.Start()
+}
