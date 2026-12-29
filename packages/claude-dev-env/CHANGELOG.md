@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.237.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.0...claude-dev-env-v8.237.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **hooks:** wait for daemon process exit on stop ([#3408](https://github.com/jl-cmd-projects/claude-dev-env/issues/3408)) ([cf24831](https://github.com/jl-cmd-projects/claude-dev-env/commit/cf2483174929d3f155186a7d8dcb93cab59069e9))
+
 ## [8.237.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.236.0...claude-dev-env-v8.237.0) (2026-12-29)
 
 
