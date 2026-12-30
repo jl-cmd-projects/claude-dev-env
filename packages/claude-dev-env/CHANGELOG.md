@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.1...claude-dev-env-v8.241.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* require fresh cleanup passes regardless of prior cleanup history ([#3451](https://github.com/jl-cmd-projects/claude-dev-env/issues/3451)) ([e92f944](https://github.com/jl-cmd-projects/claude-dev-env/commit/e92f9448849b4788f2d9805f2d610037cdb050fd))
+
 ## [8.241.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.0...claude-dev-env-v8.241.1) (2026-12-30)
 
 
