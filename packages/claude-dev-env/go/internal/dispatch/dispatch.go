@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"cdehooks/internal/daemon"
 	"cdehooks/internal/policy"
 )
 
@@ -232,6 +233,7 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 	args = append(args, scriptPath)
 	args = append(args, extraArgs...)
 	cmd := exec.Command(exe, args...)
+	daemon.HideSubprocessWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf

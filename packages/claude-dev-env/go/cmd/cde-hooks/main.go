@@ -448,6 +448,7 @@ func resolveGitHookPython(hookName, pythonFlag, fallbackPython, fallbackShim str
 
 func runFallback(executable string, args []string, payload []byte, stdout io.Writer, stderr io.Writer) int {
 	command := exec.Command(executable, args...)
+	daemon.HideSubprocessWindow(command)
 	command.Stdin = bytes.NewReader(payload)
 	command.Stdout = stdout
 	command.Stderr = stderr
