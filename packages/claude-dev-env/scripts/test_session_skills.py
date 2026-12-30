@@ -15,12 +15,13 @@ def home(tmp_path: Path) -> Path:
         "npm": 'echo "npm notice" >&2; echo check >> "$HOME/calls"; cat "$HOME/version"',
         "npx": """
 echo "$*" >> "$HOME/installs"
+release=${2#*@}
 mkdir -p "$HOME/.claude/skills/sync-dev-env/scripts"
 mkdir -p "$HOME/.agents/skills"
 ln -sfn "$HOME/.claude/skills/sync-dev-env" "$HOME/.agents/skills/sync-dev-env"
 touch "$HOME/.claude/skills/sync-dev-env/SKILL.md"
 touch "$HOME/.claude/skills/sync-dev-env/scripts/link_plugin_skills.py"
-printf '{"package":"claude-dev-env","version":"%s","skills":["sync-dev-env"]}' "$(cat "$HOME/version")" > "$HOME/.claude/.claude-dev-env-manifest.json"
+printf '{"package":"claude-dev-env","version":"%s","skills":["sync-dev-env"]}' "$release" > "$HOME/.claude/.claude-dev-env-manifest.json"
 """,
     }.items():
         tool = tmp_path / name
@@ -105,6 +106,14 @@ def test_registry_rollback_keeps_newer_skills(home: Path) -> None:
     assert len((home / "installs").read_text().splitlines()) == 1
 
 
+def test_repair_preserves_newer_release(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    (home / "version").write_text("0.9.0")
+    (home / ".agents/skills/sync-dev-env").unlink()
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert "claude-dev-env@1.0.0" in (home / "installs").read_text().splitlines()[-1]
+
+
 def test_personal_skill_keeps_its_name_and_package_copy(home: Path) -> None:
     _invoke(home, sys.executable, "-I", SCRIPT, "install")
     policy = home / ".claude/skills/sync-dev-env/agents/openai.yaml"
@@ -113,9 +122,9 @@ def test_personal_skill_keeps_its_name_and_package_copy(home: Path) -> None:
     personal = home / ".codex/skills/sync-dev-env"
     personal.mkdir(parents=True)
     (personal / "SKILL.md").write_text("Personal")
-    (home / ".gemini/config/skills.json").write_text(json.dumps({"entries": [
+    (home / ".gemini/config/skills.json").write_text(json.dumps({"entries": [None,
         {"path": str(home / ".claude/skills"), "include_only": ["sync-dev-env"]}
-    ]}))
+    ]}), encoding="utf-8-sig")
     _invoke(home, sys.executable, "-I", SCRIPT, "codex")
     assert (personal / "SKILL.md").read_text() == "Personal"
     assert len((home / "installs").read_text().splitlines()) == 1

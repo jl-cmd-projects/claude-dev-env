@@ -13,13 +13,13 @@ import tempfile
 import time
 from pathlib import Path
 
-if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dev_env_scripts_constants import session_skills_constants as settings
+if str(Path(__file__).resolve().parent / "dev_env_scripts_constants") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "dev_env_scripts_constants"))
+import session_skills_constants as settings
 
 
 def _read(path: Path) -> dict:
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
 
 
 def _atomic(path: Path, data: bytes) -> None:
@@ -96,7 +96,7 @@ def _valid(manifest: dict, codex: Path = settings.CODEX) -> bool:
                 print("Kept local skill. Package copy:", skill, file=sys.stderr)
             if gemini_entries is None:
                 gemini_entries = _read(settings.GEMINI / "skills.json").get("entries", [])
-            if not any(entry.get("path") == str(skills) and each_name in entry.get("include_only", [])
+            if not any(isinstance(entry, dict) and entry.get("path") == str(skills) and each_name in entry.get("include_only", [])
                        for entry in gemini_entries):
                 return False
         elif not _same_skill(settings.HOME / ".agents/skills" / each_name, skill):
@@ -155,11 +155,9 @@ def _refresh(is_cloud: bool) -> dict:
         version = installed
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("Invalid npm release version")
-    if (isinstance(installed, str)
-            and (installed == version or _release_key(installed) > _release_key(version))
-            and _valid(manifest, codex)):
+    if isinstance(installed, str) and _release_key(installed) > _release_key(version):
         version = installed
-    else:
+    if installed != version or not _valid(manifest, codex):
         command = ["npx", "--yes", "--package=claude-dev-env@" + version, settings.REGISTRY, "claude-dev-env", "--update"]
         hooks = subprocess.run(settings.ALL_GIT_HOOKS_QUERY,
                                cwd=settings.STATE, capture_output=True, text=True, check=False)
