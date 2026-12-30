@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.238.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.0...claude-dev-env-v8.238.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **scripts:** serialize witness git worktree creation ([#3415](https://github.com/jl-cmd-projects/claude-dev-env/issues/3415)) ([36d4773](https://github.com/jl-cmd-projects/claude-dev-env/commit/36d477354a4f4cc35127f5fc8c559b55f17c2421))
+
 ## [8.238.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.1...claude-dev-env-v8.238.0) (2026-12-30)
 
 
