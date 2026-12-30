@@ -77,8 +77,14 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 		}
 		ch := group[i]
 		if escaped {
-			cur.WriteByte(ch)
-			piece.WriteByte(ch)
+			if ch == '$' {
+				flushPiece(inSingle, inDouble)
+				pieces = append(pieces, tokPiece{text: "$", quotedSingle: true})
+				cur.WriteByte(ch)
+			} else {
+				cur.WriteByte(ch)
+				piece.WriteByte(ch)
+			}
 			escaped = false
 			hasToken = true
 			continue
@@ -165,7 +171,7 @@ func isFuncName(tok string) bool {
 	}
 	for i := 0; i < len(tok); i++ {
 		c := tok[i]
-		if !isIdentByte(c) && c != '-' {
+		if !isIdentByte(c) && c != '-' && c != ':' && c != '.' {
 			return false
 		}
 	}
@@ -180,6 +186,62 @@ func isAssignBuiltin(tok string) bool {
 	return false
 }
 
+func applyParamTransform(val string, op string, arg string) string {
+	switch op {
+	case "#":
+		return strings.TrimPrefix(val, arg)
+	case "%":
+		return strings.TrimSuffix(val, arg)
+	case "/":
+		all := false
+		if strings.HasPrefix(arg, "/") {
+			all = true
+			arg = arg[1:]
+		}
+		pat, repl, _ := strings.Cut(arg, "/")
+		if pat == "" {
+			return val
+		}
+		if all {
+			return strings.ReplaceAll(val, pat, repl)
+		}
+		return strings.Replace(val, pat, repl, 1)
+	case ":":
+		offStr, lenStr, hasLen := strings.Cut(arg, ":")
+		off := parseNonNegInt(offStr)
+		if off < 0 || off > len(val) {
+			return val
+		}
+		sub := val[off:]
+		if hasLen {
+			n := parseNonNegInt(lenStr)
+			if n >= 0 && n <= len(sub) {
+				sub = sub[:n]
+			}
+		}
+		return sub
+	}
+	return val
+}
+
+func parseNonNegInt(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return -1
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return -1
+		}
+		n = n*10 + int(s[i]-'0')
+		if n > 1<<20 {
+			return -1
+		}
+	}
+	return n
+}
+
 func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 	var name string
 	op := ""
@@ -190,6 +252,14 @@ func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 		name, op, arg = expr[:eqIdx], ":=", expr[eqIdx+2:]
 	} else if plusIdx := strings.Index(expr, ":+"); plusIdx > 0 {
 		name, op, arg = expr[:plusIdx], ":+", expr[plusIdx+2:]
+	} else if sliceIdx := strings.IndexByte(expr, ':'); sliceIdx > 0 {
+		name, op, arg = expr[:sliceIdx], ":", expr[sliceIdx+1:]
+	} else if slashIdx := strings.IndexByte(expr, '/'); slashIdx > 0 {
+		name, op, arg = expr[:slashIdx], "/", expr[slashIdx+1:]
+	} else if hashIdx := strings.IndexByte(expr, '#'); hashIdx > 0 {
+		name, op, arg = expr[:hashIdx], "#", strings.TrimPrefix(expr[hashIdx+1:], "#")
+	} else if pctIdx := strings.IndexByte(expr, '%'); pctIdx > 0 {
+		name, op, arg = expr[:pctIdx], "%", strings.TrimPrefix(expr[pctIdx+1:], "%")
 	} else if dashIdx := strings.Index(expr, "-"); dashIdx > 0 {
 		name, op, arg = expr[:dashIdx], "-", expr[dashIdx+1:]
 	} else if eqIdx := strings.Index(expr, "="); eqIdx > 0 {
@@ -201,6 +271,12 @@ func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 		return "${" + expr + "}"
 	}
 	val, isSet := vars[name]
+	if op == "#" || op == "%" || op == "/" || op == ":" {
+		if isSet {
+			return applyParamTransform(val, op, arg)
+		}
+		return "${" + expr + "}"
+	}
 	expandedArg := ""
 	if arg != "" {
 		expandedArg = expandInlineVars(arg, vars, atCmdPos && !isSet)
@@ -316,29 +392,73 @@ func expandRichToken(rt richToken, vars map[string]string, atCmdPos bool) (strin
 	return out.String(), hasUnquotedExpansion
 }
 
+func wrapperFlagTakesValue(wrapper string, opt string) bool {
+	switch wrapper {
+	case "env":
+		return opt == "-u" || opt == "-C" || opt == "--unset" || opt == "--chdir" || opt == "-S" || opt == "--split-string"
+	case "sudo":
+		return opt == "-u" || opt == "-g"
+	case "nice":
+		return opt == "-n" || opt == "--adjustment"
+	case "timeout":
+		return opt == "-k" || opt == "-s" || opt == "--kill-after" || opt == "--signal"
+	case "xargs":
+		return opt == "-I" || opt == "-J" || opt == "-R" || opt == "-n" || opt == "-L" || opt == "-d" || opt == "-E" || opt == "-P" || opt == "-s" || opt == "-S" || opt == "-a" ||
+			opt == "--max-args" || opt == "--max-lines" || opt == "--max-chars" || opt == "--delimiter" || opt == "--max-procs" || opt == "--arg-file" || opt == "--process-slot-var"
+	}
+	return false
+}
+
 func expandCommandTokens(rich []richToken, env *parseEnv) []string {
 	result := make([]string, 0, len(rich))
 	atCmdPos := true
+	activeWrapper := ""
+	skipNextWrapperArg := false
+	timeoutNeedsDuration := false
 	for _, rt := range rich {
-		expanded, unquotedExpanded := expandRichToken(rt, env.vars, atCmdPos)
+		expanded, unquotedExpanded := expandRichToken(rt, env.vars, atCmdPos && !skipNextWrapperArg && !timeoutNeedsDuration)
 		if isRedirToken(expanded) {
 			result = append(result, expanded)
+			continue
+		}
+		if skipNextWrapperArg {
+			result = append(result, expanded)
+			skipNextWrapperArg = false
+			continue
+		}
+		if timeoutNeedsDuration && !strings.HasPrefix(expanded, "-") {
+			result = append(result, expanded)
+			timeoutNeedsDuration = false
 			continue
 		}
 		if unquotedExpanded && strings.ContainsAny(expanded, " \t") {
 			fields := strings.Fields(expanded)
 			result = append(result, fields...)
 			if len(fields) > 0 {
-				atCmdPos = isWrapperToken(baseProg(fields[len(fields)-1]))
+				prog := baseProg(fields[len(fields)-1])
+				atCmdPos = isWrapperToken(prog)
+				if atCmdPos {
+					activeWrapper = prog
+					timeoutNeedsDuration = prog == "timeout"
+				}
 			}
 			continue
 		}
 		result = append(result, expanded)
 		if atCmdPos {
-			if isEnvAssign(expanded) || isWrapperToken(baseProg(expanded)) {
+			if isEnvAssign(expanded) {
+				continue
+			}
+			prog := baseProg(expanded)
+			if isWrapperToken(prog) {
+				activeWrapper = prog
+				timeoutNeedsDuration = prog == "timeout"
 				continue
 			}
 			if strings.HasPrefix(expanded, "-") {
+				if wrapperFlagTakesValue(activeWrapper, expanded) {
+					skipNextWrapperArg = true
+				}
 				continue
 			}
 			atCmdPos = false
@@ -349,7 +469,7 @@ func expandCommandTokens(rich []richToken, env *parseEnv) []string {
 
 func isWrapperToken(prog string) bool {
 	switch prog {
-	case "sudo", "env", "command", "nohup", "time", "exec", "xargs":
+	case "sudo", "env", "command", "nohup", "time", "exec", "xargs", "nice", "timeout", "coproc":
 		return true
 	}
 	return false
@@ -438,11 +558,43 @@ func extractClosedOrReassignedFDs(tokens []string) []string {
 		if fd == "" {
 			continue
 		}
-		if strings.Contains(tok, "<&-") || (strings.Contains(tok, "<") && !strings.Contains(tok, "<<")) {
+		if strings.Contains(tok, "<&-") {
+			closed = append(closed, fd)
+			continue
+		}
+		if strings.Contains(tok, "<") && !strings.Contains(tok, "<<") && !strings.Contains(tok, "<&") {
 			closed = append(closed, fd)
 		}
 	}
 	return closed
+}
+
+func extractFDDuplications(tokens []string, vars map[string]string) map[string]string {
+	dups := map[string]string{}
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		idx := strings.Index(tok, "<&")
+		if idx < 0 {
+			continue
+		}
+		dst := extractFDPrefix(tok[:idx])
+		if dst == "" {
+			dst = "0"
+		}
+		rawSrc := tok[idx+2:]
+		if rawSrc == "" && i+1 < len(tokens) {
+			rawSrc = tokens[i+1]
+			i++
+		}
+		if rawSrc == "-" {
+			continue
+		}
+		src := normalizeFDRef(rawSrc, vars)
+		if src != "" {
+			dups[dst] = src
+		}
+	}
+	return dups
 }
 
 func extractHereStrings(tokens []string) []string {
@@ -516,7 +668,7 @@ func dashCScriptReadsStdin(script string, depth int, st *parseState, env *parseE
 			return true
 		case ".", "source":
 			for _, a := range s.Args {
-				if a == "/dev/stdin" || a == "/dev/fd/0" || a == "-" {
+				if a == "/dev/stdin" || a == "/dev/fd/0" || a == "/proc/self/fd/0" || a == "-" {
 					return true
 				}
 			}
@@ -535,7 +687,20 @@ func shellConsumesStdin(seg Segment, nested []string, viaXargs bool, depth int, 
 			return true
 		}
 		joined := strings.Join(seg.Args, " ")
-		return strings.Contains(joined, "$(cat") || strings.Contains(joined, "`cat") || strings.HasPrefix(strings.TrimSpace(joined), "$")
+		if strings.HasPrefix(strings.TrimSpace(joined), "$") {
+			return true
+		}
+		for _, sub := range extractSubstitutionsOnly(joined, depth+1, st) {
+			if dashCScriptReadsStdin(sub, depth, st, env) {
+				return true
+			}
+			for _, s := range parseSegmentsDepthPipedWithEnv(sub, depth+1, st, nil, "", false, env.clone()) {
+				if s.Program == "head" || s.Program == "tail" || s.Program == "tac" {
+					return true
+				}
+			}
+		}
+		return false
 	}
 	if !isShellProgramName(seg.Program) {
 		return false
@@ -636,6 +801,13 @@ func applyHeredocsAndFDs(group rawGroup, tokens []string, depth int, st *parseSt
 			out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, child)...)
 		}
 	}
+	if len(extractInputFDRefs(tokens, env.vars)) == 0 && !env.activeFDs["0"] {
+		if body, ok := env.fdHeredocs["0"]; ok && body != "" {
+			child := env.clone()
+			child.activeFDs["0"] = true
+			out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, child)...)
+		}
+	}
 	return out
 }
 
@@ -660,15 +832,27 @@ func extractLeadingExecFDs(group rawGroup, tokens []string, env *parseEnv) {
 	if len(tokens) == 0 || baseProg(tokens[0]) != "exec" {
 		return
 	}
+	for dst, src := range extractFDDuplications(tokens, env.vars) {
+		if body, ok := env.fdHeredocs[src]; ok {
+			env.fdHeredocs[dst] = body
+		}
+	}
 	for _, fd := range extractClosedOrReassignedFDs(tokens) {
 		delete(env.fdHeredocs, fd)
 	}
 	for i, body := range group.heredocs {
 		if i < len(group.heredocFDs) && group.heredocFDs[i] != "" {
-			env.fdHeredocs[group.heredocFDs[i]] = body
+			fdName := group.heredocFDs[i]
+			env.fdHeredocs[fdName] = body
+			if isEnvAssignName(fdName) {
+				delete(env.vars, fdName)
+			}
 		}
 	}
 	for fd, val := range extractFDHereStrings(tokens) {
 		env.fdHeredocs[fd] = val
+		if isEnvAssignName(fd) {
+			delete(env.vars, fd)
+		}
 	}
 }

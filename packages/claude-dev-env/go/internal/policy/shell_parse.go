@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -85,29 +84,41 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 	activeFuncClose := byte(0)
 	activeFuncDepth := 0
 	var activeFuncParts []string
-	var loopStack []bool
+	type loopFrame struct {
+		hasShell     bool
+		pipeHeredocs []string
+	}
+	var loopStack []loopFrame
 	var envStack []*parseEnv
 	var compoundShellStack []bool
 	curEnv := env
 
 	markEnclosingHasShell := func() {
 		if len(loopStack) > 0 {
-			loopStack[len(loopStack)-1] = true
+			loopStack[len(loopStack)-1].hasShell = true
 		}
 		if len(compoundShellStack) > 0 {
 			compoundShellStack[len(compoundShellStack)-1] = true
 		}
 	}
+	propagateEligible := func(eligible bool) {
+		prevGroupHeredocsEligible = eligible
+		if eligible {
+			markEnclosingHasShell()
+		}
+	}
 	popSubshells := func(count int) {
 		for c := 0; c < count; c++ {
+			eligible := false
 			if len(compoundShellStack) > 0 {
-				prevGroupHeredocsEligible = compoundShellStack[len(compoundShellStack)-1]
+				eligible = compoundShellStack[len(compoundShellStack)-1]
 				compoundShellStack = compoundShellStack[:len(compoundShellStack)-1]
 			}
 			if len(envStack) > 0 {
 				curEnv = envStack[len(envStack)-1]
 				envStack = envStack[:len(envStack)-1]
 			}
+			propagateEligible(eligible)
 		}
 	}
 
@@ -130,19 +141,28 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 		}
 		if activeFuncName != "" {
 			cleaned := strings.TrimSpace(group.text)
-			if activeFuncClose == ')' && group.closeSubshell > 0 {
-				activeFuncDepth -= group.closeSubshell
-				if cleaned != "" && cleaned != ")" {
-					activeFuncParts = append(activeFuncParts, cleaned)
+			if activeFuncClose == ')' {
+				activeFuncDepth += group.openSubshell
+				if group.closeSubshell > 0 {
+					activeFuncDepth -= group.closeSubshell
+					if cleaned != "" && cleaned != ")" {
+						activeFuncParts = append(activeFuncParts, cleaned)
+					}
+					if activeFuncDepth <= 0 {
+						rem := -activeFuncDepth
+						fnName := activeFuncName
+						fnBody := strings.Join(activeFuncParts, "; ")
+						activeFuncName = ""
+						activeFuncClose = 0
+						activeFuncDepth = 0
+						activeFuncParts = nil
+						popSubshells(rem + 1)
+						curEnv.funcs[fnName] = fnBody
+					}
+					continue
 				}
-				if activeFuncDepth <= 0 {
-					rem := -activeFuncDepth
-					curEnv.funcs[activeFuncName] = strings.Join(activeFuncParts, "; ")
-					activeFuncName = ""
-					activeFuncClose = 0
-					activeFuncDepth = 0
-					activeFuncParts = nil
-					popSubshells(rem)
+				if cleaned != "" {
+					activeFuncParts = append(activeFuncParts, cleaned)
 				}
 				continue
 			}
@@ -152,6 +172,17 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 					before := strings.TrimSpace(strings.TrimSuffix(cleaned, "}"))
 					if before != "" {
 						activeFuncParts = append(activeFuncParts, before)
+						for i, body := range group.heredocs {
+							delim := "CDE_FN_EOF"
+							fd := ""
+							if i < len(group.heredocFDs) {
+								fd = group.heredocFDs[i]
+							}
+							if fd != "" {
+								curEnv.fdHeredocs[fd] = body
+							}
+							activeFuncParts = append(activeFuncParts, "\n"+body+delim)
+						}
 					}
 					activeFuncDepth--
 					if activeFuncDepth <= 0 {
@@ -166,6 +197,15 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 				}
 				if cleaned != "" {
 					activeFuncParts = append(activeFuncParts, cleaned)
+					for i, body := range group.heredocs {
+						fd := ""
+						if i < len(group.heredocFDs) {
+							fd = group.heredocFDs[i]
+						}
+						if fd != "" {
+							curEnv.fdHeredocs[fd] = body
+						}
+					}
 				}
 				continue
 			}
@@ -174,7 +214,13 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			}
 			continue
 		}
-		if fnName, fnRest, closeChar, isFn := parseFuncDefHeader(group.text); isFn {
+		fnCandidate := strings.TrimSpace(group.text)
+		for _, kw := range []string{"do ", "then ", "else "} {
+			if strings.HasPrefix(fnCandidate, kw) {
+				fnCandidate = strings.TrimSpace(fnCandidate[len(kw):])
+			}
+		}
+		if fnName, fnRest, closeChar, isFn := parseFuncDefHeader(fnCandidate); isFn {
 			closeStr := string(closeChar)
 			if fnRest != "" && strings.HasSuffix(fnRest, closeStr) {
 				body := strings.TrimSpace(strings.TrimSuffix(fnRest, closeStr))
@@ -184,28 +230,41 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			}
 			if closeChar == ')' && group.closeSubshell > 0 && fnRest == "" {
 				curEnv.funcs[fnName] = ""
-				popSubshells(group.closeSubshell - 1)
+				popSubshells(group.closeSubshell)
 				continue
 			}
 			activeFuncName = fnName
 			activeFuncClose = closeChar
-			activeFuncDepth = 1 + group.openBrace
-			for closeChar == '}' && strings.HasPrefix(fnRest, "{") {
-				activeFuncDepth++
-				fnRest = strings.TrimSpace(fnRest[1:])
+			if closeChar == ')' {
+				activeFuncDepth = 0
+			} else {
+				activeFuncDepth = 1 + group.openBrace
+				for strings.HasPrefix(fnRest, "{") {
+					activeFuncDepth++
+					fnRest = strings.TrimSpace(fnRest[1:])
+				}
 			}
 			activeFuncParts = nil
 			if fnRest != "" {
 				activeFuncParts = append(activeFuncParts, fnRest)
+				if strings.HasPrefix(strings.TrimSpace(fnRest), "exec ") {
+					for i, body := range group.heredocs {
+						if i < len(group.heredocFDs) && group.heredocFDs[i] != "" {
+							curEnv.fdHeredocs[group.heredocFDs[i]] = body
+						}
+					}
+				}
 			}
 			continue
 		}
 		trimmedText := strings.TrimSpace(group.text)
 		if trimmedText == "}" {
+			eligible := false
 			if len(compoundShellStack) > 0 {
-				prevGroupHeredocsEligible = compoundShellStack[len(compoundShellStack)-1]
+				eligible = compoundShellStack[len(compoundShellStack)-1]
 				compoundShellStack = compoundShellStack[:len(compoundShellStack)-1]
 			}
+			propagateEligible(eligible)
 			popSubshells(group.closeSubshell)
 			continue
 		}
@@ -219,7 +278,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			strings.HasPrefix(loopCheck, "until ") || loopCheck == "until" ||
 			strings.HasPrefix(loopCheck, "for ") || loopCheck == "for" ||
 			strings.HasPrefix(loopCheck, "select ") || loopCheck == "select" {
-			loopStack = append(loopStack, false)
+			loopStack = append(loopStack, loopFrame{pipeHeredocs: append([]string(nil), pipeHeredocs...)})
 		}
 		rich := tokenizeGroupRich(group.text, st)
 		if len(rich) == 0 {
@@ -280,15 +339,18 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			continue
 		}
 		if filteredTokens[0] == "done" {
-			loopHasShell := false
+			var frame loopFrame
 			if len(loopStack) > 0 {
-				loopHasShell = loopStack[len(loopStack)-1]
+				frame = loopStack[len(loopStack)-1]
 				loopStack = loopStack[:len(loopStack)-1]
 			}
-			if loopHasShell {
+			if frame.hasShell {
 				out = append(out, applyHeredocsAndFDs(group, tokens, depth, st, curEnv)...)
+				for _, pipedBody := range frame.pipeHeredocs {
+					out = append(out, parseSegmentsDepthPipedWithEnv(pipedBody, depth+1, st, nil, "", false, curEnv.clone())...)
+				}
 			}
-			prevGroupHeredocsEligible = loopHasShell
+			propagateEligible(frame.hasShell)
 			popSubshells(group.closeSubshell)
 			continue
 		}
@@ -334,9 +396,9 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 				if funcBodyRunsShell(seg.Program, body, depth, st, curEnv) {
 					runsShell = true
 				}
-				childEnv := curEnv.clone()
-				childEnv.activeFns[seg.Program] = true
-				out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, childEnv)...)
+				curEnv.activeFns[seg.Program] = true
+				out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, curEnv)...)
+				delete(curEnv.activeFns, seg.Program)
 			}
 		}
 		if runsShell {
@@ -344,6 +406,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 		}
 		prevGroupHeredocsEligible = runsShell
 		if runsShell {
+			markEnclosingHasShell()
 			out = append(out, applyHeredocsAndFDs(group, tokens, depth, st, curEnv)...)
 			for _, pipedBody := range pipeHeredocs {
 				out = append(out, parseSegmentsDepthPipedWithEnv(pipedBody, depth+1, st, nil, "", false, curEnv.clone())...)
@@ -377,21 +440,20 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			if len(group.heredocs) > 0 {
 				pipeHeredocs = append(pipeHeredocs, group.heredocs...)
 			}
+			for _, hs := range extractHereStrings(tokens) {
+				pipeHeredocs = append(pipeHeredocs, hs)
+			}
+			for _, fd := range extractInputFDRefs(tokens, curEnv.vars) {
+				if body, ok := curEnv.fdHeredocs[fd]; ok && body != "" {
+					pipeHeredocs = append(pipeHeredocs, body)
+				}
+			}
 		} else {
 			pipeArgs = nil
 			pipeReplace = ""
 			pipeHeredocs = nil
 		}
-		for c := 0; c < group.closeSubshell; c++ {
-			if len(compoundShellStack) > 0 {
-				prevGroupHeredocsEligible = compoundShellStack[len(compoundShellStack)-1]
-				compoundShellStack = compoundShellStack[:len(compoundShellStack)-1]
-			}
-			if len(envStack) > 0 {
-				curEnv = envStack[len(envStack)-1]
-				envStack = envStack[:len(envStack)-1]
-			}
-		}
+		popSubshells(group.closeSubshell)
 	}
 	for _, sub := range subs {
 		if st.exceeded {
@@ -1471,6 +1533,11 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 			if ch == '(' && i+1 < len(command) && command[i+1] == ')' {
 				trimmedCur := strings.TrimSpace(cur.String())
 				trimmedName := trimmedCur
+				for _, kw := range []string{"do ", "then ", "else "} {
+					if strings.HasPrefix(trimmedName, kw) {
+						trimmedName = strings.TrimSpace(trimmedName[len(kw):])
+					}
+				}
 				if strings.HasPrefix(trimmedName, "function") && len(trimmedName) > len("function") && (trimmedName[len("function")] == ' ' || trimmedName[len("function")] == '\t') {
 					trimmedName = strings.TrimSpace(trimmedName[len("function"):])
 				}
@@ -1622,7 +1689,11 @@ func tokenizeGroup(group string, st *parseState) []string {
 
 func baseProg(token string) string {
 	clean := strings.ReplaceAll(token, "\\", "/")
-	base := strings.ToLower(filepath.Base(clean))
+	base := token
+	if idx := strings.LastIndexAny(clean, "/"); idx >= 0 {
+		base = clean[idx+1:]
+	}
+	base = strings.ToLower(base)
 	base = strings.TrimSuffix(base, ".exe")
 	base = strings.TrimSuffix(base, ".cmd")
 	base = strings.TrimSuffix(base, ".bat")
