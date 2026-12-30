@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from hooks_constants.gh_proxy import proxy_base_url, proxy_json_request
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.gh_api_budget_gate_constants import (
     ALL_RATE_LIMIT_QUERY_ARGUMENTS,
@@ -118,7 +119,26 @@ def _fresh_cached_read(cache_path: Path, now: float) -> _CachedRead | None:
 
 
 def _queried_core_budget() -> CoreRateBudget | None:
-    """Run ``gh api rate_limit`` and return its core budget, or None when the read fails."""
+    """Read the core budget via the local GitHub proxy when configured, else ``gh api rate_limit``."""
+    proxy_url = proxy_base_url()
+    if proxy_url:
+        rate_limit_report, _error = proxy_json_request(
+            proxy_url, "/rate_limit", RATE_LIMIT_QUERY_TIMEOUT_SECONDS
+        )
+    else:
+        rate_limit_report = _queried_core_budget_via_gh()
+    if not isinstance(rate_limit_report, dict):
+        return None
+    all_resources = rate_limit_report.get(RATE_LIMIT_RESOURCES_KEY)
+    core_fields = (
+        all_resources.get(RATE_LIMIT_CORE_KEY) if isinstance(all_resources, dict) else None
+    )
+    if not isinstance(core_fields, dict):
+        return None
+    return _budget_from_fields(core_fields)
+
+
+def _queried_core_budget_via_gh() -> object | None:
     try:
         completed = subprocess.run(
             list(ALL_RATE_LIMIT_QUERY_ARGUMENTS),
@@ -132,18 +152,9 @@ def _queried_core_budget() -> CoreRateBudget | None:
         )
         if completed.returncode != 0:
             return None
-        rate_limit_report = json.loads(completed.stdout)
+        return json.loads(completed.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    if not isinstance(rate_limit_report, dict):
-        return None
-    all_resources = rate_limit_report.get(RATE_LIMIT_RESOURCES_KEY)
-    core_fields = (
-        all_resources.get(RATE_LIMIT_CORE_KEY) if isinstance(all_resources, dict) else None
-    )
-    if not isinstance(core_fields, dict):
-        return None
-    return _budget_from_fields(core_fields)
 
 
 def _write_cached_read(cache_path: Path, cached_read: _CachedRead) -> None:

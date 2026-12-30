@@ -39,6 +39,15 @@ from blocking.pull_request_openings import (
 from hooks_constants import owning_pull_request_constants as owning
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import REPOSITORY_OPTION
+from hooks_constants.gh_proxy import (
+    ALL_GRAPHQL_ORDER_SPECS,
+    CHECK_RUNS_PAGE_SIZE,
+    MAX_PAGINATION_PAGES,
+    PULL_FILES_ENDPOINT_TEMPLATE,
+    origin_owner_repo,
+    proxy_base_url,
+    proxy_json_request,
+)
 from hooks_constants.hook_specific_output_keys import HOOK_EVENT_NAME_KEY, HOOK_SPECIFIC_OUTPUT_KEY
 from hooks_constants.pieces_per_level_note_constants import (
     ADDITIONAL_CONTEXT_KEY,
@@ -104,6 +113,49 @@ def _is_most(all_owner_paths: set[str], all_files: list[set[str]]) -> bool:
     return held_count * owning.HELD_SHARE_DIVISOR > len(all_files)
 
 
+def _owner_repo_for(opening: Opening) -> tuple[str, str] | None:
+    if opening.repository and "/" in opening.repository:
+        owner, _, repo = opening.repository.partition("/")
+        if owner and repo:
+            return owner, repo
+    return origin_owner_repo(opening.folder)
+
+
+def _collect_file_entry_paths(all_entries: list[object]) -> set[str]:
+    collected: set[str] = set()
+    for each_item in all_entries:
+        if not isinstance(each_item, dict):
+            continue
+        if isinstance(each_item.get("filename"), str):
+            collected.add(each_item["filename"])
+        if isinstance(each_item.get("previous_filename"), str):
+            collected.add(each_item["previous_filename"])
+    return collected
+
+
+def _proxy_paths_of(
+    proxy_url: str,
+    owner: str,
+    repo: str,
+    number: int,
+    all_initial_paths: set[str],
+    seconds: float,
+) -> set[str]:
+    collected = set(all_initial_paths)
+    for each_page in range(1, MAX_PAGINATION_PAGES + 1):
+        entries, error = proxy_json_request(
+            proxy_url,
+            PULL_FILES_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number, page=each_page),
+            seconds,
+        )
+        if error or not isinstance(entries, list):
+            break
+        collected.update(_collect_file_entry_paths(entries))
+        if len(entries) < CHECK_RUNS_PAGE_SIZE:
+            break
+    return collected
+
+
 def _all_paths_of(opening: Opening, all_request_fields: dict[str, Any]) -> set[str]:
     """Return the paths an open pull request changes, read in full when the list cut them off.
 
@@ -120,13 +172,21 @@ def _all_paths_of(opening: Opening, all_request_fields: dict[str, Any]) -> set[s
     all_listed_paths = {each["path"] for each in all_request_fields["files"] or ()}
     if len(all_listed_paths) < owning.LISTED_FILES_CAP:
         return all_listed_paths
+    seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
+    if seconds is None:
+        return all_listed_paths
+    proxy_url = proxy_base_url()
+    if proxy_url:
+        owner_repo = _owner_repo_for(opening)
+        if owner_repo is None:
+            return all_listed_paths
+        return _proxy_paths_of(
+            proxy_url, owner_repo[0], owner_repo[1], all_request_fields["number"], all_listed_paths, seconds
+        )
     route = owning.FILES_ROUTE_TEMPLATE.format(
         repository=opening.repository or owning.CURRENT_REPOSITORY_PLACEHOLDER,
         number=all_request_fields["number"],
     )
-    seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
-    if seconds is None:
-        return all_listed_paths
     all_words = (*owning.ALL_FILES_WORDS, route, *owning.ALL_FILES_FILTER_WORDS)
     paged = child_stdout(all_words, seconds, ReadSlice.FOLLOWUP, opening.folder)
     return all_listed_paths | set((paged or "").splitlines())
@@ -168,14 +228,78 @@ def _is_another_piece(
     return not all_owner_tips & all_recent_commits
 
 
+def _pull_request_node_record(node: object) -> dict[str, Any] | None:
+    if not isinstance(node, dict) or not isinstance(node.get("number"), int):
+        return None
+    files_obj = node.get("files")
+    file_nodes = files_obj.get("nodes") if isinstance(files_obj, dict) else []
+    return {
+        "number": node["number"],
+        "headRefName": node.get("headRefName") or "",
+        "baseRefName": node.get("baseRefName") or "",
+        "headRefOid": node.get("headRefOid") or "",
+        "isCrossRepository": bool(node.get("isCrossRepository")),
+        "files": file_nodes if isinstance(file_nodes, list) else [],
+    }
+
+
+_OPEN_PULL_LIST_QUERY = (
+    "query($owner:String!,$repo:String!,$field:PullRequestOrderField!,$dir:OrderDirection!){"
+    "repository(owner:$owner,name:$repo){"
+    "pullRequests(states:OPEN,first:100,orderBy:{field:$field,direction:$dir}){"
+    "nodes{number headRefName baseRefName headRefOid isCrossRepository files(first:100){nodes{path}}}"
+    "}}}"
+)
+
+
+def _graphql_pull_nodes(body: object | None, error: str) -> list[object] | None:
+    if error or not isinstance(body, dict):
+        return None
+    data = body.get("data")
+    repository = data.get("repository") if isinstance(data, dict) else None
+    pulls = repository.get("pullRequests") if isinstance(repository, dict) else None
+    nodes = pulls.get("nodes") if isinstance(pulls, dict) else None
+    return nodes if isinstance(nodes, list) else None
+
+
+def _listed_requests_via_proxy(
+    proxy_url: str, opening: Opening, list_seconds: float
+) -> dict[int, dict[str, Any]]:
+    owner_repo = _owner_repo_for(opening)
+    if owner_repo is None:
+        return {}
+    request_by_number: dict[int, dict[str, Any]] = {}
+    for each_field, each_direction in ALL_GRAPHQL_ORDER_SPECS:
+        variables = {
+            "owner": owner_repo[0],
+            "repo": owner_repo[1],
+            "field": each_field,
+            "dir": each_direction,
+        }
+        body, error = proxy_json_request(
+            proxy_url, "/graphql", list_seconds, {"query": _OPEN_PULL_LIST_QUERY, "variables": variables}
+        )
+        nodes = _graphql_pull_nodes(body, error)
+        if nodes is None:
+            continue
+        parsed_nodes = (_pull_request_node_record(each_node) for each_node in nodes)
+        request_by_number.update(
+            {each_rec["number"]: each_rec for each_rec in parsed_nodes if each_rec is not None}
+        )
+    return request_by_number
+
+
 def _listed_requests(opening: Opening) -> dict[int, dict[str, Any]]:
     """Return the open pull requests the three list orders give, keyed by number."""
+    list_seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
+    if list_seconds is None:
+        return {}
+    proxy_url = proxy_base_url()
+    if proxy_url:
+        return _listed_requests_via_proxy(proxy_url, opening, list_seconds)
     all_repository_words = (REPOSITORY_OPTION, opening.repository) if opening.repository else ()
     all_list_words = (*owning.ALL_OPEN_LIST_WORDS, *all_repository_words)
     request_by_number: dict[int, dict[str, Any]] = {}
-    list_seconds = read_allowance(owning.LIST_SECONDS, ReadSlice.FOLLOWUP)
-    if list_seconds is None:
-        return request_by_number
 
     def add_requests(*all_order_words: str) -> None:
         all_words = (*all_list_words, *all_order_words)

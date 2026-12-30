@@ -39,6 +39,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     JSON_INDENT_SPACES,
 )
 from hooks_constants.atomic_file_writer_constants import ATOMIC_WRITE_TEMPORARY_SUFFIX
+from hooks_constants.gh_proxy import proxy_base_url, proxy_json_request
 from hooks_constants.cleanup_label_constants import (
     CLEANUP_LABEL_FIELD,
     COMMIT_PULLS_ENDPOINT_TEMPLATE,
@@ -82,10 +83,28 @@ def _remaining_timeout(deadline: float | None) -> float | None:
     return None if remaining <= 0 else min(float(GH_API_TIMEOUT_SECONDS), remaining)
 
 
+def _run_proxy_api(
+    proxy_url: str,
+    endpoint: str,
+    label_field: str | None,
+    timeout_seconds: float,
+) -> tuple[list[dict[str, object]] | None, str]:
+    payload: object | None = None
+    if label_field is not None:
+        key, _, value = label_field.partition("=")
+        payload = {"labels": [value]} if key == "labels[]" else {key: value}
+    parsed, error = proxy_json_request(proxy_url, endpoint, timeout_seconds, payload=payload)
+    return (parsed if isinstance(parsed, list) else None), error
+
+
 def _run_gh_api(*all_arguments: str, deadline: float | None = None) -> tuple[list[dict[str, object]] | None, str]:
     timeout_seconds = _remaining_timeout(deadline)
     if timeout_seconds is None:
         return None, ""
+    proxy_url = proxy_base_url()
+    if proxy_url and all_arguments:
+        label_field = all_arguments[2] if len(all_arguments) >= 3 and all_arguments[1] == "-f" else None
+        return _run_proxy_api(proxy_url, all_arguments[0], label_field, timeout_seconds)
     gh_executable = shutil.which("gh") or "gh"
     try:
         completed = subprocess.run(

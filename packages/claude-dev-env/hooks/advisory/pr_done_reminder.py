@@ -31,14 +31,28 @@ Hosted by ``blocking/bash_post_call_dispatcher.py``, which forwards the
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 _subprocess_window_hooks_directory = str(Path(__file__).resolve().parents[2] / "hooks")
 if _subprocess_window_hooks_directory not in sys.path:
     sys.path.append(_subprocess_window_hooks_directory)
 
+from hooks_constants.gh_proxy import (
+    ALL_GIT_CURRENT_BRANCH_COMMAND,
+    ALL_GIT_REMOTE_ORIGIN_COMMAND,
+    CHECK_RUNS_PAGE_SIZE,
+    COMMIT_CHECK_RUNS_ENDPOINT_TEMPLATE,
+    COMMIT_STATUS_ENDPOINT_TEMPLATE,
+    MAX_PAGINATION_PAGES,
+    OPEN_PULL_HEAD_ENDPOINT_TEMPLATE,
+    PULL_DETAIL_ENDPOINT_TEMPLATE,
+    proxy_base_url,
+    proxy_json_request,
+)
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
 try:
@@ -231,8 +245,135 @@ def build_reminder_context(all_pr_fields: dict[str, object]) -> str:
     return REMINDER_LINE_SEPARATOR.join(all_lines)
 
 
+def _git_stdout(all_command: tuple[str, ...], cwd: str) -> str:
+    try:
+        completed = subprocess.run(
+            list(all_command),
+            cwd=cwd or None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GH_PR_VIEW_TIMEOUT_SECONDS,
+            check=False,
+            creationflags=hidden_window_creation_flags(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def _origin_owner_repo(cwd: str) -> tuple[str, str] | None:
+    remote_url = _git_stdout(ALL_GIT_REMOTE_ORIGIN_COMMAND, cwd)
+    match = re.search(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", remote_url)
+    return (match.group(1), match.group(2)) if match is not None else None
+
+
+def _current_branch(cwd: str) -> str:
+    return _git_stdout(ALL_GIT_CURRENT_BRANCH_COMMAND, cwd)
+
+
+def _proxy_check_runs(proxy_url: str, owner: str, repo: str, sha: str) -> list[dict[str, object]] | None:
+    rollup: list[dict[str, object]] = []
+    for each_page in range(1, MAX_PAGINATION_PAGES + 1):
+        checks, check_error = proxy_json_request(
+            proxy_url,
+            COMMIT_CHECK_RUNS_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, sha=sha, page=each_page),
+            GH_PR_VIEW_TIMEOUT_SECONDS,
+        )
+        all_runs = checks.get("check_runs") if isinstance(checks, dict) else None
+        if check_error or not isinstance(all_runs, list):
+            return None
+        rollup.extend(
+            {
+                "__typename": "CheckRun",
+                "status": str(each_run.get("status") or "").upper(),
+                "conclusion": str(each_run.get("conclusion") or "").upper(),
+            }
+            for each_run in all_runs
+            if isinstance(each_run, dict)
+        )
+        if len(all_runs) < CHECK_RUNS_PAGE_SIZE:
+            break
+    return rollup
+
+
+def _proxy_rollup(proxy_url: str, owner: str, repo: str, sha: str) -> list[dict[str, object]] | None:
+    if not sha:
+        return []
+    rollup = _proxy_check_runs(proxy_url, owner, repo, sha)
+    if rollup is None:
+        return None
+    combined, status_error = proxy_json_request(
+        proxy_url,
+        COMMIT_STATUS_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, sha=sha),
+        GH_PR_VIEW_TIMEOUT_SECONDS,
+    )
+    all_statuses = combined.get("statuses") if isinstance(combined, dict) else None
+    if status_error or not isinstance(all_statuses, list):
+        return None
+    rollup.extend(
+        {"__typename": "StatusContext", "state": str(each_status.get("state") or "").upper()}
+        for each_status in all_statuses
+        if isinstance(each_status, dict)
+    )
+    return rollup
+
+
+def _proxy_pr_fields(
+    proxy_url: str, owner: str, repo: str, number: int, all_detail_fields: dict[str, object]
+) -> dict[str, object] | None:
+    mergeable_bool = all_detail_fields.get("mergeable")
+    mergeable = "MERGEABLE" if mergeable_bool is True else ("CONFLICTING" if mergeable_bool is False else "UNKNOWN")
+    head_fields = all_detail_fields.get("head")
+    sha = str(head_fields.get("sha") or "") if isinstance(head_fields, dict) else ""
+    rollup = _proxy_rollup(proxy_url, owner, repo, sha)
+    if rollup is None:
+        return None
+    return {
+        "number": number,
+        "url": all_detail_fields.get("html_url") or "",
+        "isDraft": bool(all_detail_fields.get("draft")),
+        "labels": all_detail_fields.get("labels") if isinstance(all_detail_fields.get("labels"), list) else [],
+        "mergeable": mergeable,
+        "mergeStateStatus": str(all_detail_fields.get("mergeable_state") or "UNKNOWN").upper(),
+        "statusCheckRollup": rollup,
+    }
+
+
+def _probe_pull_request_via_proxy(proxy_url: str, cwd: str) -> str | None:
+    owner_repo = _origin_owner_repo(cwd)
+    branch = _current_branch(cwd)
+    if owner_repo is None or not branch:
+        return None
+    owner, repo = owner_repo
+    head_query = urllib.parse.quote(f"{owner}:{branch}", safe="")
+    open_pulls, _ = proxy_json_request(
+        proxy_url,
+        OPEN_PULL_HEAD_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, head=head_query),
+        GH_PR_VIEW_TIMEOUT_SECONDS,
+    )
+    if not isinstance(open_pulls, list):
+        return None
+    if not open_pulls or not isinstance(open_pulls[0], dict):
+        return NO_PULL_REQUEST_REMINDER
+    number = open_pulls[0].get("number")
+    if not isinstance(number, int):
+        return None
+    detail, _ = proxy_json_request(
+        proxy_url,
+        PULL_DETAIL_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number),
+        GH_PR_VIEW_TIMEOUT_SECONDS,
+    )
+    pr_fields = _proxy_pr_fields(proxy_url, owner, repo, number, detail) if isinstance(detail, dict) else None
+    return build_reminder_context(pr_fields) if pr_fields is not None else None
+
+
 def _probe_pull_request(cwd: str) -> str | None:
-    """Return the reminder text from a live ``gh pr view``, or None to stay quiet."""
+    """Return the reminder text from the local GitHub proxy when configured, else ``gh pr view``."""
+    proxy_url = proxy_base_url()
+    if proxy_url:
+        return _probe_pull_request_via_proxy(proxy_url, cwd)
     try:
         completed_process = subprocess.run(
             list(ALL_GH_PR_VIEW_ARGUMENTS),
