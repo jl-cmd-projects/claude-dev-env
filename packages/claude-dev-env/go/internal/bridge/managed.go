@@ -32,7 +32,7 @@ func TryManagedPreToolUse(claudeHome string, rawPayload []byte) (map[string]any,
 		return nil, false
 	}
 	sources := []settingsSource{{preToolGroups: groups}}
-	return dispatchPreToolUse(payload, strOrEmpty(payload["conversationId"]), defaultCwd, sources, ""), 1 == 1
+	return dispatchPreToolUse(payload, strOrEmpty(payload["conversationId"]), defaultCwd, sources, "", ""), 1 == 1
 }
 
 func sharesPythonTempDirectory() bool {

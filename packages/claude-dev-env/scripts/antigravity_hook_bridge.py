@@ -665,6 +665,7 @@ def _run_hook_command(
             env=process_env,
             cwd=run_cwd,
             check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except (OSError, subprocess.TimeoutExpired):
         return {"decision": DECISION_ALLOW, "reason": "", "context": ""}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -123,73 +125,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 	case "check-install":
 		return 0
 	case "serve":
-		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
-		idle := fs.Duration("idle", 15*time.Minute, "")
-		useTCP := fs.Bool("tcp", false, "")
-		ghProxyAddr := fs.String("gh-proxy-addr", "", "")
-		ghUpstream := fs.String("gh-upstream", "https://api.github.com", "")
-		if err := fs.Parse(args[1:]); err != nil {
-			return 1
-		}
-		ghProxyExplicit := false
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "gh-proxy-addr" {
-				ghProxyExplicit = true
-			}
-		})
-		var ghSrv *http.Server
-		boundGHProxyAddr := ""
-		lowerProxyFlag := strings.ToLower(strings.TrimSpace(*ghProxyAddr))
-		if ghProxyExplicit && lowerProxyFlag != "" && lowerProxyFlag != "off" && lowerProxyFlag != "none" && lowerProxyFlag != "auto" {
-			proxyHandler, err := ghbroker.NewProxy(*ghUpstream, ghbroker.DefaultTokenSource(), nil)
-			if err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			ln, err := net.Listen("tcp", *ghProxyAddr)
-			if err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			boundGHProxyAddr = ln.Addr().String()
-			ghSrv = &http.Server{Handler: proxyHandler, ReadHeaderTimeout: 10 * time.Second}
-			go func() { _ = ghSrv.Serve(ln) }()
-			defer func() { _ = ghSrv.Close() }()
-		} else if !ghProxyExplicit || lowerProxyFlag == "auto" {
-			tokSrc := ghbroker.DefaultTokenSource()
-			if _, tokErr := tokSrc.Token(); tokErr == nil {
-				if proxyHandler, err := ghbroker.NewProxy(*ghUpstream, tokSrc, nil); err != nil {
-					fmt.Fprintf(stderr, "cde-hooks: gh proxy auto-start skipped: %v\n", err)
-				} else if ln, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
-					fmt.Fprintf(stderr, "cde-hooks: gh proxy auto-start skipped: %v\n", err)
-				} else {
-					boundGHProxyAddr = ln.Addr().String()
-					ghSrv = &http.Server{Handler: proxyHandler, ReadHeaderTimeout: 10 * time.Second}
-					go func() { _ = ghSrv.Serve(ln) }()
-					defer func() { _ = ghSrv.Close() }()
-				}
-			}
-		}
-		srv := &daemon.Server{
-			StateDir:    *stateDir,
-			UseTCP:      *useTCP,
-			IdleTimeout: *idle,
-			GHProxyAddr: boundGHProxyAddr,
-			Handler: func(req daemon.Request) daemon.Response {
-				return handleDaemonRequestWithProxy(req, boundGHProxyAddr)
-			},
-		}
-		if _, err := srv.Start(); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		if err := srv.Serve(); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 0
+		return runServeWithTokenSource(args[1:], ghbroker.DefaultTokenSource(), stderr)
 	case "call":
 		if len(args) < 3 {
 			fmt.Fprintln(stderr, "usage: cde-hooks call <claude|codex|cursor|antigravity> <event> [--state-dir DIR] [--config-dir DIR] [--hooks-dir DIR] [--scope SCOPE] [--timeout SECONDS]")
@@ -486,11 +422,107 @@ func runFallback(executable string, args []string, payload []byte, stdout io.Wri
 	return 0
 }
 
-func handleDaemonRequest(req daemon.Request) daemon.Response {
-	return handleDaemonRequestWithProxy(req, "")
+func generateProxyToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
 }
 
-func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string) daemon.Response {
+func runServeWithTokenSource(args []string, tokSrc ghbroker.TokenSource, stderr io.Writer) int {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
+	idle := fs.Duration("idle", 15*time.Minute, "")
+	useTCP := fs.Bool("tcp", false, "")
+	ghProxyAddr := fs.String("gh-proxy-addr", "", "")
+	ghUpstream := fs.String("gh-upstream", "https://api.github.com", "")
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+	ghProxyExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "gh-proxy-addr" {
+			ghProxyExplicit = true
+		}
+	})
+	var ghSrv *http.Server
+	boundGHProxyAddr := ""
+	boundGHProxyToken := ""
+	lowerProxyFlag := strings.ToLower(strings.TrimSpace(*ghProxyAddr))
+	if ghProxyExplicit && lowerProxyFlag != "" && lowerProxyFlag != "off" && lowerProxyFlag != "none" && lowerProxyFlag != "auto" {
+		if !ghbroker.IsLoopbackBindAddr(*ghProxyAddr) {
+			fmt.Fprintf(stderr, "cde-hooks: --gh-proxy-addr must bind a loopback address, got %q\n", *ghProxyAddr)
+			return 1
+		}
+		proxyToken, err := generateProxyToken()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		proxyHandler, err := ghbroker.NewProxy(*ghUpstream, tokSrc, nil)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		proxyHandler.AuthToken = proxyToken
+		ln, err := net.Listen("tcp", *ghProxyAddr)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		boundGHProxyAddr = ln.Addr().String()
+		boundGHProxyToken = proxyToken
+		ghSrv = &http.Server{Handler: proxyHandler, ReadHeaderTimeout: 10 * time.Second}
+		go func() { _ = ghSrv.Serve(ln) }()
+		defer func() { _ = ghSrv.Close() }()
+	} else if !ghProxyExplicit || lowerProxyFlag == "auto" {
+		if tokSrc != nil {
+			if _, tokErr := tokSrc.Token(); tokErr == nil {
+				if proxyToken, err := generateProxyToken(); err != nil {
+					fmt.Fprintf(stderr, "cde-hooks: gh proxy auto-start skipped: %v\n", err)
+				} else if proxyHandler, err := ghbroker.NewProxy(*ghUpstream, tokSrc, nil); err != nil {
+					fmt.Fprintf(stderr, "cde-hooks: gh proxy auto-start skipped: %v\n", err)
+				} else if ln, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
+					fmt.Fprintf(stderr, "cde-hooks: gh proxy auto-start skipped: %v\n", err)
+				} else {
+					proxyHandler.AuthToken = proxyToken
+					boundGHProxyAddr = ln.Addr().String()
+					boundGHProxyToken = proxyToken
+					ghSrv = &http.Server{Handler: proxyHandler, ReadHeaderTimeout: 10 * time.Second}
+					go func() { _ = ghSrv.Serve(ln) }()
+					defer func() { _ = ghSrv.Close() }()
+				}
+			}
+		}
+	}
+	srv := &daemon.Server{
+		StateDir:     *stateDir,
+		UseTCP:       *useTCP,
+		IdleTimeout:  *idle,
+		GHProxyAddr:  boundGHProxyAddr,
+		GHProxyToken: boundGHProxyToken,
+		Handler: func(req daemon.Request) daemon.Response {
+			return handleDaemonRequestWithProxy(req, boundGHProxyAddr, boundGHProxyToken)
+		},
+	}
+	if _, err := srv.Start(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := srv.Serve(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func handleDaemonRequest(req daemon.Request) daemon.Response {
+	return handleDaemonRequestWithProxy(req, "", "")
+}
+
+func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProxyToken string) daemon.Response {
 	configDir := req.ConfigDir
 	if configDir == "" {
 		configDir = defaultConfigDir(req.Runtime == "codex")
@@ -515,7 +547,7 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string) daemon
 				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 			}
 		}
-		verdict := bridge.DispatchEventWithProxy(req.Event, scope, payload, configDir, ghProxyAddr)
+		verdict := bridge.DispatchEventWithProxy(req.Event, scope, payload, configDir, ghProxyAddr, ghProxyToken)
 		encoded, _ := json.Marshal(verdict)
 		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 	}
@@ -527,6 +559,7 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string) daemon
 		HooksDir:      hooksDir,
 		ConfigDir:     configDir,
 		GHProxyAddr:   ghProxyAddr,
+		GHProxyToken:  ghProxyToken,
 		ResolvePython: func() string { return resolvePython("") },
 		ResolvePy313:  resolvePython313,
 		ResolveNode:   resolveNode,

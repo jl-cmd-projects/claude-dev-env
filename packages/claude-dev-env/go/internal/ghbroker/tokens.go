@@ -73,7 +73,7 @@ func (s StaticTokenSource) Token() (string, error) {
 	return strings.TrimSpace(string(s)), nil
 }
 
-func SanitizedEnv(environ []string, proxyAddr string) []string {
+func SanitizedEnv(environ []string, proxyAddr string, proxyToken string) []string {
 	if strings.TrimSpace(proxyAddr) == "" {
 		return slices.Clone(environ)
 	}
@@ -83,8 +83,9 @@ func SanitizedEnv(environ []string, proxyAddr string) []string {
 		"GITHUB_ENTERPRISE_TOKEN": true,
 		"GH_ENTERPRISE_TOKEN":     true,
 		"CDE_GH_PROXY_URL":        true,
+		"CDE_GH_PROXY_TOKEN":      true,
 	}
-	out := make([]string, 0, len(environ)+1)
+	out := make([]string, 0, len(environ)+2)
 	for _, kv := range environ {
 		eq := strings.IndexByte(kv, '=')
 		if eq <= 0 {
@@ -98,5 +99,8 @@ func SanitizedEnv(environ []string, proxyAddr string) []string {
 	}
 	addr := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(proxyAddr), "http://"), "https://")
 	out = append(out, "CDE_GH_PROXY_URL=http://"+addr)
+	if tok := strings.TrimSpace(proxyToken); tok != "" {
+		out = append(out, "CDE_GH_PROXY_TOKEN="+tok)
+	}
 	return out
 }

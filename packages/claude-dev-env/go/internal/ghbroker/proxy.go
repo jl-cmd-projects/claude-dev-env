@@ -2,8 +2,10 @@ package ghbroker
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -26,6 +28,7 @@ const (
 	ActionResolveThread      WriteAction = "resolve_thread"
 	ActionCloseIssue         WriteAction = "close_issue"
 	ActionWorkflowDispatch   WriteAction = "workflow_dispatch"
+	ActionInvalidPayload     WriteAction = "invalid_payload"
 	ActionOtherWrite         WriteAction = "other_write"
 )
 
@@ -48,6 +51,73 @@ var (
 	reGraphQLMutation  = regexp.MustCompile(`(?i)\bmutation\b`)
 )
 
+func extractTopLevelFieldValues(body []byte, target string) ([]any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return nil, false
+	}
+	var values []any
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, false
+		}
+		var val any
+		if err := dec.Decode(&val); err != nil {
+			return nil, false
+		}
+		if strings.EqualFold(key, target) {
+			values = append(values, val)
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return values, true
+}
+
+func isLoopbackHost(hostHeader string) bool {
+	trimmed := strings.TrimSpace(hostHeader)
+	if trimmed == "" {
+		return false
+	}
+	host := trimmed
+	if splitHost, _, err := net.SplitHostPort(trimmed); err == nil {
+		host = splitHost
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(host), "["), "]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func IsLoopbackBindAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil || host == "" || port == "" {
+		return false
+	}
+	return isLoopbackHost(addr)
+}
+
 func ClassifyRequest(method string, rawPath string, body []byte) WriteAction {
 	upperMethod := strings.ToUpper(strings.TrimSpace(method))
 	cleanPath := path.Clean("/" + rawPath)
@@ -65,19 +135,29 @@ func ClassifyRequest(method string, rawPath string, body []byte) WriteAction {
 	case upperMethod == http.MethodPost && reCreatePR.MatchString(cleanPath):
 		return ActionCreatePR
 	case upperMethod == http.MethodPatch && reUpdateRef.MatchString(cleanPath):
-		var payload map[string]any
-		if json.Unmarshal(body, &payload) == nil {
-			if force, ok := payload["force"].(bool); ok && force {
+		values, ok := extractTopLevelFieldValues(body, "force")
+		if !ok || len(values) > 1 {
+			return ActionInvalidPayload
+		}
+		if len(values) == 1 {
+			force, isBool := values[0].(bool)
+			if isBool && force {
 				return ActionForcePushRef
+			}
+			if values[0] != nil && !isBool {
+				return ActionInvalidPayload
 			}
 		}
 		return ActionOtherWrite
 	case upperMethod == http.MethodDelete && reDeleteProtected.MatchString(cleanPath):
 		return ActionDeleteProtectedRef
 	case upperMethod == http.MethodPatch && reIssueUpdate.MatchString(cleanPath):
-		var payload map[string]any
-		if json.Unmarshal(body, &payload) == nil {
-			if st, ok := payload["state"].(string); ok && strings.EqualFold(st, "closed") {
+		values, ok := extractTopLevelFieldValues(body, "state")
+		if !ok || len(values) > 1 {
+			return ActionInvalidPayload
+		}
+		if len(values) == 1 {
+			if st, isStr := values[0].(string); isStr && strings.EqualFold(st, "closed") {
 				return ActionCloseIssue
 			}
 		}
@@ -90,17 +170,26 @@ func ClassifyRequest(method string, rawPath string, body []byte) WriteAction {
 }
 
 func classifyGraphQL(body []byte) WriteAction {
-	var payload struct {
-		Query string `json:"query"`
-	}
+	values, ok := extractTopLevelFieldValues(body, "query")
 	q := ""
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if !ok {
 		q = string(body)
 		if !reGraphQLMutation.MatchString(q) {
 			return ActionOtherWrite
 		}
+	} else if len(values) > 1 {
+		return ActionInvalidPayload
+	} else if len(values) == 0 {
+		q = string(body)
+		if !reGraphQLMutation.MatchString(q) {
+			return ActionRead
+		}
 	} else {
-		q = payload.Query
+		var isStr bool
+		q, isStr = values[0].(string)
+		if !isStr {
+			return ActionInvalidPayload
+		}
 		if !reGraphQLMutation.MatchString(q) {
 			return ActionRead
 		}
@@ -142,16 +231,23 @@ func DefaultPolicy(action WriteAction, method string, cleanPath string, body []b
 			Action:  action,
 			Reason:  "Blocked destructive GitHub ref write: " + string(action),
 		}
+	case ActionInvalidPayload:
+		return WriteDecision{
+			Allowed: false,
+			Action:  action,
+			Reason:  "Blocked ambiguous or invalid JSON payload",
+		}
 	default:
 		return WriteDecision{Allowed: true, Action: action}
 	}
 }
 
 type Proxy struct {
-	Upstream *url.URL
-	Tokens   TokenSource
-	Policy   PolicyFunc
-	rp       *httputil.ReverseProxy
+	Upstream  *url.URL
+	Tokens    TokenSource
+	Policy    PolicyFunc
+	AuthToken string
+	rp        *httputil.ReverseProxy
 }
 
 func NewProxy(upstreamURL string, tokens TokenSource, policy PolicyFunc) (*Proxy, error) {
@@ -180,6 +276,17 @@ func NewProxy(upstreamURL string, tokens TokenSource, policy PolicyFunc) (*Proxy
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.AuthToken != "" {
+		if !isLoopbackHost(r.Host) {
+			writeJSONError(w, http.StatusForbidden, "forbidden host header")
+			return
+		}
+		got := r.Header.Get("X-CDE-Proxy-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(p.AuthToken)) != 1 {
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+	}
 	var body []byte
 	if r.Body != nil {
 		var err error
@@ -197,6 +304,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
+	r.Header.Del("X-CDE-Proxy-Token")
 	r.Header.Del("Authorization")
 	if p.Tokens != nil {
 		tok, err := p.Tokens.Token()

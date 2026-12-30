@@ -25,6 +25,7 @@ type Runner struct {
 	HooksDir      string
 	ConfigDir     string
 	GHProxyAddr   string
+	GHProxyToken  string
 	PythonExe     string
 	Python313     string
 	NodeExe       string
@@ -237,7 +238,7 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 	cmd := exec.Command(exe, args...)
 	daemon.HideSubprocessWindow(cmd)
 	if r.GHProxyAddr != "" {
-		cmd.Env = ghbroker.SanitizedEnv(os.Environ(), r.GHProxyAddr)
+		cmd.Env = ghbroker.SanitizedEnv(os.Environ(), r.GHProxyAddr, r.GHProxyToken)
 	}
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
