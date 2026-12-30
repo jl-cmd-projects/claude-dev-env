@@ -228,6 +228,44 @@ def test_max_pass_rate_drop_defaults_to_zero() -> None:
     assert verdict.pass_rate_delta < 0
 
 
+def test_paired_stats_avoids_repeating_decimal_truncation() -> None:
+    single_base = [_make_outcome("t-0", "base", "b1", "opus", True, Decimal("3.00"))]
+    single_cand = [_make_outcome("t-0", "cand", "c1", "sonnet", True, Decimal("0.75"))]
+    single_verdict = evaluate_pair(
+        single_base, single_cand, min_pairs=1, min_gain_ratio=Decimal("4.0")
+    )
+    assert single_verdict.gain_ratio == Decimal("4")
+    assert single_verdict.verdict == "keep"
+
+    triple_base = [
+        _make_outcome(
+            f"t-{each_index}",
+            "base",
+            "b1",
+            "opus",
+            True,
+            Decimal("0.34") if each_index == 0 else Decimal("0.33"),
+        )
+        for each_index in range(3)
+    ]
+    triple_cand = [
+        _make_outcome(
+            f"t-{each_index}",
+            "cand",
+            "c1",
+            "sonnet",
+            True,
+            Decimal("0.09") if each_index == 0 else Decimal("0.08"),
+        )
+        for each_index in range(3)
+    ]
+    holdout = evaluate_holdout_target(
+        triple_base, triple_cand, target_gain_ratio=Decimal("4.0")
+    )
+    assert holdout["cost_target_met"] is True
+    assert holdout["goal_met"] is True
+
+
 def test_cli_reprice_token_reduction_e2e() -> None:
     token_reduction_dir = REPO_ROOT / ".claude" / "hillclimb" / "token-reduction"
     proc = subprocess.run(

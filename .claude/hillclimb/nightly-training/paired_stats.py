@@ -149,17 +149,24 @@ def _summarize_pair_metrics(
             both_fail += 1
         baseline_cost += each_base_out.cost_usd
         candidate_cost += each_cand_out.cost_usd
+    baseline_passes = both_pass + baseline_only
+    candidate_passes = both_pass + candidate_only
     baseline_tpd = (
-        (Decimal(both_pass + baseline_only) / baseline_cost)
+        (Decimal(baseline_passes) / baseline_cost)
         if baseline_cost > 0
         else Decimal(0)
     )
     candidate_tpd = (
-        (Decimal(both_pass + candidate_only) / candidate_cost)
+        (Decimal(candidate_passes) / candidate_cost)
         if candidate_cost > 0
         else Decimal(0)
     )
-    gain_ratio = (candidate_tpd / baseline_tpd) if baseline_tpd > 0 else Decimal(0)
+    gain_ratio = (
+        (Decimal(candidate_passes) * baseline_cost)
+        / (Decimal(baseline_passes) * candidate_cost)
+        if baseline_passes > 0 and baseline_cost > 0 and candidate_cost > 0
+        else Decimal(0)
+    )
     return (
         both_pass,
         both_fail,
@@ -333,9 +340,13 @@ def evaluate_holdout_target(
         else Decimal(0)
     )
     cost_target_met = (
-        cost_per_pass_base > 0
+        verdict.baseline_cost_usd > 0
+        and verdict.baseline_passes > 0
         and verdict.candidate_passes > 0
-        and cost_per_pass_cand <= (cost_per_pass_base / target_gain_ratio)
+        and (
+            verdict.candidate_cost_usd * Decimal(verdict.baseline_passes) * target_gain_ratio
+            <= verdict.baseline_cost_usd * Decimal(verdict.candidate_passes)
+        )
     )
     return {
         "goal_met": passes_non_inferior and cost_target_met,
