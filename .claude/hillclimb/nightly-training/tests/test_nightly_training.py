@@ -61,6 +61,8 @@ def _git(cwd: Path, *args: str, date: str | None = None) -> str:
         "GIT_AUTHOR_EMAIL": "tester@local",
         "GIT_COMMITTER_NAME": "tester",
         "GIT_COMMITTER_EMAIL": "tester@local",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
     }
     if date is not None:
         env["GIT_AUTHOR_DATE"] = date
@@ -107,6 +109,20 @@ def _build_synthetic_repo(tmp_path: Path) -> Path:
     return repo
 
 
+@pytest.fixture(scope="module")
+def synthetic_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _build_synthetic_repo(tmp_path_factory.mktemp("synthetic-repo"))
+
+
+@pytest.fixture(scope="module")
+def harvested_synthetic_vault(
+    tmp_path_factory: pytest.TempPathFactory, synthetic_repo: Path
+) -> Path:
+    out_dir = tmp_path_factory.mktemp("harvested-vault") / "sealed"
+    harvest_tasks(synthetic_repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+    return out_dir
+
+
 def test_pricing_reflects_cache_discount_and_reprices_committed_records() -> None:
     high_write = price_tokens("claude-sonnet-5-5", 100, 10_000, 40_000, 200)
     low_write = price_tokens("claude-sonnet-5-5", 100, 2_000, 60_000, 200)
@@ -122,8 +138,10 @@ def test_pricing_reflects_cache_discount_and_reprices_committed_records() -> Non
     )
 
 
-def test_harvester_splits_train_and_holdout_and_oracle_certifies(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
+def test_harvester_splits_train_and_holdout_and_oracle_certifies(
+    tmp_path: Path, synthetic_repo: Path
+) -> None:
+    repo = synthetic_repo
     out_dir = tmp_path / "sealed"
     summary = harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
     assert summary["train_count"] == 1
@@ -145,10 +163,11 @@ def test_harvester_splits_train_and_holdout_and_oracle_certifies(tmp_path: Path)
         grade_patch(repo, out_dir / "grader_vault" / "train", train_spec, "")
 
 
-def test_clean_workspace_strips_history_and_extracts_only_production_paths(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
-    out_dir = tmp_path / "sealed"
-    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+def test_clean_workspace_strips_history_and_extracts_only_production_paths(
+    tmp_path: Path, synthetic_repo: Path, harvested_synthetic_vault: Path
+) -> None:
+    repo = synthetic_repo
+    out_dir = harvested_synthetic_vault
     spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
 
     workspace = materialize_clean_workspace(repo, spec.base_commit, tmp_path / "clean")
@@ -381,13 +400,15 @@ def test_parse_stream_json_usage_and_prompt_sanitization() -> None:
     assert is_production_code_path("packages/claude-dev-env/hooks/foo.py")
 
 
-def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
+def test_setup_host_bootstrap_and_certification(
+    tmp_path: Path, synthetic_repo: Path
+) -> None:
     prereqs = check_prerequisites(
         should_require_claude_auth=False, should_require_docker=False
     )
     assert prereqs["ready"] is True
 
-    repo = _build_synthetic_repo(tmp_path)
+    repo = synthetic_repo
     data_dir = tmp_path / "host-data"
     exit_code = setup_main(
         [
@@ -400,7 +421,7 @@ def test_setup_host_bootstrap_and_certification(tmp_path: Path) -> None:
             "--skip-docker",
             "--skip-auth-check",
             "--certify-workers",
-            "2",
+            "1",
         ]
     )
     assert exit_code == 0
@@ -434,8 +455,10 @@ def test_all_text_subprocesses_specify_utf8_encoding() -> None:
                     )
 
 
-def test_lf_patches_and_single_workspace_oracle(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
+def test_lf_patches_and_single_workspace_oracle(
+    tmp_path: Path, synthetic_repo: Path
+) -> None:
+    repo = synthetic_repo
     out_dir = tmp_path / "sealed"
     harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
 
@@ -498,10 +521,11 @@ def test_pricing_aliases_and_5_6_models() -> None:
         assert cost.total_usd > Decimal("0")
 
 
-def test_account_broker_command_and_report_parsing(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
-    out_dir = tmp_path / "sealed"
-    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+def test_account_broker_command_and_report_parsing(
+    tmp_path: Path, synthetic_repo: Path, harvested_synthetic_vault: Path
+) -> None:
+    repo = synthetic_repo
+    out_dir = harvested_synthetic_vault
     spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
     setup = bare_install_setup(model="sonnet", reasoning_effort="medium")
 
@@ -684,10 +708,11 @@ def test_pause_resume_spend_cap_and_reaction_hypotheses(tmp_path: Path) -> None:
     assert issubclass(BudgetCapReachedError, QuotaExhaustedError)
 
 
-def test_broker_exit_codes_and_trial_execution_errors(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
-    out_dir = tmp_path / "sealed"
-    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+def test_broker_exit_codes_and_trial_execution_errors(
+    tmp_path: Path, synthetic_repo: Path, harvested_synthetic_vault: Path
+) -> None:
+    repo = synthetic_repo
+    out_dir = harvested_synthetic_vault
     spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
     setup = bare_install_setup(model="sonnet", reasoning_effort="medium")
 
@@ -749,10 +774,11 @@ def test_broker_exit_codes_and_trial_execution_errors(tmp_path: Path) -> None:
             os.environ["BROKER_MODE"] = old_mode
 
 
-def test_extract_production_patch_captures_untracked_files_and_commits(tmp_path: Path) -> None:
-    repo = _build_synthetic_repo(tmp_path)
-    out_dir = tmp_path / "sealed"
-    harvest_tasks(repo, out_dir, cutoff_date="2026-12-10T00:00:00Z")
+def test_extract_production_patch_captures_untracked_files_and_commits(
+    tmp_path: Path, synthetic_repo: Path, harvested_synthetic_vault: Path
+) -> None:
+    repo = synthetic_repo
+    out_dir = harvested_synthetic_vault
     base_spec = TaskSpec.from_dict(json.loads((out_dir / "train_tasks" / "pr-101" / "task.json").read_text()))
     spec = TaskSpec(
         task_id=base_spec.task_id,

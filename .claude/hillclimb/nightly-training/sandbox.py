@@ -23,9 +23,12 @@ from config.nightly_training_constants import (
     GIT_AUTHOR_NAME_ENV_KEY,
     GIT_COMMITTER_EMAIL_ENV_KEY,
     GIT_COMMITTER_NAME_ENV_KEY,
+    GIT_CONFIG_GLOBAL_ENV_KEY,
+    GIT_CONFIG_NOSYSTEM_ENV_KEY,
     GIT_TERMINAL_PROMPT_ENV_KEY,
     NPM_CONFIG_OFFLINE_ENV_KEY,
     PIP_NO_INDEX_ENV_KEY,
+    PYTEST_DISABLE_PLUGIN_AUTOLOAD_ENV_KEY,
     PYTHONDONTWRITEBYTECODE_ENV_KEY,
     TAR_DRAIN_CHUNK_BYTES,
 )
@@ -89,6 +92,8 @@ def materialize_clean_workspace(
             GIT_AUTHOR_EMAIL_ENV_KEY: "sealed@local",
             GIT_COMMITTER_NAME_ENV_KEY: "sealed-task",
             GIT_COMMITTER_EMAIL_ENV_KEY: "sealed@local",
+            GIT_CONFIG_NOSYSTEM_ENV_KEY: "1",
+            GIT_CONFIG_GLOBAL_ENV_KEY: os.devnull,
         }
         subprocess.run(list(ALL_GIT_INIT_CMD), cwd=dest_dir, check=True, env=git_env)
         subprocess.run(list(ALL_GIT_ADD_ALL_CMD), cwd=dest_dir, check=True, env=git_env)
@@ -172,6 +177,7 @@ def build_offline_env(all_extra: dict[str, str] | None = None) -> dict[str, str]
     }
     env[PIP_NO_INDEX_ENV_KEY] = "1"
     env[PYTHONDONTWRITEBYTECODE_ENV_KEY] = "1"
+    env[PYTEST_DISABLE_PLUGIN_AUTOLOAD_ENV_KEY] = "1"
     env[NPM_CONFIG_OFFLINE_ENV_KEY] = "true"
     env[GIT_TERMINAL_PROMPT_ENV_KEY] = "0"
     if all_extra:

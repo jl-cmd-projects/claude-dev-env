@@ -199,21 +199,6 @@ def _git(repo_root: Path, *all_git_args: str) -> str:
     return git_proc.stdout or ""
 
 
-def _git_optional_parent(repo_root: Path, commit: str) -> str | None:
-    git_proc = subprocess.run(
-        ["git", "rev-parse", "--verify", f"{commit}^1"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if git_proc.returncode != 0:
-        return None
-    return (git_proc.stdout or "").strip()
-
-
 def _parse_utc_timestamp(raw_timestamp: str) -> datetime:
     parsed = datetime.fromisoformat(raw_timestamp)
     if parsed.tzinfo is None:
@@ -287,11 +272,12 @@ def _build_harvested_entry(
     fields = raw_entry.split("\x1f")
     if len(fields) < MIN_LOG_ENTRY_FIELDS:
         return None
-    fix_commit, merged_at, subject, body = (
+    fix_commit, raw_parents, merged_at, subject, body = (
         fields[0].strip(),
         fields[1].strip(),
         fields[2].strip(),
         fields[3].strip(),
+        fields[4].strip(),
     )
     if RELEASE_SUBJECT_RE.search(subject) or not FIX_SUBJECT_RE.search(subject):
         return None
@@ -302,9 +288,10 @@ def _build_harvested_entry(
     task_id = f"pr-{pr_number}"
     if task_id in all_seen_task_ids:
         return None
-    base_commit = _git_optional_parent(repo_root, fix_commit)
-    if base_commit is None:
+    parent_hashes = raw_parents.split()
+    if not parent_hashes:
         return None
+    base_commit = parent_hashes[0]
     extracted = _extract_commit_patches(repo_root, base_commit, fix_commit)
     if extracted is None:
         return None
@@ -445,7 +432,11 @@ def harvest_tasks(
     """
     cutoff_utc = _parse_utc_timestamp(cutoff_date)
     raw_log = _git(
-        repo_root, "log", "--first-parent", "--format=%H\x1f%cI\x1f%s\x1f%b\x1e", "HEAD"
+        repo_root,
+        "log",
+        "--first-parent",
+        "--format=%H\x1f%P\x1f%cI\x1f%s\x1f%b\x1e",
+        "HEAD",
     )
     train_public_dir = out_dir / "train_tasks"
     train_vault_dir = out_dir / "grader_vault" / "train"

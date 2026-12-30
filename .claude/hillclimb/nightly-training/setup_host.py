@@ -32,6 +32,8 @@ from task_harvester import harvest_tasks
 
 def _check_claude_auth(should_require_claude_auth: bool) -> dict[str, object]:
     claude_bin = shutil.which("claude")
+    if not should_require_claude_auth:
+        return {"ok": True, "logged_in": False, "path": claude_bin, "detail": "skipped"}
     is_claude_logged_in = False
     claude_detail = "claude CLI not found on PATH"
     if claude_bin is not None:
@@ -60,6 +62,8 @@ def _check_claude_auth(should_require_claude_auth: bool) -> dict[str, object]:
 
 def _check_docker_daemon(should_require_docker: bool) -> dict[str, object]:
     docker_bin = shutil.which("docker")
+    if not should_require_docker:
+        return {"ok": True, "running": False, "path": docker_bin, "detail": "skipped"}
     is_docker_ok = False
     docker_detail = "docker CLI not found on PATH"
     if docker_bin is not None:
@@ -177,7 +181,23 @@ def _run_oracle_pool(
     failed_task_ids: list[str] = []
     if not all_specs:
         return newly_certified, failed_task_ids
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+    if max_workers <= 1 or len(all_specs) <= 1:
+        for each_spec in all_specs:
+            try:
+                outcome = verify_task_oracle(
+                    repo_root,
+                    vault_dir,
+                    each_spec,
+                    docker_image=docker_image,
+                    timeout_seconds=timeout_seconds,
+                )
+            except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
+                failed_task_ids.append(each_spec.task_id)
+                continue
+            if outcome["certified"]:
+                newly_certified.append(str(outcome["task_id"]))
+        return newly_certified, failed_task_ids
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {
             pool.submit(
                 verify_task_oracle,

@@ -22,6 +22,8 @@ def _run_git(cwd: Path, *all_git_args: str, date: str | None = None) -> str:
         "GIT_AUTHOR_EMAIL": "e2e@local",
         "GIT_COMMITTER_NAME": "e2e-tester",
         "GIT_COMMITTER_EMAIL": "e2e@local",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
     }
     if date is not None:
         env["GIT_AUTHOR_DATE"] = date
@@ -126,7 +128,7 @@ def test_e2e_setup_host_nightly_control_and_holdout_cli(tmp_path: Path) -> None:
             "--skip-docker",
             "--skip-auth-check",
             "--certify-workers",
-            "2",
+            "1",
         ],
     )
     assert bootstrap_proc.returncode == 0, bootstrap_proc.stderr

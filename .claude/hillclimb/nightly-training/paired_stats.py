@@ -69,7 +69,12 @@ def paired_bootstrap_gain_ci(
     pair_count = len(all_pairs)
     if pair_count == 0:
         return (0.0, 0.0)
+    base_passed = tuple(1 if base_out.passed else 0 for base_out, _ in all_pairs)
+    cand_passed = tuple(1 if cand_out.passed else 0 for _, cand_out in all_pairs)
+    base_costs = tuple(float(base_out.cost_usd) for base_out, _ in all_pairs)
+    cand_costs = tuple(float(cand_out.cost_usd) for _, cand_out in all_pairs)
     rng = random.Random(seed)
+    randrange = rng.randrange
     ratios: list[float] = []
     for _ in range(resamples):
         base_pass = 0
@@ -77,13 +82,11 @@ def paired_bootstrap_gain_ci(
         base_cost = 0.0
         cand_cost = 0.0
         for _ in range(pair_count):
-            base_outcome, cand_outcome = all_pairs[rng.randrange(pair_count)]
-            if base_outcome.passed:
-                base_pass += 1
-            if cand_outcome.passed:
-                cand_pass += 1
-            base_cost += float(base_outcome.cost_usd)
-            cand_cost += float(cand_outcome.cost_usd)
+            sample_index = randrange(pair_count)
+            base_pass += base_passed[sample_index]
+            cand_pass += cand_passed[sample_index]
+            base_cost += base_costs[sample_index]
+            cand_cost += cand_costs[sample_index]
         if base_pass == 0 or base_cost <= 0.0 or cand_cost <= 0.0:
             continue
         ratios.append((cand_pass / cand_cost) / (base_pass / base_cost))
