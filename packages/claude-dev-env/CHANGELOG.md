@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.2...claude-dev-env-v8.241.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cleanup:** default plain cleanup to first-shot full trim ([#3453](https://github.com/jl-cmd-projects/claude-dev-env/issues/3453)) ([4fc49a0](https://github.com/jl-cmd-projects/claude-dev-env/commit/4fc49a0de561c490fc3fe013906e8bbd747e49e2))
+
 ## [8.241.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.1...claude-dev-env-v8.241.2) (2026-12-30)
 
 
