@@ -202,7 +202,7 @@ PUBLISH_STATUS_PUBLISHED: str = "published"
 PUBLISH_STATUS_HOLDOUT_REJECTED: str = "holdout_rejected"
 PUBLISH_STATUS_MATCHES_DEFAULT: str = "matches_default"
 PUBLISH_STATUS_ALREADY_PROCESSED: str = "already_processed"
-ALL_GIT_WORKTREE_ADD_PREFIX: tuple[str, ...] = ("git", "worktree", "add", "-b")
+ALL_GIT_WORKTREE_ADD_PREFIX: tuple[str, ...] = ("git", "worktree", "add", "-B")
 ALL_GIT_WORKTREE_REMOVE_PREFIX: tuple[str, ...] = (
     "git",
     "worktree",

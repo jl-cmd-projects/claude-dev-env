@@ -525,6 +525,18 @@ class _VerdictBudget:
     max_total_spend_usd: Decimal | None
 
 
+def _find_winning_verdict(
+    all_verdicts_run: Sequence[dict[str, object]], incumbent_name: str
+) -> dict[str, object] | None:
+    for each_verdict in reversed(all_verdicts_run):
+        if (
+            each_verdict.get("verdict") == "keep"
+            and each_verdict.get("candidate_name") == incumbent_name
+        ):
+            return each_verdict
+    return None
+
+
 def _maybe_run_auto_publish(
     repo_root: Path,
     state_dir: Path,
@@ -543,16 +555,32 @@ def _maybe_run_auto_publish(
         or incumbent.config_digest == default_baseline.config_digest
     ):
         return None
-    return maybe_publish_winner(
-        repo_root,
-        state_dir,
-        incumbent,
-        publish_opts.holdout_vault_dir,
-        publish_opts.holdout_executor or executor,
-        publish_min_gain=publish_opts.publish_min_gain,
-        is_dry_run=publish_opts.is_dry_run,
-        all_train_verdict=all_verdicts_run[-1] if all_verdicts_run else None,
-    )
+    try:
+        return maybe_publish_winner(
+            repo_root,
+            state_dir,
+            incumbent,
+            publish_opts.holdout_vault_dir,
+            publish_opts.holdout_executor or executor,
+            publish_min_gain=publish_opts.publish_min_gain,
+            is_dry_run=publish_opts.is_dry_run,
+            all_train_verdict=_find_winning_verdict(all_verdicts_run, incumbent.name),
+        )
+    except QuotaExhaustedError:
+        append_decision_row(
+            state_dir / "decision.tsv",
+            "auto-publish",
+            f"paused holdout check for {incumbent.name} due to account quota",
+            "stop cleanly and resume holdout verification on next nightly window",
+            "holdout_trials.jsonl",
+            "paused-quota",
+        )
+        return {
+            "published": False,
+            "paused_for_quota": True,
+            "reason": "quota_exhausted",
+            "setup_digest": incumbent.config_digest,
+        }
 
 
 def _run_unpaused_session(

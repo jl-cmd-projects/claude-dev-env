@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
 
@@ -406,6 +409,13 @@ def _resolve_pr_publisher_cmd(
     return ["gh", "pr", "create", "--draft", *common_flags]
 
 
+def _clear_readonly_and_retry(
+    func: Callable[[str], object], path: str, _exc: BaseException
+) -> None:
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def _publish_in_isolated_worktree(
     repo_root: Path,
     winner_setup: SetupConfig,
@@ -451,7 +461,8 @@ def _publish_in_isolated_worktree(
             is_checked=False,
         )
         if tmp_parent.exists():
-            shutil.rmtree(tmp_parent)
+            with contextlib.suppress(OSError):
+                shutil.rmtree(tmp_parent, onexc=_clear_readonly_and_retry)
 
 
 def _record_holdout_rejection(
