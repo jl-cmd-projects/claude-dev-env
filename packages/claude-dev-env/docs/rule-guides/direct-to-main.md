@@ -4,7 +4,7 @@ Target one outcome per pull request against `main`. Aim for 400 changed lines in
 
 ## Slices
 
-Do not hold a ready slice until another pull request merges. If a dependency blocks the slice, the slice opens the moment that pull request merges, in the same session.
+Two or more slices of one piece of work open together, right after their combined cleanup ([`~/.agents/skills/cleanup/reference/stack.md`](../../.agents/skills/cleanup/reference/stack.md)). Do not hold a ready slice until another pull request merges. If a dependency blocks the slice, the slice opens the moment that pull request merges, in the same session.
 
 ## Every slice shows it works
 
