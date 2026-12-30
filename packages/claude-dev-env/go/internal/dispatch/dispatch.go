@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"cdehooks/internal/daemon"
+	"cdehooks/internal/ghbroker"
 	"cdehooks/internal/policy"
 )
 
@@ -23,6 +24,8 @@ type HookResult struct {
 type Runner struct {
 	HooksDir      string
 	ConfigDir     string
+	GHProxyAddr   string
+	GHProxyToken  string
 	PythonExe     string
 	Python313     string
 	NodeExe       string
@@ -234,6 +237,9 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 	args = append(args, extraArgs...)
 	cmd := exec.Command(exe, args...)
 	daemon.HideSubprocessWindow(cmd)
+	if r.GHProxyAddr != "" {
+		cmd.Env = ghbroker.SanitizedEnv(os.Environ(), r.GHProxyAddr, r.GHProxyToken)
+	}
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf

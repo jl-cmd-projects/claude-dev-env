@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+import urllib.parse
 from collections.abc import Iterable, Iterator, Mapping
 from itertools import chain
 from pathlib import Path
@@ -27,11 +28,167 @@ from blocking.pull_request_openings import (
     read,
 )
 from hooks_constants import pull_request_size_constants as size
+from hooks_constants.gh_proxy import (
+    CHECK_RUNS_PAGE_SIZE,
+    DEFAULT_PROXY_TIMEOUT_SECONDS,
+    MAX_PAGINATION_PAGES,
+    OPEN_PULL_HEAD_ENDPOINT_TEMPLATE,
+    PULL_DETAIL_ENDPOINT_TEMPLATE,
+    PULL_FILES_ENDPOINT_TEMPLATE,
+    REPO_DETAIL_ENDPOINT_TEMPLATE,
+    origin_owner_repo,
+    proxy_base_url,
+    proxy_json_request,
+)
 from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 from hooks_constants.pytest_invocation import unquoted_token
 
 
+_SLUG_PART_COUNT = 2
+_GIT_SUFFIX = ".git"
+
+
+def _split_slug(slug: str) -> tuple[str, str] | None:
+    cleaned = slug.strip()
+    for each_prefix in ("https://github.com/", "http://github.com/", "github.com/"):
+        if cleaned.lower().startswith(each_prefix):
+            cleaned = cleaned[len(each_prefix) :]
+            break
+    all_parts = [each_part for each_part in cleaned.strip("/").split("/") if each_part]
+    if len(all_parts) != _SLUG_PART_COUNT:
+        return None
+    return all_parts[0], all_parts[1].removesuffix(_GIT_SUFFIX)
+
+
+def _slug_from_token(
+    each_index: int, all_selector_tokens: list[str]
+) -> tuple[str, str] | None:
+    each_token = all_selector_tokens[each_index]
+    if each_token in ("-R", "--repo") and each_index + 1 < len(all_selector_tokens):
+        return _split_slug(all_selector_tokens[each_index + 1])
+    if each_token.startswith("--repo="):
+        return _split_slug(each_token.removeprefix("--repo="))
+    if each_token.startswith("-R") and each_token != "-R":
+        return _split_slug(each_token.removeprefix("-R").lstrip("="))
+    match = size.URL_REPOSITORY_PATTERN.search(each_token) if "/pull/" in each_token else None
+    return _split_slug(match.group(0)) if match is not None else None
+
+
+def _owner_repo_from_selector_or_origin(
+    all_selector_tokens: list[str], folder: str | None, repository_hint: str = ""
+) -> tuple[str, str] | None:
+    hinted = _split_slug(repository_hint)
+    if hinted is not None:
+        return hinted
+    for each_index in range(len(all_selector_tokens)):
+        parsed = _slug_from_token(each_index, all_selector_tokens)
+        if parsed is not None:
+            return parsed
+    return origin_owner_repo(folder)
+
+
+def _token_pull_number(token: str) -> int | None:
+    if token.isdigit():
+        return int(token)
+    if "/pull/" not in token:
+        return None
+    tail = token.rsplit("/pull/", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    return int(tail) if tail.isdigit() else None
+
+
+def _selector_pull_number(all_selector_tokens: list[str]) -> int | None:
+    for each_token in all_selector_tokens:
+        parsed = _token_pull_number(each_token)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _branch_pull_number(
+    proxy_url: str, owner: str, repo: str, folder: str | None
+) -> int | None:
+    branch = (read(size.ALL_CURRENT_BRANCH_WORDS, folder, None) or "").strip()
+    if not branch:
+        return None
+    head_query = urllib.parse.quote(f"{owner}:{branch}", safe="")
+    open_pulls, error = proxy_json_request(
+        proxy_url,
+        OPEN_PULL_HEAD_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, head=head_query),
+        DEFAULT_PROXY_TIMEOUT_SECONDS,
+    )
+    if error or not isinstance(open_pulls, list) or not open_pulls:
+        return None
+    number = open_pulls[0].get("number") if isinstance(open_pulls[0], dict) else None
+    return number if isinstance(number, int) else None
+
+
+def _proxy_pull_files(
+    proxy_url: str, owner: str, repo: str, number: int
+) -> list[dict[str, Any]] | None:
+    files_payload: list[dict[str, Any]] = []
+    for each_page in range(1, MAX_PAGINATION_PAGES + 1):
+        entries, file_error = proxy_json_request(
+            proxy_url,
+            PULL_FILES_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number, page=each_page),
+            DEFAULT_PROXY_TIMEOUT_SECONDS,
+        )
+        if file_error or not isinstance(entries, list):
+            return None
+        files_payload.extend(
+            {
+                "path": each_item.get("filename") or "",
+                "additions": int(each_item.get("additions") or 0),
+                "deletions": int(each_item.get("deletions") or 0),
+            }
+            for each_item in entries
+            if isinstance(each_item, dict)
+        )
+        if len(entries) < CHECK_RUNS_PAGE_SIZE:
+            break
+    return files_payload
+
+
+def _proxy_pull_view(
+    proxy_url: str, all_selector_tokens: list[str], folder: str | None
+) -> dict[str, Any] | None:
+    owner_repo = _owner_repo_from_selector_or_origin(all_selector_tokens, folder)
+    if owner_repo is None:
+        return None
+    owner, repo = owner_repo
+    number = _selector_pull_number(all_selector_tokens) or _branch_pull_number(proxy_url, owner, repo, folder)
+    if number is None:
+        return None
+    detail, error = proxy_json_request(
+        proxy_url, PULL_DETAIL_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number), DEFAULT_PROXY_TIMEOUT_SECONDS
+    )
+    files_payload = _proxy_pull_files(proxy_url, owner, repo, number) if not error and isinstance(detail, dict) else None
+    html_url = str(detail.get("html_url") or "") if isinstance(detail, dict) else ""
+    if not isinstance(detail, dict) or files_payload is None or not size.URL_REPOSITORY_PATTERN.search(html_url):
+        return None
+    raw_base = detail.get("base")
+    raw_head = detail.get("head")
+    base_ref = raw_base.get("ref") if isinstance(raw_base, dict) else ""
+    head_ref = raw_head.get("ref") if isinstance(raw_head, dict) else ""
+    return {
+        "url": html_url, "baseRefName": base_ref or "", "headRefName": head_ref or "",
+        "body": detail.get("body") or "", "files": files_payload,
+        "additions": int(detail.get("additions") or 0), "deletions": int(detail.get("deletions") or 0),
+    }
+
+
 def _is_default_branch(opening: Opening) -> bool:
+    proxy_url = proxy_base_url()
+    if proxy_url:
+        owner_repo = _owner_repo_from_selector_or_origin([], opening.folder, opening.repository)
+        if owner_repo is None:
+            return False
+        owner, repo = owner_repo
+        body, error = proxy_json_request(
+            proxy_url,
+            REPO_DETAIL_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo),
+            DEFAULT_PROXY_TIMEOUT_SECONDS,
+        )
+        return not error and isinstance(body, dict) and body.get("default_branch") == opening.base
     all_words = [*size.ALL_DEFAULT_BRANCH_WORDS, opening.repository]
     viewed = read(filter(None, all_words), opening.folder, None) or ""
     return size.DEFAULT_BRANCH_TEXT_TEMPLATE.format(base=opening.base) in viewed
@@ -158,6 +315,12 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
         if moves_branch(command):
             yield OWN_CALL_REASON
             return
+        proxy_url = proxy_base_url()
+        if proxy_url:
+            proxied = _proxy_pull_view(proxy_url, selector, state.folder)
+            if proxied is not None:
+                yield _viewed_reason(proxied, state.folder)
+            continue
         all_view_words = (*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS)
         view = read(all_view_words, state.folder, None)
         if view is not None and view.startswith(size.JSON_OBJECT_START):
@@ -165,11 +328,14 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
 
 
 def _viewed_reason(all_fields: dict[str, Any], folder: str | None) -> str | None:
+    all_matches = size.URL_REPOSITORY_PATTERN.findall(str(all_fields.get("url") or ""))
+    if not all_matches:
+        return None
     line_count_by_path = {
         each_file["path"]: each_file["additions"] + each_file["deletions"]
         for each_file in all_fields["files"]
     }
-    repository = size.URL_REPOSITORY_PATTERN.findall(all_fields["url"])[0]
+    repository = all_matches[0]
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
     all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())
