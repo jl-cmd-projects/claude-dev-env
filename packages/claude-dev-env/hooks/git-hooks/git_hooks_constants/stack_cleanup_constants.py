@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+ORIGIN_PREFIX: str = "origin/"
+FILE_NAME_SEPARATOR: str = ", "
 STACK_FILE_SUFFIX: str = ".stack.json"
+TEMPORARY_FILE_SUFFIX: str = ".tmp"
 UNCLEANED_REASON_TEMPLATE: str = "No combined cleanup of {count} or more branches covers {branch}."
 NO_CLEANUP_REASON_TEMPLATE: str = (
     "No cleanup is recorded for {combined}. Run /cleanup on it, then"

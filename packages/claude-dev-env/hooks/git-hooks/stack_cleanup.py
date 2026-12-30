@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from collections.abc import Sequence
 from functools import partial
@@ -25,7 +26,6 @@ from git_hooks_constants import stack_cleanup_constants as stack
 from git_hooks_constants.cleanup_push_gate_constants import MODE_TARGETED
 from pre_push_base_reference import resolve_usable_base_reference
 
-ORIGIN_PREFIX = f"{DEFAULT_REMOTE_NAME}/"
 _ask_git = partial(_run_git, Path())
 
 
@@ -36,7 +36,7 @@ class StackCleanupItemBlocked(Exception):
 def _git(*all_words: str) -> str:
     exit_code, printed = _ask_git(list(all_words))
     if exit_code != 0:
-        raise StackCleanupItemBlocked(stack.GIT_FAILED_REASON_TEMPLATE.format(command=" ".join(all_words)))
+        raise StackCleanupItemBlocked(stack.GIT_FAILED_REASON_TEMPLATE.format(command=shlex.join(all_words)))
     return printed
 
 
@@ -46,7 +46,7 @@ def _main_point(commit: str) -> str:
 
 
 def _commit_of(branch: str) -> str:
-    for each_name in (branch, ORIGIN_PREFIX + branch):
+    for each_name in (branch, stack.ORIGIN_PREFIX + branch):
         exit_code, commit = _ask_git(["rev-parse", "--verify", "--quiet", f"{each_name}^{{commit}}"])
         if exit_code == 0:
             return commit
@@ -58,7 +58,7 @@ def _merged(commit: str, branch: str) -> str:
     _, printed = _ask_git(["merge-tree", "--write-tree", "--name-only", "--no-messages", commit, added_commit])
     tree, *all_conflicts = printed.splitlines() or [""]
     if all_conflicts:
-        files = ", ".join(all_conflicts)
+        files = stack.FILE_NAME_SEPARATOR.join(all_conflicts)
         raise StackCleanupItemBlocked(stack.CONFLICT_REASON_TEMPLATE.format(branch=branch, files=files))
     all_identity_words = ("-c", "user.name=stack-cleanup", "-c", "user.email=stack-cleanup@localhost")
     all_parent_words = ("-p", commit, "-p", added_commit)
@@ -79,17 +79,17 @@ def record(combined_branch: str, all_branches: Sequence[str]) -> None:
     for each_branch in all_branches:
         rebuilt = _merged(rebuilt, each_branch)
     if differing_files := _git("diff", "--name-only", rebuilt, combined):
-        files = ", ".join(differing_files.splitlines())
+        files = stack.FILE_NAME_SEPARATOR.join(differing_files.splitlines())
         raise StackCleanupItemBlocked(
             stack.FIX_LEFT_REASON_TEMPLATE.format(combined=combined_branch, files=files)
         )
     saved_stack = {
         "repository": _repository_slug(Path(), DEFAULT_REMOTE_NAME).casefold(),
         "combined": combined,
-        "commit_by_branch": {each.removeprefix(ORIGIN_PREFIX): _commit_of(each) for each in all_branches},
+        "commit_by_branch": {each.removeprefix(stack.ORIGIN_PREFIX): _commit_of(each) for each in all_branches},
     }
     stack_path = directory / f"{tree}{stack.STACK_FILE_SUFFIX}"
-    temporary_path = stack_path.with_suffix(".tmp")
+    temporary_path = stack_path.with_suffix(stack.TEMPORARY_FILE_SUFFIX)
     temporary_path.write_text(json.dumps(saved_stack), encoding="utf-8")
     temporary_path.replace(stack_path)
 
@@ -109,7 +109,7 @@ def check(branch: str, count: int) -> None:
     cut again from main, as after a lower level lands, stays covered while it adds no new line.
     """
     head = _commit_of(branch)
-    name = branch.removeprefix(ORIGIN_PREFIX)
+    name = branch.removeprefix(stack.ORIGIN_PREFIX)
     repository = _repository_slug(Path(), DEFAULT_REMOTE_NAME).casefold()
     for each_path in default_record_directory().glob(f"*{stack.STACK_FILE_SUFFIX}"):
         saved_stack = json.loads(each_path.read_text(encoding="utf-8"))

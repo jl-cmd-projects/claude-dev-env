@@ -33,7 +33,7 @@ UNMEASURED_REASON = (
     " `Over 400 lines because <reason>`. Write a body file in an earlier call and pass its literal path."
 )
 SLICE_LINE_PATTERN = re.compile(
-    r"^[ \t]*(?:[-*+][ \t]+)?\**slice[ \t]+\d+[ \t]+of[ \t]+(?P<count>[2-9]\d*|1\d+)\b", re.IGNORECASE | re.MULTILINE
+    r"[ \t]*(?:[-*+][ \t]+)?\**slice[ \t]+\d+[ \t]+of[ \t]+(?P<count>[2-9]\d*|1\d+)\b", re.IGNORECASE
 )
 UNCLEANED_STACK_REASON_TEMPLATE = (
     "{head} is one of {count} pull requests in a stack, and no combined cleanup covers it."
@@ -48,6 +48,7 @@ UNREAD_HEAD_REASON = (
     " Write the branch name in the command."
 )
 FOLD_START = "<details"
+ALL_STACK_SCRIPT_PARTS = ("git-hooks", "stack_cleanup.py")
 ALL_STACK_CHECK_WORDS = ("check", "--count")
 HEAD_OWNER_SEPARATOR = ":"
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")

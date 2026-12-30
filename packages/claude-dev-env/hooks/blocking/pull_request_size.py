@@ -10,7 +10,7 @@ import shlex
 import sys
 import urllib.parse
 from collections.abc import Iterable, Iterator, Mapping
-from itertools import chain
+from itertools import chain, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -46,8 +46,6 @@ from hooks_constants.gh_proxy import (
 )
 from hooks_constants.pull_request_openings_constants import ORIGIN_REMOTE, OWN_CALL_REASON
 from hooks_constants.pytest_invocation import unquoted_token
-
-STACK_SCRIPT = str(Path(hooks_directory, "git-hooks", "stack_cleanup.py"))
 
 
 _SLUG_PART_COUNT = 2
@@ -246,15 +244,17 @@ def _counted_line_count_by_path(
 def _uncleaned_stack_reason(opening: Opening, branch: str) -> str | None:
     all_lines = opening.body.splitlines()
     all_line_flags = zip(all_lines, fenced_line_flags(all_lines), strict=True)
-    unfenced_body = "\n".join(each_line for each_line, is_fenced in all_line_flags if not is_fenced)
-    slice_line = size.SLICE_LINE_PATTERN.search(unfenced_body.partition(size.FOLD_START)[0])
+    all_unfenced_lines = (each_line for each_line, is_fenced in all_line_flags if not is_fenced)
+    all_open_lines = takewhile(lambda each_line: size.FOLD_START not in each_line, all_unfenced_lines)
+    slice_line = next(filter(None, map(size.SLICE_LINE_PATTERN.match, all_open_lines)), None)
     if slice_line is None:
         return None
     if not opening.is_head_read:
         return size.UNREAD_HEAD_REASON
     count = slice_line.group("count")
     checked_branch = f"{ORIGIN_REMOTE}/{branch}" if opening.is_pushed else branch
-    all_check_words = (sys.executable, STACK_SCRIPT, *size.ALL_STACK_CHECK_WORDS, count, checked_branch)
+    stack_script = str(Path(hooks_directory, *size.ALL_STACK_SCRIPT_PARTS))
+    all_check_words = (sys.executable, stack_script, *size.ALL_STACK_CHECK_WORDS, count, checked_branch)
     if read(all_check_words, opening.folder, None) is not None:
         return None
     return size.UNCLEANED_STACK_REASON_TEMPLATE.format(head=branch, count=count)
