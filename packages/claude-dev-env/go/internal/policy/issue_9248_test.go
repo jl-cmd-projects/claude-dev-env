@@ -127,3 +127,9 @@ func TestIssue9248HonestCommandsAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestExpandInlineVarsNilAliasRegression(t *testing.T) {
+	if got := expandInlineVars("${x:=gh}$x", newParseEnv(), true); got != "ghgh" {
+		t.Fatalf("expected ghgh after lazy map allocation in same token, got %q", got)
+	}
+}

@@ -58,12 +58,8 @@ func ParseSegments(command string) []Segment {
 
 func ParseSegmentsChecked(command string) ([]Segment, bool) {
 	st := &parseState{}
-	segs := parseSegmentsDepth(command, 0, st)
+	segs := parseSegmentsDepthPipedWithEnv(command, 0, st, nil, "", false, newParseEnv())
 	return segs, st.exceeded
-}
-
-func parseSegmentsDepthPiped(command string, depth int, st *parseState, inheritedPipeArgs []string, inheritedReplace string, inheritedFromXargsEnv bool) []Segment {
-	return parseSegmentsDepthPipedWithEnv(command, depth, st, inheritedPipeArgs, inheritedReplace, inheritedFromXargsEnv, newParseEnv())
 }
 
 func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, inheritedPipeArgs []string, inheritedReplace string, inheritedFromXargsEnv bool, env *parseEnv) []Segment {
@@ -157,7 +153,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 						activeFuncDepth = 0
 						activeFuncParts = nil
 						popSubshells(rem + 1)
-						curEnv.funcs[fnName] = fnBody
+						curEnv.setFunc(fnName, fnBody)
 					}
 					continue
 				}
@@ -172,21 +168,14 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 					before := strings.TrimSpace(strings.TrimSuffix(cleaned, "}"))
 					if before != "" {
 						activeFuncParts = append(activeFuncParts, before)
-						for i, body := range group.heredocs {
-							delim := "CDE_FN_EOF"
-							fd := ""
-							if i < len(group.heredocFDs) {
-								fd = group.heredocFDs[i]
-							}
-							if fd != "" {
-								curEnv.fdHeredocs[fd] = body
-							}
-							activeFuncParts = append(activeFuncParts, "\n"+body+delim)
+						recordGroupHeredocFDs(group, curEnv)
+						for _, body := range group.heredocs {
+							activeFuncParts = append(activeFuncParts, "\n"+body+"CDE_FN_EOF")
 						}
 					}
 					activeFuncDepth--
 					if activeFuncDepth <= 0 {
-						curEnv.funcs[activeFuncName] = strings.Join(activeFuncParts, "; ")
+						curEnv.setFunc(activeFuncName, strings.Join(activeFuncParts, "; "))
 						activeFuncName = ""
 						activeFuncClose = 0
 						activeFuncDepth = 0
@@ -197,39 +186,22 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 				}
 				if cleaned != "" {
 					activeFuncParts = append(activeFuncParts, cleaned)
-					for i, body := range group.heredocs {
-						fd := ""
-						if i < len(group.heredocFDs) {
-							fd = group.heredocFDs[i]
-						}
-						if fd != "" {
-							curEnv.fdHeredocs[fd] = body
-						}
-					}
+					recordGroupHeredocFDs(group, curEnv)
 				}
 				continue
 			}
-			if cleaned != "" {
-				activeFuncParts = append(activeFuncParts, cleaned)
-			}
-			continue
 		}
-		fnCandidate := strings.TrimSpace(group.text)
-		for _, kw := range []string{"do ", "then ", "else "} {
-			if strings.HasPrefix(fnCandidate, kw) {
-				fnCandidate = strings.TrimSpace(fnCandidate[len(kw):])
-			}
-		}
+		fnCandidate := stripControlPrefix(group.text)
 		if fnName, fnRest, closeChar, isFn := parseFuncDefHeader(fnCandidate); isFn {
 			closeStr := string(closeChar)
 			if fnRest != "" && strings.HasSuffix(fnRest, closeStr) {
 				body := strings.TrimSpace(strings.TrimSuffix(fnRest, closeStr))
-				curEnv.funcs[fnName] = body
+				curEnv.setFunc(fnName, body)
 				popSubshells(group.closeSubshell)
 				continue
 			}
 			if closeChar == ')' && group.closeSubshell > 0 && fnRest == "" {
-				curEnv.funcs[fnName] = ""
+				curEnv.setFunc(fnName, "")
 				popSubshells(group.closeSubshell)
 				continue
 			}
@@ -248,11 +220,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			if fnRest != "" {
 				activeFuncParts = append(activeFuncParts, fnRest)
 				if strings.HasPrefix(strings.TrimSpace(fnRest), "exec ") {
-					for i, body := range group.heredocs {
-						if i < len(group.heredocFDs) && group.heredocFDs[i] != "" {
-							curEnv.fdHeredocs[group.heredocFDs[i]] = body
-						}
-					}
+					recordGroupHeredocFDs(group, curEnv)
 				}
 			}
 			continue
@@ -268,12 +236,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 			popSubshells(group.closeSubshell)
 			continue
 		}
-		loopCheck := trimmedText
-		for _, kw := range []string{"do ", "then ", "else "} {
-			if strings.HasPrefix(loopCheck, kw) {
-				loopCheck = strings.TrimSpace(loopCheck[len(kw):])
-			}
-		}
+		loopCheck := stripControlPrefix(trimmedText)
 		if strings.HasPrefix(loopCheck, "while ") || loopCheck == "while" ||
 			strings.HasPrefix(loopCheck, "until ") || loopCheck == "until" ||
 			strings.HasPrefix(loopCheck, "for ") || loopCheck == "for" ||
@@ -300,7 +263,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 					continue
 				}
 				eq := strings.IndexByte(tok, '=')
-				curEnv.vars[tok[:eq]] = tok[eq+1:]
+				curEnv.setVar(tok[:eq], tok[eq+1:])
 			}
 			prevGroupHeredocsEligible = false
 			popSubshells(group.closeSubshell)
@@ -316,7 +279,7 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 		if allAssigns {
 			for _, tok := range tokens {
 				eq := strings.IndexByte(tok, '=')
-				curEnv.vars[tok[:eq]] = tok[eq+1:]
+				curEnv.setVar(tok[:eq], tok[eq+1:])
 			}
 			prevGroupHeredocsEligible = false
 			popSubshells(group.closeSubshell)
@@ -396,13 +359,10 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 				if funcBodyRunsShell(seg.Program, body, depth, st, curEnv) {
 					runsShell = true
 				}
-				curEnv.activeFns[seg.Program] = true
+				curEnv.setActiveFn(seg.Program)
 				out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, curEnv)...)
 				delete(curEnv.activeFns, seg.Program)
 			}
-		}
-		if runsShell {
-			markEnclosingHasShell()
 		}
 		prevGroupHeredocsEligible = runsShell
 		if runsShell {
@@ -462,10 +422,6 @@ func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, i
 		out = append(out, parseSegmentsDepthPipedWithEnv(sub, depth+1, st, nil, "", false, curEnv.clone())...)
 	}
 	return out
-}
-
-func parseSegmentsDepth(command string, depth int, st *parseState) []Segment {
-	return parseSegmentsDepthPiped(command, depth, st, nil, "", false)
 }
 
 func isLineContinuation(s string, i int) int {
@@ -1112,24 +1068,15 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			continue
 		}
 		if ch == ';' {
-			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && command[i+1] == ';' {
+			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && (command[i+1] == ';' || command[i+1] == '&') {
+				isDoubleSemi := command[i+1] == ';'
 				top := &cases[len(cases)-1]
 				top.inBody = false
 				top.inPattern = true
 				i += 2
-				if i < len(command) && command[i] == '&' {
+				if isDoubleSemi && i < len(command) && command[i] == '&' {
 					i++
 				}
-				atCmdPos = true
-				atWordStart = true
-				prevEscaped = false
-				continue
-			}
-			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && command[i+1] == '&' {
-				top := &cases[len(cases)-1]
-				top.inBody = false
-				top.inPattern = true
-				i += 2
 				atCmdPos = true
 				atWordStart = true
 				prevEscaped = false
@@ -1531,13 +1478,7 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 				continue
 			}
 			if ch == '(' && i+1 < len(command) && command[i+1] == ')' {
-				trimmedCur := strings.TrimSpace(cur.String())
-				trimmedName := trimmedCur
-				for _, kw := range []string{"do ", "then ", "else "} {
-					if strings.HasPrefix(trimmedName, kw) {
-						trimmedName = strings.TrimSpace(trimmedName[len(kw):])
-					}
-				}
+				trimmedName := stripControlPrefix(cur.String())
 				if strings.HasPrefix(trimmedName, "function") && len(trimmedName) > len("function") && (trimmedName[len("function")] == ' ' || trimmedName[len("function")] == '\t') {
 					trimmedName = strings.TrimSpace(trimmedName[len("function"):])
 				}
@@ -1598,99 +1539,10 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 	return groups, subs
 }
 
-func tokenizeGroup(group string, st *parseState) []string {
-	var tokens []string
-	var cur strings.Builder
-	inSingle := false
-	inDouble := false
-	inAnsi := false
-	escaped := false
-	hasToken := false
-
-	flush := func() {
-		if hasToken {
-			tokens = append(tokens, cur.String())
-			cur.Reset()
-			hasToken = false
-		}
-	}
-
-	for i := 0; i < len(group); i++ {
-		if !st.tick() {
-			break
-		}
-		ch := group[i]
-		if escaped {
-			cur.WriteByte(ch)
-			escaped = false
-			hasToken = true
-			continue
-		}
-		if !inSingle && !inAnsi {
-			if skip := isLineContinuation(group, i); skip > 0 {
-				i += skip - 1
-				continue
-			}
-		}
-		if inAnsi {
-			if ch == '\\' {
-				decoded, next := decodeAnsiCEscape(group, i+1)
-				cur.WriteString(decoded)
-				hasToken = true
-				i = next - 1
-				continue
-			}
-			if ch == '\'' {
-				inAnsi = false
-				hasToken = true
-				continue
-			}
-			cur.WriteByte(ch)
-			hasToken = true
-			continue
-		}
-		if !inSingle && ch == '\\' {
-			escaped = true
-			hasToken = true
-			continue
-		}
-		if !inSingle && !inDouble && ch == '$' {
-			if nb, ni, ok := peekAfterContinuations(group, i+1); ok && (nb == '\'' || nb == '"') {
-				if nb == '\'' {
-					inAnsi = true
-				} else {
-					inDouble = true
-				}
-				hasToken = true
-				i = ni
-				continue
-			}
-		}
-		if !inDouble && ch == '\'' {
-			inSingle = !inSingle
-			hasToken = true
-			continue
-		}
-		if !inSingle && ch == '"' {
-			inDouble = !inDouble
-			hasToken = true
-			continue
-		}
-		if !inSingle && !inDouble && (ch == ' ' || ch == '\t' || ch == '\r') {
-			flush()
-			continue
-		}
-		cur.WriteByte(ch)
-		hasToken = true
-	}
-	flush()
-	return tokens
-}
-
 func baseProg(token string) string {
 	clean := strings.ReplaceAll(token, "\\", "/")
-	base := token
-	if idx := strings.LastIndexAny(clean, "/"); idx >= 0 {
+	base := clean
+	if idx := strings.LastIndexByte(clean, '/'); idx >= 0 {
 		base = clean[idx+1:]
 	}
 	base = strings.ToLower(base)
@@ -1702,16 +1554,7 @@ func baseProg(token string) string {
 
 func isEnvAssign(tok string) bool {
 	eq := strings.IndexByte(tok, '=')
-	if eq <= 0 {
-		return false
-	}
-	for i := 0; i < eq; i++ {
-		c := tok[i]
-		if !isIdentByte(c) {
-			return false
-		}
-	}
-	return true
+	return eq > 0 && isEnvAssignName(tok[:eq])
 }
 
 func shellQuoteToken(tok string) string {
@@ -1907,8 +1750,7 @@ func unwrapSegment(tokens []string) (Segment, []string, bool, string) {
 					}
 					return Segment{}, []string{rebuilt}, viaXargs, xargsReplace
 				}
-				if ((prog == "sudo" && (opt == "-u" || opt == "-g")) ||
-					(prog == "env" && (opt == "-u" || opt == "-C" || opt == "--unset" || opt == "--chdir"))) && idx+1 < len(tokens) {
+				if wrapperFlagTakesValue(prog, opt) && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}
@@ -1935,7 +1777,7 @@ func unwrapSegment(tokens []string) (Segment, []string, bool, string) {
 		case "nice":
 			idx++
 			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
-				if (tokens[idx] == "-n" || tokens[idx] == "--adjustment") && idx+1 < len(tokens) {
+				if wrapperFlagTakesValue("nice", tokens[idx]) && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}
@@ -1945,7 +1787,7 @@ func unwrapSegment(tokens []string) (Segment, []string, bool, string) {
 		case "timeout":
 			idx++
 			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
-				if (tokens[idx] == "-k" || tokens[idx] == "-s" || tokens[idx] == "--kill-after" || tokens[idx] == "--signal") && idx+1 < len(tokens) {
+				if wrapperFlagTakesValue("timeout", tokens[idx]) && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}
@@ -1983,8 +1825,7 @@ func unwrapSegment(tokens []string) (Segment, []string, bool, string) {
 					idx++
 					continue
 				}
-				if (opt == "-J" || opt == "-R" || opt == "-n" || opt == "-L" || opt == "-d" || opt == "-E" || opt == "-P" || opt == "-s" || opt == "-S" || opt == "-a" ||
-					opt == "--max-args" || opt == "--max-lines" || opt == "--max-chars" || opt == "--delimiter" || opt == "--max-procs" || opt == "--arg-file" || opt == "--process-slot-var") && idx+1 < len(tokens) {
+				if wrapperFlagTakesValue("xargs", opt) && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}

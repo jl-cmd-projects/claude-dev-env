@@ -14,13 +14,7 @@ type parseEnv struct {
 }
 
 func newParseEnv() *parseEnv {
-	return &parseEnv{
-		vars:       map[string]string{},
-		funcs:      map[string]string{},
-		fdHeredocs: map[string]string{},
-		activeFDs:  map[string]bool{},
-		activeFns:  map[string]bool{},
-	}
+	return &parseEnv{}
 }
 
 func (e *parseEnv) clone() *parseEnv {
@@ -30,6 +24,44 @@ func (e *parseEnv) clone() *parseEnv {
 		fdHeredocs: maps.Clone(e.fdHeredocs),
 		activeFDs:  maps.Clone(e.activeFDs),
 		activeFns:  maps.Clone(e.activeFns),
+	}
+}
+
+func setMapValue[V any](m *map[string]V, k string, v V) {
+	if *m == nil {
+		*m = map[string]V{k: v}
+		return
+	}
+	(*m)[k] = v
+}
+
+func (e *parseEnv) setVar(k, v string) { setMapValue(&e.vars, k, v) }
+func (e *parseEnv) setFunc(k, v string) { setMapValue(&e.funcs, k, v) }
+func (e *parseEnv) setFD(k, v string)   { setMapValue(&e.fdHeredocs, k, v) }
+func (e *parseEnv) setActiveFD(k string) { setMapValue(&e.activeFDs, k, true) }
+func (e *parseEnv) setActiveFn(k string) { setMapValue(&e.activeFns, k, true) }
+
+func stripControlPrefix(text string) string {
+	trimmed := strings.TrimSpace(text)
+	for {
+		changed := false
+		for _, kw := range []string{"do ", "then ", "else "} {
+			if strings.HasPrefix(trimmed, kw) {
+				trimmed = strings.TrimSpace(trimmed[len(kw):])
+				changed = true
+			}
+		}
+		if !changed {
+			return trimmed
+		}
+	}
+}
+
+func recordGroupHeredocFDs(group rawGroup, env *parseEnv) {
+	for i, body := range group.heredocs {
+		if i < len(group.heredocFDs) && group.heredocFDs[i] != "" {
+			env.setFD(group.heredocFDs[i], body)
+		}
 	}
 }
 
@@ -45,6 +77,7 @@ type richToken struct {
 }
 
 func tokenizeGroupRich(group string, st *parseState) []richToken {
+	hasDollar := strings.IndexByte(group, '$') >= 0
 	var tokens []richToken
 	var cur strings.Builder
 	var piece strings.Builder
@@ -56,7 +89,7 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 	hasToken := false
 
 	flushPiece := func(single bool, double bool) {
-		if piece.Len() > 0 {
+		if hasDollar && piece.Len() > 0 {
 			pieces = append(pieces, tokPiece{text: piece.String(), quotedSingle: single, quotedDouble: double})
 			piece.Reset()
 		}
@@ -77,13 +110,15 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 		}
 		ch := group[i]
 		if escaped {
-			if ch == '$' {
+			if hasDollar && ch == '$' {
 				flushPiece(inSingle, inDouble)
 				pieces = append(pieces, tokPiece{text: "$", quotedSingle: true})
 				cur.WriteByte(ch)
 			} else {
 				cur.WriteByte(ch)
-				piece.WriteByte(ch)
+				if hasDollar {
+					piece.WriteByte(ch)
+				}
 			}
 			escaped = false
 			hasToken = true
@@ -99,7 +134,9 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 			if ch == '\\' {
 				decoded, next := decodeAnsiCEscape(group, i+1)
 				cur.WriteString(decoded)
-				piece.WriteString(decoded)
+				if hasDollar {
+					piece.WriteString(decoded)
+				}
 				hasToken = true
 				i = next - 1
 				continue
@@ -111,7 +148,9 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 				continue
 			}
 			cur.WriteByte(ch)
-			piece.WriteByte(ch)
+			if hasDollar {
+				piece.WriteByte(ch)
+			}
 			hasToken = true
 			continue
 		}
@@ -150,7 +189,9 @@ func tokenizeGroupRich(group string, st *parseState) []richToken {
 			continue
 		}
 		cur.WriteByte(ch)
-		piece.WriteByte(ch)
+		if hasDollar {
+			piece.WriteByte(ch)
+		}
 		hasToken = true
 	}
 	flushToken()
@@ -242,7 +283,8 @@ func parseNonNegInt(s string) int {
 	return n
 }
 
-func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
+func expandVarExpr(expr string, env *parseEnv, atCmdPos bool) string {
+	vars := env.vars
 	var name string
 	op := ""
 	arg := ""
@@ -279,7 +321,7 @@ func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 	}
 	expandedArg := ""
 	if arg != "" {
-		expandedArg = expandInlineVars(arg, vars, atCmdPos && !isSet)
+		expandedArg = expandInlineVars(arg, env, atCmdPos && !isSet)
 	}
 	switch op {
 	case ":-":
@@ -296,13 +338,13 @@ func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 		if isSet && val != "" {
 			return val
 		}
-		vars[name] = expandedArg
+		env.setVar(name, expandedArg)
 		return expandedArg
 	case "=":
 		if isSet {
 			return val
 		}
-		vars[name] = expandedArg
+		env.setVar(name, expandedArg)
 		return expandedArg
 	case ":+":
 		if isSet && val != "" {
@@ -320,7 +362,10 @@ func expandVarExpr(expr string, vars map[string]string, atCmdPos bool) string {
 	}
 }
 
-func expandInlineVars(s string, vars map[string]string, atCmdPos bool) string {
+func expandInlineVars(s string, env *parseEnv, atCmdPos bool) string {
+	if strings.IndexByte(s, '$') < 0 {
+		return s
+	}
 	var out strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] != '$' {
@@ -346,7 +391,7 @@ func expandInlineVars(s string, vars map[string]string, atCmdPos bool) string {
 				j++
 			}
 			if depth == 0 {
-				out.WriteString(expandVarExpr(s[i+2:j], vars, atCmdPos))
+				out.WriteString(expandVarExpr(s[i+2:j], env, atCmdPos))
 				i = j
 				continue
 			}
@@ -357,7 +402,7 @@ func expandInlineVars(s string, vars map[string]string, atCmdPos bool) string {
 				j++
 			}
 			name := s[i+1 : j]
-			if val, isSet := vars[name]; isSet {
+			if val, isSet := env.vars[name]; isSet {
 				out.WriteString(val)
 			} else if atCmdPos && name == "SHELL" {
 				out.WriteString("sh")
@@ -372,7 +417,7 @@ func expandInlineVars(s string, vars map[string]string, atCmdPos bool) string {
 	return out.String()
 }
 
-func expandRichToken(rt richToken, vars map[string]string, atCmdPos bool) (string, bool) {
+func expandRichToken(rt richToken, env *parseEnv, atCmdPos bool) (string, bool) {
 	if len(rt.pieces) == 0 {
 		return rt.text, false
 	}
@@ -383,7 +428,7 @@ func expandRichToken(rt richToken, vars map[string]string, atCmdPos bool) (strin
 			out.WriteString(p.text)
 			continue
 		}
-		expanded := expandInlineVars(p.text, vars, atCmdPos && idx == 0)
+		expanded := expandInlineVars(p.text, env, atCmdPos && idx == 0)
 		if !p.quotedDouble && expanded != p.text {
 			hasUnquotedExpansion = true
 		}
@@ -416,7 +461,7 @@ func expandCommandTokens(rich []richToken, env *parseEnv) []string {
 	skipNextWrapperArg := false
 	timeoutNeedsDuration := false
 	for _, rt := range rich {
-		expanded, unquotedExpanded := expandRichToken(rt, env.vars, atCmdPos && !skipNextWrapperArg && !timeoutNeedsDuration)
+		expanded, unquotedExpanded := expandRichToken(rt, env, atCmdPos && !skipNextWrapperArg && !timeoutNeedsDuration)
 		if isRedirToken(expanded) {
 			result = append(result, expanded)
 			continue
@@ -528,7 +573,7 @@ func extractFDPrefix(tok string) string {
 }
 
 func extractFDHereStrings(tokens []string) map[string]string {
-	out := map[string]string{}
+	var out map[string]string
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
 		idx := strings.Index(tok, "<<<")
@@ -545,7 +590,7 @@ func extractFDHereStrings(tokens []string) map[string]string {
 			i++
 		}
 		if val != "" {
-			out[fd] = val
+			setMapValue(&out, fd, val)
 		}
 	}
 	return out
@@ -570,7 +615,7 @@ func extractClosedOrReassignedFDs(tokens []string) []string {
 }
 
 func extractFDDuplications(tokens []string, vars map[string]string) map[string]string {
-	dups := map[string]string{}
+	var dups map[string]string
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
 		idx := strings.Index(tok, "<&")
@@ -591,7 +636,7 @@ func extractFDDuplications(tokens []string, vars map[string]string) map[string]s
 		}
 		src := normalizeFDRef(rawSrc, vars)
 		if src != "" {
-			dups[dst] = src
+			setMapValue(&dups, dst, src)
 		}
 	}
 	return dups
@@ -691,12 +736,23 @@ func shellConsumesStdin(seg Segment, nested []string, viaXargs bool, depth int, 
 			return true
 		}
 		for _, sub := range extractSubstitutionsOnly(joined, depth+1, st) {
-			if dashCScriptReadsStdin(sub, depth, st, env) {
-				return true
+			if strings.TrimSpace(sub) == "" {
+				continue
 			}
 			for _, s := range parseSegmentsDepthPipedWithEnv(sub, depth+1, st, nil, "", false, env.clone()) {
-				if s.Program == "head" || s.Program == "tail" || s.Program == "tac" {
+				switch s.Program {
+				case "cat", "eval", "read", "head", "tail", "tac", "sh", "bash", "zsh", "dash", "ksh":
 					return true
+				case ".", "source":
+					for _, a := range s.Args {
+						if a == "/dev/stdin" || a == "/dev/fd/0" || a == "/proc/self/fd/0" || a == "-" {
+							return true
+						}
+					}
+				default:
+					if strings.HasPrefix(s.Program, "$") {
+						return true
+					}
 				}
 			}
 		}
@@ -768,7 +824,7 @@ func funcBodyRunsShell(fnName string, body string, depth int, st *parseState, en
 		return false
 	}
 	child := env.clone()
-	child.activeFns[fnName] = true
+	child.setActiveFn(fnName)
 	segs := parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, child)
 	for _, s := range segs {
 		if isShellProgramName(s.Program) || s.Program == "eval" {
@@ -791,20 +847,21 @@ func applyHeredocsAndFDs(group rawGroup, tokens []string, depth int, st *parseSt
 	for _, hs := range extractHereStrings(tokens) {
 		out = append(out, parseSegmentsDepthPipedWithEnv(hs, depth+1, st, nil, "", false, env.clone())...)
 	}
-	for _, fd := range extractInputFDRefs(tokens, env.vars) {
+	fdRefs := extractInputFDRefs(tokens, env.vars)
+	for _, fd := range fdRefs {
 		if env.activeFDs[fd] {
 			continue
 		}
 		if body, ok := env.fdHeredocs[fd]; ok && body != "" {
 			child := env.clone()
-			child.activeFDs[fd] = true
+			child.setActiveFD(fd)
 			out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, child)...)
 		}
 	}
-	if len(extractInputFDRefs(tokens, env.vars)) == 0 && !env.activeFDs["0"] {
+	if len(fdRefs) == 0 && !env.activeFDs["0"] {
 		if body, ok := env.fdHeredocs["0"]; ok && body != "" {
 			child := env.clone()
-			child.activeFDs["0"] = true
+			child.setActiveFD("0")
 			out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, child)...)
 		}
 	}
@@ -829,28 +886,30 @@ func extractTrailingFDPrefix(curText string) string {
 }
 
 func extractLeadingExecFDs(group rawGroup, tokens []string, env *parseEnv) {
-	if len(tokens) == 0 || baseProg(tokens[0]) != "exec" {
+	if len(tokens) == 0 || len(tokens[0]) < 4 || baseProg(tokens[0]) != "exec" {
 		return
 	}
-	for dst, src := range extractFDDuplications(tokens, env.vars) {
-		if body, ok := env.fdHeredocs[src]; ok {
-			env.fdHeredocs[dst] = body
+	if len(env.fdHeredocs) > 0 {
+		for dst, src := range extractFDDuplications(tokens, env.vars) {
+			if body, ok := env.fdHeredocs[src]; ok {
+				env.setFD(dst, body)
+			}
 		}
-	}
-	for _, fd := range extractClosedOrReassignedFDs(tokens) {
-		delete(env.fdHeredocs, fd)
+		for _, fd := range extractClosedOrReassignedFDs(tokens) {
+			delete(env.fdHeredocs, fd)
+		}
 	}
 	for i, body := range group.heredocs {
 		if i < len(group.heredocFDs) && group.heredocFDs[i] != "" {
 			fdName := group.heredocFDs[i]
-			env.fdHeredocs[fdName] = body
+			env.setFD(fdName, body)
 			if isEnvAssignName(fdName) {
 				delete(env.vars, fdName)
 			}
 		}
 	}
 	for fd, val := range extractFDHereStrings(tokens) {
-		env.fdHeredocs[fd] = val
+		env.setFD(fd, val)
 		if isEnvAssignName(fd) {
 			delete(env.vars, fd)
 		}
