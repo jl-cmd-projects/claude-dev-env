@@ -351,11 +351,21 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	_, handled = tryFastAntigravityPreToolUse(map[string]any{
 		"toolCall": map[string]any{
 			"name": "run_command",
-			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+			"args": map[string]any{"CommandLine": "echo hello"},
 		},
 	})
 	if handled {
 		t.Fatalf("expected non-blocked native toolCall run_command to fall through to bridge.DispatchEvent")
+	}
+
+	subVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+		},
+	})
+	if !handled || subVerdict["decision"] != "deny" {
+		t.Fatalf("expected substituted merge command denied, got handled=%v verdict=%v", handled, subVerdict)
 	}
 
 	legacyCmdVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
