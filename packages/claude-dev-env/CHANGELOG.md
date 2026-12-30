@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.238.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.1...claude-dev-env-v8.238.0) (2026-12-30)
+
+
+### Features
+
+* **hooks:** wire opt-in daemon mode across all four coding apps ([#3413](https://github.com/jl-cmd-projects/claude-dev-env/issues/3413)) ([65efb95](https://github.com/jl-cmd-projects/claude-dev-env/commit/65efb9545f59498433e4620954d912c06f453c0e))
+
 ## [8.237.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.0...claude-dev-env-v8.237.1) (2026-12-29)
 
 
