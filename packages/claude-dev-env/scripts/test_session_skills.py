@@ -1,17 +1,16 @@
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 
 SCRIPT = Path(__file__).with_name("session_skills.py")
 
 
 @pytest.fixture
-def home(tmp_path):
+def home(tmp_path: Path) -> Path:
     for name, body in {
         "npm": 'echo "npm notice" >&2; echo check >> "$HOME/calls"; cat "$HOME/version"',
         "npx": """
@@ -31,18 +30,18 @@ printf '{"package":"claude-dev-env","version":"%s","skills":["sync-dev-env"]}' "
     return tmp_path
 
 
-def invoke(home, *args, check=True):
-    env = dict(HOME=str(home), PATH=f"{home}:{os.environ['PATH']}")
-    return subprocess.run(args, cwd=home, env=env, check=check)
+def _invoke(home: Path, *command: str | Path, check: bool = True) -> subprocess.CompletedProcess:
+    env = {"HOME": str(home), "PATH": f"{home}:{os.environ['PATH']}"}
+    return subprocess.run(command, cwd=home, env=env, check=check)
 
 
-def test_start_commands_check_each_time_and_upgrade_once(home):
+def test_start_commands_check_each_time_and_upgrade_once(home: Path) -> None:
     settings = home / ".claude/settings.json"
     settings.parent.mkdir()
     other = {"hooks": [{"command": "existing"}]}
     settings.write_text(json.dumps({"hooks": {"SessionStart": [other]}}))
     for _ in range(2):
-        invoke(home, sys.executable, "-I", SCRIPT, "install")
+        _invoke(home, sys.executable, "-I", SCRIPT, "install")
     (home / "version").write_text("1.1.0")
     for path, key in [(settings, "hooks"), (home / ".codex/hooks.json", "hooks"),
                       (home / ".gemini/config/hooks.json", "cde-session-refresh")]:
@@ -51,55 +50,96 @@ def test_start_commands_check_each_time_and_upgrade_once(home):
         if path == settings:
             assert groups[1] == other
         entry = groups[0] if key != "hooks" else groups[0]["hooks"][0]
-        invoke(home, "/bin/sh", "-c", entry["command"])
+        _invoke(home, "/bin/sh", "-c", entry["command"])
     assert len((home / "calls").read_text().splitlines()) == 5
     installs = (home / "installs").read_text().splitlines()
     assert len(installs) == 2
     assert "claude-dev-env@1.1.0" in installs[-1]
 
 
-def test_registry_failure_preserves_installed_skills(home):
-    invoke(home, sys.executable, "-I", SCRIPT, "install")
+def test_registry_failure_preserves_installed_skills(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
     (home / "version").unlink()
-    assert invoke(home, sys.executable, "-I", SCRIPT, "codex", check=False).returncode
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert "Registry unavailable" in (home / ".local/share/cde-session/refresh.log").read_text()
     assert (home / ".claude/skills/sync-dev-env/SKILL.md").exists()
     assert len((home / "installs").read_text().splitlines()) == 1
 
 
 @pytest.mark.parametrize("missing", [".agents/skills/sync-dev-env", ".claude/skills/sync-dev-env/scripts/link_plugin_skills.py", ".claude/.claude-dev-env-manifest.json"])
-def test_current_version_repairs_missing_skills(home, missing):
-    invoke(home, sys.executable, "-I", SCRIPT, "install")
+def test_current_version_repairs_missing_skills(home: Path, missing: str) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
     target = home / missing
     if target.suffix == ".json":
         target.write_text("{")
     else:
         target.unlink()
-    invoke(home, sys.executable, "-I", SCRIPT, "claude")
+    _invoke(home, sys.executable, "-I", SCRIPT, "claude")
     assert target.exists()
     assert len((home / "installs").read_text().splitlines()) == 2
 
 
-def test_cloud_install_does_not_need_checkout_or_edit_runtime_settings(home):
+def test_cloud_install_does_not_need_checkout_or_edit_runtime_settings(home: Path) -> None:
     config = home / ".codex/config.toml"
     config.parent.mkdir()
     config.write_text("existing = 1")
-    invoke(home, sys.executable, "-I", SCRIPT, "cloud")
+    _invoke(home, sys.executable, "-I", SCRIPT, "cloud")
     assert config.read_text() == "existing = 1"
     assert not (config.parent / "hooks.json").exists()
     assert "--no-git-hooks" in (home / "installs").read_text()
 
 
-def test_start_does_not_reenable_another_client(home):
-    invoke(home, sys.executable, "-I", SCRIPT, "install")
+def test_start_does_not_reenable_another_client(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
     config = home / ".gemini/config/hooks.json"
     config.write_text("{}")
-    invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
     assert json.loads(config.read_text()) == {}
 
 
-def test_registry_rollback_keeps_newer_skills(home):
+def test_registry_rollback_keeps_newer_skills(home: Path) -> None:
     (home / "version").write_text("1.10.0-rc.1")
-    invoke(home, sys.executable, "-I", SCRIPT, "install")
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
     (home / "version").write_text("1.9.0")
-    invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
     assert len((home / "installs").read_text().splitlines()) == 1
+
+
+def test_personal_skill_keeps_its_name_and_package_copy(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    policy = home / ".claude/skills/sync-dev-env/agents/openai.yaml"
+    policy.parent.mkdir()
+    policy.write_text("policy:\\n  allow_implicit_invocation: false\\n")
+    personal = home / ".codex/skills/sync-dev-env"
+    personal.mkdir(parents=True)
+    (personal / "SKILL.md").write_text("Personal")
+    (home / ".gemini/config/skills.json").write_text(json.dumps({"entries": [
+        {"path": str(home / ".claude/skills"), "include_only": ["sync-dev-env"]}
+    ]}))
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert (personal / "SKILL.md").read_text() == "Personal"
+    assert len((home / "installs").read_text().splitlines()) == 1
+
+
+def test_disable_and_repeated_install_with_quoted_home(home: Path) -> None:
+    quoted = home / "one's home"
+    quoted.mkdir()
+    for name in ("npm", "npx", "version"):
+        (quoted / name).symlink_to(home / name)
+    for _ in range(2):
+        _invoke(quoted, sys.executable, "-I", SCRIPT, "install")
+    config = quoted / ".codex/hooks.json"
+    assert len(json.loads(config.read_text())["hooks"]["SessionStart"]) == 1
+    _invoke(quoted, sys.executable, "-I", SCRIPT, "disable")
+    assert not json.loads(config.read_text())["hooks"]["SessionStart"]
+    assert "cde-session-refresh" not in (quoted / ".gemini/config/hooks.json").read_text()
+
+
+def test_cloud_removes_retired_owned_link_only(home: Path) -> None:
+    directory = home / ".codex/skills"
+    directory.mkdir(parents=True)
+    (directory / "old").symlink_to(home / ".local/share/cde-session/cloud-assets/skills/old")
+    (directory / "mine").symlink_to(home / "mine")
+    _invoke(home, sys.executable, "-I", SCRIPT, "cloud")
+    assert not (directory / "old").is_symlink()
+    assert (directory / "mine").is_symlink()

@@ -5,185 +5,213 @@ import contextlib
 import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-HOME = Path.home()
-STATE = HOME / ".local/share/cde-session"
-CLAUDE = HOME / ".claude"
-CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
-GEMINI = HOME / ".gemini/config"
-MANIFEST = CLAUDE / ".claude-dev-env-manifest.json"
-SCRIPT = STATE / "session_skills.py"
-REGISTRY = "--registry=https://registry.npmjs.org/"
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dev_env_scripts_constants import session_skills_constants as settings
 
 
-def read(path):
+def _read(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def atomic(path, data):
+def _atomic(path: Path, data: bytes) -> None:
     if path.is_symlink():
         path = path.resolve(strict=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_bytes() == data:
         return
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(data)
-    os.replace(f.name, path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        temporary.write(data)
+    os.replace(temporary.name, path)
 
 
-def register():
-    for name, path in (("claude", CLAUDE / "settings.json"),
-                       ("codex", CODEX / "hooks.json"),
-                       ("antigravity", GEMINI / "hooks.json")):
-        config = read(path)
-        command = shlex.join([sys.executable, "-I", str(SCRIPT), name])
-        hook = dict(type="command", command=command, timeout=600)
-        if name == "antigravity":
-            config["cde-session-refresh"] = {"SessionStart": [hook]}
+def _register(is_enabled: bool) -> None:
+    locations = (settings.CLAUDE / "settings.json", settings.CODEX / "hooks.json", settings.GEMINI / "hooks.json")
+    for each_name, each_path in zip(settings.ALL_HOSTS, locations, strict=True):
+        if not is_enabled and not each_path.exists():
+            continue
+        config = _read(each_path)
+        command = shlex.join([sys.executable, "-I", str(settings.SCRIPT), each_name])
+        hook = {"type": "command", "command": command, "timeout": settings.HOOK_TIMEOUT}
+        if each_name == "antigravity":
+            config.pop("cde-session-refresh", None)
+            if is_enabled:
+                config["cde-session-refresh"] = {"SessionStart": [hook]}
         else:
             hooks = config.setdefault("hooks", {})
             groups = []
-            for group in hooks.get("SessionStart", []):
-                keep = [h for h in group["hooks"] if str(SCRIPT) not in h.get("command", "")]
+            for each_group in hooks.get("SessionStart", []):
+                keep = [each_hook for each_hook in each_group["hooks"] if shlex.quote(str(settings.SCRIPT)) not in each_hook.get("command", "")]
                 if keep:
-                    groups.append(dict(group, hooks=keep))
-            hooks["SessionStart"] = [dict(matcher="startup|resume|clear", hooks=[hook]), *groups]
-        atomic(path, (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode())
+                    groups.append(dict(each_group, hooks=keep))
+            if is_enabled:
+                groups.insert(0, {"matcher": "startup|resume|clear", "hooks": [hook]})
+            hooks["SessionStart"] = groups
+        _atomic(each_path, (json.dumps(config, indent=settings.JSON_INDENT, ensure_ascii=False) + "\n").encode())
 
 
-def run(args, timeout, codex=CODEX):
-    allowed = "GIT_CONFIG_GLOBAL XDG_CONFIG_HOME CLAUDE_CODE_REMOTE HOME PATH USER LANG TMPDIR HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE"
-    env = {k: os.environ[k] for k in allowed.split() if k in os.environ}
-    for key, value in os.environ.items():
-        if key.startswith("CDE_INSTALL_") and value in ("0", "1"):
-            env[key] = value
-    env["CODEX_HOME"] = str(codex)
-    return subprocess.check_output(["timeout", "--kill-after=5", str(timeout), *args],
-                                   cwd=STATE, env=env, stdin=subprocess.DEVNULL,
+def _run(all_command: list[str], timeout: int, codex: Path = settings.CODEX) -> str:
+    allowed = "CDE_HOOKS_DAEMON GIT_CONFIG_GLOBAL XDG_CONFIG_HOME CLAUDE_CODE_REMOTE HOME PATH USER LANG TMPDIR HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE"
+    env = {each_variable: os.environ[each_variable] for each_variable in allowed.split() if each_variable in os.environ}
+    for each_key, each_setting in os.environ.items():
+        if each_key.startswith("CDE_INSTALL_") and each_setting in ("0", "1"):
+            env[each_key] = each_setting
+    env[settings.CODEX_ENV] = str(codex)
+    return subprocess.check_output(["timeout", "--kill-after=5", str(timeout), *all_command],
+                                   cwd=settings.STATE, env=env, stdin=subprocess.DEVNULL,
                                    stderr=subprocess.PIPE, text=True)
 
 
-def valid(manifest, codex=CODEX):
+def _same_skill(left: Path, right: Path) -> bool:
+    try:
+        return left.samefile(right)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _valid(manifest: dict, codex: Path = settings.CODEX) -> bool:
     names = manifest.get("skills")
-    if not (CLAUDE / "skills/sync-dev-env/scripts/link_plugin_skills.py").is_file():
+    if not settings.LINKER.is_file() or not names or manifest.get("package") != "claude-dev-env":
         return False
-    if not names or manifest.get("package") != "claude-dev-env":
-        return False
-    skills = CLAUDE / "skills"
+    skills = settings.CLAUDE / "skills"
     gemini_entries = None
-    for name in names:
-        skill = skills / name
+    for each_name in names:
+        skill = skills / each_name
         if not (skill / "SKILL.md").is_file():
             return False
         policy = skill / "agents/openai.yaml"
         if policy.is_file() and "allow_implicit_invocation: false" in policy.read_text():
-            if (codex / "skills" / name).resolve() != skill.resolve():
-                return False
+            target = codex / "skills" / each_name
+            if not _same_skill(target, skill):
+                if not os.path.lexists(target):
+                    return False
+                print("Kept local skill. Package copy:", skill, file=sys.stderr)
             if gemini_entries is None:
-                gemini_entries = read(GEMINI / "skills.json").get("entries", [])
-            if not any(entry.get("path") == str(skills) and name in entry.get("include_only", [])
+                gemini_entries = _read(settings.GEMINI / "skills.json").get("entries", [])
+            if not any(entry.get("path") == str(skills) and each_name in entry.get("include_only", [])
                        for entry in gemini_entries):
                 return False
-        elif (HOME / ".agents/skills" / name).resolve() != skill.resolve():
+        elif not _same_skill(settings.HOME / ".agents/skills" / each_name, skill):
             return False
     return True
 
 
-def release_key(version):
+def _release_key(version: str) -> tuple:
     base, _, suffix = version.split("+")[0].partition("-")
     if not re.fullmatch(r"\d+\.\d+\.\d+", base):
         return ()
-    parts = tuple((0, int(x)) if x.isdigit() else (1, x) for x in suffix.split("."))
+    parts = tuple((0, int(each_part)) if each_part.isdigit() else (1, each_part) for each_part in suffix.split("."))
     return tuple(map(int, base.split("."))), not suffix, parts
 
 
-def expose_named_skills(manifest, assets):
-    directory = CODEX / "skills"
+class _SkillNameRunFatal(ValueError):
+    """Unsafe package names prevent publication."""
+
+
+def _expose_named_skills(manifest: dict, assets: Path) -> None:
+    directory = settings.CODEX / "skills"
     directory.mkdir(parents=True, exist_ok=True)
-    for name in manifest["skills"]:
-        if Path(name).name != name or name in ("", ".", ".."):
-            raise ValueError("Invalid skill name")
-        source = assets / "skills" / name
-        target = directory / name
+    for each_path in directory.iterdir():
+        if each_path.name not in manifest["skills"] and each_path.is_symlink() and each_path.readlink() == assets / "skills" / each_path.name:
+            each_path.unlink()
+    for each_name in manifest["skills"]:
+        if Path(each_name).name != each_name or each_name in ("", ".", ".."):
+            raise _SkillNameRunFatal("Invalid skill name")
+        source = assets / "skills" / each_name
+        target = directory / each_name
         if source.is_symlink() and (source / "SKILL.md").is_file():
             if not os.path.lexists(target):
                 target.symlink_to(source, target_is_directory=True)
-            elif target.resolve() != source.resolve():
-                print("Kept existing skill", name, file=sys.stderr)
+            elif not _same_skill(target, source):
+                print("Kept existing skill", each_name, file=sys.stderr)
         elif target.is_symlink() and target.readlink() == source:
             target.unlink()
 
 
-def refresh(cloud):
-    codex = STATE / "cloud-assets" if cloud else CODEX
+def _refresh(is_cloud: bool) -> dict:
+    codex = settings.STATE / "cloud-assets" if is_cloud else settings.CODEX
     try:
-        manifest = read(MANIFEST)
+        manifest = _read(settings.MANIFEST)
     except json.JSONDecodeError:
         manifest = {}
-    version = run(["npm", "view", "claude-dev-env@latest", "version", REGISTRY,
-                   "--prefer-online", "--fetch-retries=1", "--fetch-timeout=5000", "--loglevel=error"], 20).strip()
+    if not isinstance(manifest, dict):
+        manifest = {}
+    installed = manifest.get("version")
+    try:
+        version = _run(["npm", "view", "claude-dev-env@latest", "version", settings.REGISTRY,
+                       "--prefer-online", "--fetch-retries=1", "--fetch-timeout=5000", "--loglevel=error"], settings.LOOKUP_TIMEOUT).strip()
+    except subprocess.CalledProcessError:
+        if not installed or not _valid(manifest, codex):
+            raise
+        print("Registry unavailable. Using installed skills.")
+        version = installed
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("Invalid npm release version")
-    installed = manifest.get("version")
-    if isinstance(installed, str) and release_key(installed) > release_key(version) and valid(manifest, codex):
+    if (isinstance(installed, str)
+            and (installed == version or _release_key(installed) > _release_key(version))
+            and _valid(manifest, codex)):
         version = installed
-    if installed != version or not valid(manifest, codex):
-        args = ["npx", "--yes", "--package=claude-dev-env@" + version, REGISTRY, "claude-dev-env", "--update"]
-        hooks = subprocess.run(["git", "config", "--global", "--path", "--get", "core.hooksPath"],
-                               cwd=STATE, capture_output=True, text=True, check=False)
-        if hooks.stdout.strip() != str(CLAUDE / "hooks/git-hooks"):
-            args.append("--no-git-hooks")
-        run(args, 450, codex)
-        manifest = read(MANIFEST)
-        if manifest.get("version") != version or not valid(manifest, codex):
+    else:
+        command = ["npx", "--yes", "--package=claude-dev-env@" + version, settings.REGISTRY, "claude-dev-env", "--update"]
+        hooks = subprocess.run(settings.ALL_GIT_HOOKS_QUERY,
+                               cwd=settings.STATE, capture_output=True, text=True, check=False)
+        if Path(hooks.stdout.strip()).resolve() != (settings.CLAUDE / "hooks/git-hooks").resolve():
+            command.append("--no-git-hooks")
+        _run(command, settings.INSTALL_TIMEOUT, codex)
+        manifest = _read(settings.MANIFEST)
+        if manifest.get("version") != version or not _valid(manifest, codex):
             raise RuntimeError("Incomplete installation of " + version)
-    if cloud:
-        expose_named_skills(manifest, codex)
-    linker = CLAUDE / "skills/sync-dev-env/scripts/link_plugin_skills.py"
-    result = run([sys.executable, str(linker), "--codex-home", str(CODEX)], 30, codex)
-    print(version, len(manifest["skills"]), "skills", result.strip())
-    if re.search(r"\b[1-9]\d* skipped", result):
-        print(result.strip(), file=sys.stderr)
+    if is_cloud:
+        _expose_named_skills(manifest, codex)
+    summary = _run([sys.executable, str(settings.LINKER), "--codex-home", str(settings.CODEX)], settings.LINK_TIMEOUT, codex).strip()
+    print(version, len(manifest["skills"]), "skills", summary)
+    if re.search(r"\b[1-9]\d* skipped", summary):
+        print(summary, file=sys.stderr)
     return manifest
 
 
-def main():
+def _main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("source", choices=["install", "claude", "codex", "antigravity", "cloud"])
+    parser.add_argument("source", choices=settings.ALL_SOURCES)
     source = parser.parse_args().source
-    if source == "claude" and os.environ.get("ANTIGRAVITY_HOOK_BRIDGE") == "1":
+    if source == "claude" and os.environ.get(settings.BRIDGE_ENV) == "1":
         return
-    if Path(os.environ.get("CLAUDE_CONFIG_DIR") or CLAUDE).resolve() != CLAUDE.resolve():
+    if Path(os.environ.get(settings.CLAUDE_ENV) or settings.CLAUDE).resolve() != settings.CLAUDE.resolve():
         sys.exit("Session refresh requires the default Claude home")
-    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lock = CLAUDE / "refresh-on-start.lock"
+    settings.STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = settings.CLAUDE / "refresh-on-start.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as handle, (STATE / "refresh.log").open("a") as log, contextlib.redirect_stdout(log):
+    with lock.open("a") as handle, (settings.STATE / "refresh.log").open("a") as log, contextlib.redirect_stdout(log):
         fcntl.flock(handle, fcntl.LOCK_EX)
         print(time.strftime("%FT%T%z"), source, flush=True)
+        if source == "disable" or (source in settings.ALL_HOSTS and not settings.MANIFEST.exists() and not settings.LINKER.exists()):
+            _register(False)
+            return
         if source == "install":
-            atomic(SCRIPT, Path(__file__).read_bytes())
+            _atomic(settings.STATE / settings.CONFIG_FILE, (Path(__file__).resolve().parent / settings.CONFIG_FILE).read_bytes())
+            _atomic(settings.SCRIPT, Path(__file__).read_bytes())
         try:
-            manifest = refresh(source == "cloud")
-        except Exception as error:
+            manifest = _refresh(source == "cloud")
+        except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as error:
             print(type(error).__name__, str(error))
-            sys.exit("claude-dev-env refresh failed. See " + str(STATE / "refresh.log"))
+            sys.exit("claude-dev-env refresh failed. See " + str(settings.STATE / "refresh.log"))
         finally:
             if source == "install":
-                register()
+                _register(True)
 
     if source == "cloud":
-        print(f"claude-dev-env {manifest['version']}: {len(manifest['skills'])} skills in {CLAUDE}/skills")
-    if source in ("claude", "codex", "antigravity"):
-        context = (f"claude-dev-env {manifest['version']} skills in {CLAUDE}/skills/<name>/SKILL.md: "
-                   + ", ".join(manifest["skills"])
+        print(f"claude-dev-env {manifest['version']}: {len(manifest['skills'])} skills in {settings.CLAUDE}/skills")
+    if source in settings.ALL_HOSTS:
+        context = (f"claude-dev-env {manifest['version']} skills in {settings.CLAUDE}/skills/<name>/SKILL.md: "
+                   + settings.NAME_SEPARATOR.join(manifest["skills"])
                    + ". Honor explicit invocation restrictions in each skill.")
         if source == "antigravity":
             print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": context}}]}))
@@ -192,4 +220,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    _main()
