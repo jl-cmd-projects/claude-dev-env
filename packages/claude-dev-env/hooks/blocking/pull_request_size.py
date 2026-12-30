@@ -7,7 +7,7 @@ import shlex
 import sys
 import urllib.parse
 from collections.abc import Iterable, Iterator, Mapping
-from itertools import chain
+from itertools import chain, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking import followup_pr_dedupe as dedupe
+from blocking.body_fences import fenced_line_flags
 from blocking.merge_review_gate_parts.folder_state import FolderState, state_after_folder_change
 from blocking.pull_request_openings import (
     Opening,
@@ -40,7 +41,7 @@ from hooks_constants.gh_proxy import (
     proxy_base_url,
     proxy_json_request,
 )
-from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
+from hooks_constants.pull_request_openings_constants import ORIGIN_REMOTE, OWN_CALL_REASON
 from hooks_constants.pytest_invocation import unquoted_token
 
 
@@ -237,6 +238,25 @@ def _counted_line_count_by_path(
     }
 
 
+def _uncleaned_stack_reason(opening: Opening, branch: str) -> str | None:
+    all_lines = opening.body.splitlines()
+    all_line_flags = zip(all_lines, fenced_line_flags(all_lines), strict=True)
+    all_unfenced_lines = (each_line for each_line, is_fenced in all_line_flags if not is_fenced)
+    all_open_lines = takewhile(lambda each_line: size.FOLD_START not in each_line, all_unfenced_lines)
+    slice_line = next(filter(None, map(size.SLICE_LINE_PATTERN.match, all_open_lines)), None)
+    if slice_line is None:
+        return None
+    if not opening.is_head_read:
+        return size.UNREAD_HEAD_REASON
+    count = slice_line.group("count")
+    checked_branch = f"{ORIGIN_REMOTE}/{branch}" if opening.head else branch
+    stack_script = str(Path(hooks_directory, *size.ALL_STACK_SCRIPT_PARTS))
+    all_check_words = (sys.executable, stack_script, *size.ALL_STACK_CHECK_WORDS, count, checked_branch)
+    if read(all_check_words, opening.folder, None) is not None:
+        return None
+    return size.UNCLEANED_STACK_REASON_TEMPLATE.format(head=branch, count=count)
+
+
 def refusal_reason(
     opening: Opening, all_viewed_line_counts: Mapping[str, int] | None
 ) -> str | None:
@@ -247,6 +267,7 @@ def refusal_reason(
         base main, 401 lines, no reason in the body       -> OVERSIZE_REASON_TEMPLATE
         the same, body says "Over 400 lines because ..."  -> None
         base feature-a, no reason in the body             -> OTHER_BASE_REASON_TEMPLATE
+        body says "Slice 2 of 4", no combined cleanup     -> UNCLEANED_STACK_REASON_TEMPLATE
         git cannot compare the head with the base         -> UNMEASURED_REASON
 
     Lock files and files marked ``linguist-generated`` do not count, and a
@@ -259,7 +280,8 @@ def refusal_reason(
     if not opening.is_readable:
         return OWN_CALL_REASON
     head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
-    if head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].startswith(size.RELEASE_BRANCH_PREFIX):
+    branch = head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].strip()
+    if branch.startswith(size.RELEASE_BRANCH_PREFIX):
         return None
     if (
         opening.base not in size.ALL_TRUNK_NAMES
@@ -267,6 +289,8 @@ def refusal_reason(
         and not _is_default_branch(opening)
     ):
         return size.OTHER_BASE_REASON_TEMPLATE.format(base=opening.base)
+    if all_viewed_line_counts is None and (reason := _uncleaned_stack_reason(opening, branch)):
+        return reason
     if size.SIZE_REASON_PATTERN.search(opening.body):
         return None
     counted_line_count_by_path = _counted_line_count_by_path(opening, all_viewed_line_counts)

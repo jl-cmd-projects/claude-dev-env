@@ -94,6 +94,7 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         follow-up with no repository, origin unread       -> UNREAD_ORIGIN_FOLLOWUP_REASON_TEMPLATE
         over 400 changed lines, no reason in the body     -> OVERSIZE_REASON_TEMPLATE
         a base other than main, no reason in the body     -> OTHER_BASE_REASON_TEMPLATE
+        a stack slice with no combined cleanup            -> UNCLEANED_STACK_REASON_TEMPLATE
         a body the repository's description check refuses -> DESCRIPTION_REASON_TEMPLATE
         a body the hook cannot read, where one is checked -> UNREAD_BODY_REASON_TEMPLATE
         any deny above in a run whose deadline cut a read -> that reason + READS_RAN_OUT_SENTENCE
