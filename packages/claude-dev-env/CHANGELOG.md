@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.238.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.1...claude-dev-env-v8.238.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **agent-hub:** accept next-day timestamps in estimate test ([#3418](https://github.com/jl-cmd-projects/claude-dev-env/issues/3418)) ([4964b43](https://github.com/jl-cmd-projects/claude-dev-env/commit/4964b43b9d8d394c56b38cf25b6294b7a17e6242))
+
 ## [8.238.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.0...claude-dev-env-v8.238.1) (2026-12-30)
 
 
