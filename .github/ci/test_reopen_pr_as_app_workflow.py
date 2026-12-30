@@ -7,18 +7,22 @@ each test sees the calls GitHub would get and the order they arrive in.
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 WORKFLOW_PATH = Path(__file__).resolve().parents[1] / "workflows" / "reopen-pr-as-app.yml"
+PROSE_CHECKER_PATH = (
+    WORKFLOW_PATH.parents[2] / "packages" / "claude-dev-env" / "scripts" / "reply_prose_check.py"
+)
 REPLACE_STEP_NAME = "Replace the pull request"
-NEW_URL = "https://github.com/owner/name/pull/8"
+OLD_URL = "https://github.com/owner/name/pull/3429"
 
 
 def run_replace_step(
-    tmp_path: Path, *, create_exit_status: int = 0, **changed_fields: object
+    tmp_path: Path, *, failing_action: str = "", open_numbers: str = "", **changed_fields: object
 ) -> tuple[int, list[str], str]:
     pull_request_view = {
         "state": "OPEN",
@@ -37,13 +41,14 @@ def run_replace_step(
     fake_gh.write_text(
         "#!/bin/bash\n"
         f'if [ "$2" = view ]; then cat "{tmp_path}/view.json"; exit 0; fi\n'
+        f'if [ "$2" = list ]; then echo "{open_numbers}"; exit 0; fi\n'
         f'echo "$*" >> "{tmp_path}/calls"\n'
         'if [ "$2" = create ]; then\n'
         '  while [ "$1" != --body-file ]; do shift; done\n'
         f'  cp "$2" "{tmp_path}/sent.md"\n'
-        f'  [ {create_exit_status} = 0 ] && echo "{NEW_URL}"\n'
-        f"  exit {create_exit_status}\n"
-        "fi\n",
+        "  set -- pr create\n"
+        "fi\n"
+        f'[ "$2" != "{failing_action}" ]\n',
         encoding="utf-8",
     )
     fake_gh.chmod(0o755)
@@ -60,7 +65,8 @@ def run_replace_step(
             "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
             "GH_TOKEN": "unused",
             "GH_REPO": "owner/name",
-            "PULL_REQUEST_NUMBER": "7",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "PULL_REQUEST_NUMBER": "3429",
         },
         capture_output=True,
         text=True,
@@ -73,15 +79,27 @@ def run_replace_step(
     return completed_step.returncode, all_calls, sent_body
 
 
-def test_should_close_the_old_one_then_open_and_link_the_new_one(tmp_path: Path) -> None:
+def test_should_close_the_old_one_then_open_the_new_one(tmp_path: Path) -> None:
     exit_status, all_calls, sent_body = run_replace_step(tmp_path)
 
     assert exit_status == 0
-    assert [each_call.split()[1] for each_call in all_calls] == ["close", "create", "comment"]
+    assert [each_call.split()[1] for each_call in all_calls] == ["close", "create"]
     assert "--head feat/one --base main --title feat: one thing's title" in all_calls[1]
     assert "--draft" not in all_calls[1]
-    assert NEW_URL in all_calls[2]
-    assert sent_body.startswith("Some $(words) here.\n\nThis replaces #7,")
+    assert sent_body.startswith(f"Some $(words) here.\n\nThis replaces {OLD_URL},")
+
+
+def test_should_add_a_sentence_the_required_prose_check_accepts(tmp_path: Path) -> None:
+    _, _, sent_body = run_replace_step(tmp_path, body="Some words here.")
+
+    completed_check = subprocess.run(
+        [sys.executable, str(PROSE_CHECKER_PATH)],
+        input=sent_body,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed_check.returncode == 0, completed_check.stdout
 
 
 @pytest.mark.parametrize("old_body", ["", None])
@@ -91,7 +109,7 @@ def test_should_open_the_new_one_when_the_old_one_had_no_description(
     exit_status, _, sent_body = run_replace_step(tmp_path, body=old_body)
 
     assert exit_status == 0
-    assert "This replaces #7," in sent_body
+    assert f"This replaces {OLD_URL}," in sent_body
 
 
 def test_should_carry_the_draft_state_and_the_hold_label_alone(tmp_path: Path) -> None:
@@ -102,11 +120,21 @@ def test_should_carry_the_draft_state_and_the_hold_label_alone(tmp_path: Path) -
     assert all_calls[1].endswith("--draft --label hold")
 
 
-def test_should_reopen_the_old_one_when_the_new_one_does_not_open(tmp_path: Path) -> None:
-    exit_status, all_calls, _ = run_replace_step(tmp_path, create_exit_status=1)
+@pytest.mark.parametrize("failing_action", ["close", "create"])
+def test_should_reopen_the_old_one_when_a_step_fails(tmp_path: Path, failing_action: str) -> None:
+    exit_status, all_calls, _ = run_replace_step(tmp_path, failing_action=failing_action)
 
     assert exit_status != 0
-    assert [each_call.split()[1] for each_call in all_calls] == ["close", "create", "reopen"]
+    assert all_calls[-1] == "pr reopen 3429"
+
+
+def test_should_keep_the_hold_when_the_new_one_opened_without_its_label(tmp_path: Path) -> None:
+    exit_status, all_calls, _ = run_replace_step(
+        tmp_path, failing_action="create", open_numbers="3430", labels=[{"name": "hold"}]
+    )
+
+    assert exit_status != 0
+    assert all_calls[-1] == "pr edit 3430 --add-label hold"
 
 
 @pytest.mark.parametrize(
@@ -115,7 +143,6 @@ def test_should_reopen_the_old_one_when_the_new_one_does_not_open(tmp_path: Path
         {"state": "MERGED"},
         {"author": {"login": "app/repo-rulefile-sync"}},
         {"isCrossRepository": True},
-        {"labels": [{"name": "keep-author"}]},
     ],
 )
 def test_should_leave_every_other_pull_request_alone(

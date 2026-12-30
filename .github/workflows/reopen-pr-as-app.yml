@@ -1,22 +1,16 @@
 name: Reopen a pull request as the app
 
-run-name: "Reopen #${{ github.event.pull_request.number || inputs.pull_request }} as the app"
+run-name: "Reopen #${{ github.event.pull_request.number }} as the app"
 
 on:
   pull_request_target:
     types:
       - opened
-  workflow_dispatch:
-    inputs:
-      pull_request:
-        description: The open pull request to close and open again as the app
-        required: true
-        type: number
 
 permissions: {}
 
 concurrency:
-  group: reopen-pr-as-app-${{ github.event.pull_request.number || inputs.pull_request }}
+  group: reopen-pr-as-app-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
@@ -25,10 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.user.login == 'JonEcho' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !contains(github.event.pull_request.labels.*.name, 'keep-author'))
+      github.event.pull_request.user.login == 'JonEcho' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Mint the app token
         id: app
@@ -43,28 +35,28 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           PERSONAL_LOGIN: JonEcho
-          KEEP_AUTHOR_LABEL: keep-author
           HOLD_LABEL: hold
         run: |
           set -euo pipefail
           view=$(gh pr view "$PULL_REQUEST_NUMBER" --json state,author,isCrossRepository,headRefName,baseRefName,title,body,isDraft,labels)
-          skip_reason=$(jq -r --arg login "$PERSONAL_LOGIN" --arg keep "$KEEP_AUTHOR_LABEL" '
+          skip_reason=$(jq -r --arg login "$PERSONAL_LOGIN" '
             if .state != "OPEN" then "it is not open"
             elif .author.login != $login then "\(.author.login) opened it"
             elif .isCrossRepository then "its branch is in a fork"
-            elif any(.labels[]; .name == $keep) then "it carries the \($keep) label"
             else "" end' <<< "$view")
           if [ -n "$skip_reason" ]; then
             echo "Pull request $PULL_REQUEST_NUMBER stays as it is: $skip_reason."
             exit 0
           fi
           work_folder=$(mktemp -d)
-          jq -r --arg number "$PULL_REQUEST_NUMBER" '
-            (.body // "" | sub("\\s+$"; "")) + "\n\nThis replaces #\($number), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
+          jq -r --arg old_url "$GITHUB_SERVER_URL/$GH_REPO/pull/$PULL_REQUEST_NUMBER" '
+            (.body // "" | sub("\\s+$"; "")) + "\n\nThis replaces \($old_url), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
+          head_branch=$(jq -r .headRefName <<< "$view")
+          is_held=$(jq --arg hold "$HOLD_LABEL" 'any(.labels[]; .name == $hold)' <<< "$view")
           create_arguments=(
-            --head "$(jq -r .headRefName <<< "$view")"
+            --head "$head_branch"
             --base "$(jq -r .baseRefName <<< "$view")"
             --title "$(jq -r .title <<< "$view")"
             --body-file "$work_folder/body.md"
@@ -72,13 +64,19 @@ jobs:
           if [ "$(jq -r .isDraft <<< "$view")" = true ]; then
             create_arguments+=(--draft)
           fi
-          if [ "$(jq --arg hold "$HOLD_LABEL" 'any(.labels[]; .name == $hold)' <<< "$view")" = true ]; then
+          if [ "$is_held" = true ]; then
             create_arguments+=(--label "$HOLD_LABEL")
           fi
+          recover() {
+            new_number=$(gh pr list --head "$head_branch" --state open --json number \
+              --jq ".[] | select(.number != $PULL_REQUEST_NUMBER) | .number")
+            if [ -z "$new_number" ]; then
+              gh pr reopen "$PULL_REQUEST_NUMBER"
+            elif [ "$is_held" = true ]; then
+              gh pr edit "$new_number" --add-label "$HOLD_LABEL"
+            fi
+          }
+          trap recover EXIT
           gh pr close "$PULL_REQUEST_NUMBER"
-          trap 'gh pr reopen "$PULL_REQUEST_NUMBER"' EXIT
-          url=$(gh pr create "${create_arguments[@]}" | tail -n 1)
-          test -n "$url"
+          gh pr create "${create_arguments[@]}"
           trap - EXIT
-          echo "Opened $url"
-          gh pr comment "$PULL_REQUEST_NUMBER" --body "Closed because a personal login opened it. The app opened the same branch as $url. Continue there."
