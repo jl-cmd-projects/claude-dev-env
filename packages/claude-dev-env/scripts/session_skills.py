@@ -84,6 +84,8 @@ def _valid(manifest: dict, codex: Path = settings.CODEX) -> bool:
     names = manifest.get("skills")
     if not settings.LINKER.is_file() or not names or manifest.get("package") != "claude-dev-env":
         return False
+    if any(not os.path.exists(each_path) for each_path in manifest.get("files", []) if "/skills/" in each_path):
+        return False
     skills = settings.CLAUDE / "skills"
     gemini_entries = None
     for each_name in names:
@@ -148,6 +150,9 @@ def _refresh(is_cloud: bool) -> dict:
     if not isinstance(manifest, dict):
         manifest = {}
     installed = manifest.get("version")
+    stamp = settings.STATE / "full-install.json"
+    is_verified = _read(stamp).get("installedAt", "") == manifest.get("installedAt")
+
     try:
         version = _run(["npm", "view", "claude-dev-env@latest", "version", settings.REGISTRY,
                        "--prefer-online", "--fetch-retries=1", "--fetch-timeout=5000", "--loglevel=error"], settings.LOOKUP_TIMEOUT).strip()
@@ -156,11 +161,12 @@ def _refresh(is_cloud: bool) -> dict:
             raise
         print("Registry unavailable. Using installed skills.")
         version = installed
+        is_verified = True
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("Invalid npm release version")
     if isinstance(installed, str) and _release_key(installed) > _release_key(version):
         version = installed
-    if installed != version or not _valid(manifest, codex):
+    if installed != version or not is_verified or not _valid(manifest, codex):
         command = ["npx", "--yes", "--package=claude-dev-env@" + version, settings.REGISTRY, "claude-dev-env", "--update"]
         hooks = subprocess.run(settings.ALL_GIT_HOOKS_QUERY,
                                cwd=settings.STATE, capture_output=True, text=True, check=False)
@@ -170,6 +176,7 @@ def _refresh(is_cloud: bool) -> dict:
         manifest = _read(settings.MANIFEST)
         if manifest.get("version") != version or not _valid(manifest, codex):
             raise RuntimeError("Incomplete installation of " + version)
+        _atomic(stamp, json.dumps({"installedAt": manifest.get("installedAt")}).encode())
     if is_cloud:
         _expose_named_skills(manifest, codex)
     summary = _run([sys.executable, str(settings.LINKER), "--codex-home", str(settings.CODEX)], settings.LINK_TIMEOUT, codex).strip()

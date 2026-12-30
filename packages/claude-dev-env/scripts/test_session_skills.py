@@ -160,3 +160,11 @@ def test_first_start_retries_after_offline_install(home: Path) -> None:
     (home / "version").write_text("1.0.0")
     _invoke(home, sys.executable, "-I", SCRIPT, "claude")
     assert (home / ".claude/skills/sync-dev-env/SKILL.md").exists()
+
+
+def test_partial_external_install_requires_full_repair(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    manifest = home / ".claude/.claude-dev-env-manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "installedAt": "new partial install"}))
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert len((home / "installs").read_text().splitlines()) == 2

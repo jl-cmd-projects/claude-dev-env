@@ -6,13 +6,13 @@ Consistent development standards for Claude Code across every repo. Install once
 
 ### Session updates on Linux
 
-For Claude Code, Antigravity and Codex CLI with the default Claude home, run this once as the account that starts sessions. It needs Python 3.11+, GNU coreutils, Git, Node and npm.
+For Claude Code, Antigravity and Codex CLI with default Claude and Codex homes, run this once as the account that starts sessions. It needs Python 3.11+, GNU coreutils, Git, Node and npm.
 
 ```bash
 npx --yes --prefer-online --package=claude-dev-env@latest cde-session-skills install
 ```
 
-Review the new SessionStart command if a client asks for trust. Each start checks npm, installs a newer release or repairs missing package skills, then refreshes enabled plugin links. Named skills stay explicit. Run `python3 -I ~/.local/share/cde-session/session_skills.py disable` to remove these three registrations. Clients that cache their picker can read the files under `~/.claude/skills` until they reload.
+Review the new SessionStart command if a client asks for trust. Each start checks npm, verifies a full install on first use, updates older releases and repairs missing package skills, then refreshes enabled plugin links. Named skills stay explicit. Run `python3 -I ~/.local/share/cde-session/session_skills.py disable` to remove these three registrations. Clients that cache their picker can read the files under `~/.claude/skills` until they reload.
 
 For managed Codex Cloud, put the following command in the session startup instructions. It runs independently of any checkout. It uses separate Codex assets under `~/.local/share/cde-session` and exposes skills without changing the active Codex login or Codex hook settings. A full update also installs Claude and Antigravity hooks.
 
