@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.240.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.239.2...claude-dev-env-v8.240.0) (2026-12-30)
+
+
+### Features
+
+* **daemon:** serialize cold starts with cross-process lock ([#3444](https://github.com/jl-cmd-projects/claude-dev-env/issues/3444)) ([5d59aea](https://github.com/jl-cmd-projects/claude-dev-env/commit/5d59aea64109c3e2cf0b1474d218e6ec0dd6c208))
+
 ## [8.239.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.239.1...claude-dev-env-v8.239.2) (2026-12-30)
 
 
