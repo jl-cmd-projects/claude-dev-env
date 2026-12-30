@@ -155,8 +155,9 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			return 0
 		}
 		cwd, _ := os.Getwd()
-		envMap := make(map[string]string)
-		for _, entry := range os.Environ() {
+		rawEnv := os.Environ()
+		envMap := make(map[string]string, len(rawEnv))
+		for _, entry := range rawEnv {
 			if k, v, ok := strings.Cut(entry, "="); ok && k != "" {
 				envMap[k] = v
 			}

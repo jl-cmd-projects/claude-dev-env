@@ -3810,10 +3810,9 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         }
         const useDaemonHooks = process.env.CDE_HOOKS_DAEMON !== '0' && Boolean(nativeHookBinary?.path);
         const antigravityPythonCommand = process.platform === 'win32'
-            ? pythonCommand.replace(/python(\.exe)?("?)$/i, (_match, ext, quote) => {
-                const candidate = pythonCommand.replace(/python(\.exe)?("?)$/i, `pythonw${ext ?? ''}${quote ?? ''}`);
-                const unquoted = candidate.replace(/^"(.*)"$/, '$1');
-                return existsSync(unquoted) ? `pythonw${ext ?? ''}${quote ?? ''}` : _match;
+            ? pythonCommand.replace(/python(\.exe)?("?)$/i, (match, ext = '', quote = '') => {
+                const candidate = `${pythonCommand.slice(0, -match.length)}pythonw${ext}${quote}`;
+                return existsSync(candidate.replace(/^"(.*)"$/, '$1')) ? `pythonw${ext}${quote}` : match;
             })
             : pythonCommand;
         if (!selectedGroups) {

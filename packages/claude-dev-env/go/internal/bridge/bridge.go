@@ -480,7 +480,6 @@ func runHookCommandWithProxy(command string, timeoutSec int, stdinFields map[str
 }
 
 func runHookCommandWithRunner(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) verdict {
-	payloadBytes, _ := json.Marshal(stdinFields)
 	if isDaemonHookCommand(command) {
 		if daemonFn == nil {
 			return verdict{decision: "allow"}
@@ -490,9 +489,11 @@ func runHookCommandWithRunner(command string, timeoutSec int, stdinFields map[st
 			effectiveCwd = projectDir
 		}
 		claudeEvent, _ := stdinFields["hook_event_name"].(string)
+		payloadBytes, _ := json.Marshal(stdinFields)
 		code, stdout, stderr := daemonFn(claudeEvent, payloadBytes, effectiveCwd)
 		return parseHookVerdict(stdout, stderr, code)
 	}
+	payloadBytes, _ := json.Marshal(stdinFields)
 	timeout := time.Duration(timeoutSec) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
