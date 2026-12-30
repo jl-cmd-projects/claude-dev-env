@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -172,5 +173,38 @@ func TestOpenProcessWatcherReportsTimeoutAndExit(t *testing.T) {
 	_ = cmd.Wait()
 	if err := waitFn(2 * time.Second); err != nil {
 		t.Fatalf("expected nil error after process exited, got %v", err)
+	}
+}
+
+func TestEnsureAndCallDoesNotRetryAfterRequestSent(t *testing.T) {
+	stateDir := t.TempDir()
+	var calls atomic.Int32
+	srv := &Server{
+		StateDir:    stateDir,
+		UseTCP:      true,
+		IdleTimeout: 5 * time.Second,
+		Handler: func(req Request) Response {
+			calls.Add(1)
+			time.Sleep(150 * time.Millisecond)
+			return Response{ExitCode: 0, Stdout: "late\n"}
+		},
+	}
+	if _, err := srv.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve() }()
+	defer func() {
+		srv.Stop()
+		<-done
+	}()
+
+	_, err := EnsureAndCall(stateDir, "/nonexistent/cde-hooks", Request{Runtime: "claude", Event: "PreToolUse"}, 40*time.Millisecond)
+	if !WasRequestSent(err) {
+		t.Fatalf("expected WasRequestSent error, got %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 server execution, got %d", got)
 	}
 }

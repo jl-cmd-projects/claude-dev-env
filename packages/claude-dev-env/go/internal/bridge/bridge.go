@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"cdehooks/internal/daemon"
 )
 
 const (
@@ -241,17 +243,27 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	case "read_url_content":
 		return claudeName, map[string]any{"url": strOrEmpty(args["Url"])}
 	case "invoke_subagent":
+		subagents, hasSubagents := args["Subagents"].([]any)
+		if !hasSubagents {
+			translated := map[string]any{
+				"prompt":      strOrEmpty(args["Prompt"]),
+				"description": strOrEmpty(args["Role"]),
+			}
+			if rawType := strOrEmpty(args["TypeName"]); rawType != "" {
+				translated["subagent_type"] = rawType
+			}
+			if rawModel := strOrEmpty(args["Model"]); rawModel != "" {
+				translated["model"] = rawModel
+			}
+			return claudeName, translated
+		}
 		var prompts []string
-		subagents, _ := args["Subagents"].([]any)
 		for _, item := range subagents {
 			if spec, ok := item.(map[string]any); ok {
 				if p := strOrEmpty(spec["Prompt"]); p != "" {
 					prompts = append(prompts, p)
 				}
 			}
-		}
-		if subagents == nil {
-			subagents = []any{}
 		}
 		return claudeName, map[string]any{
 			"prompt":    strings.Join(prompts, "\n\n"),
@@ -456,6 +468,7 @@ func runHookCommand(command string, timeoutSec int, stdinFields map[string]any, 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	daemon.HideSubprocessWindow(cmd)
 	if projectDir != "" {
 		cmd.Dir = projectDir
 	} else if cwd != "" {

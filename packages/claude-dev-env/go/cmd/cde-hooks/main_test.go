@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"cdehooks/internal/dispatch"
 	"cdehooks/internal/githook"
 )
 
@@ -288,6 +289,33 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 	}
 }
 
+func TestCursorNativePayloadAndDenyFormat(t *testing.T) {
+	normalized := normalizeCursorPayload([]byte(`{"command":"git push --force origin main","cwd":"/repo"}`), "/default")
+	if !strings.Contains(string(normalized), `"tool_name":"Bash"`) || !strings.Contains(string(normalized), `"git push --force origin main"`) {
+		t.Fatalf("unexpected normalized cursor payload: %s", normalized)
+	}
+	shellMapped := normalizeCursorPayload([]byte(`{"tool_name":"Shell","tool_input":{"command":"rm -rf ~"}}`), "/default")
+	if !strings.Contains(string(shellMapped), `"tool_name":"Bash"`) {
+		t.Fatalf("expected Cursor Shell mapped to Bash: %s", shellMapped)
+	}
+	res := formatCursorResponse(denyTestResult("blocked force push"))
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, `"permission":"deny"`) || !strings.Contains(res.Stdout, `"blocked force push"`) {
+		t.Fatalf("unexpected cursor deny response: %+v", res)
+	}
+	blockRes := formatCursorResponse(dispatch.HookResult{ExitCode: 0, Stdout: `{"decision":"block","reason":"nope"}`})
+	if !strings.Contains(blockRes.Stdout, `"permission":"deny"`) || !strings.Contains(blockRes.Stdout, `"nope"`) {
+		t.Fatalf("unexpected cursor block translation: %+v", blockRes)
+	}
+	askRes := formatCursorResponse(dispatch.HookResult{ExitCode: 0, Stdout: `{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"confirm?"}}`})
+	if !strings.Contains(askRes.Stdout, `"permission":"ask"`) || !strings.Contains(askRes.Stdout, `"confirm?"`) {
+		t.Fatalf("unexpected cursor ask translation: %+v", askRes)
+	}
+}
+
+func denyTestResult(reason string) dispatch.HookResult {
+	return dispatch.HookResult{ExitCode: 2, Stderr: reason}
+}
+
 func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	denyVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
 		"tool_input": map[string]any{},
@@ -323,11 +351,21 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	_, handled = tryFastAntigravityPreToolUse(map[string]any{
 		"toolCall": map[string]any{
 			"name": "run_command",
-			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+			"args": map[string]any{"CommandLine": "echo hello"},
 		},
 	})
 	if handled {
 		t.Fatalf("expected non-blocked native toolCall run_command to fall through to bridge.DispatchEvent")
+	}
+
+	subVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "echo $(gh pr merge 42)"},
+		},
+	})
+	if !handled || subVerdict["decision"] != "deny" {
+		t.Fatalf("expected substituted merge command denied, got handled=%v verdict=%v", handled, subVerdict)
 	}
 
 	legacyCmdVerdict, handled := tryFastAntigravityPreToolUse(map[string]any{

@@ -49,6 +49,8 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
+func HideSubprocessWindow(cmd *exec.Cmd) {}
+
 func openProcessWatcher(pid int) (func(time.Duration) error, func()) {
 	waitFn := func(remaining time.Duration) error {
 		deadline := time.Now().Add(remaining)

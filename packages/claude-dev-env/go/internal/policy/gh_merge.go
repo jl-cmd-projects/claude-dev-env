@@ -12,7 +12,15 @@ var (
 )
 
 func CheckGitHubMergeCommand(command string) Verdict {
-	if v := checkSegmentsForMerge(ParseSegments(command)); v.Blocked {
+	segments, exceeded := ParseSegmentsChecked(command)
+	if exceeded {
+		return Verdict{
+			Blocked: true,
+			Rule:    "parse_limit",
+			Reason:  "Blocked command that exceeded shell parser nesting or step limit",
+		}
+	}
+	if v := checkSegmentsForMerge(segments); v.Blocked {
 		return v
 	}
 	if decoded := tryDecodePipedBase64(command); decoded != "" {

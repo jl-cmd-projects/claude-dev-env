@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.238.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.2...claude-dev-env-v8.238.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **hooks:** harden shell parser for redirections, heredocs, and substitutions ([#3419](https://github.com/jl-cmd-projects/claude-dev-env/issues/3419)) ([3f13db2](https://github.com/jl-cmd-projects/claude-dev-env/commit/3f13db286d4dfbfae3369be6f8f52ca9c0bb04cc))
+
+## [8.238.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.1...claude-dev-env-v8.238.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **agent-hub:** accept next-day timestamps in estimate test ([#3418](https://github.com/jl-cmd-projects/claude-dev-env/issues/3418)) ([4964b43](https://github.com/jl-cmd-projects/claude-dev-env/commit/4964b43b9d8d394c56b38cf25b6294b7a17e6242))
+
+## [8.238.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.0...claude-dev-env-v8.238.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **scripts:** serialize witness git worktree creation ([#3415](https://github.com/jl-cmd-projects/claude-dev-env/issues/3415)) ([36d4773](https://github.com/jl-cmd-projects/claude-dev-env/commit/36d477354a4f4cc35127f5fc8c559b55f17c2421))
+
+## [8.238.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.1...claude-dev-env-v8.238.0) (2026-12-30)
+
+
+### Features
+
+* **hooks:** wire opt-in daemon mode across all four coding apps ([#3413](https://github.com/jl-cmd-projects/claude-dev-env/issues/3413)) ([65efb95](https://github.com/jl-cmd-projects/claude-dev-env/commit/65efb9545f59498433e4620954d912c06f453c0e))
+
 ## [8.237.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.237.0...claude-dev-env-v8.237.1) (2026-12-29)
 
 
