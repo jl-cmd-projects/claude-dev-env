@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.239.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.239.1...claude-dev-env-v8.239.2) (2026-12-30)
+
+
+### Documentation
+
+* **cleanup:** clean a stack together before any pull request opens ([#3440](https://github.com/jl-cmd-projects/claude-dev-env/issues/3440)) ([beddea9](https://github.com/jl-cmd-projects/claude-dev-env/commit/beddea9cae684a6d7094ec36c872c0520f732d8d))
+
 ## [8.239.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.239.0...claude-dev-env-v8.239.1) (2026-12-30)
 
 
