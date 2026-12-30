@@ -131,7 +131,7 @@ func TestParseSegmentsRound2ReviewFixes(t *testing.T) {
 		`env -S "rm -rf ~"`,
 		`env -S rm -rf ~`,
 		`nice --adjustment 10 rm -rf ~`,
-		`echo ~ | xargs --replace rm -rf`,
+		`echo ~ | xargs --replace rm -rf {}`,
 		`eval -- "rm -rf ~"`,
 		`coproc MYPROC { rm -rf ~; }`,
 	}
@@ -164,6 +164,53 @@ func TestParseSegmentsRound2ReviewFixes(t *testing.T) {
 	for _, cmd := range blockedMerge {
 		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
 			t.Errorf("expected round-2 merge bypass %q to be blocked", cmd)
+		}
+	}
+}
+
+func TestParseSegmentsRound3Fixes(t *testing.T) {
+	allowed := []string{
+		`echo ~ | eval "rm -rf ./build"`,
+		`echo ~ | xargs -I {} bash -c 'rm -rf ./build'`,
+		`echo ~ | xargs -I {} bash -c 'echo ok; rm -rf ./build'`,
+		`echo ~ | xargs -I {} rm -rf ./build`,
+	}
+	for _, cmd := range allowed {
+		if v := CheckShellCommand(cmd); v.Blocked {
+			t.Errorf("expected honest piped command %q to be allowed, got blocked: %s", cmd, v.Reason)
+		}
+	}
+
+	blockedShell := []string{
+		`Start-Process rm -ArgumentList '-rf', '~'`,
+		`Start-Process -ArgumentList '-rf', '~' rm`,
+		`Start-Process rm -ArgumentList "-rf /home/alice,foo"`,
+		`env -S "rm -rf" ~`,
+		`env --split-string="rm -rf" ~`,
+		`echo ~ | (xargs rm -rf)`,
+		`echo ~ | (cat) | xargs rm -rf`,
+		`coproc { echo ~ | xargs rm -rf; }`,
+	}
+	for _, cmd := range blockedShell {
+		if v := CheckShellCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-3 shell bypass %q to be blocked", cmd)
+		}
+	}
+
+	blockedMerge := []string{
+		`Start-Process gh -ArgumentList 'pr', 'merge', '42'`,
+		`Start-Process -ArgumentList 'pr', 'merge', '42' -FilePath gh`,
+		`Start-Process -ArgumentList 'pr', 'merge', '42' gh`,
+		`Start-Process gh -ArgumentList "api -X PUT /repos/org/repo/pulls/42/merge -f a=1,2"`,
+		`env -S "gh pr" merge 42`,
+		`env -S "-u FOO" gh pr merge 42`,
+		`env --split-string="FOO=1" gh pr merge 42`,
+		`env -S "FOO=1" gh pr merge 42`,
+		`env -S FOO=1 gh pr merge 42`,
+	}
+	for _, cmd := range blockedMerge {
+		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-3 merge bypass %q to be blocked", cmd)
 		}
 	}
 }
