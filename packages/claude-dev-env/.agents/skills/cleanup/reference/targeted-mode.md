@@ -2,6 +2,8 @@
 
 Runs **one** lane — **speed-focused** OR **cleanup-focused** — chosen explicitly for the target. Record which lane you chose before editing.
 
+Prior `cleanup/*` commits, a `cleanup: ran` label, or earlier cleanup passes never excuse skipping the chosen lane on the current `HEAD`.
+
 ## Common setup
 
 1. Record the baseline: files in scope, line count, passing checks, and chosen lane (`speed-focused` or `cleanup-focused`).
