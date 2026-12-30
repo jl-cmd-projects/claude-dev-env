@@ -214,3 +214,30 @@ func TestParseSegmentsRound3Fixes(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSegmentsRound4Fixes(t *testing.T) {
+	blockedShell := []string{
+		`echo ~ | xargs env -S "rm -rf"`,
+		`echo ~ | xargs env --split-string="rm -rf"`,
+		`Start-Process rm -ArgumentList '-rf', '# foo', '~'`,
+		`Start-Process rm -ArgumentList '-rf', 'a b', '#', '~'`,
+		`Start-Process rm -ArgumentList '-rf' , '~'`,
+		`Start-Process -ArgumentList '-rf' , '~' rm`,
+	}
+	for _, cmd := range blockedShell {
+		if v := CheckShellCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-4 shell bypass %q to be blocked", cmd)
+		}
+	}
+
+	blockedMerge := []string{
+		`Start-Process gh -ArgumentList 'api', '-t', '# foo', '/repos/org/repo/pulls/42/merge'`,
+		`Start-Process gh -ArgumentList "api -t # /repos/org/repo/pulls/42/merge"`,
+		`Start-Process gh -ArgumentList 'pr' , 'merge' , '42'`,
+	}
+	for _, cmd := range blockedMerge {
+		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-4 merge bypass %q to be blocked", cmd)
+		}
+	}
+}
