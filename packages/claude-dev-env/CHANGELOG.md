@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.238.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.3...claude-dev-env-v8.238.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **hooks:** block enqueuePullRequest and unwrap nested shell launchers ([#3423](https://github.com/jl-cmd-projects/claude-dev-env/issues/3423)) ([9867e8b](https://github.com/jl-cmd-projects/claude-dev-env/commit/9867e8b03dbb7da92824b0b43884d6dd57b469df))
+
 ## [8.238.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.2...claude-dev-env-v8.238.3) (2026-12-30)
 
 
