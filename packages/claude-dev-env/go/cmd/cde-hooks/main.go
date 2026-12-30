@@ -579,8 +579,10 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 	}
 	rawPayload := req.Payload
+	dispatchEvent := req.Event
 	if req.Runtime == "cursor" {
-		rawPayload = normalizeCursorPayload(rawPayload, req.Cwd)
+		dispatchEvent = normalizeCursorEvent(req.Event)
+		rawPayload = normalizeCursorPayload(rawPayload, req.Cwd, dispatchEvent)
 	}
 	runner := &dispatch.Runner{
 		HooksDir:      hooksDir,
@@ -594,7 +596,7 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 		ResolveNode:   resolveNode,
 		IsCodex:       req.Runtime == "codex",
 	}
-	res := runner.Dispatch(req.Event, rawPayload)
+	res := runner.Dispatch(dispatchEvent, rawPayload)
 	if req.Runtime == "cursor" {
 		return formatCursorResponse(res)
 	}
@@ -605,30 +607,78 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 	}
 }
 
-func normalizeCursorPayload(raw []byte, defaultCwd string) []byte {
+func normalizeCursorEvent(event string) string {
+	switch event {
+	case "sessionStart":
+		return "SessionStart"
+	case "beforeSubmitPrompt":
+		return "UserPromptSubmit"
+	case "beforeShellExecution", "preToolUse":
+		return "PreToolUse"
+	case "postToolUse":
+		return "PostToolUse"
+	case "stop":
+		return "Stop"
+	default:
+		return event
+	}
+}
+
+func normalizeCursorToolName(toolName string) string {
+	switch toolName {
+	case "Shell":
+		return "Bash"
+	case "StrReplace":
+		return "Edit"
+	default:
+		return toolName
+	}
+}
+
+func normalizeCursorPayload(raw []byte, defaultCwd string, dispatchEvent string) []byte {
 	var payload map[string]any
 	if json.Unmarshal(raw, &payload) != nil || payload == nil {
 		return raw
 	}
 	if toolName, hasToolName := payload["tool_name"].(string); hasToolName {
-		if toolName == "Shell" {
-			payload["tool_name"] = "Bash"
+		mapped := normalizeCursorToolName(toolName)
+		payload["tool_name"] = mapped
+		if _, hasEvent := payload["hook_event_name"]; !hasEvent && dispatchEvent != "" {
+			payload["hook_event_name"] = dispatchEvent
+		}
+		if normalized, err := json.Marshal(payload); err == nil {
+			return normalized
+		}
+		return raw
+	}
+	cmdText, hasCmd := payload["command"].(string)
+	if !hasCmd || cmdText == "" {
+		changed := false
+		if _, hasEvent := payload["hook_event_name"]; !hasEvent && dispatchEvent != "" {
+			payload["hook_event_name"] = dispatchEvent
+			changed = true
+		}
+		if cwd, _ := payload["cwd"].(string); cwd == "" && defaultCwd != "" {
+			payload["cwd"] = defaultCwd
+			changed = true
+		}
+		if changed {
 			if normalized, err := json.Marshal(payload); err == nil {
 				return normalized
 			}
 		}
 		return raw
 	}
-	cmdText, hasCmd := payload["command"].(string)
-	if !hasCmd || cmdText == "" {
-		return raw
-	}
 	cwd, _ := payload["cwd"].(string)
 	if cwd == "" {
 		cwd = defaultCwd
 	}
+	eventName := dispatchEvent
+	if eventName == "" {
+		eventName = "PreToolUse"
+	}
 	normalized, err := json.Marshal(map[string]any{
-		"hook_event_name": "PreToolUse",
+		"hook_event_name": eventName,
 		"tool_name":       "Bash",
 		"tool_input":      map[string]any{"command": cmdText},
 		"cwd":             cwd,

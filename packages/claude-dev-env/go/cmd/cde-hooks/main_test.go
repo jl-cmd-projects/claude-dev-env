@@ -290,13 +290,20 @@ func TestGitHookCliFlagsFallbackAndStaleHooksDir(t *testing.T) {
 }
 
 func TestCursorNativePayloadAndDenyFormat(t *testing.T) {
-	normalized := normalizeCursorPayload([]byte(`{"command":"git push --force origin main","cwd":"/repo"}`), "/default")
+	normalized := normalizeCursorPayload([]byte(`{"command":"git push --force origin main","cwd":"/repo"}`), "/default", "PreToolUse")
 	if !strings.Contains(string(normalized), `"tool_name":"Bash"`) || !strings.Contains(string(normalized), `"git push --force origin main"`) {
 		t.Fatalf("unexpected normalized cursor payload: %s", normalized)
 	}
-	shellMapped := normalizeCursorPayload([]byte(`{"tool_name":"Shell","tool_input":{"command":"rm -rf ~"}}`), "/default")
+	shellMapped := normalizeCursorPayload([]byte(`{"tool_name":"Shell","tool_input":{"command":"rm -rf ~"}}`), "/default", "PreToolUse")
 	if !strings.Contains(string(shellMapped), `"tool_name":"Bash"`) {
 		t.Fatalf("expected Cursor Shell mapped to Bash: %s", shellMapped)
+	}
+	editMapped := normalizeCursorPayload([]byte(`{"tool_name":"StrReplace","tool_input":{"file_path":"a.go"}}`), "/default", "PostToolUse")
+	if !strings.Contains(string(editMapped), `"tool_name":"Edit"`) || !strings.Contains(string(editMapped), `"hook_event_name":"PostToolUse"`) {
+		t.Fatalf("expected Cursor StrReplace mapped to Edit/PostToolUse: %s", editMapped)
+	}
+	if normalizeCursorEvent("sessionStart") != "SessionStart" || normalizeCursorEvent("beforeSubmitPrompt") != "UserPromptSubmit" || normalizeCursorEvent("stop") != "Stop" {
+		t.Fatalf("unexpected cursor event mapping")
 	}
 	res := formatCursorResponse(denyTestResult("blocked force push"))
 	if res.ExitCode != 0 || !strings.Contains(res.Stdout, `"permission":"deny"`) || !strings.Contains(res.Stdout, `"blocked force push"`) {

@@ -115,6 +115,10 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("gh workflow run open.yml -f head=behind -f base=main -f title=t", "changes 500 lines"),
         ("gh workflow run open.yml -f head=fits -f base=main -f title=t", "could not measure"),
         ("gh pr create --head ungenerated --title t --body b", "changes 501 lines"),
+        ("gh pr create -H fits -t t -b 'Slice 1 of 1 of #7'", ""),
+        ("gh pr create -H fits -t t -b '```\n- Slice 1 of 2\n```'", ""),
+        ("gh pr create -H fits -t t -b '<details>\n- Slice 1 of 2\n</details>'", ""),
+        ("gh pr create -H fits -t t -b '```\n<details>\n```\n**Slice 1 of 12**'", "one of 12 pull requests"),
     ],
 )
 def test_gate_refuses_until_the_body_states_a_reason(
@@ -123,6 +127,45 @@ def test_gate_refuses_until_the_body_states_a_reason(
     gate_stdout = _gate_stdout(checkout, command, None)
     assert expected_text in gate_stdout
     assert bool(gate_stdout.strip()) == bool(expected_text), gate_stdout
+
+
+def test_a_stack_opens_only_after_its_combined_cleanup(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--bare", str(checkout), "hosted")
+    _git(tmp_path, "clone", "--single-branch", "--branch", "main", str(tmp_path / "hosted"), str(clone))
+    _branch(clone, "reader", {"reader.py": 10})
+    _git(clone, "push", "origin", "reader")
+    _branch(clone, "writer", {"writer.py": 10})
+    _git(clone, "switch", "-c", "combined")
+    _git(clone, "merge", "--no-edit", "reader")
+    (tmp_path / "body.md").write_text("## Request\n\n- Slice 1 of 2 of #7: the reader.\n", encoding="utf-8")
+    all_opens = (
+        f"gh pr create --head reader --base main --title t --body-file {tmp_path.as_posix()}/body.md",
+        f"gh workflow run open.yml -f head=reader -f title=t -F body=@{tmp_path.as_posix()}/body.md",
+    )
+    for each_open in all_opens:
+        assert "no combined cleanup covers it" in _gate_stdout(clone, each_open, None)
+    all_mode_words = ("--mode", "targeted-mode", "--lanes", "speed-focused", "--pass1-summary", "none")
+    for each_words in (
+        ("cleanup_push_gate.py", "write-record", *all_mode_words),
+        ("stack_cleanup.py", "record", "--combined", "combined", "reader", "writer"),
+    ):
+        script = GATE_PATH.parent.parent / "git-hooks" / each_words[0]
+        subprocess.run([sys.executable, str(script), *each_words[1:]], cwd=clone, check=True)
+    assert _gate_stdout(clone, all_opens[0], None).strip() == ""
+    _git(clone, "fetch", "origin", "+refs/heads/reader:refs/remotes/origin/reader")
+    assert _gate_stdout(clone, all_opens[1], None).strip() == ""
+    _git(clone, "switch", "reader")
+    unread_head = all_opens[0].replace("reader", '"$NEXT"')
+    assert "cannot read a head" in _gate_stdout(clone, unread_head, None)
+    _branch(clone, "older-push", {"reader.py": 20})
+    _git(clone, "update-ref", "refs/remotes/origin/reader", "HEAD")
+    for each_open in all_opens:
+        assert "no combined cleanup covers it" in _gate_stdout(clone, each_open, None)
 
 
 @pytest.fixture(scope="module")

@@ -78,6 +78,16 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         });
         assert.equal(JSON.parse(cursorShellForcePush.stdout).permission, 'deny');
 
+        for (const [ev, body] of [
+            ['sessionStart', { source: 'startup' }],
+            ['beforeSubmitPrompt', { prompt: 'hello' }],
+            ['postToolUse', { tool_name: 'StrReplace', tool_input: { file_path: 'a.txt' } }],
+            ['stop', {}],
+        ]) {
+            const res = callDaemon('cursor', ev, body);
+            assert.equal(res.status, 0, `${ev}: ${res.stderr}`);
+        }
+
         const antigravityNativeForcePush = callDaemon('antigravity', 'PreToolUse', {
             toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
         });
