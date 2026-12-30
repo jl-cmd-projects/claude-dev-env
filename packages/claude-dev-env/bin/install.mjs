@@ -756,7 +756,7 @@ function wireDaemonHookRegistrations(nativeHookBinary) {
             hooksDir,
             formatPath: commandArgumentFromPath,
             timeoutsByEvent,
-            isOwnedCommand: command => normalizePath(command).includes(normalizedPrefix)
+            isOwnedCommand: command => normalizePath(command.replaceAll("'\\''", "'")).includes(normalizedPrefix)
                 && (host !== 'codex' || (!command.includes('secret_input_gate.py') && !command.includes('pr_babysit_model_gate.py'))),
         });
         if (!changed) continue;
