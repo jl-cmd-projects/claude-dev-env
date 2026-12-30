@@ -6,6 +6,7 @@
     "bin": {
         "claude-dev-env": "bin/install.mjs",
         "codex-compat": "bin/codex-compat.mjs",
+        "cde-session-skills": "scripts/session_skills.py",
         "cde": "bin/cde.mjs"
     },
     "scripts": {
