@@ -19,19 +19,46 @@ if constants_dir not in sys.path:
 import session_skills_constants as settings
 
 
-def _read(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+def _read(path: Path) -> object:
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _read_dict(path: Path) -> dict:
+    parsed = _read(path)
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _read_opt_outs(path: Path) -> list[str]:
+    parsed = _read(path)
+    if not isinstance(parsed, list):
+        return []
+    return [opt_out for opt_out in parsed if isinstance(opt_out, str) and opt_out.startswith("CDE_INSTALL_")]
 
 
 def _atomic(path: Path, data: bytes) -> None:
     if path.is_symlink():
-        path = path.resolve(strict=True)
+        path = path.resolve(strict=False)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_bytes() == data:
         return
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-        temporary.write(data)
-    os.replace(temporary.name, path)
+    mode = path.stat().st_mode & 0o777 if path.exists() else None
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(data)
+        if mode is not None:
+            os.chmod(temporary_path, mode)
+        os.replace(temporary_path, path)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def _register(is_enabled: bool) -> None:
@@ -39,7 +66,7 @@ def _register(is_enabled: bool) -> None:
     for each_name, each_path in zip(settings.ALL_HOSTS, locations, strict=True):
         if not is_enabled and not each_path.exists():
             continue
-        config = _read(each_path)
+        config = _read_dict(each_path)
         command = shlex.join([sys.executable, "-I", str(settings.SCRIPT), each_name])
         hook = {"type": "command", "command": command, "timeout": settings.HOOK_TIMEOUT}
         if each_name == "antigravity":
@@ -49,8 +76,16 @@ def _register(is_enabled: bool) -> None:
         else:
             hooks = config.setdefault("hooks", {})
             groups = []
-            for each_group in hooks.get("SessionStart", []):
-                keep = [each_hook for each_hook in each_group["hooks"] if shlex.quote(str(settings.SCRIPT)) not in each_hook.get("command", "")]
+            raw_groups = hooks.get("SessionStart", [])
+            for each_group in raw_groups if isinstance(raw_groups, list) else []:
+                if not isinstance(each_group, dict):
+                    continue
+                raw_hooks = each_group.get("hooks", [])
+                keep = [
+                    each_hook for each_hook in (raw_hooks if isinstance(raw_hooks, list) else [])
+                    if isinstance(each_hook, dict)
+                    and shlex.quote(str(settings.SCRIPT)) not in (each_hook.get("command") if isinstance(each_hook.get("command"), str) else "")
+                ]
                 if keep:
                     groups.append(dict(each_group, hooks=keep))
             if is_enabled:
@@ -62,9 +97,8 @@ def _register(is_enabled: bool) -> None:
 def _run(all_command: list[str], timeout: int, codex: Path = settings.CODEX) -> str:
     allowed = "CDE_HOOKS_DAEMON GIT_CONFIG_GLOBAL XDG_CONFIG_HOME CLAUDE_CODE_REMOTE HOME PATH USER LANG TMPDIR HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE"
     env = {each_variable: os.environ[each_variable] for each_variable in allowed.split() if each_variable in os.environ}
-    for each_key in _read(settings.STATE / "plugin-opt-outs.json"):
-        if each_key.startswith("CDE_INSTALL_"):
-            env[each_key] = "0"
+    for each_key in _read_opt_outs(settings.STATE / "plugin-opt-outs.json"):
+        env[each_key] = "0"
     for each_key, each_setting in os.environ.items():
         if each_key.startswith("CDE_INSTALL_") and each_setting in ("0", "1"):
             env[each_key] = each_setting
@@ -101,9 +135,15 @@ def _valid(manifest: dict, codex: Path = settings.CODEX) -> bool:
                     return False
                 print("Kept local skill. Package copy:", skill, file=sys.stderr)
             if gemini_entries is None:
-                gemini_entries = _read(settings.GEMINI / "skills.json").get("entries", [])
-            if not any(isinstance(entry, dict) and entry.get("path") == str(skills) and each_name in entry.get("include_only", [])
-                       for entry in gemini_entries):
+                raw_entries = _read_dict(settings.GEMINI / "skills.json").get("entries", [])
+                gemini_entries = raw_entries if isinstance(raw_entries, list) else []
+            if not any(
+                isinstance(entry, dict)
+                and entry.get("path") == str(skills)
+                and isinstance(entry.get("include_only"), list)
+                and each_name in entry["include_only"]
+                for entry in gemini_entries
+            ):
                 return False
         elif not _same_skill(settings.HOME / ".agents/skills" / each_name, skill):
             return False
@@ -144,15 +184,11 @@ def _expose_named_skills(manifest: dict, assets: Path) -> None:
 
 def _refresh(is_cloud: bool) -> dict:
     codex = settings.STATE / "cloud-assets" if is_cloud else settings.CODEX
-    try:
-        manifest = _read(settings.MANIFEST)
-    except json.JSONDecodeError:
-        manifest = {}
-    if not isinstance(manifest, dict):
-        manifest = {}
+    manifest = _read_dict(settings.MANIFEST)
     installed = manifest.get("version")
     stamp = settings.STATE / "full-install.json"
-    is_verified = _read(stamp).get("installedAt", "") == manifest.get("installedAt")
+    installed_at = manifest.get("installedAt")
+    is_verified = isinstance(installed_at, str) and bool(installed_at) and _read_dict(stamp).get("installedAt") == installed_at
 
     try:
         version = _run(["npm", "view", "claude-dev-env@latest", "version", settings.REGISTRY,
@@ -174,7 +210,7 @@ def _refresh(is_cloud: bool) -> dict:
         if Path(hooks.stdout.strip()).resolve() != (settings.CLAUDE / "hooks/git-hooks").resolve():
             command.append("--no-git-hooks")
         _run(command, settings.INSTALL_TIMEOUT, codex)
-        manifest = _read(settings.MANIFEST)
+        manifest = _read_dict(settings.MANIFEST)
         if manifest.get("version") != version or not _valid(manifest, codex):
             raise RuntimeError("Incomplete installation of " + version)
         _atomic(stamp, json.dumps({"installedAt": manifest.get("installedAt")}).encode())
@@ -210,7 +246,7 @@ def _main() -> None:
             return
         if source == "install":
             preferences = settings.STATE / "plugin-opt-outs.json"
-            opt_outs = set(_read(preferences))
+            opt_outs = set(_read_opt_outs(preferences))
             opt_outs.update(each_key for each_key in os.environ if each_key.startswith("CDE_INSTALL_") and os.environ[each_key] == "0")
             _atomic(preferences, json.dumps(sorted(each_key for each_key in opt_outs if os.environ.get(each_key) != "1")).encode())
             _atomic(settings.STATE / settings.CONFIG_FILE, (Path(__file__).resolve().parent / settings.CONFIG_FILE).read_bytes())
@@ -222,6 +258,9 @@ def _main() -> None:
                 _atomic(marker, os.linesep.join(package_files).encode())
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as error:
             print(type(error).__name__, str(error))
+            error_stderr = getattr(error, "stderr", None)
+            if error_stderr:
+                print(error_stderr.strip() if isinstance(error_stderr, str) else error_stderr.decode("utf-8", "replace").strip())
             sys.exit("claude-dev-env refresh failed. See " + str(settings.STATE / "refresh.log"))
         finally:
             if source == "install":

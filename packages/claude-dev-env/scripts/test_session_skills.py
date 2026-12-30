@@ -21,7 +21,7 @@ mkdir -p "$HOME/.agents/skills"
 ln -sfn "$HOME/.claude/skills/sync-dev-env" "$HOME/.agents/skills/sync-dev-env"
 touch "$HOME/.claude/skills/sync-dev-env/SKILL.md"
 touch "$HOME/.claude/skills/sync-dev-env/scripts/link_plugin_skills.py"
-printf '{"package":"claude-dev-env","version":"%s","skills":["sync-dev-env"]}' "$release" > "$HOME/.claude/.claude-dev-env-manifest.json"
+printf '{"package":"claude-dev-env","version":"%s","installedAt":"%s","skills":["sync-dev-env"]}' "$release" "$release" > "$HOME/.claude/.claude-dev-env-manifest.json"
 """,
     }.items():
         tool = tmp_path / name
@@ -187,3 +187,70 @@ def test_partial_restore_repairs_instead_of_disabling(home: Path) -> None:
     _invoke(home, sys.executable, "-I", SCRIPT, "codex")
     assert (home / ".claude/.claude-dev-env-manifest.json").exists()
     assert json.loads((home / ".codex/hooks.json").read_text())["hooks"]["SessionStart"]
+
+
+@pytest.mark.parametrize("bad_stamp", ["{", "[]"])
+def test_corrupt_full_install_stamp_repairs(home: Path, bad_stamp: str) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    stamp = home / ".local/share/cde-session/full-install.json"
+    stamp.write_text(bad_stamp)
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert len((home / "installs").read_text().splitlines()) == 2
+    assert json.loads(stamp.read_text())["installedAt"]
+
+
+def test_missing_installed_at_triggers_repair(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    manifest = home / ".claude/.claude-dev-env-manifest.json"
+    manifest_json = json.loads(manifest.read_text())
+    manifest_json.pop("installedAt", None)
+    manifest.write_text(json.dumps(manifest_json))
+    (home / ".local/share/cde-session/full-install.json").write_text(json.dumps({"installedAt": None}))
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert len((home / "installs").read_text().splitlines()) == 2
+
+
+@pytest.mark.parametrize("bad_opt_outs", ["{", "null", "[123]"])
+def test_corrupt_plugin_opt_outs_does_not_crash(home: Path, bad_opt_outs: str) -> None:
+    preferences = home / ".local/share/cde-session/plugin-opt-outs.json"
+    preferences.parent.mkdir(parents=True, exist_ok=True)
+    preferences.write_text(bad_opt_outs)
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    assert json.loads(preferences.read_text()) == []
+
+
+def test_register_tolerates_session_start_group_without_hooks(home: Path) -> None:
+    settings = home / ".claude/settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"hooks": {"SessionStart": [{"matcher": "startup"}]}}))
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    groups = json.loads(settings.read_text())["hooks"]["SessionStart"]
+    assert any(SCRIPT.name in str(each_group) for each_group in groups)
+
+
+@pytest.mark.parametrize("bad_skills", ["{", "[]", '{"entries": null}', '{"entries": [{"path": "__SKILLS__", "include_only": "my-sync-dev-env-extra"}]}'])
+def test_malformed_gemini_skills_json_triggers_repair(home: Path, bad_skills: str) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    policy = home / ".claude/skills/sync-dev-env/agents/openai.yaml"
+    policy.parent.mkdir()
+    policy.write_text("policy:\n  allow_implicit_invocation: false\n")
+    personal = home / ".codex/skills/sync-dev-env"
+    personal.mkdir(parents=True)
+    (personal / "SKILL.md").write_text("Personal")
+    gemini_skills = home / ".gemini/config/skills.json"
+    gemini_skills.parent.mkdir(parents=True, exist_ok=True)
+    gemini_skills.write_text(bad_skills.replace("__SKILLS__", str(home / ".claude/skills")))
+    codex_run = _invoke(home, sys.executable, "-I", SCRIPT, "codex", check=False)
+    assert codex_run.returncode != 0
+    assert len((home / "installs").read_text().splitlines()) == 2
+    assert "Incomplete installation of 1.0.0" in (home / ".local/share/cde-session/refresh.log").read_text()
+
+
+def test_subprocess_stderr_is_recorded_in_refresh_log(home: Path) -> None:
+    npm = home / "npm"
+    npm.write_text('#!/bin/sh\necho "registry exploded" >&2\nexit 1\n')
+    npm.chmod(0o700)
+    install_run = _invoke(home, sys.executable, "-I", SCRIPT, "install", check=False)
+    assert install_run.returncode != 0
+    assert "registry exploded" in (home / ".local/share/cde-session/refresh.log").read_text()
+
