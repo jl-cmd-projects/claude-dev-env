@@ -82,6 +82,18 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
         });
         assert.equal(JSON.parse(antigravityNativeForcePush.stdout).decision, 'deny');
+
+        const stopFirst = spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
+        assert.equal(stopFirst.status, 0, stopFirst.stderr);
+        daemonStarted = false;
+        const coldState = mkdtempSync(join(sandboxDir, 'cold-'));
+        try {
+            const coldCalls = [0, 1, 2].map(() => spawnSync(binaryPath, ['call', 'claude', 'PreToolUse', '--state-dir', coldState], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls -la' } }), encoding: 'utf8' }));
+            assert.ok(coldCalls.every(r => r.status === 0));
+        } finally {
+            const coldStop = spawnSync(binaryPath, ['stop', '--state-dir', coldState], { encoding: 'utf8' });
+            if (!testError) assert.equal(coldStop.status, 0, coldStop.stderr);
+        }
     } catch (error) {
         testError = error;
         throw error;

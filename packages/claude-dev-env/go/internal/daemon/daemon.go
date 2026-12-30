@@ -345,6 +345,37 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 	return resp, nil
 }
 
+const startLockStaleAfter = 10 * time.Second
+
+func startLockPath(stateDir string) string {
+	return filepath.Join(stateDir, "serve.lock")
+}
+
+func acquireStartLock(stateDir string) (func(), bool) {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return nil, false
+	}
+	lockPath := startLockPath(stateDir)
+	for attempt := 0; attempt < 2; attempt++ {
+		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
+			_ = f.Close()
+			var once sync.Once
+			return func() { once.Do(func() { _ = os.Remove(lockPath) }) }, true
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, false
+		}
+		if info, statErr := os.Stat(lockPath); statErr == nil && time.Since(info.ModTime()) > startLockStaleAfter {
+			_ = os.Remove(lockPath)
+			continue
+		}
+		return nil, false
+	}
+	return nil, false
+}
+
 func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time.Duration) (Response, error) {
 	if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
 		return resp, err
@@ -356,13 +387,29 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		binaryPath = exe
 	}
-	if err := startDetached(binaryPath, stateDir); err != nil {
-		return Response{}, err
-	}
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	started := false
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
 			return resp, err
+		}
+		if !started {
+			if unlock, ok := acquireStartLock(stateDir); ok {
+				release = unlock
+				if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
+					return resp, err
+				}
+				if err := startDetached(binaryPath, stateDir); err != nil {
+					return Response{}, err
+				}
+				started = true
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
