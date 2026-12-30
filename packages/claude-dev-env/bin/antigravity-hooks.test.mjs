@@ -27,6 +27,30 @@ test('buildAntigravityHookEntry uses the managed launcher for PreToolUse', () =>
     assert.match(entry.PostToolUse[0].hooks[0].command, /^python3 .* --event PostToolUse /);
 });
 
+test('buildAntigravityHookEntry emits daemon call commands when useDaemon is enabled', () => {
+    const entry = buildAntigravityHookEntry({
+        scriptsDirectory: '/managed/scripts',
+        claudeHomeDirectory: '/managed',
+        pythonCommand: 'python3',
+        useDaemon: true,
+        nativeHookBinary: { path: '/managed/hooks/cde-hooks' },
+    });
+    assert.equal(entry.SessionStart[0].command, "'/managed/hooks/cde-hooks' call antigravity SessionStart --scope global --config-dir '/managed'");
+    assert.equal(entry.PreInvocation[0].command, "'/managed/hooks/cde-hooks' call antigravity PreInvocation --scope global --config-dir '/managed'");
+    assert.equal(entry.PreToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PreToolUse --scope global --config-dir '/managed'");
+    assert.equal(entry.PostToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PostToolUse --scope global --config-dir '/managed'");
+    assert.equal(entry.Stop[0].command, "'/managed/hooks/cde-hooks' call antigravity Stop --scope global --config-dir '/managed'");
+
+    const fallback = buildAntigravityHookEntry({
+        scriptsDirectory: '/managed/scripts',
+        claudeHomeDirectory: '/managed',
+        pythonCommand: 'python3',
+        useDaemon: true,
+        nativeHookBinary: null,
+    });
+    assert.match(fallback.PreToolUse[0].hooks[0].command, /^python3 .*antigravity_hook_bridge\.py/);
+});
+
 test('writeAntigravityHooks writes managed entry, preserves user entries, and removes cleanly', () => {
     const root = mkdtempSync(join(tmpdir(), 'antigravity-hooks-test-'));
     try {

@@ -61,6 +61,84 @@ export function managedHookCommand({ binary, eventType, sourceCommand, pythonCom
     return withNativeHookFallback(binary, policy, pythonCommand, quotePath);
 }
 
+const QUOTED_TOKEN = String.raw`(?:"[^"]*"(?:\^%"[^"]*")*|'[^']*'(?:\\''[^']*')*|[^\s;&|"'$` + '`<>]+)';
+
+function makeDaemonCommandPattern(runtimes) {
+    const rtGroup = runtimes.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    return new RegExp(
+        String.raw`(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:call\s+)?(?:${rtGroup})\s+[A-Za-z]+(?:\s+--(?:config-dir|hooks-dir|state-dir|scope|timeout)\s+${QUOTED_TOKEN})*\s*$`,
+    );
+}
+
+export function isDaemonHookCommand(command, runtimes = ['claude', 'codex']) {
+    if (typeof command !== 'string' || runtimes.length === 0) return false;
+    return makeDaemonCommandPattern(runtimes).test(command.trim());
+}
+
+export function daemonCallCommand({ binary, runtime, event, configDir, hooksDir, scope, formatPath }) {
+    const quote = formatPath ?? (value => value);
+    const parts = [quote(binary.path), 'call', runtime, event];
+    if (scope) parts.push('--scope', scope);
+    if (configDir) parts.push('--config-dir', quote(configDir));
+    if (hooksDir) parts.push('--hooks-dir', quote(hooksDir));
+    return parts.join(' ');
+}
+
+export function wireDaemonHooks(configuration, {
+    binary,
+    runtime,
+    configDir,
+    hooksDir,
+    isOwnedCommand,
+    formatPath,
+    timeoutsByEvent = {},
+}) {
+    if (!binary?.path) return false;
+    const hooks = configuration?.hooks;
+    if (!hooks || typeof hooks !== 'object') return false;
+    let didChange = false;
+    for (const [event, groups] of Object.entries(hooks)) {
+        if (!Array.isArray(groups)) continue;
+        const keptGroups = [];
+        let didSeeOwned = false;
+        for (const group of groups) {
+            if (!Array.isArray(group?.hooks)) {
+                keptGroups.push(group);
+                continue;
+            }
+            const keptHooks = group.hooks.filter(hook => {
+                const cmd = typeof hook?.command === 'string' ? hook.command : '';
+                const owned = isDaemonHookCommand(cmd, [runtime]) || Boolean(cmd && isOwnedCommand(cmd));
+                if (owned) didSeeOwned = true;
+                return !owned;
+            });
+            if (keptHooks.length > 0) keptGroups.push({ ...group, hooks: keptHooks });
+        }
+        if (!didSeeOwned) continue;
+        const command = daemonCallCommand({ binary, runtime, event, configDir, hooksDir, formatPath });
+        const timeout = timeoutsByEvent[event] ?? 60;
+        const entry = { hooks: [{ type: 'command', command, timeout }] };
+        if (event === 'PreToolUse' || event === 'PostToolUse' || event === 'PermissionDenied') {
+            entry.matcher = '*';
+        }
+        hooks[event] = [...keptGroups, entry];
+        didChange = true;
+    }
+    return didChange;
+}
+
+export function cursorDaemonHooks({ binary, configDir, hooksDir, formatPath }) {
+    if (!binary?.path) return {};
+    const makeEntry = event => ({
+        command: `${daemonCallCommand({ binary, runtime: 'cursor', event, configDir, hooksDir, formatPath })} --timeout 30`,
+        timeout: 30,
+    });
+    return {
+        beforeShellExecution: [makeEntry('beforeShellExecution')],
+        preToolUse: [makeEntry('preToolUse')],
+    };
+}
+
 export function restorePythonHookCommands(settings, binaryPath, quotePath) {
     if (process.platform === 'win32') return false;
     const prefix = inlineBinaryArgument(binaryPath, quotePath);

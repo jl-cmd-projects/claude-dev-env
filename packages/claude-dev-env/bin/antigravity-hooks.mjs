@@ -10,7 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { withNativeHookFallback } from './managed-native-hooks.mjs';
+import { daemonCallCommand, withNativeHookFallback } from './managed-native-hooks.mjs';
 
 import {
     ANTIGRAVITY_HOOKS_ENTRY_NAME,
@@ -29,7 +29,7 @@ function defaultQuotedPath(pathValue) {
  * Build the Antigravity hooks.json entry that delegates lifecycle events to
  * the installed Claude/Codex hook bridge script.
  *
- * @param {{scriptsDirectory: string, claudeHomeDirectory: string, pythonCommand?: string, formatPathArgument?: (pathValue: string) => string}} options Install paths, detected Python interpreter, and platform path quoting.
+ * @param {{scriptsDirectory: string, claudeHomeDirectory: string, pythonCommand?: string, formatPathArgument?: (pathValue: string) => string, nativeHookBinary?: object|null, useDaemon?: boolean}} options Install paths, detected Python interpreter, platform path quoting, and optional daemon mode.
  * @returns {object} One named Antigravity hook entry covering all bridged events.
  */
 export function buildAntigravityHookEntry(options) {
@@ -38,6 +38,16 @@ export function buildAntigravityHookEntry(options) {
     const bridgeScript = formatPath(join(options.scriptsDirectory, ANTIGRAVITY_HOOK_BRIDGE_SCRIPT_NAME));
     const claudeHomeArgument = formatPath(options.claudeHomeDirectory);
     const commandFor = eventName => {
+        if (options.useDaemon && options.nativeHookBinary?.path) {
+            return daemonCallCommand({
+                binary: options.nativeHookBinary,
+                runtime: 'antigravity',
+                event: eventName,
+                scope: 'global',
+                configDir: options.claudeHomeDirectory,
+                formatPath,
+            });
+        }
         const pythonBridge = `${pythonCommand} ${bridgeScript} --event ${eventName} --scope global --claude-home ${claudeHomeArgument}`;
         return eventName === 'PreToolUse'
             ? withNativeHookFallback(options.nativeHookBinary, 'antigravity-bridge', pythonBridge, formatPath)
