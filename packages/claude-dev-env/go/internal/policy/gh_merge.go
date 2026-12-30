@@ -137,7 +137,7 @@ func decodeAllPipedBase64(command string) []string {
 	if !strings.Contains(lower, "base64") {
 		return nil
 	}
-	matches := reBase64Payload.FindAllString(command, 8)
+	matches := reBase64Payload.FindAllString(command, -1)
 	var out []string
 	for _, m := range matches {
 		decoded, err := base64.StdEncoding.DecodeString(m)

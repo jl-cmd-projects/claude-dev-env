@@ -95,8 +95,75 @@ func TestCheckGitHubMergeDecodesMultipleBase64Payloads(t *testing.T) {
 		t.Errorf("expected second base64 merge payload to be blocked")
 	}
 
+	many := `echo aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb cccccccccccccccc dddddddddddddddd eeeeeeeeeeeeeeee ffffffffffffffff gggggggggggggggg hhhhhhhhhhhhhhhh && echo Z2ggcHIgbWVyZ2UgNDI= | base64 -d | sh`
+	if v := CheckGitHubMergeCommand(many); !v.Blocked {
+		t.Errorf("expected 9th base64 merge payload to be blocked")
+	}
+
 	honest := `echo aGVsbG93b3JsZDEyMzQ1Ng== | base64 -d`
 	if v := CheckGitHubMergeCommand(honest); v.Blocked {
 		t.Errorf("expected benign base64 payload to be allowed, got blocked: %s", v.Reason)
+	}
+}
+
+func TestParseSegmentsRound2ReviewFixes(t *testing.T) {
+	allowed := []string{
+		`echo ~ && rm -rf ./build | xargs echo`,
+		`echo ~ && rm -rf ./build # | xargs`,
+	}
+	for _, cmd := range allowed {
+		if v := CheckShellCommand(cmd); v.Blocked {
+			t.Errorf("expected honest command %q to be allowed, got blocked: %s", cmd, v.Reason)
+		}
+	}
+
+	blockedShell := []string{
+		`echo ~ | xargs -I {} bash -c 'rm -rf {}'`,
+		`echo ~ | cat | xargs rm -rf`,
+		`echo ~ | eval "xargs rm -rf"`,
+		`find . -exec rm -rf '#' ~ \;`,
+		`Start-Process rm -ArgumentList '-rf','#','~'`,
+		`find . -name -exec -o -exec rm -rf ~ \;`,
+		`find . -exec rm -rf -- + ~ \;`,
+		`Start-Process -ArgumentList '-rf','~' rm`,
+		`Start-Process rm -ArgumentList "-rf ~"`,
+		`Start-Process -RedirectStandardOutput out.txt rm -ArgumentList '-rf','~'`,
+		`env -S "rm -rf ~"`,
+		`env -S rm -rf ~`,
+		`nice --adjustment 10 rm -rf ~`,
+		`echo ~ | xargs --replace rm -rf`,
+		`eval -- "rm -rf ~"`,
+		`coproc MYPROC { rm -rf ~; }`,
+	}
+	for _, cmd := range blockedShell {
+		if v := CheckShellCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-2 shell bypass %q to be blocked", cmd)
+		}
+	}
+
+	blockedMerge := []string{
+		`find . -exec gh api -t '#' /repos/org/repo/pulls/42/merge \;`,
+		`Start-Process gh -ArgumentList 'api','-t','#','/repos/org/repo/pulls/42/merge'`,
+		`find . -name -exec -o -exec gh pr merge 42 \;`,
+		`Start-Process -ArgumentList 'pr','merge','42' gh`,
+		`Start-Process gh -ArgumentList "pr merge 42"`,
+		`Start-Process -RedirectStandardOutput out.txt gh -ArgumentList 'pr','merge','42'`,
+		`Start-Process -FilePath:gh -ArgumentList:'pr','merge','42'`,
+		`env -S "gh pr merge 42"`,
+		`env -S gh pr merge 42`,
+		`env --unset FOO gh pr merge 42`,
+		`env --chdir /tmp gh pr merge 42`,
+		`nice --adjustment 10 gh pr merge 42`,
+		`echo 42 | xargs --replace gh pr merge`,
+		`echo 42 | xargs --max-lines 1 gh pr merge`,
+		`echo 42 | xargs --max-chars 1024 gh pr merge`,
+		`echo 42 | xargs --process-slot-var SLOT gh pr merge`,
+		`eval -- "gh pr merge 42"`,
+		`coproc { gh pr merge 42; }`,
+	}
+	for _, cmd := range blockedMerge {
+		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-2 merge bypass %q to be blocked", cmd)
+		}
 	}
 }
