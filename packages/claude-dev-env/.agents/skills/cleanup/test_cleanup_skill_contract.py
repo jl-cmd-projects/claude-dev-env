@@ -1,4 +1,4 @@
-"""Contract checks for the cleanup skill rules."""
+"""Contract checks for the cleanup skill."""
 
 from pathlib import Path
 
@@ -34,35 +34,16 @@ def test_the_review_round_cap_keeps_its_follow_up_route() -> None:
     assert "the link to the follow-up pull request that fixes it under the review round cap" in report
 
 
-def test_prior_cleanup_history_never_excuses_skipping_fresh_passes() -> None:
+def test_plain_cleanup_defaults_to_full_mode_first_shot() -> None:
     skill = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    section = skill.partition("## Never skip a fresh pass\n")[2].partition("\n## ")[0]
-    assert "`cleanup/*`" in section
-    assert "`cleanup: ran`" in section
-    assert "never excuse skipping a fresh run" in section
-    assert "Pass 1 (speed benchmark and optimization attempt)" in section
-    assert "Pass 2 (deletion and simplification attempt)" in section
-
-    full_mode = (_SKILL_DIR / "reference" / "full-mode.md").read_text(encoding="utf-8")
-    assert "`cleanup/*`" in full_mode
-    assert "`cleanup: ran`" in full_mode
-    assert "never excuse skipping a fresh Pass 1 or Pass 2" in full_mode
-
-    targeted_mode = (_SKILL_DIR / "reference" / "targeted-mode.md").read_text(encoding="utf-8")
-    assert "`cleanup/*`" in targeted_mode
-    assert "`cleanup: ran`" in targeted_mode
-    assert "never excuse skipping the chosen lane" in targeted_mode
+    assert "Plain `/cleanup` defaults to **`full-mode`** on the first shot" in skill
+    assert "over 400 lines" in skill
 
 
-def test_zero_cut_or_zero_speedup_report_requires_tested_candidates() -> None:
-    skill = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    section = skill.partition("## Never skip a fresh pass\n")[2].partition("\n## ")[0]
-    assert "Reporting zero lines cut or zero speedup" in section
-    assert "failed to beat baseline" in section
-    assert '"already clean"' in section
-
-    report = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
-    assert "When reporting 0 lines cut or 0 speedup" in report
-    assert "concrete optimization and deletion candidates tested" in report
-    assert "why each failed to beat baseline" in report
-    assert 'no bare "already clean" claims' in report
+def test_full_mode_requires_structural_consolidation_and_pass2_stopping_gate() -> None:
+    full = (_SKILL_DIR / "reference" / "full-mode.md").read_text(encoding="utf-8")
+    assert "split into production vs tests" in full
+    assert "Collapse fragmented single-caller modules" in full
+    assert "Always run a fresh agent after Pass 1 or after any multi-agent speed graft" in full
+    assert "Never stop while net lines grew or stayed near baseline." in full
+    assert "formatter/AST statement floor" in full

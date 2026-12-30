@@ -2,7 +2,6 @@
 name: cleanup
 description: Delete 90% of target code or optimize 90% without breaking checks.
 ---
-
 # Cleanup
 
 Run a focused deletion and optimization pass on `<target>`.
@@ -15,22 +14,12 @@ Run a focused deletion and optimization pass on `<target>`.
   - When this session focused on a feature, module, or diff, target that scope.
   - Otherwise, ask the user which target to clean up.
 
-## Stacked pull requests
-
-Clean each branch, then one combined branch of the whole stack, all before its first pull request opens. Follow [the combined cleanup](reference/stack.md).
-
 ## Choose a mode
 
-Pick one playbook before editing:
+Plain `/cleanup` defaults to **`full-mode`** on the first shot so large diffs reach their floor in one run.
 
-- **`full-mode`** ([reference/full-mode.md](reference/full-mode.md)): runs **both** lanes — speed-focused Pass 1 plus cleanup/trim-focused Pass 2 — with draft-locking, shared-helper estimate, and PR-size split check.
-- **`targeted-mode`** ([reference/targeted-mode.md](reference/targeted-mode.md)): runs **one** lane, chosen explicitly for the target — **speed-focused** or **cleanup-focused**.
-
-## Never skip a fresh pass
-
-- Prior `cleanup/*` commits, a `cleanup: ran` label, or earlier cleanup passes on the branch or pull request never excuse skipping a fresh run on the current `HEAD`.
-- In `full-mode`, always run a fresh Pass 1 (speed benchmark and optimization attempt) and a fresh Pass 2 (deletion and simplification attempt) on the current `HEAD`. In `targeted-mode`, always run the chosen lane fresh on the current `HEAD`.
-- Reporting zero lines cut or zero speedup requires listing each concrete optimization or deletion candidate tested and why each failed to beat baseline. A bare "already clean" claim fails the pass.
+- **`full-mode`** ([reference/full-mode.md](reference/full-mode.md)): default for plain `/cleanup`, any PR or diff adding over 400 lines, new scaffolding, scripts, multi-PR batches, or repo-wide sweeps. Runs **both** lanes (speed-focused Pass 1 plus structural consolidation and fresh-agent Pass 2 trim) with draft-locking, shared-helper check, and PR-size split check.
+- **`targeted-mode`** ([reference/targeted-mode.md](reference/targeted-mode.md)): runs **one** lane (`speed-focused` or `cleanup-focused`). Use only when the user explicitly narrows to one lane or the target adds at most 400 lines.
 
 ## Fix findings
 
