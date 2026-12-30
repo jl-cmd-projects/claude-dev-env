@@ -32,7 +32,7 @@ async function openHub(context, { sessions = [], statuses = {}, more_environment
     server.on('exit', code => reject(new Error(`the hub stopped with ${code}`)));
   });
   await post(`${address}/api/sessions`, { sessions });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'en-US' });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await page.goto(address);
   return page;
