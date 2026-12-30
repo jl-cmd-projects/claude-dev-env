@@ -239,3 +239,45 @@ func TestParseSegmentsFailsClosedOnDeepNestingAndStaysFastOnUnclosedInput(t *tes
 		t.Errorf("pathological unclosed $( took %v (>2s)", elapsed)
 	}
 }
+
+func TestParseSegmentsRound2ArithmeticCaseAndEscapedCommentBypasses(t *testing.T) {
+	blockedMerge := []string{
+		"echo \"$((1 << 2\n+ 1))\n$(gh pr merge 42)\"",
+		"cat <<EOF\n$((1 << 2\n+ 1))\n$(gh pr merge 42)\nEOF",
+		"echo \"$(\n((1 << 2))\ngh pr merge 42\n)\"",
+		"cat <<EOF\n$(\n((1 << 2))\ngh pr merge 42\n)\nEOF",
+		"echo \"$(\n((1 << 2))\n)\n$(gh pr merge 42)\"",
+		"((echo a) && (gh pr merge 42))",
+		"((echo a); (gh pr merge 42))",
+		"((echo a) # )\n(gh pr merge 42))",
+		"echo \"$({ case x in x) gh pr merge 42;; esac; })\"",
+		"echo \"$(! case x in x) gh pr merge 42;; esac)\"",
+		"echo \"$(ca\\\nse x in x) gh pr merge 42;; esac)\"",
+		"echo \"$(case foo-esac in foo-esac) gh pr merge 42;; esac)\"",
+		"echo \"$(case x/esac in x/esac) gh pr merge 42;; esac)\"",
+		"echo \"$(echo \\>& case x in x) gh pr merge 42;; esac)\"",
+		`echo a\&#; gh pr merge 42`,
+		`echo \;#; gh pr merge 42`,
+		`echo \|#; gh pr merge 42`,
+		`echo \(#; gh pr merge 42`,
+	}
+	for _, cmd := range blockedMerge {
+		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-2 merge bypass %q to be blocked", cmd)
+		}
+	}
+
+	blockedShell := []string{
+		"echo \"$((1 << 2\n+ 1))\n$(rm -rf ~)\"",
+		"((echo a) && (rm -rf ~))",
+		"((echo a); (rm -rf ~))",
+		"echo \"$({ case x in x) rm -rf ~;; esac; })\"",
+		"echo \"$(case foo-esac in foo-esac) rm -rf ~;; esac)\"",
+		`echo a\&#; rm -rf ~`,
+	}
+	for _, cmd := range blockedShell {
+		if v := CheckShellCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-2 shell bypass %q to be blocked", cmd)
+		}
+	}
+}

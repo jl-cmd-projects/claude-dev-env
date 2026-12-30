@@ -105,9 +105,12 @@ func peekAfterContinuations(s string, i int) (byte, int, bool) {
 	return 0, i, false
 }
 
-func isWordBoundaryForComment(s string, i int, curLen int) bool {
+func isWordBoundaryForComment(s string, i int, curLen int, prevEscaped bool) bool {
 	if curLen == 0 || i == 0 {
 		return true
+	}
+	if prevEscaped {
+		return false
 	}
 	prev := s[i-1]
 	return prev == ' ' || prev == '\t' || prev == '\n' || prev == ';' || prev == '|' || prev == '&' || prev == '('
@@ -238,7 +241,7 @@ func isArithmeticParen(inner string) bool {
 	return false
 }
 
-func consumeBalancedArithmetic(command string, openIdx int, st *parseState) (int, bool) {
+func consumeBalancedArithmetic(command string, openIdx int, nestDepth int, st *parseState) (int, bool, bool) {
 	depth := 2
 	i := openIdx + 2
 	inSingle := false
@@ -247,7 +250,7 @@ func consumeBalancedArithmetic(command string, openIdx int, st *parseState) (int
 	escaped := false
 	for i < len(command) {
 		if !st.tick() {
-			return len(command) - 1, false
+			return len(command) - 1, false, false
 		}
 		ch := command[i]
 		if escaped {
@@ -285,12 +288,12 @@ func consumeBalancedArithmetic(command string, openIdx int, st *parseState) (int
 		if ch == '$' {
 			if nb, ni, ok := peekAfterContinuations(command, i+1); ok {
 				if nb == '(' {
-					if inner, end, found := extractParenSubstitution(command, ni, 0, st); found {
+					if inner, end, found := extractParenSubstitution(command, ni, nestDepth+1, st); found {
 						recordParenInner(inner, &st.subs, st)
 						i = end + 1
 						continue
 					}
-					return i, false
+					return i, false, false
 				}
 				if !inDouble && nb == '\'' {
 					inAnsi = true
@@ -322,13 +325,13 @@ func consumeBalancedArithmetic(command string, openIdx int, st *parseState) (int
 			} else if ch == ')' {
 				depth--
 				if depth == 0 {
-					return i, true
+					return i, isArithmeticParen(command[openIdx+1 : i]), true
 				}
 			}
 		}
 		i++
 	}
-	return i, false
+	return i, false, false
 }
 
 func recordParenInner(inner string, subs *[]string, st *parseState) {
@@ -508,7 +511,7 @@ func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *
 				body.WriteByte('\n')
 			}
 		}
-		if spec.expand && body.Len() > 0 {
+		if spec.expand && body.Len() > 0 && subs != nil {
 			*subs = append(*subs, extractSubstitutionsOnly(body.String(), 0, st)...)
 		}
 	}
@@ -521,12 +524,25 @@ type caseFrame struct {
 	inBody    bool
 }
 
+func isShellWordChar(b byte) bool {
+	return isIdentByte(b) || b == '-' || b == '/' || b == '.'
+}
+
 func readBareWord(s string, i int) (string, int) {
+	var b strings.Builder
 	j := i
-	for j < len(s) && isIdentByte(s[j]) {
+	for j < len(s) {
+		if skip := isLineContinuation(s, j); skip > 0 {
+			j += skip
+			continue
+		}
+		if !isShellWordChar(s[j]) {
+			break
+		}
+		b.WriteByte(s[j])
 		j++
 	}
-	return s[i:j], j
+	return b.String(), j
 }
 
 func extractParenSubstitution(command string, openIdx int, nestDepth int, st *parseState) (string, int, bool) {
@@ -534,16 +550,24 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		st.exceeded = true
 		return "", openIdx, false
 	}
+	if openIdx+1 < len(command) && command[openIdx+1] == '(' {
+		before := len(st.subs)
+		if end, isArith, found := consumeBalancedArithmetic(command, openIdx, nestDepth, st); found && isArith {
+			st.subs = st.subs[:before]
+			return command[openIdx+1 : end], end, true
+		}
+		st.subs = st.subs[:before]
+	}
 	i := openIdx + 1
 	depth := 1
 	inSingle := false
 	inDouble := false
 	inAnsi := false
 	escaped := false
+	prevEscaped := false
 	atCmdPos := true
 	var pending []heredocSpec
 	var cases []caseFrame
-	var innerSubs []string
 
 	for i < len(command) {
 		if !st.tick() {
@@ -552,12 +576,14 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		ch := command[i]
 		if escaped {
 			escaped = false
+			prevEscaped = true
 			i++
 			continue
 		}
 		if !inSingle && !inAnsi {
 			if skip := isLineContinuation(command, i); skip > 0 {
 				i += skip
+				prevEscaped = false
 				continue
 			}
 		}
@@ -567,6 +593,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			} else if ch == '\'' {
 				inAnsi = false
 			}
+			prevEscaped = false
 			i++
 			continue
 		}
@@ -574,22 +601,24 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			if ch == '\'' {
 				inSingle = false
 			}
+			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == '\\' {
 			escaped = true
 			atCmdPos = false
+			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == '$' {
 			if nb, ni, ok := peekAfterContinuations(command, i+1); ok {
 				if nb == '(' {
-					if nested, end, found := extractParenSubstitution(command, ni, nestDepth+1, st); found {
+					if _, end, found := extractParenSubstitution(command, ni, nestDepth+1, st); found {
 						i = end + 1
-						_ = nested
 						atCmdPos = false
+						prevEscaped = false
 						continue
 					}
 					return "", openIdx, false
@@ -597,6 +626,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				if !inDouble && nb == '\'' {
 					inAnsi = true
 					atCmdPos = false
+					prevEscaped = false
 					i = ni + 1
 					continue
 				}
@@ -606,6 +636,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			if _, end, found := extractBacktickSubstitution(command, i, inDouble, st); found {
 				i = end + 1
 				atCmdPos = false
+				prevEscaped = false
 				continue
 			}
 			return "", openIdx, false
@@ -613,51 +644,60 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		if !inDouble && ch == '\'' {
 			inSingle = true
 			atCmdPos = false
+			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == '"' {
 			inDouble = !inDouble
 			atCmdPos = false
+			prevEscaped = false
 			i++
 			continue
 		}
 		if inDouble {
+			prevEscaped = false
 			i++
 			continue
 		}
-		if ch == '#' && isWordBoundaryForComment(command, i, i-(openIdx+1)) {
+		if ch == '#' && isWordBoundaryForComment(command, i, i-(openIdx+1), prevEscaped) {
 			for i < len(command) && command[i] != '\n' {
 				i++
 			}
 			if len(pending) > 0 && i < len(command) && command[i] == '\n' {
-				i = consumeHeredocBodies(command, i+1, pending, &innerSubs, st)
+				i = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
+				prevEscaped = false
 				continue
 			}
+			prevEscaped = false
 			continue
 		}
 		if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
 			if i+2 < len(command) && command[i+2] == '<' {
 				i += 3
+				prevEscaped = false
 				continue
 			}
 			if spec, end, ok := parseHeredocSpec(command, i+2); ok {
 				pending = append(pending, spec)
 				i = end
 				atCmdPos = false
+				prevEscaped = false
 				continue
 			}
 		}
 		if ch == '\n' {
 			if len(pending) > 0 {
-				i = consumeHeredocBodies(command, i+1, pending, &innerSubs, st)
+				i = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
+				prevEscaped = false
 				continue
 			}
 			atCmdPos = true
+			prevEscaped = false
 			i++
 			continue
 		}
@@ -671,6 +711,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 					i++
 				}
 				atCmdPos = true
+				prevEscaped = false
 				continue
 			}
 			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && command[i+1] == '&' {
@@ -679,24 +720,33 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				top.inPattern = true
 				i += 2
 				atCmdPos = true
+				prevEscaped = false
 				continue
 			}
 			atCmdPos = true
+			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == '|' || ch == '&' {
-			if !isRedirAmp(command, i, false) {
+			if !isRedirAmp(command, i, prevEscaped) {
 				atCmdPos = true
 			}
+			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == ' ' || ch == '\t' || ch == '\r' {
+			prevEscaped = false
 			i++
 			continue
 		}
-		if isIdentByte(ch) {
+		if atCmdPos && (ch == '{' || ch == '!') {
+			prevEscaped = false
+			i++
+			continue
+		}
+		if isShellWordChar(ch) {
 			word, end := readBareWord(command, i)
 			if len(cases) > 0 {
 				top := &cases[len(cases)-1]
@@ -704,12 +754,14 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 					top.sawIn = true
 					top.inPattern = true
 					atCmdPos = false
+					prevEscaped = false
 					i = end
 					continue
 				}
 				if top.sawIn && word == "esac" && (top.inPattern || atCmdPos) {
 					cases = cases[:len(cases)-1]
 					atCmdPos = false
+					prevEscaped = false
 					i = end
 					continue
 				}
@@ -717,25 +769,41 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			if atCmdPos && word == "case" {
 				cases = append(cases, caseFrame{})
 				atCmdPos = false
+				prevEscaped = false
 				i = end
 				continue
 			}
 			if atCmdPos && (word == "if" || word == "then" || word == "else" || word == "elif" || word == "while" || word == "until" || word == "do" || word == "time") {
 				atCmdPos = true
+				prevEscaped = false
 				i = end
 				continue
 			}
 			atCmdPos = false
+			prevEscaped = false
 			i = end
 			continue
 		}
 		if ch == '(' {
 			if len(cases) > 0 && cases[len(cases)-1].inPattern {
+				prevEscaped = false
 				i++
 				continue
 			}
+			if i+1 < len(command) && command[i+1] == '(' {
+				before := len(st.subs)
+				if end, isArith, found := consumeBalancedArithmetic(command, i, nestDepth+1, st); found && isArith {
+					st.subs = st.subs[:before]
+					i = end + 1
+					atCmdPos = false
+					prevEscaped = false
+					continue
+				}
+				st.subs = st.subs[:before]
+			}
 			depth++
 			atCmdPos = true
+			prevEscaped = false
 			i++
 			continue
 		}
@@ -745,6 +813,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				top.inPattern = false
 				top.inBody = true
 				atCmdPos = true
+				prevEscaped = false
 				i++
 				continue
 			}
@@ -753,10 +822,12 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				return command[openIdx+1 : i], i, true
 			}
 			atCmdPos = false
+			prevEscaped = false
 			i++
 			continue
 		}
 		atCmdPos = false
+		prevEscaped = false
 		i++
 	}
 	return "", openIdx, false
@@ -943,7 +1014,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 			continue
 		}
 		if !inSingle && !inDouble {
-			if ch == '#' && isWordBoundaryForComment(command, i, cur.Len()) {
+			if ch == '#' && isWordBoundaryForComment(command, i, cur.Len(), prevEscaped) {
 				for i < len(command) && command[i] != '\n' {
 					i++
 				}
@@ -958,16 +1029,18 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 			}
 			if ch == '(' && i+1 < len(command) && command[i+1] == '(' {
 				before := len(st.subs)
-				if end, found := consumeBalancedArithmetic(command, i, st); found {
+				end, isArith, found := consumeBalancedArithmetic(command, i, 0, st)
+				if found && isArith {
 					if len(st.subs) > before {
 						subs = append(subs, st.subs[before:]...)
-						st.subs = st.subs[:before]
 					}
+					st.subs = st.subs[:before]
 					flush()
 					i = end
 					prevEscaped = false
 					continue
 				}
+				st.subs = st.subs[:before]
 			}
 			if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
 				if i+2 < len(command) && command[i+2] == '<' {
