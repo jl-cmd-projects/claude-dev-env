@@ -143,7 +143,7 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             throw error;
         } finally {
             try {
-                rmSync(sandboxDir, { recursive: true, force: true });
+                rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
             } catch (rmError) {
                 if (!testError && !cleanupError) {
                     throw rmError;
