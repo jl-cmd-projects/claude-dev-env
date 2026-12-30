@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.240.0...claude-dev-env-v8.241.0) (2026-12-30)
+
+
+### Features
+
+* **hooks:** default daemon on across all apps and fix Windows dispatch ([#3442](https://github.com/jl-cmd-projects/claude-dev-env/issues/3442)) ([9a7df47](https://github.com/jl-cmd-projects/claude-dev-env/commit/9a7df47c8af1969d55961137d54752667513aac7))
+
 ## [8.240.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.239.2...claude-dev-env-v8.240.0) (2026-12-30)
 
 
