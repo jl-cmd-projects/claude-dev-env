@@ -14,6 +14,7 @@ ALL_VALID_REASONING_EFFORTS: frozenset[str] = frozenset(
 
 DEFAULT_MAX_TURNS: int = 40
 CONFIG_DIGEST_LENGTH: int = 16
+REACTION_ID_LENGTH: int = 10
 JSON_INDENT: int = 2
 
 ONE_MILLION: Decimal = Decimal(1000000)
@@ -43,11 +44,22 @@ BOOTSTRAP_CI_DECIMALS: int = 4
 MAX_PASS_RATE_DROP: float = 0.0
 MCNEMAR_ALPHA: float = 0.05
 BINOMIAL_BASE: int = 2
+DURATION_DECIMALS: int = 3
 VERDICT_KEEP: str = "keep"
 VERDICT_REVERT: str = "revert"
 VERDICT_INCONCLUSIVE: str = "inconclusive"
+BINARY_ABLATION_DIVISOR: int = 2
 
+ALL_BROKER_QUOTA_EXIT_CODES: frozenset[int] = frozenset({3, 4})
+ALL_BROKER_ERROR_EXIT_CODES: frozenset[int] = frozenset({2, 6, 127})
+BROKER_WAIT_STATUS: str = "wait"
+BROKER_NO_USABLE_ACCOUNT_STATUS: str = "no_usable_account"
+ALL_BROKER_QUOTA_STATUSES: frozenset[str] = frozenset(
+    {BROKER_WAIT_STATUS, BROKER_NO_USABLE_ACCOUNT_STATUS}
+)
+CLAUDE_CONFIG_DIR_ENV_KEY: str = "CLAUDE_CONFIG_DIR"
 DEFAULT_TRIAL_TIMEOUT_SECONDS: int = 300
+STDERR_TAIL_LIMIT: int = 240
 GRADER_STDERR_TAIL_LIMIT: int = 500
 DEFAULT_GRADE_TIMEOUT_SECONDS: int = 120
 TIMEOUT_EXIT_CODE: int = 124
@@ -86,8 +98,43 @@ ALL_GIT_APPLY_FALLBACK_CMD: tuple[str, ...] = (
     "--ignore-whitespace",
     "-",
 )
+ALL_STRICT_MCP_CLI_FLAGS: tuple[str, ...] = (
+    "--mcp-config",
+    '{"mcpServers":{}}',
+    "--strict-mcp-config",
+)
+ALL_CORE_BUILT_IN_TOOLS: tuple[str, ...] = (
+    "Read",
+    "Edit",
+    "Write",
+    "Glob",
+    "Grep",
+    "Bash",
+)
 
+MODEL_OPUS: str = "opus"
+MODEL_SONNET: str = "sonnet"
+MODEL_HAIKU: str = "haiku"
+ALL_COARSE_MODEL_CANDIDATES: tuple[tuple[str, str], ...] = (
+    (MODEL_SONNET, "medium"),
+    (MODEL_SONNET, "high"),
+    (MODEL_HAIKU, "high"),
+    (MODEL_OPUS, "medium"),
+)
+
+HOOK_SCRIPT_RE: re.Pattern[str] = re.compile(
+    r"([A-Za-z0-9_.-]+\.(?:py|mjs|js|sh|ts))"
+)
+AGENTS_DIR_NAME: str = ".agents"
+GIT_DIR_NAME: str = ".git"
+TEMP_FILE_SUFFIX: str = ".tmp"
+
+DECISION_HEADER: str = "ts\tphase\tdecision\twhy\tevidence\tresult\n"
+PAUSE_FILENAME: str = "PAUSE"
+REACTIONS_FILENAME: str = "reactions.jsonl"
+TAB_SEPARATOR: str = "\t"
 DOUBLE_NEWLINE_SEPARATOR: str = "\n\n"
+COMMA_SEPARATOR: str = ","
 COMMA_SPACE_SEPARATOR: str = ", "
 SPACE_SEPARATOR: str = " "
 

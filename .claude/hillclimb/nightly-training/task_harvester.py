@@ -36,7 +36,7 @@ from models import (
     canonical_json,
     sha256_text,
 )
-from pricing import _emit_json_stdout
+from state import emit_json_stdout
 
 
 def is_test_path(path: str) -> bool:
@@ -456,7 +456,7 @@ def main(all_argv: list[str]) -> int:
     parser.add_argument("--cutoff-date", required=True)
     parser.add_argument("--limit", type=int, default=None)
     parsed_args = parser.parse_args(all_argv)
-    _emit_json_stdout(
+    emit_json_stdout(
         harvest_tasks(
             parsed_args.repo_root,
             parsed_args.out_dir,
