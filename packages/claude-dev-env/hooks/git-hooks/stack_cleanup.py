@@ -99,8 +99,8 @@ def _holds(head: str, cleaned_commit: str) -> bool:
 def check(branch: str, count: int) -> None:
     """Return when a combined cleanup covers a branch, or raise when none does.
 
-    A branch is covered while merging its cleaned commit into it changes nothing. Later
-    commits keep that, and so does cutting it again from main once a lower level lands.
+    A branch is covered while merging its cleaned commit into it changes nothing, so
+    later commits and a merge of main keep it covered.
     """
     head = _commit_of(branch)
     name = branch.removeprefix(stack.ORIGIN_PREFIX)

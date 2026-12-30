@@ -162,7 +162,8 @@ def test_a_stack_opens_only_after_its_combined_cleanup(
     assert "cannot read a head" in _gate_stdout(clone, unread_head, None)
     _branch(clone, "older-push", {"reader.py": 20})
     _git(clone, "update-ref", "refs/remotes/origin/reader", "HEAD")
-    assert "no combined cleanup covers it" in _gate_stdout(clone, all_opens[1], None)
+    for each_open in all_opens:
+        assert "no combined cleanup covers it" in _gate_stdout(clone, each_open, None)
 
 
 @pytest.fixture(scope="module")

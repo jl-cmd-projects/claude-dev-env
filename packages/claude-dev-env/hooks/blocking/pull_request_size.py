@@ -252,7 +252,7 @@ def _uncleaned_stack_reason(opening: Opening, branch: str) -> str | None:
     if not opening.is_head_read:
         return size.UNREAD_HEAD_REASON
     count = slice_line.group("count")
-    checked_branch = f"{ORIGIN_REMOTE}/{branch}" if opening.is_pushed else branch
+    checked_branch = f"{ORIGIN_REMOTE}/{branch}" if opening.head else branch
     stack_script = str(Path(hooks_directory, *size.ALL_STACK_SCRIPT_PARTS))
     all_check_words = (sys.executable, stack_script, *size.ALL_STACK_CHECK_WORDS, count, checked_branch)
     if read(all_check_words, opening.folder, None) is not None:
