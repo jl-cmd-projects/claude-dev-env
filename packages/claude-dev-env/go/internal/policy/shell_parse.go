@@ -529,7 +529,7 @@ func isShellWordChar(b byte) bool {
 }
 
 func isShellWordDelim(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ';' || b == '|' || b == '&' || b == ')' || b == '('
+	return b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ';' || b == '|' || b == '&' || b == ')' || b == '(' || b == '<' || b == '>'
 }
 
 func isDelimitedWordEnd(s string, end int) bool {

@@ -296,6 +296,9 @@ func TestParseSegmentsRound3CasePatternEsacBoundaries(t *testing.T) {
 		`echo "$(case esacx in esac*) gh pr merge 42;; esac)"`,
 		`echo "$(case esacx in esac'x') gh pr merge 42;; esac)"`,
 		`echo "$(case esacx in esac?) gh pr merge 42;; esac)"`,
+		"echo \"$(case x in x) echo ok;; esac>/dev/null)\n$(gh pr merge 42)\"",
+		"echo \"$(case x in x) echo ok;; esac</dev/null)\n$(gh pr merge 42)\"",
+		"cat <<EOF\n$(case x in x) echo ok;; esac>/dev/null)\n$(gh pr merge 42)\nEOF",
 	}
 	for _, cmd := range blockedMerge {
 		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
