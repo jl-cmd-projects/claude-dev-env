@@ -18,6 +18,7 @@ const (
 	ActionRead               WriteAction = "read"
 	ActionMergePR            WriteAction = "merge_pr"
 	ActionAutoMergePR        WriteAction = "auto_merge_pr"
+	ActionEnqueuePR          WriteAction = "enqueue_pr"
 	ActionMergeBranch        WriteAction = "merge_branch"
 	ActionForcePushRef       WriteAction = "force_push_ref"
 	ActionDeleteProtectedRef WriteAction = "delete_protected_ref"
@@ -92,12 +93,17 @@ func classifyGraphQL(body []byte) WriteAction {
 	var payload struct {
 		Query string `json:"query"`
 	}
+	q := ""
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return ActionOtherWrite
-	}
-	q := payload.Query
-	if !reGraphQLMutation.MatchString(q) {
-		return ActionRead
+		q = string(body)
+		if !reGraphQLMutation.MatchString(q) {
+			return ActionOtherWrite
+		}
+	} else {
+		q = payload.Query
+		if !reGraphQLMutation.MatchString(q) {
+			return ActionRead
+		}
 	}
 	lower := strings.ToLower(q)
 	switch {
@@ -105,6 +111,10 @@ func classifyGraphQL(body []byte) WriteAction {
 		return ActionMergePR
 	case strings.Contains(lower, "enablepullrequestautomerge"):
 		return ActionAutoMergePR
+	case strings.Contains(lower, "enqueuepullrequest"):
+		return ActionEnqueuePR
+	case strings.Contains(lower, "mergebranch"):
+		return ActionMergeBranch
 	case strings.Contains(lower, "resolvereviewthread"):
 		return ActionResolveThread
 	case strings.Contains(lower, "createpullrequest"):
@@ -120,7 +130,7 @@ func DefaultPolicy(action WriteAction, method string, cleanPath string, body []b
 	switch action {
 	case ActionRead:
 		return WriteDecision{Allowed: true, Action: action}
-	case ActionMergePR, ActionAutoMergePR, ActionMergeBranch:
+	case ActionMergePR, ActionAutoMergePR, ActionEnqueuePR, ActionMergeBranch:
 		return WriteDecision{
 			Allowed: false,
 			Action:  action,

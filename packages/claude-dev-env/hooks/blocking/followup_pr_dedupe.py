@@ -18,6 +18,7 @@ if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking.gate_run_reads import ReadSlice, answer_once, answer_within_allowance, child_stdout
+from hooks_constants.gh_proxy import proxy_base_url
 from blocking.merge_review_gate_parts.create_options import last_option_value
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
@@ -155,7 +156,8 @@ def read_open_pull_requests(owner: str, repo: str) -> list[Mapping[str, object]]
         Exception: Any other failure, such as a refused connection or a reply
             that is not JSON. ``duplicate_followup_reason`` skips the create.
     """
-    url = GITHUB_API_ROOT + OPEN_PULL_REQUESTS_PATH_TEMPLATE.format(owner=owner, repo=repo)
+    api_root = proxy_base_url() or GITHUB_API_ROOT
+    url = api_root + OPEN_PULL_REQUESTS_PATH_TEMPLATE.format(owner=owner, repo=repo)
     answer = answer_within_allowance(
         lambda allowance: _fetched_json(url, allowance), READ_TIMEOUT_SECONDS, ReadSlice.FOLLOWUP
     )

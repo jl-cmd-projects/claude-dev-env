@@ -40,6 +40,9 @@ func TestProxyBlocksAllMergeAndForceRefShapes(t *testing.T) {
 		{"rest_branch_merge", "POST", "/repos/org/repo/merges", `{"base":"main","head":"feat"}`},
 		{"graphql_merge_pr", "POST", "/graphql", `{"query":"mutation { mergePullRequest(input:{pullRequestId:\"1\"}) { clientMutationId } }"}`},
 		{"graphql_auto_merge", "POST", "/graphql", `{"query":"mutation { enablePullRequestAutoMerge(input:{pullRequestId:\"1\"}) { clientMutationId } }"}`},
+		{"graphql_enqueue_pr", "POST", "/graphql", `{"query":"mutation { enqueuePullRequest(input:{pullRequestId:\"1\"}) { clientMutationId } }"}`},
+		{"graphql_merge_branch", "POST", "/graphql", `{"query":"mutation { mergeBranch(input:{repositoryId:\"1\",base:\"main\",head:\"feat\"}) { clientMutationId } }"}`},
+		{"graphql_raw_enqueue", "POST", "/graphql", `mutation { enqueuePullRequest(input:{pullRequestId:"1"}) { clientMutationId } }`},
 		{"rest_force_ref", "PATCH", "/repos/org/repo/git/refs/heads/main", `{"sha":"abc","force":true}`},
 		{"rest_delete_main", "DELETE", "/repos/org/repo/git/refs/heads/main", ``},
 	}
@@ -104,11 +107,28 @@ func TestFileTokenSourceAndSanitizedEnv(t *testing.T) {
 		"PATH=/usr/bin",
 		"GH_TOKEN=secret1",
 		"GITHUB_TOKEN=secret2",
+		"CDE_GH_PROXY_URL=http://stale:1234",
 		"HOME=/home/user",
 	}, "127.0.0.1:45678")
+	proxyVals := 0
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=") {
 			t.Fatalf("raw token leaked into env: %s", kv)
 		}
+		if kv == "CDE_GH_PROXY_URL=http://stale:1234" {
+			t.Fatalf("stale proxy URL was not replaced: %s", kv)
+		}
+		if kv == "CDE_GH_PROXY_URL=http://127.0.0.1:45678" {
+			proxyVals++
+		}
+	}
+	if proxyVals != 1 {
+		t.Fatalf("expected exactly one CDE_GH_PROXY_URL entry, got %d in %v", proxyVals, env)
+	}
+
+	raw := []string{"PATH=/usr/bin", "GH_TOKEN=keepme"}
+	untouched := SanitizedEnv(raw, "")
+	if len(untouched) != 2 || untouched[1] != "GH_TOKEN=keepme" {
+		t.Fatalf("empty proxyAddr must leave env untouched, got %v", untouched)
 	}
 }

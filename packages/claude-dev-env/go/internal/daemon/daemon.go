@@ -37,10 +37,11 @@ type Response struct {
 }
 
 type Endpoint struct {
-	Network string `json:"network"`
-	Address string `json:"address"`
-	Token   string `json:"token,omitempty"`
-	PID     int    `json:"pid"`
+	Network     string `json:"network"`
+	Address     string `json:"address"`
+	Token       string `json:"token,omitempty"`
+	PID         int    `json:"pid"`
+	GHProxyAddr string `json:"gh_proxy_addr,omitempty"`
 }
 
 type Handler func(Request) Response
@@ -49,6 +50,7 @@ type Server struct {
 	StateDir    string
 	UseTCP      bool
 	IdleTimeout time.Duration
+	GHProxyAddr string
 	Handler     Handler
 
 	mu       sync.Mutex
@@ -108,6 +110,7 @@ func (s *Server) Start() (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, err
 	}
+	ep.GHProxyAddr = s.GHProxyAddr
 	s.listener = ln
 	s.endpoint = ep
 
