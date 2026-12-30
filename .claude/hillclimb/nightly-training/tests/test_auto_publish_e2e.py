@@ -342,7 +342,7 @@ def test_default_pr_publisher_cmd_always_requests_draft(
         "remote",
         "add",
         "origin",
-        "https://github.com/Echo-Visuals-Inc/agent-channels.git",
+        "https://github.com/sample-owner/sample-repo.git",
     )
     body_file = tmp_path / "body.md"
     body_file.write_text("body\n", encoding="utf-8")
