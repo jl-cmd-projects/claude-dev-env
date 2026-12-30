@@ -129,14 +129,22 @@ export function wireDaemonHooks(configuration, {
 
 export function cursorDaemonHooks({ binary, configDir, hooksDir, formatPath }) {
     if (!binary?.path) return {};
-    const makeEntry = event => ({
-        command: `${daemonCallCommand({ binary, runtime: 'cursor', event, configDir, hooksDir, formatPath })} --timeout 30`,
-        timeout: 30,
-    });
-    return {
-        beforeShellExecution: [makeEntry('beforeShellExecution')],
-        preToolUse: [makeEntry('preToolUse')],
+    const timeouts = {
+        sessionStart: 60,
+        beforeSubmitPrompt: 30,
+        beforeShellExecution: 30,
+        preToolUse: 30,
+        postToolUse: 30,
+        stop: 300,
     };
+    const entries = {};
+    for (const [event, timeout] of Object.entries(timeouts)) {
+        entries[event] = [{
+            command: `${daemonCallCommand({ binary, runtime: 'cursor', event, configDir, hooksDir, formatPath })} --timeout ${timeout}`,
+            timeout,
+        }];
+    }
+    return entries;
 }
 
 export function restorePythonHookCommands(settings, binaryPath, quotePath) {

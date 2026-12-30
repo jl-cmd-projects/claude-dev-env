@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GO_MODULE_DIR = join(PACKAGE_ROOT, 'go');
 
-test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end to end', () => {
+test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end to end', async () => {
     const sandboxDir = mkdtempSync(join(tmpdir(), 'cde-hooks-e2e-'));
     const extension = process.platform === 'win32' ? '.exe' : '';
     const binaryPath = join(sandboxDir, `cde-hooks${extension}`);
@@ -78,10 +78,43 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         });
         assert.equal(JSON.parse(cursorShellForcePush.stdout).permission, 'deny');
 
+        for (const [ev, body] of [
+            ['sessionStart', { source: 'startup' }],
+            ['beforeSubmitPrompt', { prompt: 'hello' }],
+            ['postToolUse', { tool_name: 'StrReplace', tool_input: { file_path: 'a.txt' } }],
+            ['stop', {}],
+        ]) {
+            const res = callDaemon('cursor', ev, body);
+            assert.equal(res.status, 0, `${ev}: ${res.stderr}`);
+        }
+
         const antigravityNativeForcePush = callDaemon('antigravity', 'PreToolUse', {
             toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
         });
         assert.equal(JSON.parse(antigravityNativeForcePush.stdout).decision, 'deny');
+
+        const stopFirst = spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
+        assert.equal(stopFirst.status, 0, stopFirst.stderr);
+        daemonStarted = false;
+        const coldState = mkdtempSync(join(sandboxDir, 'cold-'));
+        const coldInput = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls -la' } });
+        const runAsyncCall = () => new Promise((resolvePromise, rejectPromise) => {
+            const child = spawn(binaryPath, ['call', 'claude', 'PreToolUse', '--state-dir', coldState], { stdio: ['pipe', 'pipe', 'pipe'] });
+            let stderr = '';
+            child.stderr.on('data', chunk => { stderr += chunk; });
+            child.on('error', rejectPromise);
+            child.on('close', code => resolvePromise({ status: code, stderr }));
+            child.stdin.end(coldInput);
+        });
+        try {
+            const coldCalls = await Promise.all([runAsyncCall(), runAsyncCall(), runAsyncCall()]);
+            assert.ok(coldCalls.every(r => r.status === 0), JSON.stringify(coldCalls));
+            const endpoint = JSON.parse(readFileSync(join(coldState, 'endpoint.json'), 'utf8'));
+            assert.ok(Number.isInteger(endpoint.pid) && endpoint.pid > 0);
+        } finally {
+            const coldStop = spawnSync(binaryPath, ['stop', '--state-dir', coldState], { encoding: 'utf8' });
+            if (!testError) assert.equal(coldStop.status, 0, coldStop.stderr);
+        }
     } catch (error) {
         testError = error;
         throw error;

@@ -325,9 +325,10 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
         hooksDir: 'C:/Users/dev/.claude/hooks',
         formatPath,
     });
-    assert.deepEqual(Object.keys(cursor), ['beforeShellExecution', 'preToolUse']);
+    assert.deepEqual(Object.keys(cursor), ['sessionStart', 'beforeSubmitPrompt', 'beforeShellExecution', 'preToolUse', 'postToolUse', 'stop']);
     assert.match(cursor.beforeShellExecution[0].command, / call cursor beforeShellExecution /);
     assert.match(cursor.preToolUse[0].command, / call cursor preToolUse /);
+    assert.match(cursor.stop[0].command, / call cursor stop .* --timeout 300$/);
 
     const codexConfig = {
         hooks: {

@@ -2,10 +2,12 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -206,5 +208,47 @@ func TestEnsureAndCallDoesNotRetryAfterRequestSent(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 server execution, got %d", got)
+	}
+}
+
+func TestAcquireStartLockExcludesConcurrentWaitersAndRecoversStale(t *testing.T) {
+	stateDir := t.TempDir()
+	release, ok := acquireStartLock(stateDir)
+	if !ok {
+		t.Fatal("expected first lock acquisition to succeed")
+	}
+	var contenders atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if unlock, got := acquireStartLock(stateDir); got {
+				contenders.Add(1)
+				unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if got := contenders.Load(); got != 0 {
+		t.Fatalf("expected 0 concurrent acquisitions while held, got %d", got)
+	}
+	release()
+
+	lockPath := startLockPath(stateDir)
+	if err := os.WriteFile(lockPath, []byte("999999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-startLockStaleAfter - time.Second)
+	if err := os.Chtimes(lockPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	release2, ok2 := acquireStartLock(stateDir)
+	if !ok2 {
+		t.Fatal("expected stale lock to be recovered")
+	}
+	release2()
+	if _, err := os.Stat(lockPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected lock file removed on release, got %v", err)
 	}
 }

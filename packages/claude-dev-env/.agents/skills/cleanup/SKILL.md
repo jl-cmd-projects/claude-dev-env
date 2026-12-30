@@ -15,6 +15,10 @@ Run a focused deletion and optimization pass on `<target>`.
   - When this session focused on a feature, module, or diff, target that scope.
   - Otherwise, ask the user which target to clean up.
 
+## Stacked pull requests
+
+Clean each branch, then one combined branch of the whole stack, all before its first pull request opens. Follow [the combined cleanup](reference/stack.md).
+
 ## Choose a mode
 
 Pick one playbook before editing:
