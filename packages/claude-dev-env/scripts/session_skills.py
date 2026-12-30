@@ -61,6 +61,9 @@ def _register(is_enabled: bool) -> None:
 def _run(all_command: list[str], timeout: int, codex: Path = settings.CODEX) -> str:
     allowed = "CDE_HOOKS_DAEMON GIT_CONFIG_GLOBAL XDG_CONFIG_HOME CLAUDE_CODE_REMOTE HOME PATH USER LANG TMPDIR HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE"
     env = {each_variable: os.environ[each_variable] for each_variable in allowed.split() if each_variable in os.environ}
+    for each_key in _read(settings.STATE / "plugin-opt-outs.json"):
+        if each_key.startswith("CDE_INSTALL_"):
+            env[each_key] = "0"
     for each_key, each_setting in os.environ.items():
         if each_key.startswith("CDE_INSTALL_") and each_setting in ("0", "1"):
             env[each_key] = each_setting
@@ -190,14 +193,19 @@ def _main() -> None:
     with lock.open("a") as handle, (settings.STATE / "refresh.log").open("a") as log, contextlib.redirect_stdout(log):
         fcntl.flock(handle, fcntl.LOCK_EX)
         print(time.strftime("%FT%T%z"), source, flush=True)
-        if source == "disable" or (source in settings.ALL_HOSTS and not settings.MANIFEST.exists() and not settings.LINKER.exists()):
+        if source == "disable" or (source in settings.ALL_HOSTS and (settings.STATE / "installed").exists() and not settings.MANIFEST.exists() and not settings.LINKER.exists()):
             _register(False)
+            (settings.STATE / "installed").unlink(missing_ok=True)
             return
         if source == "install":
+            opt_outs = [each_key for each_key in os.environ if each_key.startswith("CDE_INSTALL_") and os.environ[each_key] == "0"]
+            _atomic(settings.STATE / "plugin-opt-outs.json", json.dumps(opt_outs).encode())
             _atomic(settings.STATE / settings.CONFIG_FILE, (Path(__file__).resolve().parent / settings.CONFIG_FILE).read_bytes())
             _atomic(settings.SCRIPT, Path(__file__).read_bytes())
         try:
             manifest = _refresh(source == "cloud")
+            if source != "cloud":
+                (settings.STATE / "installed").touch()
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as error:
             print(type(error).__name__, str(error))
             sys.exit("claude-dev-env refresh failed. See " + str(settings.STATE / "refresh.log"))

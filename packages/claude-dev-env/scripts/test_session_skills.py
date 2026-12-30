@@ -152,3 +152,11 @@ def test_cloud_removes_retired_owned_link_only(home: Path) -> None:
     _invoke(home, sys.executable, "-I", SCRIPT, "cloud")
     assert not (directory / "old").is_symlink()
     assert (directory / "mine").is_symlink()
+
+
+def test_first_start_retries_after_offline_install(home: Path) -> None:
+    (home / "version").unlink()
+    assert _invoke(home, sys.executable, "-I", SCRIPT, "install", check=False).returncode
+    (home / "version").write_text("1.0.0")
+    _invoke(home, sys.executable, "-I", SCRIPT, "claude")
+    assert (home / ".claude/skills/sync-dev-env/SKILL.md").exists()
