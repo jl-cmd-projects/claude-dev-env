@@ -22,12 +22,16 @@ type Segment struct {
 type rawGroup struct {
 	text          string
 	pipedFromPrev bool
+	heredocs      []string
+	heredocFDs    []string
+	afterClose    bool
 }
 
 type heredocSpec struct {
 	delimiter string
 	stripTabs bool
 	expand    bool
+	fd        string
 }
 
 type parseState struct {
@@ -56,7 +60,205 @@ func ParseSegmentsChecked(command string) ([]Segment, bool) {
 	return segs, st.exceeded
 }
 
+type parseEnv struct {
+	vars       map[string]string
+	funcs      map[string]string
+	fdHeredocs map[string]string
+}
+
+func newParseEnv() *parseEnv {
+	return &parseEnv{
+		vars:       map[string]string{},
+		funcs:      map[string]string{},
+		fdHeredocs: map[string]string{},
+	}
+}
+
+func isShellProgramName(prog string) bool {
+	switch prog {
+	case "sh", "bash", "zsh", "dash", "ksh":
+		return true
+	}
+	return false
+}
+
+func expandSimpleVarRef(tok string, vars map[string]string, atCmdPos bool) string {
+	if !strings.HasPrefix(tok, "$") {
+		return tok
+	}
+	if strings.HasPrefix(tok, "${") && strings.HasSuffix(tok, "}") {
+		inner := tok[2 : len(tok)-1]
+		name := inner
+		defVal := ""
+		hasDef := false
+		if idx := strings.Index(inner, ":-"); idx > 0 {
+			name = inner[:idx]
+			defVal = inner[idx+2:]
+			hasDef = true
+		} else if idx := strings.Index(inner, "-"); idx > 0 {
+			name = inner[:idx]
+			defVal = inner[idx+1:]
+			hasDef = true
+		}
+		if isEnvAssignName(name) {
+			if val, ok := vars[name]; ok && val != "" {
+				return val
+			}
+			if hasDef {
+				return defVal
+			}
+			if atCmdPos && name == "SHELL" {
+				return "sh"
+			}
+		}
+		return tok
+	}
+	name := tok[1:]
+	if isEnvAssignName(name) {
+		if val, ok := vars[name]; ok && val != "" {
+			return val
+		}
+		if atCmdPos && name == "SHELL" {
+			return "sh"
+		}
+	}
+	return tok
+}
+
+func isRedirOnlyGroup(tokens []string) bool {
+	if len(tokens) == 0 {
+		return false
+	}
+	for _, tok := range tokens {
+		if !isRedirToken(tok) {
+			return false
+		}
+	}
+	return true
+}
+
+func isRedirToken(tok string) bool {
+	if strings.HasPrefix(tok, "<") || strings.HasPrefix(tok, ">") || strings.HasPrefix(tok, "&>") || strings.HasPrefix(tok, "&<") {
+		return true
+	}
+	if strings.HasPrefix(tok, "{") {
+		if closeIdx := strings.IndexByte(tok, '}'); closeIdx > 1 && closeIdx+1 < len(tok) {
+			rest := tok[closeIdx+1:]
+			return strings.HasPrefix(rest, "<") || strings.HasPrefix(rest, ">")
+		}
+	}
+	i := 0
+	for i < len(tok) && tok[i] >= '0' && tok[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(tok) {
+		return tok[i] == '<' || tok[i] == '>'
+	}
+	return false
+}
+
+func extractHereStrings(tokens []string) []string {
+	var out []string
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i] == "<<<" && i+1 < len(tokens) {
+			out = append(out, tokens[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(tokens[i], "<<<") && len(tokens[i]) > 3 {
+			out = append(out, tokens[i][3:])
+		}
+	}
+	return out
+}
+
+func extractInputFDRefs(tokens []string) []string {
+	var fds []string
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok == "<&" && i+1 < len(tokens) && isEnvAssignName(tokens[i+1]) {
+			fds = append(fds, tokens[i+1])
+			i++
+			continue
+		}
+		if idx := strings.Index(tok, "<&"); idx >= 0 {
+			fd := tok[idx+2:]
+			if fd != "" && fd != "-" {
+				fds = append(fds, fd)
+			}
+		}
+	}
+	return fds
+}
+
+func shellConsumesStdin(seg Segment, nested []string, viaXargs bool) bool {
+	if seg.Program == "eval" {
+		joined := strings.Join(seg.Args, " ")
+		return len(seg.Args) == 0 || strings.Contains(joined, "cat") || strings.Contains(joined, "$")
+	}
+	if !isShellProgramName(seg.Program) {
+		return false
+	}
+	if viaXargs {
+		return true
+	}
+	hasDashC := false
+	for _, a := range seg.Args {
+		if a == "-s" {
+			return true
+		}
+		if a == "-c" || a == "-lc" || a == "-ec" {
+			hasDashC = true
+		}
+	}
+	if !hasDashC {
+		return true
+	}
+	for _, sub := range nested {
+		if strings.Contains(sub, "cat") || strings.Contains(sub, "eval") || strings.Contains(sub, "$") {
+			return true
+		}
+	}
+	return false
+}
+
+func parseFuncDefHeader(groupText string) (string, string, bool) {
+	trimmed := strings.TrimSpace(groupText)
+	if strings.HasPrefix(trimmed, "function ") {
+		trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "function "))
+	}
+	parenIdx := strings.Index(trimmed, "()")
+	if parenIdx <= 0 {
+		return "", "", false
+	}
+	name := strings.TrimSpace(trimmed[:parenIdx])
+	if !isEnvAssignName(name) {
+		return "", "", false
+	}
+	rest := strings.TrimSpace(trimmed[parenIdx+2:])
+	rest = strings.TrimPrefix(rest, "{")
+	rest = strings.TrimSpace(rest)
+	return name, rest, true
+}
+
+func funcBodyRunsShell(body string, st *parseState) bool {
+	if strings.TrimSpace(body) == "" {
+		return false
+	}
+	segs := parseSegmentsDepthPipedWithEnv(body, maxParseDepth-1, st, nil, "", false, newParseEnv())
+	for _, s := range segs {
+		if isShellProgramName(s.Program) || s.Program == "eval" {
+			return true
+		}
+	}
+	return false
+}
+
 func parseSegmentsDepthPiped(command string, depth int, st *parseState, inheritedPipeArgs []string, inheritedReplace string, inheritedFromXargsEnv bool) []Segment {
+	return parseSegmentsDepthPipedWithEnv(command, depth, st, inheritedPipeArgs, inheritedReplace, inheritedFromXargsEnv, newParseEnv())
+}
+
+func parseSegmentsDepthPipedWithEnv(command string, depth int, st *parseState, inheritedPipeArgs []string, inheritedReplace string, inheritedFromXargsEnv bool, env *parseEnv) []Segment {
 	if st.exceeded || strings.TrimSpace(command) == "" {
 		return nil
 	}
@@ -68,6 +270,11 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 	var out []Segment
 	var pipeArgs []string
 	var pipeReplace string
+	var prevGroupHeredocsEligible bool
+	activeFuncName := ""
+	var activeFuncParts []string
+	inWhileLoop := false
+	whileBodyHasShell := false
 	for _, group := range groups {
 		if st.exceeded {
 			break
@@ -76,11 +283,121 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 			pipeArgs = inheritedPipeArgs
 			pipeReplace = inheritedReplace
 		}
+		if strings.TrimSpace(group.text) == "}" && activeFuncName == "" {
+			continue
+		}
+		if activeFuncName != "" {
+			cleaned := strings.TrimSpace(group.text)
+			if strings.HasSuffix(cleaned, "}") {
+				before := strings.TrimSpace(strings.TrimSuffix(cleaned, "}"))
+				if before != "" {
+					activeFuncParts = append(activeFuncParts, before)
+				}
+				env.funcs[activeFuncName] = strings.Join(activeFuncParts, "; ")
+				activeFuncName = ""
+				activeFuncParts = nil
+				if before == "" {
+					continue
+				}
+			} else {
+				activeFuncParts = append(activeFuncParts, cleaned)
+			}
+		} else if fnName, fnRest, isFn := parseFuncDefHeader(group.text); isFn {
+			if strings.HasSuffix(fnRest, "}") {
+				body := strings.TrimSpace(strings.TrimSuffix(fnRest, "}"))
+				env.funcs[fnName] = body
+			} else {
+				activeFuncName = fnName
+				activeFuncParts = nil
+				if fnRest != "" {
+					activeFuncParts = append(activeFuncParts, fnRest)
+				}
+			}
+			continue
+		}
+		trimmedText := strings.TrimSpace(group.text)
+		if strings.HasPrefix(trimmedText, "while ") || trimmedText == "while" {
+			inWhileLoop = true
+			whileBodyHasShell = false
+		}
 		tokens := tokenizeGroup(group.text, st)
 		if len(tokens) == 0 {
 			continue
 		}
-		seg, nested, viaXargs, xargsReplace := unwrapSegment(tokens)
+		if len(group.heredocs) > 0 {
+			for i, body := range group.heredocs {
+				fd := ""
+				if i < len(group.heredocFDs) {
+					fd = group.heredocFDs[i]
+				}
+				if fd != "" {
+					env.fdHeredocs[fd] = body
+				}
+			}
+		}
+		if isRedirOnlyGroup(tokens) {
+			if len(group.heredocs) > 0 && prevGroupHeredocsEligible {
+				for _, body := range group.heredocs {
+					out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, env)...)
+				}
+			}
+			continue
+		}
+		allAssigns := true
+		for _, tok := range tokens {
+			if !isEnvAssign(tok) {
+				allAssigns = false
+				break
+			}
+		}
+		if allAssigns {
+			for _, tok := range tokens {
+				eq := strings.IndexByte(tok, '=')
+				name := tok[:eq]
+				val := expandSimpleVarRef(tok[eq+1:], env.vars, false)
+				env.vars[name] = val
+			}
+			prevGroupHeredocsEligible = false
+			continue
+		}
+		expandedToks := make([]string, len(tokens))
+		for i, tok := range tokens {
+			expandedToks[i] = expandSimpleVarRef(tok, env.vars, i == 0)
+		}
+		tokens = expandedToks
+		filteredTokens := make([]string, 0, len(tokens))
+		for _, tok := range tokens {
+			if isRedirToken(tok) {
+				continue
+			}
+			filteredTokens = append(filteredTokens, tok)
+		}
+		if len(filteredTokens) == 0 {
+			continue
+		}
+		if filteredTokens[0] == "done" {
+			if inWhileLoop && whileBodyHasShell && len(group.heredocs) > 0 {
+				for _, body := range group.heredocs {
+					out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, env)...)
+				}
+			}
+			inWhileLoop = false
+			whileBodyHasShell = false
+			prevGroupHeredocsEligible = false
+			continue
+		}
+		if filteredTokens[0] == "do" || filteredTokens[0] == "then" || filteredTokens[0] == "else" {
+			filteredTokens = filteredTokens[1:]
+			if len(filteredTokens) == 0 {
+				continue
+			}
+		}
+		seg, nested, viaXargs, xargsReplace := unwrapSegment(filteredTokens)
+		if seg.Program == "read" && len(group.heredocs) > 0 {
+			for _, body := range group.heredocs {
+				out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, env)...)
+			}
+		}
 		var childPipeArgs []string
 		childReplace := ""
 		childFromXargsEnv := false
@@ -90,7 +407,7 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 			if seg.Program == "" && len(nested) > 0 {
 				childFromXargsEnv = true
 			}
-		} else if len(inheritedPipeArgs) > 0 && (seg.Program == "eval" || seg.Program == "sh" || seg.Program == "bash" || seg.Program == "zsh" || seg.Program == "dash" || seg.Program == "ksh") {
+		} else if len(inheritedPipeArgs) > 0 && (seg.Program == "eval" || isShellProgramName(seg.Program)) {
 			childPipeArgs = inheritedPipeArgs
 			childReplace = inheritedReplace
 			childFromXargsEnv = inheritedFromXargsEnv
@@ -109,6 +426,29 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 		if seg.Program != "" {
 			out = append(out, seg)
 		}
+		runsShell := shellConsumesStdin(seg, nested, viaXargs)
+		if !runsShell && seg.Program != "" {
+			if body, ok := env.funcs[seg.Program]; ok && funcBodyRunsShell(body, st) {
+				runsShell = true
+			}
+		}
+		if inWhileLoop && (isShellProgramName(seg.Program) || seg.Program == "eval") {
+			whileBodyHasShell = true
+		}
+		prevGroupHeredocsEligible = runsShell
+		if runsShell {
+			for _, body := range group.heredocs {
+				out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, env)...)
+			}
+			for _, hs := range extractHereStrings(tokens) {
+				out = append(out, parseSegmentsDepthPipedWithEnv(hs, depth+1, st, nil, "", false, env)...)
+			}
+			for _, fd := range extractInputFDRefs(tokens) {
+				if body, ok := env.fdHeredocs[fd]; ok && body != "" {
+					out = append(out, parseSegmentsDepthPipedWithEnv(body, depth+1, st, nil, "", false, env)...)
+				}
+			}
+		}
 		var nestedOut []Segment
 		for _, sub := range nested {
 			passArgs := childPipeArgs
@@ -118,7 +458,7 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 				passArgs = pipeArgs
 				passRepl = pipeReplace
 			}
-			nestedOut = append(nestedOut, parseSegmentsDepthPiped(sub, depth+1, st, passArgs, passRepl, passFromXargsEnv)...)
+			nestedOut = append(nestedOut, parseSegmentsDepthPipedWithEnv(sub, depth+1, st, passArgs, passRepl, passFromXargsEnv, env)...)
 		}
 		out = append(out, nestedOut...)
 		lastSeg := seg
@@ -142,7 +482,7 @@ func parseSegmentsDepthPiped(command string, depth int, st *parseState, inherite
 		if st.exceeded {
 			break
 		}
-		out = append(out, parseSegmentsDepthPiped(sub, depth+1, st, nil, "", false)...)
+		out = append(out, parseSegmentsDepthPipedWithEnv(sub, depth+1, st, nil, "", false, env)...)
 	}
 	return out
 }
@@ -546,13 +886,15 @@ func parseHeredocSpec(command string, pos int) (heredocSpec, int, bool) {
 	}, i, true
 }
 
-func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *[]string, st *parseState) int {
+func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *[]string, st *parseState) (int, []string) {
 	i := start
+	rawBodies := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		var body strings.Builder
+		var rawBody strings.Builder
 		for i < len(command) {
 			if !st.tick() {
-				return len(command)
+				return len(command), rawBodies
 			}
 			lineEnd := strings.IndexByte(command[i:], '\n')
 			var line string
@@ -573,16 +915,19 @@ func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *
 			if check == spec.delimiter {
 				break
 			}
+			rawBody.WriteString(trimmed)
+			rawBody.WriteByte('\n')
 			if spec.expand {
 				body.WriteString(trimmed)
 				body.WriteByte('\n')
 			}
 		}
+		rawBodies = append(rawBodies, rawBody.String())
 		if spec.expand && body.Len() > 0 && subs != nil {
 			*subs = append(*subs, extractSubstitutionsOnly(body.String(), 0, st)...)
 		}
 	}
-	return i
+	return i, rawBodies
 }
 
 type caseFrame struct {
@@ -748,7 +1093,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				i++
 			}
 			if len(pending) > 0 && i < len(command) && command[i] == '\n' {
-				i = consumeHeredocBodies(command, i+1, pending, nil, st)
+				i, _ = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
 				atWordStart = true
@@ -776,7 +1121,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		}
 		if ch == '\n' {
 			if len(pending) > 0 {
-				i = consumeHeredocBodies(command, i+1, pending, nil, st)
+				i, _ = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
 				atWordStart = true
@@ -1019,6 +1364,7 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 	var subs []string
 	var cur strings.Builder
 	var pending []heredocSpec
+	pendingGroupIdx := -1
 	inSingle := false
 	inDouble := false
 	inAnsi := false
@@ -1027,10 +1373,22 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 	parenScanExhausted := false
 	nextPiped := false
 
+	attachHeredocs := func(bodies []string, specs []heredocSpec) {
+		if pendingGroupIdx >= 0 && pendingGroupIdx < len(groups) {
+			groups[pendingGroupIdx].heredocs = append(groups[pendingGroupIdx].heredocs, bodies...)
+			for _, sp := range specs {
+				groups[pendingGroupIdx].heredocFDs = append(groups[pendingGroupIdx].heredocFDs, sp.fd)
+			}
+		}
+	}
+
 	flush := func(pipedAfter bool) {
 		s := strings.TrimSpace(cur.String())
 		if s != "" {
 			groups = append(groups, rawGroup{text: s, pipedFromPrev: nextPiped})
+			if len(pending) > 0 && pendingGroupIdx < 0 {
+				pendingGroupIdx = len(groups) - 1
+			}
 			nextPiped = pipedAfter
 		} else if pipedAfter {
 			nextPiped = true
@@ -1130,8 +1488,10 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 				}
 				flush(false)
 				if len(pending) > 0 && i < len(command) && command[i] == '\n' {
-					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
+					next, bodies := consumeHeredocBodies(command, i+1, pending, &subs, st)
+					attachHeredocs(bodies, pending)
 					pending = nil
+					pendingGroupIdx = -1
 					i = next - 1
 				}
 				prevEscaped = false
@@ -1160,7 +1520,18 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 					continue
 				}
 				if spec, end, ok := parseHeredocSpec(command, i+2); ok {
+					curText := cur.String()
+					fdStart := len(curText)
+					for fdStart > 0 && curText[fdStart-1] >= '0' && curText[fdStart-1] <= '9' {
+						fdStart--
+					}
+					if fdStart < len(curText) && (fdStart == 0 || curText[fdStart-1] == ' ' || curText[fdStart-1] == '\t') {
+						spec.fd = curText[fdStart:]
+					}
 					pending = append(pending, spec)
+					if pendingGroupIdx < 0 {
+						pendingGroupIdx = len(groups)
+					}
 					cur.WriteString(command[i:end])
 					i = end - 1
 					prevEscaped = false
@@ -1170,12 +1541,23 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 			if ch == '\n' {
 				flush(false)
 				if len(pending) > 0 {
-					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
+					next, bodies := consumeHeredocBodies(command, i+1, pending, &subs, st)
+					attachHeredocs(bodies, pending)
 					pending = nil
+					pendingGroupIdx = -1
 					i = next - 1
 				}
 				prevEscaped = false
 				continue
+			}
+			if ch == '(' && i+1 < len(command) && command[i+1] == ')' {
+				trimmedCur := strings.TrimSpace(cur.String())
+				if trimmedCur != "" && isEnvAssignName(strings.TrimPrefix(trimmedCur, "function ")) {
+					cur.WriteString("()")
+					i++
+					prevEscaped = false
+					continue
+				}
 			}
 			if ch == ';' || ch == '|' || ch == '(' || ch == ')' {
 				isSinglePipe := ch == '|' && !(i+1 < len(command) && command[i+1] == '|')
@@ -1194,6 +1576,7 @@ func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
 				continue
 			}
 			if ch == '}' && strings.TrimSpace(cur.String()) == "" {
+				groups = append(groups, rawGroup{text: "}", afterClose: true})
 				prevEscaped = false
 				continue
 			}
