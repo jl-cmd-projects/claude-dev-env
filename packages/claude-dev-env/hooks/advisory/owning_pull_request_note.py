@@ -244,12 +244,22 @@ def _pull_request_node_record(node: object) -> dict[str, Any] | None:
 
 
 _OPEN_PULL_LIST_QUERY = (
-    "query($owner:String!,$repo:String!,$field:IssueOrderField!,$dir:OrderDirection!){"
+    "query($owner:String!,$repo:String!,$field:PullRequestOrderField!,$dir:OrderDirection!){"
     "repository(owner:$owner,name:$repo){"
     "pullRequests(states:OPEN,first:100,orderBy:{field:$field,direction:$dir}){"
     "nodes{number headRefName baseRefName headRefOid isCrossRepository files(first:100){nodes{path}}}"
     "}}}"
 )
+
+
+def _graphql_pull_nodes(body: object | None, error: str) -> list[object] | None:
+    if error or not isinstance(body, dict):
+        return None
+    data = body.get("data")
+    repository = data.get("repository") if isinstance(data, dict) else None
+    pulls = repository.get("pullRequests") if isinstance(repository, dict) else None
+    nodes = pulls.get("nodes") if isinstance(pulls, dict) else None
+    return nodes if isinstance(nodes, list) else None
 
 
 def _listed_requests_via_proxy(
@@ -269,12 +279,8 @@ def _listed_requests_via_proxy(
         body, error = proxy_json_request(
             proxy_url, "/graphql", list_seconds, {"query": _OPEN_PULL_LIST_QUERY, "variables": variables}
         )
-        nodes = (
-            body.get("data", {}).get("repository", {}).get("pullRequests", {}).get("nodes")
-            if not error and isinstance(body, dict)
-            else None
-        )
-        if not isinstance(nodes, list):
+        nodes = _graphql_pull_nodes(body, error)
+        if nodes is None:
             continue
         parsed_nodes = (_pull_request_node_record(each_node) for each_node in nodes)
         request_by_number.update(

@@ -25,6 +25,7 @@ from hooks_constants import gh_api_budget, gh_proxy
 
 def _start_stub_server(
     routes: dict[tuple[str, str], object],
+    expected_token: str | None = None,
 ) -> tuple[HTTPServer, list[tuple[str, str, str, str]]]:
     seen: list[tuple[str, str, str, str]] = []
 
@@ -34,6 +35,10 @@ def _start_stub_server(
             body = self.rfile.read(length).decode("utf-8") if length else ""
             token = self.headers.get("X-CDE-Proxy-Token") or ""
             seen.append((method, self.path, body, token))
+            if expected_token is not None and token != expected_token:
+                self.send_response(401)
+                self.end_headers()
+                return
             payload = routes.get((method, self.path))
             if payload is None:
                 self.send_response(404)
@@ -137,16 +142,19 @@ def test_cleanup_label_routes_reads_and_posts_through_proxy(
 
 def test_followup_pr_dedupe_routes_through_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     server, seen = _start_stub_server(
-        {("GET", "/repos/org/repo/pulls?state=open&per_page=100"): [{"number": 7, "title": "Fix"}]}
+        {("GET", "/repos/org/repo/pulls?state=open&per_page=100"): [{"number": 7, "title": "Fix"}]},
+        expected_token="local-secret-token",
     )
     try:
         monkeypatch.setenv("CDE_GH_PROXY_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("CDE_GH_PROXY_TOKEN", "local-secret-token")
         pulls = followup_pr_dedupe.read_open_pull_requests("org", "repo")
     finally:
         server.shutdown()
         server.server_close()
     assert len(pulls) == 1 and pulls[0]["number"] == 7
     assert seen and seen[0][0] == "GET" and seen[0][1].startswith("/repos/org/repo/pulls")
+    assert seen[0][3] == "local-secret-token"
 
 
 def test_pr_done_reminder_probes_rest_via_proxy_with_pagination(
@@ -263,9 +271,28 @@ def test_owning_pull_request_note_routes_list_and_files_via_proxy(
         server.shutdown()
         server.server_close()
     assert any(entry[:2] == ("POST", "/graphql") for entry in seen)
+    graphql_body = next(entry[2] for entry in seen if entry[:2] == ("POST", "/graphql"))
+    assert "PullRequestOrderField!" in graphql_body
+    assert "IssueOrderField!" not in graphql_body
     assert any(
         entry[:2] == ("GET", "/repos/org/repo/pulls/12/files?per_page=100&page=1") for entry in seen
     )
+
+
+def test_owning_pull_request_note_handles_null_graphql_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server, _seen = _start_stub_server(
+        {("POST", "/graphql"): {"data": None, "errors": [{"message": "bad variable"}]}}
+    )
+    opening = Opening("org/repo", "main", "feat/b", "", "", ".")
+    try:
+        monkeypatch.setenv("CDE_GH_PROXY_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setattr(owning_pull_request_note, "read_allowance", lambda *_args: 5.0)
+        assert owning_pull_request_note._listed_requests(opening) == {}
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_pull_request_size_routes_default_branch_and_view_via_proxy(
@@ -274,6 +301,7 @@ def test_pull_request_size_routes_default_branch_and_view_via_proxy(
     server, seen = _start_stub_server(
         {
             ("GET", "/repos/org/repo"): {"default_branch": "trunk"},
+            ("GET", "/repos/org/repo/pulls?head=org%3Afeat%2Fcurrent&state=open"): [{"number": 7}],
             ("GET", "/repos/org/repo/pulls/7"): {
                 "html_url": "https://github.com/org/repo/pull/7",
                 "base": {"ref": "main"},
@@ -291,11 +319,18 @@ def test_pull_request_size_routes_default_branch_and_view_via_proxy(
     try:
         monkeypatch.setenv("CDE_GH_PROXY_URL", f"http://127.0.0.1:{server.server_port}")
         assert pull_request_size._is_default_branch(opening) is True
-        view = pull_request_size._proxy_pull_view(
-            f"http://127.0.0.1:{server.server_port}", ["7", "-R", "org/repo"], "."
-        )
+        proxy_url = f"http://127.0.0.1:{server.server_port}"
+        view = pull_request_size._proxy_pull_view(proxy_url, ["7", "-R", "org/repo"], ".")
         assert view is not None and view["baseRefName"] == "main"
         assert view["files"] == [{"path": "x.py", "additions": 10, "deletions": 2}]
+        assert pull_request_size._owner_repo_from_selector_or_origin(["--repo=org/repo"], ".") == ("org", "repo")
+        assert pull_request_size._owner_repo_from_selector_or_origin(["-Rorg/repo"], ".") == ("org", "repo")
+        assert pull_request_size._owner_repo_from_selector_or_origin(["--repo", "github.com/org/repo"], ".") == ("org", "repo")
+        assert pull_request_size._selector_pull_number(["https://github.com/org/repo/pull/7?foo=1"]) == 7
+        monkeypatch.setattr(pull_request_size, "read", lambda *_args: "feat/current")
+        branch_view = pull_request_size._proxy_pull_view(proxy_url, ["-Rorg/repo"], ".")
+        assert branch_view is not None and branch_view["baseRefName"] == "main"
+        assert pull_request_size._viewed_reason({"url": "", "files": []}, ".") is None
     finally:
         server.shutdown()
         server.server_close()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+import urllib.parse
 from collections.abc import Iterable, Iterator, Mapping
 from itertools import chain
 from pathlib import Path
@@ -31,6 +32,7 @@ from hooks_constants.gh_proxy import (
     CHECK_RUNS_PAGE_SIZE,
     DEFAULT_PROXY_TIMEOUT_SECONDS,
     MAX_PAGINATION_PAGES,
+    OPEN_PULL_HEAD_ENDPOINT_TEMPLATE,
     PULL_DETAIL_ENDPOINT_TEMPLATE,
     PULL_FILES_ENDPOINT_TEMPLATE,
     REPO_DETAIL_ENDPOINT_TEMPLATE,
@@ -42,11 +44,19 @@ from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 from hooks_constants.pytest_invocation import unquoted_token
 
 
+_SLUG_PART_COUNT = 2
+
+
 def _split_slug(slug: str) -> tuple[str, str] | None:
-    if "/" not in slug:
+    cleaned = slug.strip()
+    for each_prefix in ("https://github.com/", "http://github.com/", "github.com/"):
+        if cleaned.lower().startswith(each_prefix):
+            cleaned = cleaned[len(each_prefix) :]
+            break
+    all_parts = [each_part for each_part in cleaned.strip("/").split("/") if each_part]
+    if len(all_parts) != _SLUG_PART_COUNT:
         return None
-    owner, _, repo = slug.partition("/")
-    return (owner, repo) if owner and repo else None
+    return all_parts[0], all_parts[1].removesuffix(".git")
 
 
 def _slug_from_token(
@@ -55,6 +65,10 @@ def _slug_from_token(
     each_token = all_selector_tokens[each_index]
     if each_token in ("-R", "--repo") and each_index + 1 < len(all_selector_tokens):
         return _split_slug(all_selector_tokens[each_index + 1])
+    if each_token.startswith("--repo="):
+        return _split_slug(each_token.removeprefix("--repo="))
+    if each_token.startswith("-R") and each_token != "-R":
+        return _split_slug(each_token.removeprefix("-R").lstrip("="))
     match = size.URL_REPOSITORY_PATTERN.search(each_token) if "/pull/" in each_token else None
     return _split_slug(match.group(0)) if match is not None else None
 
@@ -77,7 +91,7 @@ def _token_pull_number(token: str) -> int | None:
         return int(token)
     if "/pull/" not in token:
         return None
-    tail = token.rsplit("/pull/", 1)[1].split("/", 1)[0]
+    tail = token.rsplit("/pull/", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
     return int(tail) if tail.isdigit() else None
 
 
@@ -87,6 +101,24 @@ def _selector_pull_number(all_selector_tokens: list[str]) -> int | None:
         if parsed is not None:
             return parsed
     return None
+
+
+def _branch_pull_number(
+    proxy_url: str, owner: str, repo: str, folder: str | None
+) -> int | None:
+    branch = (read(size.ALL_CURRENT_BRANCH_WORDS, folder, None) or "").strip()
+    if not branch:
+        return None
+    head_query = urllib.parse.quote(f"{owner}:{branch}", safe="")
+    open_pulls, error = proxy_json_request(
+        proxy_url,
+        OPEN_PULL_HEAD_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, head=head_query),
+        DEFAULT_PROXY_TIMEOUT_SECONDS,
+    )
+    if error or not isinstance(open_pulls, list) or not open_pulls:
+        return None
+    number = open_pulls[0].get("number") if isinstance(open_pulls[0], dict) else None
+    return number if isinstance(number, int) else None
 
 
 def _proxy_pull_files(
@@ -118,29 +150,26 @@ def _proxy_pull_files(
 def _proxy_pull_view(
     proxy_url: str, all_selector_tokens: list[str], folder: str | None
 ) -> dict[str, Any] | None:
-    number = _selector_pull_number(all_selector_tokens)
     owner_repo = _owner_repo_from_selector_or_origin(all_selector_tokens, folder)
-    if number is None or owner_repo is None:
+    if owner_repo is None:
         return None
     owner, repo = owner_repo
+    number = _selector_pull_number(all_selector_tokens) or _branch_pull_number(proxy_url, owner, repo, folder)
+    if number is None:
+        return None
     detail, error = proxy_json_request(
-        proxy_url,
-        PULL_DETAIL_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number),
-        DEFAULT_PROXY_TIMEOUT_SECONDS,
+        proxy_url, PULL_DETAIL_ENDPOINT_TEMPLATE.format(owner=owner, repo=repo, number=number), DEFAULT_PROXY_TIMEOUT_SECONDS
     )
     files_payload = _proxy_pull_files(proxy_url, owner, repo, number) if not error and isinstance(detail, dict) else None
-    if not isinstance(detail, dict) or files_payload is None:
+    html_url = str(detail.get("html_url") or "") if isinstance(detail, dict) else ""
+    if not isinstance(detail, dict) or files_payload is None or not size.URL_REPOSITORY_PATTERN.search(html_url):
         return None
     base_obj = detail.get("base") if isinstance(detail.get("base"), dict) else {}
     head_obj = detail.get("head") if isinstance(detail.get("head"), dict) else {}
     return {
-        "url": detail.get("html_url") or "",
-        "baseRefName": base_obj.get("ref") or "",
-        "headRefName": head_obj.get("ref") or "",
-        "body": detail.get("body") or "",
-        "files": files_payload,
-        "additions": int(detail.get("additions") or 0),
-        "deletions": int(detail.get("deletions") or 0),
+        "url": html_url, "baseRefName": base_obj.get("ref") or "", "headRefName": head_obj.get("ref") or "",
+        "body": detail.get("body") or "", "files": files_payload,
+        "additions": int(detail.get("additions") or 0), "deletions": int(detail.get("deletions") or 0),
     }
 
 
@@ -296,11 +325,14 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
 
 
 def _viewed_reason(all_fields: dict[str, Any], folder: str | None) -> str | None:
+    all_matches = size.URL_REPOSITORY_PATTERN.findall(str(all_fields.get("url") or ""))
+    if not all_matches:
+        return None
     line_count_by_path = {
         each_file["path"]: each_file["additions"] + each_file["deletions"]
         for each_file in all_fields["files"]
     }
-    repository = size.URL_REPOSITORY_PATTERN.findall(all_fields["url"])[0]
+    repository = all_matches[0]
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
     all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())

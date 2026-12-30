@@ -42,6 +42,15 @@ def proxy_base_url() -> str:
     return os.environ.get(GH_PROXY_URL_ENV, "").strip().rstrip("/")
 
 
+def proxy_request_headers() -> dict[str, str]:
+    """Return Accept plus the local proxy authentication header when configured."""
+    headers = {"Accept": GITHUB_ACCEPT_HEADER}
+    proxy_token = os.environ.get(GH_PROXY_TOKEN_ENV, "").strip()
+    if proxy_token:
+        headers[LOCAL_PROXY_HEADER] = proxy_token
+    return headers
+
+
 def origin_owner_repo(cwd: str | None, timeout_seconds: float = 5.0) -> tuple[str, str] | None:
     """Return (owner, repo) parsed from ``git remote get-url origin`` inside ``cwd``."""
     try:
@@ -68,10 +77,7 @@ def _build_proxy_request(
     proxy_url: str, endpoint: str, payload: object | None
 ) -> urllib.request.Request:
     normalized_path = endpoint if endpoint.startswith("/") else f"/{endpoint}"
-    headers = {"Accept": GITHUB_ACCEPT_HEADER}
-    proxy_token = os.environ.get(GH_PROXY_TOKEN_ENV, "").strip()
-    if proxy_token:
-        headers[LOCAL_PROXY_HEADER] = proxy_token
+    headers = proxy_request_headers()
     if payload is None:
         return urllib.request.Request(f"{proxy_url}{normalized_path}", headers=headers, method="GET")
     headers["Content-Type"] = "application/json"
