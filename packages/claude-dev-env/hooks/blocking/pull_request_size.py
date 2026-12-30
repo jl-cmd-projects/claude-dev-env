@@ -1,7 +1,4 @@
-"""Refuse a pull request over 400 changed lines, or off main, whose body states no reason.
-
-A stack slice also waits until the whole stack had its combined cleanup.
-"""
+"""Refuse a pull request over 400 changed lines, or off main, whose body states no reason."""
 
 from __future__ import annotations
 

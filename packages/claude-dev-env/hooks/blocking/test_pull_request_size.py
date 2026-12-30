@@ -135,9 +135,10 @@ def test_a_stack_opens_only_after_its_combined_cleanup(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     clone = tmp_path / "clone"
-    _git(tmp_path, "clone", str(checkout), str(clone))
+    _git(tmp_path, "clone", "--bare", str(checkout), "hosted")
+    _git(tmp_path, "clone", "--single-branch", "--branch", "main", str(tmp_path / "hosted"), str(clone))
     _branch(clone, "reader", {"reader.py": 10})
-    _git(clone, "update-ref", "refs/remotes/origin/reader", "HEAD")
+    _git(clone, "push", "origin", "reader")
     _branch(clone, "writer", {"writer.py": 10})
     _git(clone, "switch", "-c", "combined")
     _git(clone, "merge", "--no-edit", "reader")
@@ -155,8 +156,9 @@ def test_a_stack_opens_only_after_its_combined_cleanup(
     ):
         script = GATE_PATH.parent.parent / "git-hooks" / each_words[0]
         subprocess.run([sys.executable, str(script), *each_words[1:]], cwd=clone, check=True)
-    for each_open in all_opens:
-        assert _gate_stdout(clone, each_open, None).strip() == ""
+    assert _gate_stdout(clone, all_opens[0], None).strip() == ""
+    _git(clone, "fetch", "origin", "+refs/heads/reader:refs/remotes/origin/reader")
+    assert _gate_stdout(clone, all_opens[1], None).strip() == ""
     _git(clone, "switch", "reader")
     unread_head = all_opens[0].replace("reader", '"$NEXT"')
     assert "cannot read a head" in _gate_stdout(clone, unread_head, None)

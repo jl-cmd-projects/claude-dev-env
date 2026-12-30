@@ -20,8 +20,14 @@ from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
-from cleanup_push_gate import _read_and_validate_tree_record, _repository_slug, _run_git, default_record_directory
-from git_hooks_constants import DEFAULT_REMOTE_BASE_REFERENCE, DEFAULT_REMOTE_NAME
+from cleanup_push_gate import (
+    _read_and_validate_tree_record,
+    _repository_slug,
+    _resolve_commit_sha,
+    _run_git,
+    default_record_directory,
+)
+from git_hooks_constants import DEFAULT_REMOTE_BASE_REFERENCE, DEFAULT_REMOTE_NAME, LOCAL_BRANCH_REFERENCE_PREFIX
 from git_hooks_constants import stack_cleanup_constants as stack
 from git_hooks_constants.cleanup_push_gate_constants import MODE_TARGETED
 from pre_push_base_reference import resolve_usable_base_reference
@@ -41,10 +47,13 @@ def _git(*all_words: str) -> str:
 
 
 def _commit_of(branch: str) -> str:
-    for each_name in (branch, stack.ORIGIN_PREFIX + branch):
-        exit_code, commit = _ask_git(["rev-parse", "--verify", "--quiet", f"{each_name}^{{commit}}"])
-        if exit_code == 0:
-            return commit
+    name = branch.removeprefix(stack.ORIGIN_PREFIX)
+    commit = _resolve_commit_sha(Path(), branch) or _resolve_commit_sha(Path(), stack.ORIGIN_PREFIX + name)
+    if not commit:
+        _, pushed = _ask_git(["ls-remote", DEFAULT_REMOTE_NAME, LOCAL_BRANCH_REFERENCE_PREFIX + name])
+        commit = _resolve_commit_sha(Path(), pushed.partition("\t")[0])
+    if commit:
+        return commit
     raise StackCleanupItemBlocked(stack.UNKNOWN_BRANCH_REASON_TEMPLATE.format(branch=branch))
 
 
@@ -67,18 +76,14 @@ def record(combined_branch: str, all_branches: Sequence[str]) -> None:
     directory = default_record_directory()
     is_cleaned, detail = _read_and_validate_tree_record(directory, tree, MODE_TARGETED)
     if not is_cleaned:
-        raise StackCleanupItemBlocked(
-            stack.NO_CLEANUP_REASON_TEMPLATE.format(combined=combined_branch, detail=detail)
-        )
+        raise StackCleanupItemBlocked(stack.NO_CLEANUP_REASON_TEMPLATE.format(combined=combined_branch, detail=detail))
     main = resolve_usable_base_reference(DEFAULT_REMOTE_BASE_REFERENCE, DEFAULT_REMOTE_NAME, _ask_git)
     rebuilt = _git("merge-base", main or DEFAULT_REMOTE_BASE_REFERENCE, combined)
     for each_branch in all_branches:
         rebuilt = _merged(rebuilt, each_branch)
     if differing_files := _git("diff", "--name-only", rebuilt, combined):
         files = stack.FILE_NAME_SEPARATOR.join(differing_files.splitlines())
-        raise StackCleanupItemBlocked(
-            stack.FIX_LEFT_REASON_TEMPLATE.format(combined=combined_branch, files=files)
-        )
+        raise StackCleanupItemBlocked(stack.FIX_LEFT_REASON_TEMPLATE.format(combined=combined_branch, files=files))
     saved_stack = {
         "repository": _repository_slug(Path(), DEFAULT_REMOTE_NAME).casefold(),
         "commit_by_branch": {each.removeprefix(stack.ORIGIN_PREFIX): _commit_of(each) for each in all_branches},
@@ -99,8 +104,7 @@ def _holds(head: str, cleaned_commit: str) -> bool:
 def check(branch: str, count: int) -> None:
     """Return when a combined cleanup covers a branch, or raise when none does.
 
-    A branch is covered while merging its cleaned commit into it changes nothing, so
-    later commits and a merge of main keep it covered.
+    A branch is covered while merging its cleaned commit into it changes nothing.
     """
     head = _commit_of(branch)
     name = branch.removeprefix(stack.ORIGIN_PREFIX)
