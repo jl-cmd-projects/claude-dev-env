@@ -40,11 +40,6 @@ def _git(*all_words: str) -> str:
     return printed
 
 
-def _main_point(commit: str) -> str:
-    reference = resolve_usable_base_reference(DEFAULT_REMOTE_BASE_REFERENCE, DEFAULT_REMOTE_NAME, _ask_git)
-    return _git("merge-base", reference or DEFAULT_REMOTE_BASE_REFERENCE, commit)
-
-
 def _commit_of(branch: str) -> str:
     for each_name in (branch, stack.ORIGIN_PREFIX + branch):
         exit_code, commit = _ask_git(["rev-parse", "--verify", "--quiet", f"{each_name}^{{commit}}"])
@@ -75,7 +70,8 @@ def record(combined_branch: str, all_branches: Sequence[str]) -> None:
         raise StackCleanupItemBlocked(
             stack.NO_CLEANUP_REASON_TEMPLATE.format(combined=combined_branch, detail=detail)
         )
-    rebuilt = _main_point(combined)
+    main = resolve_usable_base_reference(DEFAULT_REMOTE_BASE_REFERENCE, DEFAULT_REMOTE_NAME, _ask_git)
+    rebuilt = _git("merge-base", main or DEFAULT_REMOTE_BASE_REFERENCE, combined)
     for each_branch in all_branches:
         rebuilt = _merged(rebuilt, each_branch)
     if differing_files := _git("diff", "--name-only", rebuilt, combined):
@@ -85,7 +81,6 @@ def record(combined_branch: str, all_branches: Sequence[str]) -> None:
         )
     saved_stack = {
         "repository": _repository_slug(Path(), DEFAULT_REMOTE_NAME).casefold(),
-        "combined": combined,
         "commit_by_branch": {each.removeprefix(stack.ORIGIN_PREFIX): _commit_of(each) for each in all_branches},
     }
     stack_path = directory / f"{tree}{stack.STACK_FILE_SUFFIX}"
@@ -94,10 +89,9 @@ def record(combined_branch: str, all_branches: Sequence[str]) -> None:
     temporary_path.replace(stack_path)
 
 
-def _adds_nothing(branch: str, combined: str) -> bool:
+def _holds(head: str, cleaned_commit: str) -> bool:
     try:
-        current = _merged(combined, _main_point(_commit_of(branch)))
-        return not _git("diff", "--name-only", current, _merged(current, branch))
+        return not _git("diff", "--name-only", head, _merged(head, cleaned_commit))
     except StackCleanupItemBlocked:
         return False
 
@@ -105,8 +99,8 @@ def _adds_nothing(branch: str, combined: str) -> bool:
 def check(branch: str, count: int) -> None:
     """Return when a combined cleanup covers a branch, or raise when none does.
 
-    A branch stays covered through later commits on top of the recorded one. A branch
-    cut again from main, as after a lower level lands, stays covered while it adds no new line.
+    A branch is covered while merging its cleaned commit into it changes nothing. Later
+    commits keep that, and so does cutting it again from main once a lower level lands.
     """
     head = _commit_of(branch)
     name = branch.removeprefix(stack.ORIGIN_PREFIX)
@@ -117,8 +111,7 @@ def check(branch: str, count: int) -> None:
         is_counted = saved_stack["repository"] == repository and len(commit_by_branch) >= count
         if not is_counted or name not in commit_by_branch:
             continue
-        exit_code, _ = _ask_git(["merge-base", "--is-ancestor", commit_by_branch[name], head])
-        if exit_code == 0 or _adds_nothing(branch, saved_stack["combined"]):
+        if _holds(head, commit_by_branch[name]):
             return
     raise StackCleanupItemBlocked(stack.UNCLEANED_REASON_TEMPLATE.format(branch=branch, count=count))
 

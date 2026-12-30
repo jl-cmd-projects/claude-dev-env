@@ -110,8 +110,15 @@ def test_a_later_cleanup_record_and_a_review_fix_on_top_stay_covered(checkout: P
     assert _check(checkout, "writer", 2) == ""
 
 
-@pytest.mark.parametrize(("extra_text", "is_covered"), [("", True), ("NEW = 1\n", False)])
-def test_a_branch_cut_again_after_a_lower_one_lands_is_covered_while_it_adds_nothing(
+def test_a_push_from_before_the_combined_fix_is_not_covered(checkout: Path) -> None:
+    _git(checkout, "update-ref", "refs/remotes/origin/writer", "writer")
+    _clean_the_stack(checkout)
+    assert _check(checkout, "writer", 2) == ""
+    assert "No combined cleanup" in _check(checkout, "origin/writer", 2)
+
+
+@pytest.mark.parametrize(("extra_text", "is_covered"), [("", True), ("UNUSED = 1\n", False)])
+def test_a_branch_cut_again_after_a_lower_one_lands_is_covered_while_it_holds_the_fix(
     checkout: Path, extra_text: str, is_covered: bool
 ) -> None:
     _clean_the_stack(checkout)
