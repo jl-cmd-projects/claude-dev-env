@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 ALL_VALID_SPLITS: frozenset[str] = frozenset({"train", "holdout"})
@@ -45,3 +46,74 @@ BINOMIAL_BASE: int = 2
 VERDICT_KEEP: str = "keep"
 VERDICT_REVERT: str = "revert"
 VERDICT_INCONCLUSIVE: str = "inconclusive"
+
+DEFAULT_TRIAL_TIMEOUT_SECONDS: int = 300
+GRADER_STDERR_TAIL_LIMIT: int = 500
+DEFAULT_GRADE_TIMEOUT_SECONDS: int = 120
+TIMEOUT_EXIT_CODE: int = 124
+PATCH_APPLY_ERROR_EXIT_CODE: int = 2
+TEST_PATCH_APPLY_ERROR_EXIT_CODE: int = 3
+
+TAR_DRAIN_CHUNK_BYTES: int = 65536
+ALL_STRIPPED_ENV_KEYS: tuple[str, ...] = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "NPM_TOKEN",
+    "PIP_INDEX_URL",
+    "PIP_EXTRA_INDEX_URL",
+)
+GIT_AUTHOR_NAME_ENV_KEY: str = "GIT_AUTHOR_NAME"
+GIT_AUTHOR_EMAIL_ENV_KEY: str = "GIT_AUTHOR_EMAIL"
+GIT_COMMITTER_NAME_ENV_KEY: str = "GIT_COMMITTER_NAME"
+GIT_COMMITTER_EMAIL_ENV_KEY: str = "GIT_COMMITTER_EMAIL"
+PIP_NO_INDEX_ENV_KEY: str = "PIP_NO_INDEX"
+PYTHONDONTWRITEBYTECODE_ENV_KEY: str = "PYTHONDONTWRITEBYTECODE"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD_ENV_KEY: str = "PYTEST_DISABLE_PLUGIN_AUTOLOAD"
+NPM_CONFIG_OFFLINE_ENV_KEY: str = "NPM_CONFIG_OFFLINE"
+GIT_TERMINAL_PROMPT_ENV_KEY: str = "GIT_TERMINAL_PROMPT"
+GIT_CONFIG_NOSYSTEM_ENV_KEY: str = "GIT_CONFIG_NOSYSTEM"
+GIT_CONFIG_GLOBAL_ENV_KEY: str = "GIT_CONFIG_GLOBAL"
+
+ALL_GIT_INIT_CMD: tuple[str, ...] = ("git", "init", "-q")
+ALL_GIT_ADD_ALL_CMD: tuple[str, ...] = ("git", "add", "-A")
+ALL_GIT_COMMIT_BASE_CMD: tuple[str, ...] = ("git", "commit", "-q", "-m", "base")
+ALL_GIT_ROOT_REV_CMD: tuple[str, ...] = ("git", "rev-list", "--max-parents=0", "HEAD")
+ALL_GIT_APPLY_CMD: tuple[str, ...] = ("git", "apply", "--whitespace=nowarn", "-")
+ALL_GIT_APPLY_FALLBACK_CMD: tuple[str, ...] = (
+    "git",
+    "apply",
+    "--whitespace=nowarn",
+    "--ignore-whitespace",
+    "-",
+)
+
+DOUBLE_NEWLINE_SEPARATOR: str = "\n\n"
+COMMA_SPACE_SEPARATOR: str = ", "
+SPACE_SEPARATOR: str = " "
+
+FIX_SUBJECT_RE: re.Pattern[str] = re.compile(r"\bfix\b", re.IGNORECASE)
+PR_NUMBER_RE: re.Pattern[str] = re.compile(r"\(#(\d+)\)")
+RELEASE_SUBJECT_RE: re.Pattern[str] = re.compile(
+    r"^chore\(main\):\s*release\b", re.IGNORECASE
+)
+SHA_RE: re.Pattern[str] = re.compile(r"\b[0-9a-f]{7,40}\b")
+GITHUB_URL_RE: re.Pattern[str] = re.compile(r"https?://github\.com/\S+")
+PR_REF_RE: re.Pattern[str] = re.compile(r"\s*\(#\d+\)|\b#\d+\b")
+FIX_PREFIX_RE: re.Pattern[str] = re.compile(
+    r"^fix(?:\([^)]*\))?:\s*", re.IGNORECASE
+)
+
+PYTHON_EXTENSION: str = ".py"
+ALL_JS_EXTENSIONS: tuple[str, ...] = (".js", ".mjs", ".cjs", ".ts", ".tsx")
+ALL_CODE_EXTENSIONS: frozenset[str] = frozenset(
+    {PYTHON_EXTENSION, *ALL_JS_EXTENSIONS, ".sh"}
+)
+ALL_EXCLUDED_PREFIXES: tuple[str, ...] = (
+    ".claude/hillclimb/",
+    "skill-archive/",
+    "hooks-archived/",
+    "rules-archived/",
+    "audit-rubrics-archived/",
+)
+MAX_PROMPT_BODY_LINES: int = 4
+MIN_LOG_ENTRY_FIELDS: int = 5
