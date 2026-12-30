@@ -20,6 +20,7 @@ JSON_INDENT: int = 2
 ONE_MILLION: Decimal = Decimal(1000000)
 DEFAULT_MIN_GAIN_RATIO: Decimal = Decimal("1.05")
 DEFAULT_HOLDOUT_TARGET_GAIN: Decimal = Decimal("4.0")
+DEFAULT_PUBLISH_MIN_GAIN: Decimal = Decimal("1.10")
 DEFAULT_MAX_SPEND_PER_ACCOUNT_USD: Decimal = Decimal("2.00")
 
 ALL_DEFAULT_MODEL_RATE_SPECS: tuple[tuple[str, str, str, str, str], ...] = (
@@ -144,6 +145,7 @@ DECISION_HEADER: str = "ts\tphase\tdecision\twhy\tevidence\tresult\n"
 PAUSE_FILENAME: str = "PAUSE"
 REACTIONS_FILENAME: str = "reactions.jsonl"
 TAB_SEPARATOR: str = "\t"
+NEWLINE_SEPARATOR: str = "\n"
 DOUBLE_NEWLINE_SEPARATOR: str = "\n\n"
 COMMA_SEPARATOR: str = ","
 COMMA_SPACE_SEPARATOR: str = ", "
@@ -175,3 +177,72 @@ ALL_EXCLUDED_PREFIXES: tuple[str, ...] = (
 )
 MAX_PROMPT_BODY_LINES: int = 4
 MIN_LOG_ENTRY_FIELDS: int = 5
+
+PUBLISHED_DIGESTS_FILENAME: str = "published_digests.json"
+PR_DRAFT_FILENAME_PREFIX: str = "pr-draft-"
+PR_BRANCH_PREFIX: str = "chore/nightly-trim-"
+DEFAULT_PR_BASE_BRANCH: str = "main"
+ALL_WINNERS_RELATIVE_PARTS: tuple[str, ...] = (
+    ".claude",
+    "hillclimb",
+    "nightly-training",
+    "winners",
+)
+ALL_PR_LIFECYCLE_SCRIPT_PARTS: tuple[str, ...] = (
+    ".agents",
+    "skills",
+    "pr-lifecycle",
+    "scripts",
+    "pull_request.py",
+)
+GITHUB_REPO_SLUG_RE: re.Pattern[str] = re.compile(
+    r"github\.com[:/](?P<slug>[^/]+/[^/]+?)(?:\.git)?$"
+)
+PUBLISH_STATUS_PUBLISHED: str = "published"
+PUBLISH_STATUS_HOLDOUT_REJECTED: str = "holdout_rejected"
+PUBLISH_STATUS_MATCHES_DEFAULT: str = "matches_default"
+PUBLISH_STATUS_ALREADY_PROCESSED: str = "already_processed"
+ALL_GIT_WORKTREE_ADD_PREFIX: tuple[str, ...] = ("git", "worktree", "add", "-B")
+ALL_GIT_WORKTREE_REMOVE_PREFIX: tuple[str, ...] = (
+    "git",
+    "worktree",
+    "remove",
+    "--force",
+)
+ALL_GIT_PUSH_PREFIX: tuple[str, ...] = ("git", "push", "-u", "origin")
+ALL_GIT_ORIGIN_URL_CMD: tuple[str, ...] = ("git", "remote", "get-url", "origin")
+GAIN_DISPLAY_DECIMALS: int = 2
+HOLDOUT_PUBLISH_DIRNAME: str = "holdout-publish"
+HOLDOUT_REPORT_FILENAME: str = "holdout_report.json"
+REMOVAL_KEY_HOOKS: str = "removed_hooks"
+REMOVAL_KEY_RULES: str = "removed_rules"
+REMOVAL_KEY_SKILLS: str = "removed_skills"
+REMOVAL_KEY_PLUGINS: str = "removed_plugins"
+ALL_REMOVAL_LABELS: tuple[tuple[str, str], ...] = (
+    (REMOVAL_KEY_HOOKS, "Removed hooks"),
+    (REMOVAL_KEY_RULES, "Removed rules"),
+    (REMOVAL_KEY_SKILLS, "Removed skills"),
+    (REMOVAL_KEY_PLUGINS, "Removed plugins"),
+)
+ALL_REMOVAL_NOUNS: tuple[tuple[str, str, str], ...] = (
+    (REMOVAL_KEY_HOOKS, "hook", "hooks"),
+    (REMOVAL_KEY_RULES, "rule", "rules"),
+    (REMOVAL_KEY_SKILLS, "skill", "skills"),
+    (REMOVAL_KEY_PLUGINS, "plugin", "plugins"),
+)
+CHANGE_KEY_MODEL: str = "model_change"
+CHANGE_KEY_EFFORT: str = "effort_change"
+CHANGE_KEY_MCP: str = "mcp_change"
+CHANGE_KEY_TOOLS: str = "tools_change"
+ALL_SETTING_CHANGE_PHRASES: tuple[tuple[str, str], ...] = (
+    (CHANGE_KEY_MODEL, "model selection"),
+    (CHANGE_KEY_EFFORT, "reasoning effort"),
+    (CHANGE_KEY_MCP, "tool server configuration"),
+    (CHANGE_KEY_TOOLS, "built-in tool list"),
+)
+ALL_SETTING_CHANGE_LABELS: tuple[tuple[str, str], ...] = (
+    (CHANGE_KEY_MODEL, "Model"),
+    (CHANGE_KEY_EFFORT, "Reasoning effort"),
+    (CHANGE_KEY_MCP, "Tool servers"),
+    (CHANGE_KEY_TOOLS, "Built-in tools"),
+)

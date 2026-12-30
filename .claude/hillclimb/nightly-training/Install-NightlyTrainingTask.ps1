@@ -6,6 +6,8 @@ param(
     [Parameter(ParameterSetName = 'Install')] [int]$PairsPerVerdict = 200,
     [Parameter(ParameterSetName = 'Install')] [int]$MaxVerdicts = 2,
     [Parameter(ParameterSetName = 'Install')] [decimal]$MaxSpendPerAccountUsd = 2.00,
+    [Parameter(ParameterSetName = 'Install')] [string]$HoldoutVaultDir = '',
+    [Parameter(ParameterSetName = 'Install')] [decimal]$PublishMinGain = 1.10,
     [Parameter(ParameterSetName = 'Install')] [string]$DockerImage = '',
     [Parameter(ParameterSetName = 'Status', Mandatory = $true)] [switch]$Status,
     [Parameter(ParameterSetName = 'Remove', Mandatory = $true)] [switch]$Remove,
@@ -115,6 +117,12 @@ $BrokerScript = Join-Path $RepoRoot 'packages\claude-dev-env\scripts\account_bro
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 
 $SpendCapText = $MaxSpendPerAccountUsd.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+$PublishMinGainText = $PublishMinGain.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+$ResolvedHoldoutVaultDir = if ([string]::IsNullOrWhiteSpace($HoldoutVaultDir)) {
+    Join-Path $DataDir 'sealed-tasks\holdout_vault'
+} else {
+    $HoldoutVaultDir
+}
 $Tokens = @(
     '--headless', $PythonPath, $NightlyScript,
     '--repo-root', $RepoRoot,
@@ -123,7 +131,10 @@ $Tokens = @(
     '--state-dir', $StateDir,
     '--pairs-per-verdict', [string]$PairsPerVerdict,
     '--max-verdicts', [string]$MaxVerdicts,
-    '--max-spend-per-account-usd', $SpendCapText
+    '--max-spend-per-account-usd', $SpendCapText,
+    '--auto-publish',
+    '--holdout-vault-dir', $ResolvedHoldoutVaultDir,
+    '--publish-min-gain', $PublishMinGainText
 )
 if (-not [string]::IsNullOrWhiteSpace($DockerImage)) { $Tokens += '--docker-image', $DockerImage }
 $Tokens += '--account-broker', $BrokerScript

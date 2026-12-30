@@ -6,9 +6,11 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from auto_publish import maybe_publish_winner
 from config.nightly_training_constants import (
     ALL_VALID_REASONING_EFFORTS,
     DEFAULT_MAX_SPEND_PER_ACCOUNT_USD,
@@ -16,6 +18,7 @@ from config.nightly_training_constants import (
     DEFAULT_MIN_GAIN_RATIO,
     DEFAULT_MIN_PAIRS,
     DEFAULT_PAIRS_PER_VERDICT,
+    DEFAULT_PUBLISH_MIN_GAIN,
     MODEL_OPUS,
     PAIR_ALTERNATION_MODULUS,
     PAUSE_FILENAME,
@@ -503,6 +506,117 @@ def _format_session_summary(
     }
 
 
+@dataclass(frozen=True)
+class _AutoPublishOptions:
+    is_enabled: bool
+    holdout_vault_dir: Path | None
+    publish_min_gain: Decimal
+    is_dry_run: bool
+    holdout_executor: TaskExecutor | None
+
+
+@dataclass(frozen=True)
+class _VerdictBudget:
+    pairs_per_verdict: int
+    min_pairs: int
+    max_verdicts: int
+    min_gain_ratio: Decimal
+    max_spend_per_account_usd: Decimal | None
+    max_total_spend_usd: Decimal | None
+
+
+def _find_winning_verdict(
+    all_verdicts_run: Sequence[dict[str, object]], incumbent_name: str
+) -> dict[str, object] | None:
+    for each_verdict in reversed(all_verdicts_run):
+        if (
+            each_verdict.get("verdict") == "keep"
+            and each_verdict.get("candidate_name") == incumbent_name
+        ):
+            return each_verdict
+    return None
+
+
+def _maybe_run_auto_publish(
+    repo_root: Path,
+    state_dir: Path,
+    incumbent: SetupConfig,
+    default_baseline: SetupConfig,
+    executor: TaskExecutor,
+    publish_opts: _AutoPublishOptions,
+    all_verdicts_run: Sequence[dict[str, object]],
+    *,
+    is_paused_session: bool,
+) -> dict[str, object] | None:
+    if (
+        not publish_opts.is_enabled
+        or publish_opts.holdout_vault_dir is None
+        or is_paused_session
+        or incumbent.config_digest == default_baseline.config_digest
+    ):
+        return None
+    try:
+        return maybe_publish_winner(
+            repo_root,
+            state_dir,
+            incumbent,
+            publish_opts.holdout_vault_dir,
+            publish_opts.holdout_executor or executor,
+            publish_min_gain=publish_opts.publish_min_gain,
+            is_dry_run=publish_opts.is_dry_run,
+            all_train_verdict=_find_winning_verdict(all_verdicts_run, incumbent.name),
+        )
+    except QuotaExhaustedError:
+        append_decision_row(
+            state_dir / "decision.tsv",
+            "auto-publish",
+            f"paused holdout check for {incumbent.name} due to account quota",
+            "stop cleanly and resume holdout verification on next nightly window",
+            "holdout_trials.jsonl",
+            "paused-quota",
+        )
+        return {
+            "published": False,
+            "paused_for_quota": True,
+            "reason": "quota_exhausted",
+            "setup_digest": incumbent.config_digest,
+        }
+
+
+def _run_unpaused_session(
+    repo_root: Path,
+    train_tasks_dir: Path,
+    state_dir: Path,
+    incumbent: SetupConfig,
+    default_baseline: SetupConfig,
+    executor: TaskExecutor,
+    budget: _VerdictBudget,
+    publish_opts: _AutoPublishOptions,
+) -> dict[str, object]:
+    bare_baseline = bare_install_setup(
+        model=default_baseline.model, reasoning_effort=default_baseline.reasoning_effort
+    )
+    tasks = load_train_tasks(train_tasks_dir, limit=budget.pairs_per_verdict)
+    incumbent, verdicts_run, spend, paused_q, paused_b = _run_session_verdicts(
+        tasks, incumbent, default_baseline, bare_baseline,
+        _load_tested_digests(state_dir, incumbent), state_dir, executor,
+        min_pairs=budget.min_pairs, max_verdicts=budget.max_verdicts,
+        min_gain_ratio=budget.min_gain_ratio,
+        max_spend_per_account_usd=budget.max_spend_per_account_usd,
+        max_total_spend_usd=budget.max_total_spend_usd,
+    )
+    summary = _format_session_summary(
+        incumbent, verdicts_run, spend, is_paused_quota=paused_q, is_paused_budget=paused_b
+    )
+    publish_summary = _maybe_run_auto_publish(
+        repo_root, state_dir, incumbent, default_baseline, executor,
+        publish_opts, verdicts_run, is_paused_session=paused_q or paused_b,
+    )
+    if publish_summary is not None:
+        summary["publish"] = publish_summary
+    return summary
+
+
 def run_nightly_session(
     repo_root: Path,
     train_tasks_dir: Path,
@@ -517,6 +631,11 @@ def run_nightly_session(
     max_total_spend_usd: Decimal | None = None,
     model: str = MODEL_OPUS,
     reasoning_effort: ReasoningEffort = "high",
+    is_auto_publish: bool = False,
+    holdout_vault_dir: Path | None = None,
+    publish_min_gain: Decimal = DEFAULT_PUBLISH_MIN_GAIN,
+    is_dry_run_publish: bool = False,
+    holdout_executor: TaskExecutor | None = None,
 ) -> dict[str, object]:
     """Execute one quota-bounded nightly training session and persist incumbent state.
 
@@ -533,47 +652,40 @@ def run_nightly_session(
         max_total_spend_usd: Optional total session spend cap in USD.
         model: Baseline model identifier.
         reasoning_effort: Baseline reasoning effort level.
+        is_auto_publish: When True, verify winning incumbents on holdout and publish.
+        holdout_vault_dir: Separate sealed holdout vault directory for auto-publish.
+        publish_min_gain: Minimum holdout efficiency multiple required to publish.
+        is_dry_run_publish: When True, write the pull request draft locally only.
+        holdout_executor: Optional TaskExecutor bound to ``holdout_vault_dir``.
 
     Returns:
-        Session summary dictionary with incumbent info, verdicts, and pause flags.
+        Session summary dictionary with incumbent info, verdicts, pause flags, and optional publish summary.
     """
     state_dir.mkdir(parents=True, exist_ok=True)
     default_baseline = current_default_setup(
         repo_root, model=model, reasoning_effort=reasoning_effort
     )
-    bare_baseline = bare_install_setup(
-        model=default_baseline.model,
-        reasoning_effort=default_baseline.reasoning_effort,
-    )
     incumbent = _load_or_init_incumbent(state_dir, default_baseline)
     pause_state = read_pause_state(state_dir)
     if pause_state is not None:
         return _paused_session_summary(state_dir, incumbent, pause_state["reason"])
-
-    tasks = load_train_tasks(train_tasks_dir, limit=pairs_per_verdict)
-    tested_digests = _load_tested_digests(state_dir, incumbent)
-    incumbent, verdicts_run, spend_by_account, paused_quota, paused_budget = (
-        _run_session_verdicts(
-            tasks,
-            incumbent,
-            default_baseline,
-            bare_baseline,
-            tested_digests,
-            state_dir,
-            executor,
-            min_pairs=min_pairs,
-            max_verdicts=max_verdicts,
-            min_gain_ratio=min_gain_ratio,
-            max_spend_per_account_usd=max_spend_per_account_usd,
-            max_total_spend_usd=max_total_spend_usd,
-        )
+    budget = _VerdictBudget(
+        pairs_per_verdict=pairs_per_verdict,
+        min_pairs=min_pairs,
+        max_verdicts=max_verdicts,
+        min_gain_ratio=min_gain_ratio,
+        max_spend_per_account_usd=max_spend_per_account_usd,
+        max_total_spend_usd=max_total_spend_usd,
     )
-    return _format_session_summary(
-        incumbent,
-        verdicts_run,
-        spend_by_account,
-        is_paused_quota=paused_quota,
-        is_paused_budget=paused_budget,
+    publish_opts = _AutoPublishOptions(
+        is_enabled=is_auto_publish,
+        holdout_vault_dir=holdout_vault_dir,
+        publish_min_gain=publish_min_gain,
+        is_dry_run=is_dry_run_publish,
+        holdout_executor=holdout_executor,
+    )
+    return _run_unpaused_session(
+        repo_root, train_tasks_dir, state_dir, incumbent, default_baseline, executor, budget, publish_opts
     )
 
 
@@ -615,6 +727,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_SPEND_PER_ACCOUNT_USD,
     )
     parser.add_argument("--max-total-spend-usd", type=Decimal, default=None)
+    parser.add_argument("--auto-publish", action="store_true")
+    parser.add_argument("--holdout-vault-dir", type=Path, default=None)
+    parser.add_argument(
+        "--publish-min-gain", type=Decimal, default=DEFAULT_PUBLISH_MIN_GAIN
+    )
+    parser.add_argument("--dry-run-publish", action="store_true")
     return parser
 
 
@@ -668,6 +786,16 @@ def _execute_training_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
             max_spend_per_account_usd=parsed_args.max_spend_per_account_usd,
             max_total_spend_usd=parsed_args.max_total_spend_usd,
         )
+    holdout_executor = (
+        ClaudeCodeExecutor(
+            parsed_args.repo_root,
+            parsed_args.holdout_vault_dir,
+            docker_image=parsed_args.docker_image,
+            account_broker_script=parsed_args.account_broker,
+        )
+        if parsed_args.auto_publish and parsed_args.holdout_vault_dir is not None
+        else None
+    )
     return run_nightly_session(
         parsed_args.repo_root,
         parsed_args.train_tasks_dir,
@@ -680,6 +808,11 @@ def _execute_training_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
         max_total_spend_usd=parsed_args.max_total_spend_usd,
         model=run_model,
         reasoning_effort=run_effort,
+        is_auto_publish=parsed_args.auto_publish,
+        holdout_vault_dir=parsed_args.holdout_vault_dir,
+        publish_min_gain=parsed_args.publish_min_gain,
+        is_dry_run_publish=parsed_args.dry_run_publish,
+        holdout_executor=holdout_executor,
     )
 
 
