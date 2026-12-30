@@ -20,6 +20,7 @@ OTHER_BASE_REASON_TEMPLATE = (
     "This pull request targets {base}, and each pull request targets main."
     " Merge {base} first, then base this one on the updated main."
     " When that cannot work, add one line to the body, `Base is not main because <reason>`."
+    " A stack also says `Slice <k> of <n> of <plan link>: <scope>`."
     " Write a body file in an earlier call and pass its literal path."
 )
 UNMEASURED_REASON = (
@@ -31,6 +32,23 @@ UNMEASURED_REASON = (
     " When the pull request is over 400 lines on purpose, add one line to the body,"
     " `Over 400 lines because <reason>`. Write a body file in an earlier call and pass its literal path."
 )
+SLICE_LINE_PATTERN = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?\**slice[ \t]+\d+[ \t]+of[ \t]+(?P<count>[2-9]\d*|1\d+)\b", re.IGNORECASE | re.MULTILINE
+)
+UNCLEANED_STACK_REASON_TEMPLATE = (
+    "{head} is one of {count} pull requests in a stack, and no combined cleanup covers it."
+    " Before the first one opens, merge every branch of the stack into one combined branch on origin/main,"
+    " run /cleanup there, and write its record with"
+    " `python3 ~/.claude/hooks/git-hooks/cleanup_push_gate.py write-record`."
+    " Put each fix on the branch it belongs to, then run"
+    " `python3 ~/.claude/hooks/git-hooks/stack_cleanup.py record --combined <combined branch> <every branch>`."
+)
+UNREAD_HEAD_REASON = (
+    "The body names a stack slice, and the check cannot read a head written as a shell variable."
+    " Write the branch name in the command."
+)
+FOLD_START = "<details"
+ALL_STACK_CHECK_WORDS = ("check", "--count")
 HEAD_OWNER_SEPARATOR = ":"
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
 ALL_TOP_FOLDER_WORDS = ("git", "rev-parse", "--show-toplevel")
