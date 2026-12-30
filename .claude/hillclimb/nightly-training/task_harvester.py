@@ -239,15 +239,30 @@ def _extract_commit_patches(
         ).splitlines()
         if line.strip()
     ]
+    live_changed = [
+        line.strip()
+        for line in _git(
+            repo_root,
+            "diff",
+            "--name-only",
+            "--diff-filter=ACMR",
+            base_commit,
+            fix_commit,
+        ).splitlines()
+        if line.strip()
+    ]
     test_files = tuple(
         sorted(each_path for each_path in changed if is_test_path(each_path))
+    )
+    runnable_test_files = tuple(
+        sorted(each_path for each_path in live_changed if is_test_path(each_path))
     )
     prod_files = tuple(
         sorted(each_path for each_path in changed if is_production_code_path(each_path))
     )
-    if not test_files or not prod_files:
+    if not test_files or not runnable_test_files or not prod_files:
         return None
-    runner, test_commands = infer_test_commands(test_files)
+    runner, test_commands = infer_test_commands(runnable_test_files)
     if not test_commands:
         return None
     test_patch = _git(

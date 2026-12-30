@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 
 from config.nightly_training_constants import (
@@ -45,6 +47,13 @@ def _run_git_capture(
     )
 
 
+def _clear_readonly_and_retry(
+    func: Callable[[str], object], path: str, _exc: BaseException
+) -> None:
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def materialize_clean_workspace(
     repo_root: Path, base_commit: str, dest_dir: Path, *, is_git_init: bool = True
 ) -> Path:
@@ -63,7 +72,7 @@ def materialize_clean_workspace(
         subprocess.CalledProcessError: When ``git archive`` or git setup fails.
     """
     if dest_dir.exists():
-        shutil.rmtree(dest_dir)
+        shutil.rmtree(dest_dir, onexc=_clear_readonly_and_retry)
     dest_dir.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(
         ["git", "archive", "--format=tar", base_commit],
