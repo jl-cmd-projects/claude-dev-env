@@ -2,7 +2,14 @@ package policy
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf8"
+)
+
+const (
+	maxParseDepth = 16
+	maxParseSteps = 2_000_000
 )
 
 type Segment struct {
@@ -16,23 +23,47 @@ type heredocSpec struct {
 	expand    bool
 }
 
-type splitResult struct {
-	groups []string
-	subs   []string
+type parseState struct {
+	steps    int
+	exceeded bool
+	subs     []string
+}
+
+func (s *parseState) tick() bool {
+	s.steps++
+	if s.steps > maxParseSteps {
+		s.exceeded = true
+		return false
+	}
+	return true
 }
 
 func ParseSegments(command string) []Segment {
-	return parseSegmentsDepth(command, 0)
+	segs, _ := ParseSegmentsChecked(command)
+	return segs
 }
 
-func parseSegmentsDepth(command string, depth int) []Segment {
-	if depth > 4 || strings.TrimSpace(command) == "" {
+func ParseSegmentsChecked(command string) ([]Segment, bool) {
+	st := &parseState{}
+	segs := parseSegmentsDepth(command, 0, st)
+	return segs, st.exceeded
+}
+
+func parseSegmentsDepth(command string, depth int, st *parseState) []Segment {
+	if st.exceeded || strings.TrimSpace(command) == "" {
 		return nil
 	}
-	res := splitCommandGroups(command)
+	if depth > maxParseDepth {
+		st.exceeded = true
+		return nil
+	}
+	groups, subs := splitCommandGroups(command, st)
 	var out []Segment
-	for _, group := range res.groups {
-		tokens := tokenizeGroup(group)
+	for _, group := range groups {
+		if st.exceeded {
+			break
+		}
+		tokens := tokenizeGroup(group, st)
 		if len(tokens) == 0 {
 			continue
 		}
@@ -41,11 +72,14 @@ func parseSegmentsDepth(command string, depth int) []Segment {
 			out = append(out, seg)
 		}
 		for _, sub := range nested {
-			out = append(out, parseSegmentsDepth(sub, depth+1)...)
+			out = append(out, parseSegmentsDepth(sub, depth+1, st)...)
 		}
 	}
-	for _, sub := range res.subs {
-		out = append(out, parseSegmentsDepth(sub, depth+1)...)
+	for _, sub := range subs {
+		if st.exceeded {
+			break
+		}
+		out = append(out, parseSegmentsDepth(sub, depth+1, st)...)
 	}
 	return out
 }
@@ -60,161 +94,161 @@ func isLineContinuation(s string, i int) int {
 	return 0
 }
 
-func isRedirAmp(command string, i int) bool {
-	if i > 0 && (command[i-1] == '>' || command[i-1] == '<') {
+func peekAfterContinuations(s string, i int) (byte, int, bool) {
+	for i < len(s) {
+		if skip := isLineContinuation(s, i); skip > 0 {
+			i += skip
+			continue
+		}
+		return s[i], i, true
+	}
+	return 0, i, false
+}
+
+func isWordBoundaryForComment(s string, i int, curLen int) bool {
+	if curLen == 0 || i == 0 {
+		return true
+	}
+	prev := s[i-1]
+	return prev == ' ' || prev == '\t' || prev == '\n' || prev == ';' || prev == '|' || prev == '&' || prev == '('
+}
+
+func isRedirAmp(command string, i int, prevEscaped bool) bool {
+	if !prevEscaped && i > 0 && (command[i-1] == '>' || command[i-1] == '<') {
 		return true
 	}
 	return i+1 < len(command) && command[i+1] == '>'
 }
 
-func parseHeredocSpec(command string, pos int) (heredocSpec, int, bool) {
-	i := pos
-	stripTabs := false
-	if i < len(command) && command[i] == '-' {
-		stripTabs = true
-		i++
+func isIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func isHexDigit(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+func decodeAnsiCEscape(s string, i int) (string, int) {
+	if i >= len(s) {
+		return "", i
 	}
-	for i < len(command) && (command[i] == ' ' || command[i] == '\t') {
-		i++
+	ch := s[i]
+	switch ch {
+	case 'a':
+		return "\a", i + 1
+	case 'b':
+		return "\b", i + 1
+	case 'e', 'E':
+		return "\x1b", i + 1
+	case 'f':
+		return "\f", i + 1
+	case 'n':
+		return "\n", i + 1
+	case 'r':
+		return "\r", i + 1
+	case 't':
+		return "\t", i + 1
+	case 'v':
+		return "\v", i + 1
+	case '\\', '\'', '"', '?':
+		return string(ch), i + 1
+	case 'x':
+		end := i + 1
+		for end < len(s) && end < i+3 && isHexDigit(s[end]) {
+			end++
+		}
+		if end == i+1 {
+			return `\x`, i + 1
+		}
+		val, err := strconv.ParseUint(s[i+1:end], 16, 8)
+		if err != nil {
+			return s[i:end], end
+		}
+		return string(byte(val)), end
+	case 'u', 'U':
+		maxDigits := 4
+		if ch == 'U' {
+			maxDigits = 8
+		}
+		end := i + 1
+		for end < len(s) && end < i+1+maxDigits && isHexDigit(s[end]) {
+			end++
+		}
+		if end == i+1 {
+			return `\` + string(ch), i + 1
+		}
+		val, err := strconv.ParseUint(s[i+1:end], 16, 32)
+		if err != nil || !utf8.ValidRune(rune(val)) {
+			return s[i:end], end
+		}
+		return string(rune(val)), end
+	case '0', '1', '2', '3', '4', '5', '6', '7':
+		end := i
+		for end < len(s) && end < i+3 && s[end] >= '0' && s[end] <= '7' {
+			end++
+		}
+		val, err := strconv.ParseUint(s[i:end], 8, 8)
+		if err != nil {
+			return s[i:end], end
+		}
+		return string(byte(val)), end
+	default:
+		return `\` + string(ch), i + 1
 	}
-	var delim strings.Builder
-	quoted := false
+}
+
+func isArithmeticParen(inner string) bool {
+	if !strings.HasPrefix(inner, "(") || !strings.HasSuffix(inner, ")") {
+		return false
+	}
+	depth := 0
 	inSingle := false
 	inDouble := false
-	inAnsi := false
 	escaped := false
-	for i < len(command) {
-		ch := command[i]
+	for i := 0; i < len(inner); i++ {
+		ch := inner[i]
 		if escaped {
-			delim.WriteByte(ch)
 			escaped = false
-			i++
 			continue
 		}
-		if inAnsi {
-			if ch == '\\' {
-				escaped = true
-				i++
-				continue
-			}
-			if ch == '\'' {
-				inAnsi = false
-				i++
-				continue
-			}
-			delim.WriteByte(ch)
-			i++
-			continue
-		}
-		if inSingle {
-			if ch == '\'' {
-				inSingle = false
-				i++
-				continue
-			}
-			delim.WriteByte(ch)
-			i++
-			continue
-		}
-		if inDouble {
-			if ch == '\\' && i+1 < len(command) {
-				escaped = true
-				i++
-				continue
-			}
-			if ch == '"' {
-				inDouble = false
-				i++
-				continue
-			}
-			delim.WriteByte(ch)
-			i++
-			continue
-		}
-		if ch == '\\' {
-			quoted = true
+		if !inSingle && ch == '\\' {
 			escaped = true
-			i++
 			continue
 		}
-		if ch == '$' && i+1 < len(command) && command[i+1] == '\'' {
-			quoted = true
-			inAnsi = true
-			i += 2
+		if !inDouble && ch == '\'' {
+			inSingle = !inSingle
 			continue
 		}
-		if ch == '\'' {
-			quoted = true
-			inSingle = true
-			i++
+		if !inSingle && ch == '"' {
+			inDouble = !inDouble
 			continue
 		}
-		if ch == '"' {
-			quoted = true
-			inDouble = true
-			i++
+		if inSingle || inDouble {
 			continue
 		}
-		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == ';' || ch == '|' || ch == '&' || ch == '<' || ch == '>' {
-			break
+		if ch == '(' {
+			depth++
+		} else if ch == ')' {
+			depth--
+			if depth == 0 {
+				return i == len(inner)-1
+			}
 		}
-		delim.WriteByte(ch)
-		i++
 	}
-	if delim.Len() == 0 {
-		return heredocSpec{}, pos, false
-	}
-	return heredocSpec{
-		delimiter: delim.String(),
-		stripTabs: stripTabs,
-		expand:    !quoted,
-	}, i, true
+	return false
 }
 
-func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *[]string) int {
-	i := start
-	for _, spec := range specs {
-		var body strings.Builder
-		for i < len(command) {
-			lineEnd := strings.IndexByte(command[i:], '\n')
-			var line string
-			var next int
-			if lineEnd < 0 {
-				line = command[i:]
-				next = len(command)
-			} else {
-				line = command[i : i+lineEnd]
-				next = i + lineEnd + 1
-			}
-			trimmed := strings.TrimSuffix(line, "\r")
-			check := trimmed
-			if spec.stripTabs {
-				check = strings.TrimLeft(check, "\t")
-			}
-			i = next
-			if check == spec.delimiter {
-				break
-			}
-			if spec.expand {
-				body.WriteString(trimmed)
-				body.WriteByte('\n')
-			}
-		}
-		if spec.expand && body.Len() > 0 {
-			*subs = append(*subs, extractSubstitutionsOnly(body.String())...)
-		}
-	}
-	return i
-}
-
-func extractParenSubstitution(command string, start int) (string, int, bool) {
-	i := start + 2
-	depth := 1
+func consumeBalancedArithmetic(command string, openIdx int, st *parseState) (int, bool) {
+	depth := 2
+	i := openIdx + 2
 	inSingle := false
 	inDouble := false
 	inAnsi := false
 	escaped := false
 	for i < len(command) {
+		if !st.tick() {
+			return len(command) - 1, false
+		}
 		ch := command[i]
 		if escaped {
 			escaped = false
@@ -248,10 +282,29 @@ func extractParenSubstitution(command string, start int) (string, int, bool) {
 			i++
 			continue
 		}
-		if !inDouble && ch == '$' && i+1 < len(command) && command[i+1] == '\'' {
-			inAnsi = true
-			i += 2
-			continue
+		if ch == '$' {
+			if nb, ni, ok := peekAfterContinuations(command, i+1); ok {
+				if nb == '(' {
+					if inner, end, found := extractParenSubstitution(command, ni, 0, st); found {
+						recordParenInner(inner, &st.subs, st)
+						i = end + 1
+						continue
+					}
+					return i, false
+				}
+				if !inDouble && nb == '\'' {
+					inAnsi = true
+					i = ni + 1
+					continue
+				}
+			}
+		}
+		if ch == '`' {
+			if inner, end, found := extractBacktickSubstitution(command, i, inDouble, st); found {
+				st.subs = append(st.subs, inner)
+				i = end + 1
+				continue
+			}
 		}
 		if !inDouble && ch == '\'' {
 			inSingle = true
@@ -269,23 +322,457 @@ func extractParenSubstitution(command string, start int) (string, int, bool) {
 			} else if ch == ')' {
 				depth--
 				if depth == 0 {
-					return command[start+2 : i], i, true
+					return i, true
 				}
 			}
 		}
 		i++
 	}
-	return "", start, false
+	return i, false
 }
 
-func extractBacktickSubstitution(command string, start int) (string, int, bool) {
+func recordParenInner(inner string, subs *[]string, st *parseState) {
+	if isArithmeticParen(inner) {
+		*subs = append(*subs, extractSubstitutionsOnly(inner[1:len(inner)-1], 0, st)...)
+		return
+	}
+	*subs = append(*subs, inner)
+}
+
+func parseHeredocSpec(command string, pos int) (heredocSpec, int, bool) {
+	i := pos
+	stripTabs := false
+	if i < len(command) && command[i] == '-' {
+		stripTabs = true
+		i++
+	}
+	for i < len(command) && (command[i] == ' ' || command[i] == '\t') {
+		i++
+	}
+	var delim strings.Builder
+	quoted := false
+	hasDelim := false
+	inSingle := false
+	inDouble := false
+	inAnsi := false
+	escaped := false
+	for i < len(command) {
+		ch := command[i]
+		if !inSingle && !inAnsi {
+			if skip := isLineContinuation(command, i); skip > 0 {
+				i += skip
+				continue
+			}
+		}
+		if escaped {
+			delim.WriteByte(ch)
+			hasDelim = true
+			escaped = false
+			i++
+			continue
+		}
+		if inAnsi {
+			if ch == '\\' {
+				decoded, next := decodeAnsiCEscape(command, i+1)
+				delim.WriteString(decoded)
+				hasDelim = true
+				i = next
+				continue
+			}
+			if ch == '\'' {
+				inAnsi = false
+				i++
+				continue
+			}
+			delim.WriteByte(ch)
+			hasDelim = true
+			i++
+			continue
+		}
+		if inSingle {
+			if ch == '\'' {
+				inSingle = false
+				i++
+				continue
+			}
+			delim.WriteByte(ch)
+			hasDelim = true
+			i++
+			continue
+		}
+		if inDouble {
+			if ch == '\\' && i+1 < len(command) {
+				next := command[i+1]
+				if next == '$' || next == '`' || next == '"' || next == '\\' {
+					delim.WriteByte(next)
+					hasDelim = true
+					i += 2
+					continue
+				}
+				delim.WriteByte('\\')
+				delim.WriteByte(next)
+				hasDelim = true
+				i += 2
+				continue
+			}
+			if ch == '"' {
+				inDouble = false
+				i++
+				continue
+			}
+			delim.WriteByte(ch)
+			hasDelim = true
+			i++
+			continue
+		}
+		if ch == '\\' {
+			quoted = true
+			escaped = true
+			hasDelim = true
+			i++
+			continue
+		}
+		if ch == '$' {
+			if nb, ni, ok := peekAfterContinuations(command, i+1); ok && (nb == '\'' || nb == '"') {
+				quoted = true
+				hasDelim = true
+				if nb == '\'' {
+					inAnsi = true
+				} else {
+					inDouble = true
+				}
+				i = ni + 1
+				continue
+			}
+		}
+		if ch == '\'' {
+			quoted = true
+			hasDelim = true
+			inSingle = true
+			i++
+			continue
+		}
+		if ch == '"' {
+			quoted = true
+			hasDelim = true
+			inDouble = true
+			i++
+			continue
+		}
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == ';' || ch == '|' || ch == '&' || ch == '<' || ch == '>' || ch == ')' || ch == '(' {
+			break
+		}
+		delim.WriteByte(ch)
+		hasDelim = true
+		i++
+	}
+	if !hasDelim {
+		return heredocSpec{}, pos, false
+	}
+	return heredocSpec{
+		delimiter: delim.String(),
+		stripTabs: stripTabs,
+		expand:    !quoted,
+	}, i, true
+}
+
+func consumeHeredocBodies(command string, start int, specs []heredocSpec, subs *[]string, st *parseState) int {
+	i := start
+	for _, spec := range specs {
+		var body strings.Builder
+		for i < len(command) {
+			if !st.tick() {
+				return len(command)
+			}
+			lineEnd := strings.IndexByte(command[i:], '\n')
+			var line string
+			var next int
+			if lineEnd < 0 {
+				line = command[i:]
+				next = len(command)
+			} else {
+				line = command[i : i+lineEnd]
+				next = i + lineEnd + 1
+			}
+			trimmed := strings.TrimSuffix(line, "\r")
+			check := trimmed
+			if spec.stripTabs {
+				check = strings.TrimLeft(check, "\t")
+			}
+			i = next
+			if check == spec.delimiter {
+				break
+			}
+			if spec.expand {
+				body.WriteString(trimmed)
+				body.WriteByte('\n')
+			}
+		}
+		if spec.expand && body.Len() > 0 {
+			*subs = append(*subs, extractSubstitutionsOnly(body.String(), 0, st)...)
+		}
+	}
+	return i
+}
+
+type caseFrame struct {
+	sawIn     bool
+	inPattern bool
+	inBody    bool
+}
+
+func readBareWord(s string, i int) (string, int) {
+	j := i
+	for j < len(s) && isIdentByte(s[j]) {
+		j++
+	}
+	return s[i:j], j
+}
+
+func extractParenSubstitution(command string, openIdx int, nestDepth int, st *parseState) (string, int, bool) {
+	if nestDepth > maxParseDepth {
+		st.exceeded = true
+		return "", openIdx, false
+	}
+	i := openIdx + 1
+	depth := 1
+	inSingle := false
+	inDouble := false
+	inAnsi := false
+	escaped := false
+	atCmdPos := true
+	var pending []heredocSpec
+	var cases []caseFrame
+	var innerSubs []string
+
+	for i < len(command) {
+		if !st.tick() {
+			return "", openIdx, false
+		}
+		ch := command[i]
+		if escaped {
+			escaped = false
+			i++
+			continue
+		}
+		if !inSingle && !inAnsi {
+			if skip := isLineContinuation(command, i); skip > 0 {
+				i += skip
+				continue
+			}
+		}
+		if inAnsi {
+			if ch == '\\' {
+				escaped = true
+			} else if ch == '\'' {
+				inAnsi = false
+			}
+			i++
+			continue
+		}
+		if inSingle {
+			if ch == '\'' {
+				inSingle = false
+			}
+			i++
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			atCmdPos = false
+			i++
+			continue
+		}
+		if ch == '$' {
+			if nb, ni, ok := peekAfterContinuations(command, i+1); ok {
+				if nb == '(' {
+					if nested, end, found := extractParenSubstitution(command, ni, nestDepth+1, st); found {
+						i = end + 1
+						_ = nested
+						atCmdPos = false
+						continue
+					}
+					return "", openIdx, false
+				}
+				if !inDouble && nb == '\'' {
+					inAnsi = true
+					atCmdPos = false
+					i = ni + 1
+					continue
+				}
+			}
+		}
+		if ch == '`' {
+			if _, end, found := extractBacktickSubstitution(command, i, inDouble, st); found {
+				i = end + 1
+				atCmdPos = false
+				continue
+			}
+			return "", openIdx, false
+		}
+		if !inDouble && ch == '\'' {
+			inSingle = true
+			atCmdPos = false
+			i++
+			continue
+		}
+		if ch == '"' {
+			inDouble = !inDouble
+			atCmdPos = false
+			i++
+			continue
+		}
+		if inDouble {
+			i++
+			continue
+		}
+		if ch == '#' && isWordBoundaryForComment(command, i, i-(openIdx+1)) {
+			for i < len(command) && command[i] != '\n' {
+				i++
+			}
+			if len(pending) > 0 && i < len(command) && command[i] == '\n' {
+				i = consumeHeredocBodies(command, i+1, pending, &innerSubs, st)
+				pending = nil
+				atCmdPos = true
+				continue
+			}
+			continue
+		}
+		if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
+			if i+2 < len(command) && command[i+2] == '<' {
+				i += 3
+				continue
+			}
+			if spec, end, ok := parseHeredocSpec(command, i+2); ok {
+				pending = append(pending, spec)
+				i = end
+				atCmdPos = false
+				continue
+			}
+		}
+		if ch == '\n' {
+			if len(pending) > 0 {
+				i = consumeHeredocBodies(command, i+1, pending, &innerSubs, st)
+				pending = nil
+				atCmdPos = true
+				continue
+			}
+			atCmdPos = true
+			i++
+			continue
+		}
+		if ch == ';' {
+			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && command[i+1] == ';' {
+				top := &cases[len(cases)-1]
+				top.inBody = false
+				top.inPattern = true
+				i += 2
+				if i < len(command) && command[i] == '&' {
+					i++
+				}
+				atCmdPos = true
+				continue
+			}
+			if len(cases) > 0 && cases[len(cases)-1].inBody && i+1 < len(command) && command[i+1] == '&' {
+				top := &cases[len(cases)-1]
+				top.inBody = false
+				top.inPattern = true
+				i += 2
+				atCmdPos = true
+				continue
+			}
+			atCmdPos = true
+			i++
+			continue
+		}
+		if ch == '|' || ch == '&' {
+			if !isRedirAmp(command, i, false) {
+				atCmdPos = true
+			}
+			i++
+			continue
+		}
+		if ch == ' ' || ch == '\t' || ch == '\r' {
+			i++
+			continue
+		}
+		if isIdentByte(ch) {
+			word, end := readBareWord(command, i)
+			if len(cases) > 0 {
+				top := &cases[len(cases)-1]
+				if !top.sawIn && word == "in" {
+					top.sawIn = true
+					top.inPattern = true
+					atCmdPos = false
+					i = end
+					continue
+				}
+				if top.sawIn && word == "esac" && (top.inPattern || atCmdPos) {
+					cases = cases[:len(cases)-1]
+					atCmdPos = false
+					i = end
+					continue
+				}
+			}
+			if atCmdPos && word == "case" {
+				cases = append(cases, caseFrame{})
+				atCmdPos = false
+				i = end
+				continue
+			}
+			if atCmdPos && (word == "if" || word == "then" || word == "else" || word == "elif" || word == "while" || word == "until" || word == "do" || word == "time") {
+				atCmdPos = true
+				i = end
+				continue
+			}
+			atCmdPos = false
+			i = end
+			continue
+		}
+		if ch == '(' {
+			if len(cases) > 0 && cases[len(cases)-1].inPattern {
+				i++
+				continue
+			}
+			depth++
+			atCmdPos = true
+			i++
+			continue
+		}
+		if ch == ')' {
+			if len(cases) > 0 && cases[len(cases)-1].inPattern {
+				top := &cases[len(cases)-1]
+				top.inPattern = false
+				top.inBody = true
+				atCmdPos = true
+				i++
+				continue
+			}
+			depth--
+			if depth == 0 {
+				return command[openIdx+1 : i], i, true
+			}
+			atCmdPos = false
+			i++
+			continue
+		}
+		atCmdPos = false
+		i++
+	}
+	return "", openIdx, false
+}
+
+func extractBacktickSubstitution(command string, start int, inDouble bool, st *parseState) (string, int, bool) {
 	var inner strings.Builder
 	i := start + 1
 	for i < len(command) {
+		if !st.tick() {
+			return "", start, false
+		}
 		ch := command[i]
 		if ch == '\\' && i+1 < len(command) {
 			next := command[i+1]
-			if next == '`' || next == '\\' || next == '$' {
+			if next == '`' || next == '\\' || next == '$' || (inDouble && next == '"') {
 				inner.WriteByte(next)
 				i += 2
 				continue
@@ -304,26 +791,43 @@ func extractBacktickSubstitution(command string, start int) (string, int, bool) 
 	return "", start, false
 }
 
-func extractSubstitutionsOnly(text string) []string {
+func extractSubstitutionsOnly(text string, depth int, st *parseState) []string {
+	if st.exceeded {
+		return nil
+	}
+	if depth > maxParseDepth {
+		st.exceeded = true
+		return nil
+	}
 	var subs []string
 	for i := 0; i < len(text); i++ {
+		if !st.tick() {
+			return subs
+		}
+		if skip := isLineContinuation(text, i); skip > 0 {
+			i += skip - 1
+			continue
+		}
 		if text[i] == '\\' && i+1 < len(text) {
 			i++
 			continue
 		}
-		if text[i] == '$' && i+1 < len(text) && text[i+1] == '(' {
-			if inner, end, ok := extractParenSubstitution(text, i); ok {
-				if strings.HasPrefix(inner, "(") && strings.HasSuffix(inner, ")") {
-					subs = append(subs, extractSubstitutionsOnly(inner[1:len(inner)-1])...)
-				} else {
-					subs = append(subs, inner)
+		if text[i] == '$' {
+			if nb, ni, ok := peekAfterContinuations(text, i+1); ok && nb == '(' {
+				if inner, end, found := extractParenSubstitution(text, ni, depth, st); found {
+					if isArithmeticParen(inner) {
+						subs = append(subs, extractSubstitutionsOnly(inner[1:len(inner)-1], depth+1, st)...)
+					} else {
+						subs = append(subs, inner)
+					}
+					i = end
+					continue
 				}
-				i = end
-				continue
+				return subs
 			}
 		}
 		if text[i] == '`' {
-			if inner, end, ok := extractBacktickSubstitution(text, i); ok {
+			if inner, end, found := extractBacktickSubstitution(text, i, false, st); found {
 				subs = append(subs, inner)
 				i = end
 				continue
@@ -333,33 +837,41 @@ func extractSubstitutionsOnly(text string) []string {
 	return subs
 }
 
-func splitCommandGroups(command string) splitResult {
-	var res splitResult
+func splitCommandGroups(command string, st *parseState) ([]string, []string) {
+	var groups []string
+	var subs []string
 	var cur strings.Builder
 	var pending []heredocSpec
 	inSingle := false
 	inDouble := false
 	inAnsi := false
 	escaped := false
+	prevEscaped := false
+	parenScanExhausted := false
 
 	flush := func() {
 		s := strings.TrimSpace(cur.String())
 		if s != "" {
-			res.groups = append(res.groups, s)
+			groups = append(groups, s)
 		}
 		cur.Reset()
 	}
 
 	for i := 0; i < len(command); i++ {
+		if !st.tick() {
+			break
+		}
 		ch := command[i]
 		if escaped {
 			cur.WriteByte(ch)
 			escaped = false
+			prevEscaped = true
 			continue
 		}
 		if !inSingle && !inAnsi {
 			if skip := isLineContinuation(command, i); skip > 0 {
 				i += skip - 1
+				prevEscaped = false
 				continue
 			}
 		}
@@ -367,118 +879,162 @@ func splitCommandGroups(command string) splitResult {
 			if ch == '\\' {
 				cur.WriteByte(ch)
 				escaped = true
+				prevEscaped = false
 				continue
 			}
 			if ch == '\'' {
 				inAnsi = false
 			}
 			cur.WriteByte(ch)
+			prevEscaped = false
 			continue
 		}
 		if !inSingle && ch == '\\' {
 			cur.WriteByte(ch)
 			escaped = true
+			prevEscaped = false
 			continue
 		}
-		if !inSingle && ch == '$' && i+1 < len(command) && command[i+1] == '(' {
-			if inner, end, ok := extractParenSubstitution(command, i); ok {
-				if strings.HasPrefix(inner, "(") && strings.HasSuffix(inner, ")") {
-					res.subs = append(res.subs, extractSubstitutionsOnly(inner[1:len(inner)-1])...)
-				} else {
-					res.subs = append(res.subs, inner)
+		if !inSingle && ch == '$' {
+			if nb, ni, ok := peekAfterContinuations(command, i+1); ok {
+				if nb == '(' && !parenScanExhausted {
+					if inner, end, found := extractParenSubstitution(command, ni, 0, st); found {
+						recordParenInner(inner, &subs, st)
+						cur.WriteString(command[i : end+1])
+						i = end
+						prevEscaped = false
+						continue
+					}
+					parenScanExhausted = true
 				}
-				cur.WriteString(command[i : end+1])
-				i = end
-				continue
+				if !inDouble && (nb == '\'' || nb == '"') {
+					if nb == '\'' {
+						inAnsi = true
+						cur.WriteString("$'")
+					} else {
+						inDouble = true
+						cur.WriteString(`$"`)
+					}
+					i = ni
+					prevEscaped = false
+					continue
+				}
 			}
 		}
 		if !inSingle && ch == '`' {
-			if inner, end, ok := extractBacktickSubstitution(command, i); ok {
-				res.subs = append(res.subs, inner)
+			if inner, end, found := extractBacktickSubstitution(command, i, inDouble, st); found {
+				subs = append(subs, inner)
 				cur.WriteString(command[i : end+1])
 				i = end
+				prevEscaped = false
 				continue
 			}
-		}
-		if !inSingle && !inDouble && ch == '$' && i+1 < len(command) && command[i+1] == '\'' {
-			inAnsi = true
-			cur.WriteString("$'")
-			i++
-			continue
 		}
 		if !inDouble && ch == '\'' {
 			inSingle = !inSingle
 			cur.WriteByte(ch)
+			prevEscaped = false
 			continue
 		}
 		if !inSingle && ch == '"' {
 			inDouble = !inDouble
 			cur.WriteByte(ch)
+			prevEscaped = false
 			continue
 		}
 		if !inSingle && !inDouble {
-			if ch == '#' && (cur.Len() == 0 || command[i-1] == ' ' || command[i-1] == '\t') {
+			if ch == '#' && isWordBoundaryForComment(command, i, cur.Len()) {
 				for i < len(command) && command[i] != '\n' {
 					i++
 				}
 				flush()
 				if len(pending) > 0 && i < len(command) && command[i] == '\n' {
-					next := consumeHeredocBodies(command, i+1, pending, &res.subs)
+					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
 					pending = nil
 					i = next - 1
 				}
+				prevEscaped = false
 				continue
+			}
+			if ch == '(' && i+1 < len(command) && command[i+1] == '(' {
+				before := len(st.subs)
+				if end, found := consumeBalancedArithmetic(command, i, st); found {
+					if len(st.subs) > before {
+						subs = append(subs, st.subs[before:]...)
+						st.subs = st.subs[:before]
+					}
+					flush()
+					i = end
+					prevEscaped = false
+					continue
+				}
 			}
 			if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
 				if i+2 < len(command) && command[i+2] == '<' {
 					cur.WriteString("<<<")
 					i += 2
+					prevEscaped = false
 					continue
 				}
 				if spec, end, ok := parseHeredocSpec(command, i+2); ok {
 					pending = append(pending, spec)
 					cur.WriteString(command[i:end])
 					i = end - 1
+					prevEscaped = false
 					continue
 				}
 			}
 			if ch == '\n' {
 				flush()
 				if len(pending) > 0 {
-					next := consumeHeredocBodies(command, i+1, pending, &res.subs)
+					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
 					pending = nil
 					i = next - 1
 				}
+				prevEscaped = false
 				continue
 			}
-			if ch == ';' || ch == '|' {
+			if ch == ';' || ch == '|' || ch == '(' || ch == ')' {
 				flush()
 				if ch == '|' && i+1 < len(command) && command[i+1] == '|' {
 					i++
 				}
+				prevEscaped = false
+				continue
+			}
+			if ch == '{' && strings.TrimSpace(cur.String()) == "" {
+				prevEscaped = false
+				continue
+			}
+			if ch == '}' && strings.TrimSpace(cur.String()) == "" {
+				prevEscaped = false
 				continue
 			}
 			if ch == '&' {
 				if i+1 < len(command) && command[i+1] == '&' {
 					flush()
 					i++
+					prevEscaped = false
 					continue
 				}
-				if isRedirAmp(command, i) {
+				if isRedirAmp(command, i, prevEscaped) {
 					cur.WriteByte(ch)
+					prevEscaped = false
 					continue
 				}
 				flush()
+				prevEscaped = false
 				continue
 			}
 		}
 		cur.WriteByte(ch)
+		prevEscaped = false
 	}
 	flush()
-	return res
+	return groups, subs
 }
 
-func tokenizeGroup(group string) []string {
+func tokenizeGroup(group string, st *parseState) []string {
 	var tokens []string
 	var cur strings.Builder
 	inSingle := false
@@ -496,6 +1052,9 @@ func tokenizeGroup(group string) []string {
 	}
 
 	for i := 0; i < len(group); i++ {
+		if !st.tick() {
+			break
+		}
 		ch := group[i]
 		if escaped {
 			cur.WriteByte(ch)
@@ -511,8 +1070,10 @@ func tokenizeGroup(group string) []string {
 		}
 		if inAnsi {
 			if ch == '\\' {
-				escaped = true
+				decoded, next := decodeAnsiCEscape(group, i+1)
+				cur.WriteString(decoded)
 				hasToken = true
+				i = next - 1
 				continue
 			}
 			if ch == '\'' {
@@ -529,11 +1090,17 @@ func tokenizeGroup(group string) []string {
 			hasToken = true
 			continue
 		}
-		if !inSingle && !inDouble && ch == '$' && i+1 < len(group) && group[i+1] == '\'' {
-			inAnsi = true
-			hasToken = true
-			i++
-			continue
+		if !inSingle && !inDouble && ch == '$' {
+			if nb, ni, ok := peekAfterContinuations(group, i+1); ok && (nb == '\'' || nb == '"') {
+				if nb == '\'' {
+					inAnsi = true
+				} else {
+					inDouble = true
+				}
+				hasToken = true
+				i = ni
+				continue
+			}
 		}
 		if !inDouble && ch == '\'' {
 			inSingle = !inSingle
@@ -572,7 +1139,7 @@ func isEnvAssign(tok string) bool {
 	}
 	for i := 0; i < eq; i++ {
 		c := tok[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+		if !isIdentByte(c) {
 			return false
 		}
 	}

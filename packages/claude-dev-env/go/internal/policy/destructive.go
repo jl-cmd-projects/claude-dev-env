@@ -13,7 +13,14 @@ type Verdict struct {
 }
 
 func CheckShellCommand(command string) Verdict {
-	segments := ParseSegments(command)
+	segments, exceeded := ParseSegmentsChecked(command)
+	if exceeded {
+		return Verdict{
+			Blocked: true,
+			Rule:    "parse_limit",
+			Reason:  "Blocked command that exceeded shell parser nesting or step limit",
+		}
+	}
 	homeDir, _ := os.UserHomeDir()
 	normHome := normalizeTargetPath(homeDir)
 
