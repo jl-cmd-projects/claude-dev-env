@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.238.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.2...claude-dev-env-v8.238.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **hooks:** harden shell parser for redirections, heredocs, and substitutions ([#3419](https://github.com/jl-cmd-projects/claude-dev-env/issues/3419)) ([3f13db2](https://github.com/jl-cmd-projects/claude-dev-env/commit/3f13db286d4dfbfae3369be6f8f52ca9c0bb04cc))
+
 ## [8.238.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.1...claude-dev-env-v8.238.2) (2026-12-30)
 
 
