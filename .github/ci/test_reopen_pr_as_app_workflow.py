@@ -36,7 +36,7 @@ def run_replace_step(
 ) -> tuple[int, list[str], str]:
     pull_request_view = {
         "state": "OPEN",
-        "author": {"login": "JonEcho"},
+        "author": {"login": "someone", "is_bot": False},
         "isCrossRepository": False,
         "headRefName": "feat/one",
         "baseRefName": "main",
@@ -180,7 +180,7 @@ def test_should_keep_the_hold_when_the_new_one_opened_without_its_label(tmp_path
     "changed_fields",
     [
         {"state": "MERGED"},
-        {"author": {"login": "app/repo-rulefile-sync"}},
+        {"author": {"login": "app/opener", "is_bot": True}},
         {"isCrossRepository": True},
     ],
 )

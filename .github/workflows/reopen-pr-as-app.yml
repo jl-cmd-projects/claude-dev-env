@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: >-
-      github.event.pull_request.user.login == 'JonEcho' &&
+      github.event.pull_request.user.type == 'User' &&
       github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Mint the app token
@@ -36,14 +36,13 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-          PERSONAL_LOGIN: JonEcho
           HOLD_LABEL: hold
         run: |
           set -euo pipefail
           view=$(gh pr view "$PULL_REQUEST_NUMBER" --json state,author,isCrossRepository,headRefName,baseRefName,title,body,isDraft,labels)
-          skip_reason=$(jq -r --arg login "$PERSONAL_LOGIN" '
+          skip_reason=$(jq -r '
             if .state != "OPEN" then "it is not open"
-            elif .author.login != $login then "\(.author.login) opened it"
+            elif .author.is_bot then "\(.author.login) opened it"
             elif .isCrossRepository then "its branch is in a fork"
             else "" end' <<< "$view")
           if [ -n "$skip_reason" ]; then
