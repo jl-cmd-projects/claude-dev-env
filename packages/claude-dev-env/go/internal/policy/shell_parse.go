@@ -13,8 +13,15 @@ const (
 )
 
 type Segment struct {
-	Program string
-	Args    []string
+	Program      string
+	Args         []string
+	PipedArgs    []string
+	XargsReplace string
+}
+
+type rawGroup struct {
+	text          string
+	pipedFromPrev bool
 }
 
 type heredocSpec struct {
@@ -49,7 +56,7 @@ func ParseSegmentsChecked(command string) ([]Segment, bool) {
 	return segs, st.exceeded
 }
 
-func parseSegmentsDepth(command string, depth int, st *parseState) []Segment {
+func parseSegmentsDepthPiped(command string, depth int, st *parseState, inheritedPipeArgs []string, inheritedReplace string, inheritedFromXargsEnv bool) []Segment {
 	if st.exceeded || strings.TrimSpace(command) == "" {
 		return nil
 	}
@@ -59,29 +66,89 @@ func parseSegmentsDepth(command string, depth int, st *parseState) []Segment {
 	}
 	groups, subs := splitCommandGroups(command, st)
 	var out []Segment
+	var pipeArgs []string
+	var pipeReplace string
 	for _, group := range groups {
 		if st.exceeded {
 			break
 		}
-		tokens := tokenizeGroup(group, st)
+		if !group.pipedFromPrev {
+			pipeArgs = inheritedPipeArgs
+			pipeReplace = inheritedReplace
+		}
+		tokens := tokenizeGroup(group.text, st)
 		if len(tokens) == 0 {
 			continue
 		}
-		seg, nested := unwrapSegment(tokens)
+		seg, nested, viaXargs, xargsReplace := unwrapSegment(tokens)
+		var childPipeArgs []string
+		childReplace := ""
+		childFromXargsEnv := false
+		if viaXargs && len(pipeArgs) > 0 {
+			childPipeArgs = pipeArgs
+			childReplace = xargsReplace
+			if seg.Program == "" && len(nested) > 0 {
+				childFromXargsEnv = true
+			}
+		} else if len(inheritedPipeArgs) > 0 && (seg.Program == "eval" || seg.Program == "sh" || seg.Program == "bash" || seg.Program == "zsh" || seg.Program == "dash" || seg.Program == "ksh") {
+			childPipeArgs = inheritedPipeArgs
+			childReplace = inheritedReplace
+			childFromXargsEnv = inheritedFromXargsEnv
+		} else if inheritedFromXargsEnv && len(inheritedPipeArgs) > 0 && seg.Program == "" && len(nested) > 0 {
+			childPipeArgs = inheritedPipeArgs
+			childReplace = inheritedReplace
+			childFromXargsEnv = true
+		}
+		if viaXargs && len(pipeArgs) > 0 && seg.Program == "rm" {
+			seg.PipedArgs = pipeArgs
+			seg.XargsReplace = xargsReplace
+		} else if !viaXargs && len(inheritedPipeArgs) > 0 && seg.Program == "rm" && (inheritedReplace != "" || inheritedFromXargsEnv) {
+			seg.PipedArgs = inheritedPipeArgs
+			seg.XargsReplace = inheritedReplace
+		}
 		if seg.Program != "" {
 			out = append(out, seg)
 		}
+		var nestedOut []Segment
 		for _, sub := range nested {
-			out = append(out, parseSegmentsDepth(sub, depth+1, st)...)
+			passArgs := childPipeArgs
+			passRepl := childReplace
+			passFromXargsEnv := childFromXargsEnv
+			if seg.Program == "eval" && len(pipeArgs) > 0 && !viaXargs {
+				passArgs = pipeArgs
+				passRepl = pipeReplace
+			}
+			nestedOut = append(nestedOut, parseSegmentsDepthPiped(sub, depth+1, st, passArgs, passRepl, passFromXargsEnv)...)
+		}
+		out = append(out, nestedOut...)
+		lastSeg := seg
+		if lastSeg.Program == "" && len(nestedOut) > 0 {
+			lastSeg = nestedOut[len(nestedOut)-1]
+		}
+		if lastSeg.Program == "echo" || lastSeg.Program == "printf" {
+			pipeArgs = lastSeg.Args
+			pipeReplace = ""
+		} else if lastSeg.Program == "cat" || lastSeg.Program == "tee" {
+			if len(pipeArgs) == 0 {
+				pipeArgs = inheritedPipeArgs
+				pipeReplace = inheritedReplace
+			}
+		} else {
+			pipeArgs = nil
+			pipeReplace = ""
 		}
 	}
 	for _, sub := range subs {
 		if st.exceeded {
 			break
 		}
-		out = append(out, parseSegmentsDepth(sub, depth+1, st)...)
+		out = append(out, parseSegmentsDepthPiped(sub, depth+1, st, nil, "", false)...)
 	}
 	return out
+}
+
+func parseSegmentsDepth(command string, depth int, st *parseState) []Segment {
+	return parseSegmentsDepthPiped(command, depth, st, nil, "", false)
 }
 
 func isLineContinuation(s string, i int) int {
@@ -947,8 +1014,8 @@ func extractSubstitutionsOnly(text string, depth int, st *parseState) []string {
 	return subs
 }
 
-func splitCommandGroups(command string, st *parseState) ([]string, []string) {
-	var groups []string
+func splitCommandGroups(command string, st *parseState) ([]rawGroup, []string) {
+	var groups []rawGroup
 	var subs []string
 	var cur strings.Builder
 	var pending []heredocSpec
@@ -958,11 +1025,15 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 	escaped := false
 	prevEscaped := false
 	parenScanExhausted := false
+	nextPiped := false
 
-	flush := func() {
+	flush := func(pipedAfter bool) {
 		s := strings.TrimSpace(cur.String())
 		if s != "" {
-			groups = append(groups, s)
+			groups = append(groups, rawGroup{text: s, pipedFromPrev: nextPiped})
+			nextPiped = pipedAfter
+		} else if pipedAfter {
+			nextPiped = true
 		}
 		cur.Reset()
 	}
@@ -1057,7 +1128,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 				for i < len(command) && command[i] != '\n' {
 					i++
 				}
-				flush()
+				flush(false)
 				if len(pending) > 0 && i < len(command) && command[i] == '\n' {
 					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
 					pending = nil
@@ -1074,7 +1145,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 						subs = append(subs, st.subs[before:]...)
 					}
 					st.subs = st.subs[:before]
-					flush()
+					flush(false)
 					i = end
 					prevEscaped = false
 					continue
@@ -1097,7 +1168,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 				}
 			}
 			if ch == '\n' {
-				flush()
+				flush(false)
 				if len(pending) > 0 {
 					next := consumeHeredocBodies(command, i+1, pending, &subs, st)
 					pending = nil
@@ -1107,8 +1178,12 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 				continue
 			}
 			if ch == ';' || ch == '|' || ch == '(' || ch == ')' {
-				flush()
-				if ch == '|' && i+1 < len(command) && command[i+1] == '|' {
+				isSinglePipe := ch == '|' && !(i+1 < len(command) && command[i+1] == '|')
+				flush(isSinglePipe)
+				if ch == ';' {
+					nextPiped = false
+				} else if ch == '|' && !isSinglePipe {
+					nextPiped = false
 					i++
 				}
 				prevEscaped = false
@@ -1124,7 +1199,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 			}
 			if ch == '&' {
 				if i+1 < len(command) && command[i+1] == '&' {
-					flush()
+					flush(false)
 					i++
 					prevEscaped = false
 					continue
@@ -1134,7 +1209,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 					prevEscaped = false
 					continue
 				}
-				flush()
+				flush(false)
 				prevEscaped = false
 				continue
 			}
@@ -1142,7 +1217,7 @@ func splitCommandGroups(command string, st *parseState) ([]string, []string) {
 		cur.WriteByte(ch)
 		prevEscaped = false
 	}
-	flush()
+	flush(false)
 	return groups, subs
 }
 
@@ -1258,8 +1333,174 @@ func isEnvAssign(tok string) bool {
 	return true
 }
 
-func unwrapSegment(tokens []string) (Segment, []string) {
+func shellQuoteToken(tok string) string {
+	if tok == "" {
+		return "''"
+	}
+	needsQuote := false
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\'' || c == '"' || c == '\\' || c == ';' || c == '|' || c == '&' || c == '(' || c == ')' || c == '<' || c == '>' || c == '$' || c == '`' || c == '#' {
+			needsQuote = true
+			break
+		}
+	}
+	if !needsQuote {
+		return tok
+	}
+	return "'" + strings.ReplaceAll(tok, "'", `'\''`) + "'"
+}
+
+func shellJoin(tokens []string) string {
+	quoted := make([]string, len(tokens))
+	for i, tok := range tokens {
+		quoted[i] = shellQuoteToken(tok)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func isFindValuePredicate(arg string) bool {
+	switch arg {
+	case "-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename",
+		"-regex", "-iregex", "-lname", "-ilname", "-type", "-xtype",
+		"-perm", "-user", "-group", "-uid", "-gid", "-size",
+		"-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin",
+		"-newer", "-anewer", "-cnewer", "-maxdepth", "-mindepth",
+		"-printf", "-fprintf", "-fprint", "-fprint0", "-fls",
+		"-fstype", "-samefile", "-inum", "-links", "-context":
+		return true
+	}
+	return false
+}
+
+func extractFindExecCommands(args []string) []string {
+	var nested []string
+	for i := 0; i < len(args); i++ {
+		if isFindValuePredicate(args[i]) && i+1 < len(args) {
+			i++
+			continue
+		}
+		switch args[i] {
+		case "-exec", "-execdir", "-ok", "-okdir":
+			start := i + 1
+			j := start
+			for j < len(args) {
+				if args[j] == ";" {
+					break
+				}
+				if args[j] == "+" && j > start && args[j-1] == "{}" {
+					break
+				}
+				j++
+			}
+			if j > start {
+				nested = append(nested, shellJoin(args[start:j]))
+			}
+			i = j
+		}
+	}
+	return nested
+}
+
+func splitStartProcessArgToken(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if strings.Contains(trimmed, ",") {
+		var parts []string
+		for _, part := range strings.Split(trimmed, ",") {
+			p := strings.TrimSpace(part)
+			if p != "" {
+				parts = append(parts, p)
+			}
+		}
+		return parts
+	}
+	return []string{trimmed}
+}
+
+func extractStartProcessCommand(args []string) string {
+	var filePath string
+	var argParts []string
+	appendArgVal := func(val string) {
+		trimmed := strings.TrimSpace(val)
+		if trimmed == "" || trimmed == "," {
+			return
+		}
+		if strings.ContainsAny(trimmed, " \t") {
+			argParts = append(argParts, strings.Fields(trimmed)...)
+			return
+		}
+		argParts = append(argParts, splitStartProcessArgToken(trimmed)...)
+	}
+	consumeArgList := func(i int, initial string) int {
+		curVal := initial
+		appendArgVal(curVal)
+		for i+1 < len(args) {
+			trimmedCur := strings.TrimSpace(curVal)
+			trimmedNext := strings.TrimSpace(args[i+1])
+			if strings.HasSuffix(trimmedCur, ",") || strings.HasPrefix(trimmedNext, ",") {
+				i++
+				curVal = args[i]
+				appendArgVal(curVal)
+				continue
+			}
+			break
+		}
+		return i
+	}
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		lower := strings.ToLower(tok)
+		attached := ""
+		hasAttached := false
+		if colon := strings.IndexByte(lower, ':'); colon > 0 && strings.HasPrefix(lower, "-") {
+			attached = tok[colon+1:]
+			lower = lower[:colon]
+			hasAttached = true
+		}
+		if lower == "-filepath" || lower == "-fp" {
+			if hasAttached {
+				filePath = attached
+			} else if i+1 < len(args) {
+				filePath = args[i+1]
+				i++
+			}
+			continue
+		}
+		if lower == "-argumentlist" || lower == "-args" {
+			if hasAttached {
+				i = consumeArgList(i, attached)
+				continue
+			}
+			if i+1 < len(args) {
+				i++
+				i = consumeArgList(i, args[i])
+			}
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			if !hasAttached && (lower == "-workingdirectory" || lower == "-windowstyle" || lower == "-verb" || lower == "-credential" ||
+				lower == "-environment" || lower == "-redirectstandardinput" || lower == "-redirectstandardoutput" || lower == "-redirectstandarderror") && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		if filePath == "" {
+			filePath = tok
+		}
+	}
+	if filePath == "" {
+		return ""
+	}
+	return shellJoin(append([]string{filePath}, argParts...))
+}
+
+func unwrapSegment(tokens []string) (Segment, []string, bool, string) {
 	idx := 0
+	viaXargs := false
+	xargsReplace := ""
 	for idx < len(tokens) && isEnvAssign(tokens[idx]) {
 		idx++
 	}
@@ -1269,7 +1510,51 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 		case "sudo", "env", "command", "nohup", "time", "exec":
 			idx++
 			for idx < len(tokens) && (strings.HasPrefix(tokens[idx], "-") || isEnvAssign(tokens[idx])) {
-				if prog == "sudo" && (tokens[idx] == "-u" || tokens[idx] == "-g") && idx+1 < len(tokens) {
+				opt := tokens[idx]
+				if prog == "env" && (opt == "-S" || opt == "--split-string" || strings.HasPrefix(opt, "--split-string=")) {
+					splitVal := ""
+					tailStart := idx + 1
+					if strings.HasPrefix(opt, "--split-string=") {
+						splitVal = strings.TrimPrefix(opt, "--split-string=")
+					} else if idx+1 < len(tokens) {
+						splitVal = tokens[idx+1]
+						tailStart = idx + 2
+					}
+					rebuilt := "env " + splitVal
+					if tailStart < len(tokens) {
+						rebuilt += " " + shellJoin(tokens[tailStart:])
+					}
+					return Segment{}, []string{rebuilt}, viaXargs, xargsReplace
+				}
+				if ((prog == "sudo" && (opt == "-u" || opt == "-g")) ||
+					(prog == "env" && (opt == "-u" || opt == "-C" || opt == "--unset" || opt == "--chdir"))) && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
+				idx++
+			}
+			continue
+		case "coproc":
+			idx++
+			if idx+1 < len(tokens) && tokens[idx+1] == "{" && isEnvAssignName(tokens[idx]) {
+				idx++
+			}
+			if idx < len(tokens) && tokens[idx] == "{" {
+				idx++
+				end := len(tokens)
+				for end > idx && tokens[end-1] == "}" {
+					end--
+				}
+				if end > idx {
+					return Segment{}, []string{shellJoin(tokens[idx:end])}, viaXargs, xargsReplace
+				}
+				return Segment{}, nil, viaXargs, xargsReplace
+			}
+			continue
+		case "nice":
+			idx++
+			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				if (tokens[idx] == "-n" || tokens[idx] == "--adjustment") && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}
@@ -1279,9 +1564,49 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 		case "timeout":
 			idx++
 			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				if (tokens[idx] == "-k" || tokens[idx] == "-s" || tokens[idx] == "--kill-after" || tokens[idx] == "--signal") && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
 				idx++
 			}
 			if idx < len(tokens) {
+				idx++
+			}
+			continue
+		case "xargs":
+			viaXargs = true
+			idx++
+			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				opt := tokens[idx]
+				if opt == "-I" && idx+1 < len(tokens) {
+					xargsReplace = tokens[idx+1]
+					idx += 2
+					continue
+				}
+				if strings.HasPrefix(opt, "-I") && len(opt) > 2 {
+					xargsReplace = opt[2:]
+					idx++
+					continue
+				}
+				if opt == "--replace" || opt == "-i" {
+					xargsReplace = "{}"
+					idx++
+					continue
+				}
+				if strings.HasPrefix(opt, "--replace=") {
+					xargsReplace = strings.TrimPrefix(opt, "--replace=")
+					if xargsReplace == "" {
+						xargsReplace = "{}"
+					}
+					idx++
+					continue
+				}
+				if (opt == "-J" || opt == "-R" || opt == "-n" || opt == "-L" || opt == "-d" || opt == "-E" || opt == "-P" || opt == "-s" || opt == "-S" || opt == "-a" ||
+					opt == "--max-args" || opt == "--max-lines" || opt == "--max-chars" || opt == "--delimiter" || opt == "--max-procs" || opt == "--arg-file" || opt == "--process-slot-var") && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
 				idx++
 			}
 			continue
@@ -1289,7 +1614,7 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 		break
 	}
 	if idx >= len(tokens) {
-		return Segment{}, nil
+		return Segment{}, nil, viaXargs, xargsReplace
 	}
 	prog := baseProg(tokens[idx])
 	args := tokens[idx+1:]
@@ -1317,6 +1642,32 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 				break
 			}
 		}
+	case "eval":
+		evalArgs := args
+		if len(evalArgs) > 0 && evalArgs[0] == "--" {
+			evalArgs = evalArgs[1:]
+		}
+		if len(evalArgs) > 0 {
+			nested = append(nested, strings.Join(evalArgs, " "))
+		}
+	case "find":
+		nested = append(nested, extractFindExecCommands(args)...)
+	case "start-process", "saps":
+		if sub := extractStartProcessCommand(args); sub != "" {
+			nested = append(nested, sub)
+		}
 	}
-	return Segment{Program: prog, Args: args}, nested
+	return Segment{Program: prog, Args: args}, nested, viaXargs, xargsReplace
+}
+
+func isEnvAssignName(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		if !isIdentByte(tok[i]) {
+			return false
+		}
+	}
+	return true
 }

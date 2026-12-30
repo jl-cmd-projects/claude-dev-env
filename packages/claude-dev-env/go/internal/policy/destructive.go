@@ -28,6 +28,31 @@ func CheckShellCommand(command string) Verdict {
 		if v := checkHomeOrRootDeletion(seg, normHome); v.Blocked {
 			return v
 		}
+		if len(seg.PipedArgs) > 0 && seg.Program == "rm" {
+			expanded := make([]string, 0, len(seg.Args)+len(seg.PipedArgs))
+			replacedPlaceholder := false
+			if seg.XargsReplace != "" {
+				for _, a := range seg.Args {
+					if strings.Contains(a, seg.XargsReplace) {
+						replacedPlaceholder = true
+						for _, pa := range seg.PipedArgs {
+							expanded = append(expanded, strings.ReplaceAll(a, seg.XargsReplace, pa))
+						}
+						continue
+					}
+					expanded = append(expanded, a)
+				}
+			} else {
+				expanded = append(expanded, seg.Args...)
+				expanded = append(expanded, seg.PipedArgs...)
+				replacedPlaceholder = true
+			}
+			if replacedPlaceholder {
+				if v := checkHomeOrRootDeletion(Segment{Program: seg.Program, Args: expanded}, normHome); v.Blocked {
+					return v
+				}
+			}
+		}
 		if v := checkForcePush(seg); v.Blocked {
 			return v
 		}
