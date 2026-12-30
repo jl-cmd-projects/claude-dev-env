@@ -26,6 +26,12 @@ Pick one playbook before editing:
 - **`full-mode`** ([reference/full-mode.md](reference/full-mode.md)): runs **both** lanes — speed-focused Pass 1 plus cleanup/trim-focused Pass 2 — with draft-locking, shared-helper estimate, and PR-size split check.
 - **`targeted-mode`** ([reference/targeted-mode.md](reference/targeted-mode.md)): runs **one** lane, chosen explicitly for the target — **speed-focused** or **cleanup-focused**.
 
+## Never skip a fresh pass
+
+- Prior `cleanup/*` commits, a `cleanup: ran` label, or earlier cleanup passes on the branch or pull request never excuse skipping a fresh run on the current `HEAD`.
+- In `full-mode`, always run a fresh Pass 1 (speed benchmark and optimization attempt) and a fresh Pass 2 (deletion and simplification attempt) on the current `HEAD`. In `targeted-mode`, always run the chosen lane fresh on the current `HEAD`.
+- Reporting zero lines cut or zero speedup requires listing each concrete optimization or deletion candidate tested and why each failed to beat baseline. A bare "already clean" claim fails the pass.
+
 ## Fix findings
 
 - Deletion commits keep behavior the same, so a fix never goes in one.
