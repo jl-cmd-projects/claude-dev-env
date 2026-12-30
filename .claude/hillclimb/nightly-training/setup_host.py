@@ -1,9 +1,4 @@
-"""One-command host bootstrapper for the nightly setup training loop.
-
-Checks prerequisites (git, claude sign-in, docker), builds the offline task
-container image, harvests 300+ merged fix PRs into train and sealed holdout
-vaults, and certifies harvested tasks in parallel (fail at base, pass at gold).
-"""
+"""One-command host bootstrapper for the nightly setup training loop."""
 
 from __future__ import annotations
 
@@ -34,57 +29,35 @@ def _check_claude_auth(should_require_claude_auth: bool) -> dict[str, object]:
     claude_bin = shutil.which("claude")
     if not should_require_claude_auth:
         return {"ok": True, "logged_in": False, "path": claude_bin, "detail": "skipped"}
-    is_claude_logged_in = False
-    claude_detail = "claude CLI not found on PATH"
+    is_logged_in, detail = False, "claude CLI not found on PATH"
     if claude_bin is not None:
         proc = subprocess.run(
             [claude_bin, "auth", "status"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         raw = (proc.stdout or "").strip() or (proc.stderr or "").strip()
         try:
             parsed = json.loads(raw)
-            is_claude_logged_in = bool(parsed.get("loggedIn"))
-            claude_detail = str(parsed.get("authMethod", "unknown"))
+            is_logged_in = bool(parsed.get("loggedIn"))
+            detail = str(parsed.get("authMethod", "unknown"))
         except json.JSONDecodeError:
-            claude_detail = raw[:PREREQ_DETAIL_LIMIT]
-    return {
-        "ok": (is_claude_logged_in or not should_require_claude_auth),
-        "logged_in": is_claude_logged_in,
-        "path": claude_bin,
-        "detail": claude_detail,
-    }
+            detail = raw[:PREREQ_DETAIL_LIMIT]
+    return {"ok": is_logged_in, "logged_in": is_logged_in, "path": claude_bin, "detail": detail}
 
 
 def _check_docker_daemon(should_require_docker: bool) -> dict[str, object]:
     docker_bin = shutil.which("docker")
     if not should_require_docker:
         return {"ok": True, "running": False, "path": docker_bin, "detail": "skipped"}
-    is_docker_ok = False
-    docker_detail = "docker CLI not found on PATH"
+    is_docker_ok, detail = False, "docker CLI not found on PATH"
     if docker_bin is not None:
         proc = subprocess.run(
             [docker_bin, "info", "--format", "{{.ServerVersion}}"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         is_docker_ok = proc.returncode == 0
-        docker_detail = ((proc.stdout or "").strip() or (proc.stderr or "").strip())[
-            :PREREQ_DETAIL_LIMIT
-        ]
-    return {
-        "ok": (is_docker_ok or not should_require_docker),
-        "running": is_docker_ok,
-        "path": docker_bin,
-        "detail": docker_detail,
-    }
+        detail = ((proc.stdout or "").strip() or (proc.stderr or "").strip())[:PREREQ_DETAIL_LIMIT]
+    return {"ok": is_docker_ok, "running": is_docker_ok, "path": docker_bin, "detail": detail}
 
 
 def check_prerequisites(
@@ -107,8 +80,7 @@ def check_prerequisites(
         "claude_auth": _check_claude_auth(should_require_claude_auth),
         "docker": _check_docker_daemon(should_require_docker),
     }
-    is_all_ok = all(bool(each_entry["ok"]) for each_entry in checks.values())
-    return {"ready": is_all_ok, "checks": checks}
+    return {"ready": all(bool(each["ok"]) for each in checks.values()), "checks": checks}
 
 
 def build_task_docker_image(
@@ -123,25 +95,12 @@ def build_task_docker_image(
     Returns:
         Tuple of ``(succeeded, combined_output_tail)``.
     """
-    dockerfile = (
-        repo_root
-        / CLAUDE_DIR_NAME
-        / "hillclimb"
-        / "nightly-training"
-        / "docker"
-        / "Dockerfile.task"
-    )
+    dockerfile = repo_root / CLAUDE_DIR_NAME / "hillclimb" / "nightly-training" / "docker" / "Dockerfile.task"
     proc = subprocess.run(
         ["docker", "build", "-t", image_tag, "-f", str(dockerfile), str(dockerfile.parent)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
-    tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[
-        -DOCKER_BUILD_TAIL_LIMIT:
-    ]
+    tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-DOCKER_BUILD_TAIL_LIMIT:]
     return proc.returncode == 0, tail
 
 
@@ -152,20 +111,32 @@ def _collect_uncertified_specs(
     certified_ids: list[str] = []
     skipped_cached = 0
     for each_tid in all_task_ids:
-        spec = TaskSpec.from_dict(
-            json.loads((tasks_dir / each_tid / "task.json").read_text(encoding="utf-8"))
-        )
+        spec = TaskSpec.from_dict(json.loads((tasks_dir / each_tid / "task.json").read_text(encoding="utf-8")))
         hidden_path = vault_dir / each_tid / "hidden.json"
         if hidden_path.is_file():
-            hidden = HiddenTestBundle.from_dict(
-                json.loads(hidden_path.read_text(encoding="utf-8"))
-            )
+            hidden = HiddenTestBundle.from_dict(json.loads(hidden_path.read_text(encoding="utf-8")))
             if hidden.verified_fail_at_base and hidden.verified_pass_at_gold:
                 certified_ids.append(each_tid)
                 skipped_cached += 1
                 continue
         specs_to_check.append(spec)
     return specs_to_check, certified_ids, skipped_cached
+
+
+def _certify_one(
+    repo_root: Path,
+    vault_dir: Path,
+    spec: TaskSpec,
+    docker_image: str | None,
+    timeout_seconds: int,
+) -> tuple[str, bool, bool]:
+    try:
+        outcome = verify_task_oracle(
+            repo_root, vault_dir, spec, docker_image=docker_image, timeout_seconds=timeout_seconds
+        )
+        return str(outcome["task_id"]), bool(outcome["certified"]), False
+    except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
+        return spec.task_id, False, True
 
 
 def _run_oracle_pool(
@@ -182,42 +153,19 @@ def _run_oracle_pool(
     if not all_specs:
         return newly_certified, failed_task_ids
     if max_workers <= 1 or len(all_specs) <= 1:
-        for each_spec in all_specs:
-            try:
-                outcome = verify_task_oracle(
-                    repo_root,
-                    vault_dir,
-                    each_spec,
-                    docker_image=docker_image,
-                    timeout_seconds=timeout_seconds,
-                )
-            except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
-                failed_task_ids.append(each_spec.task_id)
-                continue
-            if outcome["certified"]:
-                newly_certified.append(str(outcome["task_id"]))
-        return newly_certified, failed_task_ids
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {
-            pool.submit(
-                verify_task_oracle,
-                repo_root,
-                vault_dir,
-                each_spec,
-                docker_image=docker_image,
-                timeout_seconds=timeout_seconds,
-            ): each_spec.task_id
-            for each_spec in all_specs
-        }
-        for each_future in concurrent.futures.as_completed(futures):
-            tid = futures[each_future]
-            try:
-                outcome = each_future.result()
-            except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
-                failed_task_ids.append(tid)
-                continue
-            if outcome["certified"]:
-                newly_certified.append(str(outcome["task_id"]))
+        outcomes = [_certify_one(repo_root, vault_dir, each_spec, docker_image, timeout_seconds) for each_spec in all_specs]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [
+                pool.submit(_certify_one, repo_root, vault_dir, each_spec, docker_image, timeout_seconds)
+                for each_spec in all_specs
+            ]
+            outcomes = [each.result() for each in concurrent.futures.as_completed(futures)]
+    for each_tid, each_certified, each_failed in outcomes:
+        if each_failed:
+            failed_task_ids.append(each_tid)
+        elif each_certified:
+            newly_certified.append(each_tid)
     return newly_certified, failed_task_ids
 
 
@@ -247,39 +195,27 @@ def certify_split(
     """
     manifest = json.loads((tasks_dir / "manifest.json").read_text(encoding="utf-8"))
     split = str(manifest["split"])
-    task_ids = list(manifest["task_ids"])
-    if limit is not None:
-        task_ids = task_ids[:limit]
-
-    specs_to_check, certified_ids, skipped_cached = _collect_uncertified_specs(
-        tasks_dir, vault_dir, task_ids
-    )
+    task_ids = list(manifest["task_ids"])[:limit]
+    specs_to_check, certified_ids, skipped_cached = _collect_uncertified_specs(tasks_dir, vault_dir, task_ids)
     newly_certified, failed_task_ids = _run_oracle_pool(
-        repo_root,
-        vault_dir,
-        specs_to_check,
-        docker_image=docker_image,
-        timeout_seconds=timeout_seconds,
-        max_workers=max_workers,
+        repo_root, vault_dir, specs_to_check,
+        docker_image=docker_image, timeout_seconds=timeout_seconds, max_workers=max_workers,
     )
-    certified_ids.extend(newly_certified)
-
-    ordered_certified = [
-        each_tid for each_tid in task_ids if each_tid in set(certified_ids)
-    ]
-    ordered_failed = [
-        each_tid for each_tid in task_ids if each_tid in set(failed_task_ids)
-    ]
-    certified_manifest = {
-        "cutoff_date": manifest.get("cutoff_date"),
-        "split": split,
-        "count": len(ordered_certified),
-        "task_ids": ordered_certified,
-        "manifest_sha256": sha256_text(canonical_json(ordered_certified)),
-    }
+    certified_set = set(certified_ids) | set(newly_certified)
+    failed_set = set(failed_task_ids)
+    ordered_certified = [tid for tid in task_ids if tid in certified_set]
+    ordered_failed = [tid for tid in task_ids if tid in failed_set]
     certified_manifest_path = tasks_dir / "certified_manifest.json"
-    write_json_atomic(certified_manifest_path, certified_manifest)
-
+    write_json_atomic(
+        certified_manifest_path,
+        {
+            "cutoff_date": manifest.get("cutoff_date"),
+            "split": split,
+            "count": len(ordered_certified),
+            "task_ids": ordered_certified,
+            "manifest_sha256": sha256_text(canonical_json(ordered_certified)),
+        },
+    )
     return {
         "split": split,
         "checked_now": len(specs_to_check),
@@ -292,69 +228,17 @@ def certify_split(
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Bootstrap a host for the nightly setup training loop."
-    )
+    parser = argparse.ArgumentParser(description="Bootstrap a host for the nightly setup training loop.")
     parser.add_argument("--repo-root", type=Path, required=True)
-    parser.add_argument(
-        "--data-dir",
-        type=Path,
-        required=True,
-        help="Directory outside ~/.claude for sealed tasks and state.",
-    )
+    parser.add_argument("--data-dir", type=Path, required=True, help="Directory outside ~/.claude for sealed tasks and state.")
     parser.add_argument("--cutoff-date", default="2026-12-18T00:00:00Z")
     parser.add_argument("--docker-image", default="cde-sealed-task:latest")
     parser.add_argument("--skip-docker", action="store_true")
     parser.add_argument("--skip-auth-check", action="store_true")
-    parser.add_argument(
-        "--certify-limit",
-        type=int,
-        default=None,
-        help="Optional cap on tasks to oracle-certify per split.",
-    )
-    parser.add_argument(
-        "--certify-workers", type=int, default=DEFAULT_CERTIFY_WORKERS
-    )
-    parser.add_argument(
-        "--certify-timeout", type=int, default=DEFAULT_GRADE_TIMEOUT_SECONDS
-    )
+    parser.add_argument("--certify-limit", type=int, default=None)
+    parser.add_argument("--certify-workers", type=int, default=DEFAULT_CERTIFY_WORKERS)
+    parser.add_argument("--certify-timeout", type=int, default=DEFAULT_GRADE_TIMEOUT_SECONDS)
     return parser
-
-
-def _harvest_and_certify(
-    parsed_args: argparse.Namespace, image_for_cert: str | None
-) -> dict[str, object]:
-    sealed_dir = parsed_args.data_dir / "sealed-tasks"
-    harvest_summary = harvest_tasks(
-        parsed_args.repo_root, sealed_dir, parsed_args.cutoff_date
-    )
-    train_cert = certify_split(
-        parsed_args.repo_root,
-        sealed_dir / "train_tasks",
-        sealed_dir / "grader_vault" / "train",
-        docker_image=image_for_cert,
-        timeout_seconds=parsed_args.certify_timeout,
-        max_workers=parsed_args.certify_workers,
-        limit=parsed_args.certify_limit,
-    )
-    holdout_cert = certify_split(
-        parsed_args.repo_root,
-        sealed_dir / "holdout_vault",
-        sealed_dir / "holdout_vault",
-        docker_image=image_for_cert,
-        timeout_seconds=parsed_args.certify_timeout,
-        max_workers=parsed_args.certify_workers,
-        limit=parsed_args.certify_limit,
-    )
-    return {
-        "ready": True,
-        "docker_image": image_for_cert,
-        "sealed_dir": str(sealed_dir),
-        "state_dir": str(parsed_args.data_dir / "nightly-state"),
-        "harvest": harvest_summary,
-        "train_certification": train_cert,
-        "holdout_certification": holdout_cert,
-    }
 
 
 def _execute_host_setup(parsed_args: argparse.Namespace) -> tuple[int, dict[str, object]]:
@@ -364,22 +248,33 @@ def _execute_host_setup(parsed_args: argparse.Namespace) -> tuple[int, dict[str,
     )
     if not prereqs["ready"]:
         return PREREQ_FAILURE_EXIT_CODE, {"step": "prerequisites", **prereqs}
-
-    is_docker_built = False
+    image_for_cert: str | None = None
     if not parsed_args.skip_docker:
-        is_ok, tail = build_task_docker_image(
-            parsed_args.repo_root, image_tag=parsed_args.docker_image
-        )
+        is_ok, tail = build_task_docker_image(parsed_args.repo_root, image_tag=parsed_args.docker_image)
         if not is_ok:
-            return DOCKER_BUILD_FAILURE_EXIT_CODE, {
-                "step": "docker_build",
-                "ok": False,
-                "tail": tail,
-            }
-        is_docker_built = True
-
-    image_for_cert = parsed_args.docker_image if is_docker_built else None
-    return 0, _harvest_and_certify(parsed_args, image_for_cert)
+            return DOCKER_BUILD_FAILURE_EXIT_CODE, {"step": "docker_build", "ok": False, "tail": tail}
+        image_for_cert = parsed_args.docker_image
+    sealed_dir = parsed_args.data_dir / "sealed-tasks"
+    harvest_summary = harvest_tasks(parsed_args.repo_root, sealed_dir, parsed_args.cutoff_date)
+    train_cert = certify_split(
+        parsed_args.repo_root, sealed_dir / "train_tasks", sealed_dir / "grader_vault" / "train",
+        docker_image=image_for_cert, timeout_seconds=parsed_args.certify_timeout,
+        max_workers=parsed_args.certify_workers, limit=parsed_args.certify_limit,
+    )
+    holdout_cert = certify_split(
+        parsed_args.repo_root, sealed_dir / "holdout_vault", sealed_dir / "holdout_vault",
+        docker_image=image_for_cert, timeout_seconds=parsed_args.certify_timeout,
+        max_workers=parsed_args.certify_workers, limit=parsed_args.certify_limit,
+    )
+    return 0, {
+        "ready": True,
+        "docker_image": image_for_cert,
+        "sealed_dir": str(sealed_dir),
+        "state_dir": str(parsed_args.data_dir / "nightly-state"),
+        "harvest": harvest_summary,
+        "train_certification": train_cert,
+        "holdout_certification": holdout_cert,
+    }
 
 
 def main(all_argv: list[str]) -> int:
@@ -391,8 +286,7 @@ def main(all_argv: list[str]) -> int:
     Returns:
         Zero on success, two on prerequisite failure, or three on Docker build failure.
     """
-    parsed_args = _build_arg_parser().parse_args(all_argv)
-    exit_code, payload = _execute_host_setup(parsed_args)
+    exit_code, payload = _execute_host_setup(_build_arg_parser().parse_args(all_argv))
     emit_json_stdout(payload)
     return exit_code
 

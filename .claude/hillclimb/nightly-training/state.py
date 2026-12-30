@@ -7,7 +7,7 @@ import logging
 import os
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,6 +34,27 @@ class SplitMismatchRunFatal(ValueError):
     """Raised when a task inside a split directory violates the expected split boundary."""
 
 
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def iter_jsonl(path: Path) -> Iterator[dict[str, object]]:
+    """Yield decoded JSON objects from non-empty lines in a JSONL file.
+
+    Args:
+        path: Path to a JSONL file.
+
+    Yields:
+        Decoded JSON dictionary per non-blank line.
+    """
+    if not path.is_file():
+        return
+    for each_line in path.read_text(encoding="utf-8").splitlines():
+        stripped = each_line.strip()
+        if stripped:
+            yield json.loads(stripped)
+
+
 def emit_json_stdout(payload: object) -> None:
     """Emit formatted JSON to standard output through a dedicated CLI logger.
 
@@ -51,7 +72,7 @@ def emit_json_stdout(payload: object) -> None:
 
 
 def write_json_atomic(path: Path, payload: object) -> None:
-    """Write formatted JSON to path via a sibling temp file and atomic rename.
+    """Write formatted JSON to path via sibling temp file and atomic rename.
 
     Args:
         path: Destination JSON file path.
@@ -64,9 +85,7 @@ def write_json_atomic(path: Path, payload: object) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     rendered = json.dumps(payload, indent=JSON_INDENT) + "\n"
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=TEMP_FILE_SUFFIX, dir=path.parent
-    )
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=TEMP_FILE_SUFFIX, dir=path.parent)
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
@@ -84,20 +103,13 @@ def write_json_atomic(path: Path, payload: object) -> None:
 
 def _sanitize_tsv_cell(raw_cell: str) -> str:
     cleaned = raw_cell.replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
-    if cleaned and cleaned[0] in ("=", "+", "-", "@", '"'):
-        return "'" + cleaned
-    return cleaned
+    return ("'" + cleaned) if cleaned and cleaned[0] in ("=", "+", "-", "@", '"') else cleaned
 
 
 def append_decision_row(
-    log_path: Path,
-    phase: str,
-    decision: str,
-    why: str,
-    evidence: str,
-    outcome_text: str,
+    log_path: Path, phase: str, decision: str, why: str, evidence: str, outcome_text: str
 ) -> None:
-    """Append one show-me-your-work TSV row, creating the header on first write.
+    """Append one decision TSV row, creating the header on first write.
 
     Args:
         log_path: Path to ``decision.tsv``.
@@ -110,20 +122,12 @@ def append_decision_row(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if not log_path.exists():
         log_path.write_text(DECISION_HEADER, encoding="utf-8", newline="\n")
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    cells = [
-        _sanitize_tsv_cell(each_cell)
-        for each_cell in (ts, phase, decision, why, evidence, outcome_text)
-    ]
+    cells = [_sanitize_tsv_cell(each) for each in (_utc_now(), phase, decision, why, evidence, outcome_text)]
     with log_path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(TAB_SEPARATOR.join(cells) + "\n")
 
 
-def load_split_tasks(
-    tasks_dir: Path,
-    expected_split: SplitName,
-    limit: int | None = None,
-) -> list[TaskSpec]:
+def load_split_tasks(tasks_dir: Path, expected_split: SplitName, limit: int | None = None) -> list[TaskSpec]:
     """Load TaskSpecs for expected_split in manifest order, validating every split.
 
     Args:
@@ -138,24 +142,14 @@ def load_split_tasks(
         SplitMismatchRunFatal: When the manifest or any task file belongs to another split.
     """
     certified_path = tasks_dir / "certified_manifest.json"
-    manifest_path = (
-        certified_path if certified_path.is_file() else (tasks_dir / "manifest.json")
-    )
+    manifest_path = certified_path if certified_path.is_file() else (tasks_dir / "manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest_split = manifest.get("split")
-    if manifest_split != expected_split:
-        raise SplitMismatchRunFatal(
-            f"Refusing non-{expected_split} manifest: {manifest_split}"
-        )
-    task_ids = list(manifest["task_ids"])
-    if limit is not None:
-        task_ids = task_ids[:limit]
+    if manifest.get("split") != expected_split:
+        raise SplitMismatchRunFatal(f"Refusing non-{expected_split} manifest: {manifest.get('split')}")
+    task_ids = list(manifest["task_ids"])[:limit]
     specs: list[TaskSpec] = []
     for each_tid in task_ids:
-        task_record = json.loads(
-            (tasks_dir / each_tid / "task.json").read_text(encoding="utf-8")
-        )
-        spec = TaskSpec.from_dict(task_record)
+        spec = TaskSpec.from_dict(json.loads((tasks_dir / each_tid / "task.json").read_text(encoding="utf-8")))
         if spec.split != expected_split:
             raise SplitMismatchRunFatal(
                 f"Task {spec.task_id} has split '{spec.split}' inside {expected_split} directory"
@@ -187,13 +181,8 @@ def load_recorded_outcomes(trials_path: Path) -> dict[tuple[str, str], TrialOutc
         Mapping from ``(task_id, setup_digest)`` to TrialOutcome.
     """
     recorded: dict[tuple[str, str], TrialOutcome] = {}
-    if not trials_path.is_file():
-        return recorded
-    for each_line in trials_path.read_text(encoding="utf-8").splitlines():
-        stripped = each_line.strip()
-        if not stripped:
-            continue
-        outcome = TrialOutcome.from_dict(json.loads(stripped))
+    for each_row in iter_jsonl(trials_path):
+        outcome = TrialOutcome.from_dict(each_row)
         recorded[(outcome.task_id, outcome.setup_digest)] = outcome
     return recorded
 
@@ -222,8 +211,9 @@ def read_pause_state(state_dir: Path) -> dict[str, str] | None:
     pause_path = state_dir / PAUSE_FILENAME
     if not pause_path.is_file():
         return None
+    raw_text = pause_path.read_text(encoding="utf-8")
     try:
-        pause_payload = json.loads(pause_path.read_text(encoding="utf-8"))
+        pause_payload = json.loads(raw_text)
         if isinstance(pause_payload, dict):
             return {
                 "paused_at": str(pause_payload.get("paused_at", "")),
@@ -231,10 +221,7 @@ def read_pause_state(state_dir: Path) -> dict[str, str] | None:
             }
     except json.JSONDecodeError:
         pass
-    return {
-        "paused_at": "",
-        "reason": pause_path.read_text(encoding="utf-8").strip() or "paused by user",
-    }
+    return {"paused_at": "", "reason": raw_text.strip() or "paused by user"}
 
 
 def pause_loop(state_dir: Path, reason: str = "paused by user") -> dict[str, str]:
@@ -247,10 +234,7 @@ def pause_loop(state_dir: Path, reason: str = "paused by user") -> dict[str, str
     Returns:
         Written pause metadata dictionary.
     """
-    payload = {
-        "paused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "reason": reason.strip() or "paused by user",
-    }
+    payload = {"paused_at": _utc_now(), "reason": reason.strip() or "paused by user"}
     write_json_atomic(state_dir / PAUSE_FILENAME, payload)
     return payload
 
@@ -298,7 +282,7 @@ def record_reaction(
         Persisted ReactionHypothesis record.
     """
     state_dir.mkdir(parents=True, exist_ok=True)
-    created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    created_at = _utc_now()
     fingerprint = sha256_text(
         json.dumps(
             {
@@ -325,8 +309,7 @@ def record_reaction(
         model=model,
         reasoning_effort=reasoning_effort,
     )
-    reactions_path = state_dir / REACTIONS_FILENAME
-    with reactions_path.open("a", encoding="utf-8", newline="\n") as handle:
+    with (state_dir / REACTIONS_FILENAME).open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(reaction.to_dict(), sort_keys=True) + "\n")
     return reaction
 
@@ -340,16 +323,7 @@ def load_reactions(state_dir: Path) -> list[ReactionHypothesis]:
     Returns:
         Ordered list of ReactionHypothesis records.
     """
-    reactions_path = state_dir / REACTIONS_FILENAME
-    if not reactions_path.is_file():
-        return []
-    reactions: list[ReactionHypothesis] = []
-    for each_line in reactions_path.read_text(encoding="utf-8").splitlines():
-        stripped = each_line.strip()
-        if not stripped:
-            continue
-        reactions.append(ReactionHypothesis.from_dict(json.loads(stripped)))
-    return reactions
+    return [ReactionHypothesis.from_dict(row) for row in iter_jsonl(state_dir / REACTIONS_FILENAME)]
 
 
 def build_status_report(state_dir: Path) -> dict[str, object]:
@@ -363,20 +337,12 @@ def build_status_report(state_dir: Path) -> dict[str, object]:
     """
     pause_state = read_pause_state(state_dir)
     incumbent_path = state_dir / "incumbent.json"
-    incumbent = (
-        json.loads(incumbent_path.read_text(encoding="utf-8"))
-        if incumbent_path.is_file()
-        else None
-    )
-    trials = load_recorded_outcomes(state_dir / "trials.jsonl")
-    reactions = load_reactions(state_dir)
+    incumbent = json.loads(incumbent_path.read_text(encoding="utf-8")) if incumbent_path.is_file() else None
     return {
         "state_dir": str(state_dir),
         "paused": pause_state is not None,
         "pause_state": pause_state,
-        "incumbent_name": (
-            incumbent.get("name") if isinstance(incumbent, dict) else None
-        ),
-        "recorded_trials": len(trials),
-        "recorded_reactions": len(reactions),
+        "incumbent_name": incumbent.get("name") if isinstance(incumbent, dict) else None,
+        "recorded_trials": len(load_recorded_outcomes(state_dir / "trials.jsonl")),
+        "recorded_reactions": len(load_reactions(state_dir)),
     }

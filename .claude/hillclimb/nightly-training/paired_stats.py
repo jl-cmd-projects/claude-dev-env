@@ -1,8 +1,4 @@
-"""Paired statistical evaluator for comparing two setups on the same tasks.
-
-Primary metric: finished tasks per plan dollar (passes / total_cost_usd).
-Two setups are always compared on their exact intersection of task IDs.
-"""
+"""Paired statistical evaluator for comparing two setups on identical tasks."""
 
 from __future__ import annotations
 
@@ -44,10 +40,9 @@ def exact_mcnemar_two_sided_p(baseline_only: int, candidate_only: int) -> float:
     if discordant_count == 0:
         return 1.0
     smaller_count = min(baseline_only, candidate_only)
-    tail = sum(
-        math.comb(discordant_count, each_index)
-        for each_index in range(smaller_count + 1)
-    ) / (BINOMIAL_BASE**discordant_count)
+    tail = sum(math.comb(discordant_count, each_idx) for each_idx in range(smaller_count + 1)) / (
+        BINOMIAL_BASE**discordant_count
+    )
     return min(1.0, 2.0 * tail)
 
 
@@ -73,14 +68,11 @@ def paired_bootstrap_gain_ci(
     cand_passed = tuple(1 if cand_out.passed else 0 for _, cand_out in all_pairs)
     base_costs = tuple(float(base_out.cost_usd) for base_out, _ in all_pairs)
     cand_costs = tuple(float(cand_out.cost_usd) for _, cand_out in all_pairs)
-    rng = random.Random(seed)
-    randrange = rng.randrange
+    randrange = random.Random(seed).randrange
     ratios: list[float] = []
     for _ in range(resamples):
-        base_pass = 0
-        cand_pass = 0
-        base_cost = 0.0
-        cand_cost = 0.0
+        base_pass = cand_pass = 0
+        base_cost = cand_cost = 0.0
         for _ in range(pair_count):
             sample_index = randrange(pair_count)
             base_pass += base_passed[sample_index]
@@ -95,35 +87,7 @@ def paired_bootstrap_gain_ci(
     ratios.sort()
     low_idx = max(0, int(BOOTSTRAP_LOW_QUANTILE * len(ratios)))
     high_idx = min(len(ratios) - 1, int(BOOTSTRAP_HIGH_QUANTILE * len(ratios)))
-    return (
-        round(ratios[low_idx], BOOTSTRAP_CI_DECIMALS),
-        round(ratios[high_idx], BOOTSTRAP_CI_DECIMALS),
-    )
-
-
-def _empty_paired_verdict(baseline_name: str, candidate_name: str) -> PairedVerdict:
-    return PairedVerdict(
-        baseline_name=baseline_name,
-        candidate_name=candidate_name,
-        n_pairs=0,
-        baseline_passes=0,
-        candidate_passes=0,
-        both_pass=0,
-        both_fail=0,
-        baseline_only_passes=0,
-        candidate_only_passes=0,
-        baseline_cost_usd=Decimal("0"),
-        candidate_cost_usd=Decimal("0"),
-        baseline_tasks_per_dollar=Decimal("0"),
-        candidate_tasks_per_dollar=Decimal("0"),
-        gain_ratio=Decimal("0"),
-        pass_rate_delta=0.0,
-        mcnemar_two_sided_p=1.0,
-        gain_ratio_ci_low=0.0,
-        gain_ratio_ci_high=0.0,
-        verdict="inconclusive",
-        reason="no shared tasks between baseline and candidate",
-    )
+    return round(ratios[low_idx], BOOTSTRAP_CI_DECIMALS), round(ratios[high_idx], BOOTSTRAP_CI_DECIMALS)
 
 
 def _decide_paired_verdict(
@@ -140,10 +104,7 @@ def _decide_paired_verdict(
     if n_pairs < min_pairs:
         return VERDICT_INCONCLUSIVE, f"fewer than {min_pairs} paired tasks ({n_pairs})"
     if baseline_passes == 0:
-        return (
-            VERDICT_INCONCLUSIVE,
-            "baseline passed 0 tasks; tasks_per_dollar ratio undefined",
-        )
+        return VERDICT_INCONCLUSIVE, "baseline passed 0 tasks; tasks_per_dollar ratio undefined"
     if pass_rate_delta < -MAX_PASS_RATE_DROP and mcnemar_p < MCNEMAR_ALPHA:
         return (
             VERDICT_REVERT,
@@ -170,34 +131,21 @@ def _decide_paired_verdict(
 def _summarize_pair_metrics(
     all_pairs: Sequence[tuple[TrialOutcome, TrialOutcome]],
 ) -> tuple[int, int, int, int, Decimal, Decimal, Decimal, Decimal, Decimal]:
-    both_pass = sum(
-        1 for base_out, cand_out in all_pairs if base_out.passed and cand_out.passed
-    )
-    both_fail = sum(
-        1
-        for base_out, cand_out in all_pairs
-        if not base_out.passed and not cand_out.passed
-    )
-    baseline_only = sum(
-        1 for base_out, cand_out in all_pairs if base_out.passed and not cand_out.passed
-    )
-    candidate_only = sum(
-        1 for base_out, cand_out in all_pairs if not base_out.passed and cand_out.passed
-    )
-    baseline_passes = both_pass + baseline_only
-    candidate_passes = both_pass + candidate_only
-    baseline_cost = sum((base_out.cost_usd for base_out, _ in all_pairs), Decimal("0"))
-    candidate_cost = sum((cand_out.cost_usd for _, cand_out in all_pairs), Decimal("0"))
-    baseline_tpd = (
-        (Decimal(baseline_passes) / baseline_cost)
-        if baseline_cost > 0
-        else Decimal("0")
-    )
-    candidate_tpd = (
-        (Decimal(candidate_passes) / candidate_cost)
-        if candidate_cost > 0
-        else Decimal("0")
-    )
+    both_pass = both_fail = baseline_only = candidate_only = 0
+    baseline_cost = candidate_cost = Decimal("0")
+    for each_base_out, each_cand_out in all_pairs:
+        if each_base_out.passed and each_cand_out.passed:
+            both_pass += 1
+        elif each_base_out.passed:
+            baseline_only += 1
+        elif each_cand_out.passed:
+            candidate_only += 1
+        else:
+            both_fail += 1
+        baseline_cost += each_base_out.cost_usd
+        candidate_cost += each_cand_out.cost_usd
+    baseline_tpd = (Decimal(both_pass + baseline_only) / baseline_cost) if baseline_cost > 0 else Decimal("0")
+    candidate_tpd = (Decimal(both_pass + candidate_only) / candidate_cost) if candidate_cost > 0 else Decimal("0")
     gain_ratio = (candidate_tpd / baseline_tpd) if baseline_tpd > 0 else Decimal("0")
     return (
         both_pass,
@@ -221,15 +169,8 @@ def _build_paired_verdict(
 ) -> PairedVerdict:
     n_pairs = len(all_pairs)
     (
-        both_pass,
-        both_fail,
-        baseline_only,
-        candidate_only,
-        baseline_cost,
-        candidate_cost,
-        baseline_tpd,
-        candidate_tpd,
-        gain_ratio,
+        both_pass, both_fail, baseline_only, candidate_only,
+        baseline_cost, candidate_cost, baseline_tpd, candidate_tpd, gain_ratio,
     ) = _summarize_pair_metrics(all_pairs)
     baseline_passes = both_pass + baseline_only
     candidate_passes = both_pass + candidate_only
@@ -237,37 +178,13 @@ def _build_paired_verdict(
     mcnemar_p = exact_mcnemar_two_sided_p(baseline_only, candidate_only)
     ci_low, ci_high = paired_bootstrap_gain_ci(all_pairs)
     verdict, reason = _decide_paired_verdict(
-        n_pairs,
-        min_pairs,
-        baseline_passes,
-        pass_rate_delta,
-        mcnemar_p,
-        gain_ratio,
-        min_gain_ratio,
-        ci_low,
-        ci_high,
+        n_pairs, min_pairs, baseline_passes, pass_rate_delta, mcnemar_p, gain_ratio, min_gain_ratio, ci_low, ci_high
     )
     return PairedVerdict(
-        baseline_name=baseline_name,
-        candidate_name=candidate_name,
-        n_pairs=n_pairs,
-        baseline_passes=baseline_passes,
-        candidate_passes=candidate_passes,
-        both_pass=both_pass,
-        both_fail=both_fail,
-        baseline_only_passes=baseline_only,
-        candidate_only_passes=candidate_only,
-        baseline_cost_usd=baseline_cost,
-        candidate_cost_usd=candidate_cost,
-        baseline_tasks_per_dollar=baseline_tpd,
-        candidate_tasks_per_dollar=candidate_tpd,
-        gain_ratio=gain_ratio,
-        pass_rate_delta=pass_rate_delta,
-        mcnemar_two_sided_p=mcnemar_p,
-        gain_ratio_ci_low=ci_low,
-        gain_ratio_ci_high=ci_high,
-        verdict=verdict,
-        reason=reason,
+        baseline_name, candidate_name, n_pairs, baseline_passes, candidate_passes,
+        both_pass, both_fail, baseline_only, candidate_only,
+        baseline_cost, candidate_cost, baseline_tpd, candidate_tpd, gain_ratio,
+        pass_rate_delta, mcnemar_p, ci_low, ci_high, verdict, reason,
     )
 
 
@@ -292,18 +209,17 @@ def evaluate_pair(
     base_by_task = {row.task_id: row for row in all_baseline_outcomes}
     cand_by_task = {row.task_id: row for row in all_candidate_outcomes}
     shared_ids = sorted(set(base_by_task) & set(cand_by_task))
-    baseline_name = (
-        all_baseline_outcomes[0].setup_name if all_baseline_outcomes else "baseline"
-    )
-    candidate_name = (
-        all_candidate_outcomes[0].setup_name if all_candidate_outcomes else "candidate"
-    )
+    baseline_name = all_baseline_outcomes[0].setup_name if all_baseline_outcomes else "baseline"
+    candidate_name = all_candidate_outcomes[0].setup_name if all_candidate_outcomes else "candidate"
     if not shared_ids:
-        return _empty_paired_verdict(baseline_name, candidate_name)
+        zero = Decimal("0")
+        return PairedVerdict(
+            baseline_name, candidate_name, 0, 0, 0, 0, 0, 0, 0,
+            zero, zero, zero, zero, zero, 0.0, 1.0, 0.0, 0.0,
+            VERDICT_INCONCLUSIVE, "no shared tasks between baseline and candidate",
+        )
     pairs = [(base_by_task[tid], cand_by_task[tid]) for tid in shared_ids]
-    return _build_paired_verdict(
-        baseline_name, candidate_name, pairs, min_pairs, min_gain_ratio
-    )
+    return _build_paired_verdict(baseline_name, candidate_name, pairs, min_pairs, min_gain_ratio)
 
 
 def _evaluate_holdout_verdict(
@@ -312,10 +228,7 @@ def _evaluate_holdout_verdict(
     target_gain_ratio: Decimal,
 ) -> PairedVerdict:
     return evaluate_pair(
-        all_baseline_outcomes,
-        all_candidate_outcomes,
-        min_pairs=1,
-        min_gain_ratio=target_gain_ratio,
+        all_baseline_outcomes, all_candidate_outcomes, min_pairs=1, min_gain_ratio=target_gain_ratio
     )
 
 
@@ -335,30 +248,21 @@ def evaluate_holdout_target(
     Returns:
         Dictionary containing ``goal_met``, per-pass costs, and serialized verdict.
     """
-    verdict = _evaluate_holdout_verdict(
-        all_baseline_outcomes,
-        all_candidate_outcomes,
-        target_gain_ratio,
-    )
+    verdict = _evaluate_holdout_verdict(all_baseline_outcomes, all_candidate_outcomes, target_gain_ratio)
     passes_non_inferior = verdict.candidate_passes >= verdict.baseline_passes
     cost_per_pass_base = (
-        verdict.baseline_cost_usd / Decimal(verdict.baseline_passes)
-        if verdict.baseline_passes > 0
-        else Decimal("0")
+        verdict.baseline_cost_usd / Decimal(verdict.baseline_passes) if verdict.baseline_passes > 0 else Decimal("0")
     )
     cost_per_pass_cand = (
-        verdict.candidate_cost_usd / Decimal(verdict.candidate_passes)
-        if verdict.candidate_passes > 0
-        else Decimal("0")
+        verdict.candidate_cost_usd / Decimal(verdict.candidate_passes) if verdict.candidate_passes > 0 else Decimal("0")
     )
     cost_target_met = (
         cost_per_pass_base > 0
         and verdict.candidate_passes > 0
         and cost_per_pass_cand <= (cost_per_pass_base / target_gain_ratio)
     )
-    goal_met = passes_non_inferior and cost_target_met
     return {
-        "goal_met": goal_met,
+        "goal_met": passes_non_inferior and cost_target_met,
         "passes_non_inferior": passes_non_inferior,
         "cost_target_met": cost_target_met,
         "baseline_cost_per_pass_usd": f"{cost_per_pass_base:.6f}",

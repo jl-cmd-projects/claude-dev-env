@@ -1,8 +1,4 @@
-"""Hermetic clean-room workspace builder and container runner.
-
-Prevents answer leakage by exporting only base_commit (no future git history,
-no remotes, no tags) and running commands with --network=none in Docker.
-"""
+"""Hermetic clean-room workspace builder and container runner."""
 
 from __future__ import annotations
 
@@ -35,12 +31,20 @@ from config.nightly_training_constants import (
 from models import TaskSpec
 
 
+def _run_git_capture(workspace: Path, all_cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        all_cmd,
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
 def materialize_clean_workspace(
-    repo_root: Path,
-    base_commit: str,
-    dest_dir: Path,
-    *,
-    is_git_init: bool = True,
+    repo_root: Path, base_commit: str, dest_dir: Path, *, is_git_init: bool = True
 ) -> Path:
     """Export base_commit into dest_dir with no remotes or future history.
 
@@ -59,7 +63,6 @@ def materialize_clean_workspace(
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-
     proc = subprocess.Popen(
         ["git", "archive", "--format=tar", base_commit],
         cwd=repo_root,
@@ -80,11 +83,8 @@ def materialize_clean_workspace(
         exit_code = proc.wait()
         if exit_code != 0:
             raise subprocess.CalledProcessError(
-                exit_code,
-                ["git", "archive", base_commit],
-                stderr=stderr_bytes.decode("utf-8", errors="replace"),
+                exit_code, ["git", "archive", base_commit], stderr=stderr_bytes.decode("utf-8", errors="replace")
             )
-
     if is_git_init:
         git_env = {
             **os.environ,
@@ -95,11 +95,8 @@ def materialize_clean_workspace(
             GIT_CONFIG_NOSYSTEM_ENV_KEY: "1",
             GIT_CONFIG_GLOBAL_ENV_KEY: os.devnull,
         }
-        subprocess.run(list(ALL_GIT_INIT_CMD), cwd=dest_dir, check=True, env=git_env)
-        subprocess.run(list(ALL_GIT_ADD_ALL_CMD), cwd=dest_dir, check=True, env=git_env)
-        subprocess.run(
-            list(ALL_GIT_COMMIT_BASE_CMD), cwd=dest_dir, check=True, env=git_env
-        )
+        for each_cmd in (ALL_GIT_INIT_CMD, ALL_GIT_ADD_ALL_CMD, ALL_GIT_COMMIT_BASE_CMD):
+            subprocess.run(list(each_cmd), cwd=dest_dir, check=True, env=git_env)
     return dest_dir
 
 
@@ -115,50 +112,14 @@ def extract_production_patch(workspace: Path, task: TaskSpec) -> str:
     """
     if not task.production_paths:
         return ""
-    root_res = subprocess.run(
-        list(ALL_GIT_ROOT_REV_CMD),
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    root_lines = [
-        each_line.strip()
-        for each_line in (root_res.stdout or "").splitlines()
-        if each_line.strip()
-    ]
+    root_res = _run_git_capture(workspace, list(ALL_GIT_ROOT_REV_CMD))
+    root_lines = [each.strip() for each in (root_res.stdout or "").splitlines() if each.strip()]
     base_ref = root_lines[0] if root_res.returncode == 0 and root_lines else "HEAD"
-
-    existing_paths = [
-        each_path
-        for each_path in task.production_paths
-        if (workspace / each_path).exists()
-    ]
+    existing_paths = [each for each in task.production_paths if (workspace / each).exists()]
     if existing_paths:
-        subprocess.run(
-            ["git", "add", "-N", "--", *existing_paths],
-            cwd=workspace,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-
-    diff_proc = subprocess.run(
-        ["git", "diff", "--binary", base_ref, "--", *task.production_paths],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if diff_proc.returncode != 0:
-        return ""
-    return diff_proc.stdout or ""
+        _run_git_capture(workspace, ["git", "add", "-N", "--", *existing_paths])
+    diff_proc = _run_git_capture(workspace, ["git", "diff", "--binary", base_ref, "--", *task.production_paths])
+    return (diff_proc.stdout or "") if diff_proc.returncode == 0 else ""
 
 
 def build_offline_env(all_extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -170,16 +131,16 @@ def build_offline_env(all_extra: dict[str, str] | None = None) -> dict[str, str]
     Returns:
         Sanitized environment mapping for offline subprocess execution.
     """
-    env = {
-        env_key: env_val
-        for env_key, env_val in os.environ.items()
-        if env_key not in ALL_STRIPPED_ENV_KEYS
-    }
-    env[PIP_NO_INDEX_ENV_KEY] = "1"
-    env[PYTHONDONTWRITEBYTECODE_ENV_KEY] = "1"
-    env[PYTEST_DISABLE_PLUGIN_AUTOLOAD_ENV_KEY] = "1"
-    env[NPM_CONFIG_OFFLINE_ENV_KEY] = "true"
-    env[GIT_TERMINAL_PROMPT_ENV_KEY] = "0"
+    env = {env_key: env_val for env_key, env_val in os.environ.items() if env_key not in ALL_STRIPPED_ENV_KEYS}
+    env.update(
+        {
+            PIP_NO_INDEX_ENV_KEY: "1",
+            PYTHONDONTWRITEBYTECODE_ENV_KEY: "1",
+            PYTEST_DISABLE_PLUGIN_AUTOLOAD_ENV_KEY: "1",
+            NPM_CONFIG_OFFLINE_ENV_KEY: "true",
+            GIT_TERMINAL_PROMPT_ENV_KEY: "0",
+        }
+    )
     if all_extra:
         env.update(all_extra)
     return env
@@ -206,22 +167,12 @@ def run_in_docker_sandbox(
         CompletedProcess containing captured stdout, stderr, and return code.
     """
     docker_cmd = [
-        "docker",
-        "run",
-        "--rm",
-        "--network=none",
-        "--pids-limit=256",
-        "--memory=4g",
-        "-v",
-        f"{workspace.resolve()}:/workspace",
-        "-w",
-        "/workspace",
+        "docker", "run", "--rm", "--network=none", "--pids-limit=256", "--memory=4g",
+        "-v", f"{workspace.resolve()}:/workspace", "-w", "/workspace",
     ]
-    for each_key, each_env_val in (all_env or {}).items():
-        docker_cmd.extend(["-e", f"{each_key}={each_env_val}"])
-    docker_cmd.append(image)
-    docker_cmd.extend(all_command)
-
+    for each_key, each_val in (all_env or {}).items():
+        docker_cmd.extend(["-e", f"{each_key}={each_val}"])
+    docker_cmd.extend([image, *all_command])
     return subprocess.run(
         docker_cmd,
         capture_output=True,

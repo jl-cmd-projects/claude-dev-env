@@ -8,9 +8,7 @@ from decimal import Decimal
 ALL_VALID_SPLITS: frozenset[str] = frozenset({"train", "holdout"})
 ALL_VALID_TEST_RUNNERS: frozenset[str] = frozenset({"pytest", "node", "mixed"})
 ALL_VALID_MCP_MODES: frozenset[str] = frozenset({"default", "none"})
-ALL_VALID_REASONING_EFFORTS: frozenset[str] = frozenset(
-    {"low", "medium", "high", "xhigh", "max"}
-)
+ALL_VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 DEFAULT_MAX_TURNS: int = 40
 CONFIG_DIGEST_LENGTH: int = 16
@@ -28,7 +26,6 @@ ALL_DEFAULT_MODEL_RATE_SPECS: tuple[tuple[str, str, str, str, str], ...] = (
     ("claude-haiku-5-5", "0.80", "1.00", "0.08", "4.00"),
     ("gpt-6.2-sol", "2.50", "2.50", "0.25", "10.00"),
 )
-
 ALL_FAMILY_FALLBACKS: tuple[tuple[str, str], ...] = (
     ("fable", "claude-opus-5-5"),
     ("opus", "claude-opus-5-5"),
@@ -60,9 +57,7 @@ ALL_BROKER_QUOTA_EXIT_CODES: frozenset[int] = frozenset({3, 4})
 ALL_BROKER_ERROR_EXIT_CODES: frozenset[int] = frozenset({2, 6, 127})
 BROKER_WAIT_STATUS: str = "wait"
 BROKER_NO_USABLE_ACCOUNT_STATUS: str = "no_usable_account"
-ALL_BROKER_QUOTA_STATUSES: frozenset[str] = frozenset(
-    {BROKER_WAIT_STATUS, BROKER_NO_USABLE_ACCOUNT_STATUS}
-)
+ALL_BROKER_QUOTA_STATUSES: frozenset[str] = frozenset({BROKER_WAIT_STATUS, BROKER_NO_USABLE_ACCOUNT_STATUS})
 CLAUDE_CONFIG_DIR_ENV_KEY: str = "CLAUDE_CONFIG_DIR"
 DEFAULT_TRIAL_TIMEOUT_SECONDS: int = 300
 STDERR_TAIL_LIMIT: int = 240
@@ -78,13 +73,7 @@ DOCKER_BUILD_FAILURE_EXIT_CODE: int = 3
 DEFAULT_CERTIFY_WORKERS: int = 4
 
 TAR_DRAIN_CHUNK_BYTES: int = 65536
-ALL_STRIPPED_ENV_KEYS: tuple[str, ...] = (
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "NPM_TOKEN",
-    "PIP_INDEX_URL",
-    "PIP_EXTRA_INDEX_URL",
-)
+ALL_STRIPPED_ENV_KEYS: tuple[str, ...] = ("GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL")
 GIT_AUTHOR_NAME_ENV_KEY: str = "GIT_AUTHOR_NAME"
 GIT_AUTHOR_EMAIL_ENV_KEY: str = "GIT_AUTHOR_EMAIL"
 GIT_COMMITTER_NAME_ENV_KEY: str = "GIT_COMMITTER_NAME"
@@ -102,26 +91,9 @@ ALL_GIT_ADD_ALL_CMD: tuple[str, ...] = ("git", "add", "-A")
 ALL_GIT_COMMIT_BASE_CMD: tuple[str, ...] = ("git", "commit", "-q", "-m", "base")
 ALL_GIT_ROOT_REV_CMD: tuple[str, ...] = ("git", "rev-list", "--max-parents=0", "HEAD")
 ALL_GIT_APPLY_CMD: tuple[str, ...] = ("git", "apply", "--whitespace=nowarn", "-")
-ALL_GIT_APPLY_FALLBACK_CMD: tuple[str, ...] = (
-    "git",
-    "apply",
-    "--whitespace=nowarn",
-    "--ignore-whitespace",
-    "-",
-)
-ALL_STRICT_MCP_CLI_FLAGS: tuple[str, ...] = (
-    "--mcp-config",
-    '{"mcpServers":{}}',
-    "--strict-mcp-config",
-)
-ALL_CORE_BUILT_IN_TOOLS: tuple[str, ...] = (
-    "Read",
-    "Edit",
-    "Write",
-    "Glob",
-    "Grep",
-    "Bash",
-)
+ALL_GIT_APPLY_FALLBACK_CMD: tuple[str, ...] = ("git", "apply", "--whitespace=nowarn", "--ignore-whitespace", "-")
+ALL_STRICT_MCP_CLI_FLAGS: tuple[str, ...] = ("--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config")
+ALL_CORE_BUILT_IN_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep", "Bash")
 
 MODEL_OPUS: str = "opus"
 MODEL_SONNET: str = "sonnet"
@@ -150,9 +122,7 @@ SPACE_SEPARATOR: str = " "
 
 FIX_SUBJECT_RE: re.Pattern[str] = re.compile(r"\bfix\b", re.IGNORECASE)
 PR_NUMBER_RE: re.Pattern[str] = re.compile(r"\(#(\d+)\)")
-RELEASE_SUBJECT_RE: re.Pattern[str] = re.compile(
-    r"^chore\(main\):\s*release\b", re.IGNORECASE
-)
+RELEASE_SUBJECT_RE: re.Pattern[str] = re.compile(r"^chore\(main\):\s*release\b", re.IGNORECASE)
 SHA_RE: re.Pattern[str] = re.compile(r"\b[0-9a-f]{7,40}\b")
 GITHUB_URL_RE: re.Pattern[str] = re.compile(r"https?://github\.com/\S+")
 PR_REF_RE: re.Pattern[str] = re.compile(r"\s*\(#\d+\)|\b#\d+\b")
@@ -160,9 +130,7 @@ FIX_PREFIX_RE: re.Pattern[str] = re.compile(r"^fix(?:\([^)]*\))?:\s*", re.IGNORE
 
 PYTHON_EXTENSION: str = ".py"
 ALL_JS_EXTENSIONS: tuple[str, ...] = (".js", ".mjs", ".cjs", ".ts", ".tsx")
-ALL_CODE_EXTENSIONS: frozenset[str] = frozenset(
-    {PYTHON_EXTENSION, *ALL_JS_EXTENSIONS, ".sh"}
-)
+ALL_CODE_EXTENSIONS: frozenset[str] = frozenset({PYTHON_EXTENSION, *ALL_JS_EXTENSIONS, ".sh"})
 ALL_EXCLUDED_PREFIXES: tuple[str, ...] = (
     ".claude/hillclimb/",
     "skill-archive/",

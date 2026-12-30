@@ -1,10 +1,4 @@
-"""Separate grader that verifies patches against sealed hidden tests.
-
-The agent container never sees the grader vault. The grader constructs a fresh
-clean-room checkout at base_commit, applies the agent's production patch,
-applies the sealed test.patch after digest verification, and runs the hidden
-test commands.
-"""
+"""Separate grader that verifies patches against sealed hidden tests."""
 
 from __future__ import annotations
 
@@ -12,7 +6,7 @@ import json
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from config.nightly_training_constants import (
@@ -26,11 +20,7 @@ from config.nightly_training_constants import (
     TIMEOUT_EXIT_CODE,
 )
 from models import HiddenTestBundle, TaskSpec, sha256_text
-from sandbox import (
-    build_offline_env,
-    materialize_clean_workspace,
-    run_in_docker_sandbox,
-)
+from sandbox import build_offline_env, materialize_clean_workspace, run_in_docker_sandbox
 
 
 @dataclass(frozen=True)
@@ -45,9 +35,24 @@ class GradeVerdict:
     reason: str
 
 
-def load_hidden_bundle(
-    vault_dir: Path, task_id: str
-) -> tuple[HiddenTestBundle, str, str]:
+def _fail_verdict(
+    task_id: str,
+    exit_code: int,
+    reason: str,
+    stderr_tail: str,
+    all_failed_command: tuple[str, ...] | None,
+) -> GradeVerdict:
+    return GradeVerdict(
+        task_id=task_id,
+        passed=False,
+        exit_code=exit_code,
+        failed_command=all_failed_command,
+        stderr_tail=stderr_tail[-GRADER_STDERR_TAIL_LIMIT:],
+        reason=reason,
+    )
+
+
+def load_hidden_bundle(vault_dir: Path, task_id: str) -> tuple[HiddenTestBundle, str, str]:
     """Load and digest-verify a task's hidden test bundle from the separate vault.
 
     Args:
@@ -61,9 +66,7 @@ def load_hidden_bundle(
         ValueError: When ``test.patch`` or ``gold.patch`` fails SHA-256 verification.
     """
     task_vault = vault_dir / task_id
-    hidden = HiddenTestBundle.from_dict(
-        json.loads((task_vault / "hidden.json").read_text(encoding="utf-8"))
-    )
+    hidden = HiddenTestBundle.from_dict(json.loads((task_vault / "hidden.json").read_text(encoding="utf-8")))
     test_patch = (task_vault / "test.patch").read_text(encoding="utf-8")
     gold_patch = (task_vault / "gold.patch").read_text(encoding="utf-8")
     if sha256_text(test_patch) != hidden.test_patch_sha256:
@@ -78,33 +81,16 @@ def _apply_patch(workspace: Path, patch_text: str) -> tuple[bool, str]:
         return True, ""
     patch_bytes = patch_text.encode("utf-8")
     apply_proc = subprocess.run(
-        list(ALL_GIT_APPLY_CMD),
-        cwd=workspace,
-        input=patch_bytes,
-        capture_output=True,
-        text=False,
-        check=False,
+        list(ALL_GIT_APPLY_CMD), cwd=workspace, input=patch_bytes, capture_output=True, text=False, check=False
     )
     if apply_proc.returncode != 0:
         fallback = subprocess.run(
-            list(ALL_GIT_APPLY_FALLBACK_CMD),
-            cwd=workspace,
-            input=patch_bytes,
-            capture_output=True,
-            text=False,
-            check=False,
+            list(ALL_GIT_APPLY_FALLBACK_CMD), cwd=workspace, input=patch_bytes, capture_output=True, text=False, check=False
         )
         if fallback.returncode == 0:
             return True, ""
     stderr_text = (apply_proc.stderr or b"").decode("utf-8", errors="replace").strip()
     return apply_proc.returncode == 0, stderr_text
-
-
-def _resolve_local_command(all_cmd: tuple[str, ...]) -> list[str]:
-    resolved = list(all_cmd)
-    if resolved and resolved[0] == "python3":
-        resolved[0] = sys.executable
-    return resolved
 
 
 def _execute_one_command(
@@ -121,13 +107,13 @@ def _execute_one_command(
             workspace,
             list(all_cmd),
             timeout_seconds=timeout_seconds,
-            all_env={
-                "PYTHONPATH": "/workspace",
-                "PYTHONDONTWRITEBYTECODE": "1",
-            },
+            all_env={"PYTHONPATH": "/workspace", "PYTHONDONTWRITEBYTECODE": "1"},
         )
+    resolved = list(all_cmd)
+    if resolved and resolved[0] == "python3":
+        resolved[0] = sys.executable
     return subprocess.run(
-        _resolve_local_command(all_cmd),
+        resolved,
         cwd=workspace,
         env=all_env,
         capture_output=True,
@@ -151,42 +137,16 @@ def _run_hidden_commands(
     for each_cmd in hidden.test_commands:
         try:
             completed = _execute_one_command(
-                workspace,
-                each_cmd,
-                env,
-                docker_image=docker_image,
-                timeout_seconds=timeout_seconds,
+                workspace, each_cmd, env, docker_image=docker_image, timeout_seconds=timeout_seconds
             )
         except subprocess.TimeoutExpired:
-            return GradeVerdict(
-                task_id=task.task_id,
-                passed=False,
-                exit_code=TIMEOUT_EXIT_CODE,
-                failed_command=each_cmd,
-                stderr_tail="timed out",
-                reason=f"hidden test command timed out after {timeout_seconds}s",
+            return _fail_verdict(
+                task.task_id, TIMEOUT_EXIT_CODE, f"hidden test command timed out after {timeout_seconds}s", "timed out", each_cmd
             )
         if completed.returncode != 0:
-            combined = (
-                (completed.stdout or "") + "\n" + (completed.stderr or "")
-            ).strip()
-            return GradeVerdict(
-                task_id=task.task_id,
-                passed=False,
-                exit_code=completed.returncode,
-                failed_command=each_cmd,
-                stderr_tail=combined[-GRADER_STDERR_TAIL_LIMIT:],
-                reason="hidden tests failed",
-            )
-
-    return GradeVerdict(
-        task_id=task.task_id,
-        passed=True,
-        exit_code=0,
-        failed_command=None,
-        stderr_tail="",
-        reason="all hidden tests passed",
-    )
+            combined = ((completed.stdout or "") + "\n" + (completed.stderr or "")).strip()
+            return _fail_verdict(task.task_id, completed.returncode, "hidden tests failed", combined, each_cmd)
+    return GradeVerdict(task.task_id, True, 0, None, "", "all hidden tests passed")
 
 
 def grade_patch(
@@ -212,42 +172,16 @@ def grade_patch(
         GradeVerdict recording pass/fail status and diagnostic details.
     """
     hidden, test_patch, _ = load_hidden_bundle(vault_dir, task.task_id)
-
     with tempfile.TemporaryDirectory(prefix=f"grade-{task.task_id}-") as staging_dir:
         workspace = Path(staging_dir) / "repo"
-        materialize_clean_workspace(
-            repo_root, task.base_commit, workspace, is_git_init=False
-        )
-
+        materialize_clean_workspace(repo_root, task.base_commit, workspace, is_git_init=False)
         ok_prod, err_prod = _apply_patch(workspace, production_patch)
         if not ok_prod:
-            return GradeVerdict(
-                task_id=task.task_id,
-                passed=False,
-                exit_code=PATCH_APPLY_ERROR_EXIT_CODE,
-                failed_command=None,
-                stderr_tail=err_prod[-GRADER_STDERR_TAIL_LIMIT:],
-                reason="production patch failed to apply",
-            )
-
+            return _fail_verdict(task.task_id, PATCH_APPLY_ERROR_EXIT_CODE, "production patch failed to apply", err_prod, None)
         ok_test, err_test = _apply_patch(workspace, test_patch)
         if not ok_test:
-            return GradeVerdict(
-                task_id=task.task_id,
-                passed=False,
-                exit_code=TEST_PATCH_APPLY_ERROR_EXIT_CODE,
-                failed_command=None,
-                stderr_tail=err_test[-GRADER_STDERR_TAIL_LIMIT:],
-                reason="hidden test.patch failed to apply",
-            )
-
-        return _run_hidden_commands(
-            workspace,
-            task,
-            hidden,
-            docker_image=docker_image,
-            timeout_seconds=timeout_seconds,
-        )
+            return _fail_verdict(task.task_id, TEST_PATCH_APPLY_ERROR_EXIT_CODE, "hidden test.patch failed to apply", err_test, None)
+        return _run_hidden_commands(workspace, task, hidden, docker_image=docker_image, timeout_seconds=timeout_seconds)
 
 
 def _grade_base_and_gold(
@@ -262,42 +196,13 @@ def _grade_base_and_gold(
 ) -> tuple[GradeVerdict, GradeVerdict]:
     ok_test, err_test = _apply_patch(workspace, test_patch)
     if not ok_test:
-        failed = GradeVerdict(
-            task_id=task.task_id,
-            passed=False,
-            exit_code=TEST_PATCH_APPLY_ERROR_EXIT_CODE,
-            failed_command=None,
-            stderr_tail=err_test[-GRADER_STDERR_TAIL_LIMIT:],
-            reason="hidden test.patch failed to apply",
-        )
+        failed = _fail_verdict(task.task_id, TEST_PATCH_APPLY_ERROR_EXIT_CODE, "hidden test.patch failed to apply", err_test, None)
         return failed, failed
-
-    base_grade = _run_hidden_commands(
-        workspace,
-        task,
-        hidden,
-        docker_image=docker_image,
-        timeout_seconds=timeout_seconds,
-    )
+    base_grade = _run_hidden_commands(workspace, task, hidden, docker_image=docker_image, timeout_seconds=timeout_seconds)
     ok_gold, err_gold = _apply_patch(workspace, gold_patch)
     if not ok_gold:
-        gold_grade = GradeVerdict(
-            task_id=task.task_id,
-            passed=False,
-            exit_code=PATCH_APPLY_ERROR_EXIT_CODE,
-            failed_command=None,
-            stderr_tail=err_gold[-GRADER_STDERR_TAIL_LIMIT:],
-            reason="production patch failed to apply",
-        )
-        return base_grade, gold_grade
-
-    gold_grade = _run_hidden_commands(
-        workspace,
-        task,
-        hidden,
-        docker_image=docker_image,
-        timeout_seconds=timeout_seconds,
-    )
+        return base_grade, _fail_verdict(task.task_id, PATCH_APPLY_ERROR_EXIT_CODE, "production patch failed to apply", err_gold, None)
+    gold_grade = _run_hidden_commands(workspace, task, hidden, docker_image=docker_image, timeout_seconds=timeout_seconds)
     return base_grade, gold_grade
 
 
@@ -322,41 +227,19 @@ def verify_task_oracle(
         Dictionary recording certification flags and base/gold diagnostic reasons.
     """
     hidden, test_patch, gold_patch = load_hidden_bundle(vault_dir, task.task_id)
-
     with tempfile.TemporaryDirectory(prefix=f"oracle-{task.task_id}-") as staging_dir:
         workspace = Path(staging_dir) / "repo"
-        materialize_clean_workspace(
-            repo_root, task.base_commit, workspace, is_git_init=False
-        )
+        materialize_clean_workspace(repo_root, task.base_commit, workspace, is_git_init=False)
         base_grade, gold_grade = _grade_base_and_gold(
-            workspace,
-            task,
-            hidden,
-            test_patch,
-            gold_patch,
-            docker_image=docker_image,
-            timeout_seconds=timeout_seconds,
+            workspace, task, hidden, test_patch, gold_patch, docker_image=docker_image, timeout_seconds=timeout_seconds
         )
-
-    certified = (not base_grade.passed) and gold_grade.passed
-    updated = HiddenTestBundle(
-        task_id=hidden.task_id,
-        fix_commit=hidden.fix_commit,
-        split=hidden.split,
-        test_files=hidden.test_files,
-        test_commands=hidden.test_commands,
-        test_patch_sha256=hidden.test_patch_sha256,
-        gold_patch_sha256=hidden.gold_patch_sha256,
-        verified_fail_at_base=not base_grade.passed,
-        verified_pass_at_gold=gold_grade.passed,
-    )
+    updated = replace(hidden, verified_fail_at_base=not base_grade.passed, verified_pass_at_gold=gold_grade.passed)
     (vault_dir / task.task_id / "hidden.json").write_text(
-        json.dumps(updated.to_dict(), indent=JSON_INDENT) + "\n",
-        encoding="utf-8",
+        json.dumps(updated.to_dict(), indent=JSON_INDENT) + "\n", encoding="utf-8"
     )
     return {
         "task_id": task.task_id,
-        "certified": certified,
+        "certified": (not base_grade.passed) and gold_grade.passed,
         "fail_at_base": not base_grade.passed,
         "pass_at_gold": gold_grade.passed,
         "base_reason": base_grade.reason,

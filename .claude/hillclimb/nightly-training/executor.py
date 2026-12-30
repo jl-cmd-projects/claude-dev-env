@@ -24,11 +24,7 @@ from config.nightly_training_constants import (
 from grader import grade_patch
 from models import SetupConfig, TaskSpec, TrialOutcome
 from pricing import price_tokens
-from sandbox import (
-    build_offline_env,
-    extract_production_patch,
-    materialize_clean_workspace,
-)
+from sandbox import build_offline_env, extract_production_patch, materialize_clean_workspace
 from setup_config import build_claude_cli_args, materialize_setup
 
 
@@ -70,9 +66,7 @@ def _extract_event_account(all_events: object) -> str | None:
     return None
 
 
-def _parse_broker_report(
-    report_path: Path | None,
-) -> tuple[str | None, str | None, str | None]:
+def _parse_broker_report(report_path: Path | None) -> tuple[str | None, str | None, str | None]:
     if report_path is None or not report_path.is_file():
         return None, None, None
     try:
@@ -81,30 +75,22 @@ def _parse_broker_report(
         return None, None, None
     if not isinstance(report_payload, dict):
         return None, None, None
-
     raw_status = report_payload.get("status")
     status = str(raw_status).lower() if raw_status is not None else None
-
     account_name: str | None = None
     final_action: str | None = None
     final_decision = report_payload.get("final_decision")
     if isinstance(final_decision, dict):
         raw_action = final_decision.get("action")
-        if raw_action is not None:
-            final_action = str(raw_action).lower()
+        final_action = str(raw_action).lower() if raw_action is not None else None
         chosen = final_decision.get("account") or final_decision.get("profile")
-        if chosen:
-            account_name = str(chosen)
-
+        account_name = str(chosen) if chosen else None
     if account_name is None:
         account_name = _extract_event_account(report_payload.get("events"))
-
     return account_name, status, final_action
 
 
-def parse_stream_json_usage(
-    stream_text: str, fallback_model: str
-) -> dict[str, int | str]:
+def parse_stream_json_usage(stream_text: str, fallback_model: str) -> dict[str, int | str]:
     """Extract deduplicated token usage from a Claude Code stream-json transcript.
 
     Args:
@@ -114,7 +100,7 @@ def parse_stream_json_usage(
     Returns:
         Dictionary with model, token counts, request count, and terminal status.
     """
-    by_message: dict[str, dict[str, int | str]] = {}
+    by_message: dict[str, tuple[str, int, int, int, int]] = {}
     terminal_status = "unknown"
     for each_line in stream_text.splitlines():
         stripped = each_line.strip()
@@ -132,33 +118,25 @@ def parse_stream_json_usage(
         if not isinstance(assistant_message, dict):
             continue
         model = str(assistant_message.get("model") or fallback_model)
-        if model == "<synthetic>":
+        usage = assistant_message.get("usage")
+        if model == "<synthetic>" or not isinstance(usage, dict):
             continue
         message_id = str(assistant_message.get("id") or f"req-{len(by_message)}")
-        usage = assistant_message.get("usage")
-        if not isinstance(usage, dict):
-            continue
-        by_message[message_id] = {
-            "model": model,
-            "uncached": int(usage.get("input_tokens", 0)),
-            "cache_write": int(usage.get("cache_creation_input_tokens", 0)),
-            "cache_read": int(usage.get("cache_read_input_tokens", 0)),
-            "output": int(usage.get("output_tokens", 0)),
-        }
+        by_message[message_id] = (
+            model,
+            int(usage.get("input_tokens", 0)),
+            int(usage.get("cache_creation_input_tokens", 0)),
+            int(usage.get("cache_read_input_tokens", 0)),
+            int(usage.get("output_tokens", 0)),
+        )
+    entries = list(by_message.values())
     return {
-        "model": next(
-            (str(each_usage["model"]) for each_usage in by_message.values()),
-            fallback_model,
-        ),
-        "uncached": sum(int(each_usage["uncached"]) for each_usage in by_message.values()),
-        "cache_write": sum(
-            int(each_usage["cache_write"]) for each_usage in by_message.values()
-        ),
-        "cache_read": sum(
-            int(each_usage["cache_read"]) for each_usage in by_message.values()
-        ),
-        "output": sum(int(each_usage["output"]) for each_usage in by_message.values()),
-        "requests": len(by_message),
+        "model": entries[0][0] if entries else fallback_model,
+        "uncached": sum(each[1] for each in entries),
+        "cache_write": sum(each[2] for each in entries),
+        "cache_read": sum(each[3] for each in entries),
+        "output": sum(each[4] for each in entries),
+        "requests": len(entries),
         "terminal_status": terminal_status,
     }
 
@@ -182,55 +160,20 @@ class ClaudeCodeExecutor:
         self.account_broker_script = account_broker_script
 
     def _build_invocation(
-        self,
-        setup: SetupConfig,
-        task: TaskSpec,
-        config_dir: Path,
-        trial_root: Path,
+        self, setup: SetupConfig, task: TaskSpec, config_dir: Path, trial_root: Path
     ) -> tuple[list[str], dict[str, str], Path | None]:
-        cli_args = build_claude_cli_args(
-            setup, task.prompt, materialized_dir=config_dir
-        )
+        cli_args = build_claude_cli_args(setup, task.prompt, materialized_dir=config_dir)
         if self.account_broker_script is not None:
             report_path = trial_root / "broker-report.json"
             command = [
-                sys.executable,
-                str(self.account_broker_script),
-                "run",
-                "--product",
-                "claude",
-                "--report",
-                str(report_path),
-                "--",
-                *cli_args,
+                sys.executable, str(self.account_broker_script), "run",
+                "--product", "claude", "--report", str(report_path), "--", *cli_args,
             ]
             return command, build_offline_env(), report_path
         return cli_args, build_offline_env({CLAUDE_CONFIG_DIR_ENV_KEY: str(config_dir)}), None
 
-    def _timeout_outcome(
-        self, task: TaskSpec, setup: SetupConfig, started: float
-    ) -> TrialOutcome:
-        return TrialOutcome(
-            task_id=task.task_id,
-            setup_name=setup.name,
-            setup_digest=setup.config_digest,
-            model=setup.model,
-            passed=False,
-            cost_usd=Decimal(0),
-            uncached_input_tokens=0,
-            cache_write_tokens=0,
-            cache_read_tokens=0,
-            completion_tokens=0,
-            requests=0,
-            duration_seconds=time.monotonic() - started,
-            terminal_status="timeout",
-            error_reason=f"timed out after {self.timeout_seconds}s",
-        )
-
     def _check_broker_status(
-        self,
-        completed: subprocess.CompletedProcess[str],
-        report_path: Path | None,
+        self, completed: subprocess.CompletedProcess[str], report_path: Path | None
     ) -> str | None:
         account_name, broker_status, final_action = _parse_broker_report(report_path)
         if self.account_broker_script is None:
@@ -267,13 +210,7 @@ class ClaudeCodeExecutor:
             int(all_usage["output"]),
         )
         patch = extract_production_patch(workspace, task)
-        grade = grade_patch(
-            self.repo_root,
-            self.train_vault_dir,
-            task,
-            patch,
-            docker_image=self.docker_image,
-        )
+        grade = grade_patch(self.repo_root, self.train_vault_dir, task, patch, docker_image=self.docker_image)
         return TrialOutcome(
             task_id=task.task_id,
             setup_name=setup.name,
@@ -309,15 +246,9 @@ class ClaudeCodeExecutor:
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix=f"trial-{task.task_id}-") as trial_dir:
             trial_root = Path(trial_dir)
-            workspace = materialize_clean_workspace(
-                self.repo_root, task.base_commit, trial_root / "workspace"
-            )
-            config_dir = materialize_setup(
-                self.repo_root, setup, trial_root / "claude-config"
-            )
-            command, env, report_path = self._build_invocation(
-                setup, task, config_dir, trial_root
-            )
+            workspace = materialize_clean_workspace(self.repo_root, task.base_commit, trial_root / "workspace")
+            config_dir = materialize_setup(self.repo_root, setup, trial_root / "claude-config")
+            command, env, report_path = self._build_invocation(setup, task, config_dir, trial_root)
             try:
                 completed = subprocess.run(
                     command,
@@ -332,17 +263,16 @@ class ClaudeCodeExecutor:
                     check=False,
                 )
             except subprocess.TimeoutExpired:
-                return self._timeout_outcome(task, setup, started)
-
+                return TrialOutcome(
+                    task.task_id, setup.name, setup.config_digest, setup.model, False,
+                    Decimal(0), 0, 0, 0, 0, 0, time.monotonic() - started,
+                    "timeout", f"timed out after {self.timeout_seconds}s",
+                )
             account_name = self._check_broker_status(completed, report_path)
-            usage = parse_stream_json_usage(
-                completed.stdout or "", fallback_model=setup.model
-            )
+            usage = parse_stream_json_usage(completed.stdout or "", fallback_model=setup.model)
             if completed.returncode != 0 and int(usage["requests"]) == 0:
                 stderr_tail = (completed.stderr or "").strip()[-STDERR_TAIL_LIMIT:]
                 raise TrialExecutionError(
                     f"CLI exited with code {completed.returncode} and zero parsed assistant requests: {stderr_tail}"
                 )
-            return self._grade_and_build_outcome(
-                workspace, task, setup, usage, started, account_name
-            )
+            return self._grade_and_build_outcome(workspace, task, setup, usage, started, account_name)

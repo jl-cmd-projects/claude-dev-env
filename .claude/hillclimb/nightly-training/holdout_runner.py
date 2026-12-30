@@ -1,9 +1,4 @@
-"""One-way sealed holdout evaluator for final 4x target verification.
-
-Reads tasks and hidden tests only from holdout_vault/ (fixes merged after the
-training cut-off date) and checks whether the winning setup finishes at least
-as many tasks as today's setup at <= 0.25x the dollar cost per finished task.
-"""
+"""One-way sealed holdout evaluator for final 4x target verification."""
 
 from __future__ import annotations
 
@@ -30,9 +25,7 @@ from state import (
 )
 
 
-def load_holdout_tasks(
-    holdout_vault_dir: Path, limit: int | None = None
-) -> list[TaskSpec]:
+def load_holdout_tasks(holdout_vault_dir: Path, limit: int | None = None) -> list[TaskSpec]:
     """Load sealed holdout specs from the separate holdout vault.
 
     Args:
@@ -73,54 +66,35 @@ def run_holdout_evaluation(
     trials_path = out_dir / "holdout_trials.jsonl"
     tasks = load_holdout_tasks(holdout_vault_dir, limit=limit)
     default_setup = current_default_setup(repo_root)
-    bare_setup = bare_install_setup(
-        model=default_setup.model, reasoning_effort=default_setup.reasoning_effort
-    )
+    bare_setup = bare_install_setup(model=default_setup.model, reasoning_effort=default_setup.reasoning_effort)
+    setups = [default_setup, bare_setup, candidate_setup]
 
     recorded = load_recorded_outcomes(trials_path)
     for each_index, each_task in enumerate(tasks):
-        setups = [default_setup, bare_setup, candidate_setup]
         offset = each_index % HOLDOUT_ROTATION_MODULUS
-        rotated = setups[offset:] + setups[:offset]
-        for each_setup in rotated:
+        for each_setup in setups[offset:] + setups[:offset]:
             key = (each_task.task_id, each_setup.config_digest)
             if key not in recorded:
                 outcome = executor.run_task(each_task, each_setup)
                 record_outcome(trials_path, outcome)
                 recorded[key] = outcome
 
-    default_outcomes = [
-        recorded[(each_task.task_id, default_setup.config_digest)] for each_task in tasks
-    ]
-    bare_outcomes = [
-        recorded[(each_task.task_id, bare_setup.config_digest)] for each_task in tasks
-    ]
-    cand_outcomes = [
-        recorded[(each_task.task_id, candidate_setup.config_digest)]
-        for each_task in tasks
-    ]
-
-    vs_default = evaluate_holdout_target(
-        default_outcomes, cand_outcomes, target_gain_ratio=target_gain_ratio
-    )
-    vs_bare = evaluate_holdout_target(
-        bare_outcomes, cand_outcomes, target_gain_ratio=Decimal("1.0")
-    )
+    default_outcomes = [recorded[(each_task.task_id, default_setup.config_digest)] for each_task in tasks]
+    bare_outcomes = [recorded[(each_task.task_id, bare_setup.config_digest)] for each_task in tasks]
+    cand_outcomes = [recorded[(each_task.task_id, candidate_setup.config_digest)] for each_task in tasks]
 
     report = {
         "holdout_tasks_evaluated": len(tasks),
         "target_gain_ratio": str(target_gain_ratio),
-        "vs_current_default": vs_default,
-        "vs_bare_install": vs_bare,
+        "vs_current_default": evaluate_holdout_target(default_outcomes, cand_outcomes, target_gain_ratio=target_gain_ratio),
+        "vs_bare_install": evaluate_holdout_target(bare_outcomes, cand_outcomes, target_gain_ratio=Decimal("1.0")),
     }
     write_json_atomic(out_dir / "holdout_report.json", report)
     return report
 
 
 def _run_holdout_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
-    candidate = SetupConfig.from_dict(
-        json.loads(parsed_args.candidate_config.read_text(encoding="utf-8"))
-    )
+    candidate = SetupConfig.from_dict(json.loads(parsed_args.candidate_config.read_text(encoding="utf-8")))
     executor = ClaudeCodeExecutor(
         parsed_args.repo_root,
         parsed_args.holdout_vault_dir,
@@ -152,15 +126,11 @@ def main(all_argv: list[str]) -> int:
     parser.add_argument("--holdout-vault-dir", type=Path, required=True)
     parser.add_argument("--candidate-config", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument(
-        "--target-gain", type=Decimal, default=DEFAULT_HOLDOUT_TARGET_GAIN
-    )
+    parser.add_argument("--target-gain", type=Decimal, default=DEFAULT_HOLDOUT_TARGET_GAIN)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--docker-image", type=str, default=None)
     parser.add_argument("--account-broker", type=Path, default=None)
-    parsed_args = parser.parse_args(all_argv)
-
-    report = _run_holdout_cli(parsed_args)
+    report = _run_holdout_cli(parser.parse_args(all_argv))
     emit_json_stdout(report)
     return 0 if report["vs_current_default"]["goal_met"] else 1
 

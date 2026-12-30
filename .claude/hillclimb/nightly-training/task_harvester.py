@@ -1,8 +1,4 @@
-"""Harvest merged fix commits into sealed train and holdout tasks with hidden tests.
-
-Usage:
-    python task_harvester.py --repo-root <repo> --out-dir <dir> --cutoff-date 2026-12-15T00:00:00Z
-"""
+"""Harvest merged fix commits into sealed train and holdout tasks with hidden tests."""
 
 from __future__ import annotations
 
@@ -54,16 +50,11 @@ def is_test_path(path: str) -> bool:
     """
     posix = path.replace("\\", "/")
     name = posix.rsplit("/", 1)[-1]
-    if name.startswith("test_") and name.endswith(PYTHON_EXTENSION):
-        return True
-    if name.endswith("_test.py"):
+    if (name.startswith("test_") and name.endswith(PYTHON_EXTENSION)) or name.endswith("_test.py"):
         return True
     if ".test." in name or ".spec." in name:
         return True
-    parts = posix.split("/")
-    if "tests" in parts and Path(name).suffix in ALL_CODE_EXTENSIONS:
-        return True
-    return False
+    return "tests" in posix.split("/") and Path(name).suffix in ALL_CODE_EXTENSIONS
 
 
 def is_production_code_path(path: str) -> bool:
@@ -76,9 +67,7 @@ def is_production_code_path(path: str) -> bool:
         True when the path is a source file outside archived and test locations.
     """
     posix = path.replace("\\", "/")
-    if any(posix.startswith(each_prefix) for each_prefix in ALL_EXCLUDED_PREFIXES):
-        return False
-    if is_test_path(posix):
+    if any(posix.startswith(each_prefix) for each_prefix in ALL_EXCLUDED_PREFIXES) or is_test_path(posix):
         return False
     return Path(posix).suffix in ALL_CODE_EXTENSIONS
 
@@ -94,33 +83,18 @@ def infer_test_commands(
     Returns:
         Tuple of ``(runner_kind, command_tuples)``.
     """
-    py_tests = [
-        each_path for each_path in all_test_files if each_path.endswith(PYTHON_EXTENSION)
-    ]
-    js_tests = [
-        each_path
-        for each_path in all_test_files
-        if each_path.endswith(ALL_JS_EXTENSIONS)
-    ]
+    py_tests = [each_path for each_path in all_test_files if each_path.endswith(PYTHON_EXTENSION)]
+    js_tests = [each_path for each_path in all_test_files if each_path.endswith(ALL_JS_EXTENSIONS)]
     commands: list[tuple[str, ...]] = []
     if py_tests:
-        commands.append(
-            ("python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", *py_tests)
-        )
+        commands.append(("python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", *py_tests))
     if js_tests:
         commands.append(("node", "--test", *js_tests))
-    if py_tests and js_tests:
-        runner: TestRunnerKind = "mixed"
-    elif py_tests:
-        runner = "pytest"
-    else:
-        runner = "node"
+    runner: TestRunnerKind = "mixed" if (py_tests and js_tests) else ("pytest" if py_tests else "node")
     return runner, tuple(commands)
 
 
-def sanitize_prompt(
-    subject: str, body: str, all_production_paths: tuple[str, ...]
-) -> str:
+def sanitize_prompt(subject: str, body: str, all_production_paths: tuple[str, ...]) -> str:
     """Build a leak-free task prompt from a commit subject and body.
 
     Args:
@@ -131,51 +105,28 @@ def sanitize_prompt(
     Returns:
         Sanitized task prompt stripped of PR numbers, SHAs, URLs, and test names.
     """
-    cleaned_subject = PR_REF_RE.sub("", subject).strip()
-    cleaned_subject = FIX_PREFIX_RE.sub("", cleaned_subject).strip()
-    cleaned_subject = GITHUB_URL_RE.sub("", cleaned_subject)
-    cleaned_subject = SHA_RE.sub("<commit>", cleaned_subject).strip()
+    cleaned_subject = SHA_RE.sub(
+        "<commit>", GITHUB_URL_RE.sub("", FIX_PREFIX_RE.sub("", PR_REF_RE.sub("", subject).strip()).strip())
+    ).strip()
 
     body_lines: list[str] = []
     for each_raw_line in body.splitlines():
         line = each_raw_line.strip()
-        if not line:
+        if not line or line.lower().startswith(("co-authored-by:", "signed-off-by:", "test:", "tests:")):
             continue
-        if line.lower().startswith(
-            ("co-authored-by:", "signed-off-by:", "test:", "tests:")
-        ):
+        if any(tok in line for tok in ("test_", "_test.py", ".test.", ".spec.", "```", "diff --git")):
             continue
-        if any(
-            each_token in line
-            for each_token in (
-                "test_",
-                "_test.py",
-                ".test.",
-                ".spec.",
-                "```",
-                "diff --git",
-            )
-        ):
-            continue
-        line = GITHUB_URL_RE.sub("", line)
-        line = PR_REF_RE.sub("", line)
-        line = SHA_RE.sub("<commit>", line).strip()
+        line = SHA_RE.sub("<commit>", PR_REF_RE.sub("", GITHUB_URL_RE.sub("", line))).strip()
         if line:
             body_lines.append(line)
         if len(body_lines) >= MAX_PROMPT_BODY_LINES:
             break
 
-    top_dirs = sorted(
-        {
-            each_path.split("/", 1)[0] if "/" in each_path else each_path
-            for each_path in all_production_paths
-        }
-    )
-    area_hint = COMMA_SPACE_SEPARATOR.join(top_dirs)
+    top_dirs = sorted({each_path.split("/", 1)[0] if "/" in each_path else each_path for each_path in all_production_paths})
     details = SPACE_SEPARATOR.join(body_lines)
     parts = [
         f"Fix the following defect in this repository: {cleaned_subject}.",
-        f"Relevant repository area: {area_hint}.",
+        f"Relevant repository area: {COMMA_SPACE_SEPARATOR.join(top_dirs)}.",
     ]
     if details and details.lower() != cleaned_subject.lower():
         parts.append(f"Context: {details}")
@@ -187,23 +138,23 @@ def sanitize_prompt(
 
 
 def _git(repo_root: Path, *all_git_args: str) -> str:
-    git_proc = subprocess.run(
-        ["git", *all_git_args],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
+    return (
+        subprocess.run(
+            ["git", *all_git_args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        ).stdout
+        or ""
     )
-    return git_proc.stdout or ""
 
 
 def _parse_utc_timestamp(raw_timestamp: str) -> datetime:
     parsed = datetime.fromisoformat(raw_timestamp)
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
 
 
 def _write_harvested_task(
@@ -217,16 +168,8 @@ def _write_harvested_task(
 ) -> None:
     task_dir.mkdir(parents=True, exist_ok=True)
     vault_dir.mkdir(parents=True, exist_ok=True)
-    (task_dir / "task.json").write_text(
-        json.dumps(spec.to_dict(), indent=JSON_INDENT) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    (vault_dir / "hidden.json").write_text(
-        json.dumps(hidden.to_dict(), indent=JSON_INDENT) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    (task_dir / "task.json").write_text(json.dumps(spec.to_dict(), indent=JSON_INDENT) + "\n", encoding="utf-8", newline="\n")
+    (vault_dir / "hidden.json").write_text(json.dumps(hidden.to_dict(), indent=JSON_INDENT) + "\n", encoding="utf-8", newline="\n")
     (vault_dir / "test.patch").write_text(test_patch, encoding="utf-8", newline="\n")
     (vault_dir / "gold.patch").write_text(gold_patch, encoding="utf-8", newline="\n")
 
@@ -234,126 +177,52 @@ def _write_harvested_task(
 def _extract_commit_patches(
     repo_root: Path, base_commit: str, fix_commit: str
 ) -> tuple[tuple[str, ...], tuple[str, ...], TestRunnerKind, tuple[tuple[str, ...], ...], str, str] | None:
-    changed = [
-        each_line.strip()
-        for each_line in _git(
-            repo_root, "diff", "--name-only", base_commit, fix_commit
-        ).splitlines()
-        if each_line.strip()
-    ]
-    test_files = tuple(
-        sorted(each_path for each_path in changed if is_test_path(each_path))
-    )
-    prod_files = tuple(
-        sorted(each_path for each_path in changed if is_production_code_path(each_path))
-    )
+    changed = [line.strip() for line in _git(repo_root, "diff", "--name-only", base_commit, fix_commit).splitlines() if line.strip()]
+    test_files = tuple(sorted(each_path for each_path in changed if is_test_path(each_path)))
+    prod_files = tuple(sorted(each_path for each_path in changed if is_production_code_path(each_path)))
     if not test_files or not prod_files:
         return None
     runner, test_commands = infer_test_commands(test_files)
     if not test_commands:
         return None
-    test_patch = _git(
-        repo_root, "diff", "--binary", base_commit, fix_commit, "--", *test_files
-    )
-    gold_patch = _git(
-        repo_root, "diff", "--binary", base_commit, fix_commit, "--", *prod_files
-    )
+    test_patch = _git(repo_root, "diff", "--binary", base_commit, fix_commit, "--", *test_files)
+    gold_patch = _git(repo_root, "diff", "--binary", base_commit, fix_commit, "--", *prod_files)
     if not test_patch.strip() or not gold_patch.strip():
         return None
     return test_files, prod_files, runner, test_commands, test_patch, gold_patch
 
 
 def _build_harvested_entry(
-    repo_root: Path,
-    raw_entry: str,
-    cutoff_utc: datetime,
-    all_seen_task_ids: set[str],
+    repo_root: Path, raw_entry: str, cutoff_utc: datetime, all_seen_task_ids: set[str]
 ) -> tuple[TaskSpec, HiddenTestBundle, str, str] | None:
     fields = raw_entry.split("\x1f")
     if len(fields) < MIN_LOG_ENTRY_FIELDS:
         return None
-    fix_commit, raw_parents, merged_at, subject, body = (
-        fields[0].strip(),
-        fields[1].strip(),
-        fields[2].strip(),
-        fields[3].strip(),
-        fields[4].strip(),
-    )
+    fix_commit, raw_parents, merged_at, subject, body = (fields[i].strip() for i in range(5))
     if RELEASE_SUBJECT_RE.search(subject) or not FIX_SUBJECT_RE.search(subject):
         return None
     pr_match = PR_NUMBER_RE.search(subject)
-    if pr_match is None:
+    parent_hashes = raw_parents.split()
+    if pr_match is None or not parent_hashes:
         return None
     pr_number = int(pr_match.group(1))
     task_id = f"pr-{pr_number}"
     if task_id in all_seen_task_ids:
         return None
-    parent_hashes = raw_parents.split()
-    if not parent_hashes:
-        return None
-    base_commit = parent_hashes[0]
-    extracted = _extract_commit_patches(repo_root, base_commit, fix_commit)
+    extracted = _extract_commit_patches(repo_root, parent_hashes[0], fix_commit)
     if extracted is None:
         return None
     test_files, prod_files, runner, test_commands, test_patch, gold_patch = extracted
-    split: SplitName = (
-        "holdout" if _parse_utc_timestamp(merged_at) >= cutoff_utc else "train"
-    )
+    split: SplitName = "holdout" if _parse_utc_timestamp(merged_at) >= cutoff_utc else "train"
     spec = TaskSpec(
-        task_id=task_id,
-        pr_number=pr_number,
-        merged_at=merged_at,
-        split=split,
-        base_commit=base_commit,
-        prompt=sanitize_prompt(subject, body, prod_files),
-        test_runner=runner,
-        production_paths=prod_files,
+        task_id, pr_number, merged_at, split, parent_hashes[0],
+        sanitize_prompt(subject, body, prod_files), runner, prod_files,
     )
     hidden = HiddenTestBundle(
-        task_id=task_id,
-        fix_commit=fix_commit,
-        split=split,
-        test_files=test_files,
-        test_commands=test_commands,
-        test_patch_sha256=sha256_text(test_patch),
-        gold_patch_sha256=sha256_text(gold_patch),
-        verified_fail_at_base=False,
-        verified_pass_at_gold=False,
+        task_id, fix_commit, split, test_files, test_commands,
+        sha256_text(test_patch), sha256_text(gold_patch), False, False,
     )
     return spec, hidden, test_patch, gold_patch
-
-
-def _store_harvested_entry(
-    spec: TaskSpec,
-    hidden: HiddenTestBundle,
-    test_patch: str,
-    gold_patch: str,
-    train_public_dir: Path,
-    train_vault_dir: Path,
-    holdout_vault_dir: Path,
-    all_train_specs: list[TaskSpec],
-    all_holdout_specs: list[TaskSpec],
-) -> None:
-    if spec.split == "train":
-        _write_harvested_task(
-            spec,
-            hidden,
-            test_patch,
-            gold_patch,
-            task_dir=train_public_dir / spec.task_id,
-            vault_dir=train_vault_dir / spec.task_id,
-        )
-        all_train_specs.append(spec)
-    else:
-        _write_harvested_task(
-            spec,
-            hidden,
-            test_patch,
-            gold_patch,
-            task_dir=holdout_vault_dir / spec.task_id,
-            vault_dir=holdout_vault_dir / spec.task_id,
-        )
-        all_holdout_specs.append(spec)
 
 
 def _write_split_manifest(
@@ -363,14 +232,10 @@ def _write_split_manifest(
         "cutoff_date": cutoff_date,
         "split": split,
         "count": len(all_specs),
-        "task_ids": [each_spec.task_id for each_spec in all_specs],
-        "manifest_sha256": sha256_text(
-            canonical_json([each_spec.to_dict() for each_spec in all_specs])
-        ),
+        "task_ids": [each.task_id for each in all_specs],
+        "manifest_sha256": sha256_text(canonical_json([each.to_dict() for each in all_specs])),
     }
-    (target_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=JSON_INDENT) + "\n", encoding="utf-8"
-    )
+    (target_dir / "manifest.json").write_text(json.dumps(manifest, indent=JSON_INDENT) + "\n", encoding="utf-8")
     return manifest
 
 
@@ -396,17 +261,13 @@ def _collect_harvested_splits(
             skipped += 1
             continue
         spec, hidden, test_patch, gold_patch = harvested
-        _store_harvested_entry(
-            spec,
-            hidden,
-            test_patch,
-            gold_patch,
-            train_public_dir,
-            train_vault_dir,
-            holdout_vault_dir,
-            train_specs,
-            holdout_specs,
+        is_train = spec.split == "train"
+        _write_harvested_task(
+            spec, hidden, test_patch, gold_patch,
+            task_dir=(train_public_dir if is_train else holdout_vault_dir) / spec.task_id,
+            vault_dir=(train_vault_dir if is_train else holdout_vault_dir) / spec.task_id,
         )
+        (train_specs if is_train else holdout_specs).append(spec)
         seen_task_ids.add(spec.task_id)
         if limit is not None and (len(train_specs) + len(holdout_specs)) >= limit:
             break
@@ -414,10 +275,7 @@ def _collect_harvested_splits(
 
 
 def harvest_tasks(
-    repo_root: Path,
-    out_dir: Path,
-    cutoff_date: str,
-    limit: int | None = None,
+    repo_root: Path, out_dir: Path, cutoff_date: str, limit: int | None = None
 ) -> dict[str, object]:
     """Harvest merged fix commits into separate train and sealed holdout directories.
 
@@ -431,34 +289,17 @@ def harvest_tasks(
         Summary dictionary with split counts, skipped count, and manifest SHA-256 digests.
     """
     cutoff_utc = _parse_utc_timestamp(cutoff_date)
-    raw_log = _git(
-        repo_root,
-        "log",
-        "--first-parent",
-        "--format=%H\x1f%P\x1f%cI\x1f%s\x1f%b\x1e",
-        "HEAD",
-    )
+    raw_log = _git(repo_root, "log", "--first-parent", "--format=%H\x1f%P\x1f%cI\x1f%s\x1f%b\x1e", "HEAD")
     train_public_dir = out_dir / "train_tasks"
     train_vault_dir = out_dir / "grader_vault" / "train"
     holdout_vault_dir = out_dir / "holdout_vault"
     for each_directory in (train_public_dir, train_vault_dir, holdout_vault_dir):
         each_directory.mkdir(parents=True, exist_ok=True)
-
     train_specs, holdout_specs, skipped = _collect_harvested_splits(
-        repo_root,
-        raw_log,
-        cutoff_utc,
-        train_public_dir,
-        train_vault_dir,
-        holdout_vault_dir,
-        limit,
+        repo_root, raw_log, cutoff_utc, train_public_dir, train_vault_dir, holdout_vault_dir, limit
     )
-    train_manifest = _write_split_manifest(
-        train_public_dir, cutoff_date, "train", train_specs
-    )
-    holdout_manifest = _write_split_manifest(
-        holdout_vault_dir, cutoff_date, "holdout", holdout_specs
-    )
+    train_manifest = _write_split_manifest(train_public_dir, cutoff_date, "train", train_specs)
+    holdout_manifest = _write_split_manifest(holdout_vault_dir, cutoff_date, "holdout", holdout_specs)
     return {
         "cutoff_date": cutoff_date,
         "train_count": len(train_specs),
@@ -470,15 +311,6 @@ def harvest_tasks(
     }
 
 
-def _run_harvest_cli(parsed_args: argparse.Namespace) -> dict[str, object]:
-    return harvest_tasks(
-        parsed_args.repo_root,
-        parsed_args.out_dir,
-        parsed_args.cutoff_date,
-        limit=parsed_args.limit,
-    )
-
-
 def main(all_argv: list[str]) -> int:
     """CLI entry point to harvest merged fix commits into sealed task vaults.
 
@@ -488,32 +320,15 @@ def main(all_argv: list[str]) -> int:
     Returns:
         Zero exit status after writing JSON summary to stdout.
     """
-    parser = argparse.ArgumentParser(
-        description="Harvest merged fix PRs into sealed train and holdout tasks."
-    )
-    parser.add_argument(
-        "--repo-root", type=Path, required=True, help="Path to git repository root."
-    )
-    parser.add_argument(
-        "--out-dir",
-        type=Path,
-        required=True,
-        help="Output directory for sealed task stores.",
-    )
-    parser.add_argument(
-        "--cutoff-date",
-        required=True,
-        help="ISO-8601 UTC timestamp separating train (< cutoff) from holdout (>= cutoff).",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=None,
-        help="Optional maximum number of tasks to harvest.",
-    )
+    parser = argparse.ArgumentParser(description="Harvest merged fix PRs into sealed train and holdout tasks.")
+    parser.add_argument("--repo-root", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--cutoff-date", required=True)
+    parser.add_argument("--limit", type=int, default=None)
     parsed_args = parser.parse_args(all_argv)
-    summary = _run_harvest_cli(parsed_args)
-    emit_json_stdout(summary)
+    emit_json_stdout(
+        harvest_tasks(parsed_args.repo_root, parsed_args.out_dir, parsed_args.cutoff_date, limit=parsed_args.limit)
+    )
     return 0
 
 
