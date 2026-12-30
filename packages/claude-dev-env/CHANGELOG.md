@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.239.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.4...claude-dev-env-v8.239.0) (2026-12-30)
+
+
+### Features
+
+* **hooks:** auto-start authenticated GitHub proxy and route hook reads ([#3427](https://github.com/jl-cmd-projects/claude-dev-env/issues/3427)) ([6aaece9](https://github.com/jl-cmd-projects/claude-dev-env/commit/6aaece9e6167ee53219a6806d2a7befe874a9c82))
+
 ## [8.238.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.238.3...claude-dev-env-v8.238.4) (2026-12-30)
 
 
