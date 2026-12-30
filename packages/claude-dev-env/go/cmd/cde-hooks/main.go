@@ -624,14 +624,32 @@ func normalizeCursorPayload(raw []byte, defaultCwd string, dispatchEvent string)
 	}
 	cmdText, hasCmd := payload["command"].(string)
 	if !hasCmd || cmdText == "" {
+		changed := false
+		if _, hasEvent := payload["hook_event_name"]; !hasEvent && dispatchEvent != "" {
+			payload["hook_event_name"] = dispatchEvent
+			changed = true
+		}
+		if cwd, _ := payload["cwd"].(string); cwd == "" && defaultCwd != "" {
+			payload["cwd"] = defaultCwd
+			changed = true
+		}
+		if changed {
+			if normalized, err := json.Marshal(payload); err == nil {
+				return normalized
+			}
+		}
 		return raw
 	}
 	cwd, _ := payload["cwd"].(string)
 	if cwd == "" {
 		cwd = defaultCwd
 	}
+	eventName := dispatchEvent
+	if eventName == "" {
+		eventName = "PreToolUse"
+	}
 	normalized, err := json.Marshal(map[string]any{
-		"hook_event_name": "PreToolUse",
+		"hook_event_name": eventName,
 		"tool_name":       "Bash",
 		"tool_input":      map[string]any{"command": cmdText},
 		"cwd":             cwd,
