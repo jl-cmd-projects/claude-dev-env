@@ -96,7 +96,7 @@ def _valid(manifest: dict, codex: Path = settings.CODEX) -> bool:
         if policy.is_file() and "allow_implicit_invocation: false" in policy.read_text():
             target = codex / "skills" / each_name
             if not _same_skill(target, skill):
-                if not os.path.lexists(target):
+                if not target.exists():
                     return False
                 print("Kept local skill. Package copy:", skill, file=sys.stderr)
             if gemini_entries is None:
@@ -200,19 +200,25 @@ def _main() -> None:
     with lock.open("a") as handle, (settings.STATE / "refresh.log").open("a") as log, contextlib.redirect_stdout(log):
         fcntl.flock(handle, fcntl.LOCK_EX)
         print(time.strftime("%FT%T%z"), source, flush=True)
-        if source == "disable" or (source in settings.ALL_HOSTS and (settings.STATE / "installed").exists() and not settings.MANIFEST.exists() and not settings.LINKER.exists()):
+        marker = settings.STATE / "installed"
+        had_install = source in settings.ALL_HOSTS and marker.exists()
+        if source == "disable" or (had_install and not settings.MANIFEST.exists() and not settings.LINKER.exists()
+                                   and not any(Path(each_file).exists() for each_file in marker.read_text().splitlines())):
             _register(False)
             (settings.STATE / "installed").unlink(missing_ok=True)
             return
         if source == "install":
-            opt_outs = [each_key for each_key in os.environ if each_key.startswith("CDE_INSTALL_") and os.environ[each_key] == "0"]
-            _atomic(settings.STATE / "plugin-opt-outs.json", json.dumps(opt_outs).encode())
+            preferences = settings.STATE / "plugin-opt-outs.json"
+            opt_outs = set(_read(preferences))
+            opt_outs.update(each_key for each_key in os.environ if each_key.startswith("CDE_INSTALL_") and os.environ[each_key] == "0")
+            _atomic(preferences, json.dumps(sorted(each_key for each_key in opt_outs if os.environ.get(each_key) != "1")).encode())
             _atomic(settings.STATE / settings.CONFIG_FILE, (Path(__file__).resolve().parent / settings.CONFIG_FILE).read_bytes())
             _atomic(settings.SCRIPT, Path(__file__).read_bytes())
         try:
             manifest = _refresh(source == "cloud")
             if source != "cloud":
-                (settings.STATE / "installed").touch()
+                package_files = (str(settings.HOME / ".agents/skills" / each_name / "SKILL.md") for each_name in manifest["skills"])
+                _atomic(marker, os.linesep.join(package_files).encode())
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as error:
             print(type(error).__name__, str(error))
             sys.exit("claude-dev-env refresh failed. See " + str(settings.STATE / "refresh.log"))

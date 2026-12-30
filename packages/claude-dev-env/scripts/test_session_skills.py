@@ -168,3 +168,22 @@ def test_partial_external_install_requires_full_repair(home: Path) -> None:
     manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "installedAt": "new partial install"}))
     _invoke(home, sys.executable, "-I", SCRIPT, "codex")
     assert len((home / "installs").read_text().splitlines()) == 2
+
+
+def test_repeated_setup_preserves_plugin_opt_out_until_explicit_opt_in(home: Path) -> None:
+    command = [sys.executable, "-I", SCRIPT, "install"]
+    preferences = home / ".local/share/cde-session/plugin-opt-outs.json"
+    _invoke(home, "env", "CDE_INSTALL_PSTACK=0", *command)
+    _invoke(home, *command)
+    assert json.loads(preferences.read_text()) == ["CDE_INSTALL_PSTACK"]
+    _invoke(home, "env", "CDE_INSTALL_PSTACK=1", *command)
+    assert json.loads(preferences.read_text()) == []
+
+
+def test_partial_restore_repairs_instead_of_disabling(home: Path) -> None:
+    _invoke(home, sys.executable, "-I", SCRIPT, "install")
+    (home / ".claude/.claude-dev-env-manifest.json").unlink()
+    (home / ".claude/skills/sync-dev-env/scripts/link_plugin_skills.py").unlink()
+    _invoke(home, sys.executable, "-I", SCRIPT, "codex")
+    assert (home / ".claude/.claude-dev-env-manifest.json").exists()
+    assert json.loads((home / ".codex/hooks.json").read_text())["hooks"]["SessionStart"]
