@@ -314,6 +314,7 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
             event: 'PreToolUse',
             configDir: 'C:/Users/dev/.claude',
             hooksDir: 'C:/Users/dev/.claude/hooks',
+            timeout: 120,
             formatPath,
         }),
     );

@@ -3808,13 +3808,20 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             totalHookGroups += groupCount;
             totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
         }
-        const useDaemonHooks = process.env.CDE_HOOKS_DAEMON === '1' && Boolean(nativeHookBinary?.path);
+        const useDaemonHooks = process.env.CDE_HOOKS_DAEMON !== '0' && Boolean(nativeHookBinary?.path);
+        const antigravityPythonCommand = process.platform === 'win32'
+            ? pythonCommand.replace(/python(\.exe)?("?)$/i, (_match, ext, quote) => {
+                const candidate = pythonCommand.replace(/python(\.exe)?("?)$/i, `pythonw${ext ?? ''}${quote ?? ''}`);
+                const unquoted = candidate.replace(/^"(.*)"$/, '$1');
+                return existsSync(unquoted) ? `pythonw${ext ?? ''}${quote ?? ''}` : _match;
+            })
+            : pythonCommand;
         if (!selectedGroups) {
             const antigravityHooksPath = writeAntigravityHooks({
                 antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
                 scriptsDirectory: INSTALL_ROOT_RESOLUTION.scriptsInstallDirectory,
                 claudeHomeDirectory: CLAUDE_HOME,
-                pythonCommand,
+                pythonCommand: antigravityPythonCommand,
                 formatPathArgument: commandArgumentFromPath,
                 nativeHookBinary,
                 useDaemon: useDaemonHooks,

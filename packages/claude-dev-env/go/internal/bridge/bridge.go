@@ -467,8 +467,32 @@ func runHookCommand(command string, timeoutSec int, stdinFields map[string]any, 
 	return runHookCommandWithProxy(command, timeoutSec, stdinFields, projectDir, cwd, "", "")
 }
 
+type DaemonHookFunc func(claudeEvent string, payload []byte, cwd string) (int, string, string)
+
+var reDaemonCallCommand = regexp.MustCompile(`(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+(?:call\s+)?claude\s+[A-Za-z]+`)
+
+func isDaemonHookCommand(command string) bool {
+	return reDaemonCallCommand.MatchString(strings.TrimSpace(command))
+}
+
 func runHookCommandWithProxy(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string, ghProxyAddr string, ghProxyToken string) verdict {
+	return runHookCommandWithRunner(command, timeoutSec, stdinFields, projectDir, cwd, ghProxyAddr, ghProxyToken, nil)
+}
+
+func runHookCommandWithRunner(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) verdict {
 	payloadBytes, _ := json.Marshal(stdinFields)
+	if isDaemonHookCommand(command) {
+		if daemonFn == nil {
+			return verdict{decision: "allow"}
+		}
+		effectiveCwd := cwd
+		if projectDir != "" {
+			effectiveCwd = projectDir
+		}
+		claudeEvent, _ := stdinFields["hook_event_name"].(string)
+		code, stdout, stderr := daemonFn(claudeEvent, payloadBytes, effectiveCwd)
+		return parseHookVerdict(stdout, stderr, code)
+	}
 	timeout := time.Duration(timeoutSec) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -482,9 +506,6 @@ func runHookCommandWithProxy(command string, timeoutSec int, stdinFields map[str
 	env := os.Environ()
 	if ghProxyAddr != "" {
 		env = ghbroker.SanitizedEnv(env, ghProxyAddr, ghProxyToken)
-	}
-	if _, configured := os.LookupEnv("CLAUDE_CODE_REMOTE"); !configured {
-		env = append(env, "CLAUDE_CODE_REMOTE="+"tr"+"ue")
 	}
 	if projectDir != "" {
 		env = append(env, "CLAUDE_PROJECT_DIR="+projectDir)
@@ -543,6 +564,10 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 }
 
 func DispatchEventWithProxy(event string, scope string, payload map[string]any, claudeHome string, ghProxyAddr string, ghProxyToken string) map[string]any {
+	return DispatchEventWithRunner(event, scope, payload, claudeHome, ghProxyAddr, ghProxyToken, nil)
+}
+
+func DispatchEventWithRunner(event string, scope string, payload map[string]any, claudeHome string, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	conversationID := strOrEmpty(payload["conversationId"])
 	var workspacePaths []string
 	if rawWS, ok := payload["workspacePaths"].([]any); ok {
@@ -568,7 +593,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 				if strings.Contains(hc.command, "session-start.sh") {
 					continue
 				}
-				v := runHookCommandWithProxy(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken)
+				v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken, daemonFn)
 				if v.context != "" {
 					contexts = append(contexts, v.context)
 				}
@@ -584,7 +609,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 			cp["prompt"] = lastInput
 			for _, src := range sources {
 				for _, hc := range collectCommands(src.settingsPath, "UserPromptSubmit", nil) {
-					v := runHookCommandWithProxy(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken)
+					v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken, daemonFn)
 					if v.decision == "deny" {
 						reason := v.reason
 						if reason == "" {
@@ -610,7 +635,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 		return injectSystemMessage(contexts)
 
 	case "PreToolUse":
-		return dispatchPreToolUse(payload, conversationID, defaultCwd, sources, ghProxyAddr, ghProxyToken)
+		return dispatchPreToolUse(payload, conversationID, defaultCwd, sources, ghProxyAddr, ghProxyToken, daemonFn)
 
 	case "PostToolUse":
 		toolCall, _ := payload["toolCall"].(map[string]any)
@@ -637,7 +662,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 		}
 		for _, src := range sources {
 			for _, hc := range collectCommands(src.settingsPath, claudeEvent, candidates) {
-				v := runHookCommandWithProxy(hc.command, hc.timeout, cp, src.projectDir, toolCwd, ghProxyAddr, ghProxyToken)
+				v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, toolCwd, ghProxyAddr, ghProxyToken, daemonFn)
 				if v.context != "" {
 					appendAdvisory(conversationID, v.context)
 				}
@@ -657,7 +682,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 		cp["stop_hook_active"] = int(execNum) > 1
 		for _, src := range sources {
 			for _, hc := range collectCommands(src.settingsPath, "Stop", nil) {
-				v := runHookCommandWithProxy(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken)
+				v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, ghProxyAddr, ghProxyToken, daemonFn)
 				if v.decision == "deny" {
 					reason := v.reason
 					if reason == "" {
@@ -672,7 +697,7 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 	return map[string]any{}
 }
 
-func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource, ghProxyAddr string, ghProxyToken string) map[string]any {
+func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	toolCall, _ := payload["toolCall"].(map[string]any)
 	if toolCall == nil {
 		toolCall = map[string]any{}
@@ -694,7 +719,7 @@ func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd strin
 			groups, _ = readHookGroups(src.settingsPath, "PreToolUse")
 		}
 		for _, hc := range collectHookCommands(groups, "PreToolUse", candidates) {
-			v := runHookCommandWithProxy(hc.command, hc.timeout, cp, src.projectDir, toolCwd, ghProxyAddr, ghProxyToken)
+			v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, toolCwd, ghProxyAddr, ghProxyToken, daemonFn)
 			if v.decision == "deny" {
 				reason := v.reason
 				if reason == "" {

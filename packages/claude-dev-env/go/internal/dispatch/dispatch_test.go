@@ -10,11 +10,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"cdehooks/internal/policy"
 )
 
 const pythonCallLogVariable = "CDE_TEST_PYTHON_CALL_LOG"
 
 func TestMain(m *testing.M) {
+	if os.Getenv("CDE_TEST_ECHO_CWD_ENV") == "1" {
+		wd, _ := os.Getwd()
+		_, _ = fmt.Fprintf(os.Stdout, "%s|%s", wd, os.Getenv("CDE_CALLER_MARKER"))
+		os.Exit(0)
+	}
 	if callLogPath := os.Getenv(pythonCallLogVariable); callLogPath != "" {
 		os.Exit(runLoggedPython(callLogPath, os.Args[1:]))
 	}
@@ -287,16 +294,16 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 }
 
 func TestFastPathPredicates(t *testing.T) {
-	if bashCommandNeedsDispatcher("echo hello") {
+	if policy.NeedsPythonBashDispatcher("echo hello") {
 		t.Fatalf("echo hello should stay on fast path")
 	}
-	if !bashCommandNeedsDispatcher("gh auth switch") {
+	if !policy.NeedsPythonBashDispatcher("gh auth switch") {
 		t.Fatalf("gh auth switch must trigger dispatcher")
 	}
-	if !bashCommandNeedsDispatcher("git show origin/main:.claude/settings.json") {
-		t.Fatalf("git command must trigger dispatcher")
+	if !policy.NeedsPythonBashDispatcher("git push origin main") {
+		t.Fatalf("git push must trigger dispatcher")
 	}
-	if !bashCommandNeedsDispatcher("claude -p test") {
+	if !policy.NeedsPythonBashDispatcher("claude -p test") {
 		t.Fatalf("claude -p must trigger dispatcher")
 	}
 	if isContextBudgetCandidate("Edit", map[string]any{"file_path": "/tmp/app.py"}, "/tmp") {
@@ -411,5 +418,40 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 		if !ranCleanly {
 			t.Fatalf("expected the dispatcher to run %s with exit 0, ran:\n%s", eachScript, callLog)
 		}
+	}
+}
+
+func TestRunScriptUsesCallerCwdAndEnv(t *testing.T) {
+	hooksDir := t.TempDir()
+	scriptRel := "echo_env.py"
+	if err := os.WriteFile(filepath.Join(hooksDir, scriptRel), []byte("# stub\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callerDir := t.TempDir()
+	testBin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{
+		HooksDir: hooksDir,
+		Cwd:      callerDir,
+		Env: map[string]string{
+			"CDE_TEST_ECHO_CWD_ENV": "1",
+			"CDE_CALLER_MARKER":     "from-caller",
+			pythonCallLogVariable:   "",
+		},
+	}
+	res := runner.runScript(testBin, scriptRel, nil, nil)
+	if res.ExitCode != 0 {
+		t.Fatalf("expected exit 0, got %+v", res)
+	}
+	wantWd, _ := filepath.EvalSymlinks(callerDir)
+	gotParts := strings.SplitN(strings.TrimSpace(res.Stdout), "|", 2)
+	if len(gotParts) != 2 || gotParts[1] != "from-caller" {
+		t.Fatalf("expected caller env, got %q", res.Stdout)
+	}
+	gotWd, _ := filepath.EvalSymlinks(gotParts[0])
+	if !strings.EqualFold(gotWd, wantWd) {
+		t.Fatalf("expected caller cwd %q, got %q", wantWd, gotWd)
 	}
 }
