@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -82,6 +82,17 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             toolCall: { name: 'run_command', args: { CommandLine: 'git push --force origin main' } },
         });
         assert.equal(JSON.parse(antigravityNativeForcePush.stdout).decision, 'deny');
+
+        const settingsDir = mkdtempSync(join(sandboxDir, 'cfg-'));
+        const daemonCmd = `${binaryPath} call claude PreToolUse --config-dir ${join(sandboxDir, 'claude-config')} --timeout 120`;
+        writeFileSync(join(settingsDir, 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: daemonCmd }] }] } }));
+        const agInProcess = spawnSync(
+            binaryPath,
+            ['call', 'antigravity', 'PreToolUse', '--state-dir', stateDir, '--config-dir', settingsDir, '--timeout', '15'],
+            { input: JSON.stringify({ conversationId: 'e2e-in-process', workspacePaths: [sandboxDir], toolCall: { name: 'run_command', args: { CommandLine: 'git status' } } }), encoding: 'utf8' },
+        );
+        assert.equal(agInProcess.status, 0, agInProcess.stderr);
+        assert.equal(JSON.parse(agInProcess.stdout).decision, 'allow');
     } catch (error) {
         testError = error;
         throw error;
