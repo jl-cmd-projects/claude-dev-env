@@ -368,8 +368,11 @@ func acquireStartLock(stateDir string) (func(), bool) {
 			return nil, false
 		}
 		if info, statErr := os.Stat(lockPath); statErr == nil && time.Since(info.ModTime()) > startLockStaleAfter {
-			_ = os.Remove(lockPath)
-			continue
+			tomb := fmt.Sprintf("%s.stale.%d.%d", lockPath, os.Getpid(), time.Now().UnixNano())
+			if os.Rename(lockPath, tomb) == nil {
+				_ = os.Remove(tomb)
+				continue
+			}
 		}
 		return nil, false
 	}
