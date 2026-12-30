@@ -1,0 +1,84 @@
+name: Reopen a pull request as the app
+
+run-name: "Reopen #${{ github.event.pull_request.number || inputs.pull_request }} as the app"
+
+on:
+  pull_request_target:
+    types:
+      - opened
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The open pull request to close and open again as the app
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: reopen-pr-as-app-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: false
+
+jobs:
+  reopen:
+    name: Open the same branch as the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.user.login == 'JonEcho' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(github.event.pull_request.labels.*.name, 'keep-author'))
+    steps:
+      - name: Mint the app token
+        id: app
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Replace the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          PERSONAL_LOGIN: JonEcho
+          KEEP_AUTHOR_LABEL: keep-author
+          HOLD_LABEL: hold
+        run: |
+          set -euo pipefail
+          view=$(gh pr view "$PULL_REQUEST_NUMBER" --json state,author,isCrossRepository,headRefName,baseRefName,title,body,isDraft,labels)
+          skip_reason=$(jq -r --arg login "$PERSONAL_LOGIN" --arg keep "$KEEP_AUTHOR_LABEL" '
+            if .state != "OPEN" then "it is not open"
+            elif .author.login != $login then "\(.author.login) opened it"
+            elif .isCrossRepository then "its branch is in a fork"
+            elif any(.labels[]; .name == $keep) then "it carries the \($keep) label"
+            else "" end' <<< "$view")
+          if [ -n "$skip_reason" ]; then
+            echo "Pull request $PULL_REQUEST_NUMBER stays as it is: $skip_reason."
+            exit 0
+          fi
+          work_folder=$(mktemp -d)
+          jq -r --arg number "$PULL_REQUEST_NUMBER" '
+            (.body // "" | sub("\\s+$"; "")) + "\n\nThis replaces #\($number), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
+          create_arguments=(
+            --head "$(jq -r .headRefName <<< "$view")"
+            --base "$(jq -r .baseRefName <<< "$view")"
+            --title "$(jq -r .title <<< "$view")"
+            --body-file "$work_folder/body.md"
+          )
+          if [ "$(jq -r .isDraft <<< "$view")" = true ]; then
+            create_arguments+=(--draft)
+          fi
+          if [ "$(jq --arg hold "$HOLD_LABEL" 'any(.labels[]; .name == $hold)' <<< "$view")" = true ]; then
+            create_arguments+=(--label "$HOLD_LABEL")
+          fi
+          gh pr close "$PULL_REQUEST_NUMBER"
+          trap 'gh pr reopen "$PULL_REQUEST_NUMBER"' EXIT
+          url=$(gh pr create "${create_arguments[@]}" | tail -n 1)
+          test -n "$url"
+          trap - EXIT
+          echo "Opened $url"
+          gh pr comment "$PULL_REQUEST_NUMBER" --body "Closed because a personal login opened it. The app opened the same branch as $url. Continue there."
