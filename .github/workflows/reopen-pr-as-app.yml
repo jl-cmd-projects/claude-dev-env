@@ -54,10 +54,11 @@ jobs:
           jq -r --arg old_url "$GITHUB_SERVER_URL/$GH_REPO/pull/$PULL_REQUEST_NUMBER" '
             (.body // "" | sub("\\s+$"; "")) + "\n\nThis replaces \($old_url), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
           head_branch=$(jq -r .headRefName <<< "$view")
+          base_branch=$(jq -r .baseRefName <<< "$view")
           is_held=$(jq --arg hold "$HOLD_LABEL" 'any(.labels[]; .name == $hold)' <<< "$view")
           create_arguments=(
             --head "$head_branch"
-            --base "$(jq -r .baseRefName <<< "$view")"
+            --base "$base_branch"
             --title "$(jq -r .title <<< "$view")"
             --body-file "$work_folder/body.md"
           )
@@ -68,8 +69,9 @@ jobs:
             create_arguments+=(--label "$HOLD_LABEL")
           fi
           recover() {
-            new_number=$(gh pr list --head "$head_branch" --state open --json number \
-              --jq ".[] | select(.number != $PULL_REQUEST_NUMBER) | .number")
+            new_number=$(gh pr list --head "$head_branch" --base "$base_branch" --state open \
+              --json number,isCrossRepository \
+              --jq ".[] | select(.number != $PULL_REQUEST_NUMBER and (.isCrossRepository | not)) | .number") || true
             if [ -z "$new_number" ]; then
               gh pr reopen "$PULL_REQUEST_NUMBER"
             elif [ "$is_held" = true ]; then

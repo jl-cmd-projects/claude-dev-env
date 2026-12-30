@@ -21,8 +21,18 @@ REPLACE_STEP_NAME = "Replace the pull request"
 OLD_URL = "https://github.com/owner/name/pull/3429"
 
 
+def open_pull_request(**changed_fields: object) -> str:
+    return json.dumps(
+        [{"number": 3430, "base": "main", "isCrossRepository": False, **changed_fields}]
+    )
+
+
 def run_replace_step(
-    tmp_path: Path, *, failing_action: str = "", open_numbers: str = "", **changed_fields: object
+    tmp_path: Path,
+    *,
+    failing_action: str = "",
+    open_pull_requests: str = "[]",
+    **changed_fields: object,
 ) -> tuple[int, list[str], str]:
     pull_request_view = {
         "state": "OPEN",
@@ -37,17 +47,26 @@ def run_replace_step(
         **changed_fields,
     }
     (tmp_path / "view.json").write_text(json.dumps(pull_request_view), encoding="utf-8")
+    (tmp_path / "open.json").write_text(open_pull_requests, encoding="utf-8")
     fake_gh = tmp_path / "gh"
     fake_gh.write_text(
         "#!/bin/bash\n"
         f'if [ "$2" = view ]; then cat "{tmp_path}/view.json"; exit 0; fi\n'
-        f'if [ "$2" = list ]; then echo "{open_numbers}"; exit 0; fi\n'
+        'if [ "$2" = list ]; then\n'
+        f'  [ "{failing_action}" = outage ] && exit 1\n'
+        '  while [ $# -gt 1 ]; do\n'
+        '    [ "$1" = --base ] && base="$2"; [ "$1" = --jq ] && query="$2"; shift\n'
+        "  done\n"
+        f'  jq --arg base "$base" "map(select(.base == \\$base)) | $query" "{tmp_path}/open.json"\n'
+        "  exit\n"
+        "fi\n"
         f'echo "$*" >> "{tmp_path}/calls"\n'
         'if [ "$2" = create ]; then\n'
         '  while [ "$1" != --body-file ]; do shift; done\n'
         f'  cp "$2" "{tmp_path}/sent.md"\n'
         "  set -- pr create\n"
         "fi\n"
+        f'[ "{failing_action}" = outage ] && [ "$2" = create ] && exit 1\n'
         f'[ "$2" != "{failing_action}" ]\n',
         encoding="utf-8",
     )
@@ -120,7 +139,7 @@ def test_should_carry_the_draft_state_and_the_hold_label_alone(tmp_path: Path) -
     assert all_calls[1].endswith("--draft --label hold")
 
 
-@pytest.mark.parametrize("failing_action", ["close", "create"])
+@pytest.mark.parametrize("failing_action", ["close", "create", "outage"])
 def test_should_reopen_the_old_one_when_a_step_fails(tmp_path: Path, failing_action: str) -> None:
     exit_status, all_calls, _ = run_replace_step(tmp_path, failing_action=failing_action)
 
@@ -128,9 +147,29 @@ def test_should_reopen_the_old_one_when_a_step_fails(tmp_path: Path, failing_act
     assert all_calls[-1] == "pr reopen 3429"
 
 
+@pytest.mark.parametrize(
+    "unrelated_pull_request",
+    [{"base": "release"}, {"isCrossRepository": True}, {"number": 3429}],
+)
+def test_should_reopen_the_old_one_when_only_an_unrelated_one_is_open(
+    tmp_path: Path, unrelated_pull_request: dict[str, object]
+) -> None:
+    _, all_calls, _ = run_replace_step(
+        tmp_path,
+        failing_action="create",
+        open_pull_requests=open_pull_request(**unrelated_pull_request),
+        labels=[{"name": "hold"}],
+    )
+
+    assert all_calls[-1] == "pr reopen 3429"
+
+
 def test_should_keep_the_hold_when_the_new_one_opened_without_its_label(tmp_path: Path) -> None:
     exit_status, all_calls, _ = run_replace_step(
-        tmp_path, failing_action="create", open_numbers="3430", labels=[{"name": "hold"}]
+        tmp_path,
+        failing_action="create",
+        open_pull_requests=open_pull_request(),
+        labels=[{"name": "hold"}],
     )
 
     assert exit_status != 0
