@@ -75,12 +75,13 @@ export function isDaemonHookCommand(command, runtimes = ['claude', 'codex']) {
     return makeDaemonCommandPattern(runtimes).test(command.trim());
 }
 
-export function daemonCallCommand({ binary, runtime, event, configDir, hooksDir, scope, formatPath }) {
+export function daemonCallCommand({ binary, runtime, event, configDir, hooksDir, scope, timeout, formatPath }) {
     const quote = formatPath ?? (value => value);
     const parts = [quote(binary.path), 'call', runtime, event];
     if (scope) parts.push('--scope', scope);
     if (configDir) parts.push('--config-dir', quote(configDir));
     if (hooksDir) parts.push('--hooks-dir', quote(hooksDir));
+    if (timeout) parts.push('--timeout', String(timeout));
     return parts.join(' ');
 }
 
@@ -115,8 +116,8 @@ export function wireDaemonHooks(configuration, {
             if (keptHooks.length > 0) keptGroups.push({ ...group, hooks: keptHooks });
         }
         if (!didSeeOwned) continue;
-        const command = daemonCallCommand({ binary, runtime, event, configDir, hooksDir, formatPath });
         const timeout = timeoutsByEvent[event] ?? 60;
+        const command = daemonCallCommand({ binary, runtime, event, configDir, hooksDir, timeout, formatPath });
         const entry = { hooks: [{ type: 'command', command, timeout }] };
         if (event === 'PreToolUse' || event === 'PostToolUse' || event === 'PermissionDenied') {
             entry.matcher = '*';

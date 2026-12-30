@@ -196,3 +196,46 @@ func TestTranslateInvokeSubagentSinglePrompt(t *testing.T) {
 		t.Fatalf("unexpected batch prompt: %+v", batch)
 	}
 }
+
+func TestDispatchDaemonHookUsesInProcessRunner(t *testing.T) {
+	home := t.TempDir()
+	settings := `{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"command":"C:/fake/cde-hooks.exe call claude PreToolUse --config-dir C:/fake --hooks-dir C:/fake/hooks --timeout 120"}]}]}}`
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	gotEvent := ""
+	gotCwd := ""
+	project := t.TempDir()
+	payload := map[string]any{
+		"conversationId": "conv-daemon-1",
+		"workspacePaths": []any{project},
+		"toolCall":       map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}},
+	}
+	verdict := DispatchEventWithRunner("PreToolUse", ScopeGlobal, payload, home, "", "", func(ev string, _ []byte, cwd string) (int, string, string) {
+		called = true
+		gotEvent = ev
+		gotCwd = cwd
+		return 0, `{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"in-process"}}`, ""
+	})
+	if !called || gotEvent != "PreToolUse" || gotCwd != project {
+		t.Fatalf("expected in-process runner call, called=%v event=%q cwd=%q wantCwd=%q", called, gotEvent, gotCwd, project)
+	}
+	if verdict["decision"] != "deny" || verdict["reason"] != "in-process" {
+		t.Fatalf("unexpected verdict: %+v", verdict)
+	}
+}
+
+func TestDispatchLeavesUnsetRemoteEnvUnset(t *testing.T) {
+	prev, had := os.LookupEnv("CLAUDE_CODE_REMOTE")
+	_ = os.Unsetenv("CLAUDE_CODE_REMOTE")
+	t.Cleanup(func() {
+		if had {
+			_ = os.Setenv("CLAUDE_CODE_REMOTE", prev)
+		}
+	})
+	res := runHookCommand(`printf '<%s>' "${CLAUDE_CODE_REMOTE-UNSET}"`, DefaultTimeout, map[string]any{}, "", "")
+	if res.context != "<UNSET>" {
+		t.Fatalf("expected CLAUDE_CODE_REMOTE to stay unset, got %q", res.context)
+	}
+}

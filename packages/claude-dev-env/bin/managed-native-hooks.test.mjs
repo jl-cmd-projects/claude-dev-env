@@ -65,6 +65,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
         CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_INSTALL_SESSION_STRIP: '0',
+        CDE_HOOKS_DAEMON: '0',
     };
     const packed = checkedRun('npm pack --json', [], {
         cwd: PACKAGE_ROOT,
@@ -314,6 +315,7 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
             event: 'PreToolUse',
             configDir: 'C:/Users/dev/.claude',
             hooksDir: 'C:/Users/dev/.claude/hooks',
+            timeout: 120,
             formatPath,
         }),
     );

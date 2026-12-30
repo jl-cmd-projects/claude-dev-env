@@ -26,6 +26,8 @@ type Runner struct {
 	ConfigDir     string
 	GHProxyAddr   string
 	GHProxyToken  string
+	Cwd           string
+	Env           map[string]string
 	PythonExe     string
 	Python313     string
 	NodeExe       string
@@ -160,44 +162,6 @@ func isContextBudgetCandidate(toolName string, toolInput map[string]any, cwd str
 	return false
 }
 
-func bashCommandNeedsDispatcher(command string) bool {
-	if strings.TrimSpace(command) == "" {
-		return false
-	}
-	lower := strings.ToLower(command)
-	triggers := []string{
-		"git",
-		"gh",
-		"pele",
-		"npx",
-		"claude",
-		"python",
-		"py.exe",
-		"projects",
-		"transcript",
-		"resolve",
-		"graphql",
-		"pulls/",
-		"issues/",
-		"open-pr",
-		"review_reply",
-		"pr_handoff",
-		"merge",
-		"workflow",
-		"pull_request",
-		"msys",
-	}
-	for _, tok := range triggers {
-		if strings.Contains(lower, tok) {
-			return 1 == 1
-		}
-	}
-	if strings.HasPrefix(lower, "py ") || strings.Contains(lower, " py ") || strings.Contains(lower, ";py ") || strings.Contains(lower, "&py ") {
-		return 1 == 1
-	}
-	return false
-}
-
 func grepGlobNeedsTranscriptGate(toolInput map[string]any, cwd string) bool {
 	for _, key := range []string{"path", "pattern", "glob"} {
 		v := strings.ToLower(strings.ReplaceAll(stringField(toolInput, key), "\\", "/"))
@@ -237,8 +201,20 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 	args = append(args, extraArgs...)
 	cmd := exec.Command(exe, args...)
 	daemon.HideSubprocessWindow(cmd)
+	if r.Cwd != "" {
+		cmd.Dir = r.Cwd
+	}
+	baseEnv := os.Environ()
+	if len(r.Env) > 0 {
+		baseEnv = make([]string, 0, len(r.Env))
+		for k, v := range r.Env {
+			baseEnv = append(baseEnv, k+"="+v)
+		}
+	}
 	if r.GHProxyAddr != "" {
-		cmd.Env = ghbroker.SanitizedEnv(os.Environ(), r.GHProxyAddr, r.GHProxyToken)
+		cmd.Env = ghbroker.SanitizedEnv(baseEnv, r.GHProxyAddr, r.GHProxyToken)
+	} else if len(r.Env) > 0 {
+		cmd.Env = baseEnv
 	}
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
@@ -522,8 +498,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			if grepGlobNeedsTranscriptGate(toolInput, cwd) {
 				calls = append(calls, r.py("blocking/transcript_root_search_gate.py"))
 			}
-		case "mcp__serena__find_declaration":
-			calls = append(calls, r.py313("blocking/codemap_first_redirector.py"))
 		case "Agent", "Task":
 			calls = append(calls,
 				r.py("blocking/haiku_spawn_slim_gate.py"),
@@ -762,8 +736,6 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 	switch event {
 	case "PreToolUse":
 		switch toolName {
-		case "mcp__serena__find_declaration":
-			calls = append(calls, r.py313("blocking/codemap_first_redirector.py"))
 		case "multi_agent_v1__spawn_agent":
 			calls = append(calls,
 				r.node("routing/subagent_model_routing.mjs"),
@@ -810,9 +782,7 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 	case "SessionStart":
 		if stringField(payload, "source") == "compact" {
 			calls = append(calls,
-				r.py313("session/quick_poteto_compact.py"),
 				r.py("session/compaction_recall_prompt.py", "--codex"),
-				r.py313("session/poteto_compact_context/compact_poteto_context.py"),
 			)
 		}
 		return r.runCalls(event, calls, raw, false)

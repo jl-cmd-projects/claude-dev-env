@@ -585,12 +585,14 @@ jobs:
           go-version-file: packages/claude-dev-env/go/go.mod
           cache: false
 
-      - name: Verify native Git hooks in the Windows npm tarball
+      - name: Verify native Git hooks and daemon tests on Windows
         shell: bash
         working-directory: packages/claude-dev-env
         run: |
           sh scripts/ci/build-native-hooks.sh --host
           node --test bin/managed-native-hooks.test.mjs
+          node --test bin/cde-hooks-daemon.e2e.test.mjs
+          (cd go && go test -p 1 ./...)
 
       - name: Upload Windows lifecycle failure evidence
         if: failure()

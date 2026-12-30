@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -93,6 +93,17 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         });
         assert.equal(JSON.parse(antigravityNativeForcePush.stdout).decision, 'deny');
 
+        const settingsDir = mkdtempSync(join(sandboxDir, 'cfg-'));
+        const daemonCmd = `${binaryPath} call claude PreToolUse --config-dir ${join(sandboxDir, 'claude-config')} --timeout 120`;
+        writeFileSync(join(settingsDir, 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: daemonCmd }] }] } }));
+        const agInProcess = spawnSync(
+            binaryPath,
+            ['call', 'antigravity', 'PreToolUse', '--state-dir', stateDir, '--config-dir', settingsDir, '--timeout', '15'],
+            { input: JSON.stringify({ conversationId: 'e2e-in-process', workspacePaths: [sandboxDir], toolCall: { name: 'run_command', args: { CommandLine: 'git status' } } }), encoding: 'utf8' },
+        );
+        assert.equal(agInProcess.status, 0, agInProcess.stderr);
+        assert.equal(JSON.parse(agInProcess.stdout).decision, 'allow');
+
         const stopFirst = spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
         assert.equal(stopFirst.status, 0, stopFirst.stderr);
         daemonStarted = false;
@@ -132,7 +143,7 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             throw error;
         } finally {
             try {
-                rmSync(sandboxDir, { recursive: true, force: true });
+                rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
             } catch (rmError) {
                 if (!testError && !cleanupError) {
                     throw rmError;

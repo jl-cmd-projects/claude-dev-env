@@ -155,6 +155,13 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			return 0
 		}
 		cwd, _ := os.Getwd()
+		rawEnv := os.Environ()
+		envMap := make(map[string]string, len(rawEnv))
+		for _, entry := range rawEnv {
+			if k, v, ok := strings.Cut(entry, "="); ok && k != "" {
+				envMap[k] = v
+			}
+		}
 		req := daemon.Request{
 			Runtime:   rtName,
 			Event:     eventName,
@@ -162,6 +169,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			ConfigDir: *configDir,
 			HooksDir:  *hooksDir,
 			Cwd:       cwd,
+			Env:       envMap,
 			Payload:   payload,
 		}
 		callTimeout := time.Duration(*timeoutSec) * time.Second
@@ -547,7 +555,26 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 			}
 		}
-		verdict := bridge.DispatchEventWithProxy(req.Event, scope, payload, configDir, ghProxyAddr, ghProxyToken)
+		daemonFn := func(claudeEvent string, eventPayload []byte, eventCwd string) (int, string, string) {
+			effectiveCwd := eventCwd
+			if effectiveCwd == "" {
+				effectiveCwd = req.Cwd
+			}
+			r := &dispatch.Runner{
+				HooksDir:      hooksDir,
+				ConfigDir:     configDir,
+				GHProxyAddr:   ghProxyAddr,
+				GHProxyToken:  ghProxyToken,
+				Cwd:           effectiveCwd,
+				Env:           req.Env,
+				ResolvePython: func() string { return resolvePython("") },
+				ResolvePy313:  resolvePython313,
+				ResolveNode:   resolveNode,
+			}
+			res := r.Dispatch(claudeEvent, eventPayload)
+			return res.ExitCode, res.Stdout, res.Stderr
+		}
+		verdict := bridge.DispatchEventWithRunner(req.Event, scope, payload, configDir, ghProxyAddr, ghProxyToken, daemonFn)
 		encoded, _ := json.Marshal(verdict)
 		return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 	}
@@ -562,6 +589,8 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 		ConfigDir:     configDir,
 		GHProxyAddr:   ghProxyAddr,
 		GHProxyToken:  ghProxyToken,
+		Cwd:           req.Cwd,
+		Env:           req.Env,
 		ResolvePython: func() string { return resolvePython("") },
 		ResolvePy313:  resolvePython313,
 		ResolveNode:   resolveNode,
