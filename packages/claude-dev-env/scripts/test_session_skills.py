@@ -118,7 +118,7 @@ def test_personal_skill_keeps_its_name_and_package_copy(home: Path) -> None:
     _invoke(home, sys.executable, "-I", SCRIPT, "install")
     policy = home / ".claude/skills/sync-dev-env/agents/openai.yaml"
     policy.parent.mkdir()
-    policy.write_text("policy:\\n  allow_implicit_invocation: false\\n")
+    policy.write_text("policy:\n  allow_implicit_invocation: false\n")
     personal = home / ".codex/skills/sync-dev-env"
     personal.mkdir(parents=True)
     (personal / "SKILL.md").write_text("Personal")

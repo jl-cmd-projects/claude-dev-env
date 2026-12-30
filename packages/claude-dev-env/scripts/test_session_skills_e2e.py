@@ -57,7 +57,7 @@ printf '{"package":"claude-dev-env","version":"%s","installedAt":"%s","skills":[
 def test_cli_install_upgrade_host_output_and_disable_end_to_end(tmp_path: Path) -> None:
     """Exercise install, host SessionStart hooks, upgrade, and disable through cde-session-skills."""
     home, workdir, env = _prepare_sandbox(tmp_path)
-    install_result = subprocess.run(
+    subprocess.run(
         ["cde-session-skills", "install"],
         cwd=workdir,
         env=env,
@@ -65,7 +65,6 @@ def test_cli_install_upgrade_host_output_and_disable_end_to_end(tmp_path: Path) 
         text=True,
         check=True,
     )
-    assert install_result.returncode == 0
     installed_script = home / ".local/share/cde-session/session_skills.py"
     assert installed_script.is_file()
 

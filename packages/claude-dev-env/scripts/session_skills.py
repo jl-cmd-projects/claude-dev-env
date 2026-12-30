@@ -13,8 +13,9 @@ import tempfile
 import time
 from pathlib import Path
 
-if str(Path(__file__).resolve().parent / "dev_env_scripts_constants") not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "dev_env_scripts_constants"))
+constants_dir = str(Path(__file__).resolve().parent / "dev_env_scripts_constants")
+if constants_dir not in sys.path:
+    sys.path.insert(0, constants_dir)
 import session_skills_constants as settings
 
 
@@ -205,7 +206,7 @@ def _main() -> None:
         if source == "disable" or (had_install and not settings.MANIFEST.exists() and not settings.LINKER.exists()
                                    and not any(Path(each_file).exists() for each_file in marker.read_text().splitlines())):
             _register(False)
-            (settings.STATE / "installed").unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
             return
         if source == "install":
             preferences = settings.STATE / "plugin-opt-outs.json"

@@ -5,7 +5,8 @@ from pathlib import Path
 HOME = Path.home()
 STATE = HOME / ".local/share/cde-session"
 CLAUDE = HOME / ".claude"
-CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
+CODEX_ENV = "CODEX_HOME"
+CODEX = Path(os.environ.get(CODEX_ENV) or HOME / ".codex")
 GEMINI = HOME / ".gemini/config"
 MANIFEST = CLAUDE / ".claude-dev-env-manifest.json"
 LINKER = CLAUDE / "skills/sync-dev-env/scripts/link_plugin_skills.py"
@@ -16,7 +17,6 @@ ALL_SOURCES = ("install", "disable", *ALL_HOSTS, "cloud")
 CONFIG_FILE = Path("dev_env_scripts_constants/session_skills_constants.py")
 HOOK_TIMEOUT = 600
 JSON_INDENT = 2
-CODEX_ENV = "CODEX_HOME"
 CLAUDE_ENV = "CLAUDE_CONFIG_DIR"
 BRIDGE_ENV = "ANTIGRAVITY_HOOK_BRIDGE"
 LOOKUP_TIMEOUT = 20
