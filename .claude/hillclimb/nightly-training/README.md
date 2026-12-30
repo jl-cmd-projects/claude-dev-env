@@ -22,6 +22,7 @@ Holdout predicate: on fixes merged on or after the cut-off date, the winning set
 - `proposals.py`: ordered search and binary-ablation proposals from the incumbent and user reactions.
 - `nightly_loop.py`: quota-aware, spend-capped nightly sessions via `account_broker.py` plus pause/resume/status/reaction CLI commands.
 - `holdout_runner.py`: one-way holdout evaluator against `current-default` and `bare-install`.
+- `auto_publish.py`: automatic holdout gate, isolated worktree setup diffing, and draft pull request publishing for verified winners.
 - `setup_host.py`: prerequisite checks, offline Docker image build, and parallel split certification with caching.
 - `Install-NightlyTrainingTask.ps1`: Windows 11 Task Scheduler helper (`-Status`, `-Pause`, `-Resume` unprivileged; UAC only for `-Install`/`-Remove`).
 
@@ -60,3 +61,7 @@ python .claude/hillclimb/nightly-training/nightly_loop.py --state-dir "$HOME\cde
 python .claude/hillclimb/nightly-training/holdout_runner.py --repo-root . --holdout-vault-dir "$HOME\cde-nightly-training\sealed-tasks\holdout_vault" --candidate-config "$HOME\cde-nightly-training\nightly-state\incumbent.json" --out-dir "$HOME\cde-nightly-training\holdout-report" --account-broker packages/claude-dev-env/scripts/account_broker.py
 python -m pytest -q -p no:cacheprovider .claude/hillclimb/nightly-training/tests
 ```
+
+## Automatic holdout verification and draft pull request publishing
+
+Pass `--auto-publish` and `--holdout-vault-dir` to `nightly_loop.py` (enabled by default in `Install-NightlyTrainingTask.ps1`) so any nightly session ending with a winning incumbent runs the one-way holdout check at `--publish-min-gain` (default `1.10`). Verified winners apply dropped hooks, rules, skills, and a winner JSON record in an isolated temporary git worktree, push `chore/nightly-trim-<digest>`, and open a draft pull request while recording processed digests in `published_digests.json`. Use `--dry-run-publish` to write the pull request draft locally without touching git or GitHub.
