@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +20,6 @@ from ..config.witness_constants import (
     GIT_EXECUTABLE,
     GIT_STATUS_FIELD_COUNT,
     GIT_TERMINAL_PROMPT_ENV_KEY,
-    PAIR_EXECUTOR_WORKERS,
     SPACE_SEPARATOR,
     UTF8_ENCODING,
     WITNESS_CONFIG_FILENAME,
@@ -175,23 +173,15 @@ def open_worktree_pair(
     head_path = scratch_root / "head"
     all_created_paths: list[Path] = []
     try:
-        with ThreadPoolExecutor(max_workers=PAIR_EXECUTOR_WORKERS) as executor:
-            base_future = executor.submit(
-                _run_git,
+        for each_path, each_revision in (
+            (base_path, base_revision),
+            (head_path, head_revision),
+        ):
+            _run_git(
                 repository_path,
-                ("worktree", "add", "--detach", str(base_path), base_revision),
+                ("worktree", "add", "--detach", str(each_path), each_revision),
             )
-            head_future = executor.submit(
-                _run_git,
-                repository_path,
-                ("worktree", "add", "--detach", str(head_path), head_revision),
-            )
-            for each_future, each_path in (
-                (base_future, base_path),
-                (head_future, head_path),
-            ):
-                each_future.result()
-                all_created_paths.append(each_path)
+            all_created_paths.append(each_path)
         yield WorktreePair(base_path=base_path, head_path=head_path)
     finally:
         for each_candidate in (base_path, head_path):
