@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 const session = (id, title, bucket, more = {}) => ({ id, title, session_status: 'SESSION_STATUS_IDLE', status_bucket: `SESSION_STATUS_BUCKET_${bucket}`, updated_at: new Date().toISOString(), environment_kind: 'anthropic_cloud', tags: [], ...more });
 
 const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
+const CLOCK_PATTERN = '(?:[A-Za-z]+, [A-Za-z]+ \\d{1,2},? (?:at )?)?\\d{1,2}:\\d{2}(?:\\s?[AP]M)?';
 const timedStatus = title => ({ schema: 'agent-status/1', title, goal: 'Goal', activity: 'Doing', updater: 'agent', updated_at: ago(30), heartbeat_seconds: 300, tasks: [{ id: 'a', title: 'A', state: 'active', started_at: ago(60), checked_at: ago(30), estimate_seconds: 1200 }] });
 
 async function openHub(context, { sessions = [], statuses = {}, more_environment = {} } = {}) {
@@ -31,7 +32,7 @@ async function openHub(context, { sessions = [], statuses = {}, more_environment
     server.on('exit', code => reject(new Error(`the hub stopped with ${code}`)));
   });
   await post(`${address}/api/sessions`, { sessions });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'en-US' });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await page.goto(address);
   return page;
@@ -79,7 +80,7 @@ test('should show the time left, the last update and the last finish in every so
     await page.selectOption('#sorts', sort);
     assert.match(await page.textContent('main'), /left\. Updated \S/, sort);
   }
-  assert.match(await page.textContent('#lines'), /All agents with an estimate finish around \d/);
+  assert.match(await page.textContent('#lines'), new RegExp(`All agents with an estimate finish around ${CLOCK_PATTERN}`));
 
   await post(new URL('/api/status/session_linked', page.url()), { ...timedStatus('Many links'), links: Array.from({ length: 6 }, (_, index) => ({ label: `The long and careful write-up of design number ${index}`, url: `https://example.com/${index}` })) });
   await page.locator('main').getByText('Many links').waitFor();
@@ -90,7 +91,7 @@ test('should show the time left, the last update and the last finish in every so
   const late = timedStatus('Slower search');
   await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
   await page.locator('main').getByText('Past its estimate.').waitFor();
-  assert.match(await page.textContent('#lines'), /1 agent is past its estimate\. Earliest full estimate: Faster search.*The others finish around \d/);
+  assert.match(await page.textContent('#lines'), new RegExp(`1 agent is past its estimate\\. Earliest full estimate: Faster search.*The others finish around ${CLOCK_PATTERN}`));
 });
 
 test('should keep the keyboard on the same agent when two agents share a link and trade places', async context => {
@@ -193,7 +194,7 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   assert.equal(await alert_link.evaluate(link => link === document.activeElement), true);
   await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
   await page.locator('#rest').getByText('Launch checklist').waitFor();
-  assert.match(await page.textContent('#lines'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
+  assert.match(await page.textContent('#lines'), new RegExp(`^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than ${CLOCK_PATTERN}\\. The others finish around ${CLOCK_PATTERN}`));
   await page.click('[data-filter="working"]');
   assert.equal(await page.isVisible('#alert'), false);
   assert.equal(await page.innerText('#headline'), 'All moving');
