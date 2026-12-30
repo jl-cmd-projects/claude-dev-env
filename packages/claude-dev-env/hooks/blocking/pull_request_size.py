@@ -45,6 +45,7 @@ from hooks_constants.pytest_invocation import unquoted_token
 
 
 _SLUG_PART_COUNT = 2
+_GIT_SUFFIX = ".git"
 
 
 def _split_slug(slug: str) -> tuple[str, str] | None:
@@ -56,7 +57,7 @@ def _split_slug(slug: str) -> tuple[str, str] | None:
     all_parts = [each_part for each_part in cleaned.strip("/").split("/") if each_part]
     if len(all_parts) != _SLUG_PART_COUNT:
         return None
-    return all_parts[0], all_parts[1].removesuffix(".git")
+    return all_parts[0], all_parts[1].removesuffix(_GIT_SUFFIX)
 
 
 def _slug_from_token(
@@ -164,10 +165,12 @@ def _proxy_pull_view(
     html_url = str(detail.get("html_url") or "") if isinstance(detail, dict) else ""
     if not isinstance(detail, dict) or files_payload is None or not size.URL_REPOSITORY_PATTERN.search(html_url):
         return None
-    base_obj = detail.get("base") if isinstance(detail.get("base"), dict) else {}
-    head_obj = detail.get("head") if isinstance(detail.get("head"), dict) else {}
+    raw_base = detail.get("base")
+    raw_head = detail.get("head")
+    base_ref = raw_base.get("ref") if isinstance(raw_base, dict) else ""
+    head_ref = raw_head.get("ref") if isinstance(raw_head, dict) else ""
     return {
-        "url": html_url, "baseRefName": base_obj.get("ref") or "", "headRefName": head_obj.get("ref") or "",
+        "url": html_url, "baseRefName": base_ref or "", "headRefName": head_ref or "",
         "body": detail.get("body") or "", "files": files_payload,
         "additions": int(detail.get("additions") or 0), "deletions": int(detail.get("deletions") or 0),
     }
