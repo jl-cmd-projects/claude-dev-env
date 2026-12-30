@@ -24,9 +24,15 @@ func CheckShellCommand(command string) Verdict {
 	homeDir, _ := os.UserHomeDir()
 	normHome := normalizeTargetPath(homeDir)
 
-	for _, seg := range segments {
+	for i, seg := range segments {
 		if v := checkHomeOrRootDeletion(seg, normHome); v.Blocked {
 			return v
+		}
+		if i > 0 && seg.Program == "rm" && (segments[i-1].Program == "echo" || segments[i-1].Program == "printf") && isPipedXargs(command, seg.Program) {
+			piped := Segment{Program: seg.Program, Args: append(append([]string{}, seg.Args...), segments[i-1].Args...)}
+			if v := checkHomeOrRootDeletion(piped, normHome); v.Blocked {
+				return v
+			}
 		}
 		if v := checkForcePush(seg); v.Blocked {
 			return v
@@ -36,6 +42,11 @@ func CheckShellCommand(command string) Verdict {
 		}
 	}
 	return Verdict{}
+}
+
+func isPipedXargs(command string, targetProg string) bool {
+	lower := strings.ToLower(command)
+	return strings.Contains(lower, "|") && strings.Contains(lower, "xargs") && strings.Contains(lower, strings.ToLower(targetProg))
 }
 
 func normalizeTargetPath(p string) string {

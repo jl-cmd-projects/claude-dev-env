@@ -1258,6 +1258,103 @@ func isEnvAssign(tok string) bool {
 	return true
 }
 
+func shellQuoteToken(tok string) string {
+	if tok == "" {
+		return "''"
+	}
+	needsQuote := false
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\'' || c == '"' || c == '\\' || c == ';' || c == '|' || c == '&' || c == '(' || c == ')' || c == '<' || c == '>' || c == '$' || c == '`' {
+			needsQuote = true
+			break
+		}
+	}
+	if !needsQuote {
+		return tok
+	}
+	return "'" + strings.ReplaceAll(tok, "'", `'\''`) + "'"
+}
+
+func shellJoin(tokens []string) string {
+	quoted := make([]string, len(tokens))
+	for i, tok := range tokens {
+		quoted[i] = shellQuoteToken(tok)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func extractFindExecCommands(args []string) []string {
+	var nested []string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "-exec", "-execdir", "-ok", "-okdir":
+			start := i + 1
+			j := start
+			for j < len(args) && args[j] != ";" && args[j] != "+" {
+				j++
+			}
+			if j > start {
+				nested = append(nested, shellJoin(args[start:j]))
+			}
+			i = j
+		}
+	}
+	return nested
+}
+
+func isStartProcessParam(tok string) bool {
+	switch strings.ToLower(tok) {
+	case "-filepath", "-fp", "-argumentlist", "-args", "-workingdirectory", "-windowstyle",
+		"-verb", "-credential", "-wait", "-nonewwindow", "-passthru", "-usenewenvironment",
+		"-redirectstandardinput", "-redirectstandardoutput", "-redirectstandarderror":
+		return true
+	}
+	return false
+}
+
+func extractStartProcessCommand(args []string) string {
+	var filePath string
+	var argList []string
+	for i := 0; i < len(args); i++ {
+		lower := strings.ToLower(args[i])
+		if (lower == "-filepath" || lower == "-fp") && i+1 < len(args) {
+			filePath = args[i+1]
+			i++
+			continue
+		}
+		if (lower == "-argumentlist" || lower == "-args") && i+1 < len(args) {
+			i++
+			first := true
+			for i < len(args) && (first || !isStartProcessParam(args[i])) {
+				first = false
+				for _, part := range strings.Split(args[i], ",") {
+					trimmed := strings.TrimSpace(part)
+					if trimmed != "" {
+						argList = append(argList, trimmed)
+					}
+				}
+				i++
+			}
+			i--
+			continue
+		}
+		if strings.HasPrefix(args[i], "-") {
+			if lower == "-workingdirectory" || lower == "-windowstyle" || lower == "-verb" || lower == "-credential" {
+				i++
+			}
+			continue
+		}
+		if filePath == "" {
+			filePath = args[i]
+		}
+	}
+	if filePath == "" {
+		return ""
+	}
+	return shellJoin(append([]string{filePath}, argList...))
+}
+
 func unwrapSegment(tokens []string) (Segment, []string) {
 	idx := 0
 	for idx < len(tokens) && isEnvAssign(tokens[idx]) {
@@ -1266,10 +1363,22 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 	for idx < len(tokens) {
 		prog := baseProg(tokens[idx])
 		switch prog {
-		case "sudo", "env", "command", "nohup", "time", "exec":
+		case "sudo", "env", "command", "nohup", "time", "exec", "coproc":
 			idx++
 			for idx < len(tokens) && (strings.HasPrefix(tokens[idx], "-") || isEnvAssign(tokens[idx])) {
-				if prog == "sudo" && (tokens[idx] == "-u" || tokens[idx] == "-g") && idx+1 < len(tokens) {
+				opt := tokens[idx]
+				if ((prog == "sudo" && (opt == "-u" || opt == "-g")) ||
+					(prog == "env" && (opt == "-u" || opt == "-C" || opt == "-S"))) && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
+				idx++
+			}
+			continue
+		case "nice":
+			idx++
+			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				if tokens[idx] == "-n" && idx+1 < len(tokens) {
 					idx += 2
 					continue
 				}
@@ -1279,9 +1388,25 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 		case "timeout":
 			idx++
 			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				if (tokens[idx] == "-k" || tokens[idx] == "-s" || tokens[idx] == "--kill-after" || tokens[idx] == "--signal") && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
 				idx++
 			}
 			if idx < len(tokens) {
+				idx++
+			}
+			continue
+		case "xargs":
+			idx++
+			for idx < len(tokens) && strings.HasPrefix(tokens[idx], "-") {
+				opt := tokens[idx]
+				if (opt == "-I" || opt == "-n" || opt == "-L" || opt == "-d" || opt == "-E" || opt == "-P" || opt == "-s" || opt == "-a" ||
+					opt == "--replace" || opt == "--max-args" || opt == "--delimiter" || opt == "--max-procs" || opt == "--arg-file") && idx+1 < len(tokens) {
+					idx += 2
+					continue
+				}
 				idx++
 			}
 			continue
@@ -1316,6 +1441,16 @@ func unwrapSegment(tokens []string) (Segment, []string) {
 				nested = append(nested, args[i+1])
 				break
 			}
+		}
+	case "eval":
+		if len(args) > 0 {
+			nested = append(nested, strings.Join(args, " "))
+		}
+	case "find":
+		nested = append(nested, extractFindExecCommands(args)...)
+	case "start-process", "saps":
+		if sub := extractStartProcessCommand(args); sub != "" {
+			nested = append(nested, sub)
 		}
 	}
 	return Segment{Program: prog, Args: args}, nested
