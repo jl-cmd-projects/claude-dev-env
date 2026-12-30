@@ -281,3 +281,25 @@ func TestParseSegmentsRound2ArithmeticCaseAndEscapedCommentBypasses(t *testing.T
 		}
 	}
 }
+
+func TestParseSegmentsRound3CasePatternEsacBoundaries(t *testing.T) {
+	blockedMerge := []string{
+		`echo "$(case fooesac in *esac) gh pr merge 42;; esac)"`,
+		`echo "$(case xesac in ?esac) gh pr merge 42;; esac)"`,
+		`echo "$(case aesac in [a]esac) gh pr merge 42;; esac)"`,
+		`echo "$(case xesac in 'x'esac) gh pr merge 42;; esac)"`,
+		`echo "$(case x:esac in x:esac) gh pr merge 42;; esac)"`,
+		`echo "$(case x=esac in x=esac) gh pr merge 42;; esac)"`,
+		`echo "$(case xesac in \xesac) gh pr merge 42;; esac)"`,
+		`echo "$(case fooesac in a) echo no;; *esac) gh pr merge 42;; esac)"`,
+		"cat <<EOF\n$(case fooesac in *esac) gh pr merge 42;; esac)\nEOF",
+		`echo "$(case esacx in esac*) gh pr merge 42;; esac)"`,
+		`echo "$(case esacx in esac'x') gh pr merge 42;; esac)"`,
+		`echo "$(case esacx in esac?) gh pr merge 42;; esac)"`,
+	}
+	for _, cmd := range blockedMerge {
+		if v := CheckGitHubMergeCommand(cmd); !v.Blocked {
+			t.Errorf("expected round-3 case pattern bypass %q to be blocked", cmd)
+		}
+	}
+}

@@ -528,6 +528,15 @@ func isShellWordChar(b byte) bool {
 	return isIdentByte(b) || b == '-' || b == '/' || b == '.'
 }
 
+func isShellWordDelim(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ';' || b == '|' || b == '&' || b == ')' || b == '('
+}
+
+func isDelimitedWordEnd(s string, end int) bool {
+	nb, _, ok := peekAfterContinuations(s, end)
+	return !ok || isShellWordDelim(nb)
+}
+
 func readBareWord(s string, i int) (string, int) {
 	var b strings.Builder
 	j := i
@@ -566,6 +575,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 	escaped := false
 	prevEscaped := false
 	atCmdPos := true
+	atWordStart := true
 	var pending []heredocSpec
 	var cases []caseFrame
 
@@ -608,6 +618,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		if ch == '\\' {
 			escaped = true
 			atCmdPos = false
+			atWordStart = false
 			prevEscaped = false
 			i++
 			continue
@@ -618,6 +629,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 					if _, end, found := extractParenSubstitution(command, ni, nestDepth+1, st); found {
 						i = end + 1
 						atCmdPos = false
+						atWordStart = false
 						prevEscaped = false
 						continue
 					}
@@ -626,6 +638,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				if !inDouble && nb == '\'' {
 					inAnsi = true
 					atCmdPos = false
+					atWordStart = false
 					prevEscaped = false
 					i = ni + 1
 					continue
@@ -636,6 +649,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			if _, end, found := extractBacktickSubstitution(command, i, inDouble, st); found {
 				i = end + 1
 				atCmdPos = false
+				atWordStart = false
 				prevEscaped = false
 				continue
 			}
@@ -644,6 +658,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		if !inDouble && ch == '\'' {
 			inSingle = true
 			atCmdPos = false
+			atWordStart = false
 			prevEscaped = false
 			i++
 			continue
@@ -651,6 +666,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		if ch == '"' {
 			inDouble = !inDouble
 			atCmdPos = false
+			atWordStart = false
 			prevEscaped = false
 			i++
 			continue
@@ -668,6 +684,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				i = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
+				atWordStart = true
 				prevEscaped = false
 				continue
 			}
@@ -677,6 +694,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 		if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
 			if i+2 < len(command) && command[i+2] == '<' {
 				i += 3
+				atWordStart = false
 				prevEscaped = false
 				continue
 			}
@@ -684,6 +702,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				pending = append(pending, spec)
 				i = end
 				atCmdPos = false
+				atWordStart = false
 				prevEscaped = false
 				continue
 			}
@@ -693,10 +712,12 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				i = consumeHeredocBodies(command, i+1, pending, nil, st)
 				pending = nil
 				atCmdPos = true
+				atWordStart = true
 				prevEscaped = false
 				continue
 			}
 			atCmdPos = true
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
@@ -711,6 +732,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 					i++
 				}
 				atCmdPos = true
+				atWordStart = true
 				prevEscaped = false
 				continue
 			}
@@ -720,10 +742,12 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				top.inPattern = true
 				i += 2
 				atCmdPos = true
+				atWordStart = true
 				prevEscaped = false
 				continue
 			}
 			atCmdPos = true
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
@@ -732,28 +756,33 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			if !isRedirAmp(command, i, prevEscaped) {
 				atCmdPos = true
 			}
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
 		}
 		if ch == ' ' || ch == '\t' || ch == '\r' {
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
 		}
 		if atCmdPos && (ch == '{' || ch == '!') {
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
 		}
 		if isShellWordChar(ch) {
 			word, end := readBareWord(command, i)
-			if len(cases) > 0 {
+			isWholeWord := atWordStart && isDelimitedWordEnd(command, end)
+			if isWholeWord && len(cases) > 0 {
 				top := &cases[len(cases)-1]
 				if !top.sawIn && word == "in" {
 					top.sawIn = true
 					top.inPattern = true
 					atCmdPos = false
+					atWordStart = false
 					prevEscaped = false
 					i = end
 					continue
@@ -761,31 +790,36 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				if top.sawIn && word == "esac" && (top.inPattern || atCmdPos) {
 					cases = cases[:len(cases)-1]
 					atCmdPos = false
+					atWordStart = false
 					prevEscaped = false
 					i = end
 					continue
 				}
 			}
-			if atCmdPos && word == "case" {
+			if isWholeWord && atCmdPos && word == "case" {
 				cases = append(cases, caseFrame{})
 				atCmdPos = false
+				atWordStart = false
 				prevEscaped = false
 				i = end
 				continue
 			}
-			if atCmdPos && (word == "if" || word == "then" || word == "else" || word == "elif" || word == "while" || word == "until" || word == "do" || word == "time") {
+			if isWholeWord && atCmdPos && (word == "if" || word == "then" || word == "else" || word == "elif" || word == "while" || word == "until" || word == "do" || word == "time") {
 				atCmdPos = true
+				atWordStart = false
 				prevEscaped = false
 				i = end
 				continue
 			}
 			atCmdPos = false
+			atWordStart = false
 			prevEscaped = false
 			i = end
 			continue
 		}
 		if ch == '(' {
 			if len(cases) > 0 && cases[len(cases)-1].inPattern {
+				atWordStart = true
 				prevEscaped = false
 				i++
 				continue
@@ -796,6 +830,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 					st.subs = st.subs[:before]
 					i = end + 1
 					atCmdPos = false
+					atWordStart = false
 					prevEscaped = false
 					continue
 				}
@@ -803,6 +838,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 			}
 			depth++
 			atCmdPos = true
+			atWordStart = true
 			prevEscaped = false
 			i++
 			continue
@@ -813,6 +849,7 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				top.inPattern = false
 				top.inBody = true
 				atCmdPos = true
+				atWordStart = true
 				prevEscaped = false
 				i++
 				continue
@@ -822,11 +859,13 @@ func extractParenSubstitution(command string, openIdx int, nestDepth int, st *pa
 				return command[openIdx+1 : i], i, true
 			}
 			atCmdPos = false
+			atWordStart = false
 			prevEscaped = false
 			i++
 			continue
 		}
 		atCmdPos = false
+		atWordStart = false
 		prevEscaped = false
 		i++
 	}
