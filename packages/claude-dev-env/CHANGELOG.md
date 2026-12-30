@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.0...claude-dev-env-v8.241.1) (2026-12-30)
+
+
+### Documentation
+
+* **hooks:** add cde-hooks daemon and proxy recovery guide ([#3449](https://github.com/jl-cmd-projects/claude-dev-env/issues/3449)) ([2a4d14d](https://github.com/jl-cmd-projects/claude-dev-env/commit/2a4d14d4cd4d5df300417f70cda8db8388c5d96f))
+
 ## [8.241.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.240.0...claude-dev-env-v8.241.0) (2026-12-30)
 
 
