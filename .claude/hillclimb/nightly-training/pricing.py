@@ -3,21 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import json
-import logging
 import sys
 from collections import defaultdict
-from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 
 from config.nightly_training_constants import (
     ALL_DEFAULT_MODEL_RATE_SPECS,
     ALL_FAMILY_FALLBACKS,
-    JSON_INDENT,
     ONE_MILLION,
 )
 from models import CostBreakdown, ModelRates
+from state import emit_json_stdout, iter_jsonl
 
 _DEFAULT_MODEL_RATES: dict[str, ModelRates] = {
     each_model: ModelRates(
@@ -29,26 +26,6 @@ _DEFAULT_MODEL_RATES: dict[str, ModelRates] = {
     )
     for each_model, each_uncached, each_write, each_read, each_completion in ALL_DEFAULT_MODEL_RATE_SPECS
 }
-
-
-def _iter_jsonl(path: Path) -> Iterator[dict[str, object]]:
-    if not path.is_file():
-        return
-    for each_line in path.read_text(encoding="utf-8").splitlines():
-        stripped = each_line.strip()
-        if stripped:
-            yield json.loads(stripped)
-
-
-def _emit_json_stdout(payload: object) -> None:
-    cli_logger = logging.getLogger("nightly_training.cli")
-    if not cli_logger.handlers:
-        handler = logging.StreamHandler(sys.stdout)
-        handler.setFormatter(logging.Formatter("%(message)s"))
-        cli_logger.addHandler(handler)
-        cli_logger.setLevel(logging.INFO)
-        cli_logger.propagate = False
-    cli_logger.info(json.dumps(payload, indent=JSON_INDENT))
 
 
 def resolve_model_rates(model: str) -> ModelRates:
@@ -138,7 +115,7 @@ def price_usage_records_file(
         "completion_tokens": 0,
         "requests": 0,
     }
-    for each_row in _iter_jsonl(records_path):
+    for each_row in iter_jsonl(records_path):
         uncached = int(each_row.get("input_tokens", 0))
         cache_write = int(each_row.get("cache_creation_input_tokens", 0))
         cache_read = int(each_row.get("cache_read_input_tokens", 0))
@@ -175,7 +152,7 @@ def summarize_token_reduction_dollars(eval_root: Path) -> list[dict[str, object]
             "cumulative_input": 0,
         }
     )
-    for each_row in _iter_jsonl(eval_root / "trials.jsonl"):
+    for each_row in iter_jsonl(eval_root / "trials.jsonl"):
         records_rel = each_row.get("usage_records") or each_row.get("records_path")
         if not records_rel:
             continue
@@ -240,7 +217,7 @@ def main(all_argv: list[str]) -> int:
         help="Path to .claude/hillclimb/token-reduction directory.",
     )
     parsed_args = parser.parse_args(all_argv)
-    _emit_json_stdout(
+    emit_json_stdout(
         summarize_token_reduction_dollars(parsed_args.reprice_token_reduction)
     )
     return 0
