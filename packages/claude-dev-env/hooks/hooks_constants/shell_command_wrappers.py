@@ -24,6 +24,7 @@ import collections
 import itertools
 import re
 import shlex
+import warnings
 
 from hooks_constants.piped_pytest_blocker_constants import (
     ALL_PIPE_OPERATOR_TOKENS,
@@ -438,7 +439,9 @@ def python_code_commands(all_segment_tokens: list[str]) -> list[str]:
         return []
     code = "".join(map(_script_word, all_arguments[code_option_index + 1 : code_option_index + 2]))
     try:
-        syntax_tree = ast.parse(code)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            syntax_tree = ast.parse(code)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
     all_calls = (each for each in ast.walk(syntax_tree) if isinstance(each, ast.Call))

@@ -42,8 +42,10 @@ from hooks_constants import shell_command_wrappers
         pytest.param('python3 -c "1' + "+1" * 20000 + '"; eval "git push"', "git push", id="deep operators"),
         pytest.param('python3 -c "' + "-" * 20000 + '1"; eval "git push"', "git push", id="deep nesting"),
         ("python3 -c \"x = '\ud800'\"; eval 'git push'", "git push"),
+        ("python3 -c \"pattern = '\\d'; os.system('git push')\"", "git push"),
     ],
 )
+@pytest.mark.filterwarnings("error")
 def test_should_return_each_command_string_the_command_runs(
     command: str, inner_command: str
 ) -> None:
