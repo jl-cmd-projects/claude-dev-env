@@ -455,3 +455,19 @@ func TestRunScriptUsesCallerCwdAndEnv(t *testing.T) {
 		t.Fatalf("expected caller cwd %q, got %q", wantWd, gotWd)
 	}
 }
+
+func TestIsAntigravityBridgePrefersRequestEnvOverProcessEnv(t *testing.T) {
+	t.Setenv("ANTIGRAVITY_HOOK_BRIDGE", "1")
+	claudeReq := &Runner{Env: map[string]string{"PATH": "/usr/bin"}}
+	if claudeReq.isAntigravityBridge() {
+		t.Fatalf("expected Claude request env without ANTIGRAVITY_HOOK_BRIDGE to stay false even when daemon env has it")
+	}
+	agReq := &Runner{Env: map[string]string{"PATH": "/usr/bin", "ANTIGRAVITY_HOOK_BRIDGE": "1"}}
+	if !agReq.isAntigravityBridge() {
+		t.Fatalf("expected Antigravity request env with ANTIGRAVITY_HOOK_BRIDGE=1 to be true")
+	}
+	emptyEnvReq := &Runner{}
+	if !emptyEnvReq.isAntigravityBridge() {
+		t.Fatalf("expected empty request env to fall back to process env")
+	}
+}

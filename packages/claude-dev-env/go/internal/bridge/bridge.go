@@ -511,6 +511,7 @@ func runHookCommandWithRunner(command string, timeoutSec int, stdinFields map[st
 	if projectDir != "" {
 		env = append(env, "CLAUDE_PROJECT_DIR="+projectDir)
 	}
+	env = append(env, "ANTIGRAVITY_HOOK_BRIDGE=1")
 	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(payloadBytes)
 	cmd.WaitDelay = timeout
@@ -698,6 +699,12 @@ func DispatchEventWithRunner(event string, scope string, payload map[string]any,
 	return map[string]any{}
 }
 
+func shouldSkipAntigravityPreToolUseHook(command string) bool {
+	normalized := strings.ReplaceAll(command, "\\", "/")
+	return strings.Contains(normalized, "agent_quota_throttle_hook.py") ||
+		strings.Contains(normalized, "blocking/ask_judge.py")
+}
+
 func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	toolCall, _ := payload["toolCall"].(map[string]any)
 	if toolCall == nil {
@@ -720,6 +727,9 @@ func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd strin
 			groups, _ = readHookGroups(src.settingsPath, "PreToolUse")
 		}
 		for _, hc := range collectHookCommands(groups, "PreToolUse", candidates) {
+			if shouldSkipAntigravityPreToolUseHook(hc.command) {
+				continue
+			}
 			v := runHookCommandWithRunner(hc.command, hc.timeout, cp, src.projectDir, toolCwd, ghProxyAddr, ghProxyToken, daemonFn)
 			if v.decision == "deny" {
 				reason := v.reason
