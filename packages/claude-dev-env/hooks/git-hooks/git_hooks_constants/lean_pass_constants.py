@@ -9,7 +9,6 @@ from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_S
 RECORD_PASS_SUBCOMMAND: str = "record-pass"
 PASS_LIMIT: int = 3
 WORTHWHILE_SHARE: float = 0.10
-REPEAT_ABOVE_LINES: int = 2000
 SLOWER_SHARE: float = 1.10
 TIMING_NOISE_SECONDS: float = 0.1
 GROWTH_ALLOWANCE_LINES: int = 50
