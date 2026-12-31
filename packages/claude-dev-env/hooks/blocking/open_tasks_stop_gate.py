@@ -142,7 +142,7 @@ from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
 from open_tasks_transcript import TaskItem, TranscriptReplay, normalized_text, parsed_object, replayed_transcript
 from user_step_wording import file_waiting_phrase, inability_claim_phrase, operator_route_phrase, waiting_phrase
-from reply_findings import ReplyFinding, record_reply_findings
+from reply_findings import ReplyFinding, record_checked_reply
 from codex_continuation_review import continuation_review, user_requested_stop
 from hooks_constants.codex_continuation_constants import AGENT_TRANSCRIPT_KEY, CHILD_FLAG, CHILD_STOP_EVENT
 from closing_question_round_footer import list_check_text
@@ -338,13 +338,6 @@ def user_step_finding(all_hook_input_fields: dict[str, object], replay: Transcri
     )
 
 
-def _record_findings(all_hook_input_fields: dict[str, object], all_findings: list[ReplyFinding]) -> None:
-    reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
-    record_reply_findings(
-        all_hook_input_fields.get(SESSION_ID_KEY), reply_text if isinstance(reply_text, str) else "", all_findings
-    )
-
-
 def is_quiet_wake_turn(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> bool:
     """Return True for a Claude Code turn a harness event started whose reply has 25 words or fewer.
 
@@ -528,7 +521,7 @@ def turn_block_reason(all_hook_input_fields: dict[str, object], replay: Transcri
     is_quiet_wake = is_quiet_wake_turn(all_hook_input_fields, replay)
     all_tracker_reasons = tracker_reasons(all_hook_input_fields, replay, is_quiet_wake)
     step_finding = None if is_quiet_wake else user_step_finding(all_hook_input_fields, replay)
-    _record_findings(all_hook_input_fields, [] if step_finding is None else [step_finding])
+    record_checked_reply(all_hook_input_fields, [USER_STEP_RULE], [] if step_finding is None else [step_finding])
     all_reply_findings = closing_reply_findings(all_hook_input_fields, replay)
     all_reasons = [*all_tracker_reasons, *(each_finding.reason for each_finding in all_reply_findings)]
     if (all_hook_input_fields.get(CODEX_TURN_ID_KEY) or replay.is_codex_turn) and not all_hook_input_fields.get(CURSOR_CONVERSATION_ID_KEY):
@@ -665,7 +658,7 @@ def main() -> int:
     else:
         if is_unattended_adapter_session():
             return ALLOW_EXIT_CODE
-        _record_findings(hook_input, reply_wording_findings(hook_input))
+        record_checked_reply(hook_input, [OPERATOR_ROUTE_RULE, INABILITY_CLAIM_RULE], reply_wording_findings(hook_input))
         block_reason = _host_stop_reason(hook_input)
     if block_reason is None:
         return ALLOW_EXIT_CODE

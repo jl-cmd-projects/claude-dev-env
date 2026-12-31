@@ -415,7 +415,7 @@ def _take_stop_notes(scratch: _Scratch, session_id: str) -> list[str]:
         return []
     all_lines = findings_path.read_text(encoding="utf-8").splitlines()
     findings_path.unlink()
-    return [str(json.loads(each_line)[NOTE_KEY]) for each_line in all_lines]
+    return [str(each_record[NOTE_KEY]) for each_record in map(json.loads, all_lines) if NOTE_KEY in each_record]
 
 
 def _play_stop(event: JsonObject, label: str, scratch: _Scratch) -> None:

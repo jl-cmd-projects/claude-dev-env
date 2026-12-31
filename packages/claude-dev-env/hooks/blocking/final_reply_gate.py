@@ -56,14 +56,14 @@ if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
 from open_tasks_transcript import TranscriptReplay, replayed_transcript
-from reply_findings import ReplyFinding, record_reply_findings
+from reply_findings import ReplyFinding, record_checked_reply
 from started_session import question_route_note
 from hooks_constants.started_session_constants import LAST_MESSAGE_MARKER
 from text_art_detector import text_art_line
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
+from hooks_constants.closing_question_round_gate_constants import SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.text_art_gate_constants import CLOSING_REPLY_NOTE
 from hooks_constants.final_reply_gate_constants import (
@@ -80,6 +80,7 @@ from hooks_constants.final_reply_gate_constants import (
     MASKED_CODE_WORD,
     MINIMUM_SHARED_CLAUSE_WORDS,
     MINIMUM_STEM_LENGTH,
+    PROSE_WORD_PATTERN,
     REPEATED_CLAUSE_COVERAGE,
     REPEATED_RECAP_NOTE,
     ALL_STEM_ES_ENDINGS,
@@ -296,13 +297,13 @@ def ends_on_question(reply_text: str) -> bool:
     )
 
 
-def unbriefed_question_violation(reply_text: str, transcript_path: object) -> str | None:
+def unbriefed_question_violation(reply_text: str, transcript_path: object, replay: TranscriptReplay) -> str | None:
     """Return the block reason for a closing question no question tool sent this turn, or None."""
     if not isinstance(transcript_path, str) or not Path(transcript_path).is_file():
         return None
     if not ends_on_question(reply_text):
         return None
-    if replayed_transcript(transcript_path).has_turn_question_tool:
+    if replay.has_turn_question_tool:
         return None
     return UNBRIEFED_QUESTION_MESSAGE
 
@@ -318,9 +319,9 @@ def _unfenced_text(reply_text: str) -> str:
 
 
 def _prose_word_count(reply_text: str) -> int:
-    """Return the number of words outside fences, with each code span as one word."""
+    """Return the number of spaced words outside fences, in any script, with each code span as one word."""
     prose_text = code_spans_masked(_unfenced_text(reply_text), MASKED_CODE_WORD)
-    return sum(1 for each_token in prose_text.lower().split() if CLAUSE_WORD_PATTERN.search(each_token))
+    return sum(1 for each_token in prose_text.split() if PROSE_WORD_PATTERN.search(each_token))
 
 
 def _suffix_stripped(word_text: str) -> str:
@@ -437,7 +438,7 @@ def main() -> int:
     if path_violation is not None:
         all_block_reasons.append(path_violation + REWRITE_INSTRUCTION)
     if not judge_owns_closing_question(hook_input, replay):
-        question_violation = unbriefed_question_violation(reply_text, transcript_path)
+        question_violation = unbriefed_question_violation(reply_text, transcript_path, replay)
         if question_violation is not None:
             all_block_reasons.append(question_violation)
     for each_reason in all_block_reasons:
@@ -450,7 +451,7 @@ def main() -> int:
     budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
     if budget_finding is not None:
         all_findings.append(budget_finding)
-    record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, all_findings)
+    record_checked_reply(hook_input, [gate_rule, CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE], all_findings)
     return ALLOW_EXIT_CODE
 
 if __name__ == "__main__":

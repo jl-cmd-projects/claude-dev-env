@@ -52,7 +52,7 @@ def take_stop_finding(
     all_other_lines: list[str] = []
     for each_line in findings_path.read_text(encoding="utf-8").splitlines(keepends=True):
         record = json.loads(each_line)
-        if record[RULE_KEY] == gate_rule:
+        if record.get(RULE_KEY) == gate_rule:
             all_gate_notes.append(record[NOTE_KEY])
         else:
             all_other_lines.append(each_line)

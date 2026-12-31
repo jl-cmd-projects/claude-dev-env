@@ -241,6 +241,36 @@ def test_should_block_the_stop_with_the_finding_when_the_turn_leaves_a_bug(
     assert "app" in str(stop_output["reason"])
 
 
+@pytest.mark.parametrize("is_review_last", [False, True])
+def test_should_carry_a_late_review_finding_and_the_last_reply_note_to_the_next_prompt(
+    tmp_path: Path, project: Path, gate_environment: dict[str, str], is_review_last: bool
+) -> None:
+    transcript_path = tmp_path / "session.jsonl"
+    transcript_path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "drop the retry"}}))
+
+    def hook_output(script_path: str, hook_event_name: str, reply_text: str = "") -> str:
+        stop_fields = {"last_assistant_message": reply_text, "transcript_path": str(transcript_path)}
+        hook_input = {"hook_event_name": hook_event_name, "session_id": SESSION_ID, "cwd": "/", "prompt": "next task"}
+        return subprocess.run(
+            [sys.executable, str(GATE_PATH.parent.parent / script_path)],
+            input=json.dumps(hook_input | stop_fields), capture_output=True, text=True, env=gate_environment, check=True,
+        ).stdout
+
+    run_hook(gate_environment, "UserPromptSubmit")
+    drop_retry(project)
+    hook_output("blocking/final_reply_gate.py", "Stop", "The retry is gone.")
+    assert FINDING_TEXT not in hook_output("session/tracking_nudge.py", "UserPromptSubmit")
+    all_late_stops = [
+        ("blocking/turn_review_gate.py", "Stop", "The retry is gone."),
+        ("blocking/final_reply_gate.py", "Stop", "Both builds passed again. " * 21),
+    ]
+    for each_stop in reversed(all_late_stops) if is_review_last else all_late_stops:
+        assert hook_output(*each_stop) == ""
+    next_context = hook_output("session/tracking_nudge.py", "UserPromptSubmit")
+    assert FINDING_TEXT in next_context
+    assert "Your last closing reply had 84 words" in next_context
+
+
 def test_should_log_the_block_under_the_isolated_home_folder(
     project: Path, gate_environment: dict[str, str], isolated_home: Path
 ) -> None:
