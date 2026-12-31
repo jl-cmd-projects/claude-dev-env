@@ -4,21 +4,27 @@ from __future__ import annotations
 
 import re
 
-from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH
+from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH, ALL_SKIP_REF_PREFIXES
 
 RECORD_PASS_SUBCOMMAND: str = "record-pass"
 PASS_LIMIT: int = 3
 WORTHWHILE_SHARE: float = 0.10
 SLOWER_SHARE: float = 1.10
+TIMING_NOISE_SECONDS: float = 0.1
 GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
 ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
-FINISHED_PATTERN: re.Pattern[str] = re.compile(r"LEAN-PASS ([0-9a-f]{40,64})\b")
-PASS_LOG_FORMAT: str = "--format=%H %(trailers:key=Lean-pass,valueonly,separator=%x20)"
+FINISHED_PATTERN: re.Pattern[str] = re.compile(r"LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{40,64})\b")
+PASS_LOG_FORMAT: str = "--format=%x00%H%n%B"
 PASS_PATTERN: re.Pattern[str] = re.compile(
-    r"([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?"
+    r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
+)
+ALL_PUSHED_COMMITS_QUERY: tuple[str, ...] = (
+    *(f"--exclude=*/{each_prefix.removeprefix('refs/heads/')}*" for each_prefix in ALL_SKIP_REF_PREFIXES),
+    "--remotes",
 )
 NO_PASS_REASON: str = "No agent other than the author has rewritten this branch to make it lean yet."
+GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refused. Push again.\n{detail}"
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
@@ -41,5 +47,5 @@ On a blocker: try other routes that reach the outcome; ask the user nothing. Sen
 Commit to the branch. End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 Do not push. List any behavior you removed, then end your reply with this line:
-LEAN-PASS {commit}
+LEAN-PASS {commit} <commit you leave>
 """

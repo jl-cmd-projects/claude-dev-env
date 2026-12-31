@@ -114,14 +114,15 @@ def _write_record(
 
 def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str, seconds: str) -> None:
     trailer = refusal.partition("\nLean-pass: ")[2].partition(" <seconds")[0]
-    message = f"cut\n\nLean-pass: {trailer} {seconds}" if seconds else "write"
+    message = f"cut\n\nLean-pass: {trailer} {seconds}\n\nCo-Authored-By: Agent" if seconds else "write"
     (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", message)
     assert _write_record(repo_dir, fake_home, *_FULL_RECORD).returncode == 0
     if seconds:
+        reply = refusal.replace("<commit you leave>", _run_git(repo_dir, "rev-parse", "HEAD"))
         subprocess.run(
             [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
-            input=json.dumps({"last_assistant_message": f"{refusal}\n```\n"}), text=True, check=True,
+            input=json.dumps({"last_assistant_message": f"{reply}\n```\n"}), text=True, check=True,
             env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
         )
 
@@ -151,6 +152,8 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path
         (450, "none", "from 900 to 450 lines"),
         (440, "2.0/3.0", "slower, from 2.0 s to 3.0 s"),
         (430, "3.0/2.0", ""),
+        (900, "", "grown from 430 to 900 lines"),
+        (890, "0.04/0.09", ""),
     ))
 
 
@@ -165,24 +168,51 @@ def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_mac
     assert "No agent" in _lean_refusal(repo_dir, new_home)
     _run_git(repo_dir, "push", "--quiet", "origin", "feat/work:claude/other")
     assert not _lean_refusal(repo_dir, new_home)
+    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
     _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/upper")
     _walk_lean_passes(repo_dir, new_home, ((520, "", ""), (551, "", "grown from 500 to 551 lines")))
 
 
-def test_a_squashed_pass_counts_and_merged_passes_do_not_end_a_new_loop(tmp_path: Path) -> None:
+def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
     repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
-    _walk_lean_passes(repo_dir, tmp_path, ((1000, "", "No agent"), (500, "none", "to 500 lines"), (480, "none", "")))
-    all_messages = _run_git(repo_dir, "log", "--reverse", "--format=%(trailers:key=Lean-pass)", "origin/main..")
+    _walk_lean_passes(repo_dir, tmp_path, (
+        (1000, "", "No agent"), (850, "none", "to 850 lines"), (700, "none", "to 700 lines"), (600, "none", ""),
+    ))
+    all_messages = _run_git(repo_dir, "log", "--reverse", "--format=%B", "origin/main..")
+    cleaned = _run_git(repo_dir, "rev-parse", "HEAD")
     _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
-    _run_git(repo_dir, "commit", "--quiet", "-m", "squash\n\n" + "\n".join(filter(None, all_messages.splitlines())))
+    _run_git(repo_dir, "commit", "--quiet", "-m", all_messages)
     assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
     assert not _lean_refusal(repo_dir, tmp_path)
-    _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:main")
-    _walk_lean_passes(repo_dir, tmp_path, ((800, "", "No agent"), (740, "none", "from 320 to 260 lines")))
+    finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
+    finished = finished_path.read_text(encoding="utf-8")
+    all_starts = [each_line.split()[0] for each_line in finished.splitlines()]
+    finished_path.write_text("".join(f"{each_start} {'f' * 40}\n" for each_start in all_starts), encoding="utf-8")
+    assert not _lean_refusal(repo_dir, tmp_path)
+    finished_path.write_text(finished, encoding="utf-8")
+    _commit_pass(repo_dir, tmp_path, 700, "", "")
+    _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
+    _run_git(repo_dir, "commit", "--quiet", "-m", all_messages)
+    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
+    assert "grown from 600 to 700 lines" in _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "reset", "--quiet", "--hard", cleaned)
+    squashed = _run_git(repo_dir, "commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "squash merged")
+    _run_git(repo_dir, "push", "--quiet", "origin", f"{squashed}:main")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
+    _walk_lean_passes(repo_dir, tmp_path, ((1140, "", "grown from 0 to 540 lines"),))
+
+
+def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(tmp_path: Path) -> None:
+    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 800)
+    _run_git(repo_dir, "commit", "--quiet", "--amend", "-m", f"write\n\nLean-pass: {'a' * 40} 800 none")
+    _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:refs/heads/claude/cloud-ci-x")
+    _walk_lean_passes(repo_dir, tmp_path, (
+        (1000, "", "No agent"), (1200, "none", "longer"), (1400, "none", "longer"), (1600, "none", ""),
+    ))
 
 
 def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_path: Path) -> None:
-    marker = f"LEAN-PASS {'b' * 40}"
+    marker = f"LEAN-PASS {'b' * 40} {'c' * 40}"
     for agent_flag, line, exit_code in (("1", marker, 1), ("", "cut it all", 1), ("", marker, 0)):
         completed = subprocess.run(
             [sys.executable, str(_GATE_SCRIPT), "record-pass", line], capture_output=True, check=False,
@@ -190,7 +220,7 @@ def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_pat
         )
         assert completed.returncode == exit_code
     finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
-    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40}\n"
+    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40} {'c' * 40}\n"
 
 
 def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) -> None:

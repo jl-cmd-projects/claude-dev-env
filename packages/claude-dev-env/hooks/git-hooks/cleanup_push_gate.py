@@ -385,16 +385,26 @@ def _evaluate_against_base(
 
 def _lean_refusal(repo_dir: Path, commit_sha: str, evaluation: GateEvaluation, all_git_prefix: tuple[str, ...]) -> str:
     """Return the prompt for the lean pass this push needs, or an empty string."""
-    ask_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
     base, added_lines = evaluation.base_commit, evaluation.functional_added_lines
+
+    def ask_git(all_arguments: list[str]) -> str:
+        code, printed = _run_git(repo_dir, all_arguments, all_git_prefix)
+        if code != 0:
+            raise OSError(printed)
+        return printed
 
     @functools.cache
     def count_lines(commit: str) -> int:
+        """Count what a commit adds; one that already merged into the base adds nothing."""
         if commit == commit_sha:
             return added_lines
-        return count_functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, "--merge-base", base, commit])[1])
+        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, *each_side, base, commit]) for each_side in ([], ["--merge-base"])]
+        return min(map(count_functional_added_lines, all_diffs))
 
-    reason = missing_pass_reason(ask_git, base, commit_sha, count_lines)
+    try:
+        reason = missing_pass_reason(ask_git, base, commit_sha, count_lines)
+    except OSError as git_error:
+        return lean.GIT_FAILED_MESSAGE.format(detail=git_error)
     return reason and lean.REFUSAL_MESSAGE.format(
         current=added_lines, reason=reason, script=Path(__file__).resolve(), target=int(added_lines * lean.TARGET_SHARE),
         repository=repo_dir.resolve(), base=base, commit=commit_sha,
