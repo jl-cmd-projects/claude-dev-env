@@ -410,7 +410,8 @@ def _python_call_command(call: ast.Call) -> str | None:
     if function_name not in ALL_PYTHON_COMMAND_CALL_NAMES:
         return None
     value_by_keyword = {each.arg: each.value for each in call.keywords}
-    all_candidates = [*call.args[:1], *map(value_by_keyword.get, ("args", "cmd", "command"))]
+    all_named = [value_by_keyword[each] for each in ("args", "cmd", "command") if each in value_by_keyword]
+    all_candidates = [*call.args[:1], *all_named]
     command = next(filter(None, map(_literal_command, all_candidates)), None)
     if command is None or "cwd" not in value_by_keyword:
         return command
