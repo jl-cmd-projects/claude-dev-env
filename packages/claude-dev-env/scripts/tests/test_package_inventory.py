@@ -115,33 +115,28 @@ def test_should_reuse_four_alternating_inventory_layouts_e2e(tmp_path: Path) -> 
     assert parser.call_count == 4
 
 
-def test_should_look_up_the_siblings_of_an_unchanged_directory_once_e2e(
+def test_should_look_up_siblings_again_only_after_the_directory_changes_e2e(
     tmp_path: Path,
 ) -> None:
     initialize_repository(tmp_path)
     scripts = tmp_path / "scripts"
-    all_unlisted = [f"unlisted{number:02}.py" for number in range(12)]
-    for each_filename in ("alpha.py", "beta.py", *all_unlisted):
+    for each_filename in ("alpha.py", "beta.py", "first.py", "second.py"):
         write_text(scripts / each_filename, "")
     write_text(scripts / "README.md", "`alpha.py` `beta.py`\n")
     run_git(tmp_path, ("add", "-A"))
+    lookup = load_hooks_module(
+        PACKAGE_INVENTORY_DETECTION_MODULE_NAME
+    )._sibling_named_basenames
+    lookup.cache_clear()
 
-    detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
-    with patch.object(
-        detection,
-        "sibling_named_basenames",
-        wraps=detection.sibling_named_basenames,
-    ) as lookup:
-        assert run_policy(tmp_path) == (
-            SUCCESS_EXIT_CODE,
-            "".join(
-                f"advisory: package-inventory: scripts/{each_filename}: "
-                "production file is absent from package inventory\n"
-                for each_filename in all_unlisted
-            ),
-            "",
-        )
-    assert lookup.call_count == 1
+    _, first_report, _ = run_policy(tmp_path)
+    misses_after_first_run = lookup.cache_info().misses
+    (scripts / "beta.py").unlink()
+    _, second_report, _ = run_policy(tmp_path)
+
+    assert first_report.count("absent from package inventory") == 2
+    assert misses_after_first_run == 1
+    assert "absent from package inventory" not in second_report
 
 
 def _track_scripts(root: Path) -> Path:

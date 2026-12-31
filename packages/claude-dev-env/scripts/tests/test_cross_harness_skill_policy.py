@@ -185,20 +185,10 @@ def test_should_fail_on_promise_symlink_and_copy_item_targeting_antigravity(
     ("source_text", "is_reported"),
     [
         ("ANTIGRAVITY_SKILLS_DIRECTORY.write_text('x')\n", True),
-        (
-            "target = home / '.gemini/config/skills'\n"
-            + "pass\n" * 4
-            + "target.write_text('x')\n",
-            True,
-        ),
-        (
-            "target = home / '.gemini/config/skills'\n"
-            + "pass\n" * 5
-            + "target.write_text('x')\n",
-            False,
-        ),
-        ("target = home / '.gemini/config/skills'\n", False),
-        ("notes = home / '.gemini/config/notes'\nnotes.write_text('x')\n", False),
+        ("'.gemini/config/skills'\n" + "pass\n" * 4 + "path.write_text('x')\n", True),
+        ("'.gemini/config/skills'\n" + "pass\n" * 5 + "path.write_text('x')\n", False),
+        ("'.gemini/config/skills'\n", False),
+        ("'.gemini/config/notes'\npath.write_text('x')\n", False),
     ],
     ids=["upper-case-name", "same-window", "past-the-window", "no-write", "no-target"],
 )

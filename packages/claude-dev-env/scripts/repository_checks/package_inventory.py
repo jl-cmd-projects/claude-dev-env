@@ -21,7 +21,6 @@ from repository_checks.hook_modules import load_hooks_module
 from repository_checks.models import RepositoryFinding
 
 _InventoryParser = Callable[[tuple[str, ...], str | None], tuple[str, ...]]
-_SiblingFinder = Callable[[Path, tuple[str, ...]], set[str]]
 
 
 def collect_package_inventory_findings(
@@ -47,7 +46,6 @@ def collect_package_inventory_findings(
         parse_inventories=lru_cache(maxsize=max_cached_layouts)(
             detection.inventory_sibling_candidates
         ),
-        find_siblings=_remembered_sibling_finder(detection, max_cached_layouts),
     )
     all_findings: list[RepositoryFinding] = []
     for each_relative_path in all_tracked_paths:
@@ -57,31 +55,6 @@ def collect_package_inventory_findings(
     return all_findings
 
 
-def _remembered_sibling_finder(
-    detection: ModuleType, max_cached_layouts: int
-) -> _SiblingFinder:
-    """Return a sibling lookup that asks again once the directory changes.
-
-    ::
-
-        second file of an unchanged directory  -> the kept answer
-        a file was added or removed meanwhile  -> a new lookup
-    """
-
-    @lru_cache(maxsize=max_cached_layouts)
-    def find_at_time(
-        package_directory: Path, all_names: tuple[str, ...], _modified_ns: int
-    ) -> set[str]:
-        return detection.sibling_named_basenames(package_directory, all_names)
-
-    def find_siblings(package_directory: Path, all_names: tuple[str, ...]) -> set[str]:
-        return find_at_time(
-            package_directory, all_names, package_directory.stat().st_mtime_ns
-        )
-
-    return find_siblings
-
-
 def find_inventory_finding_for_path(
     repository_root: Path,
     relative_path: str,
@@ -89,7 +62,6 @@ def find_inventory_finding_for_path(
     inventory_constants: ModuleType,
     *,
     parse_inventories: _InventoryParser | None = None,
-    find_siblings: _SiblingFinder | None = None,
 ) -> RepositoryFinding | None:
     """Return an inventory finding for one tracked production file.
 
@@ -99,7 +71,6 @@ def find_inventory_finding_for_path(
         detection: Existing inventory detector module.
         inventory_constants: Existing detector constants module.
         parse_inventories: Parser shared across this collection.
-        find_siblings: Sibling lookup shared across this collection.
 
     Returns:
         The finding when the file is missing from its inventory.
@@ -117,11 +88,7 @@ def find_inventory_finding_for_path(
         if parse_inventories is None
         else parse_inventories
     )
-    survey = detection.find_stale_inventory(
-        str(absolute_path),
-        parse_inventories=parse,
-        find_siblings=find_siblings or detection.sibling_named_basenames,
-    )
+    survey = detection.find_stale_inventory(str(absolute_path), parse_inventories=parse)
     if survey is None:
         return None
     return _build_finding(relative_path)
