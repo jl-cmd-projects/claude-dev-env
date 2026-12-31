@@ -274,6 +274,13 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
     return completed.returncode, completed.stdout.strip()
 
 
+def _ask_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str, ...] = ()) -> str:
+    code, printed = _run_git(repo_dir, all_arguments, all_git_prefix)
+    if code != 0:
+        raise OSError(f"git {all_arguments} {printed}")
+    return printed
+
+
 def _resolve_commit_sha(repo_dir: Path, ref_spec: str, all_git_prefix: tuple[str, ...] = ()) -> str:
     code, sha_value = _run_git(repo_dir, [*ALL_GIT_VERIFY_PREFIX, f"{ref_spec}^{{commit}}"], all_git_prefix)
     return sha_value if code == 0 else ""
@@ -386,12 +393,7 @@ def _evaluate_against_base(
 
 def _lean_refusal(repo_dir: Path, base: str, commit_sha: str, added_lines: int, all_git_prefix: tuple[str, ...]) -> str:
     """Return the prompt for the lean pass this push needs, or an empty string."""
-
-    def ask_git(all_arguments: list[str]) -> str:
-        code, printed = _run_git(repo_dir, all_arguments, all_git_prefix)
-        if code != 0:
-            raise OSError(printed)
-        return printed
+    ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
 
     @functools.cache
     def count_lines(commit: str) -> int:
