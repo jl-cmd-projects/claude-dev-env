@@ -343,7 +343,7 @@ def _find_matching_record(
     tip_ok, first_error = _read_and_validate_tree_record(record_directory, tip_tree_sha, required_tier)
     if tip_ok:
         return True, ""
-    code, output = _run_git(repo_dir, ["log", f"--max-count={MAX_ANCESTOR_COMMITS}", lean.TREE_LOG_FORMAT, f"{base_commit}..{target_commit}"], all_git_prefix)
+    code, output = _run_git(repo_dir, ["log", "--first-parent", f"--max-count={MAX_ANCESTOR_COMMITS}", lean.TREE_LOG_FORMAT, f"{base_commit}..{target_commit}"], all_git_prefix)
     all_candidates = [each_entry.partition("\n") for each_entry in output.split("\0")[1:]] if code == 0 else []
     for each_tree, _, each_message in all_candidates:
         ok, error_detail = _read_and_validate_tree_record(record_directory, each_tree, required_tier)

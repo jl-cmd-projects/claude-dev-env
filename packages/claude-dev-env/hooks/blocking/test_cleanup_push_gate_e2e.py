@@ -167,12 +167,23 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path
     ))
 
 
-def test_a_record_from_before_a_pass_does_not_cover_the_rewrite(repo_dir: Path, tmp_path: Path) -> None:
+def test_only_a_record_from_the_pass_or_later_covers_the_rewrite(
+    repo_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _commit_pass(repo_dir, tmp_path, 300, "", "")
     refusal = _lean_refusal(repo_dir, tmp_path)
     _commit_pass(repo_dir, tmp_path, 280, refusal, "none")
-    denied = _run_hook("git push", repo_dir, tmp_path)
-    assert denied and "Run full-mode" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    denied_before_merge = _run_hook("git push", repo_dir, tmp_path)
+    _run_git(repo_dir, "checkout", "--quiet", "-b", "side", "HEAD~1")
+    (repo_dir / "side.py").write_text("SIDE = 1\n", encoding="utf-8")
+    _run_git(repo_dir, "add", "side.py")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
+    _run_git(repo_dir, "commit", "--quiet", "-m", "side")
+    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "side")
+    for each_denied in (denied_before_merge, _run_hook("git push", repo_dir, tmp_path)):
+        assert each_denied and "Run full-mode" in each_denied["hookSpecificOutput"]["permissionDecisionReason"]
     assert not _lean_refusal(repo_dir, tmp_path)
 
 
