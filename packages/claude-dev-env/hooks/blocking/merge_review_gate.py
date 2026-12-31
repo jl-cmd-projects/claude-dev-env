@@ -23,7 +23,7 @@ the pass saw or a fix commit on top of it::
     merge, receipt rules out all 3 findings with a link, pinned       -> allow
     merge, pass 4 names its follow-up pull request, pinned to its head -> allow
     merge, preset repository, pass 4 names its finding comment       -> allow
-    merge, any pass names an issue for its findings                  -> deny, comment on the pull request
+    merge, any pass names an issue for its findings                  -> deny
     merge, receipt at abc123, merge pinned to def456                 -> deny, review again
     merge, receipt at abc123, merge names no head                    -> deny, pin it
     merge, no receipt or the receipt counts open findings            -> deny, run the loop
