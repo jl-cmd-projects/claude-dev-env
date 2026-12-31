@@ -425,6 +425,8 @@ def scannable_command_lines(joined_command: str) -> list[str]:
 
 def pipeline_segments_for_command(
     command: str,
+    *,
+    keeps_repeats: bool = False,
 ) -> list[tuple[list[str], str]]:
     """Return every operator-paired segment across every quote-aware tokenization.
 
@@ -434,6 +436,7 @@ def pipeline_segments_for_command(
 
     Args:
         command: One Bash command as the tool would receive it.
+        keeps_repeats: True to keep every pair, so each one follows the pair before it in its line.
 
     Returns:
         ``(segment_tokens, following_operator)`` pairs ready for a caller to
@@ -450,7 +453,7 @@ def pipeline_segments_for_command(
                 each_tokenization
             ):
                 pair_key = (tuple(each_segment), each_operator)
-                if pair_key in seen_pair_keys:
+                if pair_key in seen_pair_keys and not keeps_repeats:
                     continue
                 seen_pair_keys.add(pair_key)
                 all_pairs.append((each_segment, each_operator))

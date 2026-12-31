@@ -28,7 +28,6 @@ from hooks_constants.pii_prevention_constants import (  # noqa: E402
     ALL_SHELL_QUOTE_CHARACTERS,
     ALL_VALUE_TAKING_GIT_OPTIONS,
     DOUBLE_DASH_OPTION_PREFIX,
-    ENVIRONMENT_ASSIGNMENT_PATTERN,
     GIT_COMMIT_SUBCOMMAND,
     GIT_OPTION_WITH_VALUE_STEP,
     GIT_WORKING_DIRECTORY_OPTION,
@@ -41,6 +40,7 @@ from hooks_constants.pii_prevention_constants import (  # noqa: E402
     SINGLE_DASH_OPTION_PREFIX,
     SUBSHELL_GROUP_OPEN_TOKEN,
 )
+from hooks_constants.shell_command_segments import LEADING_ASSIGNMENT_PATTERN
 
 
 def _strip_token_edge_quotes(token_text: str) -> str:
@@ -69,7 +69,7 @@ def _token_is_subshell_group_open(token_text: str) -> bool:
 
 
 def _token_is_skippable_prefix(token_text: str) -> bool:
-    if ENVIRONMENT_ASSIGNMENT_PATTERN.match(token_text):
+    if LEADING_ASSIGNMENT_PATTERN.match(token_text):
         return True
     return _token_basename_lower(token_text) in ALL_LEADING_SKIPPABLE_COMMAND_TOKENS
 

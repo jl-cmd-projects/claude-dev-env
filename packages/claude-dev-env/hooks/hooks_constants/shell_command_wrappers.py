@@ -9,6 +9,8 @@ A wrapper either runs its own operands, as ``sudo``, ``xargs``, ``env``, and
     echo origin | xargs git push          git, ["push"]
     bash -lc "git commit -F m.txt"        "git commit -F m.txt" unwraps in turn
     echo "$(git push)"                    "git push" unwraps in turn
+    echo 'git push' | bash                "git push" unwraps in turn
+    python -c "os.system('git push')"     "git push" unwraps in turn
 
 ``pytest_invocation`` owns the wrapper and string-exec parsing, and this module
 composes it into the answers a hook asks about any program.
@@ -16,11 +18,18 @@ composes it into the answers a hook asks about any program.
 
 from __future__ import annotations
 
+import ast
 import base64
 import collections
 import itertools
+import re
+import shlex
+import warnings
 
 from hooks_constants.piped_pytest_blocker_constants import (
+    ALL_PIPE_OPERATOR_TOKENS,
+    PYTHON_INTERPRETER_BASENAME_PATTERN,
+    QUOTED_REGION_PATTERN,
     WINDOWS_EXECUTABLE_SUFFIX,
     WRAPPED_COMMAND_TOKEN_JOIN,
 )
@@ -44,7 +53,10 @@ from hooks_constants.shell_command_evaluation_constants import (
     ALL_LINE_BREAK_CHARACTERS,
     MAXIMUM_UNWRAP_DEPTH,
     MINIMUM_ENCODED_COMMAND_PREFIX_LENGTH,
+    QUOTED_LINE_BREAK_MARK,
     QUOTED_LINE_BREAK_REPLACEMENT,
+    ALL_POSIX_SHELLS,
+    ALL_PYTHON_COMMAND_CALL_NAMES,
     START_PROCESS_ARGUMENT_SEPARATOR,
     START_PROCESS_PARAMETER_PREFIX,
     START_PROCESS_PARAMETER_VALUE_SEPARATOR,
@@ -70,7 +82,9 @@ __all__ = [
     "all_wrapped_command_segments",
     "all_command_substitution_texts",
     "evaluated_inner_command",
+    "python_code_commands",
     "quoted_line_breaks_joined",
+    "stdin_script_text",
 ]
 
 
@@ -316,25 +330,152 @@ def quoted_line_breaks_joined(command: str, replacement: str = QUOTED_LINE_BREAK
     return "".join(all_characters)
 
 
-def _inner_commands(command: str, all_command_segments: list[list[str]]) -> list[str]:
-    """Return each command string that a wrapper, evaluating program or substitution runs.
+def _script_word(token: str) -> str:
+    """Return a word without the quotes around the whole of it, each marked line break put back."""
+    word = token[1:-1] if QUOTED_REGION_PATTERN.fullmatch(token) else token
+    return word.replace(QUOTED_LINE_BREAK_MARK, "\n")
+
+
+def _index_of_own_option(all_arguments: list[str], option_pattern: str, value_option_pattern: str) -> int | None:
+    """Return where the option sits, the word count when no operand or option shows, else None.
+
+    ::
+
+        -o pipefail -s x, for -s    2
+        -x > log, for -s            3
+        ci.sh -s, for -s            None
+    """
+    end_of_words_pattern = r"[12]|&?>+[&|]?|\)+"
+    all_words = ["", *map(unquoted_token, all_arguments)]
+    for each_index, (each_previous_word, each_word) in enumerate(itertools.pairwise(all_words)):
+        if re.fullmatch(end_of_words_pattern, each_word):
+            break
+        if re.fullmatch(option_pattern, each_word):
+            return each_index
+        if not each_word.startswith(("-", "+")) and not re.fullmatch(value_option_pattern, each_previous_word):
+            return None
+    return len(all_arguments)
+
+
+def _printed_text(all_segment_tokens: list[str]) -> str | None:
+    """Return the text an ``echo`` or ``printf`` segment writes, else None."""
+    program_name, all_arguments = segment_program_and_arguments(all_segment_tokens)
+    if program_name not in ("echo", "printf"):
+        return None
+    is_option_or_format = re.compile(r"-[neE]+|%[sb](?:\\n)?").fullmatch
+    all_words = itertools.dropwhile(is_option_or_format, map(_script_word, all_arguments))
+    return WRAPPED_COMMAND_TOKEN_JOIN.join(all_words).replace("\\n", "\n").strip()
+
+
+def stdin_script_text(
+    all_segment_tokens: list[str], all_previous_tokens: list[str], previous_operator: str
+) -> str | None:
+    """Return the text a shell segment runs from a here-string or the pipe before it, else None.
+
+    ::
+
+        bash <<< "gh pr merge 5"          gh pr merge 5
+        echo "gh pr merge 5" | bash       gh pr merge 5
+        cat run.sh | bash                 None
+        echo "gh pr merge 5" | bash x.sh  None
+    """
+    all_shell_tokens, script = all_segment_tokens, None
+    if "<<<" in all_segment_tokens[:-1]:
+        index = all_segment_tokens.index("<<<")
+        script = _script_word(all_segment_tokens[index + 1])
+        all_shell_tokens = all_segment_tokens[:index] + all_segment_tokens[index + 2 :]
+    elif previous_operator in ALL_PIPE_OPERATOR_TOKENS:
+        script = _printed_text(all_previous_tokens)
+    if not script:
+        return None
+    program_name, all_arguments = segment_program_and_arguments(all_shell_tokens)
+    if program_name not in ALL_POSIX_SHELLS:
+        return None
+    stdin_index = _index_of_own_option(all_arguments, r"-\w*s", r"[-+]\w*[oO]|--rcfile|--init-file")
+    return None if stdin_index is None else script
+
+
+def _literal_command(candidate: ast.expr) -> str | None:
+    """Return the command a literal string or a list of literal strings names, else None."""
+    try:
+        command = ast.literal_eval(candidate)
+        return command if isinstance(command, str) else shlex.join(command)
+    except (TypeError, ValueError):
+        return None
+
+
+def _python_call_command(call: ast.Call) -> str | None:
+    """Return the command a ``subprocess`` or ``os`` call runs, after a ``cd`` to its ``cwd``."""
+    function_name = getattr(call.func, "attr", getattr(call.func, "id", None))
+    if function_name not in ALL_PYTHON_COMMAND_CALL_NAMES:
+        return None
+    value_by_keyword = {each.arg: each.value for each in call.keywords}
+    all_named = [value_by_keyword[each] for each in ("args", "cmd", "command") if each in value_by_keyword]
+    all_candidates = [*call.args[:1], *all_named]
+    command = next(filter(None, map(_literal_command, all_candidates)), None)
+    if command is None or "cwd" not in value_by_keyword:
+        return command
+    folder = _literal_command(value_by_keyword["cwd"])
+    folder_word = shlex.quote(folder) if folder else '"$cwd"'
+    return f"cd {folder_word} && {command}"
+
+
+def python_code_commands(all_segment_tokens: list[str]) -> list[str]:
+    """Return each command a ``python -c`` segment runs through a literal ``subprocess`` or ``os`` call.
+
+    Code the Python parser refuses, or that nests past what it can hold, gives no command.
+
+    ::
+
+        python3 -c "subprocess.run(['gh', 'pr', 'merge', '5'])"  ["gh pr merge 5"]
+        python3 -c "subprocess.run(['git', 'push'], cwd='sub')"  ["cd sub && git push"]
+        python3 -c "subprocess.run(['git', 'push'], cwd=work)"   ['cd "$cwd" && git push']
+        python3 -c "print('gh pr merge 5')"                      []
+    """
+    program_name, all_arguments = segment_program_and_arguments(all_segment_tokens)
+    if PYTHON_INTERPRETER_BASENAME_PATTERN.fullmatch(program_name) is None:
+        return []
+    code_option_index = _index_of_own_option(all_arguments, r"-\w*c", "-[XW]")
+    if code_option_index is None:
+        return []
+    code = "".join(map(_script_word, all_arguments[code_option_index + 1 : code_option_index + 2]))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            syntax_tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    all_calls = (each for each in ast.walk(syntax_tree) if isinstance(each, ast.Call))
+    return list(filter(None, map(_python_call_command, all_calls)))
+
+
+def _inner_commands(
+    command: str,
+    all_command_segments: list[list[str]],
+    all_segment_pairs: list[tuple[list[str], str]],
+) -> list[str]:
+    """Return each command string that a wrapper, substitution, fed shell or Python call runs.
 
     A copy of the command with its quoted line breaks joined comes last when it differs.
     """
-    joined_command = quoted_line_breaks_joined(command)
+    marked_command = quoted_line_breaks_joined(command, QUOTED_LINE_BREAK_MARK)
+    joined_command, all_code_segments = None, all_command_segments
+    if marked_command != command:
+        joined_command = marked_command.replace(QUOTED_LINE_BREAK_MARK, QUOTED_LINE_BREAK_REPLACEMENT)
+        all_segment_pairs = pipeline_segments_for_command(marked_command, keeps_repeats=True)
+        all_code_segments = [each_segment for each_segment, _ in all_segment_pairs]
     all_inner_commands = [
-        joined_command if joined_command != command else None,
+        joined_command,
         *(string_exec_inner_command(each_segment) for each_segment in all_command_segments),
         *(evaluated_inner_command(each_segment) for each_segment in all_command_segments),
         *all_command_substitution_texts(command),
+        *(
+            stdin_script_text(each_segment, *each_previous_pair)
+            for each_previous_pair, (each_segment, _) in itertools.pairwise([([], ""), *all_segment_pairs])
+        ),
+        *itertools.chain.from_iterable(map(python_code_commands, all_code_segments)),
     ]
     return [each_command for each_command in all_inner_commands if each_command is not None]
-
-
-def _command_segments(command: str) -> list[list[str]]:
-    return [
-        each_segment for each_segment, _following_operator in pipeline_segments_for_command(command)
-    ]
 
 
 def _all_wrapped_command_parses(
@@ -356,13 +497,15 @@ def _all_wrapped_command_parses(
         if each_text in all_seen_texts or each_depth > MAXIMUM_UNWRAP_DEPTH:
             continue
         all_seen_texts.add(each_text)
-        all_command_segments = _command_segments(each_text)
+        all_segment_pairs = pipeline_segments_for_command(each_text, keeps_repeats=True)
+        segment_by_pair = {(*each_pair[0], each_pair[1]): each_pair[0] for each_pair in all_segment_pairs}
+        all_command_segments = list(segment_by_pair.values())
         all_parses.append((each_text, all_command_segments))
         if maximum_texts is not None and len(all_parses) >= maximum_texts:
             break
         all_pending_texts.extend(
             (each_inner_command, each_depth + 1)
-            for each_inner_command in _inner_commands(each_text, all_command_segments)
+            for each_inner_command in _inner_commands(each_text, all_command_segments, all_segment_pairs)
         )
     return all_parses
 

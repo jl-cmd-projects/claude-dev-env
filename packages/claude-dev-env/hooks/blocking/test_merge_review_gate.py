@@ -347,6 +347,7 @@ def test_should_ignore_commands_that_merge_nothing() -> None:
 
 MERGE_TARGET = "12 --repo acme/tools"
 MERGE_ROUTE = "repos/acme/tools/pulls/12/merge"
+MERGE_WORDS = ["gh", "pr", "merge", *MERGE_TARGET.split()]
 
 
 @pytest.mark.parametrize(
@@ -368,9 +369,14 @@ MERGE_ROUTE = "repos/acme/tools/pulls/12/merge"
         ("PowerShell", f'& "C:\\Program Files\\GitHub CLI\\gh.exe" pr merge {MERGE_TARGET}'),
         ("PowerShell", f'Set-Location "C:\\work\\"; C:\\tools\\gh.exe pr merge {MERGE_TARGET}'),
         ("PowerShell", f"& 'C:\\tools\\gh.exe' api -X PUT {MERGE_ROUTE}"),
+        ("Bash", f"echo 'gh pr merge {MERGE_TARGET}' | bash"),
+        ("Bash", f"bash <<< '/usr/bin/gh pr merge {MERGE_TARGET}'"),
+        ("Bash", f'python3 -c "import os; os.system(\'gh api -X PUT {MERGE_ROUTE}\')"'),
+        ("Bash", f'python3 -c "\nimport subprocess\nsubprocess.run({MERGE_WORDS})\n"'),
+        ("Bash", f'python3 -c "subprocess.run({MERGE_WORDS}, cwd=folder)"'),
     ],
 )
-def test_should_check_a_merge_that_calls_gh_by_a_path(tool_name: str, command: str) -> None:
+def test_should_check_a_merge_however_it_is_written(tool_name: str, command: str) -> None:
     decision, _ = _run_gate({"tool_name": tool_name, "tool_input": {"command": command}})
     assert "#12 has no clean review" in decision
 
@@ -388,9 +394,11 @@ def test_should_check_a_merge_that_calls_gh_by_a_path(tool_name: str, command: s
         f'git commit -m "fix: a\n\n/usr/bin/gh pr merge {MERGE_TARGET}"',
         f"cat > notes.md <<'EOF'\n`gh pr merge {MERGE_TARGET}`\n/usr/bin/gh pr merge {MERGE_TARGET}\nEOF",
         f"/usr/bin/gh pr view 12 # /usr/bin/gh pr merge {MERGE_TARGET}",
+        f"gh pr comment 5 --body \"echo 'gh pr merge {MERGE_TARGET}' | bash\"",
+        f"python3 -c \"print('gh pr merge {MERGE_TARGET}')\"",
     ],
 )
-def test_should_allow_text_that_only_mentions_a_merge_by_path(command: str) -> None:
+def test_should_allow_text_that_only_mentions_a_merge(command: str) -> None:
     decision, _ = _run_gate(_bash(command))
     assert decision == ""
 
