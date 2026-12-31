@@ -265,7 +265,7 @@ def read_oauth_access_token(credentials_path: Path, now: datetime) -> str | None
         return None
     if expires_at_milliseconds <= now.timestamp() * MILLISECONDS_PER_SECOND:
         logger.warning(
-            "stored access token at %s is expired; probe unavailable", credentials_path
+            "stored access token at %s is expired", credentials_path
         )
         return None
     return access_token

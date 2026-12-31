@@ -20,13 +20,6 @@ import pytest
 import codex_pool_ledger
 
 BROKER_SCRIPT = Path(__file__).resolve().parent / "account_broker.py"
-LIVE_HOME = Path.home()
-ALL_LIVE_ACCOUNT_FOLDER_NAMES = (
-    ".claude",
-    ".codex",
-    ".codex-profiles",
-    ".claude-profiles",
-)
 RESET_AT = 1_900_000_000
 CONCURRENT_WRITER_COUNT = 20
 RACING_COMPLETER_COUNT = 2
@@ -34,15 +27,8 @@ PROCESS_TIMEOUT_SECONDS = 120
 
 
 @pytest.fixture
-def state_directory(tmp_path: Path) -> Path:
-    pool_state_directory = tmp_path / "pool-state"
-    for each_folder_name in ALL_LIVE_ACCOUNT_FOLDER_NAMES:
-        live_folder = (LIVE_HOME / each_folder_name).resolve()
-        if pool_state_directory.resolve().is_relative_to(live_folder):
-            pytest.fail(
-                f"pool state directory {pool_state_directory} sits inside the live {live_folder}"
-            )
-    return pool_state_directory
+def state_directory(account_test_folder: Path) -> Path:
+    return account_test_folder / "pool-state"
 
 
 def _job_environment(state_directory: Path) -> dict[str, str]:

@@ -18,6 +18,8 @@ is in place by the time any test module runs its top-level imports.
 from __future__ import annotations
 
 import importlib
+import os
+import shutil
 import site
 import subprocess
 import sys
@@ -41,6 +43,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     PUBLISHED_USAGE_DIRECTORY_ENV_VAR,
 )
 from hooks_constants.cloud_session_constants import CLOUD_SESSION_ENV_VAR
+
+_live_home = Path.home()
 
 
 @pytest.fixture(autouse=True)
@@ -123,6 +127,41 @@ def create_directory_link() -> Callable[..., None]:
         The helper, called as ``create_directory_link(from_link=..., to_target=...)``.
     """
     return _link_directory
+
+
+@pytest.fixture
+def account_test_folder(tmp_path: Path) -> Path:
+    """Return the test's folder, or fail the test when it sits inside an account folder of the user who runs it."""
+    for each_folder_name in (".claude", ".codex", ".codex-profiles", ".claude-profiles"):
+        live_folder = (_live_home / each_folder_name).resolve()
+        if tmp_path.resolve().is_relative_to(live_folder):
+            pytest.fail(f"test folder {tmp_path} sits inside the live {live_folder}")
+    return tmp_path
+
+
+def _install_standin_program(bin_directory: Path, program_name: str, program_source: str) -> str:
+    bin_directory.mkdir(parents=True)
+    script_path = bin_directory / f"standin_{program_name}.py"
+    script_path.write_text(program_source, encoding="utf-8")
+    if sys.platform == "win32":
+        launcher = bin_directory / f"{program_name}.cmd"
+        launcher.write_text(f'@"{sys.executable}" "{script_path}" %*\r\n', encoding="utf-8")
+    else:
+        launcher = bin_directory / program_name
+        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script_path}" "$@"\n', encoding="utf-8")
+        launcher.chmod(0o755)
+    all_other_folders = [
+        each_folder
+        for each_folder in os.environ.get("PATH", "").split(os.pathsep)
+        if each_folder and shutil.which(program_name, path=each_folder) is None
+    ]
+    return os.pathsep.join([str(bin_directory), *all_other_folders])
+
+
+@pytest.fixture
+def install_standin_program() -> Callable[[Path, str, str], str]:
+    """Return a helper that installs Python source as a program and answers a PATH that finds only that copy."""
+    return _install_standin_program
 
 
 @pytest.fixture(autouse=True)
