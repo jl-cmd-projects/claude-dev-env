@@ -45,47 +45,65 @@ def _is_text(value: ast.expr) -> bool:
         "=" * 40, "{}".format(12), str(12), PATH.rsplit("/", 1) -> True
         timedelta(minutes=15), 60 * 5                           -> False
     """
-    if isinstance(value, ast.Constant):
-        return isinstance(value.value, str)
-    if isinstance(value, ast.BinOp):
-        return _is_text(value.left) or _is_text(value.right)
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
-        return _is_text(value.func.value) or value.func.attr in {
-            "split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "format", "compile"
-        }
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
-        return value.func.id in {"str", "repr", "format"}
-    return isinstance(value, ast.JoinedStr)
+    match value:
+        case ast.Constant(value=str()) | ast.JoinedStr() | ast.Call(func=ast.Name(id="str" | "repr" | "format")):
+            return True
+        case ast.BinOp():
+            return _is_text(value.left) or _is_text(value.right)
+        case ast.Call(func=ast.Attribute(value=owner, attr=method)):
+            return _is_text(owner) or method in {
+                "split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "format", "compile"
+            }
+    return False
 
 
-def _holds_a_number(value: ast.expr) -> bool:
+def _names_bound_to_numbers(target: ast.expr, source: ast.expr, number_names: frozenset[str]) -> frozenset[str]:
+    """Return the loop names that receive numbers from the rows a loop reads.
+
+    ::
+
+        for name, port in (("http", 8080), ("https", 8443)) -> {"port"}
+        for port in (8080, 9090)                            -> {"port"}
+    """
+    if isinstance(target, ast.Tuple) and isinstance(source, (ast.Tuple, ast.List)) and all(
+        isinstance(each_row, (ast.Tuple, ast.List)) and len(each_row.elts) == len(target.elts)
+        for each_row in source.elts
+    ):
+        return frozenset().union(*(
+            _names_bound_to_numbers(each_target, each_field, number_names)
+            for each_row in source.elts
+            for each_target, each_field in zip(target.elts, each_row.elts, strict=True)
+        ))
+    if not _holds_a_number(source, number_names):
+        return frozenset()
+    return frozenset(each.id for each in ast.walk(target) if isinstance(each, ast.Name))
+
+
+def _holds_a_number(value: ast.AST, number_names: frozenset[str] = frozenset()) -> bool:
     """Return whether a value is built from numbers, such as a limit or a port table.
 
-    An index, as in ``parents[2]``, picks an item and is not a tuned number.
-    A comprehension counts by what it collects: a name it collects stands for
-    the rows its loop reads, and a number in a filter does not count.
+    An index, as in ``parents[2]``, picks an item and is not a tuned number, and
+    a comparison is a yes or no. A comprehension counts by what it collects, so
+    a number in its filter does not count.
     """
-    if _is_text(value):
+    if isinstance(value, ast.Compare) or _is_text(value):
         return False
+    if isinstance(value, ast.Name):
+        return value.id in number_names
     if isinstance(value, ast.Subscript):
-        return _holds_a_number(value.value)
+        return _holds_a_number(value.value, number_names)
     if isinstance(value, ast.Constant):
         return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"int", "float", "Decimal"}:
         return True
-    all_parts = [
-        each_child.value if isinstance(each_child, ast.keyword) else each_child
+    if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+        for each_loop in value.generators:
+            number_names |= _names_bound_to_numbers(each_loop.target, each_loop.iter, number_names)
+    return any(
+        _holds_a_number(each_child, number_names)
         for each_child in ast.iter_child_nodes(value)
         if isinstance(each_child, (ast.expr, ast.keyword))
-    ]
-    if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
-        all_collected = {each_part.id for each_part in all_parts if isinstance(each_part, ast.Name)}
-        all_parts += [
-            each_loop.iter
-            for each_loop in value.generators
-            if any(isinstance(each, ast.Name) and each.id in all_collected for each in ast.walk(each_loop.target))
-        ]
-    return any(_holds_a_number(each_part) for each_part in all_parts)
+    )
 
 
 @lru_cache(maxsize=1)
@@ -103,28 +121,22 @@ def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
     pending: list[tuple[ast.AST, bool]] = [(tree, False)]
     while pending:
         node, is_in_function = pending.pop()
-        if isinstance(node, ast.ClassDef):
-            pending.extend(
-                (each_child, False)
-                for each_child in node.body
-                if isinstance(each_child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            )
-            continue
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            target = node.targets[0] if isinstance(node, ast.Assign) else node.target
-            if (
-                isinstance(target, ast.Name)
-                and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", target.id)
-                and node.value is not None
-                and _holds_a_number(node.value)
+        child_kinds = (ast.stmt, ast.excepthandler, ast.match_case)
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name), *_], value=assigned)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as assigned)
             ):
-                found.append((node.lineno, target.id, is_in_function))
-            continue
-        is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                if re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", name) and _holds_a_number(assigned):
+                    found.append((node.lineno, name, is_in_function))
+            case ast.ClassDef():
+                child_kinds, is_in_function = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), False
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                is_in_function = True
         pending.extend(
-            (each_child, is_in_function or is_function)
+            (each_child, is_in_function)
             for each_child in ast.iter_child_nodes(node)
-            if isinstance(each_child, (ast.stmt, ast.excepthandler, ast.match_case))
+            if isinstance(each_child, child_kinds)
         )
     return tuple(sorted(found))
 

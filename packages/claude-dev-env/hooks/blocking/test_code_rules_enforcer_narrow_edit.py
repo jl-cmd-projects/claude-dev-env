@@ -342,13 +342,9 @@ def test_edit_entrypoint_reports_an_accepted_rule_for_the_changed_fragment(
 
 
 def test_only_a_new_occurrence_of_an_existing_finding_blocks() -> None:
-    prior_fragment = "def first() -> int:\n    old_number = abs(9999)\n    return old_number\n"
-    second_function = "\n\ndef second() -> int:\n    old_number = abs(9999)\n    return old_number\n"
-    unchanged_issues = validate_content(
-        prior_fragment + "\n", PRODUCTION_FILE_PATH, old_content=prior_fragment
-    )
-    grown_issues = validate_content(
-        prior_fragment + second_function, PRODUCTION_FILE_PATH, old_content=prior_fragment
-    )
-    assert not any("9999" in each_issue for each_issue in unchanged_issues)
-    assert [each_issue[:6] for each_issue in grown_issues if "9999" in each_issue] == ["Line 7"]
+    first = "def first() -> int:\n    old_number = abs(9999)\n    return old_number\n"
+    both = first + "\n\n" + first.replace("first", "second")
+    unchanged = validate_content(first + "\n", PRODUCTION_FILE_PATH, old_content=first)
+    grown = validate_content(both, PRODUCTION_FILE_PATH, old_content=first)
+    assert not any("9999" in each_issue for each_issue in unchanged)
+    assert [each_issue[:6] for each_issue in grown if "9999" in each_issue] == ["Line 7"]

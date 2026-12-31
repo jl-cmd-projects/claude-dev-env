@@ -178,20 +178,7 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
     )
 
 
-def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
-    source = (
-        "PAGE_TITLE = 'Weekly plan'\n"
-        "ALL_SUFFIXES: tuple[str, ...] = ('.png', '.jpg')\n"
-        "NAME_PATTERN = re.compile(r'\\d+')\n"
-    )
-    assert code_rules_enforcer.check_constants_outside_config(
-        source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
-    ) == []
-
-
-@pytest.mark.parametrize(
-    "assigned",
-    [
+@pytest.mark.parametrize("assigned", [
         "0.5",
         "-1",
         "(\n    30\n)",
@@ -205,13 +192,12 @@ def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
         "Decimal('0.99')",
         "[port for port in (8080, 9090)]",
         "[port for _, port in (('http', 8080), ('https', 8443))]",
-    ],
-)
+        "[port + PORT_OFFSET for port in (8080, 8443)]",
+    ])
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
-    issues = code_rules_enforcer.check_constants_outside_config(
+    assert code_rules_enforcer.check_constants_outside_config(
         f"TUNED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
-    )
-    assert issues == ["Line 1: Constant TUNED_VALUE - move to config/"]
+    ) == ["Line 1: Constant TUNED_VALUE - move to config/"]
 
 
 @pytest.mark.parametrize("assigned", [
@@ -223,8 +209,12 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "'a/b'.rsplit('/', maxsplit=1)[0]",
         "', '.join(['?'] * 5)",
         "tuple(name for name in ('ab', 'c') if len(name) > 1)",
+        "'Weekly plan'",
+        "('.png', '.jpg')",
         "re.compile(r'abc', 0)",
         "'{}'.format(12)",
+        "[name for name, port in (('http', 8080), ('https', 8443))]",
+        "MAX_RETRIES > 0",
     ])
 def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
