@@ -239,3 +239,24 @@ func TestDispatchLeavesUnsetRemoteEnvUnset(t *testing.T) {
 		t.Fatalf("expected CLAUDE_CODE_REMOTE to stay unset, got %q", res.context)
 	}
 }
+
+func TestDispatchPreToolUseSkipsAntigravityExcludedHooksAndSetsBridgeEnv(t *testing.T) {
+	home := t.TempDir()
+	settings := `{"hooks":{"PreToolUse":[{"matcher":"Agent","hooks":[{"command":"echo blocked agent_quota_throttle_hook.py >&2; exit 2"},{"command":"echo blocked blocking/ask_judge.py >&2; exit 2"},{"command":"printf '<%s>' \"$ANTIGRAVITY_HOOK_BRIDGE\""}]}]}}`
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"conversationId": "conv-ag-skip-1",
+		"workspacePaths": []any{home},
+		"toolCall":       map[string]any{"name": "invoke_subagent", "args": map[string]any{"Prompt": "hello"}},
+	}
+	verdict := DispatchEvent("PreToolUse", ScopeGlobal, payload, home)
+	if verdict["decision"] != "allow" {
+		t.Fatalf("expected excluded Claude hooks to be skipped on Antigravity, got %+v", verdict)
+	}
+	advisories := drainAdvisories("conv-ag-skip-1")
+	if len(advisories) != 1 || advisories[0] != "<1>" {
+		t.Fatalf("expected ANTIGRAVITY_HOOK_BRIDGE=1 in child hook env, got %+v", advisories)
+	}
+}
