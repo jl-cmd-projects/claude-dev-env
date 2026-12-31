@@ -74,6 +74,13 @@ def _write_json_record(record_dir: Path, tree_sha: str, payload: dict[str, objec
     return record_path
 
 
+def _write_dry_pass(repo_path: Path, record_dir: Path, commit_sha: str) -> None:
+    common_directory = run_git(repo_path, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    branch = run_git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    branch_key = cleanup_push_gate._branch_key(common_directory, branch)
+    assert cleanup_push_gate.record_pass(f"LEAN-PASS {branch_key} {commit_sha} {commit_sha} seconds=none", record_dir)
+
+
 def _full_payload(tree_sha: str, base_commit: str) -> dict[str, object]:
     return {
         "schema_version": 1,
@@ -165,14 +172,16 @@ def test_201_lines_blocks_targeted_and_passes_full_mode(tmp_path: Path) -> None:
     assert "require full-mode" in blocked.reason
 
     _write_json_record(record_dir, tree_sha, _full_payload(tree_sha, base_commit))
+    _write_dry_pass(repo_path, record_dir, commit_sha)
     allowed = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
     assert allowed.allowed is True
 
 
 def test_ancestor_tree_record_allows_followup_fix_commit(tmp_path: Path) -> None:
     repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
-    _, cleaned_tree = _commit_python_lines(repo_path, "mod.py", 210)
+    cleaned_commit, cleaned_tree = _commit_python_lines(repo_path, "mod.py", 210)
     _write_json_record(record_dir, cleaned_tree, _full_payload(cleaned_tree, base_commit))
+    _write_dry_pass(repo_path, record_dir, cleaned_commit)
     followup_sha, _ = _commit_python_lines(repo_path, "fix.py", 3, prefix="fix")
     result = cleanup_push_gate.evaluate_commit(repo_path, followup_sha, record_directory=record_dir)
     assert result.allowed is True
@@ -384,6 +393,7 @@ def test_write_record_validates_and_writes_schema(tmp_path: Path) -> None:
     assert saved["mutation_verified"] is True
     assert saved["base_commit"] == base_commit
     assert saved["tree"] == tree_sha
+    _write_dry_pass(repo_path, record_dir, commit_sha)
     assert (
         cleanup_push_gate.evaluate_commit(
             repo_path, commit_sha, record_directory=record_dir
