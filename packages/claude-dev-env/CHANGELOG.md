@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.4...claude-dev-env-v8.241.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* **hooks:** read commands fed to a shell or run from python -c ([#3459](https://github.com/jl-cmd-projects/claude-dev-env/issues/3459)) ([72d2dc4](https://github.com/jl-cmd-projects/claude-dev-env/commit/72d2dc4397dd1c13d923964961d009b60811af39))
+
 ## [8.241.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.3...claude-dev-env-v8.241.4) (2026-12-31)
 
 
