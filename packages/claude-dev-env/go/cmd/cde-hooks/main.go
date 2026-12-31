@@ -560,13 +560,18 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 			if effectiveCwd == "" {
 				effectiveCwd = req.Cwd
 			}
+			agEnv := make(map[string]string, len(req.Env)+1)
+			for k, v := range req.Env {
+				agEnv[k] = v
+			}
+			agEnv["ANTIGRAVITY_HOOK_BRIDGE"] = "1"
 			r := &dispatch.Runner{
 				HooksDir:      hooksDir,
 				ConfigDir:     configDir,
 				GHProxyAddr:   ghProxyAddr,
 				GHProxyToken:  ghProxyToken,
 				Cwd:           effectiveCwd,
-				Env:           req.Env,
+				Env:           agEnv,
 				ResolvePython: func() string { return resolvePython("") },
 				ResolvePy313:  resolvePython313,
 				ResolveNode:   resolveNode,

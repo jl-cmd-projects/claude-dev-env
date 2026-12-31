@@ -54,6 +54,13 @@ var (
 	rePlainLanguagePost = regexp.MustCompile(`^mcp__hearthbot__(post_message|reply|this_task|update_message|update_status)$`)
 )
 
+func (r *Runner) isAntigravityBridge() bool {
+	if r != nil && r.Env != nil && r.Env["ANTIGRAVITY_HOOK_BRIDGE"] == "1" {
+		return 1 == 1
+	}
+	return os.Getenv("ANTIGRAVITY_HOOK_BRIDGE") == "1"
+}
+
 func isCloudSession() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("CLAUDE_CODE_REMOTE")), "tr"+"ue")
 }
@@ -499,9 +506,11 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				calls = append(calls, r.py("blocking/transcript_root_search_gate.py"))
 			}
 		case "Agent", "Task":
+			calls = append(calls, r.py("blocking/haiku_spawn_slim_gate.py"))
+			if !r.isAntigravityBridge() {
+				calls = append(calls, r.py("routing/agent_quota_throttle_hook.py"))
+			}
 			calls = append(calls,
-				r.py("blocking/haiku_spawn_slim_gate.py"),
-				r.py("routing/agent_quota_throttle_hook.py"),
 				r.py("routing/subagent_effort_route_hook.py"),
 				r.py("routing/spawn_readiness_hook.py"),
 				r.py("routing/spawn_oversight_hook.py"),
@@ -574,8 +583,10 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				calls = append(calls, r.py("blocking/merge_review_gate.py"))
 			}
 			if reAskCardGate.MatchString(toolName) {
+				if !r.isAntigravityBridge() {
+					calls = append(calls, r.py("blocking/ask_judge.py"))
+				}
 				calls = append(calls,
-					r.py("blocking/ask_judge.py"),
 					r.py("blocking/operator_route_message_gate.py"),
 					r.py("blocking/text_art_gate.py"),
 					r.py("blocking/deferred_pull_request_gate.py"),
