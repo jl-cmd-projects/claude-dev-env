@@ -32,11 +32,11 @@ def _trusted_passes(
     A pass counts once an agent on this machine finished it, or once its commit is on a remote.
     """
     log = ask_git(["log", "--first-parent", "--reverse", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
-    all_passes = [
-        (each_commit, *each_pass)
-        for each_commit, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0"))
-        for each_pass in lean.PASS_PATTERN.findall(each_message)
-    ]
+    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
+    for each_commit, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
+        for each_pass in lean.PASS_PATTERN.findall(each_message):
+            pass_by_start.setdefault(each_pass[0], (each_commit, *each_pass))
+    all_passes = list(pass_by_start.values())
     finished = _finished_path().read_text(encoding="utf-8", errors="replace") if _finished_path().is_file() else ""
     if any(each_pass[1] not in finished for each_pass in all_passes):
         unpushed = ask_git(["rev-list", commit, "--not", base, *lean.ALL_PUSHED_COMMITS_QUERY])

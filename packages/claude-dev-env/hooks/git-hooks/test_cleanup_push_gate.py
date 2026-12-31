@@ -56,12 +56,16 @@ def _create_repo_with_origin_main(tmp_path: Path) -> tuple[Path, Path, str]:
 
 
 def _commit_python_lines(
-    repo_path: Path, filename: str, count: int, prefix: str = "value"
+    repo_path: Path, filename: str, count: int, prefix: str = "value", passed_at: int = 0
 ) -> tuple[str, str]:
+    """Commit ``count`` lines; ``passed_at`` records a pushed lean pass that started from that many."""
     body = "".join(f"{prefix}_{index} = {index}\n" for index in range(count))
     (repo_path / filename).write_text(body, encoding="utf-8")
     run_git(repo_path, "add", filename)
-    run_git(repo_path, "commit", "--quiet", "-m", f"add {count} lines")
+    trailer = f"\n\nLean-pass: {'f' * 40} {passed_at}" if passed_at else ""
+    run_git(repo_path, "commit", "--quiet", "-m", f"add {count} lines{trailer}")
+    if passed_at:
+        run_git(repo_path, "update-ref", "refs/remotes/origin/feat/work", "HEAD")
     commit_sha = run_git(repo_path, "rev-parse", "HEAD").stdout.strip()
     tree_sha = run_git(repo_path, "rev-parse", "HEAD^{tree}").stdout.strip()
     return commit_sha, tree_sha
@@ -158,7 +162,7 @@ def test_150_lines_passes_with_full_mode(tmp_path: Path) -> None:
 
 def test_201_lines_blocks_targeted_and_passes_full_mode(tmp_path: Path) -> None:
     repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
-    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 201)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 201, passed_at=201)
     _write_json_record(record_dir, tree_sha, _targeted_payload(tree_sha, base_commit))
     blocked = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
     assert blocked.allowed is False
@@ -166,21 +170,21 @@ def test_201_lines_blocks_targeted_and_passes_full_mode(tmp_path: Path) -> None:
 
     _write_json_record(record_dir, tree_sha, _full_payload(tree_sha, base_commit))
     allowed = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
-    assert allowed.reason.startswith("Lean gate")
+    assert allowed.allowed is True
 
 
 def test_ancestor_tree_record_allows_followup_fix_commit(tmp_path: Path) -> None:
     repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
-    _, cleaned_tree = _commit_python_lines(repo_path, "mod.py", 210)
+    _, cleaned_tree = _commit_python_lines(repo_path, "mod.py", 210, passed_at=210)
     _write_json_record(record_dir, cleaned_tree, _full_payload(cleaned_tree, base_commit))
     followup_sha, _ = _commit_python_lines(repo_path, "fix.py", 3, prefix="fix")
     result = cleanup_push_gate.evaluate_commit(repo_path, followup_sha, record_directory=record_dir)
-    assert result.reason.startswith("Lean gate")
+    assert result.allowed is True
 
 
 def test_corrupt_and_partial_records_fail_closed(tmp_path: Path) -> None:
     repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
-    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 205)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 205, passed_at=205)
     record_dir.mkdir(parents=True, exist_ok=True)
     (record_dir / f"{tree_sha}.json").write_text("{not-json", encoding="utf-8")
     corrupt = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
@@ -439,7 +443,7 @@ def test_ancestor_cap_50_and_targeted_ancestor_fails_over_200(tmp_path: Path) ->
     cap_dir = tmp_path / "cap"
     cap_dir.mkdir()
     repo_path, record_dir, base_commit = _create_repo_with_origin_main(cap_dir)
-    _, cleaned_tree = _commit_python_lines(repo_path, "big.py", 205)
+    _, cleaned_tree = _commit_python_lines(repo_path, "big.py", 600, passed_at=600)
     _write_json_record(record_dir, cleaned_tree, _full_payload(cleaned_tree, base_commit))
     for each_step in range(51):
         _commit_python_lines(repo_path, f"f_{each_step}.py", 1, prefix=f"v{each_step}")
@@ -454,7 +458,7 @@ def test_ancestor_cap_50_and_targeted_ancestor_fails_over_200(tmp_path: Path) ->
     tier_repo, tier_records, tier_base = _create_repo_with_origin_main(tier_dir)
     _, targeted_tree = _commit_python_lines(tier_repo, "part1.py", 120, prefix="p1")
     _write_json_record(tier_records, targeted_tree, _targeted_payload(targeted_tree, tier_base))
-    tip_sha, _ = _commit_python_lines(tier_repo, "part2.py", 90, prefix="p2")
+    tip_sha, _ = _commit_python_lines(tier_repo, "part2.py", 90, prefix="p2", passed_at=210)
     rejected = cleanup_push_gate.evaluate_commit(tier_repo, tip_sha, record_directory=tier_records)
     assert rejected.allowed is False
     assert "full-mode" in rejected.reason

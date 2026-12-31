@@ -167,6 +167,21 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path
     ))
 
 
+def test_the_pass_prompt_comes_before_any_record(repo_dir: Path, tmp_path: Path) -> None:
+    _commit_pass(repo_dir, tmp_path, 300, "", "")
+    denied = _run_hook("git push", repo_dir, tmp_path)
+    assert denied and "Give it this prompt" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_copies_of_one_pass_line_count_once(repo_dir: Path, tmp_path: Path) -> None:
+    _walk_lean_passes(repo_dir, tmp_path, ((5000, "", "No agent"), (2600, "none", "to 2600 lines")))
+    pass_message = _run_git(repo_dir, "log", "-1", "--format=%B")
+    _squash(repo_dir, "\n\n".join([pass_message] * 3))
+    assert "to 2600 lines" in _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-m", pass_message)
+    assert "to 2600 lines" in _lean_refusal(repo_dir, tmp_path)
+
+
 def test_only_a_record_from_the_pass_or_later_covers_the_rewrite(
     repo_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -329,20 +344,20 @@ def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) 
     denied_workflow = _run_hook("gh workflow run push-as-app.yml", large_repo, fake_home)
     assert denied_workflow is not None
     assert denied_workflow["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "full-mode" in denied_workflow["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Lean gate" in denied_workflow["hookSpecificOutput"]["permissionDecisionReason"]
     ops_wrapper = (
         "python .github/ci/job_listener_credentials.py run --app-id 5349794 "
         "--permission actions=write -- gh workflow run push-as-app.yml -f branch=feat/work"
     )
     denied_ops = _run_hook(ops_wrapper, large_repo, fake_home)
     assert denied_ops is not None
-    assert "full-mode" in denied_ops["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Lean gate" in denied_ops["hookSpecificOutput"]["permissionDecisionReason"]
     denied_cd = _run_hook(f'cd "{large_repo}" && git push origin feat/work', tmp_path, fake_home)
     assert denied_cd is not None
-    assert "full-mode" in denied_cd["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Lean gate" in denied_cd["hookSpecificOutput"]["permissionDecisionReason"]
     denied_dash_c = _run_hook(f'git -C "{large_repo}" push origin feat/work', tmp_path, fake_home)
     assert denied_dash_c is not None
-    assert "full-mode" in denied_dash_c["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Lean gate" in denied_dash_c["hookSpecificOutput"]["permissionDecisionReason"]
 
     targeted_on_large = _write_record(
         large_repo,

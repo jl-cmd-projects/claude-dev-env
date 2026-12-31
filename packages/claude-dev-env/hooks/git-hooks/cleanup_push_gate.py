@@ -378,16 +378,15 @@ def _evaluate_against_base(
         return GateEvaluation(False, 0, "", "", merge_base, "git diff failed while checking cleanup gate")
     added_lines = count_functional_added_lines(diff_text)
     required_tier = required_tier_for_lines(added_lines)
-    if required_tier is None:
-        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix)
-        return GateEvaluation(not reason, added_lines, "", "", merge_base, reason)
+    reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix)
+    if reason or required_tier is None:
+        return GateEvaluation(not reason, added_lines, required_tier or "", "", merge_base, reason)
     tree_code, tip_tree = _run_git(repo_dir, [*ALL_GIT_VERIFY_PREFIX, f"{commit_sha}^{{tree}}"], all_git_prefix)
     if tree_code != 0 or not tip_tree:
         return GateEvaluation(False, added_lines, required_tier, "", merge_base, "could not resolve commit tree SHA")
     valid, record_error = _find_matching_record(repo_dir, merge_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
     if valid:
-        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix)
-        return GateEvaluation(not reason, added_lines, required_tier, tip_tree, merge_base, reason)
+        return GateEvaluation(True, added_lines, required_tier, tip_tree, merge_base, "")
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
 
