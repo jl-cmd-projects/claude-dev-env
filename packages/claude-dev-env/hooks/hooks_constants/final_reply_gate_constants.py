@@ -85,14 +85,19 @@ ALL_WRAP_UP_TEXT_KEYS = ("recap", "ask")
 CLOSING_REPLY_WORD_CAP = 80
 MASKED_CODE_WORD = " code "
 DETAIL_REQUEST_PATTERN = re.compile(
-    r"\b(?:explain\w*|why|how\s+does|walk\s+me\s+through|in\s+detail|detailed|elaborate"
-    r"|describe|tell\s+me\s+more"
+    r"(?:^|[.!?]\s+)(?:(?:and|but|so|ok|okay|please)[,\s]+)?(?:why|describe)\b"
+    r"|\b(?:please|you)\s+describe\b"
+    r"|\btell\s+me\s+(?:why|more)\b"
+    r"|\bexplanation\s+of\b|\b(?:need|want|like|get|me)\s+an\s+explanation\b"
+    r"|\bdetailed\s+(?:explanation|answer|breakdown|report|write-?up|summary|walkthrough)\b"
+    r"|\b(?:explain|how\s+does|walk\s+me\s+through|in\s+detail|elaborate"
     r"|deep\s+dive|break\s+(?:it\s+|this\s+)?down|full\s+(?:report|write-?up))\b",
-    re.IGNORECASE,
+    re.IGNORECASE | re.MULTILINE,
 )
 LINK_TARGET_PATTERN = re.compile(r"\]\([^)\s]*\)|<?https?://\S+")
 CLAUSE_BOUNDARY_PATTERN = re.compile(r"[.!?;:,\n]+(?:\s|$)|\s+[-\u2013]\s+|^\s*[-*+]\s+|^\s*\d+[.)]\s+", re.MULTILINE)
 CLAUSE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
+PROSE_WORD_PATTERN = re.compile(r"[^\W_]")
 ALL_WORD_SUFFIXES = ("ing", "ed", "es", "s")
 FINAL_SILENT_LETTER = "e"
 MINIMUM_STEM_LENGTH = 3

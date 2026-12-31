@@ -8,6 +8,7 @@ import pytest
 
 HOOKS_ROOT = Path(__file__).resolve().parent.parent
 GATE_SCRIPT = HOOKS_ROOT / "blocking" / "final_reply_gate.py"
+OPEN_TASKS_SCRIPT = HOOKS_ROOT / "blocking" / "open_tasks_stop_gate.py"
 NEXT_PROMPT_SCRIPT = HOOKS_ROOT / "session" / "tracking_nudge.py"
 SESSION_ID = "s-budget"
 REPORT_PROMPT = "open the PR for the sign-in handover fix"
@@ -28,6 +29,8 @@ QUOTED_REPORT = "\n".join(f"> {each_line}" for each_line in PAST_REPORT.split(".
 SHORT_LINK_REPLY = f"[PR 12774]({PULL_REQUEST_LINK})"
 CODE_SPAN_WORDS = ("`a`" + " plain") * 50
 EXPLANATION_REPLY = " ".join(["The gate reads the transcript and compares each clause."] * 15)
+LOCAL_WORKER_REPORT = PAST_REPORT + " Local worker: it uploads the files."
+CYRILLIC_REPORT = " ".join(["Сборка прошла на втором сервере после сброса кэша."] * 12)
 
 
 def prompt_record(prompt_text: str) -> dict[str, object]:
@@ -46,6 +49,7 @@ def run_hook(script_path: Path, hook_input: dict[str, object], home_directory: P
         "USERPROFILE": str(home_directory),
         "TMPDIR": str(home_directory),
         "CLAUDE_CODE_SESSION_ATTENDED": "0",
+        "PATH": str(Path(sys.executable).parent),
     }
     return subprocess.run(
         [sys.executable, str(script_path)],
@@ -57,9 +61,9 @@ def run_hook(script_path: Path, hook_input: dict[str, object], home_directory: P
     )
 
 
-def stop_then_next_prompt(
-    tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], agent_id: str = ""
-) -> tuple[subprocess.CompletedProcess[str], str]:
+def run_stop(
+    stop_script: Path, tmp_path: Path, reply_text: str | None, all_records: list[dict[str, object]], agent_id: str = ""
+) -> subprocess.CompletedProcess[str]:
     transcript_path = tmp_path / "session.jsonl"
     transcript_path.write_text("\n".join(json.dumps(each_record) for each_record in all_records), encoding="utf-8")
     stop_input: dict[str, object] = {
@@ -71,12 +75,18 @@ def stop_then_next_prompt(
     }
     if agent_id:
         stop_input["agent_id"] = agent_id
-    stop_run = run_hook(GATE_SCRIPT, stop_input, tmp_path)
+    return run_hook(stop_script, stop_input, tmp_path)
+
+
+def stop_then_next_prompt(
+    tmp_path: Path, reply_text: str | None, all_records: list[dict[str, object]], agent_id: str = ""
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    stop_run = run_stop(GATE_SCRIPT, tmp_path, reply_text, all_records, agent_id)
     prompt_input = {
         "hook_event_name": "UserPromptSubmit",
         "session_id": SESSION_ID,
         "prompt": "ok",
-        "transcript_path": str(transcript_path),
+        "transcript_path": str(tmp_path / "session.jsonl"),
     }
     prompt_run = run_hook(NEXT_PROMPT_SCRIPT, prompt_input, tmp_path)
     prompt_output = json.loads(prompt_run.stdout) if prompt_run.stdout.strip() else {}
@@ -99,6 +109,11 @@ def stop_then_next_prompt(
         (PAST_REPORT, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 147 words outside code, and the cap is 80."),
         (QUOTED_REPORT, [prompt_record("how did the builds go?")], "Your last closing reply had 147 words outside code"),
         (CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 100 words outside code"),
+        (CYRILLIC_REPORT, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 96 words outside code"),
+        (PAST_REPORT, [prompt_record("fix the sign-in hook and find out why it fails")], "had 147 words"),
+        (PAST_REPORT, [prompt_record("update the PR body to describe the change")], "had 147 words"),
+        (PAST_REPORT, [prompt_record("add a detailed test for the parser")], "had 147 words"),
+        (PAST_REPORT, [prompt_record("the doc already explains setup, so open the PR")], "had 147 words"),
     ],
 )
 def test_should_allow_the_stop_and_carry_one_note_to_the_next_prompt(
@@ -115,6 +130,14 @@ def test_should_allow_the_stop_and_carry_one_note_to_the_next_prompt(
     [
         (SHORT_LINK_REPLY, [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)], ""),
         (EXPLANATION_REPLY, [prompt_record("explain how the gate finds a repeated fact")], ""),
+        (EXPLANATION_REPLY, [prompt_record("Why does the gate flag this reply?")], ""),
+        (EXPLANATION_REPLY, [prompt_record("The gate fired. So why did it fire?")], ""),
+        (EXPLANATION_REPLY, [prompt_record("Describe how the gate reads a clause.")], ""),
+        (EXPLANATION_REPLY, [prompt_record("can you describe the flow")], ""),
+        (EXPLANATION_REPLY, [prompt_record("tell me why it fired")], ""),
+        (EXPLANATION_REPLY, [prompt_record("give me a detailed explanation, please")], ""),
+        (EXPLANATION_REPLY, [prompt_record("send an explanation of the retry logic")], ""),
+        (EXPLANATION_REPLY, [prompt_record("I need an explanation")], ""),
         (PAST_REPORT, [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)], "a1b2c3"),
     ],
 )
@@ -132,3 +155,25 @@ def test_should_carry_both_findings_for_a_long_reply_with_a_garbled_path(tmp_pat
     assert (stop_run.returncode, stop_run.stdout, stop_run.stderr) == (0, "", "")
     assert 'Path "D:\\Reports' in next_context
     assert "Your last closing reply" in next_context
+
+
+@pytest.mark.parametrize(
+    ("later_reply", "agent_id", "is_note_expected"),
+    [
+        (SHORT_LINK_REPLY, "", False),
+        (SHORT_LINK_REPLY, "a1b2c3", True),
+        ("The log is at D:\\Reports\\.claude now.", "a1b2c3", True),
+        (LOCAL_WORKER_REPORT, "", True),
+        (None, "", True),
+    ],
+)
+def test_should_drop_the_notes_of_an_earlier_reply_only_after_a_later_main_stop(
+    tmp_path: Path, later_reply: str | None, agent_id: str, is_note_expected: bool
+) -> None:
+    all_records = [prompt_record(REPORT_PROMPT)]
+    run_stop(GATE_SCRIPT, tmp_path, LOCAL_WORKER_REPORT, all_records)
+    run_stop(OPEN_TASKS_SCRIPT, tmp_path, LOCAL_WORKER_REPORT, all_records)
+    run_stop(OPEN_TASKS_SCRIPT, tmp_path, later_reply, all_records, agent_id)
+    _, next_context = stop_then_next_prompt(tmp_path, later_reply, all_records, agent_id)
+    assert ("Your last closing reply had 153 words" in next_context) is is_note_expected
+    assert ("Local worker" in next_context) is is_note_expected

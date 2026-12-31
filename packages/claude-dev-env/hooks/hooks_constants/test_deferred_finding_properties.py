@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hooks_constants.reply_findings_constants import FINDINGS_FILE_TEMPLATE, NOTE_KEY
@@ -84,9 +84,10 @@ def _strings_in(value: object) -> list[str]:
 
 def _saved_notes(notes_directory: str) -> list[str]:
     return [
-        json.loads(each_line)[NOTE_KEY]
+        each_record[NOTE_KEY]
         for each_file in Path(notes_directory).glob(FINDINGS_FILE_TEMPLATE.format(session="*"))
-        for each_line in each_file.read_text(encoding="utf-8").splitlines()
+        for each_record in map(json.loads, each_file.read_text(encoding="utf-8").splitlines())
+        if NOTE_KEY in each_record
     ]
 
 
@@ -110,6 +111,7 @@ def test_no_stop_registration_can_start_another_reply(hook: dict[str, object]) -
 
 @pytest.mark.parametrize("hook", _stop_hooks(), ids=lambda hook: _script_of(hook).name)
 @settings(max_examples=8, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@example(reply="Run this on your computer and paste the token here.", is_cursor=True, is_held=False)
 @given(reply=REPLY_TEXTS, is_cursor=st.booleans(), is_held=st.booleans())
 def test_no_stop_hook_holds_any_reply(
     hook: dict[str, object], reply: str, is_cursor: bool, is_held: bool, tmp_path_factory: pytest.TempPathFactory

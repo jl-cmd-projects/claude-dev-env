@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import os
 
-APPEND_FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+APPEND_TO_EXISTING_FLAGS = os.O_WRONLY | os.O_APPEND
+APPEND_FLAGS = APPEND_TO_EXISTING_FLAGS | os.O_CREAT
 NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
 OWNER_ONLY_MODE = 0o600
 FINDINGS_FILE_TEMPLATE = "claude-reply-findings-{session}.jsonl"
@@ -22,6 +23,7 @@ RULE_KEY = "rule"
 PHRASE_KEY = "phrase"
 REPLY_ID_KEY = "reply_id"
 NOTE_KEY = "note"
+CHECKED_RULES_KEY = "checked_rules"
 
 OPERATOR_ROUTE_RULE = "operator-route"
 USER_STEP_RULE = "user-step"

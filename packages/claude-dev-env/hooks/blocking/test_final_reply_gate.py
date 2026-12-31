@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -440,3 +441,15 @@ def test_should_save_a_note_for_each_fault_in_one_reply(
     assert "Wrap the path in backticks" in all_notes[0]
     assert "AskUserQuestion" in all_notes[1]
     assert "words outside code" in all_notes[2]
+
+
+def test_should_replay_the_transcript_once_per_stop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = write_records(
+        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
+    )
+    replay_transcript = Mock(wraps=final_reply_gate.replayed_transcript)
+    monkeypatch.setattr(final_reply_gate, "replayed_transcript", replay_transcript)
+    assert "AskUserQuestion" in str(run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path))
+    replay_transcript.assert_called_once_with(str(transcript_path))
