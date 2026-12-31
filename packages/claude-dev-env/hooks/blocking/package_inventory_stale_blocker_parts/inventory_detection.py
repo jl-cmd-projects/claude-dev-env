@@ -227,7 +227,7 @@ def is_inventoried_production_file(file_path: str) -> bool:
     return not _is_under_exempt_directory(Path(file_path).resolve().parent)
 
 
-def _sibling_named_basenames(
+def sibling_named_basenames(
     package_directory: Path, all_named_basenames: Sequence[str]
 ) -> set[str]:
     """Return the named basenames that exist as files in *package_directory*.
@@ -270,6 +270,7 @@ def find_stale_inventory(
     parse_inventories: Callable[
         [tuple[str, ...], str | None], tuple[str, ...]
     ] = inventory_sibling_candidates,
+    find_siblings: Callable[[Path, tuple[str, ...]], set[str]] = sibling_named_basenames,
 ) -> _InventorySurvey | None:
     """Return the maintained inventory survey a new file is absent from, or None.
 
@@ -280,6 +281,7 @@ def find_stale_inventory(
     Args:
         file_path: The destination path of the write.
         parse_inventories: Extract names from the current documents.
+        find_siblings: Pick the names that exist as files in the directory.
 
     Returns:
         The inventory survey when the file is a stale omission, or None.
@@ -298,9 +300,9 @@ def find_stale_inventory(
     if not present_inventory_names:
         return None
     named_basenames = parse_inventories(contents, parent_skill)
-    sibling_basenames = _sibling_named_basenames(package_directory, named_basenames)
-    if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
-        return None
     if os.path.basename(file_path) in named_basenames:
+        return None
+    sibling_basenames = find_siblings(package_directory, named_basenames)
+    if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
         return None
     return _InventorySurvey(present_inventory_names, sibling_basenames)

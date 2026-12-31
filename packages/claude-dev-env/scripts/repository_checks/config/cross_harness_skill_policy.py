@@ -43,6 +43,7 @@ MODEL_INVOCATION_OFF_PATTERN = re.compile(r"^disable-model-invocation:\s*true\s*
 ALLOW_IMPLICIT_INVOCATION_OFF_PATTERN = re.compile(
     r"^\s*allow_implicit_invocation\s*:\s*false\s*$", re.MULTILINE
 )
+ANTIGRAVITY_TARGET_WORD = "skills"
 ANTIGRAVITY_TARGET_PATTERN = re.compile(
     r"(?:\.gemini[/\\]+config[/\\]+skills|['\"]\.gemini['\"]\s*,\s*['\"]config['\"]\s*,\s*['\"]skills['\"]"
     r"|\bantigravitySkillsInstallDirectory\b|\bANTIGRAVITY_SKILLS_(?:INSTALL_)?DIRECTORY\b"
