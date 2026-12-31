@@ -52,7 +52,7 @@ def _holds_a_number(value: ast.expr) -> bool:
     if (
         isinstance(value, ast.Call)
         and isinstance(value.func, ast.Attribute)
-        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "replace"}
+        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join"}
     ):
         return False
     if isinstance(value, ast.Subscript):
