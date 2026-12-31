@@ -79,10 +79,12 @@ def missing_pass_reason(
         for (each_commit, *_), (next_commit, next_start, next_typed, *_) in itertools.pairwise(all_passes)
     ):
         return ""
+    if not after:
+        return ""
     before = count_before(start_commit, typed_lines)
     if after > _growth_limit(before):
         return f"The last lean pass made it longer, from {before} to {after} lines."
-    if before > after and before - after >= before * lean.WORTHWHILE_SHARE:
+    if before - after >= before * lean.WORTHWHILE_SHARE:
         return f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
     slowest_allowed = float(seconds_before or 0) * lean.SLOWER_SHARE + lean.TIMING_NOISE_SECONDS
     if seconds_before and float(seconds_after) > slowest_allowed:
