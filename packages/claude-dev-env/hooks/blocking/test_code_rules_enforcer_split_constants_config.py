@@ -202,6 +202,8 @@ def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
         "[5, 10, 30]",
         "{'build': 600}",
         "frozenset({8080, 9090})",
+        "[port for port in range(8000, 8010)]",
+        "Decimal('0.99')",
     ],
 )
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
@@ -211,7 +213,14 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
     assert issues == ["Line 1: Constant TUNED_VALUE - move to config/"]
 
 
-@pytest.mark.parametrize("assigned", ["True", "None", "Path(__file__).parents[2]", "{'a': 'b'}"])
+@pytest.mark.parametrize("assigned", [
+        "True",
+        "None",
+        "Path(__file__).parents[2]",
+        "{'a': 'b'}",
+        "'=' * 40",
+        "'a/b'.rsplit('/', maxsplit=1)[0]",
+    ])
 def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
         f"FIXED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH

@@ -5,13 +5,13 @@ An orchestrator hands the tracker one **issue-candidate** JSON record per obstac
 ```json
 {
   "kind": "bug",
-  "title": "Inline-collection gate fires in exempt test files",
+  "title": "Magic-value check fires in exempt test files",
   "epic": "hook exemptions for test files",
   "summary": "The magic-value check blocks a valid number in a test file, where test files are exempt.",
   "evidence": "Line 12: Magic value 404 - extract to named constant",
   "where": "packages/claude-dev-env/hooks/blocking/code_rules_enforcer.py",
   "impact": "Hit 3 times in one session on three test files; each forced a workaround move to a module constant.",
-  "proposed_fix": "Extend the test-file exemption to cover the inline-collection check, so list and set literals in test bodies pass.",
+  "proposed_fix": "Extend the test-file exemption to cover the magic-value check, so numbers in test bodies pass.",
   "blocking": false
 }
 ```

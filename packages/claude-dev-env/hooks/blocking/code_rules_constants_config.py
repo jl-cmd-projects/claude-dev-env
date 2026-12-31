@@ -8,6 +8,7 @@ anchors from its own location.
 import ast
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -40,29 +41,44 @@ def _holds_a_number(value: ast.expr) -> bool:
     """Return whether a value is built from numbers, such as a limit or a port table.
 
     An index, as in ``parents[2]``, picks an item and is not a tuned number.
+    Neither is a count that shapes text, as in ``"=" * 40`` or ``rsplit("/", 1)``.
     """
+    if isinstance(value, ast.BinOp) and any(
+        isinstance(each_operand, ast.JoinedStr)
+        or (isinstance(each_operand, ast.Constant) and isinstance(each_operand.value, str))
+        for each_operand in (value.left, value.right)
+    ):
+        return False
+    if (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill"}
+    ):
+        return False
     if isinstance(value, ast.Subscript):
         return _holds_a_number(value.value)
     if isinstance(value, ast.Constant):
         return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"int", "float"}:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"int", "float", "Decimal"}:
         return True
     return any(
         _holds_a_number(each_child.value if isinstance(each_child, ast.keyword) else each_child)
         for each_child in ast.iter_child_nodes(value)
-        if isinstance(each_child, (ast.expr, ast.keyword))
+        if isinstance(each_child, (ast.expr, ast.keyword, ast.comprehension))
     )
 
 
-def _number_constants(content: str) -> list[tuple[int, str, bool]]:
+@lru_cache(maxsize=1)
+def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
     """Return the line, name and is-in-a-function flag of each number-valued UPPER_SNAKE assignment.
 
-    Class bodies are left out. Source that does not parse yields nothing.
+    Class bodies are left out. Source that does not parse yields nothing. The
+    blocking check and the advisory read the same file in turn, so one parse serves both.
     """
     try:
         tree = ast.parse(content)
     except SyntaxError:
-        return []
+        return ()
     found: list[tuple[int, str, bool]] = []
     pending: list[tuple[ast.AST, bool]] = [(tree, False)]
     while pending:
@@ -85,8 +101,12 @@ def _number_constants(content: str) -> list[tuple[int, str, bool]]:
                 found.append((node.lineno, target.id, is_in_function))
             continue
         is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        pending.extend((each_child, is_in_function or is_function) for each_child in ast.iter_child_nodes(node))
-    return sorted(found)
+        pending.extend(
+            (each_child, is_in_function or is_function)
+            for each_child in ast.iter_child_nodes(node)
+            if isinstance(each_child, (ast.stmt, ast.excepthandler, ast.match_case))
+        )
+    return tuple(sorted(found))
 
 
 def check_constants_outside_config(content: str, file_path: str) -> list[str]:
