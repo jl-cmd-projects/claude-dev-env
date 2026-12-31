@@ -75,8 +75,9 @@ def _run_hook(
     return completed.stdout
 
 
-def test_a_passing_message_prints_nothing(tmp_path: Path) -> None:
-    assert _run_hook(tmp_path, PASS, PASS) == ""
+@pytest.mark.parametrize("ask_verdict", [PASS, PASS + ' No "ok": false case applies.'])
+def test_a_passing_message_prints_nothing(tmp_path: Path, ask_verdict: str) -> None:
+    assert _run_hook(tmp_path, ask_verdict, PASS) == ""
 
 
 def test_an_unsourced_claim_reaches_only_the_agent(tmp_path: Path) -> None:
@@ -86,11 +87,13 @@ def test_an_unsourced_claim_reaches_only_the_agent(tmp_path: Path) -> None:
     assert specific["additionalContext"] == "Facts: 1."
 
 
-def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path) -> None:
-    answer = json.loads(_run_hook(tmp_path, '{"ok": false, "reason": "Needless ask: x"}', PASS))
+@pytest.mark.parametrize("remark", ["", " The ask fits none of 1 to 5."])
+def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path, remark: str) -> None:
+    answer = json.loads(_run_hook(tmp_path, '{"ok": false, "reason": "Needless ask: x"}' + remark, PASS))
     specific = answer["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"
     assert specific["permissionDecisionReason"] == "Needless ask: x"
+    assert "additionalContext" not in specific
 
 
 def _registered_script_path() -> Path:
@@ -130,6 +133,8 @@ def test_a_failing_verdict_without_a_reason_still_denies(tmp_path: Path) -> None
         ("I could not decide.", "yes"),
         ('No verdict. The failure format is {"ok": false}.', "yes"),
         ('{"ok": null}', "yes"),
+        (PASS + ' On a second look: {"ok": false, "reason": "Needless ask: x"}', "yes"),
+        (PASS + ' On a second look: { "reason": "Needless ask: x', "yes"),
     ],
 )
 def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(

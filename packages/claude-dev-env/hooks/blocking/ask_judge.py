@@ -43,6 +43,7 @@ from hooks_constants.ask_judge_constants import (
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
+    VERDICT_OPENING_PATTERN,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
@@ -51,9 +52,20 @@ from started_session import question_route_note
 
 
 def _verdict(answer_text: str) -> dict[str, object] | None:
+    """Return the verdict the answer opens with, or None when it opens with none or a second one follows.
+
+    ::
+
+        '{"ok": true} No "ok": false case applies.'             -> {"ok": True}
+        '{"ok": true} {"ok": false, "reason": "Needless ask"}'  -> None
+        'No verdict. The failure format is {"ok": false}.'      -> None
+    """
+    verdict_text = answer_text.lstrip()
     try:
-        verdict = json.loads(answer_text)
+        verdict, verdict_end = json.JSONDecoder().raw_decode(verdict_text)
     except (ValueError, RecursionError):
+        return None
+    if VERDICT_OPENING_PATTERN.search(verdict_text, verdict_end):
         return None
     if isinstance(verdict, dict) and isinstance(verdict.get(VERDICT_PASS_KEY), bool):
         return verdict
