@@ -37,7 +37,7 @@ from git_hooks_constants import lean_pass_constants as lean
 from git_hooks_constants.push_review_constants import AGENT_SESSION_ENVIRONMENT_VARIABLE, AGENT_SESSION_VALUE
 from lean_pass import missing_pass_reason, record_pass
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
-from push_review_gate import _branch_key, is_review_result, review_allows_push
+from push_review_gate import is_review_result, review_allows_push
 
 
 @dataclass(frozen=True)
@@ -353,7 +353,7 @@ def _pushed_branch_or_skip(
     all_git_prefix: tuple[str, ...] = (), all_environment: dict[str, str] | None = None,
 ) -> str | None:
     branch = (remote_ref or local_ref).removeprefix(LOCAL_BRANCH_REFERENCE_PREFIX)
-    if branch and branch not in lean.ALL_CURRENT_BRANCH_NAMES:
+    if branch:
         return branch
     _, current_branch = _run_git(repo_dir, list(ALL_GIT_CURRENT_BRANCH_QUERY), all_git_prefix)
     inferred_ref = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{current_branch}" if current_branch and current_branch != "HEAD" else ""
@@ -383,11 +383,8 @@ def _evaluate_against_base(
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
 
 
-def _lean_refusal(
-    repo_dir: Path, commit_sha: str, remote_name: str, branch: str,
-    evaluation: GateEvaluation, record_directory: Path, all_git_prefix: tuple[str, ...],
-) -> str:
-    """Return the prompt for the lean pass this push needs; a commit that merged or is unknown counts 0 lines."""
+def _lean_refusal(repo_dir: Path, commit_sha: str, evaluation: GateEvaluation, all_git_prefix: tuple[str, ...]) -> str:
+    """Return the prompt for the lean pass this push needs, or an empty string."""
     ask_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
     base, added_lines = evaluation.base_commit, evaluation.functional_added_lines
 
@@ -395,23 +392,12 @@ def _lean_refusal(
     def count_lines(commit: str) -> int:
         if commit == commit_sha:
             return added_lines
-        _, merged = ask_git(["merge-tree", "--write-tree", base, commit])
-        all_sides = [base, merged.partition("\n")[0]] if merged else ["--merge-base", base, commit]
-        _, diff_text = ask_git([*ALL_GIT_DIFF_PREFIX, *all_sides])
-        return count_functional_added_lines(diff_text)
+        return count_functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, "--merge-base", base, commit])[1])
 
-    _, common_directory = ask_git(list(lean.ALL_COMMON_DIRECTORY_QUERY))
-    branch_key = _branch_key(common_directory, branch)
-    pass_path = record_directory / f"{branch_key}.passes"
-    if pass_path.is_file():
-        pass_text = pass_path.read_text(encoding="utf-8")
-    else:
-        all_names = {"remote": remote_name, "branch": branch, "base": base, "branch_key": branch_key}
-        _, pass_text = ask_git([each_word.format_map(all_names) for each_word in lean.ALL_PUSHED_PASSES_QUERY])
-    reason = missing_pass_reason(pass_text, added_lines, count_lines)
+    reason = missing_pass_reason(ask_git, base, commit_sha, count_lines)
     return reason and lean.REFUSAL_MESSAGE.format(
         current=added_lines, reason=reason, script=Path(__file__).resolve(), target=int(added_lines * lean.TARGET_SHARE),
-        repository=repo_dir.resolve(), base=base, commit=commit_sha, branch_key=branch_key,
+        repository=repo_dir.resolve(), base=base, commit=commit_sha,
     )
 
 
@@ -446,7 +432,7 @@ def _evaluate_target(
     evaluation = _evaluate_against_base(repo_dir, commit_sha, merge_base, resolved_dir, all_git_prefix)
     if not evaluation.allowed or evaluation.required_tier != MODE_FULL:
         return evaluation
-    reason = _lean_refusal(repo_dir, commit_sha, remote_name, pushed_branch, evaluation, resolved_dir, all_git_prefix)
+    reason = _lean_refusal(repo_dir, commit_sha, evaluation, all_git_prefix)
     return replace(evaluation, allowed=not reason, reason=reason)
 
 

@@ -4,20 +4,19 @@ from __future__ import annotations
 
 import re
 
-ALL_CURRENT_BRANCH_NAMES: tuple[str, ...] = ("HEAD", "@")
+from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH
+
 RECORD_PASS_SUBCOMMAND: str = "record-pass"
 PASS_LIMIT: int = 3
 WORTHWHILE_SHARE: float = 0.10
 SLOWER_SHARE: float = 1.10
 GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
-ALL_COMMON_DIRECTORY_QUERY: tuple[str, ...] = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-ALL_PUSHED_PASSES_QUERY: tuple[str, ...] = (
-    "log", "--reverse", "refs/remotes/{remote}/{branch}", "^{base}",
-    "--format=LEAN-PASS {branch_key} %(trailers:key=Lean-pass-from,valueonly,separator=) %H seconds=none",
-)
+ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
+FINISHED_PATTERN: re.Pattern[str] = re.compile(r"LEAN-PASS ([0-9a-f]{40,64})\b")
+PASS_LOG_FORMAT: str = "--format=%H %(trailers:key=Lean-pass,valueonly,separator=%x20)"
 PASS_PATTERN: re.Pattern[str] = re.compile(
-    r"LEAN-PASS [0-9a-f]{16} ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) seconds=(?:none|(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?))"
+    r"([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?"
 )
 NO_PASS_REASON: str = "No agent other than the author has rewritten this branch to make it lean yet."
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
@@ -36,10 +35,11 @@ Diff: git diff {base} {commit}
 3. Redesign the data: where types, records or files hold the same facts, keep one. Read each input once, start each process once, and replace fixed waits.
 4. Rewrite the files that remain from that design. One file per job. Test through the ways in, in tables, and keep each behavior the tests check.
 5. Compare the saved outputs. Run the tests, linter, formatter and type check, and fix what they report before you count lines. Time the main path before and after.
-Keep every behavior and safety check a caller or user can notice, and everything the request names even when nothing calls it yet. Do not pack statements onto one line or move code outside the diff. If nothing worthwhile is left, change nothing.
+Keep every behavior and safety check a caller or user can notice, and everything the request names even when nothing calls it yet. Do not pack statements onto one line or move code outside the diff. If nothing worthwhile is left, change no file.
 Suggested route: the five steps above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
-Commit to the branch, with this as the last line of the last commit message: Lean-pass-from: {commit}
-Do not push. List any behavior you removed, then end your reply with this line, with the commit you leave and the measured times (or seconds=none when nothing runs):
-LEAN-PASS {branch_key} {commit} <commit you leave> seconds=<before>/<after>
+Commit to the branch. End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
+Lean-pass: {commit} {current} <seconds before>/<seconds after>
+Do not push. List any behavior you removed, then end your reply with this line:
+LEAN-PASS {commit}
 """

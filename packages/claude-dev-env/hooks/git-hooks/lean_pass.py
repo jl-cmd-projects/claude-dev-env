@@ -6,34 +6,68 @@ from collections.abc import Callable
 from pathlib import Path
 
 from git_hooks_constants import lean_pass_constants as lean
-from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH
 
 
 def record_pass(report: str) -> bool:
-    """Save the lean pass a reply closes with, and return whether it closes with one."""
+    """Save the commit a pass started from, when the reply closes by saying that pass finished."""
     last_line = report.replace("`", "").rstrip().rpartition("\n")[2].strip()
-    if not lean.PASS_PATTERN.fullmatch(last_line):
+    found = lean.FINISHED_PATTERN.match(last_line)
+    if found is None:
         return False
-    pass_path = Path.home().joinpath(*ALL_DEFAULT_RECORD_SUBPATH, f"{last_line.split()[1]}.passes")
-    pass_path.parent.mkdir(parents=True, exist_ok=True)
-    with pass_path.open("a", encoding="utf-8") as pass_file:
-        pass_file.write(f"{last_line}\n")
+    finished_path = Path.home().joinpath(*lean.ALL_FINISHED_PATH_PARTS)
+    finished_path.parent.mkdir(parents=True, exist_ok=True)
+    with finished_path.open("a", encoding="utf-8") as finished_file:
+        finished_file.write(f"{found[1]}\n")
     return True
 
 
-def missing_pass_reason(pass_text: str, current: int, count_lines: Callable[[str], int]) -> str:
-    """Return why a branch with these passes, oldest first, needs another, or an empty string."""
-    all_passes = list(dict.fromkeys(lean.PASS_PATTERN.findall(pass_text)))
+def _trusted_passes(
+    ask_git: Callable[[list[str]], tuple[int, str]], base: str, commit: str
+) -> list[tuple[str, int, str, str]]:
+    """List the branch's passes, oldest first: commit, lines before, seconds before and after.
+
+    A pass counts once an agent on this machine finished it, or once its commit is on a remote.
+    """
+    finished_path = Path.home().joinpath(*lean.ALL_FINISHED_PATH_PARTS)
+    finished = finished_path.read_text(encoding="utf-8") if finished_path.is_file() else ""
+    _, unpushed = ask_git(["rev-list", commit, "--not", base, "--remotes"])
+    _, log = ask_git(["log", "--reverse", "--topo-order", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
+    all_passes = []
+    for each_line in log.splitlines():
+        pass_commit, _, trailer = each_line.partition(" ")
+        for each_start, each_before, *each_seconds in lean.PASS_PATTERN.findall(trailer)[-1:]:
+            if each_start in finished or pass_commit not in unpushed:
+                all_passes.append((pass_commit, int(each_before), *each_seconds))
+    return all_passes
+
+
+def _growth_limit(lines: int) -> float:
+    return lines + max(lean.GROWTH_ALLOWANCE_LINES, lines * lean.WORTHWHILE_SHARE)
+
+
+def missing_pass_reason(
+    ask_git: Callable[[list[str]], tuple[int, str]],
+    base: str,
+    commit: str,
+    count_lines: Callable[[str], int],
+) -> str:
+    """Return why the branch needs another lean pass, or an empty string."""
+    all_passes = _trusted_passes(ask_git, base, commit)[-lean.PASS_LIMIT :]
     if not all_passes:
         return lean.NO_PASS_REASON
-    before_commit, after_commit, seconds_before, seconds_after = all_passes[-1]
-    before, after = count_lines(before_commit), count_lines(after_commit)
-    if not before or not after:
-        return lean.NO_PASS_REASON
-    if current > after + max(lean.GROWTH_ALLOWANCE_LINES, after * lean.WORTHWHILE_SHARE):
+    current = count_lines(commit)
+    all_after = [count_lines(each_commit) for each_commit, *_ in all_passes]
+    _, before, seconds_before, seconds_after = all_passes[-1]
+    after = all_after[-1]
+    if current > _growth_limit(after):
         return f"It has grown from {after} to {current} lines since the last lean pass."
-    all_latest = [count_lines(each_after) for _, each_after, *_ in all_passes[-lean.PASS_LIMIT :]]
-    if len(all_latest) == lean.PASS_LIMIT and all(all_latest):
+    if after > _growth_limit(before):
+        return f"The last lean pass made it longer, from {before} to {after} lines."
+    is_one_run = all(
+        each_next[1] <= _growth_limit(each_after)
+        for each_after, each_next in zip(all_after, all_passes[1:])
+    )
+    if len(all_passes) == lean.PASS_LIMIT and is_one_run:
         return ""
     if before - after >= before * lean.WORTHWHILE_SHARE:
         return (

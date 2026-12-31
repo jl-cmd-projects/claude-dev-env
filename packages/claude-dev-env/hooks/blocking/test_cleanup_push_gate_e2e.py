@@ -112,22 +112,30 @@ def _write_record(
     )
 
 
+def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str, seconds: str) -> None:
+    trailer = refusal.partition("\nLean-pass: ")[2].partition(" <seconds")[0]
+    message = f"cut\n\nLean-pass: {trailer} {seconds}" if seconds else "write"
+    (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
+    _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", message)
+    assert _write_record(repo_dir, fake_home, *_FULL_RECORD).returncode == 0
+    if seconds:
+        subprocess.run(
+            [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
+            input=json.dumps({"last_assistant_message": f"{refusal}\n```\n"}), text=True, check=True,
+            env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+        )
+
+
+def _lean_refusal(repo_dir: Path, fake_home: Path) -> str:
+    denied = _run_hook("git push", repo_dir, fake_home)
+    return denied["hookSpecificOutput"]["permissionDecisionReason"] if denied else ""
+
+
 def _walk_lean_passes(repo_dir: Path, fake_home: Path, all_steps: tuple[tuple[int, str, str], ...]) -> None:
     refusal = ""
     for line_count, seconds, expected in all_steps:
-        before = _run_git(repo_dir, "rev-parse", "HEAD")
-        (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
-        _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", f"cut\n\nLean-pass-from: {before}")
-        assert _write_record(repo_dir, fake_home, *_FULL_RECORD).returncode == 0
-        reply = refusal.replace("<commit you leave>", _run_git(repo_dir, "rev-parse", "HEAD")).replace("<before>/<after>", seconds)
-        for _ in range(2):
-            subprocess.run(
-                [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
-                input=json.dumps({"last_assistant_message": f"{reply}\n```\n"}), text=True, check=True,
-                env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
-            )
-        denied = _run_hook("git push origin HEAD && git push origin feat/work", repo_dir, fake_home)
-        refusal = denied["hookSpecificOutput"]["permissionDecisionReason"] if denied else ""
+        _commit_pass(repo_dir, fake_home, line_count, refusal, seconds)
+        refusal = _lean_refusal(repo_dir, fake_home)
         assert expected in refusal and bool(expected) == bool(refusal), (line_count, refusal)
 
 
@@ -135,35 +143,54 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path
     repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
     _walk_lean_passes(repo_dir, tmp_path, (
         (1000, "", "adds 1000 functional lines. No agent other than the author"),
-        (500, "4.0/2.0", "from 1000 to 500 lines"),
-        (490, "2.0/3.0", "slower, from 2.0 s to 3.0 s"),
-        (480, "3.0/2.0", ""),
-        (530, "", ""),
-        (531, "", "grown from 480 to 531 lines"),
-        (400, "none", ""),
+        (1200, "4.0/2.0", "made it longer, from 1000 to 1200 lines"),
+        (500, "4.0s / 2.0s", "from 1200 to 500 lines"),
+        (300, ".5/.4", ""),
+        (330, "", ""),
+        (900, "", "grown from 300 to 900 lines"),
+        (450, "none", "from 900 to 450 lines"),
+        (440, "2.0/3.0", "slower, from 2.0 s to 3.0 s"),
+        (430, "3.0/2.0", ""),
     ))
+
+
+def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_machine(tmp_path: Path) -> None:
+    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+    _walk_lean_passes(repo_dir, tmp_path, (
+        (1000, "", "No agent"), (500, "none", "from 1000 to 500 lines"), (500, "none", ""),
+    ))
+    new_home = tmp_path / "new"
+    _run_git(repo_dir, "rebase", "--quiet", "--force-rebase", "--keep-empty", "origin/main")
+    assert _write_record(repo_dir, new_home, *_FULL_RECORD).returncode == 0
+    assert "No agent" in _lean_refusal(repo_dir, new_home)
+    _run_git(repo_dir, "push", "--quiet", "origin", "feat/work:claude/other")
+    assert not _lean_refusal(repo_dir, new_home)
+    _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/upper")
+    _walk_lean_passes(repo_dir, new_home, ((520, "", ""), (551, "", "grown from 500 to 551 lines")))
+
+
+def test_a_squashed_pass_counts_and_merged_passes_do_not_end_a_new_loop(tmp_path: Path) -> None:
+    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+    _walk_lean_passes(repo_dir, tmp_path, ((1000, "", "No agent"), (500, "none", "to 500 lines"), (480, "none", "")))
+    all_messages = _run_git(repo_dir, "log", "--reverse", "--format=%(trailers:key=Lean-pass)", "origin/main..")
     _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
-    _run_git(repo_dir, "commit", "--quiet", "-m", "squash merged")
+    _run_git(repo_dir, "commit", "--quiet", "-m", "squash\n\n" + "\n".join(filter(None, all_messages.splitlines())))
+    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
+    assert not _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:main")
-    _walk_lean_passes(repo_dir, tmp_path, ((800, "", "No agent other than the author"), (700, "none", "from 400 to 300 lines")))
-
-
-def test_a_new_machine_accepts_a_lean_pass_only_from_pushed_commits(tmp_path: Path) -> None:
-    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 500)
-    _walk_lean_passes(repo_dir, tmp_path, ((480, "", "No agent other than the author"),))
-    _run_git(repo_dir, "push", "--quiet", "origin", "feat/work")
-    _walk_lean_passes(repo_dir, tmp_path, ((480, "", ""), (531, "", "grown from 480 to 531 lines")))
+    _walk_lean_passes(repo_dir, tmp_path, ((800, "", "No agent"), (740, "none", "from 320 to 260 lines")))
 
 
 def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_path: Path) -> None:
-    marker = f"LEAN-PASS {'a' * 16} {'b' * 40} {'c' * 40} seconds=1/1"
+    marker = f"LEAN-PASS {'b' * 40}"
     for agent_flag, line, exit_code in (("1", marker, 1), ("", "cut it all", 1), ("", marker, 0)):
         completed = subprocess.run(
             [sys.executable, str(_GATE_SCRIPT), "record-pass", line], capture_output=True, check=False,
             env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "CLAUDECODE": agent_flag},
         )
         assert completed.returncode == exit_code
-    assert [each_path.read_text(encoding="utf-8") for each_path in tmp_path.rglob("*.passes")] == [f"{marker}\n"]
+    finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
+    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40}\n"
 
 
 def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) -> None:
