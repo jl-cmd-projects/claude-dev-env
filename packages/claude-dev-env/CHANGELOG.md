@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.3...claude-dev-env-v8.241.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **hooks:** count a message check verdict that a remark follows ([#3457](https://github.com/jl-cmd-projects/claude-dev-env/issues/3457)) ([99d3309](https://github.com/jl-cmd-projects/claude-dev-env/commit/99d330971c6c4b0f3411258c2d52581dc70fa706))
+
 ## [8.241.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.2...claude-dev-env-v8.241.3) (2026-12-30)
 
 
