@@ -16,6 +16,7 @@ TARGET_SHARE: float = 0.5
 ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
 FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64})\b")
 PASS_LOG_FORMAT: str = "--format=%x00%H%n%B"
+TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
 )
@@ -28,7 +29,7 @@ GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refus
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
-Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, then push the commit it leaves. In a runtime without subagent hooks, record its last line with: python3 "{script}" record-pass "<line>"
+Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, then push the commit it leaves. When the push asks for a cleanup record of that commit, write it from the checks the subagent reports. In a runtime without subagent hooks, record its last line with: python3 "{script}" record-pass "<line>"
 Give it this prompt, with the user's request pasted in word for word:
 
 Request: <paste every message in which the user asked for this change>
@@ -42,7 +43,7 @@ Every message costs time and writing costs most, so send about five:
 2. In short notes, without exploring further: list each way in (command, workflow, page, caller on the base branch) and everything the request names. Delete what neither needs: modules, options and fields only their own tests use, and code the repository already has. Where types, records or files hold the same facts, keep one. Read each input once, start each process once, and replace fixed waits.
 3. One message, in parallel calls: remove what goes, and write each file that remains whole, once, with the file tools (hooks can refuse a file written from the shell). One file per job. Test through the ways in, in tables, and keep each behavior the tests check.
 4. One message, all at the same time: the tests of this change, the formatter, the linter, and the main command again to compare its output and time. Leave the type check to the commit when a commit hook runs it.
-5. One message: fix everything reported, rerun only what failed, and commit. Fix what the commit reports.
+5. One message: fix everything reported, rerun only what failed, break one line of the main path to see a test fail, undo that, and commit. Fix what the commit reports.
 At 4 minutes, stop changing the design: restore any file that still fails from {commit}, and commit what passes.
 Keep every behavior and safety check a caller or user can notice, and everything the request names, even when nothing calls or turns it on yet. Do not pack statements onto one line or move code outside the diff. If nothing worthwhile is left, change no file.
 Suggested route: the five messages above.
@@ -50,6 +51,6 @@ On a blocker: try other routes that reach the outcome; ask the user nothing. Sen
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 When refused tools or the clock kept you from the redesign, commit what passes, leave out both lines that name the pass, and say what stopped you.
-Do not push. List any behavior you removed, then end your reply with this line:
+Do not push. Say which outputs matched and which test caught the broken line. List any behavior you removed, then end your reply with this line:
 LEAN-PASS {commit}
 """

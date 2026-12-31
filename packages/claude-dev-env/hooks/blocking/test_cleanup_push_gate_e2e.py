@@ -167,6 +167,15 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path
     ))
 
 
+def test_a_record_from_before_a_pass_does_not_cover_the_rewrite(repo_dir: Path, tmp_path: Path) -> None:
+    _commit_pass(repo_dir, tmp_path, 300, "", "")
+    refusal = _lean_refusal(repo_dir, tmp_path)
+    _commit_pass(repo_dir, tmp_path, 280, refusal, "none")
+    denied = _run_hook("git push", repo_dir, tmp_path)
+    assert denied and "Run full-mode" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    assert not _lean_refusal(repo_dir, tmp_path)
+
+
 def test_the_loop_goes_on_below_the_size_that_starts_it(repo_dir: Path, tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, (
         (90, "", ""), (150, "", ""), (300, "", "No agent"),
