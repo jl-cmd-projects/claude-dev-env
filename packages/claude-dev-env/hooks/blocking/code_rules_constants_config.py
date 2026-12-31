@@ -37,41 +37,55 @@ from hooks_constants.code_rules_enforcer_constants import (  # noqa: E402
 )
 
 
+def _is_text(value: ast.expr) -> bool:
+    """Return whether a value is text or a pattern, whatever numbers shape it.
+
+    ::
+
+        "=" * 40, "{}".format(12), str(12), PATH.rsplit("/", 1) -> True
+        timedelta(minutes=15), 60 * 5                           -> False
+    """
+    if isinstance(value, ast.Constant):
+        return isinstance(value.value, str)
+    if isinstance(value, ast.BinOp):
+        return _is_text(value.left) or _is_text(value.right)
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
+        return _is_text(value.func.value) or value.func.attr in {
+            "split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "format", "compile"
+        }
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        return value.func.id in {"str", "repr", "format"}
+    return isinstance(value, ast.JoinedStr)
+
+
 def _holds_a_number(value: ast.expr) -> bool:
     """Return whether a value is built from numbers, such as a limit or a port table.
 
     An index, as in ``parents[2]``, picks an item and is not a tuned number.
-    Neither is a count that shapes text, as in ``"=" * 40`` or ``rsplit("/", 1)``.
+    A comprehension counts by what it collects: a name it collects stands for
+    the rows its loop reads, and a number in a filter does not count.
     """
-    if isinstance(value, ast.BinOp) and any(
-        isinstance(each_operand, ast.JoinedStr)
-        or (isinstance(each_operand, ast.Constant) and isinstance(each_operand.value, str))
-        for each_operand in (value.left, value.right)
-    ):
-        return False
-    if (
-        isinstance(value, ast.Call)
-        and isinstance(value.func, ast.Attribute)
-        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "compile"}
-    ):
+    if _is_text(value):
         return False
     if isinstance(value, ast.Subscript):
         return _holds_a_number(value.value)
-    if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp)) and isinstance(value.elt, ast.Name):
-        return any(
-            _holds_a_number(each_loop.iter)
-            for each_loop in value.generators
-            if isinstance(each_loop.target, ast.Name) and each_loop.target.id == value.elt.id
-        )
     if isinstance(value, ast.Constant):
         return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"int", "float", "Decimal"}:
         return True
-    return any(
-        _holds_a_number(each_child.value if isinstance(each_child, ast.keyword) else each_child)
+    all_parts = [
+        each_child.value if isinstance(each_child, ast.keyword) else each_child
         for each_child in ast.iter_child_nodes(value)
         if isinstance(each_child, (ast.expr, ast.keyword))
-    )
+    ]
+    if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+        all_collected = {each_part.id for each_part in all_parts if isinstance(each_part, ast.Name)}
+        all_parts += [
+            each_loop.iter
+            for each_loop in value.generators
+            if any(isinstance(each, ast.Name) and each.id in all_collected for each in ast.walk(each_loop.target))
+        ]
+    return any(_holds_a_number(each_part) for each_part in all_parts)
 
 
 @lru_cache(maxsize=1)
