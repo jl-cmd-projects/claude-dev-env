@@ -77,7 +77,7 @@ def missing_pass_reason(
         return ""
     if after > _growth_limit(before):
         return f"The last lean pass made it longer, from {before} to {after} lines."
-    if before - after >= before * lean.WORTHWHILE_SHARE:
+    if after > lean.REPEAT_ABOVE_LINES and before - after >= before * lean.WORTHWHILE_SHARE:
         return (
             f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
         )

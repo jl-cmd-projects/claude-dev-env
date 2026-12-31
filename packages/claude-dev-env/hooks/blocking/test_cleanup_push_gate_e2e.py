@@ -143,13 +143,12 @@ def _walk_lean_passes(repo_dir: Path, fake_home: Path, all_steps: tuple[tuple[in
 def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path) -> None:
     repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
     _walk_lean_passes(repo_dir, tmp_path, (
-        (1000, "", "adds 1000 functional lines. No agent other than the author"),
-        (1200, "4.0/2.0", "made it longer, from 1000 to 1200 lines"),
-        (500, "4.0s / 2.0s", "from 1200 to 500 lines"),
+        (5000, "", "adds 5000 functional lines. No agent other than the author"),
+        (5600, "4.0/2.0", "made it longer, from 5000 to 5600 lines"),
+        (2001, "4.0s / 2.0s", "from 5600 to 2001 lines"),
         (300, ".5/.4", ""),
         (330, "", ""),
         (900, "", "grown from 300 to 900 lines"),
-        (450, "none", "from 900 to 450 lines"),
         (440, "2.0/3.0", "slower, from 2.0 s to 3.0 s"),
         (430, "3.0/2.0", ""),
         (900, "", "grown from 430 to 900 lines"),
@@ -160,7 +159,7 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path
 def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_machine(tmp_path: Path) -> None:
     repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
     _walk_lean_passes(repo_dir, tmp_path, (
-        (1000, "", "No agent"), (500, "none", "from 1000 to 500 lines"), (500, "none", ""),
+        (5000, "", "No agent"), (2500, "none", "from 5000 to 2500 lines"), (2500, "none", ""),
     ))
     new_home = tmp_path / "new"
     _run_git(repo_dir, "rebase", "--quiet", "--force-rebase", "--keep-empty", "origin/main")
@@ -170,13 +169,13 @@ def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_mac
     assert not _lean_refusal(repo_dir, new_home)
     assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
     _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/upper")
-    _walk_lean_passes(repo_dir, new_home, ((520, "", ""), (551, "", "grown from 500 to 551 lines")))
+    _walk_lean_passes(repo_dir, new_home, ((2520, "", ""), (2751, "", "grown from 2500 to 2751 lines")))
 
 
 def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
     repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
     _walk_lean_passes(repo_dir, tmp_path, (
-        (1000, "", "No agent"), (850, "none", "to 850 lines"), (700, "none", "to 700 lines"), (600, "none", ""),
+        (5000, "", "No agent"), (4000, "none", "to 4000 lines"), (3000, "none", "to 3000 lines"), (2500, "none", ""),
     ))
     all_messages = _run_git(repo_dir, "log", "--reverse", "--format=%B", "origin/main..")
     cleaned = _run_git(repo_dir, "rev-parse", "HEAD")
@@ -190,16 +189,16 @@ def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
     finished_path.write_text("".join(f"{each_start} {'f' * 40}\n" for each_start in all_starts), encoding="utf-8")
     assert not _lean_refusal(repo_dir, tmp_path)
     finished_path.write_text(finished, encoding="utf-8")
-    _commit_pass(repo_dir, tmp_path, 700, "", "")
+    _commit_pass(repo_dir, tmp_path, 2800, "", "")
     _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
     _run_git(repo_dir, "commit", "--quiet", "-m", all_messages)
     assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
-    assert "grown from 600 to 700 lines" in _lean_refusal(repo_dir, tmp_path)
+    assert "grown from 2500 to 2800 lines" in _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "reset", "--quiet", "--hard", cleaned)
     squashed = _run_git(repo_dir, "commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "squash merged")
     _run_git(repo_dir, "push", "--quiet", "origin", f"{squashed}:main")
     _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
-    _walk_lean_passes(repo_dir, tmp_path, ((1140, "", "grown from 0 to 540 lines"),))
+    _walk_lean_passes(repo_dir, tmp_path, ((3040, "", "grown from 0 to 540 lines"),))
 
 
 def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(tmp_path: Path) -> None:
