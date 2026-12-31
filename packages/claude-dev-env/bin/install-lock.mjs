@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { processIsRunning } from './write-file-atomically.mjs';
@@ -29,13 +29,15 @@ function findOtherRun(managedRoot, ownLockPath) {
  * Each run writes a lock file of its own and goes ahead when it finds no
  * other. Otherwise it takes its file back, waits a moment and tries again. The
  * file of an ended run, or one an hour old, is removed. A run that waits too
- * long says who holds the root and exits with status 1.
+ * long says who holds the root and exits with status 1. A root that is a file
+ * holds no lock; the caller's own check answers for it.
  *
  * @param {string} managedRoot The root the run changes.
  * @param {number} [waitMilliseconds] How long to wait for another run.
  * @returns {void}
  */
 export function holdInstallLock(managedRoot, waitMilliseconds = 10 * 60 * 1000) {
+    if (statSync(managedRoot, { throwIfNoEntry: false })?.isDirectory() === false) return;
     mkdirSync(managedRoot, { recursive: true });
     const ownLockPath = installLockPath(managedRoot, process.pid);
     const deadline = Date.now() + waitMilliseconds;

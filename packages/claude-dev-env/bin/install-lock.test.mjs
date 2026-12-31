@@ -144,3 +144,14 @@ test('a run that fails beside a finished install leaves that install whole', asy
     assert.ok(existsSync(join(homeDirectory, '.claude', 'settings.json')));
     assert.deepEqual(lockNames(join(homeDirectory, '.claude')), []);
 });
+
+test('a home whose managed root is a file gets the plain refusal', async (context) => {
+    const homeDirectory = temporaryFolder(context);
+    writeFileSync(join(homeDirectory, '.claude'), '');
+
+    const installRun = await finishInstaller(homeDirectory, []);
+    const uninstallRun = await finishInstaller(homeDirectory, ['--uninstall']);
+
+    assert.match(installRun.printedText, /ERROR: install managed root is not a directory/);
+    assert.match(uninstallRun.printedText, /Nothing to uninstall/);
+});
