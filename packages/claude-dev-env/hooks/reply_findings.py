@@ -91,10 +91,9 @@ def record_checked_reply(
     """
     session_id = all_hook_input_fields.get(SESSION_ID_KEY)
     reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
-    has_reply = isinstance(reply_text, str)
-    if has_reply and isinstance(session_id, str) and not all_hook_input_fields.get(SUBAGENT_ID_KEY):
+    if isinstance(reply_text, str) and isinstance(session_id, str) and not all_hook_input_fields.get(SUBAGENT_ID_KEY):
         _append_records(session_id, [{CHECKED_RULES_KEY: all_checked_rules}], APPEND_TO_EXISTING_FLAGS)
-    record_reply_findings(session_id, reply_text if has_reply else "", all_findings)
+    record_reply_findings(session_id, reply_text if isinstance(reply_text, str) else "", all_findings)
 
 
 def record_reply_findings(
@@ -104,7 +103,7 @@ def record_reply_findings(
     if not all_findings or not isinstance(session_id, str) or not session_id:
         return
     reply_id = _reply_id(reply_text)
-    all_records = [
+    all_records: list[dict[str, object]] = [
         {RULE_KEY: each.rule, PHRASE_KEY: each.phrase, REPLY_ID_KEY: reply_id, NOTE_KEY: each.note}
         for each in all_findings
     ]
@@ -143,7 +142,7 @@ def take_reply_notes(session_id: object) -> list[str]:
     """
     if not isinstance(session_id, str) or not session_id:
         return []
-    all_kept_keys: list[tuple[object, object, object]] = []
+    all_kept_keys: list[tuple[object, object, str]] = []
     for each_line in _claimed_text(session_id).splitlines():
         try:
             each_record = json.loads(each_line)
