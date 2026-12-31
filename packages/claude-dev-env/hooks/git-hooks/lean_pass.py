@@ -79,7 +79,7 @@ def missing_pass_reason(
         for (each_commit, *_), (next_commit, next_start, next_typed, *_) in itertools.pairwise(all_passes)
     ):
         return ""
-    if not after:
+    if after <= lean.GROWTH_ALLOWANCE_LINES:
         return ""
     before = count_before(start_commit, typed_lines)
     if after > _growth_limit(before):

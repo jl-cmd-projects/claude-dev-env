@@ -200,9 +200,14 @@ def test_squashed_passes_count_and_merged_ones_do_not(repo_dir: Path, tmp_path: 
     assert not _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "reset", "--quiet", "--hard", cleaned)
     squashed = _run_git(repo_dir, "commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "squash merged")
-    _run_git(repo_dir, "push", "--quiet", "origin", f"{squashed}:main")
-    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
-    _walk_lean_passes(repo_dir, tmp_path, ((2501, "", ""), (3040, "", "grown from 0 to 540 lines")))
+    _run_git(repo_dir, "checkout", "--quiet", "--detach", squashed)
+    landed = (repo_dir / "feature.py").read_text(encoding="utf-8")
+    (repo_dir / "feature.py").write_text(landed.replace("item_0 = 0", "item_0 = 9"), encoding="utf-8")
+    _run_git(repo_dir, "commit", "--quiet", "-am", "later edit")
+    _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "-X", "theirs", "origin/main")
+    _walk_lean_passes(repo_dir, tmp_path, ((2501, "", ""), (3040, "", "grown from 1 to 541 lines")))
 
 
 def _add_lines(repo_dir: Path, name: str, line_count: int) -> None:
