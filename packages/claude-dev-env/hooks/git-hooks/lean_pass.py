@@ -15,7 +15,7 @@ def _finished_path() -> Path:
 
 def record_pass(report: str) -> bool:
     """Save the commit a pass started from, when the reply closes with it."""
-    found = lean.FINISHED_PATTERN.match(report.rstrip("`* \n").rpartition("\n")[2])
+    found = lean.FINISHED_PATTERN.match(report.rstrip("`* \r\n").rpartition("\n")[2])
     if found is None:
         return False
     _finished_path().parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +82,7 @@ def missing_pass_reason(
     before = count_before(start_commit, typed_lines)
     if after > _growth_limit(before):
         return f"The last lean pass made it longer, from {before} to {after} lines."
-    if before - after >= before * lean.WORTHWHILE_SHARE:
+    if before > after and before - after >= before * lean.WORTHWHILE_SHARE:
         return f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
     slowest_allowed = float(seconds_before or 0) * lean.SLOWER_SHARE + lean.TIMING_NOISE_SECONDS
     if seconds_before and float(seconds_after) > slowest_allowed:

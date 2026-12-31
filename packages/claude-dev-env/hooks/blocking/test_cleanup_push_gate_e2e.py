@@ -122,7 +122,7 @@ def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str,
     if seconds:
         subprocess.run(
             [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
-            input=json.dumps({"last_assistant_message": f"{refusal}**\n```\n"}), text=True, check=True,
+            input=json.dumps({"last_assistant_message": f"{refusal}**\r\n```\r\n"}), text=True, check=True,
             env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
         )
 
@@ -172,6 +172,7 @@ def test_the_loop_goes_on_below_the_size_that_starts_it(repo_dir: Path, tmp_path
         (90, "", ""), (150, "", ""), (300, "", "No agent"),
         (190, "none", "from 300 to 190 lines"), (90, "none", "from 190 to 90 lines"), (88, "none", ""),
         (150, "", ""), (210, "", "grown from 88 to 210 lines"),
+        (0, "none", "from 210 to 0 lines"), (0, "none", ""),
     ))
 
 
@@ -217,7 +218,7 @@ def test_a_stacked_branch_keeps_its_pass_when_the_lower_branch_changes_and_merge
     refusal = _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-m", f"cut\n\nLean-pass: {'b' * 40} 3000 none")
     _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:refs/heads/feat/low")
-    assert "No agent" in refusal
+    assert "No agent" in refusal and f"ends at {_run_git(repo_dir, 'rev-parse', 'HEAD~1')}" in refusal
     assert not _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "checkout", "--quiet", "feat/upper")
     _run_git(repo_dir, "merge", "--quiet", "--no-edit", "feat/work")

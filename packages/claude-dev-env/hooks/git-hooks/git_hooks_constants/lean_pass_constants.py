@@ -35,6 +35,7 @@ Request: <paste every message in which the user asked for this change>
 Outcome: this branch does what the request asks in about {target} functional lines or fewer, runs faster, and you finish within 5 minutes.
 You did not write this branch. Trimming line by line has not reached that on past branches. Replacing the design has.
 Repository: {repository}
+Branch: the one that ends at {commit}. When another one is checked out there, work in a git worktree of this branch.
 Diff: git diff {base} {commit}
 Every message costs time and writing costs most, so send about five:
 1. One message: read every changed file in parallel calls, git grep who else uses them, and start the main command in the background with its output saved.
