@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { writeFileSync, copyFileSync, chmodSync, mkdirSync, renameSync, lstatSync, unlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { MANAGED_NATIVE_HOOK_NODE_LAUNCHER, MANAGED_NATIVE_HOOK_SHELL_LAUNCHER } from './install-constants.mjs';
 
 
@@ -22,6 +23,13 @@ export const SHIM_DOCSTRING = (
 
 
 const RENAME_RETRY_DELAYS_MS = Object.freeze([50, 100, 200]);
+
+
+/** Name a temporary file beside a target, such as `.settings.json.4242.a1b2c3d4e5f6.tmp`, that no other writer picks. */
+export function uniqueTemporaryPath(targetPath) {
+    const randomSuffix = randomBytes(6).toString('hex');
+    return join(dirname(targetPath), `.${basename(targetPath)}.${process.pid}.${randomSuffix}.tmp`);
+}
 
 
 /**
@@ -69,7 +77,7 @@ function renameSyncWithWindowsRetry(sourcePath, destinationPath) {
         renameSync(sourcePath, destinationPath);
         return;
     } catch (secondRenameError) {
-        const partialPath = destinationPath + '.partial';
+        const partialPath = uniqueTemporaryPath(destinationPath);
         try {
             copyFileSync(sourcePath, partialPath);
             if (process.platform !== 'win32') {
@@ -323,10 +331,9 @@ export function writeGitHookShim({
 }) {
     ensureHooksDirectoryExists(gitHooksDirectory);
     const shimPath = join(gitHooksDirectory, gitNativeHookName);
-    const shimTempPath = shimPath + '.tmp';
+    const shimTempPath = uniqueTemporaryPath(shimPath);
     const shimContent = buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary, python);
-    try { unlinkSync(shimTempPath); } catch { /* ENOENT-safe */ }
-    writeFileSync(shimTempPath, shimContent, { encoding: 'utf8', mode: 0o600 });
+    writeFileSync(shimTempPath, shimContent, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     try {
         const postWriteStat = lstatSync(shimTempPath);
         if (postWriteStat.isSymbolicLink()) {

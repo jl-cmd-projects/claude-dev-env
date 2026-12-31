@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { copyFileSync, cpSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -40,6 +40,22 @@ test('writeGitHookShim creates a file with the git-native name and imports the m
         assert.ok(shimContent.startsWith('#!/usr/bin/env python3\n'));
         assert.match(shimContent, /import\s+pre_commit/);
         assert.match(shimContent, /pre_commit\.main\(\)/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('writeGitHookShim leaves the temporary file of another run writing the same shim alone', () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    try {
+        const otherRunTemporaryPath = join(gitHooksDirectory, 'pre-commit.tmp');
+        writeFileSync(otherRunTemporaryPath, 'written by another run\n');
+
+        writeGitHookShim({ gitHooksDirectory, gitNativeHookName: 'pre-commit', pythonModuleName: 'pre_commit' });
+
+        assert.equal(readFileSync(otherRunTemporaryPath, 'utf8'), 'written by another run\n');
+        assert.deepEqual(readdirSync(gitHooksDirectory).sort(), ['pre-commit', 'pre-commit.tmp']);
     } finally {
         rmSync(temporaryRoot, { recursive: true, force: true });
     }

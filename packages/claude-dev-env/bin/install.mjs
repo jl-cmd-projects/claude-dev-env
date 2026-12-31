@@ -89,6 +89,7 @@ import {
     isMarketplaceAutoUpdateOff,
     writeMarketplaceAutoUpdate,
     installMarketplacePlugins,
+    carryReplacedPluginOptions,
     modsFrameworkPluginSpecs,
     removeRetiredMarketplacePlugins,
     replacedSpecsToRemove,
@@ -185,6 +186,7 @@ import {
     runWithInstallTransaction,
 } from './install-transaction.mjs';
 import { findShadowingGlobalInstall, shadowingGlobalAdvice } from './global-install-shadow.mjs';
+import { holdInstallLock } from './install-lock.mjs';
 import { ALLOW_DOWNGRADE_FLAG, olderPackageRefusal } from './older-package-refusal.mjs';
 import {
     addReviewRecorderToProfiles,
@@ -3186,6 +3188,7 @@ function runFullInstallPrunes(
  * @returns {void}
  */
 function install(selectedGroups, options = {}) {
+    holdInstallLock(CLAUDE_HOME);
     const refusal = options.isDowngradeAllowed
         ? null
         : olderPackageRefusal({
@@ -3667,9 +3670,11 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         });
         summary.modsFrameworkPlugins = modsFrameworkPlugins;
         printPluginHostOutcomes(allModsFrameworkPluginSpecs, modsFrameworkPlugins);
-        summary.replacedPlugins = removeAndReportRetiredPlugins(replacedSpecsToRemove(
+        const allReplacedSpecs = replacedSpecsToRemove(
             ALL_REPLACED_PLUGIN_SPECS, allModsFrameworkPluginSpecs, modsFrameworkPlugins,
-        ));
+        );
+        carryReplacedPluginOptions(CLAUDE_HOME, allReplacedSpecs);
+        summary.replacedPlugins = removeAndReportRetiredPlugins(allReplacedSpecs);
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
         const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
@@ -4422,6 +4427,7 @@ function executeUninstallPlan(plan, helpers = {}) {
  */
 function uninstall() {
     console.log(`\nUninstalling ${PACKAGE_NAME}...\n`);
+    if (existsSync(CLAUDE_HOME)) holdInstallLock(CLAUDE_HOME);
     let plan;
     try {
         plan = resolveUninstallPlan(true);
