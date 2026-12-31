@@ -138,6 +138,8 @@ def test_should_allow_the_stop_and_carry_one_note_to_the_next_prompt(
         (EXPLANATION_REPLY, [prompt_record("What failed and why?")], ""),
         (EXPLANATION_REPLY, [prompt_record("hey, why did it fail?")], ""),
         (EXPLANATION_REPLY, [prompt_record("I want to know why the build broke")], ""),
+        (EXPLANATION_REPLY, [prompt_record("any idea why this is slow")], ""),
+        (EXPLANATION_REPLY, [prompt_record("hey, why does the push\nfail on this branch?")], ""),
         (EXPLANATION_REPLY, [prompt_record("give me a detailed explanation, please")], ""),
         (EXPLANATION_REPLY, [prompt_record("send an explanation of the retry logic")], ""),
         (EXPLANATION_REPLY, [prompt_record("I need an explanation")], ""),
