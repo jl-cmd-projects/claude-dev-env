@@ -16,13 +16,11 @@
  *     writeFileAtomically(settingsPath, JSON.stringify(settings, null, 4) + '\n')
  */
 
-import { randomBytes } from 'node:crypto';
 import { chmodSync, lstatSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { renameSyncRetryingWhileBusy } from './git_hooks_installer.mjs';
+import { renameSyncRetryingWhileBusy, uniqueTemporaryPath } from './git_hooks_installer.mjs';
 
-const TEMPORARY_NAME_RANDOM_BYTE_COUNT = 6;
 const PERMISSION_BITS_MASK = 0o7777;
 const STALE_TEMPORARY_FILE_AGE_MS = 10 * 60 * 1000;
 const REGULAR_EXPRESSION_SPECIAL_CHARACTERS = /[.*+?^${}()|[\]\\]/g;
@@ -35,7 +33,7 @@ const MAXIMUM_LINK_COUNT = 40;
  * @param {number} processId The process id a temporary file name carries.
  * @returns {boolean} True when the process exists, or exists and belongs to another user.
  */
-function processIsRunning(processId) {
+export function processIsRunning(processId) {
     try {
         process.kill(processId, 0);
         return true;
@@ -131,10 +129,7 @@ export function writeFileAtomically(targetPath, contents) {
     const writeTargetPath = resolveWriteTargetPath(targetPath);
     removeStaleTemporaryFiles(writeTargetPath);
     const priorStats = statSync(writeTargetPath, { throwIfNoEntry: false });
-    const temporaryPath = join(
-        dirname(writeTargetPath),
-        `.${basename(writeTargetPath)}.${process.pid}.${randomBytes(TEMPORARY_NAME_RANDOM_BYTE_COUNT).toString('hex')}.tmp`,
-    );
+    const temporaryPath = uniqueTemporaryPath(writeTargetPath);
     try {
         writeFileSync(temporaryPath, contents, { flag: 'wx' });
         if (priorStats) {

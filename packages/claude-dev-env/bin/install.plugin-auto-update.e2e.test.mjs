@@ -18,7 +18,7 @@ const OLD_SPARSE_SOURCE = { ...CURRENT_SOURCE, sparsePaths: ['.claude-plugin', '
 
 /**
  * A `claude` that refuses to add a store recorded with an older source, and drops the store's entry and
- * the saved options of its plugins on remove.
+ * the saved options of its plugins on remove, and a plugin's saved options on uninstall.
  */
 function rebuildingClaude(settingsPath, canAddAgain) {
     return `
@@ -28,6 +28,10 @@ const [, area, verb, target] = process.argv.slice(2);
 const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
 const stores = settings.extraKnownMarketplaces;
 const save = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 4));
+if (area === 'uninstall') {
+    delete settings.pluginConfigs[verb];
+    save();
+}
 if (area === 'marketplace' && verb === 'remove') {
     delete stores[target];
     for (const eachIdentifier of Object.keys(settings.pluginConfigs ?? {})) {
@@ -47,7 +51,7 @@ if (area === 'marketplace' && verb === 'add' && target.includes('claude-dev-env'
 `;
 }
 
-function homeWithSettings(context) {
+function homeWithSettings(context, extraEnvironment = {}) {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-plugin-auto-update-'));
     context.after(() => rmSync(homeDirectory, { recursive: true, force: true }));
     const claudeHome = join(homeDirectory, '.claude');
@@ -89,6 +93,7 @@ function homeWithSettings(context) {
                 CDE_INSTALL_SECURITY_GUIDANCE: '0',
                 CDE_INSTALL_IBELICK_SKILLS: '0',
                 CDE_INSTALL_SESSION_STRIP: '1',
+                ...extraEnvironment,
             },
         });
         assert.equal(installerRun.status, 0, installerRun.stderr);
@@ -175,4 +180,28 @@ test('install without the session strip leaves plugin updates as they were', (co
 
     assert.doesNotMatch(home.runInstaller('--no-session-strip'), /plugin auto-update/);
     assert.deepEqual(home.readSettings().extraKnownMarketplaces, { other: OTHER_MARKETPLACE });
+});
+
+test('options of replaced plugin copies move to the replacement, newest first, unless it has its own', (context) => {
+    const home = homeWithSettings(context, {
+        CDE_INSTALL_USAGE_WRAPUP: '1', CDE_INSTALL_SUBAGENT_MODELS: '1', CDE_INSTALL_SESSION_STRIP: '0',
+    });
+    const configsByOldCopy = {
+        'subagent-models@claude-dev-env': { options: { effort: 'low' } },
+        'subagent-models@claude-mods-framework': { options: { fable: 'on', effort: 'high' } },
+        'usage-wrapup@claude-dev-env': { options: { minutes: 1 } },
+    };
+    const ownConfigs = { 'usage-wrapup@mod-deck': { options: { minutes: 9 } } };
+    home.writeSettings({ pluginConfigs: { ...configsByOldCopy, ...ownConfigs } });
+    mkdirSync(join(home.claudeHome, 'plugins'));
+    writeFileSync(join(home.claudeHome, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        plugins: Object.fromEntries(Object.keys(configsByOldCopy).map(eachCopy => [eachCopy, [{ scope: 'user' }]])),
+    }));
+    home.useClaudeStandIn(rebuildingClaude(join(home.claudeHome, 'settings.json'), true));
+
+    assert.match(home.runInstaller(), /Retired plugin uninstalled: subagent-models@claude-dev-env/);
+
+    assert.deepEqual(home.readSettings().pluginConfigs, {
+        ...ownConfigs, 'subagent-models@mod-deck': configsByOldCopy['subagent-models@claude-mods-framework'],
+    });
 });

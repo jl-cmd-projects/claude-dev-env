@@ -741,6 +741,25 @@ function restorePluginConfigs(settingsPath, savedConfigs) {
     writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
 }
 
+/**
+ * Give each replacement the saved options of the old copy it replaces, before the removal drops them.
+ *
+ * The newest old copy wins, and a replacement that has options keeps its own.
+ *
+ * @param {string} claudeRoot The Claude home, which holds the settings file.
+ * @param {ReadonlyArray<{name: string, pluginIdentifier: string}>} allReplacedSpecs The old copies, oldest first.
+ * @returns {void}
+ */
+export function carryReplacedPluginOptions(claudeRoot, allReplacedSpecs) {
+    const settingsPath = join(claudeRoot, SETTINGS_FILE_NAME);
+    const savedConfigs = loadClaudeSettingsObject(settingsPath).pluginConfigs ?? {};
+    restorePluginConfigs(settingsPath, Object.fromEntries(
+        allReplacedSpecs
+            .filter(eachSpec => Object.hasOwn(savedConfigs, eachSpec.pluginIdentifier))
+            .map(eachSpec => [`${eachSpec.name}@${MODS_FRAMEWORK_MARKETPLACE_NAME}`, savedConfigs[eachSpec.pluginIdentifier]]),
+    ));
+}
+
 function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, environment, runCommand) {
     if (allSyncedSpecs.length === 0) return;
     keepPluginOptions(homeDirectory, () => removeRetiredMarketplacePlugins(
