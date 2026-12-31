@@ -185,7 +185,7 @@ class TestReadOauthAccessToken:
         with caplog.at_level(logging.WARNING):
             resolver.read_oauth_access_token(credentials_path, now)
         assert [each_record.getMessage() for each_record in caplog.records] == [
-            f"stored access token at {credentials_path} is expired; probe unavailable"
+            f"stored access token at {credentials_path} is expired"
         ]
 
     def should_not_warn_when_credential_file_missing(

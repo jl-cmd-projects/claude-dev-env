@@ -32,16 +32,8 @@ from pathlib import Path
 import pytest
 
 BROKER_SCRIPT = Path(__file__).resolve().parent / "account_broker.py"
-LIVE_HOME = Path.home()
-ALL_LIVE_ACCOUNT_FOLDER_NAMES = (
-    ".claude",
-    ".codex",
-    ".codex-profiles",
-    ".claude-profiles",
-)
 ALL_ROSTER_NAMES = ("team-mel", "team-jon", "personal", "editor")
 ALL_HOME_FOLDER_NAMES = ("team-mel", "team-jon", "codex-3", "editor")
-ALL_CODEX_FILE_NAMES = ("codex", "codex.exe", "codex.cmd", "codex.bat")
 ALL_CLEARED_VARIABLES = (
     "CODEX_ACCOUNT_PROFILES",
     "CODEX_WEEKLY_FLOOR_DISABLED",
@@ -111,6 +103,7 @@ class PoolWorld:
         self.profiles_root = self.home / ".codex-profiles"
         self.pool_state = root / "pool-state"
         self.bin_directory = root / "standin-bin"
+        self.search_path = ""
         self.readings_directory = root / "published-readings"
         self.roster_path = self.profiles_root / "account-launchers.json"
         self.broker_state_path = self.home / ".claude" / "account-broker" / "state.json"
@@ -157,18 +150,6 @@ class PoolWorld:
             return 0
         return len(read_log.read_text(encoding="utf-8").splitlines())
 
-    def search_path(self) -> str:
-        all_path_folders = [
-            each_folder
-            for each_folder in os.environ.get("PATH", "").split(os.pathsep)
-            if each_folder
-            and not any(
-                (Path(each_folder) / each_name).is_file()
-                for each_name in ALL_CODEX_FILE_NAMES
-            )
-        ]
-        return os.pathsep.join([str(self.bin_directory), *all_path_folders])
-
     def environment(self, **all_overrides: str) -> dict[str, str]:
         environment = {
             each_name: each_value
@@ -185,7 +166,7 @@ class PoolWorld:
                 "CODEX_POOL_STATE_DIR": str(self.pool_state),
                 "CLAUDE_USAGE_READINGS_DIR": str(self.readings_directory),
                 "PYTHONDONTWRITEBYTECODE": "1",
-                "PATH": self.search_path(),
+                "PATH": self.search_path,
             }
         )
         environment.update(all_overrides)
@@ -268,33 +249,11 @@ class PoolWorld:
         self.broker_state_path.write_text(json.dumps(state), encoding="utf-8")
 
 
-def _refuse_live_path(candidate: Path) -> None:
-    for each_folder_name in ALL_LIVE_ACCOUNT_FOLDER_NAMES:
-        live_folder = (LIVE_HOME / each_folder_name).resolve()
-        if candidate.resolve().is_relative_to(live_folder):
-            pytest.fail(f"test path {candidate} sits inside the live {live_folder}")
-
-
-def _write_standin_codex(bin_directory: Path) -> None:
-    bin_directory.mkdir(parents=True)
-    script_path = bin_directory / "standin_codex.py"
-    script_path.write_text(STANDIN_CODEX_SOURCE, encoding="utf-8")
-    if sys.platform == "win32":
-        (bin_directory / "codex.cmd").write_text(
-            f'@"{sys.executable}" "{script_path}" %*\r\n', encoding="utf-8"
-        )
-        return
-    launcher = bin_directory / "codex"
-    launcher.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" "{script_path}" "$@"\n', encoding="utf-8"
-    )
-    launcher.chmod(0o755)
-
-
 @pytest.fixture
-def world(tmp_path: Path, create_directory_link: Callable[..., None]) -> PoolWorld:
-    pool_world = PoolWorld(tmp_path / "pool-world", int(time.time()))
-    _refuse_live_path(pool_world.root)
+def world(
+    account_test_folder: Path, create_directory_link: Callable[..., None], install_standin_program: Callable[..., str]
+) -> PoolWorld:
+    pool_world = PoolWorld(account_test_folder / "pool-world", int(time.time()))
     for each_folder_name in ALL_HOME_FOLDER_NAMES:
         pool_world.home_of(each_folder_name).mkdir(parents=True)
     create_directory_link(
@@ -305,8 +264,8 @@ def world(tmp_path: Path, create_directory_link: Callable[..., None]) -> PoolWor
         json.dumps(list(ALL_ROSTER_NAMES), indent=2) + "\n", encoding="utf-8"
     )
     pool_world.readings_directory.mkdir(parents=True)
-    _write_standin_codex(pool_world.bin_directory)
-    found_codex = shutil.which("codex", path=pool_world.search_path())
+    pool_world.search_path = install_standin_program(pool_world.bin_directory, "codex", STANDIN_CODEX_SOURCE)
+    found_codex = shutil.which("codex", path=pool_world.search_path)
     if found_codex is None or Path(found_codex).parent != pool_world.bin_directory:
         pytest.fail(
             f"the stand-in codex is not the first codex on the test PATH: {found_codex}"
