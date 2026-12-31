@@ -519,7 +519,7 @@ FOLLOW_UP_STEP_TEMPLATE = (
 )
 COMMENT_STEP = (
     "post each of these findings as a review comment on this pull request, answer each one in its "
-    "thread with a fix or a short reason, and record this pass again with "
+    "thread with a short reason, and record this pass again with "
     "--filed <link to one of those comments>"
 )
 ROUND_CAP_NOTE = (
