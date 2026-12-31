@@ -14,6 +14,8 @@ from pathlib import Path
 import merge_review_receipt
 import pytest
 
+from blocking.merge_review_gate_parts import receipts
+
 HEAD = "abc1234def5678abc1234def5678abc1234def56"
 RULINGS_LINK = "https://github.com/acme/tools/pull/12#issuecomment-1"
 FOLLOW_UP_LINK = "https://github.com/acme/tools/pull/40"
@@ -1486,6 +1488,33 @@ def test_should_refuse_a_filed_link_github_does_not_serve_as_that_follow_up(
         )
     assert "is not a follow-up pull request GitHub serves in acme/tools" in capsys.readouterr().err
     assert _stored_receipt(receipt_folder)["pass"] == 3
+
+
+@pytest.mark.parametrize(
+    ("comment_link", "api_path"),
+    [
+        ("https://github.com/acme/tools/pull/12#discussion_r9", "repos/acme/tools/pulls/comments/9"),
+        ("https://github.com/acme/tools/pull/12#issuecomment-9", "repos/acme/tools/issues/comments/9"),
+    ],
+)
+def test_should_file_only_a_finding_comment_github_serves_in_a_preset_repository(
+    comment_link: str,
+    api_path: str,
+    gh_issues: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    _record_passes_with_findings(3)
+    all_arguments = ["acme/tools", "12", HEAD, "2", "--filed", comment_link]
+    with pytest.raises(SystemExit):
+        merge_review_receipt.main(all_arguments, StringIO())
+    assert "is not a finding comment GitHub serves" in capsys.readouterr().err
+    gh_issues[api_path] = {"html_url": comment_link}
+    _serve_issues(gh_issues)
+    verdict_stream = StringIO()
+    assert merge_review_receipt.main(all_arguments, verdict_stream) == 0
+    assert verdict_stream.getvalue().startswith("FILED acme/tools#12")
 
 
 @pytest.mark.parametrize(

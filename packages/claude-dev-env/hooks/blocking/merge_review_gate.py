@@ -144,8 +144,8 @@ from hooks_constants.merge_review_gate_constants import (
     NAMED_BASE_TEMPLATE,
     NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE,
     NO_CLEAN_REVIEW_REASON_TEMPLATE,
+    COMMENT_STEP,
     FOLLOW_UP_STEP_TEMPLATE,
-    ISSUE_STEP,
     NUMBER_FIELD,
     OPTION_WITH_VALUE_PATTERN,
     OWNER_FIELD,
@@ -266,7 +266,7 @@ def open_deny_reason(request: OpenRequest) -> str | None:
 
 def _follow_up_step(owner: str, repo: str, number: int) -> str:
     if not is_round_capped(owner, repo):
-        return ISSUE_STEP
+        return COMMENT_STEP
     return FOLLOW_UP_STEP_TEMPLATE.format(number=number, target=f"under number {number}")
 
 

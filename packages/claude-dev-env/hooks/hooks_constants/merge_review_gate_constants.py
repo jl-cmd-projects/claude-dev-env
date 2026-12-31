@@ -324,8 +324,16 @@ RULINGS_LINK_PATTERN = re.compile(
     r"#issuecomment-\d+"
 )
 FILED_LINK_PATTERN = re.compile(
-    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?P<kind>issues|pull)/(?P<number>\d+)"
+    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
 )
+FINDING_COMMENT_LINK_PATTERN = re.compile(
+    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
+    r"#(?P<kind>issuecomment-|discussion_r)(?P<comment>\d+)"
+)
+ALL_FINDING_COMMENT_API_PATH_TEMPLATES = {
+    "issuecomment-": "repos/{owner}/{repo}/issues/comments/{comment}",
+    "discussion_r": "repos/{owner}/{repo}/pulls/comments/{comment}",
+}
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(
     r"(?P<path>" + RULING_PATH_SEGMENT + r"(?:/" + RULING_PATH_SEGMENT + r")*):(?P<line>[1-9]\d*)"
@@ -341,7 +349,6 @@ GITHUB_API_HOST = "github.com"
 FILED_ISSUE_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/{number}"
 FILED_ISSUE_PAGE_KEY = "html_url"
 FILED_ISSUE_PULL_REQUEST_KEY = "pull_request"
-PULL_REQUEST_LINK_KIND = "pull"
 PULL_REQUEST_BODY_KEY = "body"
 PULL_REQUEST_STATE_KEY = "state"
 PULL_REQUEST_MERGED_AT_KEY = "merged_at"
@@ -510,7 +517,11 @@ FOLLOW_UP_STEP_TEMPLATE = (
     "fix these findings in a new follow-up pull request whose body says `Follow-up to #{number}`, "
     "and record this head {target} with `--filed <follow-up pull request url>`"
 )
-ISSUE_STEP = "file these findings in one issue and record this pass again with --filed <issue url>"
+COMMENT_STEP = (
+    "post each of these findings as a review comment on this pull request, answer each one in its "
+    "thread with a fix or a short reason, and record this pass again with "
+    "--filed <link to one of those comments>"
+)
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
     "findings are fixed in a new follow-up pull request. From round 4 on, record the pass again "

@@ -227,15 +227,17 @@ def test_should_put_only_pass_four_and_later_past_the_full_passes() -> None:
 @pytest.mark.parametrize(
     ("link", "is_expected_match"),
     [
-        ("https://github.com/Acme/Tools/issues/40", True),
-        ("https://github.com/acme/other/issues/40", False),
+        ("https://github.com/Acme/Tools/pull/40", True),
+        ("https://github.com/acme/tools/issues/40", False),
+        ("https://github.com/acme/other/pull/40", False),
         ("https://github.com/acme/tools/pull/40", True),
         ("https://github.com/acme/tools/issues/40#issuecomment-1", False),
-        ("https://github.com/acme/tools/issues/12", False),
+        ("https://github.com/acme/tools/pull/12", False),
+        ("https://github.com/acme/tools/pull/12#discussion_r9", False),
         (40, False),
     ],
 )
-def test_should_match_only_a_follow_up_or_issue_link_in_the_named_repository(
+def test_should_match_only_a_follow_up_link_in_the_named_repository(
     link: object, is_expected_match: bool
 ) -> None:
     assert is_filed_link_in(link, "acme", "tools", 12) is is_expected_match
