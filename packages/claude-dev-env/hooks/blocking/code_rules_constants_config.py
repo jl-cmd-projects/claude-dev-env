@@ -52,11 +52,17 @@ def _holds_a_number(value: ast.expr) -> bool:
     if (
         isinstance(value, ast.Call)
         and isinstance(value.func, ast.Attribute)
-        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join"}
+        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "compile"}
     ):
         return False
     if isinstance(value, ast.Subscript):
         return _holds_a_number(value.value)
+    if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp)) and isinstance(value.elt, ast.Name):
+        return any(
+            _holds_a_number(each_loop.iter)
+            for each_loop in value.generators
+            if isinstance(each_loop.target, ast.Name) and each_loop.target.id == value.elt.id
+        )
     if isinstance(value, ast.Constant):
         return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"int", "float", "Decimal"}:

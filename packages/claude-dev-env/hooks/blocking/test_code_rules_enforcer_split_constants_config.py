@@ -203,6 +203,7 @@ def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
         "{'build': 600}",
         "frozenset({8080, 9090})",
         "Decimal('0.99')",
+        "[port for port in (8080, 9090)]",
     ],
 )
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
@@ -221,6 +222,7 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "'a/b'.rsplit('/', maxsplit=1)[0]",
         "', '.join(['?'] * 5)",
         "tuple(name for name in ('ab', 'c') if len(name) > 1)",
+        "re.compile(r'abc', 0)",
     ])
 def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
