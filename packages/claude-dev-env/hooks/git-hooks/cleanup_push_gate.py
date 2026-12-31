@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from git_hooks_constants import (
@@ -353,7 +353,7 @@ def _pushed_branch_or_skip(
     all_git_prefix: tuple[str, ...] = (), all_environment: dict[str, str] | None = None,
 ) -> str | None:
     branch = (remote_ref or local_ref).removeprefix(LOCAL_BRANCH_REFERENCE_PREFIX)
-    if branch:
+    if branch and branch not in lean.ALL_CURRENT_BRANCH_NAMES:
         return branch
     _, current_branch = _run_git(repo_dir, list(ALL_GIT_CURRENT_BRANCH_QUERY), all_git_prefix)
     inferred_ref = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{current_branch}" if current_branch and current_branch != "HEAD" else ""
@@ -362,40 +362,14 @@ def _pushed_branch_or_skip(
     return current_branch
 
 
-def _added_lines(repo_dir: Path, all_git_prefix: tuple[str, ...], base: str, commit: str) -> int | None:
-    diff_code, diff_text = _run_git(repo_dir, [*ALL_GIT_DIFF_PREFIX, "--merge-base", base, commit], all_git_prefix)
-    return count_functional_added_lines(diff_text) if diff_code == 0 else None
-
-
-def _lean_refusal(
-    repo_dir: Path, commit_sha: str, merge_base: str, remote_name: str, branch: str,
-    added_lines: int, record_directory: Path, all_git_prefix: tuple[str, ...],
-) -> str:
-    """Return why the push needs a lean pass; a machine with no saved pass reads the pushed commits."""
-    _, common_directory = _run_git(repo_dir, list(lean.ALL_COMMON_DIRECTORY_QUERY), all_git_prefix)
-    branch_key = _branch_key(common_directory, branch)
-    pass_path = record_directory / lean.PASS_FILE_TEMPLATE.format(branch_key=branch_key)
-    count_lines = functools.partial(_added_lines, repo_dir, all_git_prefix, merge_base)
-    if pass_path.is_file():
-        pass_text = pass_path.read_text(encoding="utf-8")
-    else:
-        pass_format = lean.PUSHED_PASS_FORMAT_TEMPLATE.format(branch_key=branch_key)
-        pushed_range = lean.PUSHED_RANGE_TEMPLATE.format(base=merge_base, remote=remote_name, branch=branch)
-        _, pass_text = _run_git(repo_dir, ["log", "--reverse", pass_format, pushed_range], all_git_prefix)
-    reason = missing_pass_reason(pass_text, added_lines, count_lines)
-    return reason and lean.REFUSAL_MESSAGE.format(
-        current=added_lines, reason=reason, script=Path(__file__).resolve(), target=int(added_lines * lean.TARGET_SHARE),
-        repository=repo_dir.resolve(), base=merge_base, commit=commit_sha, branch_key=branch_key,
-    )
-
-
 def _evaluate_against_base(
-    repo_dir: Path, commit_sha: str, merge_base: str, remote_name: str, branch: str,
-    record_directory: Path, all_git_prefix: tuple[str, ...] = (),
+    repo_dir: Path, commit_sha: str, merge_base: str, record_directory: Path,
+    all_git_prefix: tuple[str, ...] = (),
 ) -> GateEvaluation:
-    added_lines = _added_lines(repo_dir, all_git_prefix, merge_base, commit_sha)
-    if added_lines is None:
+    diff_code, diff_text = _run_git(repo_dir, [*ALL_GIT_DIFF_PREFIX, merge_base, commit_sha], all_git_prefix)
+    if diff_code != 0:
         return GateEvaluation(False, 0, "", "", merge_base, "git diff failed while checking cleanup gate")
+    added_lines = count_functional_added_lines(diff_text)
     required_tier = required_tier_for_lines(added_lines)
     if required_tier is None:
         return GateEvaluation(True, added_lines, "", "", merge_base)
@@ -404,12 +378,41 @@ def _evaluate_against_base(
         return GateEvaluation(False, added_lines, required_tier, "", merge_base, "could not resolve commit tree SHA")
     valid, record_error = _find_matching_record(repo_dir, merge_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
     if valid:
-        lean_reason = "" if required_tier == MODE_TARGETED else _lean_refusal(
-            repo_dir, commit_sha, merge_base, remote_name, branch, added_lines, record_directory, all_git_prefix
-        )
-        return GateEvaluation(not lean_reason, added_lines, required_tier, tip_tree, merge_base, lean_reason)
+        return GateEvaluation(True, added_lines, required_tier, tip_tree, merge_base)
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
+
+
+def _lean_refusal(
+    repo_dir: Path, commit_sha: str, remote_name: str, branch: str,
+    evaluation: GateEvaluation, record_directory: Path, all_git_prefix: tuple[str, ...],
+) -> str:
+    """Return the prompt for the lean pass this push needs; a commit that merged or is unknown counts 0 lines."""
+    ask_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
+    base, added_lines = evaluation.base_commit, evaluation.functional_added_lines
+
+    @functools.cache
+    def count_lines(commit: str) -> int:
+        if commit == commit_sha:
+            return added_lines
+        _, merged = ask_git(["merge-tree", "--write-tree", base, commit])
+        all_sides = [base, merged.partition("\n")[0]] if merged else ["--merge-base", base, commit]
+        _, diff_text = ask_git([*ALL_GIT_DIFF_PREFIX, *all_sides])
+        return count_functional_added_lines(diff_text)
+
+    _, common_directory = ask_git(list(lean.ALL_COMMON_DIRECTORY_QUERY))
+    branch_key = _branch_key(common_directory, branch)
+    pass_path = record_directory / f"{branch_key}.passes"
+    if pass_path.is_file():
+        pass_text = pass_path.read_text(encoding="utf-8")
+    else:
+        all_names = {"remote": remote_name, "branch": branch, "base": base, "branch_key": branch_key}
+        _, pass_text = ask_git([each_word.format_map(all_names) for each_word in lean.ALL_PUSHED_PASSES_QUERY])
+    reason = missing_pass_reason(pass_text, added_lines, count_lines)
+    return reason and lean.REFUSAL_MESSAGE.format(
+        current=added_lines, reason=reason, script=Path(__file__).resolve(), target=int(added_lines * lean.TARGET_SHARE),
+        repository=repo_dir.resolve(), base=base, commit=commit_sha, branch_key=branch_key,
+    )
 
 
 def _emit_if_denied(evaluation: GateEvaluation) -> int:
@@ -440,7 +443,11 @@ def _evaluate_target(
     base_code, merge_base = _run_git(repo_dir, ["merge-base", base_ref, commit_sha], all_git_prefix)
     if base_code != 0 or not merge_base:
         return GateEvaluation(True, 0, "", "", "")
-    return _evaluate_against_base(repo_dir, commit_sha, merge_base, remote_name, pushed_branch, resolved_dir, all_git_prefix)
+    evaluation = _evaluate_against_base(repo_dir, commit_sha, merge_base, resolved_dir, all_git_prefix)
+    if not evaluation.allowed or evaluation.required_tier != MODE_FULL:
+        return evaluation
+    reason = _lean_refusal(repo_dir, commit_sha, remote_name, pushed_branch, evaluation, resolved_dir, all_git_prefix)
+    return replace(evaluation, allowed=not reason, reason=reason)
 
 
 def evaluate_commit(
@@ -603,21 +610,13 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _record_pass_command(line: str) -> int:
-    if os.environ.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE:
-        sys.stderr.write(lean.AGENT_ONLY_MESSAGE)
-        return 1
-    if record_pass(line, default_record_directory()):
-        return 0
-    sys.stderr.write(lean.NOT_A_PASS_MESSAGE)
-    return 1
-
-
 def main(all_argv: list[str] | None = None) -> int:
     """Entry point for CLI invocations."""
     args = build_parser().parse_args(all_argv)
     if args.command == lean.RECORD_PASS_SUBCOMMAND:
-        return _record_pass_command(args.line)
+        if os.environ.get(AGENT_SESSION_ENVIRONMENT_VARIABLE) == AGENT_SESSION_VALUE:
+            sys.exit(lean.AGENT_ONLY_MESSAGE)
+        return 0 if record_pass(args.line) else sys.exit(lean.NOT_A_PASS_MESSAGE)
     return _check_command(args) if args.command == SUBCOMMAND_CHECK else _write_record_command(args)
 
 
