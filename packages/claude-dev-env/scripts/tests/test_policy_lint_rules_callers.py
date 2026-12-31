@@ -167,3 +167,14 @@ def test_should_report_a_new_module_only_an_uncalled_new_script_imports(
     all_documents = (_added(_NEW_SCRIPT, text=script_text), _added(constants_path))
 
     assert len(_messages(tmp_path, all_documents)) == 2
+
+
+def test_should_still_report_a_script_the_followup_ledger_names(tmp_path: Path) -> None:
+    _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
+    _write(
+        tmp_path,
+        ".claude/followups/4f86b3451e7e4134.json",
+        '{"finding": "lonely_watcher.py has no caller"}\n',
+    )
+
+    assert len(_messages(tmp_path, (_added(_NEW_SCRIPT),))) == 1
