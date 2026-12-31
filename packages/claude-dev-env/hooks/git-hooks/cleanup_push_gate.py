@@ -379,13 +379,14 @@ def _evaluate_against_base(
     added_lines = count_functional_added_lines(diff_text)
     required_tier = required_tier_for_lines(added_lines)
     if required_tier is None:
-        return GateEvaluation(True, added_lines, "", "", merge_base)
+        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix)
+        return GateEvaluation(not reason, added_lines, "", "", merge_base, reason)
     tree_code, tip_tree = _run_git(repo_dir, [*ALL_GIT_VERIFY_PREFIX, f"{commit_sha}^{{tree}}"], all_git_prefix)
     if tree_code != 0 or not tip_tree:
         return GateEvaluation(False, added_lines, required_tier, "", merge_base, "could not resolve commit tree SHA")
     valid, record_error = _find_matching_record(repo_dir, merge_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
     if valid:
-        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix) if required_tier == MODE_FULL else ""
+        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix)
         return GateEvaluation(not reason, added_lines, required_tier, tip_tree, merge_base, reason)
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
@@ -406,7 +407,8 @@ def _lean_refusal(repo_dir: Path, base: str, commit_sha: str, added_lines: int, 
 
     resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
     try:
-        reason = missing_pass_reason(ask_git, resolve_commit, count_lines, base, commit_sha)
+        is_large = required_tier_for_lines(added_lines) == MODE_FULL
+        reason = missing_pass_reason(ask_git, resolve_commit, count_lines, base, commit_sha, is_large)
     except OSError as git_error:
         return lean.GIT_FAILED_MESSAGE.format(detail=git_error)
     return reason and lean.REFUSAL_MESSAGE.format(

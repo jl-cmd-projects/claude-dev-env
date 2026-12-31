@@ -56,20 +56,24 @@ def missing_pass_reason(
     count_lines: Callable[[str], int],
     base: str,
     commit: str,
+    is_large: bool,
 ) -> str:
-    """Return why the branch needs another lean pass, or an empty string."""
+    """Return why the branch needs another lean pass, or an empty string.
+
+    Only a large branch has to start, or to start over after it grew. Once a pass ran, the loop goes on at any size.
+    """
 
     def count_before(start_commit: str, typed_lines: str) -> int:
         return count_lines(start_commit) if resolve_commit(start_commit) else int(typed_lines)
 
     all_passes = _trusted_passes(ask_git, base, commit)
     if not all_passes:
-        return lean.NO_PASS_REASON
+        return lean.NO_PASS_REASON if is_large else ""
     current = count_lines(commit)
     pass_commit, start_commit, typed_lines, seconds_before, seconds_after = all_passes[-1]
     after = count_lines(pass_commit)
     if current > _growth_limit(after):
-        return f"It has grown from {after} to {current} lines since the last lean pass."
+        return f"It has grown from {after} to {current} lines since the last lean pass." if is_large else ""
     if len(all_passes) == lean.PASS_LIMIT and all(
         next_commit == each_commit or count_before(next_start, next_typed) <= _growth_limit(count_lines(each_commit))
         for (each_commit, *_), (next_commit, next_start, next_typed, *_) in itertools.pairwise(all_passes)
