@@ -30,8 +30,9 @@ The loop runs
 three full passes with fixes. When pass 4 or a later one still reports
 findings, a new follow-up pull request fixes them, and the pass is recorded with
 its link. Its body says ``Follow-up to #12``. A repository on the preset list
-posts each finding as a comment on the pull request and gives the link of one of
-them. No repository files an issue. Findings the pass rules out are left out::
+lists the findings in one conversation comment that names the reviewed commit and
+says they need no reply, and gives its link. No repository files an issue.
+Findings the pass rules out are left out::
 
     python3 merge_review_receipt.py owner/name 12 aaa9999 3 --ruled-out 1 --rulings <url> --filed <pull request url>
         -> FILED owner/name#12 aaa9999 (2 findings filed: <pull request url>)
@@ -113,7 +114,6 @@ from blocking.merge_review_gate_parts.receipts import (
 from hooks_constants.followup_pr_dedupe_constants import FOLLOWUP_PARENT_PATTERN
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
-    ALL_FINDING_COMMENT_API_PATH_TEMPLATES,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
     ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_OWN_COMMITS_ARGUMENTS,
@@ -131,8 +131,9 @@ from hooks_constants.merge_review_gate_constants import (
     FILED_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
     FILED_ISSUE_PULL_REQUEST_KEY,
-    FINDING_COMMENT_COMMIT_KEY,
-    FINDING_COMMENT_LINK_PATTERN,
+    FINDINGS_COMMENT_API_PATH_TEMPLATE,
+    FINDINGS_COMMENT_LINK_PATTERN,
+    FINDINGS_COMMENT_NOTICE,
     FOLLOW_UP_STEP_TEMPLATE,
     OPEN_PULL_REQUEST_STATE,
     PULL_REQUEST_BODY_KEY,
@@ -1414,7 +1415,7 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         default="",
         help=(
             "Link to the follow-up pull request that fixes the findings this pass left open, or "
-            f"to one finding comment on this pull request in a repository on the preset list. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
+            f"to the conversation comment that lists them in a repository on the preset list. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
             f"{FULL_REVIEW_PASS_COUNT} full passes with fixes."
         ),
     )
@@ -1465,7 +1466,7 @@ def _checked_filed_link(
         return filed
     owner, repo = parsed.slug.split("/", 1)
     is_follow_up_repository = is_round_capped(owner, repo)
-    link_name = "a follow-up pull request" if is_follow_up_repository else "a finding comment"
+    link_name = "a follow-up pull request" if is_follow_up_repository else "a findings comment"
     if not is_filed_link_in(filed, owner, repo, parsed.number):
         link_place = (
             f"in {parsed.slug}, and not this pull request's own number"
@@ -1485,7 +1486,7 @@ def _checked_filed_link(
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
-            else f" that was posted on commit {parsed.head} or names it"
+            else f" that names commit {parsed.head} in full and says the notes {FINDINGS_COMMENT_NOTICE}"
         )
         parser.error(
             f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: "
@@ -1497,19 +1498,18 @@ def _checked_filed_link(
 def _is_served_filing(
     link: str, owner: str, repo: str, parent_number: int, head: str
 ) -> bool:
-    """Return whether GitHub serves the link as this pull request's follow-up or finding comment.
+    """Return whether GitHub serves the link as this pull request's follow-up or findings comment.
 
     GitHub must give the same page in this same repository. A follow-up pull
     request must be open or merged, and its body must name the parent. A
-    finding comment must belong to the reviewed head::
+    findings comment must name the reviewed head and say it needs no reply::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        comment discussion_r9, posted on the head         -> served
-        comment discussion_r9, posted on an older commit  -> not served
-        comment issuecomment-9, body names the head       -> served
-        comment issuecomment-9, body names no head        -> not served
+        comment names the head, "need no reply"           -> served
+        comment names the head, no such notice            -> not served
+        comment names an older commit                     -> not served
         number 40 is an issue                             -> not served
         GitHub answers with acme/elsewhere, or not at all -> not served
 
@@ -1523,14 +1523,14 @@ def _is_served_filing(
     Returns:
         True when the GitHub API answers with that same follow-up or comment.
     """
-    comment_match = FINDING_COMMENT_LINK_PATTERN.fullmatch(link)
+    comment_match = FINDINGS_COMMENT_LINK_PATTERN.fullmatch(link)
     if comment_match is not None:
         served_comment = _github_answer(
-            ALL_FINDING_COMMENT_API_PATH_TEMPLATES[comment_match["kind"]].format(
+            FINDINGS_COMMENT_API_PATH_TEMPLATE.format(
                 owner=owner, repo=repo, comment=comment_match["comment"]
             )
         )
-        return _is_page_of(served_comment, link) and _is_comment_on_head(served_comment, head)
+        return _is_page_of(served_comment, link) and _is_findings_comment_on_head(served_comment, head)
     link_match = FILED_LINK_PATTERN.fullmatch(link)
     if link_match is None:
         return False
@@ -1553,14 +1553,11 @@ def _is_served_filing(
     )
 
 
-def _is_comment_on_head(served_comment: object, head: str) -> bool:
+def _is_findings_comment_on_head(served_comment: object, head: str) -> bool:
     if not isinstance(served_comment, dict):
         return False
-    posted_commit = served_comment.get(FINDING_COMMENT_COMMIT_KEY)
-    if posted_commit:
-        return same_commit(head, str(posted_commit))
-    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "")
-    return head.casefold() in comment_body.casefold()
+    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "").casefold()
+    return head.casefold() in comment_body and FINDINGS_COMMENT_NOTICE in comment_body
 
 
 def _is_page_of(served_page: object, link: str) -> bool:

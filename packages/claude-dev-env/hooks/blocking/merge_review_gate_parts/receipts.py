@@ -21,7 +21,7 @@ from advisory.owned_pr_review_loop import name_digest
 from hooks_constants.merge_review_gate_constants import (
     ALL_RECEIPT_DIRECTORY_SEGMENTS,
     FILED_LINK_PATTERN,
-    FINDING_COMMENT_LINK_PATTERN,
+    FINDINGS_COMMENT_LINK_PATTERN,
     FULL_REVIEW_PASS_COUNT,
     OPEN_HEAD_PATTERN,
     OPEN_RECEIPT_DIRECTORY_NAME,
@@ -152,8 +152,9 @@ def is_filed_link_in(link: object, owner: str, repo: str, number: int) -> bool:
         pull request 12, link .../acme/tools/pull/40                -> a follow-up pull request
         pull request 12, link .../acme/tools/pull/12                -> the pull request itself
         pull request 12, link .../acme/tools/issues/40              -> an issue
-        preset, pull request 12, link .../pull/12#discussion_r9     -> a finding comment
-        preset, pull request 12, link .../pull/40#discussion_r9     -> on another pull request
+        preset, pull request 12, link .../pull/12#issuecomment-9    -> the findings comment
+        preset, pull request 12, link .../pull/12#discussion_r9     -> an inline comment
+        preset, pull request 12, link .../pull/40#issuecomment-9    -> on another pull request
 
     Args:
         link: The link a receipt or a command gives.
@@ -165,7 +166,7 @@ def is_filed_link_in(link: object, owner: str, repo: str, number: int) -> bool:
         True for a link of the kind this repository uses.
     """
     is_follow_up_repository = is_round_capped(owner, repo)
-    link_pattern = FILED_LINK_PATTERN if is_follow_up_repository else FINDING_COMMENT_LINK_PATTERN
+    link_pattern = FILED_LINK_PATTERN if is_follow_up_repository else FINDINGS_COMMENT_LINK_PATTERN
     link_match = link_pattern.fullmatch(link) if isinstance(link, str) else None
     return (
         link_match is not None
@@ -181,9 +182,9 @@ def is_filed_receipt(
     """Return whether a recorded pass sent its findings to a follow-up after three full passes.
 
     The loop runs three full passes with fixes. Findings a later pass still
-    reports go to a follow-up pull request in the same repository, or stay
-    comments on the pull request in a repository on the preset list, and the
-    merge goes on::
+    reports go to a follow-up pull request in the same repository, or are
+    listed in one comment on the pull request in a repository on the preset
+    list, and the merge goes on::
 
         findings 2, pass 4, filed .../acme/tools/pull/40   -> filed
         findings 2, pass 4, filed .../acme/tools/issues/40 -> not filed, an issue

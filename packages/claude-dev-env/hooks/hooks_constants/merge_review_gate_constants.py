@@ -326,15 +326,12 @@ RULINGS_LINK_PATTERN = re.compile(
 FILED_LINK_PATTERN = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
 )
-FINDING_COMMENT_LINK_PATTERN = re.compile(
+FINDINGS_COMMENT_LINK_PATTERN = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
-    r"#(?P<kind>issuecomment-|discussion_r)(?P<comment>\d+)"
+    r"#issuecomment-(?P<comment>\d+)"
 )
-FINDING_COMMENT_COMMIT_KEY = "original_commit_id"
-ALL_FINDING_COMMENT_API_PATH_TEMPLATES = {
-    "issuecomment-": "repos/{owner}/{repo}/issues/comments/{comment}",
-    "discussion_r": "repos/{owner}/{repo}/pulls/comments/{comment}",
-}
+FINDINGS_COMMENT_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/comments/{comment}"
+FINDINGS_COMMENT_NOTICE = "need no reply"
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(
     r"(?P<path>" + RULING_PATH_SEGMENT + r"(?:/" + RULING_PATH_SEGMENT + r")*):(?P<line>[1-9]\d*)"
@@ -520,7 +517,8 @@ FOLLOW_UP_STEP_TEMPLATE = (
 )
 COMMENT_STEP = (
     "fix a security finding here, list every other finding in one conversation comment that "
-    "names this head in full, push no fix for those, and record this pass again with "
+    "names this head in full and says the notes need no reply, push no fix for those, and "
+    "record this pass again with "
     "--filed <link to that comment>"
 )
 ROUND_CAP_NOTE = (

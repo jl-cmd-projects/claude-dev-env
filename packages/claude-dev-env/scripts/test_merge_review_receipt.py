@@ -1490,44 +1490,33 @@ def test_should_refuse_a_filed_link_github_does_not_serve_as_that_follow_up(
     assert _stored_receipt(receipt_folder)["pass"] == 3
 
 
-@pytest.mark.parametrize(
-    ("comment_link", "api_path", "stale_fields", "head_fields"),
-    [
-        (
-            "https://github.com/acme/tools/pull/12#discussion_r9",
-            "repos/acme/tools/pulls/comments/9",
-            {"original_commit_id": "0" * 40, "body": HEAD},
-            {"original_commit_id": HEAD},
-        ),
-        (
-            "https://github.com/acme/tools/pull/12#issuecomment-9",
-            "repos/acme/tools/issues/comments/9",
-            {"body": "Thanks, looks good."},
-            {"body": f"Finding outside the diff, reviewed at {HEAD}."},
-        ),
-    ],
-)
-def test_should_file_only_a_finding_comment_on_the_reviewed_head_in_a_preset_repository(
-    comment_link: str,
-    api_path: str,
-    stale_fields: dict[str, object],
-    head_fields: dict[str, object],
+def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_repository(
     gh_issues: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    comment_link = "https://github.com/acme/tools/pull/12#issuecomment-9"
+    api_path = "repos/acme/tools/issues/comments/9"
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
     _record_passes_with_findings(3)
     all_arguments = ["acme/tools", "12", HEAD, "2", "--filed", comment_link]
-    for each_answer in (None, {"html_url": comment_link}, {"html_url": comment_link, **stale_fields}):
+    for each_answer in (
+        None,
+        {"html_url": comment_link},
+        {"html_url": comment_link, "body": f"These notes need no reply. Reviewed commit: {'0' * 40}"},
+        {"html_url": comment_link, "body": f"Looks good at {HEAD}."},
+    ):
         gh_issues[api_path] = each_answer
         _serve_issues(gh_issues)
         with pytest.raises(SystemExit):
             merge_review_receipt.main(all_arguments, StringIO())
         refusal = capsys.readouterr().err
-        assert "is not a finding comment GitHub serves" in refusal
-        assert f"posted on commit {HEAD} or names it" in refusal
-    gh_issues[api_path] = {"html_url": comment_link, **head_fields}
+        assert "is not a findings comment GitHub serves" in refusal
+        assert f"names commit {HEAD} in full" in refusal
+    gh_issues[api_path] = {
+        "html_url": comment_link,
+        "body": f"They need no reply. Reviewed commit: {HEAD}",
+    }
     _serve_issues(gh_issues)
     verdict_stream = StringIO()
     assert merge_review_receipt.main(all_arguments, verdict_stream) == 0
