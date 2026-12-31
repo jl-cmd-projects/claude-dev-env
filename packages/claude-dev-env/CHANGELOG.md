@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.5...claude-dev-env-v8.241.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **hooks:** skip Claude quota checks in the Antigravity Go bridge ([#3463](https://github.com/jl-cmd-projects/claude-dev-env/issues/3463)) ([bf61e22](https://github.com/jl-cmd-projects/claude-dev-env/commit/bf61e223e6f667f290111d6a9b9dbd7a4e7a3c40))
+
 ## [8.241.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.4...claude-dev-env-v8.241.5) (2026-12-31)
 
 
