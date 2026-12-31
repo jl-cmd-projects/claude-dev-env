@@ -72,8 +72,8 @@ def missing_pass_reason(
     current = count_lines(commit)
     pass_commit, start_commit, typed_lines, seconds_before, seconds_after = all_passes[-1]
     after = count_lines(pass_commit)
-    if current > _growth_limit(after):
-        return f"It has grown from {after} to {current} lines since the last lean pass." if is_large else ""
+    if is_large and current > _growth_limit(after):
+        return f"It has grown from {after} to {current} lines since the last lean pass."
     if len(all_passes) == lean.PASS_LIMIT and all(
         next_commit == each_commit or count_before(next_start, next_typed) <= _growth_limit(count_lines(each_commit))
         for (each_commit, *_), (next_commit, next_start, next_typed, *_) in itertools.pairwise(all_passes)

@@ -170,8 +170,9 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path
 def test_the_loop_goes_on_below_the_size_that_starts_it(repo_dir: Path, tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, (
         (90, "", ""), (150, "", ""), (300, "", "No agent"),
-        (190, "none", "from 300 to 190 lines"), (90, "none", "from 190 to 90 lines"), (88, "none", ""),
-        (150, "", ""), (210, "", "grown from 88 to 210 lines"),
+        (190, "none", "from 300 to 190 lines"), (90, "none", "from 190 to 90 lines"),
+        (160, "", "from 190 to 90 lines"), (88, "none", "from 160 to 88 lines"), (87, "none", ""),
+        (150, "", ""), (210, "", "grown from 87 to 210 lines"),
         (0, "none", "from 210 to 0 lines"), (0, "none", ""),
     ))
 

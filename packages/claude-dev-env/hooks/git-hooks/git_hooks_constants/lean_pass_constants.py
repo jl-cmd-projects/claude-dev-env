@@ -38,7 +38,7 @@ Repository: {repository}
 Branch: the one that ends at {commit}. When another one is checked out there, work in a git worktree of this branch.
 Diff: git diff {base} {commit}
 Every message costs time and writing costs most, so send about five:
-1. One message: read every changed file in parallel calls, git grep who else uses them, and start the main command in the background with its output saved.
+1. One message: read every changed file with the Read tool in parallel calls (hooks can refuse to write a file read another way), git grep who else uses them, and start the main command in the background with its output saved.
 2. In short notes, without exploring further: list each way in (command, workflow, page, caller on the base branch) and everything the request names. Delete what neither needs: modules, options and fields only their own tests use, and code the repository already has. Where types, records or files hold the same facts, keep one. Read each input once, start each process once, and replace fixed waits.
 3. One message, in parallel calls: remove what goes, and write each file that remains whole, once, with the file tools (hooks can refuse a file written from the shell). One file per job. Test through the ways in, in tables, and keep each behavior the tests check.
 4. One message, all at the same time: the tests of this change, the formatter, the linter, and the main command again to compare its output and time. Leave the type check to the commit when a commit hook runs it.
@@ -49,6 +49,7 @@ Suggested route: the five messages above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
+When refused tools or the clock kept you from the redesign, commit what passes, leave out both lines that name the pass, and say what stopped you.
 Do not push. List any behavior you removed, then end your reply with this line:
 LEAN-PASS {commit}
 """
