@@ -561,8 +561,16 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 				effectiveCwd = req.Cwd
 			}
 			agEnv := make(map[string]string, len(req.Env)+1)
-			for k, v := range req.Env {
-				agEnv[k] = v
+			if len(req.Env) > 0 {
+				for k, v := range req.Env {
+					agEnv[k] = v
+				}
+			} else {
+				for _, entry := range os.Environ() {
+					if eq := strings.IndexByte(entry, '='); eq > 0 {
+						agEnv[entry[:eq]] = entry[eq+1:]
+					}
+				}
 			}
 			agEnv["ANTIGRAVITY_HOOK_BRIDGE"] = "1"
 			r := &dispatch.Runner{

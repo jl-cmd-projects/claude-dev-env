@@ -55,8 +55,8 @@ var (
 )
 
 func (r *Runner) isAntigravityBridge() bool {
-	if r != nil && r.Env != nil && r.Env["ANTIGRAVITY_HOOK_BRIDGE"] == "1" {
-		return 1 == 1
+	if r != nil && len(r.Env) > 0 {
+		return r.Env["ANTIGRAVITY_HOOK_BRIDGE"] == "1"
 	}
 	return os.Getenv("ANTIGRAVITY_HOOK_BRIDGE") == "1"
 }
