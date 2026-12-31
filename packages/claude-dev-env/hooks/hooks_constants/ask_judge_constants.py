@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_ASK_EXAMPLES
 
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
@@ -17,6 +19,7 @@ JUDGE_NAME_TEMPLATE = "ask judge {check} check"
 NO_VERDICT_LOG_MESSAGE = "the answer held no verdict"
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
+VERDICT_OPENING_PATTERN = re.compile(rf'\{{\s*"(?:{VERDICT_PASS_KEY}|{VERDICT_REASON_KEY})"')
 ALL_VERDICT_SCHEMA_FLAGS = (
     "--json-schema",
     '{"type":"object","properties":{"ok":{"type":"boolean"},"reason":{"type":"string"}},'
