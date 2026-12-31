@@ -120,10 +120,9 @@ def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str,
     (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", message)
     if seconds:
-        reply = refusal.replace("<commit you leave>", _run_git(repo_dir, "rev-parse", "HEAD"))
         subprocess.run(
             [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
-            input=json.dumps({"last_assistant_message": f"{reply}\n```\n"}), text=True, check=True,
+            input=json.dumps({"last_assistant_message": f"{refusal}**\n```\n"}), text=True, check=True,
             env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
         )
 
@@ -188,20 +187,43 @@ def test_squashed_passes_count_and_merged_ones_do_not(repo_dir: Path, tmp_path: 
     cleaned = _run_git(repo_dir, "rev-parse", "HEAD")
     _squash(repo_dir, all_messages)
     assert not _lean_refusal(repo_dir, tmp_path)
-    finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
-    finished = finished_path.read_text(encoding="utf-8")
-    all_starts = [each_line.split()[0] for each_line in finished.splitlines()]
-    finished_path.write_text("".join(f"{each_start} {'f' * 40}\n" for each_start in all_starts), encoding="utf-8")
-    assert not _lean_refusal(repo_dir, tmp_path)
-    finished_path.write_text(finished, encoding="utf-8")
-    _commit_pass(repo_dir, tmp_path, 2800, "", "")
-    _squash(repo_dir, all_messages)
-    assert "grown from 2500 to 2800 lines" in _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "reset", "--quiet", "--hard", cleaned)
     squashed = _run_git(repo_dir, "commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "squash merged")
     _run_git(repo_dir, "push", "--quiet", "origin", f"{squashed}:main")
     _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
     _walk_lean_passes(repo_dir, tmp_path, ((3040, "", "grown from 0 to 540 lines"),))
+
+
+def _add_lines(repo_dir: Path, name: str, line_count: int) -> None:
+    (repo_dir / name).write_text("".join(f"{name[0]}_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
+    _run_git(repo_dir, "add", name)
+    _run_git(repo_dir, "commit", "--quiet", "-m", name)
+
+
+def test_a_stacked_branch_keeps_its_pass_when_the_lower_branch_changes_and_merges(repo_dir: Path, tmp_path: Path) -> None:
+    _add_lines(repo_dir, "low.py", 3000)
+    _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/upper")
+    _walk_lean_passes(repo_dir, tmp_path, ((2600, "", "No agent"), (2550, "none", "")))
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    refusal = _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-m", f"cut\n\nLean-pass: {'b' * 40} 3000 none")
+    _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:refs/heads/feat/low")
+    assert "No agent" in refusal
+    assert not _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "checkout", "--quiet", "feat/upper")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "feat/work")
+    assert not _lean_refusal(repo_dir, tmp_path)
+    merged = _run_git(repo_dir, "commit-tree", "feat/work^{tree}", "-p", "origin/main", "-p", "feat/work", "-m", "land low")
+    _run_git(repo_dir, "push", "--quiet", "origin", f"{merged}:main")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
+    assert not _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "checkout", "--quiet", "--detach", "origin/main")
+    _add_lines(repo_dir, "low.py", 0)
+    _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/upper")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "origin/main")
+    _add_lines(repo_dir, "high.py", 300)
+    assert "grown from 2549 to 2849 lines" in _lean_refusal(repo_dir, tmp_path)
 
 
 def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(repo_dir: Path, tmp_path: Path) -> None:
@@ -213,7 +235,7 @@ def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(repo_dir: 
 
 
 def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_path: Path) -> None:
-    marker = f"LEAN-PASS {'b' * 40} {'c' * 40}"
+    marker = f"LEAN-PASS {'b' * 40}"
     for agent_flag, line, exit_code in (("1", marker, 1), ("", "cut it all", 1), ("", marker, 0)):
         completed = subprocess.run(
             [sys.executable, str(_GATE_SCRIPT), "record-pass", line], capture_output=True, check=False,
@@ -221,7 +243,7 @@ def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_pat
         )
         assert completed.returncode == exit_code
     finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
-    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40} {'c' * 40}\n"
+    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40}\n"
 
 
 def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) -> None:

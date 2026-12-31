@@ -398,7 +398,8 @@ def _lean_refusal(repo_dir: Path, base: str, commit_sha: str, added_lines: int, 
         """Count what a commit adds; one that already merged into the base adds nothing."""
         if commit == commit_sha:
             return added_lines
-        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, *each_side, base, commit]) for each_side in ([], ["--merge-base"])]
+        all_starts = (base, ask_git(["merge-base", base, commit]))
+        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, each_start, commit]) for each_start in all_starts]
         return min(map(count_functional_added_lines, all_diffs))
 
     resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)

@@ -15,7 +15,7 @@ TIMING_NOISE_SECONDS: float = 0.1
 GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
 ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
-FINISHED_PATTERN: re.Pattern[str] = re.compile(r"LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{40,64})\b")
+FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64})\b")
 PASS_LOG_FORMAT: str = "--format=%x00%H%n%B"
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
@@ -50,5 +50,5 @@ On a blocker: try other routes that reach the outcome; ask the user nothing. Sen
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 Do not push. List any behavior you removed, then end your reply with this line:
-LEAN-PASS {commit} <commit you leave>
+LEAN-PASS {commit}
 """
