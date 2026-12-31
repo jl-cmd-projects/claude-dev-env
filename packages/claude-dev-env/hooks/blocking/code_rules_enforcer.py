@@ -496,14 +496,6 @@ def _python_function_length_and_naming_issues(context: _ValidationContext) -> li
     return all_issues
 
 
-def _python_string_magic_issues(context: _ValidationContext) -> list[str]:
-    """Return the string-magic checks for a Python file."""
-    content, file_path = context.content, context.file_path
-    all_issues = check_whitespace_indentation_magic(content, file_path)
-    check_duplicated_format_patterns(content, file_path)
-    return all_issues
-
-
 def _python_full_gate_only_issues(context: _ValidationContext) -> list[str]:
     """Return the six cross-file checks that read sibling modules, full-gate only."""
     if context.phase != FULL_GATE_PHASE:
@@ -544,7 +536,8 @@ def _python_extension_issues(context: _ValidationContext) -> list[str]:
     all_issues.extend(_python_boolean_and_test_assertion_issues(context))
     all_issues.extend(_python_naming_and_annotation_issues(context))
     all_issues.extend(_python_function_length_and_naming_issues(context))
-    all_issues.extend(_python_string_magic_issues(context))
+    all_issues.extend(check_whitespace_indentation_magic(context.content, context.file_path))
+    check_duplicated_format_patterns(context.content, context.file_path)
     all_issues.extend(_python_full_gate_only_issues(context))
     return all_issues
 
@@ -963,12 +956,12 @@ def _issues_introduced_in_fragment(
 
     ::
 
-        old:  def f(): return os.environ['STRIPE_SECRET']
-        new:  def f(): return os.environ['STRIPE_SECRET']  # same body
+        old:  def f(): size = abs(9999)
+        new:  def f(): size = abs(9999)  # same body
               -> []  grandfathered
         old:  def f(): return 0
-        new:  def f(): return os.environ['STRIPE_SECRET']
-              -> [Line ...: string magic value 'STRIPE_SECRET' ...]
+        new:  def f(): size = abs(9999)
+              -> [Line ...: Magic value 9999 ...]
 
     Args:
         check_function: A ``(content, file_path) -> list[str]`` check.

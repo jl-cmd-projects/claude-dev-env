@@ -189,6 +189,35 @@ def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
     ) == []
 
 
+@pytest.mark.parametrize(
+    "assigned",
+    [
+        "0.5",
+        "-1",
+        "(\n    30\n)",
+        "60 * 5",
+        "timedelta(minutes=15)",
+        "int(os.getenv('MAX_RETRIES', '5'))",
+        "(5, 10, 30)",
+        "[5, 10, 30]",
+        "{'build': 600}",
+        "frozenset({8080, 9090})",
+    ],
+)
+def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
+    issues = code_rules_enforcer.check_constants_outside_config(
+        f"TUNED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    )
+    assert issues == ["Line 1: Constant TUNED_VALUE - move to config/"]
+
+
+@pytest.mark.parametrize("assigned", ["True", "None", "Path(__file__).parents[2]", "{'a': 'b'}"])
+def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
+    assert code_rules_enforcer.check_constants_outside_config(
+        f"FIXED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    ) == []
+
+
 def test_check_constants_outside_config_flags_annotated_assignment() -> None:
     source = "POLL_SECONDS: float = 0.5\n"
     issues = code_rules_enforcer.check_constants_outside_config(
