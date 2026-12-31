@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from git_hooks_constants import (
@@ -378,14 +378,14 @@ def _evaluate_against_base(
         return GateEvaluation(False, added_lines, required_tier, "", merge_base, "could not resolve commit tree SHA")
     valid, record_error = _find_matching_record(repo_dir, merge_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
     if valid:
-        return GateEvaluation(True, added_lines, required_tier, tip_tree, merge_base)
+        reason = _lean_refusal(repo_dir, merge_base, commit_sha, added_lines, all_git_prefix) if required_tier == MODE_FULL else ""
+        return GateEvaluation(not reason, added_lines, required_tier, tip_tree, merge_base, reason)
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
 
 
-def _lean_refusal(repo_dir: Path, commit_sha: str, evaluation: GateEvaluation, all_git_prefix: tuple[str, ...]) -> str:
+def _lean_refusal(repo_dir: Path, base: str, commit_sha: str, added_lines: int, all_git_prefix: tuple[str, ...]) -> str:
     """Return the prompt for the lean pass this push needs, or an empty string."""
-    base, added_lines = evaluation.base_commit, evaluation.functional_added_lines
 
     def ask_git(all_arguments: list[str]) -> str:
         code, printed = _run_git(repo_dir, all_arguments, all_git_prefix)
@@ -401,8 +401,9 @@ def _lean_refusal(repo_dir: Path, commit_sha: str, evaluation: GateEvaluation, a
         all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, *each_side, base, commit]) for each_side in ([], ["--merge-base"])]
         return min(map(count_functional_added_lines, all_diffs))
 
+    resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
     try:
-        reason = missing_pass_reason(ask_git, base, commit_sha, count_lines)
+        reason = missing_pass_reason(ask_git, resolve_commit, count_lines, base, commit_sha)
     except OSError as git_error:
         return lean.GIT_FAILED_MESSAGE.format(detail=git_error)
     return reason and lean.REFUSAL_MESSAGE.format(
@@ -439,11 +440,7 @@ def _evaluate_target(
     base_code, merge_base = _run_git(repo_dir, ["merge-base", base_ref, commit_sha], all_git_prefix)
     if base_code != 0 or not merge_base:
         return GateEvaluation(True, 0, "", "", "")
-    evaluation = _evaluate_against_base(repo_dir, commit_sha, merge_base, resolved_dir, all_git_prefix)
-    if not evaluation.allowed or evaluation.required_tier != MODE_FULL:
-        return evaluation
-    reason = _lean_refusal(repo_dir, commit_sha, evaluation, all_git_prefix)
-    return replace(evaluation, allowed=not reason, reason=reason)
+    return _evaluate_against_base(repo_dir, commit_sha, merge_base, resolved_dir, all_git_prefix)
 
 
 def evaluate_commit(

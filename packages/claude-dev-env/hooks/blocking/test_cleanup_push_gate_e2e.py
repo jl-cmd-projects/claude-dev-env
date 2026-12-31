@@ -14,6 +14,8 @@ _HOOKS_DIR = Path(__file__).resolve().parent.parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
 
+import pytest
+
 from blocking import cleanup_push_command_gate
 
 _GATE_SCRIPT = _HOOKS_DIR / "git-hooks" / "cleanup_push_gate.py"
@@ -117,7 +119,6 @@ def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str,
     message = f"cut\n\nLean-pass: {trailer} {seconds}\n\nCo-Authored-By: Agent" if seconds else "write"
     (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", message)
-    assert _write_record(repo_dir, fake_home, *_FULL_RECORD).returncode == 0
     if seconds:
         reply = refusal.replace("<commit you leave>", _run_git(repo_dir, "rev-parse", "HEAD"))
         subprocess.run(
@@ -128,6 +129,7 @@ def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str,
 
 
 def _lean_refusal(repo_dir: Path, fake_home: Path) -> str:
+    assert _write_record(repo_dir, fake_home, *_FULL_RECORD).returncode == 0
     denied = _run_hook("git push", repo_dir, fake_home)
     return denied["hookSpecificOutput"]["permissionDecisionReason"] if denied else ""
 
@@ -140,8 +142,17 @@ def _walk_lean_passes(repo_dir: Path, fake_home: Path, all_steps: tuple[tuple[in
         assert expected in refusal and bool(expected) == bool(refusal), (line_count, refusal)
 
 
-def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path) -> None:
-    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+def _squash(repo_dir: Path, message: str) -> None:
+    _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
+    _run_git(repo_dir, "commit", "--quiet", "-m", message)
+
+
+@pytest.fixture
+def repo_dir(tmp_path: Path) -> Path:
+    return _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+
+
+def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path, tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, (
         (5000, "", "adds 5000 functional lines. No agent other than the author"),
         (5600, "4.0/2.0", "made it longer, from 5000 to 5600 lines"),
@@ -156,32 +167,26 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(tmp_path: Path
     ))
 
 
-def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_machine(tmp_path: Path) -> None:
-    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+def test_a_pass_with_no_change_ends_the_loop_and_survives_a_rebase_and_a_new_machine(repo_dir: Path, tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, (
         (5000, "", "No agent"), (2500, "none", "from 5000 to 2500 lines"), (2500, "none", ""),
     ))
     new_home = tmp_path / "new"
     _run_git(repo_dir, "rebase", "--quiet", "--force-rebase", "--keep-empty", "origin/main")
-    assert _write_record(repo_dir, new_home, *_FULL_RECORD).returncode == 0
     assert "No agent" in _lean_refusal(repo_dir, new_home)
     _run_git(repo_dir, "push", "--quiet", "origin", "feat/work:claude/other")
     assert not _lean_refusal(repo_dir, new_home)
-    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
     _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/upper")
     _walk_lean_passes(repo_dir, new_home, ((2520, "", ""), (2751, "", "grown from 2500 to 2751 lines")))
 
 
-def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
-    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 1)
+def test_squashed_passes_count_and_merged_ones_do_not(repo_dir: Path, tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, (
         (5000, "", "No agent"), (4000, "none", "to 4000 lines"), (3000, "none", "to 3000 lines"), (2500, "none", ""),
     ))
     all_messages = _run_git(repo_dir, "log", "--reverse", "--format=%B", "origin/main..")
     cleaned = _run_git(repo_dir, "rev-parse", "HEAD")
-    _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
-    _run_git(repo_dir, "commit", "--quiet", "-m", all_messages)
-    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
+    _squash(repo_dir, all_messages)
     assert not _lean_refusal(repo_dir, tmp_path)
     finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
     finished = finished_path.read_text(encoding="utf-8")
@@ -190,9 +195,7 @@ def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
     assert not _lean_refusal(repo_dir, tmp_path)
     finished_path.write_text(finished, encoding="utf-8")
     _commit_pass(repo_dir, tmp_path, 2800, "", "")
-    _run_git(repo_dir, "reset", "--quiet", "--soft", "origin/main")
-    _run_git(repo_dir, "commit", "--quiet", "-m", all_messages)
-    assert _write_record(repo_dir, tmp_path, *_FULL_RECORD).returncode == 0
+    _squash(repo_dir, all_messages)
     assert "grown from 2500 to 2800 lines" in _lean_refusal(repo_dir, tmp_path)
     _run_git(repo_dir, "reset", "--quiet", "--hard", cleaned)
     squashed = _run_git(repo_dir, "commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "squash merged")
@@ -201,8 +204,7 @@ def test_squashed_passes_count_and_merged_ones_do_not(tmp_path: Path) -> None:
     _walk_lean_passes(repo_dir, tmp_path, ((3040, "", "grown from 0 to 540 lines"),))
 
 
-def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(tmp_path: Path) -> None:
-    repo_dir = _repo_with_lines(_create_base_template(tmp_path / "template"), tmp_path / "large", 800)
+def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(repo_dir: Path, tmp_path: Path) -> None:
     _run_git(repo_dir, "commit", "--quiet", "--amend", "-m", f"write\n\nLean-pass: {'a' * 40} 800 none")
     _run_git(repo_dir, "push", "--quiet", "origin", "HEAD:refs/heads/claude/cloud-ci-x")
     _walk_lean_passes(repo_dir, tmp_path, (
