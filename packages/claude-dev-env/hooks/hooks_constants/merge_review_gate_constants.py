@@ -519,9 +519,9 @@ FOLLOW_UP_STEP_TEMPLATE = (
     "and record this head {target} with `--filed <follow-up pull request url>`"
 )
 COMMENT_STEP = (
-    "post each of these findings as a review comment on this head, answer each one in its "
-    "thread with a short reason, and record this pass again with "
-    "--filed <link to one of those comments>"
+    "fix a security finding here, list every other finding in one conversation comment that "
+    "names this head in full, push no fix for those, and record this pass again with "
+    "--filed <link to that comment>"
 )
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "

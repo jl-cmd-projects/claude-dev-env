@@ -3354,7 +3354,7 @@ def test_should_not_name_rounds_to_a_preset_repository(
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
     verdict = _record("12", rounds[3], 1)
-    assert "--filed <link to one of those comments>" in verdict
+    assert "--filed <link to that comment>" in verdict
     assert "issue" not in verdict
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 1, "--filed", FOLLOW_UP_LINK)
@@ -3782,12 +3782,12 @@ def test_should_take_a_finding_comment_only_in_a_preset_repository(
             _record("12", rounds[3], 1, "--filed", each_link)
         assert "needs the link of a follow-up pull request" in capsys.readouterr().err
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
-    assert "as a review comment on this head" in _record("12", rounds[3], 1)
+    assert "list every other finding in one conversation comment" in _record("12", rounds[3], 1)
     for each_link in (issue_link, FOLLOW_UP_LINK, f"{FOLLOW_UP_LINK}#discussion_r9"):
         with pytest.raises(SystemExit):
             _record("12", rounds[3], 1, "--filed", each_link)
         assert "needs the link of a finding comment on acme/tools#12" in capsys.readouterr().err
-    assert "as a review comment on this head" in _deny_reason(_merge_tool(rounds[3]))
+    assert "list every other finding in one conversation comment" in _deny_reason(_merge_tool(rounds[3]))
     assert _record("12", rounds[3], 1, "--filed", comment_link).startswith("FILED")
     assert _reason(_merge_tool(rounds[3])) is None
 
