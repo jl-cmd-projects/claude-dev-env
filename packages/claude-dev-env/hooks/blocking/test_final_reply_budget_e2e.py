@@ -29,7 +29,7 @@ QUOTED_REPORT = "\n".join(f"> {each_line}" for each_line in PAST_REPORT.split(".
 SHORT_LINK_REPLY = f"[PR 12774]({PULL_REQUEST_LINK})"
 CODE_SPAN_WORDS = ("`a`" + " plain") * 50
 EXPLANATION_REPLY = " ".join(["The gate reads the transcript and compares each clause."] * 15)
-LOCAL_WORKER_REPORT = PAST_REPORT + " Local worker: it uploads the files."
+LOCAL_WORKER_REPORT = PAST_REPORT + " Local worker: it uploads the files. I couldn't read D:\\Reports\\.claude now."
 CYRILLIC_REPORT = " ".join(["Сборка прошла на втором сервере после сброса кэша."] * 12)
 
 
@@ -135,6 +135,9 @@ def test_should_allow_the_stop_and_carry_one_note_to_the_next_prompt(
         (EXPLANATION_REPLY, [prompt_record("Describe how the gate reads a clause.")], ""),
         (EXPLANATION_REPLY, [prompt_record("can you describe the flow")], ""),
         (EXPLANATION_REPLY, [prompt_record("tell me why it fired")], ""),
+        (EXPLANATION_REPLY, [prompt_record("What failed and why?")], ""),
+        (EXPLANATION_REPLY, [prompt_record("hey, why did it fail?")], ""),
+        (EXPLANATION_REPLY, [prompt_record("I want to know why the build broke")], ""),
         (EXPLANATION_REPLY, [prompt_record("give me a detailed explanation, please")], ""),
         (EXPLANATION_REPLY, [prompt_record("send an explanation of the retry logic")], ""),
         (EXPLANATION_REPLY, [prompt_record("I need an explanation")], ""),
@@ -175,5 +178,5 @@ def test_should_drop_the_notes_of_an_earlier_reply_only_after_a_later_main_stop(
     run_stop(OPEN_TASKS_SCRIPT, tmp_path, LOCAL_WORKER_REPORT, all_records)
     run_stop(OPEN_TASKS_SCRIPT, tmp_path, later_reply, all_records, agent_id)
     _, next_context = stop_then_next_prompt(tmp_path, later_reply, all_records, agent_id)
-    assert ("Your last closing reply had 153 words" in next_context) is is_note_expected
-    assert ("Local worker" in next_context) is is_note_expected
+    for each_note in ("Your last closing reply had 158 words", "Local worker", "I couldn't", 'Path "D:\\Reports\\.claude"'):
+        assert (each_note in next_context) is is_note_expected, each_note

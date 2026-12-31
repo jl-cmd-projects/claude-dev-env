@@ -87,7 +87,7 @@ MASKED_CODE_WORD = " code "
 DETAIL_REQUEST_PATTERN = re.compile(
     r"(?:^|[.!?]\s+)(?:(?:and|but|so|ok|okay|please)[,\s]+)?(?:why|describe)\b"
     r"|\b(?:please|you)\s+describe\b"
-    r"|\btell\s+me\s+(?:why|more)\b"
+    r"|\btell\s+me\s+(?:why|more)\b|\bknow\s+why\b|\bwhy\b[^.!?\n]*\?"
     r"|\bexplanation\s+of\b|\b(?:need|want|like|get|me)\s+an\s+explanation\b"
     r"|\bdetailed\s+(?:explanation|answer|breakdown|report|write-?up|summary|walkthrough)\b"
     r"|\b(?:explain|how\s+does|walk\s+me\s+through|in\s+detail|elaborate"

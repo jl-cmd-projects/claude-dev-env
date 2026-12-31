@@ -319,7 +319,7 @@ def _unfenced_text(reply_text: str) -> str:
 
 
 def _prose_word_count(reply_text: str) -> int:
-    """Return the number of words outside fences, in any script, with each code span as one word."""
+    """Return the number of spaced words outside fences, in any script, with each code span as one word."""
     prose_text = code_spans_masked(_unfenced_text(reply_text), MASKED_CODE_WORD)
     return sum(1 for each_token in prose_text.split() if PROSE_WORD_PATTERN.search(each_token))
 
