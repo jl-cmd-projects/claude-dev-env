@@ -330,6 +330,7 @@ FINDING_COMMENT_LINK_PATTERN = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
     r"#(?P<kind>issuecomment-|discussion_r)(?P<comment>\d+)"
 )
+FINDING_COMMENT_COMMIT_KEY = "original_commit_id"
 ALL_FINDING_COMMENT_API_PATH_TEMPLATES = {
     "issuecomment-": "repos/{owner}/{repo}/issues/comments/{comment}",
     "discussion_r": "repos/{owner}/{repo}/pulls/comments/{comment}",
@@ -518,7 +519,7 @@ FOLLOW_UP_STEP_TEMPLATE = (
     "and record this head {target} with `--filed <follow-up pull request url>`"
 )
 COMMENT_STEP = (
-    "post each of these findings as a review comment on this pull request, answer each one in its "
+    "post each of these findings as a review comment on this head, answer each one in its "
     "thread with a short reason, and record this pass again with "
     "--filed <link to one of those comments>"
 )

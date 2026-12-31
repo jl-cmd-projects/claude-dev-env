@@ -131,6 +131,7 @@ from hooks_constants.merge_review_gate_constants import (
     FILED_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
     FILED_ISSUE_PULL_REQUEST_KEY,
+    FINDING_COMMENT_COMMIT_KEY,
     FINDING_COMMENT_LINK_PATTERN,
     FOLLOW_UP_STEP_TEMPLATE,
     OPEN_PULL_REQUEST_STATE,
@@ -1480,11 +1481,11 @@ def _checked_filed_link(
             f"{pass_number}. The first {FULL_REVIEW_PASS_COUNT} full passes with fixes come "
             "first: fix and push every finding, then review the new head."
         )
-    if not _is_served_filing(filed, owner, repo, parsed.number):
+    if not _is_served_filing(filed, owner, repo, parsed.number, parsed.head):
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
-            else ""
+            else f" that was posted on commit {parsed.head} or names it"
         )
         parser.error(
             f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: "
@@ -1493,16 +1494,22 @@ def _checked_filed_link(
     return filed
 
 
-def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> bool:
+def _is_served_filing(
+    link: str, owner: str, repo: str, parent_number: int, head: str
+) -> bool:
     """Return whether GitHub serves the link as this pull request's follow-up or finding comment.
 
     GitHub must give the same page in this same repository. A follow-up pull
-    request must be open or merged, and its body must name the parent::
+    request must be open or merged, and its body must name the parent. A
+    finding comment must belong to the reviewed head::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        pull 12, comment discussion_r9 exists             -> served
+        comment discussion_r9, posted on the head         -> served
+        comment discussion_r9, posted on an older commit  -> not served
+        comment issuecomment-9, body names the head       -> served
+        comment issuecomment-9, body names no head        -> not served
         number 40 is an issue                             -> not served
         GitHub answers with acme/elsewhere, or not at all -> not served
 
@@ -1511,6 +1518,7 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
         owner: Repository owner.
         repo: Repository name.
         parent_number: The pull request the findings come from.
+        head: The commit this pass reviewed.
 
     Returns:
         True when the GitHub API answers with that same follow-up or comment.
@@ -1522,7 +1530,7 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
                 owner=owner, repo=repo, comment=comment_match["comment"]
             )
         )
-        return _is_page_of(served_comment, link)
+        return _is_page_of(served_comment, link) and _is_comment_on_head(served_comment, head)
     link_match = FILED_LINK_PATTERN.fullmatch(link)
     if link_match is None:
         return False
@@ -1543,6 +1551,16 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
         )
         and parent_number in {int(each_number) for each_number in all_parent_numbers}
     )
+
+
+def _is_comment_on_head(served_comment: object, head: str) -> bool:
+    if not isinstance(served_comment, dict):
+        return False
+    posted_commit = served_comment.get(FINDING_COMMENT_COMMIT_KEY)
+    if posted_commit:
+        return same_commit(head, str(posted_commit))
+    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "")
+    return head.casefold() in comment_body.casefold()
 
 
 def _is_page_of(served_page: object, link: str) -> bool:

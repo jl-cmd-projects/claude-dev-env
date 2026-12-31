@@ -3013,7 +3013,8 @@ def rounds(
         },
         "repos/acme/tools/issues/41": {"html_url": "https://github.com/acme/tools/issues/41"},
         "repos/acme/tools/pulls/comments/9": {
-            "html_url": "https://github.com/acme/tools/pull/12#discussion_r9"
+            "html_url": "https://github.com/acme/tools/pull/12#discussion_r9",
+            "original_commit_id": all_heads[3],
         },
     }
     all_answers["repos/acme/tools/pulls/12/commits?per_page=100&page=1"] = [
@@ -3781,12 +3782,12 @@ def test_should_take_a_finding_comment_only_in_a_preset_repository(
             _record("12", rounds[3], 1, "--filed", each_link)
         assert "needs the link of a follow-up pull request" in capsys.readouterr().err
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
-    assert "as a review comment on this pull request" in _record("12", rounds[3], 1)
+    assert "as a review comment on this head" in _record("12", rounds[3], 1)
     for each_link in (issue_link, FOLLOW_UP_LINK, f"{FOLLOW_UP_LINK}#discussion_r9"):
         with pytest.raises(SystemExit):
             _record("12", rounds[3], 1, "--filed", each_link)
         assert "needs the link of a finding comment on acme/tools#12" in capsys.readouterr().err
-    assert "as a review comment on this pull request" in _deny_reason(_merge_tool(rounds[3]))
+    assert "as a review comment on this head" in _deny_reason(_merge_tool(rounds[3]))
     assert _record("12", rounds[3], 1, "--filed", comment_link).startswith("FILED")
     assert _reason(_merge_tool(rounds[3])) is None
 
