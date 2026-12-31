@@ -188,9 +188,8 @@ def _is_scanned_production_source(relative_path: str) -> bool:
 def _has_direct_antigravity_write(source_text: str) -> bool:
     """Tell whether six nearby lines both name an Antigravity target and write.
 
-    Each window is a run of whole lines of the joined text, so a pattern the
-    joined text lacks matches in no window. Every target names skills in some
-    letter case, so a source without that word needs no pattern at all.
+    A pattern that the whole text lacks matches in no window of its lines, and
+    every target names skills in some letter case.
     """
     if skill_constants.ANTIGRAVITY_TARGET_WORD not in source_text.casefold():
         return False
