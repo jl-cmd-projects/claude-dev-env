@@ -216,7 +216,7 @@ UNCALLED_NEW_FILE_MESSAGE = (
 ALL_CALLED_CODE_SUFFIXES = frozenset({".py", ".mjs", ".js", ".sh", ".ps1"})
 ALL_CALLED_CODE_SEGMENTS = ("/scripts/", "/hooks/", "/bin/", "/ci/", "/tools/")
 ALL_CALLER_SEARCH_SKIPPED_DIRECTORIES = frozenset(
-    {".git", "node_modules", "__pycache__", ".venv"}
+    {".git", "node_modules", "__pycache__", ".venv", "followups"}
 )
 ALL_INVENTORY_FILE_NAMES = frozenset(
     {"CHANGELOG.md", "README.md", "ever-shipped-skills.mjs"}
