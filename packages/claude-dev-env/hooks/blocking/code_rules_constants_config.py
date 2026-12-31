@@ -52,7 +52,7 @@ def _holds_a_number(value: ast.expr) -> bool:
     if (
         isinstance(value, ast.Call)
         and isinstance(value.func, ast.Attribute)
-        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill"}
+        and value.func.attr in {"split", "rsplit", "ljust", "rjust", "center", "zfill", "join", "replace"}
     ):
         return False
     if isinstance(value, ast.Subscript):
@@ -64,7 +64,7 @@ def _holds_a_number(value: ast.expr) -> bool:
     return any(
         _holds_a_number(each_child.value if isinstance(each_child, ast.keyword) else each_child)
         for each_child in ast.iter_child_nodes(value)
-        if isinstance(each_child, (ast.expr, ast.keyword, ast.comprehension))
+        if isinstance(each_child, (ast.expr, ast.keyword))
     )
 
 
