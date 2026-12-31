@@ -58,15 +58,11 @@ EXPECTED_JS_ISSUES = [
     "Line 1: Boolean active - prefix with is/has/should/can/was/did",
 ]
 EXPECTED_CSS_ISSUES = [
-    "Line 3: Constant STATUS_MARKUP - move to config/",
-    "Line 4: Constant STYLE_BLOCK - move to config/",
     "Line 3: CSS class 'status-badge' used in markup has no matching '.status-badge' selector"
     " - add a matching '.<class>' selector to the <style> block, or drop the unused class"
     " attribute (CODE_RULES self-documenting markup)",
 ]
 EXPECTED_CSS_EDIT_LANE_ISSUES = [
-    "Line 3: Constant STATUS_MARKUP - move to config/",
-    "Line 4: Constant STYLE_BLOCK - move to config/",
 ]
 
 

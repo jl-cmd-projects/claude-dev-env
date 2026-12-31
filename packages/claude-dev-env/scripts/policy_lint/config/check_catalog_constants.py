@@ -37,8 +37,6 @@ ALL_CHECK_CATALOG_ENTRIES: tuple[CheckCatalogEntry, ...] = (
     CheckCatalogEntry(" - prefix with all_ (CODE_RULES §5)", "collection-name-prefix"),
     CheckCatalogEntry(" - prefix with each_ (CODE_RULES §5)", "loop-variable-prefix"),
     CheckCatalogEntry("Stuttering collection prefix", "stuttering-collection-prefix"),
-    CheckCatalogEntry("string separator", "unnamed-string-separator"),
-    CheckCatalogEntry("string magic value", "string-magic-value"),
     CheckCatalogEntry(
         "Block comment found - refactor to self-documenting code",
         "block-comment-added",

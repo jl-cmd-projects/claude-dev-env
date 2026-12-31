@@ -178,12 +178,23 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
     )
 
 
+def test_text_list_and_pattern_constants_may_stay_in_their_module() -> None:
+    source = (
+        "PAGE_TITLE = 'Weekly plan'\n"
+        "ALL_SUFFIXES: tuple[str, ...] = ('.png', '.jpg')\n"
+        "NAME_PATTERN = re.compile(r'\\d+')\n"
+    )
+    assert code_rules_enforcer.check_constants_outside_config(
+        source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    ) == []
+
+
 def test_check_constants_outside_config_flags_annotated_assignment() -> None:
-    source = "TEXT_FILE_ENCODING: str = 'utf-8'\n"
+    source = "POLL_SECONDS: float = 0.5\n"
     issues = code_rules_enforcer.check_constants_outside_config(
         source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
     )
-    assert any("TEXT_FILE_ENCODING" in each_issue for each_issue in issues), (
+    assert any("POLL_SECONDS" in each_issue for each_issue in issues), (
         f"Expected annotated UPPER_SNAKE assignment flagged, got: {issues}"
     )
 

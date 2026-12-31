@@ -38,7 +38,11 @@ from hooks_constants.code_rules_enforcer_constants import (  # noqa: E402
 
 
 def check_constants_outside_config(content: str, file_path: str) -> list[str]:
-    """Check for UPPER_SNAKE constants defined outside config files."""
+    """Flag number-valued UPPER_SNAKE constants defined outside config files.
+
+    Timeouts, limits and ports get tuned, so they live in config. Text, lists
+    and patterns may stay in the one module that uses them.
+    """
     if is_config_file(file_path):
         return []
 
@@ -56,7 +60,7 @@ def check_constants_outside_config(content: str, file_path: str) -> list[str]:
     is_inside_function = False
     is_inside_class = False
 
-    constant_pattern = re.compile(r"^([A-Z][A-Z0-9_]{2,})(?:\s*:\s*[^=]+)?\s*=\s*[^=]")
+    constant_pattern = re.compile(r"^([A-Z][A-Z0-9_]{2,})(?:\s*:\s*[^=]+)?\s*=\s*[-+(]*\.?\d")
 
     for each_line_number, each_line in enumerate(lines, 1):
         stripped = each_line.strip()

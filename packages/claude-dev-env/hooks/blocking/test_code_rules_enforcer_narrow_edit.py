@@ -53,8 +53,6 @@ ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
         "check_return_annotations",
         "check_function_length",
         "check_public_function_missing_paired_test",
-        "check_join_separator_string_magic",
-        "check_string_literal_magic",
         "check_js_boolean_naming",
         "check_js_banned_identifiers",
         "check_js_bare_flag_return_directive",
@@ -65,8 +63,6 @@ ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
 SCOPE_AWARE_RULE_NAMES = ALL_SCOPE_AWARE_RULE_NAMES
 NARROW_EDIT_ACCEPTED_RULE_NAMES = frozenset(
     {
-        "check_string_literal_magic",
-        "check_join_separator_string_magic",
         "check_banned_noun_word_boundary",
         "check_boolean_naming",
     }
@@ -74,40 +70,12 @@ NARROW_EDIT_ACCEPTED_RULE_NAMES = frozenset(
 
 
 EXPECTED_RULE_TEXT_BY_NAME = {
-    "check_string_literal_magic": "string magic value",
-    "check_join_separator_string_magic": "string separator",
     "check_banned_noun_word_boundary": "Identifier",
     "check_boolean_naming": "Boolean",
 }
 
 
 ALL_REQUIRED_RULE_FIXTURES = (
-    NarrowEditFixture(
-        old_fragment=(
-            "import os\n\n"
-            "def fetch_secret() -> str:\n"
-            "    return os.environ.get('missing', '')\n"
-        ),
-        new_fragment=(
-            "import os\n\n"
-            "def fetch_secret() -> str:\n"
-            "    return os.environ['STRIPE_SECRET']\n"
-        ),
-        expected_marker="STRIPE_SECRET",
-        rule_name="check_string_literal_magic",
-    ),
-    NarrowEditFixture(
-        old_fragment=(
-            "def render_paths(all_paths: list[str]) -> str:\n"
-            "    return JOIN_DELIMITER.join(all_paths)\n"
-        ),
-        new_fragment=(
-            "def render_paths(all_paths: list[str]) -> str:\n"
-            "    return ', '.join(all_paths)\n"
-        ),
-        expected_marker="join",
-        rule_name="check_join_separator_string_magic",
-    ),
     NarrowEditFixture(
         old_fragment=(
             "def read_count() -> int:\n"

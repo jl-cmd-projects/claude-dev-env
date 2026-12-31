@@ -128,10 +128,6 @@ from code_rules_shared import (
     is_under_session_scratchpad,
 )
 from code_rules_string_magic import (  # noqa: E402
-    check_inline_literal_collections,
-    check_inline_tuple_string_magic,
-    check_join_separator_string_magic,
-    check_string_literal_magic,
     check_whitespace_indentation_magic,
 )
 from code_rules_test_assertions import (  # noqa: E402
@@ -501,26 +497,9 @@ def _python_function_length_and_naming_issues(context: _ValidationContext) -> li
 
 
 def _python_string_magic_issues(context: _ValidationContext) -> list[str]:
-    """Return the inline-literal and string-magic checks for a Python file."""
-    content, old_content, file_path = (
-        context.content,
-        context.old_content,
-        context.file_path,
-    )
-    defer = context.defer_scope_to_caller
-    all_issues = [*check_inline_literal_collections(content, file_path)]
-    all_issues.extend(check_inline_tuple_string_magic(content, file_path))
-    all_issues.extend(
-        _fragment_or_deferred_check(
-            check_join_separator_string_magic, old_content, content, file_path, defer
-        )
-    )
-    all_issues.extend(
-        _fragment_or_deferred_check(
-            check_string_literal_magic, old_content, content, file_path, defer
-        )
-    )
-    all_issues.extend(check_whitespace_indentation_magic(content, file_path))
+    """Return the string-magic checks for a Python file."""
+    content, file_path = context.content, context.file_path
+    all_issues = check_whitespace_indentation_magic(content, file_path)
     check_duplicated_format_patterns(content, file_path)
     return all_issues
 

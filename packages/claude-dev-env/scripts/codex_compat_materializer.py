@@ -106,7 +106,6 @@ codex_hook_dependency_manifest = (
     "hooks/hooks_constants/hardcoded_user_path_constants.py",
     "hooks/hooks_constants/harness_scratchpad_constants.py",
     "hooks/hooks_constants/hook_block_logger.py",
-    "hooks/hooks_constants/inline_tuple_string_magic_constants.py",
     "hooks/hooks_constants/js_conventions_constants.py",
     "hooks/hooks_constants/multi_edit_reconstruction.py",
     "hooks/hooks_constants/orphan_css_class_constants.py",
