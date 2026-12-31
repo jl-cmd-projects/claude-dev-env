@@ -132,14 +132,19 @@ def test_call_that_opens_no_pull_request_should_get_no_answer(
     assert _hook_answer(oversize_checkout, command) == ""
 
 
-def test_session_that_opens_an_oversize_pull_request_should_be_told_its_size(
-    oversize_checkout: Path,
-) -> None:
-    answer = _hook_answer(
-        oversize_checkout,
+@pytest.mark.parametrize(
+    "command",
+    [
         "gh pr create --repo o/r --head big --base main --title 'fix: a' --body 'Adds b.'",
-    )
-    decision = json.loads(answer)["hookSpecificOutput"]
+        "echo 'gh pr create --repo o/r --head big --base main --title fix --body Adds' | bash",
+        "python3 -c \"import subprocess; subprocess.run(['gh', 'pr', 'create', '--repo', 'o/r',"
+        " '--head', 'big', '--base', 'main', '--title', 'fix: a', '--body', 'Adds b.'])\"",
+    ],
+)
+def test_session_that_opens_an_oversize_pull_request_should_be_told_its_size(
+    oversize_checkout: Path, command: str
+) -> None:
+    decision = json.loads(_hook_answer(oversize_checkout, command))["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny"
     assert f"changes {OVERSIZE_LINE_COUNT} lines" in decision["permissionDecisionReason"]
 

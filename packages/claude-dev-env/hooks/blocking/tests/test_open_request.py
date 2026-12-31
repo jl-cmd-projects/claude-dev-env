@@ -1112,6 +1112,9 @@ def _branches(command: str) -> set[str]:
         "gh pr create -H one --head=two",
         "gh pr create --head=one -Htwo",
         "gh pr create --fill; gh pr create --head one -H two",
+        "bash <<<'gh pr create --head two'",
+        "echo 'gh pr create --head two' | bash",
+        "python3 -c \"subprocess.run(['gh', 'pr', 'create', '--head', 'two'])\"",
     ],
 )
 def test_should_check_every_head_a_create_names(command: str) -> None:
@@ -1149,13 +1152,12 @@ def test_should_read_each_named_head_as_its_own_call() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "bash <<<'gh pr create --head two'",
         "G=gh; $G pr create --head two",
         "alias g=gh; g pr create --head two",
         "bash make_pull_request.sh --head two",
     ],
 )
-def test_should_not_read_a_create_only_a_shell_input_variable_or_alias_holds(command: str) -> None:
+def test_should_not_read_a_create_only_a_variable_or_alias_holds(command: str) -> None:
     assert "two" not in _branches(command)
 
 

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -102,3 +105,14 @@ def test_other_tool_payload_emits_nothing() -> None:
     assert (
         _stdout_from_main({"tool_name": "Write", "tool_input": {"command": "gh auth switch"}}) == ""
     )
+
+
+def test_should_deny_a_switch_after_python_code_the_parser_cannot_hold(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    command = 'python3 -c "1' + "+1" * 20000 + '"; gh auth switch -u account-a'
+    hook_input = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+    finished = subprocess.run([sys.executable, gate.__file__], input=hook_input, capture_output=True, text=True)
+    assert finished.returncode == 0, finished.stderr[-200:]
+    assert json.loads(finished.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"

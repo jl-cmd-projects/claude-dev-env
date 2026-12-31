@@ -106,3 +106,7 @@ def test_dash_c_wins_over_leading_cd() -> None:
         compose_command_working_directory("cd /ignored && git -C /named commit -m x")
         == "/named"
     )
+
+
+def test_append_assignment_before_git_still_names_the_target() -> None:
+    assert compose_command_working_directory("X+=1 git -C /repo commit -m x") == "/repo"

@@ -124,6 +124,17 @@ def test_should_read_a_create_a_bash_wrapper_runs_in_the_folder_before_it() -> N
     ]
 
 
+@pytest.mark.parametrize(
+    ("folder_code", "folder", "is_followed"),
+    [("'my sub'", f"{START}/my sub", True), ("work", None, False)],
+)
+def test_should_place_a_create_python_runs_in_the_folder_its_call_names(
+    folder_code: str, folder: str | None, is_followed: bool
+) -> None:
+    code = f"subprocess.run(['gh', 'pr', 'create', '--fill'], cwd={folder_code})"
+    assert _placements(f'python3 -c "{code}"') == [(("--fill",), folder, is_followed)]
+
+
 def test_should_let_eval_change_the_folder_of_its_own_shell() -> None:
     assert _placements("eval 'cd sub'; gh pr create --fill") == [
         (("--fill",), "/work/main/sub", True)

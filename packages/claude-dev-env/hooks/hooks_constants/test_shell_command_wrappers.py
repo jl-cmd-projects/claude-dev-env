@@ -19,9 +19,32 @@ from hooks_constants import shell_command_wrappers
         ("bash -lc 'git push'", "git push"),
         ("sudo bash -c 'git push'", "git push"),
         ("bash -c \"pwsh -Command 'git push'\"", "git push"),
+        ("echo 'git push' | bash", "git push"),
+        ('echo -n "git commit -m x" | sh', "git commit -m x"),
+        ("printf 'gh pr create --fill\\n' | bash -s", "gh pr create --fill"),
+        ("echo 'git push' | sudo bash -x", "git push"),
+        ("echo 'git push' | bash -euo pipefail", "git push"),
+        ("echo ls | bash; echo 'git push' | bash; ls", "git push"),
+        ("bash <<< 'git push' > log", "git push"),
+        ("(echo 'git push' | bash 2>&1)", "git push"),
+        ("python3 -c \"subprocess.run(['git', 'push'])\"", "git push"),
+        ("python -c \"s.check_call(('git', 'commit', '-m', 'a b'))\"", "git commit -m 'a b'"),
+        ("python3 -I -c \"import os; os.system('git push')\"", "git push"),
+        ("py -c \"from subprocess import run; run(args=['git', 'push'])\"", "git push"),
+        ("echo 'git commit -m \"a b\"' | bash", 'git commit -m "a b"'),
+        ("bash <<< 'git commit -m \"a b\"'", 'git commit -m "a b"'),
+        ("echo 'set -e\ngit push' | bash", "set -e\ngit push"),
+        ("bash <<< 'set -e\ngit push'", "set -e\ngit push"),
+        ("echo -ne 'git push\\n' | bash -xs a", "git push"),
+        ("printf '%s\\n' 'git push' | bash", "git push"),
+        ("python3 -Ic \"import os; os.system('git push')\"", "git push"),
+        ("python3 -c \"\nimport os\nif 1:\n    os.system('git push')\n\"", "git push"),
+        pytest.param('python3 -c "1' + "+1" * 20000 + '"; eval "git push"', "git push", id="deep operators"),
+        pytest.param('python3 -c "' + "-" * 20000 + '1"; eval "git push"', "git push", id="deep nesting"),
+        ("python3 -c \"x = '\ud800'\"; eval 'git push'", "git push"),
     ],
 )
-def test_should_return_the_command_string_a_shell_wrapper_runs(
+def test_should_return_each_command_string_the_command_runs(
     command: str, inner_command: str
 ) -> None:
     all_command_texts = shell_command_wrappers.all_wrapped_command_texts(command)
@@ -197,3 +220,23 @@ def test_should_parse_a_repeated_inner_command_once() -> None:
 def test_quoted_line_breaks_joined_should_join_only_quoted_line_breaks() -> None:
     command = 'echo "a\nb"\ngit push'
     assert shell_command_wrappers.quoted_line_breaks_joined(command) == 'echo "a b"\ngit push'
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo 'gh pr merge 5'",
+        "echo 'gh pr merge 5' | bash notes.sh",
+        "echo 'gh pr merge 5' | tee notes.txt",
+        "cat notes.sh | bash",
+        "echo 'gh pr merge 5' | bash < notes.sh",
+        "gh pr comment 5 --body \"echo 'gh pr merge 5' | bash\"",
+        "python3 -c \"print('gh pr merge 5')\"",
+        "python3 -c \"import subprocess; subprocess.run(command)\"",
+        "python3 -c \"import subprocess; subprocess.run(['gh', 'pr', 'merge', '5', flag])\"",
+        "python3 -c \"import subprocess; subprocess.run([\"",
+        "python3 tool.py -c \"import os; os.system('gh pr merge 5')\"",
+    ],
+)
+def test_should_not_read_text_that_no_shell_or_python_call_runs(command: str) -> None:
+    assert "gh pr merge 5" not in shell_command_wrappers.all_wrapped_command_texts(command)[1:]

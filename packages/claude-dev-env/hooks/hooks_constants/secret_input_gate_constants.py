@@ -2,7 +2,8 @@
 
 import re
 
-ALL_POSIX_SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
+from hooks_constants.shell_command_evaluation_constants import ALL_POSIX_SHELLS
+
 ALL_WINDOWS_SHELLS = ("pwsh", "powershell")
 ALL_NATIVE_SHELL_TOOLS = ("Bash", "PowerShell")
 ALL_GENERIC_SHELL_TOOLS = ("exec_command", "shell_command")

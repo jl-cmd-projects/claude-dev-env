@@ -32,6 +32,9 @@ __all__ = [
     "MAXIMUM_UNWRAP_DEPTH",
     "ALL_LINE_BREAK_CHARACTERS",
     "QUOTED_LINE_BREAK_REPLACEMENT",
+    "QUOTED_LINE_BREAK_MARK",
+    "ALL_POSIX_SHELLS",
+    "ALL_PYTHON_COMMAND_CALL_NAMES",
 ]
 
 ALL_STRING_EVALUATING_PROGRAM_NAMES: frozenset[str] = frozenset(
@@ -65,3 +68,9 @@ START_PROCESS_PARAMETER_VALUE_SEPARATOR: str = ":"
 MAXIMUM_UNWRAP_DEPTH: int = 16
 ALL_LINE_BREAK_CHARACTERS: frozenset[str] = frozenset({"\n", "\r"})
 QUOTED_LINE_BREAK_REPLACEMENT: str = " "
+QUOTED_LINE_BREAK_MARK: str = "\ue000"
+ALL_POSIX_SHELLS: tuple[str, ...] = ("bash", "sh", "zsh", "dash", "ksh")
+ALL_PYTHON_COMMAND_CALL_NAMES: frozenset[str] = frozenset(
+    {"run", "call", "check_call", "check_output", "Popen"}
+    | {"system", "popen", "getoutput", "getstatusoutput"}
+)

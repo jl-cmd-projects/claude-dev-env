@@ -103,8 +103,10 @@ from hooks_constants.shell_command_pipeline import (
 from hooks_constants.shell_command_wrappers import (
     all_command_substitution_texts,
     evaluated_inner_command,
+    python_code_commands,
     quoted_line_breaks_joined,
     segment_program_and_arguments,
+    stdin_script_text,
 )
 
 
@@ -158,6 +160,7 @@ class _Scope:
     state: FolderState
     is_posix: bool = IS_POSIX_TOKENIZATION
     previous_operator: str = ""
+    all_previous_tokens: list[str] = field(default_factory=list)
     brace_depth: int = 0
     compound_depth: int = 0
     all_saved: list[FolderState] = field(default_factory=list)
@@ -327,6 +330,7 @@ def _walk_step(
         scope.all_saved.append(scope.state)
     scope.brace_depth += operator == BRACE_OPEN_OPERATOR
     scope.previous_operator = operator
+    scope.all_previous_tokens = all_segment_tokens
 
 
 def _close_groups(walk: _Walk, scope: _Scope, closing_count: int, operator: str) -> None:
@@ -671,7 +675,9 @@ def _child_shell_texts(all_tokens: list[str], scope: _Scope) -> list[str]:
             all_substitution_texts.append(each_text)
         elif each_key in scope.heredoc_substitution_by_key:
             all_substitution_texts.append(scope.heredoc_substitution_by_key[each_key])
-    return [*([string_exec_text] if string_exec_text is not None else []), *all_substitution_texts]
+    input_script = stdin_script_text(all_tokens, scope.all_previous_tokens, scope.previous_operator)
+    all_texts = [string_exec_text, *all_substitution_texts, input_script, *python_code_commands(all_tokens)]
+    return [each_text for each_text in all_texts if each_text is not None]
 
 
 def _heredoc_substitution_by_key(text: str) -> dict[str, str]:
