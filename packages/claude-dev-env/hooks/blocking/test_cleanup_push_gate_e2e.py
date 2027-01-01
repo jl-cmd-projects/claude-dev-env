@@ -193,9 +193,36 @@ _SCRIPTS = {
         feature.py 900 -> grown from 300 to 900 lines
         pass 440 2.0/1.0 -> from 900 to 440 lines
         pass 435 2.0/3.0 -> slower, from 2.0 s to 3.0 s
-        pass 430 3.0/2.0 ->
+        pass 430 3.0/1.0 ->
         feature.py 900 -> grown from 430 to 900 lines
         pass 890 0.04/0.09 ->""",
+    "a main command over a second gets one speed step": """
+        feature.py 5000 -> No agent
+        pass 2600 4.0/2.0 -> to 2600 lines
+        pass 2500 2.0/1.1 => Speed step: the last lean pass left the main command at 1.1 s.
+        pass 2520 "1.1/1.05 speed" => Run full-mode
+        status ->
+        feature.py 2800 -> grown from 2520 to 2800 lines
+        pass 2790 3.0/2.0 ->""",
+    "the speed step runs after the third pass and a new machine keeps it": """
+        feature.py 5000 -> No agent
+        pass 4000 9.0/8.0 -> to 4000 lines
+        pass 3000 8.0/7.0 -> to 3000 lines
+        pass 2000 7.0/6.0 -> Speed step
+        pass 2000 "6.0/6.0 speed" ->
+        push origin feat/work:claude/other
+        home new ->""",
+    "a speed step that adds too many lines needs a lean pass and no second speed step": """
+        feature.py 300 -> No agent
+        pass 290 9.0/8.0 -> Add 50 functional lines or fewer
+        pass 341 "8.0/2.0 speed" -> made it longer, from 290 to 341 lines
+        pass 335 2.0/2.0 ->""",
+    "squashing the passes with the speed step keeps both": """
+        feature.py 300 -> No agent
+        pass 290 9.0/8.0 -> Speed step
+        pass 300 "8.0/2.0 speed" ->
+        reset --soft origin/main
+        commit -m ALL ->""",
     "a finished attempt does not vouch for another from the same start": """
         feature.py 300 => Give it this prompt
         pass 290 none ->

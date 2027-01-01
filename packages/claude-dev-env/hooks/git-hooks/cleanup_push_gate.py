@@ -37,7 +37,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
 )
 from git_hooks_constants import lean_pass_constants as lean
 from git_hooks_constants.push_review_constants import AGENT_SESSION_ENVIRONMENT_VARIABLE, AGENT_SESSION_VALUE
-from lean_pass import missing_pass_reason, record_pass, trusted_passes
+from lean_pass import growth_limit, is_speed_step_due, missing_pass_reason, record_pass, trusted_passes
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import is_review_result, review_allows_push
 
@@ -468,6 +468,12 @@ def _evaluate_against_base(
             repository=repo_dir.resolve(), base=merge_base, commit=commit_sha,
             files="\n".join(f"{count}\t{path}" for path, count in all_counts.most_common()),
             minutes=minutes, last_minute=minutes - 1,
+        )
+    elif is_speed_step_due(all_passes):
+        reason = lean.SPEED_MESSAGE.format(
+            seconds=all_passes[-1][4], script=Path(__file__).resolve(), repository=repo_dir.resolve(), base=merge_base,
+            commit=commit_sha, current=size, allowance=int(growth_limit(size) - size),
+            minutes=lean.SPEED_STEP_MINUTES, last_minute=lean.SPEED_STEP_MINUTES - 1,
         )
     required_tier = required_tier_for_lines(added_lines)
     if reason or required_tier is None:
