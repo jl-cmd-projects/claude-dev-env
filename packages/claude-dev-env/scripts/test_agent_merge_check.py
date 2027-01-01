@@ -282,6 +282,11 @@ def test_a_ready_pull_request_exits_zero(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(agent_merge_check.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(
         agent_merge_check,
+        "read_unreported_runs",
+        lambda slug, head_sha, token: (),
+    )
+    monkeypatch.setattr(
+        agent_merge_check,
         "read_unresolved_thread_count",
         lambda slug, number, token: 0,
     )
@@ -404,6 +409,8 @@ def _github_answers(
             return {"behind_by": behind_by, "ahead_by": 1}
         if parsed.path.endswith("/graphql"):
             return _merge_queue_document([])
+        if parsed.path.endswith("/actions/runs"):
+            return {"workflow_runs": []}
         raise AssertionError(url)
 
     return _answer
@@ -722,6 +729,7 @@ def _merge_queue_answers(
     all_rules: list[object] = MAIN_BRANCH_RULES,
 ) -> object:
     def _answer(url: str, token: str, all_payload_fields: object) -> object:
+        parsed = urllib.parse.urlparse(url)
         if url.endswith("/pulls/1442"):
             return QUEUED_PULL_REQUEST
         if url.endswith("/ccr/review_threads"):
@@ -730,6 +738,8 @@ def _merge_queue_answers(
             return all_rules
         if url.endswith("/graphql"):
             return _merge_queue_document(all_removals)
+        if parsed.path.endswith("/actions/runs"):
+            return {"workflow_runs": []}
         raise AssertionError(url)
 
     return _answer
@@ -1112,6 +1122,8 @@ def _unstable_answers(
             return {"check_runs": _requested_page(parsed.query, all_check_runs)}
         if parsed.path.endswith("/status"):
             return {"statuses": _requested_page(parsed.query, all_statuses or [])}
+        if parsed.path.endswith("/actions/runs"):
+            return {"workflow_runs": []}
         raise AssertionError(url)
 
     return _answer
@@ -1275,3 +1287,80 @@ def test_a_failing_required_check_hold_sends_a_base_branch_failure_to_the_base_b
     )
     assert "Ruff (failure)" in reason
     assert BASE_BRANCH_ROUTE in reason
+
+
+def _workflow_run(status: str, conclusion: str | None) -> dict[str, object]:
+    return {"id": 1, "name": "Tests", "status": status, "conclusion": conclusion}
+
+
+def _clean_answers_with_runs(all_runs: list[object]) -> object:
+    routed_answer = _merge_queue_answers([], all_rules=[])
+
+    def _answer(url: str, token: str, all_payload_fields: object) -> object:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.path.endswith("/actions/runs"):
+            all_parameters = urllib.parse.parse_qs(parsed.query)
+            assert all_parameters["head_sha"] == [QUEUED_PULL_REQUEST["head"]["sha"]]
+            return {"workflow_runs": _requested_page(parsed.query, all_runs)}
+        return routed_answer(url, token, all_payload_fields)
+
+    return _answer
+
+
+def _run_clean_main(monkeypatch: pytest.MonkeyPatch, answer: object) -> int:
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setattr(agent_merge_check, "_request_json", answer)
+    return agent_merge_check.main(["jl-cmd/claude-dev-env", "1442"])
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion", "shown_state"),
+    [
+        ("pending", None, "pending"),
+        ("queued", None, "pending"),
+        ("in_progress", None, "pending"),
+        ("completed", "startup_failure", "startup_failure"),
+        ("completed", "action_required", "action_required"),
+    ],
+)
+def test_a_clean_head_holds_for_a_run_that_has_not_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+    conclusion: str | None,
+    shown_state: str,
+) -> None:
+    all_finished_runs = [_workflow_run("completed", "success")] * 100
+    all_runs = [*all_finished_runs, _workflow_run(status, conclusion)]
+    exit_code = _run_clean_main(monkeypatch, _clean_answers_with_runs(all_runs))
+    line = capsys.readouterr().out
+    assert exit_code == 1
+    assert line.startswith(HOLD_VERDICT_LABEL)
+    assert f"Tests ({shown_state})" in line
+
+
+@pytest.mark.parametrize("conclusion", ["success", "skipped", "cancelled", "failure"])
+def test_a_finished_run_leaves_the_verdict_to_its_checks(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    conclusion: str,
+) -> None:
+    all_runs = [_workflow_run("completed", conclusion)]
+    exit_code = _run_clean_main(monkeypatch, _clean_answers_with_runs(all_runs))
+    assert exit_code == 0
+    assert capsys.readouterr().out.startswith(MERGE_VERDICT_LABEL)
+
+
+def test_an_unreadable_run_listing_exits_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    routed_answer = _clean_answers_with_runs([])
+
+    def _answer(url: str, token: str, all_payload_fields: object) -> object:
+        if "/actions/runs" in url:
+            raise agent_merge_check.MergeCheckError("HTTP Error 403: Forbidden")
+        return routed_answer(url, token, all_payload_fields)
+
+    assert _run_clean_main(monkeypatch, _answer) == 2
+    assert MERGE_VERDICT_LABEL not in capsys.readouterr().out

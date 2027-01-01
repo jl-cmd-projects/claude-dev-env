@@ -40,6 +40,7 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     ALL_RESOLVED_KEYS,
     ALL_THREAD_NODE_KEYS,
     ALL_TOKEN_ENVIRONMENT_VARIABLES,
+    ALL_UNSTARTED_RUN_CONCLUSIONS,
     AUTHORIZATION_HEADER,
     BASE_KEY,
     BEARER_PREFIX,
@@ -145,6 +146,9 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     UTF8_ENCODING,
     VARIABLES_KEY,
     VERDICT_LINE_TEMPLATE,
+    WORKFLOW_RUNS_ENDPOINT_TEMPLATE,
+    WORKFLOW_RUNS_HOLD_TEMPLATE,
+    WORKFLOW_RUNS_KEY,
 )
 
 
@@ -705,6 +709,40 @@ def read_unstable_checks(
     return unmet_newest_checks(all_check_runs, all_statuses)
 
 
+def read_unreported_runs(slug: str, head_sha: str, token: str) -> tuple[str, ...]:
+    """Read which workflow runs on the head have yet to report their checks.
+
+    GitHub calls a head ``clean`` while a run waits in line, because the run
+    posts its first check only once it starts.
+
+    Args:
+        slug: The repository as ``owner/name``.
+        head_sha: The pull request's head commit.
+        token: The GitHub token the requests authenticate with.
+
+    Returns:
+        Each run that is unfinished, or that ended before any job started,
+        with its state. A finished run's own checks speak for it.
+
+    Raises:
+        MergeCheckError: A read failed, or answered with another shape.
+    """
+    all_runs = _read_every_page(
+        WORKFLOW_RUNS_ENDPOINT_TEMPLATE, slug, head_sha, token, WORKFLOW_RUNS_KEY
+    )
+    return tuple(
+        REQUIRED_CHECK_STATE_TEMPLATE.format(
+            context=each_run.get(CHECK_RUN_NAME_KEY), state=_check_run_state(each_run)
+        )
+        for each_run in all_runs
+        if isinstance(each_run, Mapping)
+        and (
+            each_run.get(CHECK_RUN_STATUS_KEY) != CHECK_RUN_COMPLETED_STATUS
+            or each_run.get(CHECK_RUN_CONCLUSION_KEY) in ALL_UNSTARTED_RUN_CONCLUSIONS
+        )
+    )
+
+
 def _read_every_page(
     endpoint_template: str,
     slug: str,
@@ -1138,6 +1176,20 @@ def main(all_arguments: Sequence[str]) -> int:
         is_ejected_from_merge_queue,
         all_unstable_checks,
     )
+    if reason is None:
+        try:
+            all_unreported_runs = read_unreported_runs(
+                parsed.slug,
+                str(_nested_field(all_pull_request_fields, HEAD_KEY, SHA_KEY)),
+                token,
+            )
+        except MergeCheckError as failure:
+            print(failure, file=sys.stderr)
+            return ERROR_EXIT_CODE
+        if all_unreported_runs:
+            reason = WORKFLOW_RUNS_HOLD_TEMPLATE.format(
+                runs=REQUIRED_CHECK_SEPARATOR.join(all_unreported_runs)
+            )
     print(verdict_line(parsed.slug, all_pull_request_fields, reason))
     return HOLD_EXIT_CODE if reason else MERGE_EXIT_CODE
 
