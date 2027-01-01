@@ -1506,6 +1506,7 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     for each_body in (
         None,
         f"{opening}\n\nReviewed commit: {HEAD}\n\n- \n-  -  -\n- a",
+        f"{opening}\n\nReviewed commit: {HEAD}\n\n- \n-  -  -\n- a".replace("\n", "\r\n"),
         f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a\n- b",
         f"They need no reply.\n\nReviewed commit: {HEAD}\n\n- a\n- b",
         f"{FINDINGS_COMMENT_OPENING}\n\nReviewed commit: {HEAD}\n\n- a\n- b",
