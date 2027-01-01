@@ -14,13 +14,13 @@ def _finished_path() -> Path:
 
 
 def record_pass(report: str) -> bool:
-    """Save the commit a pass started from, when the reply closes with it."""
+    """Save the commit a pass started from and the tree it left, when the reply closes with them."""
     found = lean.FINISHED_PATTERN.match(report.rstrip("`* \r\n").rpartition("\n")[2])
     if found is None:
         return False
     _finished_path().parent.mkdir(parents=True, exist_ok=True)
     with _finished_path().open("a", encoding="utf-8") as finished_file:
-        finished_file.write(f"{found[1]}\n")
+        finished_file.write(f"{found[1]} {found[2]}\n")
     return True
 
 
@@ -29,19 +29,26 @@ def _trusted_passes(
 ) -> list[tuple[str, str, str, str, str]]:
     """List the branch's last passes, oldest first: its commit, start commit, lines before, seconds before and after.
 
-    A pass counts once an agent on this machine finished it, or once its commit is on a remote.
+    A pass counts once an agent on this machine finished with that tree, or once its commit is on a remote.
     """
     log = ask_git(["log", "--first-parent", "--reverse", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
-    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
-    for each_commit, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
-        for each_pass in lean.PASS_PATTERN.findall(each_message):
-            pass_by_start.setdefault(each_pass[0], (each_commit, *each_pass))
-    all_passes = list(pass_by_start.values())
     finished = _finished_path().read_text(encoding="utf-8", errors="replace") if _finished_path().is_file() else ""
-    if any(each_pass[1] not in finished for each_pass in all_passes):
+    all_finished = [each_line.partition(" ")[::2] for each_line in finished.splitlines()]
+    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
+    unfinished_starts: set[str] = set()
+    for each_names, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
+        each_commit, _, each_tree = each_names.partition(" ")
+        for each_pass in lean.PASS_PATTERN.findall(each_message):
+            if each_pass[0] in pass_by_start:
+                continue
+            pass_by_start[each_pass[0]] = (each_commit, *each_pass)
+            if not any(start == each_pass[0] and left and each_tree.startswith(left) for start, left in all_finished):
+                unfinished_starts.add(each_pass[0])
+    all_passes = list(pass_by_start.values())
+    if unfinished_starts:
         unpushed = ask_git(["rev-list", commit, "--not", base, *lean.ALL_PUSHED_COMMITS_QUERY])
         all_passes = [
-            each_pass for each_pass in all_passes if each_pass[1] in finished or each_pass[0] not in unpushed
+            each_pass for each_pass in all_passes if each_pass[1] not in unfinished_starts or each_pass[0] not in unpushed
         ]
     return all_passes[-lean.PASS_LIMIT :]
 

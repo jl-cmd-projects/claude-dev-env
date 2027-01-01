@@ -14,8 +14,8 @@ TIMING_NOISE_SECONDS: float = 0.1
 GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
 ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
-FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64})\b")
-PASS_LOG_FORMAT: str = "--format=%x00%H%n%B"
+FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{7,64})\b")
+PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
 TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
@@ -29,7 +29,7 @@ GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refus
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
-Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, then push the commit it leaves. When the push asks for a cleanup record of that commit, write it from the checks the subagent reports. In a runtime without subagent hooks, record its last line with: python3 "{script}" record-pass "<line>"
+Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, then push the commit it leaves before you change or rebase it. When the last subagent ran out of time, start another from what it committed and write 15 and 14 minutes in place of 5 and 4 in its prompt. When the push asks for a cleanup record of that commit, write it from the checks the subagent reports. In a runtime without subagent hooks, record its last line with: python3 "{script}" record-pass "<line>"
 Give it this prompt, with the user's request pasted in word for word:
 
 Request: <paste every message in which the user asked for this change>
@@ -52,5 +52,5 @@ End the last commit message with this line, with the measured seconds, or none w
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 When refused tools or the clock kept you from the redesign, commit what passes, leave out both lines that name the pass, and say what stopped you.
 Do not push. Say which outputs matched and which test caught the broken line. List any behavior you removed, then end your reply with this line:
-LEAN-PASS {commit}
+LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
 """

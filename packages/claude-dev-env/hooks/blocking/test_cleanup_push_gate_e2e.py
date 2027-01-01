@@ -120,9 +120,10 @@ def _commit_pass(repo_dir: Path, fake_home: Path, line_count: int, refusal: str,
     (repo_dir / "feature.py").write_text("".join(f"item_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "commit", "--quiet", "--allow-empty", "-am", message)
     if seconds:
+        marker = f"{refusal.rstrip().rpartition(' <')[0]} {_run_git(repo_dir, 'rev-parse', 'HEAD^{tree}')}"
         subprocess.run(
             [sys.executable, str(_HOOKS_DIR / "lifecycle" / "push_review_record.py")],
-            input=json.dumps({"last_assistant_message": f"{refusal}**\r\n```\r\n"}), text=True, check=True,
+            input=json.dumps({"last_assistant_message": f"{marker}**\r\n```\r\n"}), text=True, check=True,
             env={**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)},
         )
 
@@ -165,6 +166,20 @@ def test_large_push_needs_lean_passes_until_little_is_left_to_cut(repo_dir: Path
         (900, "", "grown from 430 to 900 lines"),
         (890, "0.04/0.09", ""),
     ))
+
+
+def test_a_finished_attempt_does_not_vouch_for_another_from_the_same_start(repo_dir: Path, tmp_path: Path) -> None:
+    _commit_pass(repo_dir, tmp_path, 300, "", "")
+    refusal = _lean_refusal(repo_dir, tmp_path)
+    _commit_pass(repo_dir, tmp_path, 290, refusal, "none")
+    pass_message = _run_git(repo_dir, "log", "-1", "--format=%B")
+    assert not _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "commit", "--quiet", "--amend", "-m", f"reworded\n\n{pass_message}")
+    assert not _lean_refusal(repo_dir, tmp_path)
+    _run_git(repo_dir, "reset", "--quiet", "--hard", "HEAD~1")
+    (repo_dir / "feature.py").write_text("".join(f"other_{each} = {each}\n" for each in range(290)), encoding="utf-8")
+    _run_git(repo_dir, "commit", "--quiet", "-am", pass_message)
+    assert "No agent" in _lean_refusal(repo_dir, tmp_path)
 
 
 def test_the_pass_prompt_comes_before_any_record(repo_dir: Path, tmp_path: Path) -> None:
@@ -304,15 +319,16 @@ def test_a_typed_pass_line_needs_an_agent_and_three_longer_passes_end(repo_dir: 
 
 
 def test_record_pass_command_is_only_for_runtimes_without_subagent_hooks(tmp_path: Path) -> None:
-    marker = f"LEAN-PASS {'b' * 40}"
-    for agent_flag, line, exit_code in (("1", marker, 1), ("", "cut it all", 1), ("", marker, 0)):
+    started = f"LEAN-PASS {'b' * 40}"
+    marker = f"{started} {'c' * 40}"
+    for agent_flag, line, exit_code in (("1", marker, 1), ("", "cut it all", 1), ("", started, 1), ("", marker, 0)):
         completed = subprocess.run(
             [sys.executable, str(_GATE_SCRIPT), "record-pass", line], capture_output=True, check=False,
             env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "CLAUDECODE": agent_flag},
         )
         assert completed.returncode == exit_code
     finished_path = tmp_path / ".claude" / "cleanup-full-mode" / "finished-lean-passes"
-    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40}\n"
+    assert finished_path.read_text(encoding="utf-8") == f"{'b' * 40} {'c' * 40}\n"
 
 
 def test_cleanup_push_gate_end_to_end_tiers_and_ops_app_wrapper(tmp_path: Path) -> None:
