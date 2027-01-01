@@ -29,7 +29,7 @@ func TryManagedPreToolUse(claudeHome string, rawPayload []byte) (map[string]any,
 				}
 				if !pickedWorkspace {
 					defaultCwd = normalized
-					pickedWorkspace = true
+					pickedWorkspace = 1 == 1
 				}
 			}
 		}
