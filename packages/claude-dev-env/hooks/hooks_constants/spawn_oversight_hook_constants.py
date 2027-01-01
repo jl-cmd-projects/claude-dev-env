@@ -48,7 +48,7 @@ SPAWN_OVERSIGHT_DIRECTIVE = (
     "and say so. Ask the user once before you build new scope the user's words do "
     "not name, and keep in-scope work moving while the question waits. A helper "
     "never asks the user: it asks you. Answer it from the user's words, the rules, or "
-    "a sensible default, and take it to the user only for a password, a cost, or a "
+    "a sensible default, and take it to the user only for a password, a new charge, or a "
     "step that cannot be undone. While the "
     "agent runs, read its progress and wake it with one next step when it goes "
     "quiet. Load the orchestrator skill and follow its oversee delegated work "
