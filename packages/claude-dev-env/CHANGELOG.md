@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.241.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.6...claude-dev-env-v8.241.7) (2027-01-01)
+
+
+### Bug Fixes
+
+* **lint:** let one-use text, lists and patterns stay in their file ([#3467](https://github.com/jl-cmd-projects/claude-dev-env/issues/3467)) ([6256a16](https://github.com/jl-cmd-projects/claude-dev-env/commit/6256a161c3b54e53244bd59e40d6ef7c1cd5b1f2))
+
 ## [8.241.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.5...claude-dev-env-v8.241.6) (2026-12-31)
 
 
