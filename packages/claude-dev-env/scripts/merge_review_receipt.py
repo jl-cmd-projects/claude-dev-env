@@ -1037,7 +1037,7 @@ def record_open_review(
         finding_count: How many findings the pass reported.
         all_rulings: One ``path:line`` of evidence for each ruled out finding.
             Run in the checkout that holds ``head``.
-        all_round_fields: The pass number, issue link and security count to keep.
+        all_round_fields: The pass number, findings link and security count to keep.
 
     Returns:
         The receipt path written.

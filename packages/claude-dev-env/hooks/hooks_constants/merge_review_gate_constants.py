@@ -516,7 +516,8 @@ FOLLOW_UP_STEP_TEMPLATE = (
     "and record this head {target} with `--filed <follow-up pull request url>`"
 )
 COMMENT_STEP = (
-    "fix a security finding here, list every other finding in one conversation comment that "
+    "fix here a security finding and any finding the repository's own rules keep in the pull "
+    "request, list every other finding in one conversation comment that "
     "names this head in full and says the notes need no reply, push no fix for those, and "
     "record this pass again with "
     "--filed <link to that comment>"
