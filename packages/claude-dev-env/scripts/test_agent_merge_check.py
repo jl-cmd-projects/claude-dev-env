@@ -282,8 +282,8 @@ def test_a_ready_pull_request_exits_zero(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(agent_merge_check.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(
         agent_merge_check,
-        "read_unreported_runs",
-        lambda slug, head_sha, token: (),
+        "read_unreported_runs_hold",
+        lambda slug, all_pull_request_fields, token: None,
     )
     monkeypatch.setattr(
         agent_merge_check,
@@ -1349,6 +1349,20 @@ def test_a_finished_run_leaves_the_verdict_to_its_checks(
     exit_code = _run_clean_main(monkeypatch, _clean_answers_with_runs(all_runs))
     assert exit_code == 0
     assert capsys.readouterr().out.startswith(MERGE_VERDICT_LABEL)
+
+
+def test_a_head_with_no_workflow_run_has_nothing_to_wait_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        agent_merge_check, "_request_json", _clean_answers_with_runs([])
+    )
+    assert (
+        agent_merge_check.read_unreported_runs_hold(
+            "jl-cmd/claude-dev-env", QUEUED_PULL_REQUEST, "token"
+        )
+        is None
+    )
 
 
 def test_an_unreadable_run_listing_exits_two(
