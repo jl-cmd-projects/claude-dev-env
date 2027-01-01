@@ -197,12 +197,15 @@ CLAUDE_PATH = "C:\\Users\\a\\.local\\bin\\claude.exe"
 
 
 def _is_allowed_behind_the_daemon(
-    monkeypatch: pytest.MonkeyPatch, all_run_arguments: tuple[str, ...], caller_text: str
+    monkeypatch: pytest.MonkeyPatch,
+    all_run_arguments: tuple[str, ...],
+    caller_text: str,
+    runtime: str = "claude",
 ) -> bool:
     all_rows = {
         HOOK_ID: (DAEMON_ID, 9, "C:\\Python313\\python.exe", ()),
         DAEMON_ID: (7, 2, DAEMON_PATH, ("serve", "--state-dir", "s")),
-        CALLER_ID: (RUN_ID, 8, DAEMON_PATH, ("call", "claude", "UserPromptSubmit")),
+        CALLER_ID: (RUN_ID, 8, DAEMON_PATH, ("call", runtime, "UserPromptSubmit")),
         RUN_ID: (HOST_ID, 6, CLAUDE_PATH, all_run_arguments),
         HOST_ID: (3, 1, CLAUDE_PATH, ("rc", "--spawn=worktree")),
     }
@@ -240,20 +243,26 @@ def test_the_daemon_judges_the_session_that_called_it(
     assert _is_allowed_behind_the_daemon(monkeypatch, all_run_arguments, caller_text) is is_allowed
 
 
+def test_another_runtime_is_never_judged_as_the_session_above_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _is_allowed_behind_the_daemon(monkeypatch, ("--print",), str(CALLER_ID), "cursor")
+    assert [each.path for each in process_chain.read_programs_above()][-1] == DAEMON_PATH
+
+
 def test_a_run_a_daemon_hook_started_is_still_judged_by_its_own_flags() -> None:
     all_programs = {
         1: ("claude.exe", ("--print", "--sdk-url", "u")),
-        2: ("cde-hooks.exe", ("call",)),
+        2: ("cde-hooks.exe", ("call", "claude")),
         3: ("cde-hooks.exe", ("serve",)),
         4: ("python.exe", ()),
         5: ("claude.exe", ("--print",)),
-        6: ("cde-hooks.exe", ("call",)),
+        6: ("cde-hooks.exe", ("call", "claude")),
         7: ("python.exe", ()),
     }
     all_parents = {1: 0, 2: 1, 3: 0, 4: 3, 5: 4, 6: 5, 7: 3}
     all_listed = {
-        each: process_chain.ListedProcess(parent, each, "")
-        for each, parent in all_parents.items()
+        each: process_chain.ListedProcess(parent, each, "") for each, parent in all_parents.items()
     }
 
     def read_program(

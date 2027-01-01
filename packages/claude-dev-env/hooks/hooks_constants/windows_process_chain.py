@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from hooks_constants.windows_process_chain_constants import (
+    ALL_CLAUDE_CALL_WORDS,
+    ALL_HOOK_DAEMON_SERVE_WORDS,
     ALL_PROCESS_ENTRY_FIELDS,
     BASIC_INFORMATION_CLASS,
     BASIC_INFORMATION_WORDS,
@@ -21,9 +23,7 @@ from hooks_constants.windows_process_chain_constants import (
     COMMAND_LINE_CLASS,
     ENVIRONMENT_OFFSET,
     ENVIRONMENT_SIZE_OFFSET,
-    HOOK_DAEMON_CALL_WORD,
     HOOK_DAEMON_PROGRAM_PREFIX,
-    HOOK_DAEMON_SERVE_WORD,
     LIMITED_ACCESS,
     LIST_BUFFER_BYTES,
     MAXIMUM_LIST_BYTES,
@@ -159,9 +159,12 @@ def _read_program(process_id: int, listed: ListedProcess) -> RunningProgram:
     return RunningProgram(path or listed.name, all_arguments, _all_variable_names(process_id))
 
 
-def _is_hook_daemon(program: RunningProgram, role: str) -> bool:
+def _is_hook_daemon(program: RunningProgram, all_first_words: tuple[str, ...]) -> bool:
     name = program.path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
-    return name.startswith(HOOK_DAEMON_PROGRAM_PREFIX) and program.all_arguments[:1] == (role,)
+    return (
+        name.startswith(HOOK_DAEMON_PROGRAM_PREFIX)
+        and program.all_arguments[: len(all_first_words)] == all_first_words
+    )
 
 
 def programs_above(
@@ -181,7 +184,7 @@ def programs_above(
     Args:
         process_id: The process to start from. It is left out of the answer.
         all_listed: Every running process by its number.
-        caller_id: The ``cde-hooks call`` process that sent this hook to the daemon.
+        caller_id: The ``cde-hooks call claude`` process that sent this hook to the daemon.
         read_program: Reads one process.
 
     Returns:
@@ -198,13 +201,13 @@ def programs_above(
         program = read_program(parent_id, parent)
         all_programs.append(program)
         current = parent
-        if caller_id is None or not _is_hook_daemon(program, HOOK_DAEMON_SERVE_WORD):
+        if caller_id is None or not _is_hook_daemon(program, ALL_HOOK_DAEMON_SERVE_WORDS):
             continue
         current = all_listed.get(caller_id)
         if current is None:
             break
         caller = read_program(caller_id, current)
-        if not _is_hook_daemon(caller, HOOK_DAEMON_CALL_WORD):
+        if not _is_hook_daemon(caller, ALL_CLAUDE_CALL_WORDS):
             break
         all_programs.append(caller)
         caller_id = None
