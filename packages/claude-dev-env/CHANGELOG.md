@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.242.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.5...claude-dev-env-v8.242.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** let Remote Control sessions through the account gate ([#3481](https://github.com/jl-cmd-projects/claude-dev-env/issues/3481)) ([8bbed88](https://github.com/jl-cmd-projects/claude-dev-env/commit/8bbed883ff77b30486e54bb2ffe63b9860d5cece))
+* **hooks:** let Remote Control sessions through the account gate ([#3483](https://github.com/jl-cmd-projects/claude-dev-env/issues/3483)) ([73937f9](https://github.com/jl-cmd-projects/claude-dev-env/commit/73937f92cfc363e3d34ef92469e12d2db8a26190))
+
 ## [8.242.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.4...claude-dev-env-v8.242.5) (2027-01-01)
 
 
