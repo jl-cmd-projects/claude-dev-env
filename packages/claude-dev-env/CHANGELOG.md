@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.243.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.9...claude-dev-env-v8.243.0) (2027-01-01)
+
+
+### Features
+
+* **lean-gate:** shorten the redesign pass and prove it once ([#3490](https://github.com/jl-cmd-projects/claude-dev-env/issues/3490)) ([c7869a2](https://github.com/jl-cmd-projects/claude-dev-env/commit/c7869a24c491a74e78a8e747812dceb5bcaf282f))
+
+
+### Bug Fixes
+
+* **rules:** look for an existing tool in every session ([#3491](https://github.com/jl-cmd-projects/claude-dev-env/issues/3491)) ([0474350](https://github.com/jl-cmd-projects/claude-dev-env/commit/04743500a65cb888ed5b0c6b5a11f89c0dcc213e))
+
 ## [8.242.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.8...claude-dev-env-v8.242.9) (2027-01-01)
 
 
