@@ -405,6 +405,32 @@ def test_packing_lines_together_is_no_cut(statement: str, unpacked: int, repo_di
     _play(repo_dir, tmp_path, "status ->")
 
 
+@pytest.mark.parametrize(("lines", "minutes"), [("1500", 5), ("1501", 15)])
+def test_the_prompt_lists_the_files_and_gives_time_by_size(
+    lines: str, minutes: int, repo_dir: Path, tmp_path: Path
+) -> None:
+    _commit_lines(repo_dir, "feature.py", lines)
+    refusal = _refusal(repo_dir, tmp_path)
+    assert f"\n{lines}\tfeature.py\n" in refusal
+    assert f"commit within {minutes} minutes." in refusal
+    assert f"\nAt {minutes - 1} minutes, stop" in refusal
+    command = refusal.partition("After each subagent, run ")[2].partition(". While")[0]
+    for each_blank, each_value in (
+        ("<commit it left>", _run_git(repo_dir, "rev-parse", "HEAD")),
+        ("<remote you push to>", "origin"),
+        ("<branch you push to>", "feat/work"),
+    ):
+        assert each_blank in command
+        command = command.replace(each_blank, each_value)
+    check = shlex.split(command)
+    _run_git(repo_dir, "checkout", "main")
+    checked = subprocess.run(
+        [sys.executable, *check[1:]], capture_output=True, text=True, check=False,
+        env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
+    )
+    assert checked.returncode and "Lean gate: this branch adds" in checked.stdout + checked.stderr
+
+
 def test_the_count_is_what_the_merge_adds(repo_dir: Path, tmp_path: Path) -> None:
     block = "".join(f"item_{each} = {each}\n" for each in range(101))
     for each_branch, each_base in (("main", f"BASE = 1\n{block}"), ("feat/work", f"{block}BASE = 1\n")):
