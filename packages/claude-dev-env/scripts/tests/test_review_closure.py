@@ -179,6 +179,7 @@ def should_pass_each_notice_marker_to_the_top_level_comment_read(
 
 
 TRIAL_NOTICE_OPENING = "<!-- qodo:trial-expiring -->"
+LATE_NOTES_OPENING = "<!-- codex-pr-review-late-notes:v1 -->"
 
 
 class GitHubReply(io.BytesIO):
@@ -213,9 +214,11 @@ def answer_with_bot_comment(monkeypatch: pytest.MonkeyPatch, body: str) -> None:
     [
         (f"\n{TRIAL_NOTICE_OPENING}\n\nYour Qodo trial ends soon.", 0, "CLOSED"),
         (f"Bug: this skips any body with `{TRIAL_NOTICE_OPENING}`.", 1, "OPEN"),
+        (f"{LATE_NOTES_OPENING}\n**Late review notes: 1**", 0, "CLOSED"),
+        (f"Bug: this skips any body with `{LATE_NOTES_OPENING}`.", 1, "OPEN"),
     ],
 )
-def should_close_on_a_trial_notice_and_wait_on_a_finding_that_quotes_it(
+def should_close_on_a_notice_opening_and_wait_on_a_finding_that_quotes_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     body: str,

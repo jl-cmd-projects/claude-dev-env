@@ -72,8 +72,6 @@ KNOWN_UNCAPPED_CHECKS_PENDING_REVIEW: frozenset[str] = frozenset(
         "check_constants_outside_config",
         "check_existence_check_tests",
         "check_imports_at_top",
-        "check_inline_literal_collections",
-        "check_join_separator_string_magic",
         "check_known_pytest_fixture_annotations",
         "check_library_print",
         "check_loop_variable_naming",
@@ -81,7 +79,6 @@ KNOWN_UNCAPPED_CHECKS_PENDING_REVIEW: frozenset[str] = frozenset(
         "check_referenced_underscore_loop_variable",
         "check_return_annotations",
         "check_skip_decorators_in_tests",
-        "check_string_literal_magic",
         "check_unused_known_pytest_fixture_parameters",
         "check_unused_optional_parameters",
     }

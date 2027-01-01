@@ -41,6 +41,8 @@ class NarrowEditFixture:
 ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
     {
         "check_blast_radius_declared",
+        "check_constants_outside_config",
+        "check_constants_outside_config_advisory",
         "check_magic_values",
         "check_duplicate_function_body_across_files",
         "check_same_file_inline_duplicate_body",
@@ -53,8 +55,6 @@ ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
         "check_return_annotations",
         "check_function_length",
         "check_public_function_missing_paired_test",
-        "check_join_separator_string_magic",
-        "check_string_literal_magic",
         "check_js_boolean_naming",
         "check_js_banned_identifiers",
         "check_js_bare_flag_return_directive",
@@ -65,8 +65,6 @@ ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
 SCOPE_AWARE_RULE_NAMES = ALL_SCOPE_AWARE_RULE_NAMES
 NARROW_EDIT_ACCEPTED_RULE_NAMES = frozenset(
     {
-        "check_string_literal_magic",
-        "check_join_separator_string_magic",
         "check_banned_noun_word_boundary",
         "check_boolean_naming",
     }
@@ -74,40 +72,12 @@ NARROW_EDIT_ACCEPTED_RULE_NAMES = frozenset(
 
 
 EXPECTED_RULE_TEXT_BY_NAME = {
-    "check_string_literal_magic": "string magic value",
-    "check_join_separator_string_magic": "string separator",
     "check_banned_noun_word_boundary": "Identifier",
     "check_boolean_naming": "Boolean",
 }
 
 
 ALL_REQUIRED_RULE_FIXTURES = (
-    NarrowEditFixture(
-        old_fragment=(
-            "import os\n\n"
-            "def fetch_secret() -> str:\n"
-            "    return os.environ.get('missing', '')\n"
-        ),
-        new_fragment=(
-            "import os\n\n"
-            "def fetch_secret() -> str:\n"
-            "    return os.environ['STRIPE_SECRET']\n"
-        ),
-        expected_marker="STRIPE_SECRET",
-        rule_name="check_string_literal_magic",
-    ),
-    NarrowEditFixture(
-        old_fragment=(
-            "def render_paths(all_paths: list[str]) -> str:\n"
-            "    return JOIN_DELIMITER.join(all_paths)\n"
-        ),
-        new_fragment=(
-            "def render_paths(all_paths: list[str]) -> str:\n"
-            "    return ', '.join(all_paths)\n"
-        ),
-        expected_marker="join",
-        rule_name="check_join_separator_string_magic",
-    ),
     NarrowEditFixture(
         old_fragment=(
             "def read_count() -> int:\n"
@@ -149,6 +119,18 @@ def _validate_narrow_edit(narrow_edit_fixture: NarrowEditFixture) -> list[str]:
         full_file_content=post_edit_full_file,
         prior_full_file_content=prior_full_file,
     )
+
+
+def test_a_constant_is_judged_on_the_whole_file_and_the_changed_lines() -> None:
+    prior = "RETRIES = 3\n\n\ndef wait() -> None:\n    return None\n"
+    fragment = "TIMEOUT = 30\n\n\ndef wait() -> None:\n"
+    after = prior.replace("def wait() -> None:\n", fragment)
+    issues = validate_content(
+        fragment, PRODUCTION_FILE_PATH, full_file_content=after, prior_full_file_content=prior
+    )
+    assert [each for each in issues if "move to config/" in each] == [
+        "Line 4: Constant TIMEOUT - move to config/"
+    ]
 
 
 _SCOPE_CARRYING_ATTRIBUTE_NAMES = frozenset({"all_changed_lines", "defer_scope_to_caller"})
@@ -371,3 +353,12 @@ def test_edit_entrypoint_reports_an_accepted_rule_for_the_changed_fragment(
     deny_reason = deny_payload["hookSpecificOutput"]["permissionDecisionReason"]
     assert deny_payload["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "result_count" in deny_reason
+
+
+def test_only_a_new_occurrence_of_an_existing_finding_blocks() -> None:
+    first = "def first() -> int:\n    old_number = abs(9999)\n    return old_number\n"
+    both = first + "\n\n" + first.replace("first", "second")
+    unchanged = validate_content(first + "\n", PRODUCTION_FILE_PATH, old_content=first)
+    grown = validate_content(both, PRODUCTION_FILE_PATH, old_content=first)
+    assert not any("9999" in each_issue for each_issue in unchanged)
+    assert [each_issue[:6] for each_issue in grown if "9999" in each_issue] == ["Line 7"]

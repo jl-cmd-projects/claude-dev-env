@@ -30,7 +30,10 @@ The loop runs
 three full passes with fixes. When pass 4 or a later one still reports
 findings, a new follow-up pull request fixes them, and the pass is recorded with
 its link. Its body says ``Follow-up to #12``. A repository on the preset list
-files one issue and gives that link. Findings the pass rules out are left out::
+lists the findings in one conversation comment that opens with the late notes
+marker, names the reviewed commit in full and says they need no reply, and gives
+its link. No repository files an issue.
+Findings the pass rules out are left out::
 
     python3 merge_review_receipt.py owner/name 12 aaa9999 3 --ruled-out 1 --rulings <url> --filed <pull request url>
         -> FILED owner/name#12 aaa9999 (2 findings filed: <pull request url>)
@@ -116,6 +119,7 @@ from hooks_constants.merge_review_gate_constants import (
     ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_OWN_COMMITS_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
+    COMMENT_STEP,
     COMMIT_SHA_KEY,
     COMMIT_STATUSES_API_PATH_TEMPLATE,
     CONTAINS_OPTION_TEMPLATE,
@@ -128,11 +132,15 @@ from hooks_constants.merge_review_gate_constants import (
     FILED_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
     FILED_ISSUE_PULL_REQUEST_KEY,
+    FINDINGS_COMMENT_API_PATH_TEMPLATE,
+    FINDINGS_COMMENT_HEAD_PATTERN,
+    FINDINGS_COMMENT_LINK_PATTERN,
+    FINDINGS_COMMENT_NOTE_PATTERN,
+    FINDINGS_COMMENT_NOTICE,
+    FINDINGS_COMMENT_OPENING,
     FOLLOW_UP_STEP_TEMPLATE,
-    ISSUE_STEP,
     OPEN_PULL_REQUEST_STATE,
     PULL_REQUEST_BODY_KEY,
-    PULL_REQUEST_LINK_KIND,
     PULL_REQUEST_MERGED_AT_KEY,
     PULL_REQUEST_STATE_KEY,
     FULL_REVIEW_PASS_COUNT,
@@ -252,7 +260,7 @@ def _next_pass_number(
     """Return which review pass on the pull request a record of ``head`` is.
 
     A new head is the next pass. Recording the head the previous receipt names
-    again, such as after posting rulings or filing an issue, keeps its pass,
+    again, such as after posting rulings or comments, keeps its pass,
     unless the GitHub count below raises it. A record with no receipt before
     it, and a record that carries ``--filed``, also read GitHub, so a new
     session keeps the count: the pass is never lower than one more than the
@@ -1033,7 +1041,7 @@ def record_open_review(
         finding_count: How many findings the pass reported.
         all_rulings: One ``path:line`` of evidence for each ruled out finding.
             Run in the checkout that holds ``head``.
-        all_round_fields: The pass number, issue link and security count to keep.
+        all_round_fields: The pass number, findings link and security count to keep.
 
     Returns:
         The receipt path written.
@@ -1411,7 +1419,7 @@ def main(all_arguments: Sequence[str], stdout: TextIO = sys.stdout) -> int:
         default="",
         help=(
             "Link to the follow-up pull request that fixes the findings this pass left open, or "
-            f"to one issue in a repository on the preset list. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
+            f"to the conversation comment that lists them in a repository on the preset list. Only from pass {FULL_REVIEW_PASS_COUNT + 1}, after "
             f"{FULL_REVIEW_PASS_COUNT} full passes with fixes."
         ),
     )
@@ -1461,16 +1469,15 @@ def _checked_filed_link(
     if not filed:
         return filed
     owner, repo = parsed.slug.split("/", 1)
-    link_name = "a follow-up pull request" if is_round_capped(owner, repo) else "an issue"
-    link_match = FILED_LINK_PATTERN.fullmatch(filed)
-    is_pull_request_link = link_match is not None and link_match["kind"] == PULL_REQUEST_LINK_KIND
-    if (
-        not is_filed_link_in(filed, owner, repo, parsed.number)
-        or is_pull_request_link != is_round_capped(owner, repo)
-    ):
-        parser.error(
-            f"--filed needs the link of {link_name} in {parsed.slug}, and not this pull request's own number"
+    is_follow_up_repository = is_round_capped(owner, repo)
+    link_name = "a follow-up pull request" if is_follow_up_repository else "a findings comment"
+    if not is_filed_link_in(filed, owner, repo, parsed.number):
+        link_place = (
+            f"in {parsed.slug}, and not this pull request's own number"
+            if is_follow_up_repository
+            else f"on {parsed.slug}#{parsed.number}"
         )
+        parser.error(f"--filed needs the link of {link_name} {link_place}")
     if parsed.findings - parsed.ruled_out < 1:
         parser.error("--filed needs findings left after --ruled-out to file")
     if not is_past_full_passes(pass_number):
@@ -1479,30 +1486,37 @@ def _checked_filed_link(
             f"{pass_number}. The first {FULL_REVIEW_PASS_COUNT} full passes with fixes come "
             "first: fix and push every finding, then review the new head."
         )
-    if not _is_served_filing(filed, owner, repo, parsed.number):
+    if not _is_served_filing(filed, owner, repo, parsed.number, parsed.head, parsed.findings - parsed.ruled_out):
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
-            if is_pull_request_link
-            else ""
+            if is_follow_up_repository
+            else f" that opens with `{FINDINGS_COMMENT_OPENING}`, has the line `Reviewed commit: "
+            f"<full commit>` for {parsed.head}, given here in full too, then a `- ` line for each finding, and says the notes "
+            f"{FINDINGS_COMMENT_NOTICE}"
         )
         parser.error(
-            f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: open it "
-            "first and pass its link, and check that gh can read the repository"
+            f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: "
+            f"{'open' if is_follow_up_repository else 'post'} it first and pass its link, and check that gh can read the repository"
         )
     return filed
 
 
-def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> bool:
-    """Return whether GitHub serves the link as this pull request's follow-up, or as an issue.
+def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head: str, open_count: int) -> bool:
+    """Return whether GitHub serves the link as this pull request's follow-up or findings comment.
 
-    GitHub must give the page of the same kind in this same repository. A pull
-    request must be open or merged, and its body must name the parent::
+    GitHub must give the same page in this same repository. A follow-up pull
+    request must be open or merged, and its body must name the parent. A
+    findings comment must open with the late notes marker, say it needs no reply, give the head
+    in full in its first ``Reviewed commit:`` line, and have a ``- `` line after that for each open finding::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        issue 40 exists in acme/tools                     -> served
-        number 40 is of the other kind                    -> not served
+        2 open, head line, "need no reply", "- x", "- y"  -> served
+        the same without the notice, the marker or "- y"  -> not served
+        line gives an older or a shortened commit         -> not served
+        head appears only in a finding's text             -> not served
+        number 40 is an issue                             -> not served
         GitHub answers with acme/elsewhere, or not at all -> not served
 
     Args:
@@ -1510,24 +1524,29 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
         owner: Repository owner.
         repo: Repository name.
         parent_number: The pull request the findings come from.
+        head: The commit this pass reviewed.
+        open_count: How many findings the pass left open.
 
     Returns:
-        True when the GitHub API answers with that same follow-up or issue.
+        True when the GitHub API answers with that same follow-up or comment.
     """
+    comment_match = FINDINGS_COMMENT_LINK_PATTERN.fullmatch(link)
+    if comment_match is not None:
+        served_comment = _github_answer(FINDINGS_COMMENT_API_PATH_TEMPLATE.format(owner=owner, repo=repo, comment=comment_match["comment"]))
+        return (
+            isinstance(served_comment, dict)
+            and _is_page_of(served_comment, link)
+            and _does_comment_list_findings(served_comment, head, open_count)
+        )
     link_match = FILED_LINK_PATTERN.fullmatch(link)
     if link_match is None:
         return False
     served_page = _github_answer(
         FILED_ISSUE_API_PATH_TEMPLATE.format(owner=owner, repo=repo, number=link_match["number"])
     )
-    if (
-        not isinstance(served_page, dict)
-        or str(served_page.get(FILED_ISSUE_PAGE_KEY, "")).casefold() != link.casefold()
-    ):
+    if not isinstance(served_page, dict) or not _is_page_of(served_page, link):
         return False
     served_fields = served_page.get(FILED_ISSUE_PULL_REQUEST_KEY)
-    if link_match["kind"] != PULL_REQUEST_LINK_KIND:
-        return served_fields is None
     all_parent_numbers = re.findall(
         FOLLOWUP_PARENT_PATTERN, str(served_page.get(PULL_REQUEST_BODY_KEY) or ""), re.IGNORECASE
     )
@@ -1539,6 +1558,22 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int) -> b
         )
         and parent_number in {int(each_number) for each_number in all_parent_numbers}
     )
+
+
+def _does_comment_list_findings(all_comment_fields: dict[str, object], head: str, open_count: int) -> bool:
+    comment_body = str(all_comment_fields.get(PULL_REQUEST_BODY_KEY) or "").lstrip()
+    head_match = FINDINGS_COMMENT_HEAD_PATTERN.search(comment_body)
+    return (
+        head_match is not None
+        and comment_body.startswith(FINDINGS_COMMENT_OPENING)
+        and head_match["head"].casefold() == head.casefold()
+        and FINDINGS_COMMENT_NOTICE in comment_body.casefold()
+        and len(FINDINGS_COMMENT_NOTE_PATTERN.findall(comment_body, head_match.end())) >= open_count
+    )
+
+
+def _is_page_of(all_page_fields: dict[str, object], link: str) -> bool:
+    return str(all_page_fields.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
 
 
 def _checked_rulings_link(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> str:
@@ -1746,7 +1781,7 @@ def _record_numbered_pass(
 
 def _follow_up_step(slug: str, number: int) -> str:
     if not is_round_capped(*slug.split("/", 1)):
-        return ISSUE_STEP
+        return COMMENT_STEP
     if number:
         numbered_step = FOLLOW_UP_STEP_TEMPLATE.format(number=number, target=f"under number {number}")
         return f"{numbered_step}, and with `--rounds <commits>` when rounds of this same work ran before the open"

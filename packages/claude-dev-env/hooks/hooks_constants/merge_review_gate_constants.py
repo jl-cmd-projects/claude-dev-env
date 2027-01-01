@@ -324,7 +324,18 @@ RULINGS_LINK_PATTERN = re.compile(
     r"#issuecomment-\d+"
 )
 FILED_LINK_PATTERN = re.compile(
-    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?P<kind>issues|pull)/(?P<number>\d+)"
+    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
+)
+FINDINGS_COMMENT_LINK_PATTERN = re.compile(
+    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/pull/(?P<number>\d+)"
+    r"#issuecomment-(?P<comment>\d+)"
+)
+FINDINGS_COMMENT_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/comments/{comment}"
+FINDINGS_COMMENT_OPENING = "<!-- codex-pr-review-late-notes:v1 -->"
+FINDINGS_COMMENT_NOTICE = "need no reply"
+FINDINGS_COMMENT_NOTE_PATTERN = re.compile(r"^- +[^\s-]", re.MULTILINE)
+FINDINGS_COMMENT_HEAD_PATTERN = re.compile(
+    r"^Reviewed commit: `?(?P<head>[0-9a-f]{40})`?[ \t]*\r?$", re.IGNORECASE | re.MULTILINE
 )
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(
@@ -341,7 +352,6 @@ GITHUB_API_HOST = "github.com"
 FILED_ISSUE_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/{number}"
 FILED_ISSUE_PAGE_KEY = "html_url"
 FILED_ISSUE_PULL_REQUEST_KEY = "pull_request"
-PULL_REQUEST_LINK_KIND = "pull"
 PULL_REQUEST_BODY_KEY = "body"
 PULL_REQUEST_STATE_KEY = "state"
 PULL_REQUEST_MERGED_AT_KEY = "merged_at"
@@ -510,7 +520,13 @@ FOLLOW_UP_STEP_TEMPLATE = (
     "fix these findings in a new follow-up pull request whose body says `Follow-up to #{number}`, "
     "and record this head {target} with `--filed <follow-up pull request url>`"
 )
-ISSUE_STEP = "file these findings in one issue and record this pass again with --filed <issue url>"
+COMMENT_STEP = (
+    "fix here a security finding and any finding the repository's own rules keep in the pull "
+    "request, list every other finding in one conversation comment that "
+    f"opens with `{FINDINGS_COMMENT_OPENING}`, has the line `Reviewed commit: <this head in "
+    "full>`, then one `- ` line for each finding, and says the notes need no reply, push no fix for those, and "
+    "record this pass again with --filed <link to that comment>"
+)
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
     "findings are fixed in a new follow-up pull request. From round 4 on, record the pass again "

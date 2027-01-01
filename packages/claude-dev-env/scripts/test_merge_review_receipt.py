@@ -14,6 +14,10 @@ from pathlib import Path
 import merge_review_receipt
 import pytest
 
+from blocking.merge_review_gate_parts import receipts
+from dev_env_scripts_constants.review_closure_constants import LATE_NOTES_OPENING
+from hooks_constants.merge_review_gate_constants import FINDINGS_COMMENT_OPENING
+
 HEAD = "abc1234def5678abc1234def5678abc1234def56"
 RULINGS_LINK = "https://github.com/acme/tools/pull/12#issuecomment-1"
 FOLLOW_UP_LINK = "https://github.com/acme/tools/pull/40"
@@ -1486,6 +1490,45 @@ def test_should_refuse_a_filed_link_github_does_not_serve_as_that_follow_up(
         )
     assert "is not a follow-up pull request GitHub serves in acme/tools" in capsys.readouterr().err
     assert _stored_receipt(receipt_folder)["pass"] == 3
+
+
+def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_repository(
+    gh_issues: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    comment_link = "https://github.com/acme/tools/pull/12#issuecomment-9"
+    api_path = "repos/acme/tools/issues/comments/9"
+    monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
+    _record_passes_with_findings(3)
+    all_arguments = ["acme/tools", "12", HEAD, "2", "--filed", comment_link]
+    opening = f"{FINDINGS_COMMENT_OPENING}\nThese notes need no reply."
+    for each_body in (
+        None,
+        f"{opening}\n\nReviewed commit: {HEAD}\n\n- \n-  -  -\n- a",
+        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a\n- b",
+        f"They need no reply.\n\nReviewed commit: {HEAD}\n\n- a\n- b",
+        f"{FINDINGS_COMMENT_OPENING}\n\nReviewed commit: {HEAD}\n\n- a\n- b",
+        f"{opening}\n\nReviewed commit: {HEAD[:12]}\n\n- a\n- b",
+        f"{opening} See {HEAD}.\n\n- a\n- b",
+        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a\n- b\nReviewed commit: {HEAD}\n- c\n- d",
+    ):
+        gh_issues[api_path] = {"html_url": comment_link, "body": each_body}
+        _serve_issues(gh_issues)
+        with pytest.raises(SystemExit):
+            merge_review_receipt.main(all_arguments, StringIO())
+        refusal = capsys.readouterr().err
+        assert "is not a findings comment GitHub serves" in refusal
+        assert f"`Reviewed commit: <full commit>` for {HEAD}" in refusal
+        assert f"opens with `{LATE_NOTES_OPENING}`" in refusal
+    served_body = f"{opening}\n\nReviewed commit: {HEAD}\n\n- a\n- b".replace("\n", "\r\n")
+    gh_issues[api_path] = {"html_url": comment_link, "body": served_body}
+    _serve_issues(gh_issues)
+    with pytest.raises(SystemExit):
+        merge_review_receipt.main(["acme/tools", "12", HEAD[:7], *all_arguments[3:]], StringIO())
+    verdict_stream = StringIO()
+    assert merge_review_receipt.main(all_arguments, verdict_stream) == 0
+    assert verdict_stream.getvalue().startswith("FILED acme/tools#12")
 
 
 @pytest.mark.parametrize(

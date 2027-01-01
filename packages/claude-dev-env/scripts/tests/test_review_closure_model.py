@@ -1051,3 +1051,10 @@ def should_read_rest_comment_details() -> None:
         "c" * 40,
         datetime.fromisoformat("2026-12-03T10:00:00Z"),
     )
+
+
+@pytest.mark.parametrize(("body", "is_notice"), [("{}\nNotes", True), ("Fixed. See `{}`.", False)])
+def should_take_a_drivers_late_notes_comment_as_no_answer(body: str, is_notice: bool) -> None:
+    record = notice_record(body.format(model.LATE_NOTES_OPENING), "User")
+
+    assert model.parse_top_level_comment(record).is_notice is is_notice
