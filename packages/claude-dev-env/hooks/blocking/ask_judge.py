@@ -7,7 +7,8 @@ command hook asks the same two questions of the ``claude`` judge and answers::
     ask to spend held credits -> deny, before any judge runs
     needless ask         -> deny, with the judge's one-line reason
     claim with no source -> allow, the reason as additionalContext for the agent
-    no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
+    no ask verdict, the message asks for something -> deny once for each prompt, with the needed-ask list
+    no ask verdict, any other message or a later ask -> allow, a self-check reminder as additionalContext
     ask passes, claim passes or has no verdict -> no output
 
 In a session that another session started, an AskUserQuestion call gets the note
@@ -25,10 +26,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
+from open_tasks_transcript import replayed_transcript
+from user_step_wording import asks_the_user
 
 from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
+    ALL_ASKING_UPDATE_TYPES,
     ALL_VERDICT_SCHEMA_FLAGS,
     ANSWERS_KEY,
     ASK_CHECK_NAME,
@@ -51,11 +55,18 @@ from hooks_constants.ask_judge_constants import (
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
+    TITLE_KEY,
+    UNJUDGED_ASK_CONTEXT,
+    UNJUDGED_ASK_MARKER_NAME,
+    UNJUDGED_ASK_REASON,
+    UPDATE_TYPE_KEY,
     VERDICT_OPENING_PATTERN,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
-from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
+from hooks_constants.once_per_session_constants import TRANSCRIPT_PATH_KEY
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES, ASK_USER_QUESTION_TOOL_NAME
+from once_per_session import claim_turn_showing
 from started_session import question_route_note
 
 
@@ -133,6 +144,32 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     }
 
 
+def unjudged_ask_reason(hook_input: str) -> str | None:
+    """Return the refusal for a message that asks the user for something and has no verdict, once for each prompt.
+
+    ::
+
+        "Reply ready and I'll start its checks."  first ask since the newest prompt -> UNJUDGED_ASK_REASON
+        the same or a reworded ask after that     -> None, the agent checked it
+        "The fix is merged."                      -> None, nothing is asked
+    """
+    try:
+        all_hook_fields = json.loads(hook_input)
+        all_untitled_fields = {**all_hook_fields["tool_input"], TITLE_KEY: None}
+        is_ask = (
+            all_hook_fields["tool_name"] in ALL_QUESTION_TOOL_NAMES
+            or all_untitled_fields.get(UPDATE_TYPE_KEY) in ALL_ASKING_UPDATE_TYPES
+            or asks_the_user(user_facing_text(all_untitled_fields))
+        )
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if not is_ask:
+        return None
+    prompt_key = str(replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY)).prompt_count)
+    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, prompt_key)
+    return UNJUDGED_ASK_REASON if is_first_ask is True else None
+
+
 def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     """Return the deny for an ask to spend credits the user already has, else None.
 
@@ -161,12 +198,9 @@ def main() -> None:
         sys.stdout.write(json.dumps(settled_answer))
         return
     claude_path = judge_executable()
-    if claude_path is None:
-        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
-        return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
-            lambda each_prompt, each_check: model_answer(
+            lambda each_prompt, each_check: None if claude_path is None else model_answer(
                 [*judge_command(claude_path), *ALL_VERDICT_SCHEMA_FLAGS],
                 each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
                 JUDGE_TIMEOUT_SECONDS,
@@ -179,7 +213,9 @@ def main() -> None:
     ask_reason = _judged_reason(ASK_CHECK_NAME, ask_answer)
     claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
     if ask_answer is None or _verdict(ask_answer) is None:
-        claim_reason = REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, SELF_CHECK_REMINDER)))
+        ask_reason = unjudged_ask_reason(hook_input)
+        agent_note = SELF_CHECK_REMINDER if ask_reason is None else UNJUDGED_ASK_CONTEXT
+        claim_reason = REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, agent_note)))
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))

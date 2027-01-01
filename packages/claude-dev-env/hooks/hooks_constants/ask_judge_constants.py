@@ -26,11 +26,23 @@ ALL_VERDICT_SCHEMA_FLAGS = (
     '"required":["ok"]}',
 )
 REASON_PARAGRAPH_SEPARATOR = "\n\n"
+UPDATE_TYPE_KEY = "update_type"
+TITLE_KEY = "title"
+ALL_ASKING_UPDATE_TYPES = ("needs_you", "ready")
+UNJUDGED_ASK_MARKER_NAME = "unjudged_ask"
 SELF_CHECK_REMINDER = (
     "No judge gave a verdict on this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "
     "yourself and do not ask again.\n\n" + NEEDED_ASK_CRITERIA
 )
+UNJUDGED_ASK_REASON = (
+    "This message asks the user for something and did not post, because no judge could check it. Do each step that"
+    " can be undone yourself, such as pushing, marking a pull request ready, or merging one the user asked for, and"
+    " post what you did. Ask only for something the user alone has, a step that a gate you have read bars, a"
+    " go-ahead right before a step that cannot be undone, a choice between outcomes the user would notice, or a"
+    " question the work cannot go on without, and say which one it is. The next message you send now goes through."
+)
+UNJUDGED_ASK_CONTEXT = NEEDED_ASK_CRITERIA + "\n\n" + NEEDLESS_ASK_EXAMPLES
 QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
 MAY_I = r"\b(?:(?:should|shall|can|may) (?:i|we)|want me to|ok(?:ay)? (?:to|if i))"
 CREDIT_MARK = "\x01"

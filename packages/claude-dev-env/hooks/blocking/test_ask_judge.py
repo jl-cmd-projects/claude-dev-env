@@ -4,9 +4,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ask_judge import unjudged_ask_reason
 
 HOOK_PATH = Path(__file__).resolve().parent / "ask_judge.py"
 PACKAGE_ROOT = HOOK_PATH.parent.parent.parent
@@ -51,6 +56,8 @@ def _run_hook(
     script_path: Path = HOOK_PATH,
     tool_name: str = "AskUserQuestion",
     tool_input: dict[str, object] | None = None,
+    session_id: str | None = None,
+    transcript_path: Path | None = None,
 ) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
@@ -58,7 +65,14 @@ def _run_hook(
     (folder / "claude.cmd").write_text(f'@"{sys.executable}" "{stub}" %*\n', encoding="utf-8")
     completed = subprocess.run(
         [sys.executable, str(script_path)],
-        input=json.dumps({"tool_name": tool_name, "tool_input": tool_input or {"text": "Done."}}),
+        input=json.dumps(
+            {
+                "tool_name": tool_name,
+                "tool_input": tool_input or {"text": "Done."},
+                "session_id": session_id,
+                "transcript_path": str(transcript_path or ""),
+            }
+        ),
         capture_output=True,
         text=True,
         check=True,
@@ -145,6 +159,127 @@ def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(
     assert "permissionDecision" not in answer["hookSpecificOutput"]
     assert "check it yourself" in answer["hookSpecificOutput"]["additionalContext"]
     assert answer["suppressOutput"] is True
+
+
+MERGE_ASK = (
+    "1. **Auto mode rule:** the change you approved is ready for you to merge in [the review receipt rule pull"
+    " request](https://github.com/acme/tools/pull/240). Both checks are green."
+)
+READY_ASK = (
+    "2. **Old issues:** [this draft](https://github.com/acme/app/pull/15430) closes nine"
+    ' of the 16 old review issues. Reply "ready" and I\'ll start its full checks and review.'
+)
+RELAYED_ASK = "Can I take PR 15430 out of draft to start its full checks and review?"
+
+
+@pytest.mark.parametrize(
+    ("ask_verdict", "signed_in"), [(PASS, "no"), ("usage limit", "yes")], ids=["signed out", "no verdict"]
+)
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input"),
+    [
+        ("mcp__hearthbot__post_message", {"text": MERGE_ASK, "update_type": "result"}),
+        ("mcp__hearthbot__post_message", {"text": READY_ASK, "update_type": "result"}),
+        ("mcp__hearthbot__post_message", {"text": RELAYED_ASK}),
+        ("mcp__hearthbot__request_decision", {"question": "Base branch"}),
+    ],
+    ids=["merge", "ready", "relayed", "card"],
+)
+def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
+    tmp_path: Path, tool_name: str, tool_input: dict[str, object], ask_verdict: str, signed_in: str
+) -> None:
+    message = {"tool_name": tool_name, "tool_input": tool_input}
+    first = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
+    resent = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
+    assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "marking that pull request ready" in first["hookSpecificOutput"]["additionalContext"]
+    assert "permissionDecision" not in resent["hookSpecificOutput"]
+
+
+@pytest.mark.parametrize(
+    ("tool_input", "is_denied"),
+    [
+        ({"text": "PR 12 waits.", "update_type": "needs_you"}, True),
+        ({"text": "PR 12 merged.", "update_type": "result"}, False),
+        ({"text": "PR 12 merged.", "update_type": ["ready"]}, False),
+        ({"title": "Review the cache key change"}, False),
+        *(
+            ({"text": each_ask}, True)
+            for each_ask in (
+                "Ready to merge? \ud800",
+                "Is it OK to push the fix?",
+                "Approve PR 240 and I will merge it.",
+                "Reply ready and I will start.",
+                "Let me know if you want more.",
+                "[Approve the pull request](https://example.com/1) and I will merge it.",
+                "- [ ] Approve PR 240",
+                "Say yes and I'll merge it.",
+                "PR 240 is open — reply ready and I start.",
+                "Review PR 240 and merge it.",
+                "The fix is in version 2. Merge it.",
+                "[Merge it now?](https://example.com)",
+                'Your pick: "Merge it?"',
+                "Merge it now?!",
+                "Which branch is the base?",
+                "Which branch is the base?\n\nBoth checks are green.",
+                "Two are open.\n\n**Which branch should be the base?**",
+                "Which base, main or dev? I lean to main.",
+                "Ready for your review.",
+                "Your approval is needed.",
+                "You can merge it now.",
+            )
+        ),
+        *(
+            ({"text": each_report}, False)
+            for each_report in (
+                "I merged it after your approval on Monday.",
+                "The logs tell me the cache was stale.",
+                "**What changed?** The cache is keyed by head.",
+                "**What changed?**\n\nThe cache is keyed by head.",
+                "Why did it fail? The cache was stale.",
+                "Review found two bugs, both fixed.",
+                "Merge queue is green.",
+                "I'll fix the two findings, then merge it.",
+                "I'll push the fix, confirm the checks pass, and report back.",
+                "Reply posted on the review thread.",
+                "Working through it now:\n- Review the diff\n- Push the fix",
+                "Plan:\n1. Review the diff\n2. Push the fix",
+                "Next: review the diff, then push.",
+                "Nothing for you to do.",
+                "Nothing needs you right now.",
+                "The label reads `needs you`.",
+            )
+        ),
+    ],
+)
+def test_without_a_judge_only_a_message_that_asks_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool_input: dict[str, object], is_denied: bool
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    hook_fields = {"tool_name": "mcp__hearthbot__post_message", "tool_input": tool_input, "session_id": "s1"}
+    assert (unjudged_ask_reason(json.dumps(hook_fields)) is not None) is is_denied
+
+
+def _prompt_record(prompt_uuid: str, prompt_text: str) -> str:
+    return json.dumps({"type": "user", "uuid": prompt_uuid, "message": {"role": "user", "content": prompt_text}}) + "\n"
+
+
+def test_without_a_judge_a_reworded_ask_posts_and_the_next_prompt_checks_again(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(_prompt_record("p1", "Fix it."), encoding="utf-8")
+
+    def is_denied(message_text: str) -> bool:
+        printed = _run_hook(
+            tmp_path, PASS, PASS, "no", tool_name="mcp__hearthbot__post_message",
+            tool_input={"text": message_text}, session_id="s1", transcript_path=transcript,
+        )
+        return "permissionDecision" in json.loads(printed)["hookSpecificOutput"]
+
+    assert is_denied("Merge it now?")
+    assert not is_denied("The ruleset requires your approval. Approve it?")
+    with transcript.open("a", encoding="utf-8") as transcript_file:
+        transcript_file.write(_prompt_record("p2", "<task-notification>done</task-notification>"))
+    assert is_denied("Merge it now?")
 
 
 CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for now"}]
