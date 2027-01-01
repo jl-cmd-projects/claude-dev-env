@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import constants
 from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, Severity
+from .selection_git import git_bytes_for
 
 
 def _is_test_path(path: PurePosixPath) -> bool:
@@ -39,12 +40,22 @@ def _is_new_code_file(document: Document) -> bool:
     )
 
 
+def _is_skipped_directory_path(relative_path: PurePosixPath) -> bool:
+    path_parts = relative_path.parts
+    return any(
+        path_parts[: len(each_prefix)] == each_prefix
+        for each_prefix in constants.ALL_CALLER_SEARCH_SKIPPED_DIRECTORY_PATHS
+    )
+
+
 def _is_caller_source(
     relative_path: PurePosixPath, all_candidate_paths: frozenset[PurePosixPath]
 ) -> bool:
     if constants.ALL_CALLER_SEARCH_SKIPPED_DIRECTORIES.intersection(
         relative_path.parts
     ):
+        return False
+    if _is_skipped_directory_path(relative_path):
         return False
     if relative_path.name in constants.ALL_INVENTORY_FILE_NAMES:
         return False
@@ -60,18 +71,36 @@ def _read_caller_text(file_path: Path) -> str:
         return ""
 
 
+def _caller_relative_paths(repository_root: Path) -> tuple[PurePosixPath, ...]:
+    if (repository_root / constants.GIT_DIRECTORY_NAME).exists():
+        raw_paths = git_bytes_for(
+            repository_root, constants.ALL_GIT_CALLER_FILES_ARGUMENTS
+        )
+        return tuple(
+            PurePosixPath(
+                each_token.decode(constants.UTF8_ENCODING, errors="surrogateescape")
+            )
+            for each_token in raw_paths.split(constants.NUL_BYTE)
+            if each_token
+        )
+    return tuple(
+        PurePosixPath(each_path.relative_to(repository_root).as_posix())
+        for each_path in repository_root.rglob("*")
+        if each_path.is_file()
+    )
+
+
 def _caller_texts(
     repository_root: Path, all_candidate_paths: frozenset[PurePosixPath]
 ) -> tuple[str, ...]:
-    return tuple(
-        _read_caller_text(each_path)
-        for each_path in repository_root.rglob("*")
-        if each_path.is_file()
-        and _is_caller_source(
-            PurePosixPath(each_path.relative_to(repository_root).as_posix()),
-            all_candidate_paths,
-        )
-    )
+    all_texts: list[str] = []
+    for each_relative_path in _caller_relative_paths(repository_root):
+        if not _is_caller_source(each_relative_path, all_candidate_paths):
+            continue
+        file_path = repository_root.joinpath(*each_relative_path.parts)
+        if file_path.is_file():
+            all_texts.append(_read_caller_text(file_path))
+    return tuple(all_texts)
 
 
 def _has_caller(document: Document, all_caller_texts: tuple[str, ...]) -> bool:
@@ -145,8 +174,8 @@ def uncalled_new_file_diagnostics(
 
     Returns:
         One diagnostic for each added script, hook or skill script whose name
-        appears only in tests, inventory files, a follow-up ledger, and other
-        uncalled new files.
+        appears only in tests, inventory files, the follow-up ledger,
+        git-ignored files, and other uncalled new files.
     """
     if document_set.selection not in {SelectionKind.STAGED, SelectionKind.BASE}:
         return ()
