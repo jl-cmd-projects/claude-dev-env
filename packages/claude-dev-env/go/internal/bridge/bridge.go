@@ -295,11 +295,11 @@ func firstString(fields map[string]any, keys ...string) string {
 	return ""
 }
 
-func normalizeWindowsDrive(filesystemPath string) string {
-	if runtime.GOOS == "windows" && len(filesystemPath) >= 2 && filesystemPath[1] == ':' && filesystemPath[0] >= 'a' && filesystemPath[0] <= 'z' {
-		return string(filesystemPath[0]-('a'-'A')) + filesystemPath[1:]
+func normalizeWindowsDrive(pathValue string) string {
+	if runtime.GOOS == "windows" && len(pathValue) >= 2 && pathValue[1] == ':' && pathValue[0] >= 'a' && pathValue[0] <= 'z' {
+		return strings.ToUpper(pathValue[:1]) + pathValue[1:]
 	}
-	return filesystemPath
+	return pathValue
 }
 
 func workspaceDirs(payload map[string]any) []string {
@@ -313,13 +313,17 @@ func workspaceDirs(payload map[string]any) []string {
 	return dirs
 }
 
-func HasWorkspaceSettings(payload map[string]any) bool {
-	for _, dir := range workspaceDirs(payload) {
+func hasWorkspaceSettings(dirs []string) bool {
+	for _, dir := range dirs {
 		if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.json")); err == nil {
-			return 1 == 1
+			return true
 		}
 	}
 	return false
+}
+
+func HasWorkspaceSettings(payload map[string]any) bool {
+	return hasWorkspaceSettings(workspaceDirs(payload))
 }
 
 func toolDirectory(claudeName string, toolInput map[string]any, defaultCwd string) string {

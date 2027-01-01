@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -264,22 +265,32 @@ func TestDispatchPreToolUseSkipsAntigravityExcludedHooksAndSetsBridgeEnv(t *test
 	}
 }
 
-func TestWorkspacePreToolUseFallbackAndDirectWindowsDeny(t *testing.T) {
-	home, ws := t.TempDir(), t.TempDir()
-	write := func(path, body string) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+func TestTryManagedPreToolUseFallsBackWhenWorkspaceHasSettings(t *testing.T) {
+	home := t.TempDir()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	write(filepath.Join(home, "settings.json"), `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"echo ok"}]}]}}`)
-	write(filepath.Join(ws, ".claude", "settings.json"), `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"exit 2"}]}]}}`)
-	raw := []byte(`{"conversationId":"conv-managed-ws","workspacePaths":[` + strconv.Quote(ws) + `],"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}`)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"echo ok"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".claude", "settings.json"), []byte(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"exit 2"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"conversationId": "conv-managed-ws",
+		"workspacePaths": []any{workspace},
+		"toolCall":       map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, handled := TryManagedPreToolUse(home, raw); handled {
 		t.Fatalf("expected TryManagedPreToolUse to fall back when workspace has .claude/settings.json")
 	}
+}
+
+func TestDirectWindowsExeLaunchWithoutBash(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("windows-only direct executable test")
 	}
@@ -287,9 +298,18 @@ func TestWorkspacePreToolUseFallbackAndDirectWindowsDeny(t *testing.T) {
 	if err != nil {
 		t.Skip("python not on PATH")
 	}
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	gate := filepath.Join(ws, "deny_gate.py")
-	write(gate, "import sys\nprint('denied by workspace gate', file=sys.stderr)\nsys.exit(2)\n")
-	write(filepath.Join(ws, ".claude", "settings.json"), `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":`+strconv.Quote(`"`+py+`" "`+gate+`"`)+`}]}]}}`)
+	if err := os.WriteFile(gate, []byte("import sys\nprint('denied by workspace gate', file=sys.stderr)\nsys.exit(2)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":` + strconv.Quote(`"`+py+`" "`+gate+`"`) + `}]}]}}`
+	if err := os.WriteFile(filepath.Join(ws, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", t.TempDir())
 	verdict := DispatchEvent("PreToolUse", ScopeAll, map[string]any{"conversationId": "conv-win-nobash", "workspacePaths": []any{ws}, "toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}}}, t.TempDir())
 	if verdict["decision"] != "deny" || !strings.Contains(strOrEmpty(verdict["reason"]), "denied by workspace gate") {

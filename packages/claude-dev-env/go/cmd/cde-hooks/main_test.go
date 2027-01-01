@@ -395,7 +395,27 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	}
 }
 
-func TestManagedBridgeArgsAndDaemonWorkspace(t *testing.T) {
+func TestIsManagedAntigravityBridgeArgs(t *testing.T) {
+	claudeHome := filepath.Join(t.TempDir(), ".claude")
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "global", "--claude-home", claudeHome}) {
+		t.Fatalf("expected --scope global to match")
+	}
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "all", "--claude-home", claudeHome}) {
+		t.Fatalf("expected --scope all to match")
+	}
+	for _, rejected := range [][]string{
+		{"--event", "PreToolUse", "--scope", "workspace", "--claude-home", claudeHome},
+		{"--event", "PostToolUse", "--scope", "all", "--claude-home", claudeHome},
+		{"--event", "PreToolUse", "--scope", "all", "--other", claudeHome},
+		{"--event", "PreToolUse", "--scope", "all", "--claude-home"},
+	} {
+		if isManagedAntigravityBridgeArgs(rejected) {
+			t.Fatalf("expected %v to be rejected", rejected)
+		}
+	}
+}
+
+func TestDaemonWorkspaceFastAllowFallback(t *testing.T) {
 	home, ws := t.TempDir(), t.TempDir()
 	gateCmd := "echo blocked by workspace >&2; exit 2"
 	if runtime.GOOS == "windows" {
@@ -410,25 +430,23 @@ func TestManagedBridgeArgsAndDaemonWorkspace(t *testing.T) {
 	settings := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":` + strconv.Quote(gateCmd) + `}]}]}}`
 	writeHookTestFile(t, filepath.Join(home, "settings.json"), settings, 0o600)
 	writeHookTestFile(t, filepath.Join(ws, ".claude", "settings.json"), settings, 0o600)
-	payload := `{"toolCall":{"name":"run_command","args":{"CommandLine":"echo hi"}}}`
+	flat := []byte(`{"conversationId":"conv-flat-ws","workspacePaths":[` + strconv.Quote(ws) + `],"tool_name":"Bash","tool_input":{"command":"echo hi"}}`)
 	for _, tc := range []struct {
-		event, scope string
-		want         bool
+		scope string
+		want  string
 	}{
-		{"PreToolUse", bridge.ScopeGlobal, 1 == 1},
-		{"PreToolUse", bridge.ScopeAll, 1 == 1},
-		{"PreToolUse", bridge.ScopeWorkspace, false},
-		{"PostToolUse", bridge.ScopeAll, false},
+		{bridge.ScopeAll, `"decision":"deny"`},
+		{bridge.ScopeWorkspace, `"decision":"deny"`},
+		{bridge.ScopeGlobal, `"decision":"allow"`},
 	} {
-		var out, errBuf bytes.Buffer
-		rc := run([]string{"managed-hook", "antigravity-bridge", "missing-python", "missing-script", "--event", tc.event, "--scope", tc.scope, "--claude-home", home}, strings.NewReader(payload), &out, &errBuf)
-		if got := rc == 0 && strings.Contains(out.String(), `"decision":"deny"`); got != tc.want {
-			t.Fatalf("%s/%s: got=%v rc=%d out=%q", tc.event, tc.scope, got, rc, out.String())
+		resp := handleDaemonRequest(daemon.Request{Runtime: "antigravity", Event: "PreToolUse", Scope: tc.scope, ConfigDir: t.TempDir(), Cwd: ws, Payload: flat})
+		if !strings.Contains(resp.Stdout, tc.want) {
+			t.Fatalf("scope %s: want %s in %q", tc.scope, tc.want, resp.Stdout)
 		}
 	}
-	flat := []byte(`{"conversationId":"conv-flat-ws","workspacePaths":[` + strconv.Quote(ws) + `],"tool_name":"Bash","tool_input":{"command":"echo hi"}}`)
-	resp := handleDaemonRequest(daemon.Request{Runtime: "antigravity", Event: "PreToolUse", Scope: bridge.ScopeAll, ConfigDir: t.TempDir(), Cwd: ws, Payload: flat})
-	if !strings.Contains(resp.Stdout, `"decision":"deny"`) {
-		t.Fatalf("expected workspace hook to deny flat payload, got stdout=%q", resp.Stdout)
+	var out, errBuf bytes.Buffer
+	rc := run([]string{"managed-hook", "antigravity-bridge", "missing-python", "missing-script", "--event", "PreToolUse", "--scope", bridge.ScopeAll, "--claude-home", home}, strings.NewReader(`{"toolCall":{"name":"run_command","args":{"CommandLine":"echo hi"}}}`), &out, &errBuf)
+	if rc != 0 || !strings.Contains(out.String(), `"decision":"deny"`) {
+		t.Fatalf("managed-hook PreToolUse/all: rc=%d out=%q", rc, out.String())
 	}
 }

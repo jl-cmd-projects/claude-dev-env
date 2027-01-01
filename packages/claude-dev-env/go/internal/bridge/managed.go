@@ -12,14 +12,18 @@ var portableMatcher = regexp.MustCompile(`^[-A-Za-z0-9_.*|()^$+?]+$`)
 
 func TryManagedPreToolUse(claudeHome string, rawPayload []byte) (map[string]any, bool) {
 	var payload map[string]any
-	if json.Unmarshal(rawPayload, &payload) != nil || !managedToolCall(payload) || HasWorkspaceSettings(payload) {
+	if json.Unmarshal(rawPayload, &payload) != nil || !managedToolCall(payload) {
 		return nil, false
 	}
 	defaultCwd, err := os.Getwd()
 	if err != nil {
 		return nil, false
 	}
-	if dirs := workspaceDirs(payload); len(dirs) > 0 {
+	dirs := workspaceDirs(payload)
+	if hasWorkspaceSettings(dirs) {
+		return nil, false
+	}
+	if len(dirs) > 0 {
 		defaultCwd = dirs[0]
 	} else {
 		defaultCwd = normalizeWindowsDrive(defaultCwd)
