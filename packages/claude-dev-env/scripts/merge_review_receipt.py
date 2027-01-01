@@ -1560,8 +1560,8 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head
     )
 
 
-def _does_comment_list_findings(served_comment: dict[str, object], head: str, open_count: int) -> bool:
-    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "").lstrip()
+def _does_comment_list_findings(all_comment_fields: dict[str, object], head: str, open_count: int) -> bool:
+    comment_body = str(all_comment_fields.get(PULL_REQUEST_BODY_KEY) or "").lstrip()
     head_match = FINDINGS_COMMENT_HEAD_PATTERN.search(comment_body)
     return (
         head_match is not None
@@ -1572,8 +1572,8 @@ def _does_comment_list_findings(served_comment: dict[str, object], head: str, op
     )
 
 
-def _is_page_of(served_page: dict[str, object], link: str) -> bool:
-    return str(served_page.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
+def _is_page_of(all_page_fields: dict[str, object], link: str) -> bool:
+    return str(all_page_fields.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
 
 
 def _checked_rulings_link(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> str:
