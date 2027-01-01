@@ -29,8 +29,16 @@ GIT_CACHED_FLAG = "--cached"
 GIT_NAME_STATUS_FLAG = "--name-status"
 GIT_FIND_RENAMES_FLAG = "--find-renames"
 GIT_ZERO_TERMINATED_FLAG = "-z"
+GIT_DIRECTORY_NAME = ".git"
 GIT_FILES_ARGUMENT = "ls-files"
 GIT_SEPARATOR = "--"
+ALL_GIT_CALLER_FILES_ARGUMENTS = (
+    GIT_FILES_ARGUMENT,
+    GIT_CACHED_FLAG,
+    "--others",
+    "--exclude-standard",
+    GIT_ZERO_TERMINATED_FLAG,
+)
 ALL_DIFF_CHANGED_TAGS = frozenset({"replace", "insert"})
 NEW_DOCUMENT_ORIGIN_LINE = 1
 RENAME_PATH_COUNT = 2
@@ -216,8 +224,9 @@ UNCALLED_NEW_FILE_MESSAGE = (
 ALL_CALLED_CODE_SUFFIXES = frozenset({".py", ".mjs", ".js", ".sh", ".ps1"})
 ALL_CALLED_CODE_SEGMENTS = ("/scripts/", "/hooks/", "/bin/", "/ci/", "/tools/")
 ALL_CALLER_SEARCH_SKIPPED_DIRECTORIES = frozenset(
-    {".git", "node_modules", "__pycache__", ".venv", "followups"}
+    {GIT_DIRECTORY_NAME, "node_modules", "__pycache__", ".venv"}
 )
+ALL_CALLER_SEARCH_SKIPPED_DIRECTORY_PATHS = ((".claude", "followups"),)
 ALL_INVENTORY_FILE_NAMES = frozenset(
     {"CHANGELOG.md", "README.md", "ever-shipped-skills.mjs"}
 )

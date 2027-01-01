@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path, PurePosixPath
 
 from policy_lint import adapter_callers, registry
+from policy_lint.config import constants
 from policy_lint.model import (
     ChangeSetRule,
     ContentOrigin,
@@ -178,3 +181,52 @@ def test_should_still_report_a_script_the_followup_ledger_names(tmp_path: Path) 
     )
 
     assert len(_messages(tmp_path, (_added(_NEW_SCRIPT),))) == 1
+
+
+def _init_git_repository(repository_root: Path) -> None:
+    clean_environment = {
+        each_name: each_value
+        for each_name, each_value in os.environ.items()
+        if not each_name.upper().startswith("GIT_")
+    }
+    completed = subprocess.run(
+        [constants.GIT_EXECUTABLE, "init", "--quiet", "-b", "main"],
+        cwd=repository_root,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=clean_environment,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_should_still_count_a_caller_under_an_unrelated_followups_directory(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
+    _write(tmp_path, "src/followups/dispatcher.py", "import lonely_watcher\n")
+
+    assert _messages(tmp_path, (_added(_NEW_SCRIPT),)) == ()
+
+
+def test_should_not_count_a_git_ignored_file_as_a_caller(tmp_path: Path) -> None:
+    _init_git_repository(tmp_path)
+    _write(tmp_path, ".gitignore", "local_notes/\n")
+    _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
+    _write(tmp_path, "local_notes/scratch.txt", "lonely_watcher\n")
+
+    all_messages = _messages(tmp_path, (_added(_NEW_SCRIPT),))
+
+    assert len(all_messages) == 1
+    assert "lonely_watcher" in all_messages[0]
+
+
+def test_should_still_count_an_untracked_non_ignored_caller_in_a_git_repo(
+    tmp_path: Path,
+) -> None:
+    _init_git_repository(tmp_path)
+    _write(tmp_path, ".gitignore", "local_notes/\n")
+    _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
+    _write(tmp_path, "tools/caller.py", "import lonely_watcher\n")
+
+    assert _messages(tmp_path, (_added(_NEW_SCRIPT),)) == ()
