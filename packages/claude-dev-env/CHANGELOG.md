@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.6...claude-dev-env-v8.242.7) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** ignore a daemon caller number a later program took over ([#3486](https://github.com/jl-cmd-projects/claude-dev-env/issues/3486)) ([fe1b764](https://github.com/jl-cmd-projects/claude-dev-env/commit/fe1b764f93dcf8c7250384ecc7869148df2f3a9a))
+
 ## [8.242.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.5...claude-dev-env-v8.242.6) (2027-01-01)
 
 
