@@ -363,6 +363,13 @@ _SCRIPTS = {
         checkout feat/upper
         merge --no-edit feat/work ->
         high.py 390 high -> grown from 318 to 398 lines""",
+    "a merged side branch is no branch below": """
+        high.py 91 high =>
+        checkout -b feat/side origin/main
+        side.py 95 side
+        push origin HEAD:refs/heads/feat/side
+        checkout feat/work
+        merge --no-edit feat/side => add 187 functional lines""",
     "a typed pass line needs an agent and three longer passes end": """
         commit --amend -m write -m "Lean-pass: GONE 800 none"
         push origin HEAD:refs/heads/claude/cloud-ci-x

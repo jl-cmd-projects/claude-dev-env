@@ -387,10 +387,14 @@ def _lean_branch_below(
     """Return the tip of the newest other remote branch this one is stacked on, or an empty string.
 
     That branch has to meet the lean rule itself. Its lines count in full when it does not. Another name for the
-    pushed branch's own remote tip is a backup, so it is no branch below.
+    pushed branch's own remote tip is a backup, so it is no branch below. Neither is a side branch merged in, which
+    lacks the first commit of this one.
     """
-    query = [*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--no-merged={base_tip}", "refs/remotes"]
-    _, listed = _run_git(repo_dir, query, all_git_prefix)
+    ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
+    first_commit = ask_git(["rev-list", "--first-parent", f"{base_tip}..{commit_sha}"]).rpartition("\n")[2]
+    if not first_commit:
+        return ""
+    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--contains={first_commit}", "refs/remotes"])
     branch_by_tip: dict[str, str] = {}
     own_tips = {commit_sha}
     for each_tip, each_ref in map(str.split, listed.splitlines()):
@@ -404,7 +408,7 @@ def _lean_branch_below(
         branch_by_tip.pop(each_own, None)
     if not branch_by_tip:
         return ""
-    _, tip = _run_git(repo_dir, ["rev-list", "--topo-order", "--max-count=1", *branch_by_tip], all_git_prefix)
+    tip = ask_git(["rev-list", "--topo-order", "--max-count=1", *branch_by_tip])
     below = evaluate_branch(tip, branch_by_tip[tip])
     return tip if below.allowed or below.tree_sha else ""
 
@@ -509,8 +513,11 @@ def _evaluate_target(
         return _evaluate_target(repo_dir, tip, remote_name, None, resolved_dir, ref, ref, all_git_prefix, all_environment)
 
     below = ""
-    if not explicit_base:
-        below = _lean_branch_below(repo_dir, commit_sha, base_tip, pushed_branch, evaluate_branch, all_git_prefix)
+    try:
+        if not explicit_base:
+            below = _lean_branch_below(repo_dir, commit_sha, base_tip, pushed_branch, evaluate_branch, all_git_prefix)
+    except OSError as git_error:
+        return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
     return _evaluate_against_base(repo_dir, commit_sha, below or merge_base, base_tip, resolved_dir, all_git_prefix, below)
 
 
