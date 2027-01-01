@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -135,27 +134,23 @@ def _step_diff_state(
     return all_state
 
 
-def functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
-    """Count each functional line a unified zero-context git diff adds, by path and text."""
-    count_by_line: Counter[tuple[str, str]] = Counter()
+def functional_added_lines(diff_text: str) -> list[tuple[str, str]]:
+    """List the path and text of each functional line a unified zero-context git diff adds."""
+    all_added: list[tuple[str, str]] = []
     all_state: tuple[str, bool, bool, bool, int] = ("", False, False, False, 0)
     for each_line in diff_text.splitlines():
-        added_before = all_state[4]
         all_state = _step_diff_state(each_line, all_state)
-        count_by_line[all_state[0], each_line] += all_state[4] - added_before
-    return count_by_line
+        if all_state[4] > len(all_added):
+            all_added.append((all_state[0], each_line[1:]))
+    return all_added
 
 
-def _count_lean_lines(count_by_line: Counter[tuple[str, str]]) -> int:
+def _count_lean_lines(all_added: list[tuple[str, str]]) -> int:
     """Count prose by line, and code by statement or by its words and symbols at ten a line when that is more."""
-    prose_lines = code_statements = code_tokens = 0
-    for (each_path, each_line), each_count in count_by_line.items():
-        if Path(each_path).suffix.lower() in lean.ALL_PROSE_SUFFIXES:
-            prose_lines += each_count
-        else:
-            code_statements += each_count * len(lean.STATEMENT_PATTERN.findall(each_line[1:]))
-            code_tokens += each_count * len(lean.TOKEN_PATTERN.findall(each_line[1:]))
-    return prose_lines + max(code_statements, code_tokens // lean.TOKENS_PER_LINE)
+    code = [text for path, text in all_added if not path.lower().endswith(lean.ALL_PROSE_SUFFIXES)]
+    statements = sum(len(lean.STATEMENT_PATTERN.findall(each_text)) for each_text in code)
+    tokens = sum(len(lean.TOKEN_PATTERN.findall(each_text)) for each_text in code)
+    return len(all_added) - len(code) + max(statements, tokens // lean.TOKENS_PER_LINE)
 
 
 def required_tier_for_lines(functional_added_lines: int) -> str | None:
@@ -290,9 +285,11 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
     return completed.returncode, completed.stdout.strip()
 
 
-def _ask_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str, ...] = ()) -> str:
+def _ask_git(
+    repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str, ...], all_fine_codes: tuple[int, ...] = (0,)
+) -> str:
     code, printed = _run_git(repo_dir, all_arguments, all_git_prefix)
-    if code != 0:
+    if code not in all_fine_codes:
         raise OSError(f"git {all_arguments} {printed}")
     return printed
 
@@ -386,26 +383,26 @@ def _evaluate_against_base(
     repo_dir: Path, commit_sha: str, merge_base: str, base_tip: str, record_directory: Path,
     all_git_prefix: tuple[str, ...] = (),
 ) -> GateEvaluation:
-    run_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
     ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
+    resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
 
     @functools.cache
-    def outstanding_lines(commit: str) -> Counter[tuple[str, str]]:
+    def outstanding_lines(commit: str) -> list[tuple[str, str]]:
         """Return the lines that merging a commit adds to the base. A conflict exits 1 and still prints the tree."""
-        code, printed = run_git(["merge-tree", "--write-tree", base_tip, commit])
-        if code not in (0, 1):
-            raise OSError(f"git merge-tree {printed}")
-        return functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, printed.partition("\n")[0]]))
+        merged = ask_git(["merge-tree", "--write-tree", base_tip, commit], all_fine_codes=(0, 1))
+        return functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, merged.partition("\n")[0]]))
 
-    resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
+    def count_lines(commit: str, typed_lines: str = "") -> int:
+        """Count with git, or take the typed number when the commit is not on this machine."""
+        if typed_lines and not resolve_commit(commit):
+            return int(typed_lines)
+        return _count_lean_lines(outstanding_lines(commit))
+
     try:
-        added_lines = outstanding_lines(commit_sha).total()
-        size = _count_lean_lines(outstanding_lines(commit_sha))
+        added_lines = len(outstanding_lines(commit_sha))
+        size = count_lines(commit_sha)
         all_passes = trusted_passes(ask_git, merge_base, commit_sha)
-        reason = missing_pass_reason(
-            all_passes, resolve_commit, lambda commit: _count_lean_lines(outstanding_lines(commit)),
-            commit_sha, required_tier_for_lines(size) == MODE_FULL,
-        )
+        reason = missing_pass_reason(all_passes, count_lines, size, required_tier_for_lines(size) == MODE_FULL)
     except OSError as git_error:
         return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
     if reason:

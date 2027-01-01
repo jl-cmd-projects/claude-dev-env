@@ -257,7 +257,7 @@ def test_blank_comment_and_generated_lines_are_ignored() -> None:
             "+DESCRIPTOR = None",
         ]
     )
-    assert cleanup_push_gate.functional_added_lines(diff_text).total() == 5
+    assert len(cleanup_push_gate.functional_added_lines(diff_text)) == 5
 
 
 @pytest.mark.parametrize(
@@ -274,8 +274,7 @@ def test_blank_comment_and_generated_lines_are_ignored() -> None:
     ],
 )
 def test_each_statement_on_a_line_counts(line: str, statements: int) -> None:
-    count_by_line = cleanup_push_gate.functional_added_lines(f"+++ b/app.js\n@@ -0,0 +1 @@\n+{line}")
-    assert cleanup_push_gate._count_lean_lines(count_by_line) == statements
+    assert cleanup_push_gate._count_lean_lines([("app.js", line)]) == statements
 
 
 def test_skips_deletion_cloud_ci_cleanup_record_and_env(
@@ -443,7 +442,7 @@ def test_next_dir_and_hunk_triple_plus_lines_are_counted_accurately() -> None:
             "+console.log(2);",
         ]
     )
-    assert cleanup_push_gate.functional_added_lines(diff_text).total() == 4
+    assert len(cleanup_push_gate.functional_added_lines(diff_text)) == 4
 
 
 def test_cloud_ci_local_branch_pushed_to_main_is_not_skipped(tmp_path: Path) -> None:

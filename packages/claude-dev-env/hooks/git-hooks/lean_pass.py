@@ -24,29 +24,24 @@ def record_pass(report: str) -> bool:
     return True
 
 
-def trusted_passes(
-    ask_git: Callable[[list[str]], str], base: str, commit: str
-) -> list[tuple[str, str, str, str, str]]:
+def trusted_passes(ask_git: Callable[[list[str]], str], base: str, commit: str) -> list[tuple[str, ...]]:
     """List the branch's last passes, oldest first: its commit, start commit, lines before, seconds before and after.
 
     A pass counts once an agent on this machine finished with that tree, or once its commit is on a remote.
     """
     log = ask_git(["log", "--first-parent", "--reverse", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
     finished = _finished_path().read_text(encoding="utf-8", errors="replace") if _finished_path().is_file() else ""
-    all_finished = lean.SAVED_PASS_PATTERN.findall(finished)
-    all_passes: list[tuple[bool, tuple[str, str, str, str, str]]] = []
+    all_finished = tuple(each_line for each_line in finished.splitlines() if " " in each_line)
+    unpushed = ""
+    pass_by_start: dict[str, tuple[str, ...]] = {}
     for each_names, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
         each_commit, _, each_tree = each_names.partition(" ")
         for each_pass in lean.PASS_PATTERN.findall(each_message):
-            is_finished = any(start == each_pass[0] and each_tree.startswith(left) for start, left in all_finished)
-            all_passes.append((is_finished, (each_commit, *each_pass)))
-    unpushed = ""
-    if not all(is_finished for is_finished, _ in all_passes):
-        unpushed = ask_git(["rev-list", commit, "--not", base, *lean.ALL_PUSHED_COMMITS_QUERY])
-    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
-    for each_is_finished, each_found in all_passes:
-        if each_is_finished or each_found[0] not in unpushed:
-            pass_by_start.setdefault(each_found[1], each_found)
+            is_finished = f"{each_pass[0]} {each_tree}".startswith(all_finished)
+            if not is_finished and not unpushed:
+                unpushed = ask_git(["rev-list", commit, "--not", base, *lean.ALL_PUSHED_COMMITS_QUERY])
+            if is_finished or each_commit not in unpushed:
+                pass_by_start.setdefault(each_pass[0], (each_commit, *each_pass))
     return list(pass_by_start.values())[-lean.PASS_LIMIT :]
 
 
@@ -55,40 +50,29 @@ def _growth_limit(lines: int) -> float:
 
 
 def missing_pass_reason(
-    all_passes: list[tuple[str, str, str, str, str]],
-    resolve_commit: Callable[[str], str],
-    count_lines: Callable[[str], int],
-    commit: str,
-    is_large: bool,
+    all_passes: list[tuple[str, ...]], count_lines: Callable[..., int], current: int, is_large: bool
 ) -> str:
     """Return why the branch needs another lean pass, or an empty string.
 
     Only a large branch has to start, or to start over after it grew. Once a pass ran, the loop goes on at any size.
     """
-
-    def count_before(start_commit: str, typed_lines: str) -> int:
-        return count_lines(start_commit) if resolve_commit(start_commit) else int(typed_lines)
-
     if not all_passes:
         return lean.NO_PASS_REASON if is_large else ""
-    current = count_lines(commit)
     pass_commit, start_commit, typed_lines, seconds_before, seconds_after = all_passes[-1]
     after = count_lines(pass_commit)
     if is_large and current > _growth_limit(after):
         return f"It has grown from {after} to {current} lines since the last lean pass."
-    if len(all_passes) == lean.PASS_LIMIT and all(
-        next_commit == each_commit or count_before(next_start, next_typed) <= _growth_limit(count_lines(each_commit))
-        for (each_commit, *_), (next_commit, next_start, next_typed, *_) in itertools.pairwise(all_passes)
-    ):
+    is_limit_reached = len(all_passes) == lean.PASS_LIMIT and all(
+        following[0] == each[0] or count_lines(following[1], following[2]) <= _growth_limit(count_lines(each[0]))
+        for each, following in itertools.pairwise(all_passes)
+    )
+    if is_limit_reached or after <= lean.GROWTH_ALLOWANCE_LINES:
         return ""
-    if after <= lean.GROWTH_ALLOWANCE_LINES:
-        return ""
-    before = count_before(start_commit, typed_lines)
+    before = count_lines(start_commit, typed_lines)
     if after > _growth_limit(before):
         return f"The last lean pass made it longer, from {before} to {after} lines."
     if before - after >= before * lean.WORTHWHILE_SHARE:
         return f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
-    slowest_allowed = float(seconds_before or 0) * lean.SLOWER_SHARE + lean.TIMING_NOISE_SECONDS
-    if seconds_before and float(seconds_after) > slowest_allowed:
+    if seconds_before and float(seconds_after) > float(seconds_before) * lean.SLOWER_SHARE + lean.TIMING_NOISE_SECONDS:
         return f"The last lean pass made the main path slower, from {seconds_before} s to {seconds_after} s."
     return ""
