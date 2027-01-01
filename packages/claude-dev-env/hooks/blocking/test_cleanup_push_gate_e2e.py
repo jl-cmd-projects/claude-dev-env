@@ -405,6 +405,17 @@ def test_packing_lines_together_is_no_cut(statement: str, unpacked: int, repo_di
     _play(repo_dir, tmp_path, "status ->")
 
 
+@pytest.mark.parametrize(("lines", "minutes"), [("1500", 5), ("1501", 15)])
+def test_the_prompt_lists_the_files_and_gives_time_by_size(
+    lines: str, minutes: int, repo_dir: Path, tmp_path: Path
+) -> None:
+    _commit_lines(repo_dir, "feature.py", lines)
+    refusal = _refusal(repo_dir, tmp_path)
+    assert f"\n{lines}\t0\tfeature.py\n" in refusal
+    assert f"commit within {minutes} minutes." in refusal
+    assert f"\nAt {minutes - 1} minutes, stop" in refusal
+
+
 def test_the_count_is_what_the_merge_adds(repo_dir: Path, tmp_path: Path) -> None:
     block = "".join(f"item_{each} = {each}\n" for each in range(101))
     for each_branch, each_base in (("main", f"BASE = 1\n{block}"), ("feat/work", f"{block}BASE = 1\n")):
