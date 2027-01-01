@@ -33,7 +33,7 @@ def _trusted_passes(
     """
     log = ask_git(["log", "--first-parent", "--reverse", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
     finished = _finished_path().read_text(encoding="utf-8", errors="replace") if _finished_path().is_file() else ""
-    all_finished = [each_line.partition(" ")[::2] for each_line in finished.splitlines()]
+    all_finished = lean.SAVED_PASS_PATTERN.findall(finished)
     pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
     unfinished_starts: set[str] = set()
     for each_names, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
@@ -42,7 +42,7 @@ def _trusted_passes(
             if each_pass[0] in pass_by_start:
                 continue
             pass_by_start[each_pass[0]] = (each_commit, *each_pass)
-            if not any(start == each_pass[0] and left and each_tree.startswith(left) for start, left in all_finished):
+            if not any(start == each_pass[0] and each_tree.startswith(left) for start, left in all_finished):
                 unfinished_starts.add(each_pass[0])
     all_passes = list(pass_by_start.values())
     if unfinished_starts:

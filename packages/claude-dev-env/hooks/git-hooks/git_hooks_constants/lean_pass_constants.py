@@ -15,6 +15,7 @@ GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
 ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
 FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{7,64})\b")
+SAVED_PASS_PATTERN: re.Pattern[str] = re.compile(r"^(\w+) (\w+)$", re.MULTILINE)
 PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
 TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
 PASS_PATTERN: re.Pattern[str] = re.compile(
