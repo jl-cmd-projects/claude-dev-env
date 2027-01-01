@@ -752,8 +752,9 @@ def parse_top_level_comment(
     """Read one top-level comment from the REST answer.
 
     Command-only review requests and verified bot notices carry no findings.
-    A person's comment pasting bot notice text still counts. Notice metadata
-    and format must match before a Codex bot comment is exempted.
+    A person's comment pasting bot notice text still counts, except one that
+    opens with the late notes marker, which is a notice whoever posts it.
+    Notice metadata and format must match before a Codex bot comment is exempted.
 
     Args:
         all_comment_fields: The comment as the issue comments route reports it.

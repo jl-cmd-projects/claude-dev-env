@@ -1063,3 +1063,14 @@ def should_take_a_drivers_late_notes_comment_as_no_answer_to_a_finding() -> None
 
     assert late_notes.is_notice
     assert not quoting.is_notice
+
+
+def should_share_one_late_notes_marker_between_filing_and_closure() -> None:
+    gate_constants = (
+        Path(__file__).resolve().parents[2]
+        / "hooks"
+        / "hooks_constants"
+        / "merge_review_gate_constants.py"
+    ).read_text(encoding="utf-8")
+
+    assert f'FINDINGS_COMMENT_OPENING = "{model.LATE_NOTES_OPENING}"' in gate_constants

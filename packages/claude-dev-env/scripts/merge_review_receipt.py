@@ -30,8 +30,9 @@ The loop runs
 three full passes with fixes. When pass 4 or a later one still reports
 findings, a new follow-up pull request fixes them, and the pass is recorded with
 its link. Its body says ``Follow-up to #12``. A repository on the preset list
-lists the findings in one conversation comment that names the reviewed commit and
-says they need no reply, and gives its link. No repository files an issue.
+lists the findings in one conversation comment that opens with the late notes
+marker, names the reviewed commit in full and says they need no reply, and gives
+its link. No repository files an issue.
 Findings the pass rules out are left out::
 
     python3 merge_review_receipt.py owner/name 12 aaa9999 3 --ruled-out 1 --rulings <url> --filed <pull request url>
