@@ -1505,14 +1505,14 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head
 
     GitHub must give the same page in this same repository. A follow-up pull
     request must be open or merged, and its body must name the parent. A
-    findings comment must open with the late notes marker, say it needs no reply,
-    and give the reviewed head in full in its first ``Reviewed commit:`` line::
+    findings comment must open with the late notes marker, say it needs no reply, give the head
+    in full in its first ``Reviewed commit:`` line, and have a ``- `` line after that::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        "Reviewed commit:" line, "need no reply"          -> served
-        same line, no such notice or no opening marker    -> not served
+        "Reviewed commit:" line, "need no reply", "- x"   -> served
+        the same without the notice, the marker or "- x"  -> not served
         line gives an older or a shortened commit         -> not served
         head appears only in a finding's text             -> not served
         number 40 is an issue                             -> not served
