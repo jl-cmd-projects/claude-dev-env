@@ -135,7 +135,7 @@ from hooks_constants.merge_review_gate_constants import (
     FINDINGS_COMMENT_API_PATH_TEMPLATE,
     FINDINGS_COMMENT_HEAD_PATTERN,
     FINDINGS_COMMENT_LINK_PATTERN,
-    FINDINGS_COMMENT_NOTE_START,
+    FINDINGS_COMMENT_NOTE_PATTERN,
     FINDINGS_COMMENT_NOTICE,
     FINDINGS_COMMENT_OPENING,
     FOLLOW_UP_STEP_TEMPLATE,
@@ -1568,7 +1568,7 @@ def _does_comment_list_findings(served_comment: dict[str, object], head: str, op
         and comment_body.startswith(FINDINGS_COMMENT_OPENING)
         and head_match["head"].casefold() == head.casefold()
         and FINDINGS_COMMENT_NOTICE in comment_body.casefold()
-        and comment_body.count(FINDINGS_COMMENT_NOTE_START, head_match.end()) >= open_count
+        and len(FINDINGS_COMMENT_NOTE_PATTERN.findall(comment_body, head_match.end())) >= open_count
     )
 
 
