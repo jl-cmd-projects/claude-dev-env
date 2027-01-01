@@ -1521,7 +1521,7 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
         assert "is not a findings comment GitHub serves" in refusal
         assert f"`Reviewed commit: <full commit>` for {HEAD}" in refusal
         assert f"opens with `{LATE_NOTES_OPENING}`" in refusal
-    served_body = f"{opening}\n\nReviewed commit: {HEAD}\n\n- a\n- b".replace("\n", "\r\n")
+    served_body = f"{opening}\n\nReviewed commit: {HEAD}\n\n- a\n- --filed b".replace("\n", "\r\n")
     gh_issues[api_path] = {"html_url": comment_link, "body": served_body}
     _serve_issues(gh_issues)
     with pytest.raises(SystemExit):
