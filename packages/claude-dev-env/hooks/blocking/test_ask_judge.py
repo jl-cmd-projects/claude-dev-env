@@ -280,3 +280,66 @@ def test_without_a_judge_a_reworded_ask_posts_and_the_next_prompt_checks_again(t
     with transcript.open("a", encoding="utf-8") as transcript_file:
         transcript_file.write(_prompt_record("p2", "<task-notification>done</task-notification>"))
     assert is_denied("Merge it now?")
+
+
+CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for now"}]
+
+
+@pytest.mark.parametrize(
+    ("message", "is_denied"),
+    [
+        ({"question": "Spend up to 290 Flow credits on testing the new prompt template?"}, True),
+        ({"question": "How large should the test be?", "options": CREDIT_OPTIONS}, True),
+        ({"questions": [{"question": "How large?", "options": CREDIT_OPTIONS}]}, True),
+        ("Flow credits, merging and the full portfolio still wait for your yes.", True),
+        ("The template is ready. Should I use 36 credits to test it?", True),
+        ("Is it OK to spend Flow credits on this?", True),
+        ("Want me to run it? It costs 36 credits.", True),
+        ("The test takes 36 credits. Shall I go ahead?", True),
+        ("Shall I go ahead with the 36-credit test?", True),
+        ("Flow is out of credits. Should I buy 500 credits for $10?", False),
+        ("I used 36 credits. Should the sky be darker?", False),
+        ("I used 36 credits, and the pull request needs your approval.", False),
+        ("The test clips cost 36 credits and 254 are left.", False),
+        ("Which name should the film credits show?", False),
+        ('The card that asked "Spend up to 290 Flow credits on testing?" is now refused.', False),
+        ("Did the run use the credits of the wrong account? I am checking.", False),
+        ("Should I use the credit card picker skill?", False),
+        ({"question": "Spend up to 290 credits?", "options": ["Yes", "No"]}, True),
+        ("Let me know if I can spend 36 credits on the test.", True),
+        ("Each API call costs 2 credits. Should I force-push main?", False),
+        ("The render takes 36 credits. Should I delete the old production folder?", False),
+        ("Deploying will use 3 credits. Should I go ahead?", False),
+        ("Should I pay 20 dollars for 500 credits?", False),
+        ("Should I renew the plan to get 500 credits?", False),
+        ("Flow shows 0 credits. Can I get 500 more credits?", False),
+        ("Should I spend 36 credits? The balance is empty.", False),
+        ("Should I use 36 credits? This account is billed per use.", False),
+        ("Should the app cap credits per user at 50?", False),
+        ("Should the pricing page list 500 credits or 1000 credits?", False),
+        ("How many credits does each render cost?", False),
+        ("Let me know which name the film credits should show.", False),
+        ("Please confirm the closing credits spelling.", False),
+        ("Please approve the credits page design.", False),
+        ({"question": "Which pack do you want?", "options": [{"label": "500 credits"}]}, False),
+        ({"question": "What should the button say?", "options": [{"label": '"Use 5 credits"'}]}, False),
+        ("You told me to ask before using credits. Should I use 36 credits on the test?", False),
+        ("The film credits wait for your approval.", False),
+        ("Can I use the closing credits from the old theme?", False),
+        ("The render takes 36 credits. Should I rename the file?", False),
+        ("36 credits were used, and two pull requests wait for your approval.", False),
+        ("May I spend about 100 Flow credits on three more clips?", True),
+        ("OK to use 200 credits?", True),
+        ("How many Flow credits may I spend?", True),
+        ("Can I spend more Flow credits tonight?", True),
+        ("Is it okay to spend credits on this?", True),
+        ("Use 36 Flow credits for the lantern test?", True),
+        ("It will cost 36 credits. OK to go ahead?", True),
+    ],
+)
+def test_only_an_ask_to_spend_held_credits_is_denied_with_no_judge_signed_in(
+    tmp_path: Path, message: str | dict[str, object], is_denied: bool
+) -> None:
+    tool_input = {"text": message} if isinstance(message, str) else message
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
+    assert ('"deny"' in printed) is is_denied

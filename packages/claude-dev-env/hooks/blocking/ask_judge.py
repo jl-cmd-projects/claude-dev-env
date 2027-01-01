@@ -4,6 +4,7 @@
 A ``prompt`` hook that blocks prints its whole prompt into the chat. This
 command hook asks the same two questions of the ``claude`` judge and answers::
 
+    ask to spend held credits -> deny, before any judge runs
     needless ask         -> deny, with the judge's one-line reason
     claim with no source -> allow, the reason as additionalContext for the agent
     no ask verdict, the message asks for something -> deny once for each prompt, with the needed-ask list
@@ -37,7 +38,12 @@ from hooks_constants.ask_judge_constants import (
     ASK_CHECK_NAME,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
+    CREDIT_AMOUNT_PATTERN,
+    CREDIT_ASK_PATTERN,
+    CREDIT_DENY_TEMPLATE,
+    CREDIT_MARK,
     HOOK_INPUT_PLACEHOLDER,
+    JUDGE_DECIDES_PATTERN,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
@@ -45,6 +51,7 @@ from hooks_constants.ask_judge_constants import (
     NO_VERDICT_LOG_MESSAGE,
     QUESTION_TEXT_KEY,
     QUESTIONS_KEY,
+    QUOTED_PATTERN,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
@@ -163,12 +170,32 @@ def unjudged_ask_reason(hook_input: str) -> str | None:
     return UNJUDGED_ASK_REASON if is_first_ask is True else None
 
 
+def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
+    """Return the deny for an ask to spend credits the user already has, else None.
+
+    ::
+
+        "Want me to run it? It costs 36 credits."            -> deny, quoting the question
+        "Flow is out of credits. Should I buy 500 credits?"  -> None, a new charge
+    """
+    try:
+        tool_input = json.loads(hook_input)["tool_input"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    message_text = QUOTED_PATTERN.sub("", user_facing_text(tool_input))
+    credit_ask = CREDIT_ASK_PATTERN.search(CREDIT_AMOUNT_PATTERN.sub(rf"{CREDIT_MARK}\g<0>", message_text))
+    if credit_ask is None or JUDGE_DECIDES_PATTERN.search(message_text):
+        return None
+    phrase = credit_ask.group().replace(CREDIT_MARK, "").strip()
+    return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=phrase), None)
+
+
 def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    routed_answer = started_session_answer(hook_input)
-    if routed_answer is not None:
-        sys.stdout.write(json.dumps(routed_answer))
+    settled_answer = started_session_answer(hook_input) or credit_ask_answer(hook_input)
+    if settled_answer is not None:
+        sys.stdout.write(json.dumps(settled_answer))
         return
     claude_path = judge_executable()
     with ThreadPoolExecutor() as each_pool:
