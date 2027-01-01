@@ -14,8 +14,9 @@ not that account has usage left. Only these runs may do that::
     any other start, from any shell, script or SDK -> blocked
 
 The process chain decides, because a child inherits every environment mark of the
-session that started it. When the chain cannot be read, only a run whose entrypoint
-names an SDK or print mode is blocked, so a fault here never stops a person's session.
+session that started it. Behind the hook daemon it is the chain of the session that
+called the daemon. When the chain cannot be read, only a run whose entrypoint names
+an SDK or print mode is blocked, so a fault here never stops a person's session.
 """
 
 from __future__ import annotations
