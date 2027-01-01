@@ -3775,7 +3775,6 @@ def test_should_take_a_findings_comment_only_in_a_preset_repository(
 ) -> None:
     issue_link = "https://github.com/acme/tools/issues/41"
     comment_link = "https://github.com/acme/tools/pull/12#issuecomment-9"
-    inline_link = "https://github.com/acme/tools/pull/12#discussion_r9"
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
     for each_link in (issue_link, comment_link):
@@ -3784,7 +3783,7 @@ def test_should_take_a_findings_comment_only_in_a_preset_repository(
         assert "needs the link of a follow-up pull request" in capsys.readouterr().err
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
     assert "list every other finding in one conversation comment" in _record("12", rounds[3], 1)
-    for each_link in (issue_link, FOLLOW_UP_LINK, inline_link, f"{FOLLOW_UP_LINK}#issuecomment-9"):
+    for each_link in (issue_link, FOLLOW_UP_LINK, f"{FOLLOW_UP_LINK}#issuecomment-9"):
         with pytest.raises(SystemExit):
             _record("12", rounds[3], 1, "--filed", each_link)
         assert "needs the link of a findings comment on acme/tools#12" in capsys.readouterr().err

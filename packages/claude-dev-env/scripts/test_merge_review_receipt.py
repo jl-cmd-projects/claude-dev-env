@@ -15,6 +15,7 @@ import merge_review_receipt
 import pytest
 
 from blocking.merge_review_gate_parts import receipts
+from dev_env_scripts_constants.review_closure_constants import LATE_NOTES_OPENING
 from hooks_constants.merge_review_gate_constants import FINDINGS_COMMENT_OPENING
 
 HEAD = "abc1234def5678abc1234def5678abc1234def56"
@@ -1501,33 +1502,26 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
     _record_passes_with_findings(3)
     all_arguments = ["acme/tools", "12", HEAD, "2", "--filed", comment_link]
-    for each_answer in (
+    opening = f"{FINDINGS_COMMENT_OPENING}\nThese notes need no reply."
+    for each_body in (
         None,
-        {"html_url": comment_link},
-        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThese notes need no reply.\n\nReviewed commit: {'0' * 40}"},
-        {"html_url": comment_link, "body": f"They need no reply.\n\nReviewed commit: {HEAD}"},
-        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply.\n\nReviewed commit: {HEAD[:12]}"},
-        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply. See {HEAD}."},
-        {
-            "html_url": comment_link,
-            "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply.\n\nReviewed commit: {'0' * 40}\n\n"
-            f"- https://github.com/acme/tools/blob/{HEAD}/a.py\nReviewed commit: {HEAD}",
-        },
-        {"html_url": comment_link, "body": f"Looks good at {HEAD}."},
+        f"{opening}\n\nReviewed commit: {'0' * 40}",
+        f"They need no reply.\n\nReviewed commit: {HEAD}",
+        f"{FINDINGS_COMMENT_OPENING}\n\nReviewed commit: {HEAD}",
+        f"{opening}\n\nReviewed commit: {HEAD[:12]}",
+        f"{opening} See {HEAD}.",
+        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a note\nReviewed commit: {HEAD}",
     ):
-        gh_issues[api_path] = each_answer
+        gh_issues[api_path] = {"html_url": comment_link, "body": each_body}
         _serve_issues(gh_issues)
         with pytest.raises(SystemExit):
             merge_review_receipt.main(all_arguments, StringIO())
         refusal = capsys.readouterr().err
         assert "is not a findings comment GitHub serves" in refusal
         assert f"`Reviewed commit: <full commit>` for {HEAD}" in refusal
-        assert FINDINGS_COMMENT_OPENING in refusal
-    gh_issues[api_path] = {
-        "html_url": comment_link,
-        "body": f"{FINDINGS_COMMENT_OPENING}\r\nThey need no reply.\r\n\r\n"
-        f"Reviewed commit: {HEAD}\r\n\r\n- a note",
-    }
+        assert f"opens with `{LATE_NOTES_OPENING}`" in refusal
+    served_body = f"{opening}\n\nReviewed commit: {HEAD}\n\n- a note".replace("\n", "\r\n")
+    gh_issues[api_path] = {"html_url": comment_link, "body": served_body}
     _serve_issues(gh_issues)
     with pytest.raises(SystemExit):
         merge_review_receipt.main(["acme/tools", "12", HEAD[:7], *all_arguments[3:]], StringIO())

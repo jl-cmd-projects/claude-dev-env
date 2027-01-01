@@ -1500,9 +1500,7 @@ def _checked_filed_link(
     return filed
 
 
-def _is_served_filing(
-    link: str, owner: str, repo: str, parent_number: int, head: str
-) -> bool:
+def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head: str) -> bool:
     """Return whether GitHub serves the link as this pull request's follow-up or findings comment.
 
     GitHub must give the same page in this same repository. A follow-up pull

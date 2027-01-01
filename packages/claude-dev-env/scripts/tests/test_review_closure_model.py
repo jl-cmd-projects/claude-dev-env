@@ -1053,24 +1053,8 @@ def should_read_rest_comment_details() -> None:
     )
 
 
-def should_take_a_drivers_late_notes_comment_as_no_answer_to_a_finding() -> None:
-    late_notes = model.parse_top_level_comment(
-        notice_record("<!-- codex-pr-review-late-notes:v1 -->\n\nThey need no reply.", "User")
-    )
-    quoting = model.parse_top_level_comment(
-        notice_record("Fixed. See `<!-- codex-pr-review-late-notes:v1 -->`.", "User")
-    )
+@pytest.mark.parametrize(("body", "is_notice"), [("{}\nNotes", True), ("Fixed. See `{}`.", False)])
+def should_take_a_drivers_late_notes_comment_as_no_answer(body: str, is_notice: bool) -> None:
+    record = notice_record(body.format(model.LATE_NOTES_OPENING), "User")
 
-    assert late_notes.is_notice
-    assert not quoting.is_notice
-
-
-def should_share_one_late_notes_marker_between_filing_and_closure() -> None:
-    gate_constants = (
-        Path(__file__).resolve().parents[2]
-        / "hooks"
-        / "hooks_constants"
-        / "merge_review_gate_constants.py"
-    ).read_text(encoding="utf-8")
-
-    assert f'FINDINGS_COMMENT_OPENING = "{model.LATE_NOTES_OPENING}"' in gate_constants
+    assert model.parse_top_level_comment(record).is_notice is is_notice

@@ -524,8 +524,7 @@ COMMENT_STEP = (
     "request, list every other finding in one conversation comment that "
     f"opens with `{FINDINGS_COMMENT_OPENING}`, has the line `Reviewed commit: <this head in "
     "full>` and says the notes need no reply, push no fix for those, and "
-    "record this pass again with "
-    "--filed <link to that comment>"
+    "record this pass again with --filed <link to that comment>"
 )
 ROUND_CAP_NOTE = (
     " Rounds before the open count toward the cap: three rounds with fixes, then a fourth whose "
