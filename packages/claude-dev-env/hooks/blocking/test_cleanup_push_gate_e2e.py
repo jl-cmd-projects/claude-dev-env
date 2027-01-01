@@ -193,9 +193,51 @@ _SCRIPTS = {
         feature.py 900 -> grown from 300 to 900 lines
         pass 440 2.0/1.0 -> from 900 to 440 lines
         pass 435 2.0/3.0 -> slower, from 2.0 s to 3.0 s
-        pass 430 3.0/2.0 ->
+        pass 430 3.0/1.0 ->
         feature.py 900 -> grown from 430 to 900 lines
         pass 890 0.04/0.09 ->""",
+    "a main command over a second gets one speed step": """
+        feature.py 5000 -> No agent
+        pass 2600 4/2 -> to 2600 lines
+        pass 2500 2/1.1 => Speed step: the last lean pass left the main command at 1.1 s.
+        pass 2520 "1.1/1.05 speed" => Run full-mode
+        reset --soft origin/main
+        commit -m ALL ->
+        feature.py 2800 -> grown from 2520 to 2800 lines
+        pass 2790 3/2 ->""",
+    "the speed step runs after the third pass and a new machine keeps it": """
+        feature.py 5000 -> No agent
+        pass 4000 9/8 -> to 4000
+        pass 3000 8/7 -> to 3000
+        pass 2000 7/6 -> Speed step
+        pass 2000 "6/6 speed" ->
+        push origin feat/work:claude/other
+        home new ->""",
+    "a speed step that adds too many lines needs a lean pass and no second speed step": """
+        feature.py 300 -> No agent
+        pass 290 9/8 -> Add 50 functional lines or fewer, counting ten words and symbols as a line
+        pass 341 "8/2 speed" -> longer, from 290 to 341
+        pass 300 2/2 -> from 341 to 300
+        pass 250 2/2 ->""",
+    "the pass limit hides neither a speed step that adds too many lines nor a finished one": """
+        feature.py 500 -> No agent
+        pass 400 9/8 -> to 400
+        pass 340 8/7 -> to 340
+        pass 330 7/6 -> Speed step
+        pass 385 "6/3 speed" -> longer, from 330 to 385
+        pass 330 3/3 ->
+        feature.py 600 -> grown from 330 to 600
+        pass 590 3/3 ->
+        feature.py 900 -> grown from 590 to 900
+        pass 890 3/3 ->""",
+    "a slow command that already merged asks for no speed step": """
+        feature.py 300 -> No agent
+        pass 290 9/8 -> Speed step
+        checkout main
+        merge --squash feat/work
+        commit -m squashed
+        push --no-verify origin main
+        checkout feat/work ->""",
     "a finished attempt does not vouch for another from the same start": """
         feature.py 300 => Give it this prompt
         pass 290 none ->

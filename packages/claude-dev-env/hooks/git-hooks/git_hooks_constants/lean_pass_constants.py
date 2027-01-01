@@ -17,6 +17,7 @@ TARGET_SHARE: float = 0.5
 SHORT_PASS_LINES: int = 1500
 SHORT_PASS_MINUTES: int = 5
 LONG_PASS_MINUTES: int = 15
+SLOW_COMMAND_SECONDS: float = 1.0
 FINISHED_PATH: Path = Path.home().joinpath(*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
 FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{7,64})\b")
 PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
@@ -27,7 +28,7 @@ STATEMENT_PATTERN: re.Pattern[str] = re.compile(
 )
 ALL_PROSE_SUFFIXES: tuple[str, ...] = (".md", ".mdx")
 PASS_PATTERN: re.Pattern[str] = re.compile(
-    r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
+    r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+)(?:\s*s?( speed\b))?)?", re.MULTILINE
 )
 ALL_PUSHED_COMMITS_QUERY: tuple[str, ...] = (
     *(f"--exclude=*/{each_prefix.removeprefix('refs/heads/')}*" for each_prefix in ALL_SKIP_REF_PREFIXES),
@@ -40,6 +41,7 @@ AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when it
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
 Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. When the last subagent ran out of time, start another from what it committed, with 15 minutes as the limit and 14 as the stop in its prompt. In a runtime without subagent hooks, first record each reply that ends with a LEAN-PASS line, with python3 "{script}" record-pass "<line>". After each subagent, run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>. While it prints this lean gate message, start the next pass. Add the same --base when the check that refused had one, and leave the same branch checked out in that repository until the push, so both checks measure against the same base. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, before you push it, also when no record is due: run every test of this change and the repository's wider verification, compare its outputs with those of the commit before the first pass, and break one line of the main path to see a test fail. Write the record from that when one is due, then push.
+When that check prints the speed step, start that.
 Fill in every <...> above the numbered steps, because the subagent would spend its minutes finding them. Name tests that finish in about 30 seconds and leave slower ones to your own proof. Have the main command's output and seconds at this commit saved before you start it: a run while it edits would mix old and new code. Give it this prompt, with the user's request pasted in word for word:
 
 Request: <paste every message in which the user asked for this change>
@@ -50,6 +52,7 @@ Branch: the one that ends at {commit}. When another one is checked out there, wo
 Diff: git diff {base} {commit}
 Files that add lines, as plain line count and path (the totals above and below count long lines by their words, so they can be higher):
 {files}
+These counts leave out blank and comment-only lines.
 Test command: <the command that runs this change's tests here, its seconds, and any test that already fails>
 Main command: <the command this change is for, or none>. Its output and seconds at {commit} are in <file>.
 The minutes go on writing, on waiting, and on refused commands, so send about six messages:
@@ -68,5 +71,29 @@ End the last commit message with this line, with the measured seconds, or none w
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 When refused tools or the clock stopped you before you cut a tenth of the lines, commit what passes, leave out both lines that name the pass, and say what stopped you. Otherwise keep both lines: the next pass takes what is left.
 Do not push. Reply in about five lines: what the tests and the main command showed, what you left for the next pass, and any behavior you changed. End your reply with this line:
+LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
+"""
+SPEED_MESSAGE: str = """Speed step: the last lean pass left the main command at {seconds} s. A subagent asked only for speed gets it lower than a pass that also cuts lines, so start one. This runs once, in about {minutes} minutes.
+Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. In a runtime without subagent hooks, record its closing LEAN-PASS line as you did for the lean pass. Then run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>, with the same --base as before when you passed one. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, as the lean gate message said, then push.
+Fill in every <...> above the numbered steps, and have the main command's output at {commit} saved before you start it. Give it this prompt:
+
+Outcome: the main command runs as fast as you can make it within {minutes} minutes, with the same output.
+You did not write this branch. Work on speed alone: no cleanup, no new behavior.
+Repository: {repository}
+Branch: the one that ends at {commit}. When another one is checked out there, work in a git worktree of this branch.
+Diff: git diff {base} {commit}
+Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
+Test command: <the command that runs this change's tests here>
+1. Time three runs yourself and take the middle one, because those seconds may come from a busier machine. Then profile one before you read much, and find the few lines that take most of the time. When a run takes over 30 seconds, time it once and profile a smaller input.
+2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
+3. Run the main command, time it the same way and compare its output with the saved one. Undo a change unless the output is the same and the time drops by a tenth or more. Profile again while there is time.
+4. In one message, run the test command, formatter, linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
+Add {allowance} functional lines or fewer, counting ten words and symbols as a line where lines are long, because more calls for another lean pass.
+At {last_minute} minutes, stop: restore what is unfinished, and commit what passes.
+Suggested route: the four steps above.
+On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
+End the commit message with this line and the measured seconds. When nothing made it faster, make an empty commit that carries it.
+Lean-pass: {commit} {current} <seconds before>/<seconds after> speed
+Do not push. Reply in about three lines: what was slow, what you changed, and both times. End your reply with this line:
 LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
 """
