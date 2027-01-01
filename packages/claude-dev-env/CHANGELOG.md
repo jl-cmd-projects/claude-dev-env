@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.244.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.243.1...claude-dev-env-v8.244.0) (2027-01-01)
+
+
+### Features
+
+* **lean-gate:** ask for one speed step when the main command stays slow ([#3498](https://github.com/jl-cmd-projects/claude-dev-env/issues/3498)) ([39d140f](https://github.com/jl-cmd-projects/claude-dev-env/commit/39d140f8ad79accf27b994426e7c0a478bfecfdc))
+
 ## [8.243.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.243.0...claude-dev-env-v8.243.1) (2027-01-01)
 
 
