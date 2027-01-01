@@ -192,6 +192,13 @@ FAULT_NOTE = (
     " Use the open pull request that holds the code."
     " Steps: ~/.claude/docs/rule-guides/fault-reports.md. Any other question gets only an answer."
 )
+SMALLEST_CHANGE_NOTE = (
+    "When this request has you write code, make the smallest change that fulfills it."
+    " Skip unrequested documentation, type annotations, refactoring, and speculative fallbacks."
+    " Keep basic guards where external inputs, files, or calls can fail."
+    " Tests still ship with the change."
+    " Put these lines at the end of the brief of any helper that writes code."
+)
 APOSTROPHE_CLASS = "['’]"
 ALL_PROMISED_REPORT_PATTERNS = tuple(
     re.compile(each_pattern, re.IGNORECASE)
