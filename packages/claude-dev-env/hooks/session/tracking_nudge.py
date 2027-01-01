@@ -36,6 +36,7 @@ turn.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -56,6 +57,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     SMALLEST_CHANGE_NOTE,
     TASK_LIST_NUDGE,
     TASK_LIST_NUDGE_ONCE_MARKER_NAME,
+    THREAD_MESSAGE_PATTERN,
     WORD_SEPARATOR,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
@@ -111,7 +113,8 @@ def ask_tracking_context(prompt_text: str, all_hook_fields: Mapping[str, object]
 
     The task list note is due for a prompt that asks for work, the fault report
     note for that or a question. Each shows once per session and once after each
-    compaction. The smallest change note closes every prompt that asks for work.
+    compaction. The smallest change note closes every prompt that asks for work,
+    also one a person sent inside a ``<wake>`` envelope.
     """
     is_work = is_ask(prompt_text)
     note_by_marker = {}
@@ -121,7 +124,8 @@ def ask_tracking_context(prompt_text: str, all_hook_fields: Mapping[str, object]
         note_by_marker[FAULT_NOTE_ONCE_MARKER_NAME] = FAULT_NOTE
     all_due_markers = claim_first_showings(list(note_by_marker), all_hook_fields)
     all_notes = [note_by_marker[each_marker] for each_marker in all_due_markers]
-    if is_work:
+    thread_message = re.match(THREAD_MESSAGE_PATTERN, prompt_without_reminders(prompt_text), re.DOTALL)
+    if is_work or (thread_message and is_ask(thread_message.group(1))):
         all_notes.append(SMALLEST_CHANGE_NOTE)
     return WORD_SEPARATOR.join(all_notes) or None
 

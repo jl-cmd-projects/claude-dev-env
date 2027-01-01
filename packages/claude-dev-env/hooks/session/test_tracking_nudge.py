@@ -119,6 +119,27 @@ def test_should_give_a_question_the_fault_note_once_and_keep_the_task_note_for_t
     assert nudge("Export the APKs") == f"{TASK_LIST_NUDGE} {SMALLEST_CHANGE_NOTE}"
 
 
+@pytest.mark.parametrize(
+    ("message_tag", "expected_context"),
+    [
+        ('<message trigger="true" from="human" id="m1">Export the APKs</message>', SMALLEST_CHANGE_NOTE),
+        ('<message from="human">thanks!</message>', ""),
+        ('<message from="human">did the export fail?</message>', ""),
+        ('<message from="bot">Export the APKs</message>', ""),
+    ],
+)
+def test_should_give_a_request_sent_through_a_thread_the_smallest_change_note(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    message_tag: str,
+    expected_context: str,
+) -> None:
+    prompt_text = f'<wake reason="mention">\n{message_tag}\n</wake>'
+    context_text = run_nudge(monkeypatch, capsys, tmp_path, prompt_text, TITLED_ENTRIES)
+    assert context_text == expected_context
+
+
 @pytest.mark.parametrize("prompt_text", ["", "thanks!"])
 def test_should_stay_silent_for_a_prompt_that_asks_for_no_work(
     monkeypatch: pytest.MonkeyPatch,
@@ -301,7 +322,12 @@ def test_should_tell_an_event_wake_from_a_prompt_no_event_sent(
 
 
 @pytest.mark.parametrize(
-    "prompt_text", [*ALL_RECORDED_WAKES, TURN_REVIEW_WAKE, *ALL_PROMPTS_NO_EVENT_SENT]
+    "prompt_text",
+    [
+        *ALL_RECORDED_WAKES,
+        TURN_REVIEW_WAKE,
+        *[each_prompt for each_prompt in ALL_PROMPTS_NO_EVENT_SENT if not each_prompt.startswith("<wake")],
+    ],
 )
 def test_should_print_nothing_on_an_event_turn_under_a_flagged_title(
     tmp_path: Path, prompt_text: str

@@ -192,12 +192,13 @@ FAULT_NOTE = (
     " Use the open pull request that holds the code."
     " Steps: ~/.claude/docs/rule-guides/fault-reports.md. Any other question gets only an answer."
 )
+THREAD_MESSAGE_PATTERN = r'<wake\b.*?<message\b[^>]*\bfrom="human"[^>]*>(.*?)</message>'
 SMALLEST_CHANGE_NOTE = (
-    "When this request has you write code, make the smallest change that fulfills it."
-    " Skip unrequested documentation, type annotations, refactoring, and speculative fallbacks."
-    " Keep basic guards where external inputs, files, or calls can fail."
-    " Tests still ship with the change."
-    " Put these lines at the end of the brief of any helper that writes code."
+    "For code changes, make the smallest edit that does what was asked. Unless asked, do not add"
+    " documentation, type annotations, options, refactoring, or defensive checks. Handle failures"
+    " only when external inputs, files, or calls can corrupt state, lose work, or return wrong"
+    " results. Include tests for the change. Copy these lines into the brief of any helper that"
+    " builds the change."
 )
 APOSTROPHE_CLASS = "['’]"
 ALL_PROMISED_REPORT_PATTERNS = tuple(
