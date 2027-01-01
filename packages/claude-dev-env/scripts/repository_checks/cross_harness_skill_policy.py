@@ -186,11 +186,24 @@ def _is_scanned_production_source(relative_path: str) -> bool:
 
 
 def _has_direct_antigravity_write(source_text: str) -> bool:
+    """Tell whether six nearby lines both name an Antigravity target and write.
+
+    A pattern that the whole text lacks matches in no window of its lines, and
+    every target names skills in some letter case.
+    """
+    if skill_constants.ANTIGRAVITY_TARGET_WORD not in source_text.casefold():
+        return False
     all_lines = [
         each_line
         for each_line in source_text.splitlines()
         if not skill_constants.LINE_COMMENT_PATTERN.match(each_line)
     ]
+    joined_text = skill_constants.LF_NEWLINE.join(all_lines)
+    if not (
+        skill_constants.ANTIGRAVITY_TARGET_PATTERN.search(joined_text)
+        and skill_constants.DIRECT_WRITE_OR_LINK_PATTERN.search(joined_text)
+    ):
+        return False
     window_size = skill_constants.STATEMENT_WINDOW_LINES
     return any(
         skill_constants.ANTIGRAVITY_TARGET_PATTERN.search(window_text)

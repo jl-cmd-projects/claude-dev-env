@@ -6,7 +6,8 @@ inventory omits the file being written.
 """
 
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 
 from hooks_constants.package_inventory_stale_blocker_constants import (
@@ -227,14 +228,16 @@ def is_inventoried_production_file(file_path: str) -> bool:
     return not _is_under_exempt_directory(Path(file_path).resolve().parent)
 
 
+@lru_cache
 def _sibling_named_basenames(
-    package_directory: Path, all_named_basenames: Sequence[str]
+    package_directory: Path, all_named_basenames: tuple[str, ...], modified_ns: int
 ) -> set[str]:
     """Return the named basenames that exist as files in *package_directory*.
 
     Args:
         package_directory: The directory that holds the file being written.
         all_named_basenames: Every bare basename the inventory documents name.
+        modified_ns: When the directory last changed, so a change is a new lookup.
 
     Returns:
         The subset of *all_named_basenames* present as a file in the directory.
@@ -298,9 +301,11 @@ def find_stale_inventory(
     if not present_inventory_names:
         return None
     named_basenames = parse_inventories(contents, parent_skill)
-    sibling_basenames = _sibling_named_basenames(package_directory, named_basenames)
-    if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
-        return None
     if os.path.basename(file_path) in named_basenames:
+        return None
+    sibling_basenames = _sibling_named_basenames(
+        package_directory, named_basenames, package_directory.stat().st_mtime_ns
+    )
+    if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
         return None
     return _InventorySurvey(present_inventory_names, sibling_basenames)

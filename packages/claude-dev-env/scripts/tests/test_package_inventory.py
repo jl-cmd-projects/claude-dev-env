@@ -115,6 +115,30 @@ def test_should_reuse_four_alternating_inventory_layouts_e2e(tmp_path: Path) -> 
     assert parser.call_count == 4
 
 
+def test_should_look_up_siblings_again_only_after_the_directory_changes_e2e(
+    tmp_path: Path,
+) -> None:
+    initialize_repository(tmp_path)
+    scripts = tmp_path / "scripts"
+    for each_filename in ("alpha.py", "beta.py", "first.py", "second.py"):
+        write_text(scripts / each_filename, "")
+    write_text(scripts / "README.md", "`alpha.py` `beta.py`\n")
+    run_git(tmp_path, ("add", "-A"))
+    lookup = load_hooks_module(
+        PACKAGE_INVENTORY_DETECTION_MODULE_NAME
+    )._sibling_named_basenames
+    lookup.cache_clear()
+
+    _, first_report, _ = run_policy(tmp_path)
+    misses_after_first_run = lookup.cache_info().misses
+    (scripts / "beta.py").unlink()
+    _, second_report, _ = run_policy(tmp_path)
+
+    assert first_report.count("absent from package inventory") == 2
+    assert misses_after_first_run == 1
+    assert "absent from package inventory" not in second_report
+
+
 def _track_scripts(root: Path) -> Path:
     initialize_repository(root)
     scripts = root / "scripts"

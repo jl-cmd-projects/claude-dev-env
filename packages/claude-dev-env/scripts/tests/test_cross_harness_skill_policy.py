@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 _SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1]
 _TESTS_DIRECTORY = Path(__file__).resolve().parent
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -177,3 +179,23 @@ def test_should_fail_on_promise_symlink_and_copy_item_targeting_antigravity(
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{js_target}:" in stdout_text
     assert f"{ps_target}:" in stdout_text
+
+
+@pytest.mark.parametrize(
+    ("source_text", "is_reported"),
+    [
+        ("ANTIGRAVITY_SKILLS_DIRECTORY.write_text('x')\n", True),
+        ("'.gemini/config/skills'\n" + "pass\n" * 4 + "path.write_text('x')\n", True),
+        ("'.gemini/config/skills'\n" + "pass\n" * 5 + "path.write_text('x')\n", False),
+        ("'.gemini/config/skills'\n", False),
+        ("'.gemini/config/notes'\npath.write_text('x')\n", False),
+    ],
+    ids=["upper-case-name", "same-window", "past-the-window", "no-write", "no-target"],
+)
+def test_should_report_only_a_target_and_a_write_within_one_window(
+    tmp_path: Path, source_text: str, is_reported: bool
+) -> None:
+    target = "packages/claude-dev-env/scripts/window_case.py"
+    exit_code, stdout_text = _run_fixture(tmp_path, {target: source_text})
+    assert (exit_code == FINDINGS_EXIT_CODE) is is_reported
+    assert (f"{target}:" in stdout_text) is is_reported

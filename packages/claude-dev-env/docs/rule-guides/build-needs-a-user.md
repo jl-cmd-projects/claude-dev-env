@@ -10,7 +10,7 @@ A caller can be a hook entry, workflow step, skill, command, or module in the sa
 
 ## Where the check runs
 
-The staged policy lint's `uncalled-new-file` rule reads newly added code files under `scripts/`, `hooks/`, `bin/`, `ci/`, or `tools/`. It reports a file whose name appears only in its own tests, `CHANGELOG.md`, `README.md`, and `bin/ever-shipped-skills.mjs`. CI runs the lint against the merge base.
+The staged policy lint's `uncalled-new-file` rule reads newly added code files under `scripts/`, `hooks/`, `bin/`, `ci/`, or `tools/`. It reports a file whose name appears only in its own tests, `CHANGELOG.md`, `README.md`, `bin/ever-shipped-skills.mjs`, and a `followups` folder. CI runs the lint against the merge base.
 
 The code checks caller references. The other decision points, including first use and prior manual work, depend on the author.
 
