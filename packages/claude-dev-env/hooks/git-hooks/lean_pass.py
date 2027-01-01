@@ -22,7 +22,7 @@ def record_pass(report: str) -> bool:
 
 
 def trusted_passes(ask_git: Callable[[list[str]], str], base: str, commit: str) -> list[tuple[str, ...]]:
-    """List the branch's last passes, oldest first: its commit, start commit, lines before, seconds before and after, kind.
+    """List the branch's passes, oldest first: its commit, start commit, lines before, seconds before and after, kind.
 
     A pass counts once an agent on this machine finished with that tree, or once its commit is on a remote.
     """
@@ -36,7 +36,7 @@ def trusted_passes(ask_git: Callable[[list[str]], str], base: str, commit: str) 
         for each_pass in lean.PASS_PATTERN.findall(each_message):
             if f"{each_pass[0]} {each_tree}".startswith(all_finished) or each_commit not in unpushed():
                 pass_by_start.setdefault(each_pass[0], (each_commit, *each_pass))
-    return list(pass_by_start.values())[-lean.PASS_LIMIT :]
+    return list(pass_by_start.values())
 
 
 def growth_limit(lines: int) -> float:
@@ -52,19 +52,20 @@ def missing_pass_reason(all_passes: list[tuple[str, ...]], count_lines: Callable
     is_large = current > FULL_THRESHOLD_LINES
     if not all_passes:
         return lean.NO_PASS_REASON if is_large else ""
-    pass_commit, start_commit, typed_lines, seconds_before, seconds_after, _ = all_passes[-1]
+    pass_commit, start_commit, typed_lines, seconds_before, seconds_after, speed_word = all_passes[-1]
     after = count_lines(pass_commit)
     if is_large and current > growth_limit(after):
         return f"It has grown from {after} to {current} lines since the last lean pass."
-    is_limit_reached = len(all_passes) == lean.PASS_LIMIT and all(
+    recent_passes = all_passes[-lean.PASS_LIMIT :]
+    is_limit_reached = len(recent_passes) == lean.PASS_LIMIT and all(
         following[0] == each[0] or count_lines(following[1], following[2]) <= growth_limit(count_lines(each[0]))
-        for each, following in itertools.pairwise(all_passes)
+        for each, following in itertools.pairwise(recent_passes)
     )
+    before = count_lines(start_commit, typed_lines)
+    if after > growth_limit(before) and (speed_word or not is_limit_reached):
+        return f"The last lean pass made it longer, from {before} to {after} lines."
     if is_limit_reached or after <= lean.GROWTH_ALLOWANCE_LINES:
         return ""
-    before = count_lines(start_commit, typed_lines)
-    if after > growth_limit(before):
-        return f"The last lean pass made it longer, from {before} to {after} lines."
     if before - after >= before * lean.WORTHWHILE_SHARE:
         return f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
     if seconds_before and float(seconds_after) > float(seconds_before) * lean.SLOWER_SHARE + lean.TIMING_NOISE_SECONDS:
@@ -73,7 +74,7 @@ def missing_pass_reason(all_passes: list[tuple[str, ...]], count_lines: Callable
 
 
 def is_speed_step_due(all_passes: list[tuple[str, ...]]) -> bool:
-    """Return whether the last pass left the main command slow and no recent pass worked on speed alone."""
+    """Return whether the last pass left the main command slow and no pass on the branch worked on speed alone."""
     return (
         bool(all_passes)
         and float(all_passes[-1][4] or 0) > lean.SLOW_COMMAND_SECONDS

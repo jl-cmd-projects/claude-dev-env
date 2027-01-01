@@ -217,6 +217,16 @@ _SCRIPTS = {
         pass 290 9.0/8.0 -> Add 50 functional lines or fewer
         pass 341 "8.0/2.0 speed" -> made it longer, from 290 to 341 lines
         pass 335 2.0/2.0 ->""",
+    "the pass limit hides neither a speed step that adds too many lines nor a finished one": """
+        feature.py 500 -> No agent
+        pass 400 9.0/8.0 -> from 500 to 400 lines
+        pass 390 8.0/7.0 -> Speed step
+        pass 441 "7.0/3.0 speed" -> made it longer, from 390 to 441 lines
+        pass 390 3.0/3.0 ->
+        feature.py 600 -> grown from 390 to 600 lines
+        pass 590 3.0/3.0 ->
+        feature.py 900 -> grown from 590 to 900 lines
+        pass 890 3.0/3.0 ->""",
     "squashing the passes with the speed step keeps both": """
         feature.py 300 -> No agent
         pass 290 9.0/8.0 -> Speed step
