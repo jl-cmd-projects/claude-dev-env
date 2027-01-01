@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.242.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.8...claude-dev-env-v8.242.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** hold back needless asks when no judge can answer ([#3493](https://github.com/jl-cmd-projects/claude-dev-env/issues/3493)) ([8e7fc12](https://github.com/jl-cmd-projects/claude-dev-env/commit/8e7fc12837a0b1065febfb9a64326710925a0121))
+* **hooks:** hold back needless asks when no judge can answer ([#3494](https://github.com/jl-cmd-projects/claude-dev-env/issues/3494)) ([ab9e0e8](https://github.com/jl-cmd-projects/claude-dev-env/commit/ab9e0e8b907382abfca90c5aaf450df090b8d3fa))
+
 ## [8.242.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.7...claude-dev-env-v8.242.8) (2027-01-01)
 
 
