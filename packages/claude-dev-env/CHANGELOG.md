@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.243.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.243.0...claude-dev-env-v8.243.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** point the refusal at the one list of needed asks ([#3497](https://github.com/jl-cmd-projects/claude-dev-env/issues/3497)) ([96c5561](https://github.com/jl-cmd-projects/claude-dev-env/commit/96c5561972a596898a42f0044d15cc1dba0f1bb5))
+
 ## [8.243.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.9...claude-dev-env-v8.243.0) (2027-01-01)
 
 
