@@ -416,7 +416,9 @@ def test_a_failed_git_command_refuses_the_push(tmp_path: Path) -> None:
     repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
     commit_sha, _ = _commit_python_lines(repo_path, "mod.py", 1)
     blob_sha = run_git(repo_path, "rev-parse", "HEAD:mod.py").stdout.strip()
-    (repo_path / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]).unlink()
+    blob_file = repo_path / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    blob_file.chmod(0o600)
+    blob_file.unlink()
     result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
     assert "a git command failed" in result.reason
 

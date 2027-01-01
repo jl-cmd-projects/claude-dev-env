@@ -290,6 +290,18 @@ _SCRIPTS = {
         later.py 1 later
         push origin main
         checkout feat/work => add 101 functional lines""",
+    "editing a file the base deleted counts only the edit": """
+        checkout main
+        old.py 250 old
+        push origin main
+        checkout feat/work
+        merge --no-edit main
+        old.py 251 old
+        checkout main
+        rm old.py
+        commit -m delete
+        push origin main
+        checkout feat/work =>""",
     "a later commit that quotes a pass keeps the record of that pass": """
         feature.py 300 -> No agent
         pass 290 none ->

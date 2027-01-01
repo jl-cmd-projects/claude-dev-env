@@ -388,9 +388,15 @@ def _evaluate_against_base(
 
     @functools.cache
     def outstanding_lines(commit: str) -> list[tuple[str, str]]:
-        """Return the lines that merging a commit adds to the base. A conflict exits 1 and still prints the tree."""
+        """Return the lines that merging a commit adds to the base.
+
+        A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so the
+        branch's own diff is used when it is shorter.
+        """
         merged = ask_git(["merge-tree", "--write-tree", base_tip, commit], all_fine_codes=(0, 1))
-        return functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, merged.partition("\n")[0]]))
+        tree, _, conflicts = merged.partition("\n")
+        all_ranges = [[base_tip, tree], [f"{base_tip}...{commit}"]] if conflicts else [[base_tip, tree]]
+        return min((functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, *each])) for each in all_ranges), key=len)
 
     def count_lines(commit: str, typed_lines: str = "") -> int:
         """Count with git, or take the typed number when the commit is not on this machine."""
