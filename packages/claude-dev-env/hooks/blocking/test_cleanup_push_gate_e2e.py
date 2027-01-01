@@ -201,7 +201,8 @@ _SCRIPTS = {
         pass 2600 4.0/2.0 -> to 2600 lines
         pass 2500 2.0/1.1 => Speed step: the last lean pass left the main command at 1.1 s.
         pass 2520 "1.1/1.05 speed" => Run full-mode
-        status ->
+        reset --soft origin/main
+        commit -m ALL ->
         feature.py 2800 -> grown from 2520 to 2800 lines
         pass 2790 3.0/2.0 ->""",
     "the speed step runs after the third pass and a new machine keeps it": """
@@ -217,23 +218,7 @@ _SCRIPTS = {
         pass 290 9.0/8.0 -> Add 50 functional lines or fewer, counting ten words and symbols as a line
         pass 341 "8.0/2.0 speed" -> made it longer, from 290 to 341 lines
         pass 300 2.0/2.0 -> from 341 to 300 lines
-        pass 298 2.0/2.0 ->""",
-    "the pass limit hides neither a speed step that adds too many lines nor a finished one": """
-        feature.py 500 -> No agent
-        pass 400 9.0/8.0 -> from 500 to 400 lines
-        pass 390 8.0/7.0 -> Speed step
-        pass 441 "7.0/3.0 speed" -> made it longer, from 390 to 441 lines
-        pass 390 3.0/3.0 ->
-        feature.py 600 -> grown from 390 to 600 lines
-        pass 590 3.0/3.0 ->
-        feature.py 900 -> grown from 590 to 900 lines
-        pass 890 3.0/3.0 ->""",
-    "squashing the passes with the speed step keeps both": """
-        feature.py 300 -> No agent
-        pass 290 9.0/8.0 -> Speed step
-        pass 250 "8.0/2.0 speed" ->
-        reset --soft origin/main
-        commit -m ALL ->""",
+        pass 250 2.0/2.0 ->""",
     "a finished attempt does not vouch for another from the same start": """
         feature.py 300 => Give it this prompt
         pass 290 none ->

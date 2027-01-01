@@ -73,10 +73,7 @@ def missing_pass_reason(all_passes: list[tuple[str, ...]], count_lines: Callable
     return ""
 
 
-def is_speed_step_due(all_passes: list[tuple[str, ...]]) -> bool:
-    """Return whether the last pass left the main command slow and no pass on the branch worked on speed alone."""
-    return (
-        bool(all_passes)
-        and float(all_passes[-1][4] or 0) > lean.SLOW_COMMAND_SECONDS
-        and not any(each_pass[5] for each_pass in all_passes)
-    )
+def slow_command_seconds(all_passes: list[tuple[str, ...]]) -> str:
+    """Return the slow time the last pass left, or an empty string when it is fast or a speed step ran."""
+    seconds = "" if not all_passes or any(each_pass[5] for each_pass in all_passes) else all_passes[-1][4]
+    return seconds if float(seconds or 0) > lean.SLOW_COMMAND_SECONDS else ""
