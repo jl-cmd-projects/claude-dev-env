@@ -412,6 +412,15 @@ def test_write_record_validates_and_writes_schema(tmp_path: Path) -> None:
     )
 
 
+def test_a_failed_git_command_refuses_the_push(tmp_path: Path) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    commit_sha, _ = _commit_python_lines(repo_path, "mod.py", 1)
+    blob_sha = run_git(repo_path, "rev-parse", "HEAD:mod.py").stdout.strip()
+    (repo_path / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]).unlink()
+    result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert "a git command failed" in result.reason
+
+
 def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
     empty_repo = tmp_path / "empty"
     empty_repo.mkdir()

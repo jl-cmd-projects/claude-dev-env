@@ -402,7 +402,7 @@ def _evaluate_against_base(
         added_lines = len(outstanding_lines(commit_sha))
         size = count_lines(commit_sha)
         all_passes = trusted_passes(ask_git, merge_base, commit_sha)
-        reason = missing_pass_reason(all_passes, count_lines, size, required_tier_for_lines(size) == MODE_FULL)
+        reason = missing_pass_reason(all_passes, count_lines, size)
     except OSError as git_error:
         return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
     if reason:

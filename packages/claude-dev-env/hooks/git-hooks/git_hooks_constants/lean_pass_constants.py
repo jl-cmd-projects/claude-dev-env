@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH, ALL_SKIP_REF_PREFIXES
 
@@ -13,7 +14,7 @@ SLOWER_SHARE: float = 1.10
 TIMING_NOISE_SECONDS: float = 0.1
 GROWTH_ALLOWANCE_LINES: int = 50
 TARGET_SHARE: float = 0.5
-ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
+FINISHED_PATH: Path = Path.home().joinpath(*ALL_DEFAULT_RECORD_SUBPATH, "finished-lean-passes")
 FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{7,64})\b")
 PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
 TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+|[^\w\s]")
