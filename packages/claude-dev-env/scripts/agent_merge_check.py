@@ -145,6 +145,9 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     UTF8_ENCODING,
     VARIABLES_KEY,
     VERDICT_LINE_TEMPLATE,
+    WORKFLOW_RUNS_ENDPOINT_TEMPLATE,
+    WORKFLOW_RUNS_HOLD_TEMPLATE,
+    WORKFLOW_RUNS_KEY,
 )
 
 
@@ -705,6 +708,43 @@ def read_unstable_checks(
     return unmet_newest_checks(all_check_runs, all_statuses)
 
 
+def read_waiting_runs_hold(
+    slug: str, all_pull_request_fields: Mapping[str, object], token: str
+) -> str | None:
+    """Return the hold for workflow runs that have not finished.
+
+    GitHub calls a head ``clean`` while a run waits in line, because the run
+    posts its first check only once it starts.
+
+    Args:
+        slug: The repository as ``owner/name``.
+        all_pull_request_fields: The pull request as GitHub reports it.
+        token: The GitHub token the requests authenticate with.
+
+    Returns:
+        The reason naming each unfinished run on the head. None when every
+        run has finished, so the checks decide.
+
+    Raises:
+        MergeCheckError: A read failed, or answered with another shape.
+    """
+    head_sha = str(_nested_field(all_pull_request_fields, HEAD_KEY, SHA_KEY))
+    all_runs = _read_every_page(
+        WORKFLOW_RUNS_ENDPOINT_TEMPLATE, slug, head_sha, token, WORKFLOW_RUNS_KEY
+    )
+    all_waiting_runs = [
+        str(each_run.get(CHECK_RUN_NAME_KEY))
+        for each_run in all_runs
+        if isinstance(each_run, Mapping)
+        and each_run.get(CHECK_RUN_STATUS_KEY) != CHECK_RUN_COMPLETED_STATUS
+    ]
+    if not all_waiting_runs:
+        return None
+    return WORKFLOW_RUNS_HOLD_TEMPLATE.format(
+        runs=REQUIRED_CHECK_SEPARATOR.join(all_waiting_runs)
+    )
+
+
 def _read_every_page(
     endpoint_template: str,
     slug: str,
@@ -1102,6 +1142,9 @@ def main(all_arguments: Sequence[str]) -> int:
         all_pull_request_fields = read_settled_pull_request(
             parsed.slug, parsed.number, token, time.sleep
         )
+        waiting_runs_hold = read_waiting_runs_hold(
+            parsed.slug, all_pull_request_fields, token
+        )
         unresolved_thread_count = read_unresolved_thread_count(
             parsed.slug, parsed.number, token
         )
@@ -1138,6 +1181,7 @@ def main(all_arguments: Sequence[str]) -> int:
         is_ejected_from_merge_queue,
         all_unstable_checks,
     )
+    reason = reason or waiting_runs_hold
     print(verdict_line(parsed.slug, all_pull_request_fields, reason))
     return HOLD_EXIT_CODE if reason else MERGE_EXIT_CODE
 
