@@ -8,6 +8,7 @@ anchors from its own location.
 import ast
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +23,7 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    docstring_line_numbers,
+    _scope_violations_to_changed_lines,
     get_file_extension,
     is_migration_file,
     is_test_file,
@@ -34,131 +35,140 @@ from hooks_constants.blocking_check_limits import (  # noqa: E402
 )
 from hooks_constants.code_rules_enforcer_constants import (  # noqa: E402
     ALL_PYTHON_EXTENSIONS,
+    BANNED_NOUN_SPAN_FRAGMENT_TEMPLATE,
 )
 
 
-def check_constants_outside_config(content: str, file_path: str) -> list[str]:
-    """Check for UPPER_SNAKE constants defined outside config files."""
-    if is_config_file(file_path):
+def _holds_number(value: ast.AST) -> bool | None:
+    """Return whether a written-out value holds a number, or None for a value that is not written out.
+
+    ::
+
+        60 * 5, (5, 10) + (20,), {"build": 600}, timedelta(minutes=15)  -> True
+        "text", ("a", "b"), True                                        -> False
+        "=" * 40, ("=",) * 40, (5,) * COUNT, (int, 5), rows.list(5), not 1 -> None
+    """
+    if isinstance(value, ast.Constant):
+        return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
+    is_other_call = isinstance(value, ast.Call) and ast.unparse(value.func) not in {
+        "int", "float", "Decimal", "decimal.Decimal", "timedelta", "datetime.timedelta",
+        "frozenset", "set", "tuple", "list", "dict",
+    }
+    is_negation = isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.Not)
+    if is_other_call or is_negation or not isinstance(
+        value, (ast.BinOp, ast.UnaryOp, ast.Call, ast.keyword, ast.Tuple, ast.List, ast.Set, ast.Dict)
+    ):
+        return None
+    all_parts = [
+        _holds_number(each_child)
+        for each_child in ast.iter_child_nodes(value)
+        if isinstance(each_child, (ast.expr, ast.keyword)) and each_child is not getattr(value, "func", None)
+    ]
+    is_joined = isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Add, ast.BitOr))
+    if None in all_parts or (isinstance(value, ast.BinOp) and not is_joined and not all(all_parts)):
+        return None
+    return any(all_parts)
+
+
+@lru_cache(maxsize=1)
+def _number_constants(content: str) -> tuple[tuple[int, int, str, bool], ...]:
+    """Return the first line, last line, name and is-in-a-function flag of each number-valued UPPER_SNAKE assignment.
+
+    Class bodies are left out. Source that does not parse yields nothing. The
+    blocking check and the advisory read the same file in turn, so one parse serves both.
+    """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return ()
+    found: list[tuple[int, int, str, bool]] = []
+    pending: list[tuple[ast.AST, type[ast.AST]]] = [(tree, ast.Module)]
+    while pending:
+        node, scope = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = ast.FunctionDef
+        elif isinstance(node, ast.ClassDef):
+            scope = ast.ClassDef
+        elif scope is not ast.ClassDef and isinstance(node, (ast.Assign, ast.AnnAssign)):
+            if node.value and _holds_number(node.value):
+                found.extend(
+                    (node.lineno, node.end_lineno or node.lineno, each_target.id, scope is ast.FunctionDef)
+                    for each_target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                    if isinstance(each_target, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", each_target.id)
+                )
+        pending.extend(
+            (each_child, scope)
+            for each_child in ast.iter_child_nodes(node)
+            if isinstance(each_child, (ast.stmt, ast.excepthandler, ast.match_case))
+        )
+    return tuple(sorted(found))
+
+
+def _span_note(first_line: int, last_line: int) -> str:
+    """Return the fragment that tells the commit gate which lines a multi-line value covers."""
+    if first_line == last_line:
+        return ""
+    line_span = last_line - first_line + 1
+    return " " + BANNED_NOUN_SPAN_FRAGMENT_TEMPLATE.format(definition_line=first_line, line_span=line_span)
+
+
+def _number_constant_issues(
+    content: str, template: str, all_changed_lines: set[int] | None, *, is_local: bool
+) -> list[str]:
+    """Return one message per number constant in the asked scope that the changed lines touch."""
+    return _scope_violations_to_changed_lines(
+        [
+            (range(each_start, each_end + 1), template.format(each_start, each_name + _span_note(each_start, each_end)))
+            for each_start, each_end, each_name, is_in_function in _number_constants(content)
+            if is_in_function is is_local
+        ],
+        all_changed_lines,
+    )
+
+
+def check_constants_outside_config(
+    content: str, file_path: str, all_changed_lines: set[int] | None = None, defer_scope_to_caller: bool = False
+) -> list[str]:
+    """Flag number-valued UPPER_SNAKE constants defined outside config files.
+
+    Timeouts, limits and ports get tuned, so they live in config. Text, lists
+    of text and patterns may stay in the one module that uses them. An edit
+    passes the whole file and its changed lines, so untouched constants pass.
+    """
+    if _is_exempt_for_advisory_scan(file_path):
         return []
-
-    if is_test_file(file_path):
-        return []
-
-    if is_workflow_registry_file(file_path):
-        return []
-
-    if is_migration_file(file_path):
-        return []
-
-    issues = []
-    lines = content.split("\n")
-    is_inside_function = False
-    is_inside_class = False
-
-    constant_pattern = re.compile(r"^([A-Z][A-Z0-9_]{2,})(?:\s*:\s*[^=]+)?\s*=\s*[^=]")
-
-    for each_line_number, each_line in enumerate(lines, 1):
-        stripped = each_line.strip()
-
-        if not stripped:
-            continue
-
-        if re.match(r"^(async\s+)?def\s+\w+", stripped):
-            is_inside_function = True
-            continue
-
-        if re.match(r"^class\s+\w+", stripped):
-            is_inside_class = True
-            is_inside_function = False
-            continue
-
-        indent = len(each_line) - len(each_line.lstrip())
-        if indent == 0 and stripped and not stripped.startswith(("#", "@", ")")):
-            is_inside_function = False
-            is_inside_class = False
-
-        if not is_inside_function and not is_inside_class:
-            match = constant_pattern.match(stripped)
-            if match:
-                constant_name = match.group(1)
-                if constant_name not in ("__all__",):
-                    issues.append(f"Line {each_line_number}: Constant {constant_name} - move to config/")
-
-    return issues
+    template = "Line {}: Constant {} - move to config/"
+    scope = None if defer_scope_to_caller else all_changed_lines
+    return _number_constant_issues(content, template, scope, is_local=False)
 
 
 def _is_exempt_for_advisory_scan(file_path: str) -> bool:
-    """Return True when the file is exempt from the function-local UPPER_SNAKE advisory."""
-    if is_config_file(file_path):
-        return True
-    if is_test_file(file_path):
-        return True
-    if is_workflow_registry_file(file_path):
-        return True
-    if is_migration_file(file_path):
-        return True
-    return False
+    """Return True for config, test, workflow-registry and migration files."""
+    return (
+        is_config_file(file_path)
+        or is_test_file(file_path)
+        or is_workflow_registry_file(file_path)
+        or is_migration_file(file_path)
+    )
 
 
-def _scan_function_body_constants(content: str) -> list[str]:
-    """Return advisory messages for UPPER_SNAKE assignments inside function bodies.
-
-    Only lines inside a function body (tracked via an indent stack) are
-    flagged. Module-level assignments and class-body assignments are ignored.
-    """
-    advisory_issues: list[str] = []
-    lines = content.split("\n")
-    all_docstring_line_numbers = docstring_line_numbers(content)
-    function_indent_stack: list[int] = []
-    constant_pattern = re.compile(r"^([A-Z][A-Z0-9_]{2,})(?:\s*:\s*[^=]+)?\s*=\s*[^=]")
-
-    for each_line_number, each_line in enumerate(lines, 1):
-        stripped = each_line.strip()
-
-        if not stripped:
-            continue
-
-        if each_line_number in all_docstring_line_numbers:
-            continue
-
-        indent = len(each_line) - len(each_line.lstrip())
-
-        while function_indent_stack and indent <= function_indent_stack[-1] and not stripped.startswith(("#", "@", ")")):
-            function_indent_stack.pop()
-
-        if re.match(r"^class\s+\w+", stripped):
-            if indent == 0:
-                function_indent_stack.clear()
-            continue
-
-        if re.match(r"^(async\s+)?def\s+\w+", stripped):
-            function_indent_stack.append(indent)
-            continue
-
-        if function_indent_stack:
-            match = constant_pattern.match(stripped)
-            if match:
-                constant_name = match.group(1)
-                advisory_issues.append(
-                    f"Line {each_line_number}: Function-local constant {constant_name} - consider moving to config/"
-                )
-
-    return advisory_issues
+def _scan_function_body_constants(content: str, all_changed_lines: set[int] | None = None) -> list[str]:
+    """Return advisory messages for number-valued UPPER_SNAKE names in function bodies."""
+    template = "Line {}: Function-local constant {} - consider moving to config/"
+    return _number_constant_issues(content, template, all_changed_lines, is_local=True)
 
 
-def check_constants_outside_config_advisory(content: str, file_path: str) -> None:
-    """Emit stderr advisories for UPPER_SNAKE assignments inside function bodies.
+def check_constants_outside_config_advisory(
+    content: str, file_path: str, all_changed_lines: set[int] | None = None
+) -> None:
+    """Print a stderr advisory for each number-valued UPPER_SNAKE name in a function.
 
-    Module-level UPPER_SNAKE outside config/ is blocking (see
-    check_constants_outside_config). Function-local UPPER_SNAKE is a softer
-    smell — it belongs in config/ but does not block the write. This function
-    writes each finding straight to stderr, matching the other advisory-only
-    checks, so the write proceeds regardless of what it finds.
+    The write proceeds whatever this finds. check_constants_outside_config
+    blocks the module-level ones.
     """
     if _is_exempt_for_advisory_scan(file_path):
         return
-    for each_issue in _scan_function_body_constants(content):
+    for each_issue in _scan_function_body_constants(content, all_changed_lines):
         sys.stderr.write(f"[CODE_RULES advisory] {file_path}: {each_issue}\n")
 
 

@@ -84,3 +84,9 @@ def test_split_violations_by_scope_blocks_deleted_code_comment_without_added_lin
 
     assert blocking == issues
     assert advisory == []
+
+
+def test_a_multi_line_constant_blocks_on_any_of_its_lines() -> None:
+    issue = "Line 1: Constant ALL_PORTS (binding span at line 1, spanning 4 lines) - move to config/"
+    assert violation_scoping.split_violations_by_scope([issue], {3}) == ([issue], [])
+    assert violation_scoping.split_violations_by_scope([issue], {5}) == ([], [issue])

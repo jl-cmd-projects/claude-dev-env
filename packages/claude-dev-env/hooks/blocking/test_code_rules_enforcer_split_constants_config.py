@@ -178,12 +178,81 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
     )
 
 
+@pytest.mark.parametrize("assigned", [
+        "0.5",
+        "-1",
+        "(\n    30\n)",
+        "60 * 5",
+        "timedelta(minutes=15)",
+        "(5, 10, 30)",
+        "[5, 10, 30]",
+        "{'build': 600}",
+        "frozenset({8080, 9090})",
+        "('http',) + (8080,)",
+        "{'a': (5,) * 3, 'b': 'c'}",
+        "(5,) * 3",
+        "datetime.timedelta(minutes=15)",
+    ])
+def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
+    issues = code_rules_enforcer.check_constants_outside_config(
+        f"TUNED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    )
+    assert [each.split(" (")[0].split(" - ")[0] for each in issues] == ["Line 1: Constant TUNED_VALUE"]
+
+
+@pytest.mark.parametrize("assigned", [
+        "True",
+        "None",
+        "Path(__file__).parents[2]",
+        "{'a': 'b'}",
+        "'=' * 40",
+        "b'=' * 40",
+        "('=',) * 40",
+        "not -1",
+        "MARK * 40",
+        "(5,) * COUNT",
+        "(int, 8080)",
+        "records.list(8080)",
+        "{'a': (5,) * 3, 'b': COUNT}",
+        "'a/b'.rsplit('/', maxsplit=1)[0]",
+        "'Weekly plan'",
+        "('.png', '.jpg')",
+        "re.compile(r'abc', 0)",
+        "'{}'.format(12)",
+        "MAX_RETRIES > 0",
+        "[port for port in (8080, 9090)]",
+        "'one' if RETRIES & 1 else 'even'",
+    ])
+def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
+    assert code_rules_enforcer.check_constants_outside_config(
+        f"FIXED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    ) == []
+
+
+def test_only_constants_the_changed_lines_touch_are_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    source = "ALL_PORTS = (\n    8080,\n    9090,\n)\ndef wait():\n    TIMEOUT = 30\n"
+    path = CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    flagged = ["Line 1: Constant ALL_PORTS (binding span at line 1, spanning 4 lines) - move to config/"]
+    assert check_constants_outside_config(source, path, {3}) == flagged
+    assert check_constants_outside_config(source, path, {5}) == []
+    assert check_constants_outside_config(source, path, {5}, defer_scope_to_caller=True) == flagged
+    check_constants_outside_config_advisory(source, path, {3})
+    assert capsys.readouterr().err == ""
+
+
+def test_a_class_attribute_under_a_condition_may_stay() -> None:
+    source = "class Client:\n    if IS_SLOW:\n        TIMEOUT = 30\n"
+    assert code_rules_enforcer.check_constants_outside_config(
+        source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    ) == []
+
+
 def test_check_constants_outside_config_flags_annotated_assignment() -> None:
-    source = "TEXT_FILE_ENCODING: str = 'utf-8'\n"
+    source = "POLL_SECONDS: float = 0.5\n"
     issues = code_rules_enforcer.check_constants_outside_config(
         source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
     )
-    assert any("TEXT_FILE_ENCODING" in each_issue for each_issue in issues), (
+    assert any("POLL_SECONDS" in each_issue for each_issue in issues), (
         f"Expected annotated UPPER_SNAKE assignment flagged, got: {issues}"
     )
 

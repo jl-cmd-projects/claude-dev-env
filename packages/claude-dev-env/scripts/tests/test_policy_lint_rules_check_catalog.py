@@ -47,8 +47,6 @@ ALL_MESSAGE_SAMPLES: tuple[tuple[str, str], ...] = (
         "Line 7: Stuttering collection prefix 'all_all_paths'",
         "stuttering-collection-prefix",
     ),
-    ("Line 9: string separator '\\n' - name it", "unnamed-string-separator"),
-    ("Line 10: string magic value 'utf-8'", "string-magic-value"),
     (
         "Line 11: Block comment found - refactor to self-documenting code",
         "block-comment-added",
