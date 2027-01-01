@@ -6,6 +6,7 @@ import os
 import subprocess
 from pathlib import Path, PurePosixPath
 
+import pytest
 from policy_lint import adapter_callers, registry
 from policy_lint.config import constants
 from policy_lint.model import (
@@ -228,5 +229,20 @@ def test_should_still_count_an_untracked_non_ignored_caller_in_a_git_repo(
     _write(tmp_path, ".gitignore", "local_notes/\n")
     _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
     _write(tmp_path, "tools/caller.py", "import lonely_watcher\n")
+
+    assert _messages(tmp_path, (_added(_NEW_SCRIPT),)) == ()
+
+
+def test_should_ignore_non_utf8_git_path_tokens_without_failing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _init_git_repository(tmp_path)
+    _write(tmp_path, _NEW_SCRIPT, "print('hi')\n")
+    _write(tmp_path, "tools/caller.py", "import lonely_watcher\n")
+    monkeypatch.setattr(
+        adapter_callers,
+        "git_bytes_for",
+        lambda _root, _args: b"bad\xffname.py\x00tools/caller.py\x00",
+    )
 
     assert _messages(tmp_path, (_added(_NEW_SCRIPT),)) == ()

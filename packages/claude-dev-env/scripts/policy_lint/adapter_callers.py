@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import constants
 from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, Severity
-from .selection_git import git_bytes_for, split_nul_tokens
+from .selection_git import git_bytes_for
 
 
 def _is_test_path(path: PurePosixPath) -> bool:
@@ -77,7 +77,11 @@ def _caller_relative_paths(repository_root: Path) -> tuple[PurePosixPath, ...]:
             repository_root, constants.ALL_GIT_CALLER_FILES_ARGUMENTS
         )
         return tuple(
-            PurePosixPath(each_path) for each_path in split_nul_tokens(raw_paths)
+            PurePosixPath(
+                each_token.decode(constants.UTF8_ENCODING, errors="surrogateescape")
+            )
+            for each_token in raw_paths.split(constants.NUL_BYTE)
+            if each_token
         )
     return tuple(
         PurePosixPath(each_path.relative_to(repository_root).as_posix())
