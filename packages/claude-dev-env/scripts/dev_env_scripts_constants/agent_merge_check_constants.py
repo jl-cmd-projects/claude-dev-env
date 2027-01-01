@@ -126,7 +126,8 @@ UNSTABLE_CHECKS_HOLD_TEMPLATE = (
 )
 WORKFLOW_RUNS_HOLD_TEMPLATE = (
     "A workflow run on this head has not finished: {runs}. Wait for it, "
-    "then run this check again."
+    "or cancel a run that has sat in line for over a day, then run this "
+    "check again."
 )
 REQUIRED_CHECK_STATE_TEMPLATE = "{context} ({state})"
 REQUIRED_CHECK_SEPARATOR = ", "
