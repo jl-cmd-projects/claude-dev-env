@@ -41,16 +41,22 @@ ASK_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+ASK_SENTENCE_START = r"(?:^|[.!?:]\s|(?<=\S)[ \t]+[\u2013\u2014-]\s|\u2014)"
 ASK_OPENER_PATTERN = re.compile(
-    r"(?:^|[.!?:;,]\s|\s[\u2013\u2014-]\s?|\u2014|\bthen\s)[\s*_\-\d.)\[\]\"\u201c]*(?P<" + PHRASE_GROUP
-    + r">(?:reply|approve|confirm|pick|choose|decide|tell\s+me|say)\b"
-    r"|(?:merge|review)\s+(?:it|this|that|the|both|pr|pull|#|\[))",
+    ASK_SENTENCE_START + r"[\s*_\-\d.)\[\]\"\u201c]*(?P<" + PHRASE_GROUP
+    + r">(?:approve|choose|decide|tell\s+me|say)\b"
+    r"|(?:reply|pick)\s+(?:[\"\u201c*\[\d]|(?:with|yes|ready|to|one|an?|the|which)\b))",
+    re.IGNORECASE | re.MULTILINE,
+)
+OBJECT_ASK_OPENER_PATTERN = re.compile(
+    ASK_SENTENCE_START + r"[\s*_\[\]\"\u201c]*(?P<" + PHRASE_GROUP
+    + r">(?:merge|review|confirm)\s+(?:it|this|that|the|both|pr|pull|#|\[))",
     re.IGNORECASE | re.MULTILINE,
 )
 QUESTION_END_PATTERN = re.compile(r"\?[!\"\u201d'\u2019\]*_)]*(?:\([^\s)]*\)[*_)]*)?(?=\s|$)")
 SENTENCE_BREAK_PATTERN = re.compile(r"[.!?:]\s|\n")
 OPEN_QUESTION_WORD_PATTERN = re.compile(r"\W*(?:what|why|how|where|when|which|who)\b", re.IGNORECASE)
-HEADING_MARKS = ("#", "**")
+ALL_HEADING_MARKS = ("#", "**")
 OPERATOR_ROUTE_PATTERN = re.compile(
     WORD_START
     + "(?=(?P<" + PHRASE_GROUP + ">"

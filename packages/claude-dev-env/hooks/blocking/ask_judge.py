@@ -50,6 +50,7 @@ from hooks_constants.ask_judge_constants import (
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
     TEXT_ENCODING,
+    TITLE_KEY,
     UNJUDGED_ASK_CONTEXT,
     UNJUDGED_ASK_MARKER_NAME,
     UNJUDGED_ASK_REASON,
@@ -138,12 +139,13 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     }
 
 
-def _is_ask(tool_name: object, all_input_fields: dict[str, object], message_text: str) -> bool:
+def _is_ask(tool_name: object, all_input_fields: dict[str, object]) -> bool:
     update_type = all_input_fields.get(UPDATE_TYPE_KEY)
+    all_untitled_fields = {each_key: each_field for each_key, each_field in all_input_fields.items() if each_key != TITLE_KEY}
     return (
         tool_name in ALL_QUESTION_TOOL_NAMES
         or (isinstance(update_type, str) and update_type in ALL_ASKING_UPDATE_TYPES)
-        or asks_the_user(message_text)
+        or asks_the_user(user_facing_text(all_untitled_fields))
     )
 
 
@@ -161,8 +163,7 @@ def unjudged_ask_reason(hook_input: str) -> str | None:
     try:
         all_hook_fields = json.loads(hook_input)
         tool_input = all_hook_fields["tool_input"]
-        message_text = user_facing_text(tool_input)
-        is_ask = bool(message_text) and _is_ask(all_hook_fields["tool_name"], tool_input, message_text)
+        is_ask = bool(user_facing_text(tool_input)) and _is_ask(all_hook_fields["tool_name"], tool_input)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
     if not is_ask:

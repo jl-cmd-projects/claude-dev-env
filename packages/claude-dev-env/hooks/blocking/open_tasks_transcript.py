@@ -35,7 +35,8 @@ The replay also notes what the current turn did::
                              TaskList, TaskGet, and the Codex request_user_input card
     has_turn_question_tool   an AskUserQuestion, hearthbot decision card, or Codex
                              request_user_input call ran, and no hook or error
-                             stopped every one; a card the user dismissed counts
+                             stopped every one; a card the user dismissed
+                             counts, and so does any Codex call
     has_turn_read_tool       a call ran that can read state: a shell, a file or web
                              read, a subagent, or a tool whose name carries a read
                              word such as ``get``, ``list`` or ``read`` and no

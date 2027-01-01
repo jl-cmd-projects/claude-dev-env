@@ -184,6 +184,7 @@ from hooks_constants.user_step_wording_constants import (
     ALL_ABSENCE_WORDS,
     ALL_CLAUSE_OPENING_NEGATORS,
     ALL_CONTRACTED_NEGATOR_ENDINGS,
+    ALL_HEADING_MARKS,
     ALL_HTML_FILE_SUFFIXES,
     ALL_HTML_HEADING_TAGS,
     ALL_HTML_HIDDEN_TAGS,
@@ -202,7 +203,6 @@ from hooks_constants.user_step_wording_constants import (
     CODE_SPAN_SPACE,
     CODE_SPAN_STAND_IN,
     EMPHASIS_MARKS,
-    HEADING_MARKS,
     HTML_BLOCK_SEPARATOR,
     HTML_CHECKBOX_INPUT_TYPE,
     HTML_INPUT_TAG,
@@ -221,6 +221,7 @@ from hooks_constants.user_step_wording_constants import (
     ODD_LINE_END_PATTERN,
     INABILITY_CLAIM_PATTERN,
     INABILITY_DOUBLE_NEGATIVE_WORDS,
+    OBJECT_ASK_OPENER_PATTERN,
     OPEN_QUESTION_WORD_PATTERN,
     OPERATOR_ROUTE_PATTERN,
     PHRASE_GROUP,
@@ -360,7 +361,7 @@ def _puts_a_question(prose_block: str) -> bool:
         all_breaks = [each.end() for each in SENTENCE_BREAK_PATTERN.finditer(prose_block, 0, each_mark.start())]
         sentence_start = all_breaks[-1] if all_breaks else 0
         is_open_question = OPEN_QUESTION_WORD_PATTERN.match(prose_block, sentence_start) is not None
-        is_heading = prose_block.startswith(HEADING_MARKS, sentence_start)
+        is_heading = prose_block.startswith(ALL_HEADING_MARKS, sentence_start)
         is_last = each_mark.end() == len(prose_block)
         if not is_open_question or (is_last and not is_heading):
             return True
@@ -384,7 +385,7 @@ def asks_the_user(shown_text: str) -> bool:
         _puts_a_question(each_block)
         or any(
             step_phrase_in_prose(each_block, each_pattern) is not None
-            for each_pattern in (USER_STEP_PATTERN, ASK_PATTERN, ASK_OPENER_PATTERN)
+            for each_pattern in (USER_STEP_PATTERN, ASK_PATTERN, ASK_OPENER_PATTERN, OBJECT_ASK_OPENER_PATTERN)
         )
         for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
     )
