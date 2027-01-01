@@ -23,6 +23,7 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    _scope_violations_to_changed_lines,
     get_file_extension,
     is_migration_file,
     is_test_file,
@@ -42,7 +43,7 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
 
     ::
 
-        60 * 5, (5, 10), {"build": 600}, timedelta(minutes=15)  -> True
+        60 * 5, (5, 10) + (20,), {"build": 600}, timedelta(minutes=15)  -> True
         "=" * 40, ("=",) * 40, MARK * 40, not 1, [n for n in (1, 2)]     -> False
     """
     has_number = False
@@ -52,12 +53,11 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
             if name not in {"int", "float", "Decimal", "datetime", "timedelta", "frozenset", "set", "tuple", "list", "dict"}:
                 return False
         elif isinstance(each_node, ast.BinOp):
-            if any(
-                isinstance(each_side, (ast.Tuple, ast.List))
-                or (isinstance(each_side, ast.Constant) and isinstance(each_side.value, (str, bytes)))
-                for each_side in (each_node.left, each_node.right)
-            ):
-                return False
+            for each_side in (each_node.left, each_node.right):
+                if isinstance(each_side, ast.Constant) and isinstance(each_side.value, (str, bytes)):
+                    return False
+                if isinstance(each_side, (ast.Tuple, ast.List)) and isinstance(each_node.op, ast.Mult):
+                    return _is_written_in_numbers(each_side)
         elif isinstance(each_node, ast.Constant):
             has_number |= isinstance(each_node.value, (int, float)) and not isinstance(each_node.value, bool)
         elif isinstance(each_node, (ast.expr, ast.Not)) and not isinstance(
@@ -68,8 +68,8 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
 
 
 @lru_cache(maxsize=1)
-def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
-    """Return the line, name and is-in-a-function flag of each number-valued UPPER_SNAKE assignment.
+def _number_constants(content: str) -> tuple[tuple[int, int, str, bool], ...]:
+    """Return the first line, last line, name and is-in-a-function flag of each number-valued UPPER_SNAKE assignment.
 
     Class bodies are left out. Source that does not parse yields nothing. The
     blocking check and the advisory read the same file in turn, so one parse serves both.
@@ -78,7 +78,7 @@ def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
         tree = ast.parse(content)
     except SyntaxError:
         return ()
-    found: list[tuple[int, str, bool]] = []
+    found: list[tuple[int, int, str, bool]] = []
     pending: list[tuple[ast.AST, type[ast.AST]]] = [(tree, ast.Module)]
     while pending:
         node, scope = pending.pop()
@@ -89,7 +89,7 @@ def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
         elif scope is not ast.ClassDef and isinstance(node, (ast.Assign, ast.AnnAssign)):
             if node.value and _is_written_in_numbers(node.value):
                 found.extend(
-                    (node.lineno, each_target.id, scope is ast.FunctionDef)
+                    (node.lineno, node.end_lineno or node.lineno, each_target.id, scope is ast.FunctionDef)
                     for each_target in (node.targets if isinstance(node, ast.Assign) else [node.target])
                     if isinstance(each_target, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", each_target.id)
                 )
@@ -101,19 +101,34 @@ def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
     return tuple(sorted(found))
 
 
-def check_constants_outside_config(content: str, file_path: str) -> list[str]:
+def _number_constant_issues(
+    content: str, template: str, all_changed_lines: set[int] | None, *, is_local: bool
+) -> list[str]:
+    """Return one message per number constant in the asked scope that the changed lines touch."""
+    return _scope_violations_to_changed_lines(
+        [
+            (range(each_start, each_end + 1), template.format(each_start, each_name))
+            for each_start, each_end, each_name, is_in_function in _number_constants(content)
+            if is_in_function is is_local
+        ],
+        all_changed_lines,
+    )
+
+
+def check_constants_outside_config(
+    content: str, file_path: str, all_changed_lines: set[int] | None = None, defer_scope_to_caller: bool = False
+) -> list[str]:
     """Flag number-valued UPPER_SNAKE constants defined outside config files.
 
     Timeouts, limits and ports get tuned, so they live in config. Text, lists
-    of text and patterns may stay in the one module that uses them.
+    of text and patterns may stay in the one module that uses them. An edit
+    passes the whole file and its changed lines, so untouched constants pass.
     """
     if _is_exempt_for_advisory_scan(file_path):
         return []
-    return [
-        f"Line {each_line_number}: Constant {each_name} - move to config/"
-        for each_line_number, each_name, is_in_function in _number_constants(content)
-        if not is_in_function
-    ]
+    template = "Line {}: Constant {} - move to config/"
+    scope = None if defer_scope_to_caller else all_changed_lines
+    return _number_constant_issues(content, template, scope, is_local=False)
 
 
 def _is_exempt_for_advisory_scan(file_path: str) -> bool:
@@ -126,16 +141,15 @@ def _is_exempt_for_advisory_scan(file_path: str) -> bool:
     )
 
 
-def _scan_function_body_constants(content: str) -> list[str]:
+def _scan_function_body_constants(content: str, all_changed_lines: set[int] | None = None) -> list[str]:
     """Return advisory messages for number-valued UPPER_SNAKE names in function bodies."""
-    return [
-        f"Line {each_line_number}: Function-local constant {each_name} - consider moving to config/"
-        for each_line_number, each_name, is_in_function in _number_constants(content)
-        if is_in_function
-    ]
+    template = "Line {}: Function-local constant {} - consider moving to config/"
+    return _number_constant_issues(content, template, all_changed_lines, is_local=True)
 
 
-def check_constants_outside_config_advisory(content: str, file_path: str) -> None:
+def check_constants_outside_config_advisory(
+    content: str, file_path: str, all_changed_lines: set[int] | None = None
+) -> None:
     """Print a stderr advisory for each number-valued UPPER_SNAKE name in a function.
 
     The write proceeds whatever this finds. check_constants_outside_config
@@ -143,7 +157,7 @@ def check_constants_outside_config_advisory(content: str, file_path: str) -> Non
     """
     if _is_exempt_for_advisory_scan(file_path):
         return
-    for each_issue in _scan_function_body_constants(content):
+    for each_issue in _scan_function_body_constants(content, all_changed_lines):
         sys.stderr.write(f"[CODE_RULES advisory] {file_path}: {each_issue}\n")
 
 

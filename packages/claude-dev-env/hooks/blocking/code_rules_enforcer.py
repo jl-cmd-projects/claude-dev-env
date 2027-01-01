@@ -347,8 +347,9 @@ def _python_magic_value_and_constant_issues(context: _ValidationContext) -> list
         )
     )
     all_issues.extend(check_fstring_structural_literals(content, file_path))
-    all_issues.extend(check_constants_outside_config(content, file_path))
-    check_constants_outside_config_advisory(content, file_path)
+    effective_content, changed = context.effective_content, context.all_changed_lines
+    all_issues.extend(check_constants_outside_config(effective_content, file_path, changed, defer))
+    check_constants_outside_config_advisory(effective_content, file_path, changed)
     return all_issues
 
 

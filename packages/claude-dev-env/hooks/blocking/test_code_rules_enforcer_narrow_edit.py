@@ -41,6 +41,8 @@ class NarrowEditFixture:
 ALL_SCOPE_AWARE_RULE_NAMES = frozenset(
     {
         "check_blast_radius_declared",
+        "check_constants_outside_config",
+        "check_constants_outside_config_advisory",
         "check_magic_values",
         "check_duplicate_function_body_across_files",
         "check_same_file_inline_duplicate_body",
@@ -117,6 +119,18 @@ def _validate_narrow_edit(narrow_edit_fixture: NarrowEditFixture) -> list[str]:
         full_file_content=post_edit_full_file,
         prior_full_file_content=prior_full_file,
     )
+
+
+def test_a_constant_is_judged_on_the_whole_file_and_the_changed_lines() -> None:
+    prior = "RETRIES = 3\n\n\ndef wait() -> None:\n    return None\n"
+    fragment = "TIMEOUT = 30\n\n\ndef wait() -> None:\n"
+    after = prior.replace("def wait() -> None:\n", fragment)
+    issues = validate_content(
+        fragment, PRODUCTION_FILE_PATH, full_file_content=after, prior_full_file_content=prior
+    )
+    assert [each for each in issues if "move to config/" in each] == [
+        "Line 4: Constant TIMEOUT - move to config/"
+    ]
 
 
 _SCOPE_CARRYING_ATTRIBUTE_NAMES = frozenset({"all_changed_lines", "defer_scope_to_caller"})

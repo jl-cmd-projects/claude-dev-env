@@ -188,6 +188,8 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
         "[5, 10, 30]",
         "{'build': 600}",
         "frozenset({8080, 9090})",
+        "('http',) + (8080,)",
+        "(5,) * 3",
     ])
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
@@ -218,6 +220,17 @@ def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
         f"FIXED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
     ) == []
+
+
+def test_only_constants_the_changed_lines_touch_are_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    source = "ALL_PORTS = (\n    8080,\n    9090,\n)\ndef wait():\n    TIMEOUT = 30\n"
+    path = CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    flagged = ["Line 1: Constant ALL_PORTS - move to config/"]
+    assert check_constants_outside_config(source, path, {3}) == flagged
+    assert check_constants_outside_config(source, path, {5}) == []
+    assert check_constants_outside_config(source, path, {5}, defer_scope_to_caller=True) == flagged
+    check_constants_outside_config_advisory(source, path, {3})
+    assert capsys.readouterr().err == ""
 
 
 def test_a_class_attribute_under_a_condition_may_stay() -> None:
