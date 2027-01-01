@@ -40,26 +40,19 @@ GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refus
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
-"""
-START_RULES: str = """\
-Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. In a runtime without subagent hooks, first record each reply that ends with a LEAN-PASS line, with python3 "{script}" record-pass "<line>". After each subagent, run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>. While it prints the lean gate message, start the next pass. Add the same --base when the check that refused had one, and leave the same branch checked out in that repository until the push, so both checks measure against the same base. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, before you push it, also when no record is due: run every test of this change and the repository's wider verification, compare its outputs with those of the commit before the first pass, and break one line of the main path to see a test fail. Write the record from that when one is due, then push.
+Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. When the last subagent ran out of time, start another from what it committed, with 15 minutes as the limit and 14 as the stop in its prompt. In a runtime without subagent hooks, first record each reply that ends with a LEAN-PASS line, with python3 "{script}" record-pass "<line>". After each subagent, run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>. While it prints this lean gate message, start the next pass. Add the same --base when the check that refused had one, and leave the same branch checked out in that repository until the push, so both checks measure against the same base. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, before you push it, also when no record is due: run every test of this change and the repository's wider verification, compare its outputs with those of the commit before the first pass, and break one line of the main path to see a test fail. Write the record from that when one is due, then push.
 When that check prints the speed step, start that.
-"""
-REFUSAL_MESSAGE += START_RULES + """\
-When the last subagent ran out of time, start another from what it committed, with 15 minutes as the limit and 14 as the stop in its prompt. Fill in every <...> above the numbered steps, because the subagent would spend its minutes finding them. Name tests that finish in about 30 seconds and leave slower ones to your own proof. Have the main command's output and seconds at this commit saved before you start it: a run while it edits would mix old and new code. Give it this prompt, with the user's request pasted in word for word:
+Fill in every <...> above the numbered steps, because the subagent would spend its minutes finding them. Name tests that finish in about 30 seconds and leave slower ones to your own proof. Have the main command's output and seconds at this commit saved before you start it: a run while it edits would mix old and new code. Give it this prompt, with the user's request pasted in word for word:
 
 Request: <paste every message in which the user asked for this change>
 Outcome: this branch does what the request asks in about {target} functional lines or fewer, runs faster, and you commit within {minutes} minutes.
 You did not write this branch. Trimming line by line has not reached that on past branches. Replacing the design has.
-"""
-BRANCH_LINES: str = """\
 Repository: {repository}
 Branch: the one that ends at {commit}. When another one is checked out there, work in a git worktree of this branch.
 Diff: git diff {base} {commit}
-"""
-REFUSAL_MESSAGE += BRANCH_LINES + """\
-Files that add lines, as line count and path (blank and comment-only lines are left out, and the totals above and below count long lines by their words, so they can be higher):
+Files that add lines, as plain line count and path (the totals above and below count long lines by their words, so they can be higher):
 {files}
+These counts leave out blank and comment-only lines.
 Test command: <the command that runs this change's tests here, its seconds, and any test that already fails>
 Main command: <the command this change is for, or none>. Its output and seconds at {commit} are in <file>.
 The minutes go on writing, on waiting, and on refused commands, so send about six messages:
@@ -73,35 +66,32 @@ Never wait for a command while there is something to write. Keep each shell comm
 At {last_minute} minutes, stop changing the design: restore any file that still fails from {commit}, and commit what passes.
 Keep every behavior and safety check a caller or user can notice, and everything the request names, even when nothing calls or turns it on yet. Long lines count by their words and symbols, so packing statements onto one line cuts nothing. Do not move code outside the diff. If nothing worthwhile is left, change no file.
 Suggested route: the six messages above.
-"""
-BLOCKER_LINE: str = """\
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
-"""
-REFUSAL_MESSAGE += BLOCKER_LINE + """\
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 When refused tools or the clock stopped you before you cut a tenth of the lines, commit what passes, leave out both lines that name the pass, and say what stopped you. Otherwise keep both lines: the next pass takes what is left.
 Do not push. Reply in about five lines: what the tests and the main command showed, what you left for the next pass, and any behavior you changed. End your reply with this line:
 LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
 """
-SPEED_MESSAGE: str = """Speed step: the last lean pass left the main command at {seconds} s. A subagent asked only for speed gets it lower than a pass that also cuts lines, so start one. This runs once, and takes about {minutes} minutes.
-""" + START_RULES + """\
-Fill in every <...> above the numbered steps, and have the main command's output at {commit} saved before you start it. Give it this prompt:
+START_LINE, RULES, BRANCH_LINES, BLOCKER_LINE = re.findall(
+    r"Start a fresh.*?pushed\. |In a runtime[\s\S]*?start that\.\n|Repository:[\s\S]*?(?=Files)|On a blocker:.*\n",
+    REFUSAL_MESSAGE.replace("this lean", "the lean"),
+)
+SPEED_MESSAGE: str = """Speed step: the last lean pass left the main command at {seconds} s. A subagent asked only for speed gets it lower than a pass that also cuts lines, so start one. This runs once, in about {minutes} minutes.
+""" + START_LINE + RULES + """Fill in every <...> above the numbered steps, and have the main command's output at {commit} saved before you start it. Give it this prompt:
 
-Outcome: the main command runs as fast as you can make it within {minutes} minutes, and its output is the same as before.
+Outcome: the main command runs as fast as you can make it within {minutes} minutes, with the same output.
 You did not write this branch. Work on speed alone: no cleanup, no new behavior.
-""" + BRANCH_LINES + """\
-Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
+""" + BRANCH_LINES + """Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
 Test command: <the command that runs this change's tests here>
-1. Time one run yourself, because the seconds above may come from a busier machine. Then profile one before you read much, and find the few lines that take most of the time. When a run takes over 30 seconds, profile a smaller input.
+1. Time one run yourself, because those seconds may come from a busier machine. Then profile one before you read much, and find the few lines that take most of the time. When a run takes over 30 seconds, profile a smaller input.
 2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
-3. Run the main command, compare its output with the saved one, and time it. Keep a change only when the output is the same and it is faster. Undo it otherwise. Profile again while there is time.
-4. In one message, run the test command, the formatter, the linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
-Add {allowance} functional lines or fewer, counting ten words and symbols as a line where lines are long, because more would call for another lean pass.
+3. Run the main command, time it and compare its output with the saved one. Undo a change unless the output is the same and it is faster. Profile again while there is time.
+4. In one message, run the test command, formatter, linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
+Add {allowance} functional lines or fewer, counting ten words and symbols as a line where lines are long, because more calls for another lean pass.
 At {last_minute} minutes, stop: restore what is unfinished, and commit what passes.
 Suggested route: the four steps above.
-""" + BLOCKER_LINE + """\
-End the commit message with this line, with the measured seconds. When nothing made it faster, make an empty commit that carries the line.
+""" + BLOCKER_LINE + """End the commit message with this line and the measured seconds. When nothing made it faster, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after> speed
 Do not push. Reply in about three lines: what was slow, what you changed, and both times. End your reply with this line:
 LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>

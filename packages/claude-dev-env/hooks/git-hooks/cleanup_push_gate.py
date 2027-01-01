@@ -37,7 +37,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
 )
 from git_hooks_constants import lean_pass_constants as lean
 from git_hooks_constants.push_review_constants import AGENT_SESSION_ENVIRONMENT_VARIABLE, AGENT_SESSION_VALUE
-from lean_pass import growth_limit, missing_pass_reason, record_pass, slow_command_seconds, trusted_passes
+from lean_pass import due_speed_step, missing_pass_reason, record_pass, trusted_passes
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import is_review_result, review_allows_push
 
@@ -460,12 +460,12 @@ def _evaluate_against_base(
         reason = missing_pass_reason(all_passes, count_lines, size)
     except OSError as git_error:
         return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
-    slow_seconds = "" if reason else slow_command_seconds(all_passes)
-    if reason or slow_seconds:
+    speed_step = {} if reason else due_speed_step(all_passes, size)
+    if reason or speed_step:
         all_counts = collections.Counter(path for path, _ in outstanding_lines(commit_sha))
-        minutes = lean.SHORT_PASS_MINUTES if slow_seconds or size <= lean.SHORT_PASS_LINES else lean.LONG_PASS_MINUTES
-        reason = (lean.SPEED_MESSAGE if slow_seconds else lean.REFUSAL_MESSAGE).format(
-            seconds=slow_seconds, allowance=int(growth_limit(size) - size),
+        minutes = lean.SHORT_PASS_MINUTES if speed_step or size <= lean.SHORT_PASS_LINES else lean.LONG_PASS_MINUTES
+        reason = (lean.SPEED_MESSAGE if speed_step else lean.REFUSAL_MESSAGE).format(
+            **speed_step,
             current=size, reason=reason, script=Path(__file__).resolve(), target=int(size * lean.TARGET_SHARE),
             repository=repo_dir.resolve(), base=merge_base, commit=commit_sha,
             files="\n".join(f"{count}\t{path}" for path, count in all_counts.most_common()),
