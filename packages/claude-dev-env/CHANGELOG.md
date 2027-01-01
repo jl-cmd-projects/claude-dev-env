@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.3...claude-dev-env-v8.242.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **policy-lint:** skip git-ignored files and narrow followups skip ([#3478](https://github.com/jl-cmd-projects/claude-dev-env/issues/3478)) ([8e2597c](https://github.com/jl-cmd-projects/claude-dev-env/commit/8e2597ce563704a06214daa33df871f2a865f0aa))
+
 ## [8.242.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.2...claude-dev-env-v8.242.3) (2027-01-01)
 
 
