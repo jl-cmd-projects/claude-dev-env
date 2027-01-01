@@ -333,8 +333,9 @@ FINDINGS_COMMENT_LINK_PATTERN = re.compile(
 FINDINGS_COMMENT_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/comments/{comment}"
 FINDINGS_COMMENT_OPENING = "<!-- codex-pr-review-late-notes:v1 -->"
 FINDINGS_COMMENT_NOTICE = "need no reply"
+FINDINGS_COMMENT_NOTE_START = "\n- "
 FINDINGS_COMMENT_HEAD_PATTERN = re.compile(
-    r"^Reviewed commit: `?(?P<head>[0-9a-f]{40})`?[ \t]*\r?$(?=[\s\S]*^- \S)", re.IGNORECASE | re.MULTILINE
+    r"^Reviewed commit: `?(?P<head>[0-9a-f]{40})`?[ \t]*\r?$", re.IGNORECASE | re.MULTILINE
 )
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(

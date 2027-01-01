@@ -135,6 +135,7 @@ from hooks_constants.merge_review_gate_constants import (
     FINDINGS_COMMENT_API_PATH_TEMPLATE,
     FINDINGS_COMMENT_HEAD_PATTERN,
     FINDINGS_COMMENT_LINK_PATTERN,
+    FINDINGS_COMMENT_NOTE_START,
     FINDINGS_COMMENT_NOTICE,
     FINDINGS_COMMENT_OPENING,
     FOLLOW_UP_STEP_TEMPLATE,
@@ -1485,7 +1486,7 @@ def _checked_filed_link(
             f"{pass_number}. The first {FULL_REVIEW_PASS_COUNT} full passes with fixes come "
             "first: fix and push every finding, then review the new head."
         )
-    if not _is_served_filing(filed, owner, repo, parsed.number, parsed.head):
+    if not _is_served_filing(filed, owner, repo, parsed.number, parsed.head, parsed.findings - parsed.ruled_out):
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
@@ -1500,19 +1501,19 @@ def _checked_filed_link(
     return filed
 
 
-def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head: str) -> bool:
+def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head: str, open_count: int) -> bool:
     """Return whether GitHub serves the link as this pull request's follow-up or findings comment.
 
     GitHub must give the same page in this same repository. A follow-up pull
     request must be open or merged, and its body must name the parent. A
     findings comment must open with the late notes marker, say it needs no reply, give the head
-    in full in its first ``Reviewed commit:`` line, and have a ``- `` line after that::
+    in full in its first ``Reviewed commit:`` line, and have a ``- `` line after that for each open finding::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        "Reviewed commit:" line, "need no reply", "- x"   -> served
-        the same without the notice, the marker or "- x"  -> not served
+        2 open, head line, "need no reply", "- x", "- y"  -> served
+        the same without the notice, the marker or "- y"  -> not served
         line gives an older or a shortened commit         -> not served
         head appears only in a finding's text             -> not served
         number 40 is an issue                             -> not served
@@ -1524,18 +1525,19 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head
         repo: Repository name.
         parent_number: The pull request the findings come from.
         head: The commit this pass reviewed.
+        open_count: How many findings the pass left open.
 
     Returns:
         True when the GitHub API answers with that same follow-up or comment.
     """
     comment_match = FINDINGS_COMMENT_LINK_PATTERN.fullmatch(link)
     if comment_match is not None:
-        served_comment = _github_answer(
-            FINDINGS_COMMENT_API_PATH_TEMPLATE.format(
-                owner=owner, repo=repo, comment=comment_match["comment"]
-            )
+        served_comment = _github_answer(FINDINGS_COMMENT_API_PATH_TEMPLATE.format(owner=owner, repo=repo, comment=comment_match["comment"]))
+        return (
+            isinstance(served_comment, dict)
+            and _is_page_of(served_comment, link)
+            and _does_comment_list_findings(served_comment, head, open_count)
         )
-        return _is_page_of(served_comment, link) and _is_findings_comment_on_head(served_comment, head)
     link_match = FILED_LINK_PATTERN.fullmatch(link)
     if link_match is None:
         return False
@@ -1558,9 +1560,7 @@ def _is_served_filing(link: str, owner: str, repo: str, parent_number: int, head
     )
 
 
-def _is_findings_comment_on_head(served_comment: object, head: str) -> bool:
-    if not isinstance(served_comment, dict):
-        return False
+def _does_comment_list_findings(served_comment: dict[str, object], head: str, open_count: int) -> bool:
     comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "").lstrip()
     head_match = FINDINGS_COMMENT_HEAD_PATTERN.search(comment_body)
     return (
@@ -1568,13 +1568,12 @@ def _is_findings_comment_on_head(served_comment: object, head: str) -> bool:
         and comment_body.startswith(FINDINGS_COMMENT_OPENING)
         and head_match["head"].casefold() == head.casefold()
         and FINDINGS_COMMENT_NOTICE in comment_body.casefold()
+        and comment_body.count(FINDINGS_COMMENT_NOTE_START, head_match.end()) >= open_count
     )
 
 
-def _is_page_of(served_page: object, link: str) -> bool:
-    if isinstance(served_page, dict):
-        return str(served_page.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
-    return False
+def _is_page_of(served_page: dict[str, object], link: str) -> bool:
+    return str(served_page.get(FILED_ISSUE_PAGE_KEY, "")).casefold() == link.casefold()
 
 
 def _checked_rulings_link(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> str:
