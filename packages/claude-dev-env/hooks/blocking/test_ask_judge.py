@@ -12,6 +12,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ask_judge import unjudged_ask_reason
+from hooks_constants.ask_judge_constants import UNJUDGED_ASK_CONTEXT, UNJUDGED_ASK_REASON
+from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA
 
 HOOK_PATH = Path(__file__).resolve().parent / "ask_judge.py"
 PACKAGE_ROOT = HOOK_PATH.parent.parent.parent
@@ -343,3 +345,10 @@ def test_only_an_ask_to_spend_held_credits_is_denied_with_no_judge_signed_in(
     tool_input = {"text": message} if isinstance(message, str) else message
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
     assert ('"deny"' in printed) is is_denied
+
+
+def test_the_refusal_leaves_the_needed_asks_to_the_one_list() -> None:
+    assert "the list of needed asks added beside this refusal" in UNJUDGED_ASK_REASON
+    assert "cannot be undone" in NEEDED_ASK_CRITERIA
+    assert "cannot be undone" not in UNJUDGED_ASK_REASON
+    assert NEEDED_ASK_CRITERIA in UNJUDGED_ASK_CONTEXT
