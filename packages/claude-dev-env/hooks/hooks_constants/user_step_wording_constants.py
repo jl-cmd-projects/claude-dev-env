@@ -37,7 +37,8 @@ ASK_PATTERN = re.compile(
         r"|(?:can|could|may|should|shall)\s+(?:i|we)"
         r"|(?:do|would|will|can|could)\s+you"
         r"|ready\s+for\s+your|your\s+(?:approval|review|answer|decision|go-ahead)\s+is\s+(?:needed|required)"
-        r"|you\s+(?:can|may)\s+(?:now\s+)?(?:merge|approve|review))"
+        r"|you\s+(?:can|may)\s+(?:now\s+)?(?:merge|approve"
+        r"|review(?!\s+(?:(?:the|its|their|all)\s+)?(?:logs?|receipts?|results?|outputs?|evidence|details?|screenshots?)\b)))"
     ).replace(r"\s+", PHRASE_GAP)
     + WORD_END
     + "))",

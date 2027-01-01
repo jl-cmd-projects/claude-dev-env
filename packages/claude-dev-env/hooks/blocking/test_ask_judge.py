@@ -227,6 +227,7 @@ def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
                 "Ready for your review.",
                 "Your approval is needed.",
                 "You can merge it now.",
+                "You can review the pull request now.",
             )
         ),
         *(
@@ -245,6 +246,7 @@ def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
                 "Working through it now:\n- Review the diff\n- Push the fix",
                 "Plan:\n1. Review the diff\n2. Push the fix",
                 "Next: review the diff, then push.",
+                "The checks passed. You can review the logs in the receipt.",
                 "Nothing for you to do.",
                 "Nothing needs you right now.",
                 "The label reads `needs you`.",
