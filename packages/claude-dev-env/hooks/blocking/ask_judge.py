@@ -6,8 +6,8 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 
     needless ask         -> deny, with the judge's one-line reason
     claim with no source -> allow, the reason as additionalContext for the agent
-    no ask verdict, the message asks for something -> deny once for each text, with the needed-ask list
-    no ask verdict, any other message or a resend  -> allow, a self-check reminder as additionalContext
+    no ask verdict, the message asks for something -> deny once for each prompt, with the needed-ask list
+    no ask verdict, any other message or a later ask -> allow, a self-check reminder as additionalContext
     ask passes, claim passes or has no verdict -> no output
 
 In a session that another session started, an AskUserQuestion call gets the note
@@ -26,6 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
+from open_tasks_transcript import replayed_transcript
+from user_step_wording import asks_the_user
 
 from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
@@ -34,14 +36,11 @@ from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
     ANSWERS_KEY,
     ASK_CHECK_NAME,
-    ASK_WORDING_PATTERN,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
-    MESSAGE_DIGEST_ENCODING,
-    MESSAGE_DIGEST_LENGTH,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
@@ -50,6 +49,8 @@ from hooks_constants.ask_judge_constants import (
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
+    TEXT_ENCODING,
+    UNJUDGED_ASK_CONTEXT,
     UNJUDGED_ASK_MARKER_NAME,
     UNJUDGED_ASK_REASON,
     UPDATE_TYPE_KEY,
@@ -57,6 +58,7 @@ from hooks_constants.ask_judge_constants import (
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
+from hooks_constants.once_per_session_constants import TRANSCRIPT_PATH_KEY
 from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES, ASK_USER_QUESTION_TOOL_NAME
 from once_per_session import claim_turn_showing
 from started_session import question_route_note
@@ -136,37 +138,45 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     }
 
 
+def _is_ask(tool_name: object, all_input_fields: dict[str, object], message_text: str) -> bool:
+    update_type = all_input_fields.get(UPDATE_TYPE_KEY)
+    return (
+        tool_name in ALL_QUESTION_TOOL_NAMES
+        or (isinstance(update_type, str) and update_type in ALL_ASKING_UPDATE_TYPES)
+        or asks_the_user(message_text)
+    )
+
+
 def unjudged_ask_reason(hook_input: str) -> str | None:
-    """Return the refusal for a message that asks the user for something and has no verdict, once for each text.
+    """Return the refusal for a message that asks the user for something and has no verdict, once for each prompt.
 
     ::
 
-        "Reply ready and I'll start its checks. Please merge #240."  first send -> UNJUDGED_ASK_REASON
-        the same text sent again                                     -> None, the agent checked it
-        "The fix is merged."                                         -> None, nothing is asked
+        "Reply ready and I'll start its checks."  first ask since the newest prompt -> UNJUDGED_ASK_REASON
+        the same or a reworded ask after that     -> None, the agent checked it
+        "The fix is merged."                      -> None, nothing is asked
+
+    A session with no transcript prompt to name counts once for each text.
     """
     try:
         all_hook_fields = json.loads(hook_input)
         tool_input = all_hook_fields["tool_input"]
-        update_type = tool_input.get(UPDATE_TYPE_KEY)
-        is_question_tool = all_hook_fields["tool_name"] in ALL_QUESTION_TOOL_NAMES
+        message_text = user_facing_text(tool_input)
+        is_ask = bool(message_text) and _is_ask(all_hook_fields["tool_name"], tool_input, message_text)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
-    message_text = user_facing_text(tool_input)
-    is_ask = is_question_tool or update_type in ALL_ASKING_UPDATE_TYPES or ASK_WORDING_PATTERN.search(message_text)
-    if not message_text or not is_ask:
+    if not is_ask:
         return None
-    message_digest = hashlib.sha256(message_text.encode(MESSAGE_DIGEST_ENCODING)).hexdigest()
-    is_first_send = claim_turn_showing(
-        UNJUDGED_ASK_MARKER_NAME, all_hook_fields, message_digest[:MESSAGE_DIGEST_LENGTH]
-    )
-    return UNJUDGED_ASK_REASON if is_first_send is True else None
+    prompt_key = replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY)).prompt_key
+    text_key = hashlib.sha256(message_text.encode(TEXT_ENCODING, errors="replace")).hexdigest()
+    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, prompt_key or text_key)
+    return UNJUDGED_ASK_REASON if is_first_ask is True else None
 
 
 def _unjudged_answer(hook_input: str, claim_reason: str | None) -> dict[str, object] | None:
     ask_reason = unjudged_ask_reason(hook_input)
     if ask_reason is not None:
-        return hook_answer(ask_reason, claim_reason)
+        return hook_answer(ask_reason, REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, UNJUDGED_ASK_CONTEXT))))
     return hook_answer(None, REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, SELF_CHECK_REMINDER))))
 
 

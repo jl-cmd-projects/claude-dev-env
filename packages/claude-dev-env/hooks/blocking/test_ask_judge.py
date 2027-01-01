@@ -52,6 +52,7 @@ def _run_hook(
     tool_name: str = "AskUserQuestion",
     tool_input: dict[str, object] | None = None,
     session_id: str | None = None,
+    transcript_path: Path | None = None,
 ) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
@@ -60,7 +61,12 @@ def _run_hook(
     completed = subprocess.run(
         [sys.executable, str(script_path)],
         input=json.dumps(
-            {"tool_name": tool_name, "tool_input": tool_input or {"text": "Done."}, "session_id": session_id}
+            {
+                "tool_name": tool_name,
+                "tool_input": tool_input or {"text": "Done."},
+                "session_id": session_id,
+                "transcript_path": str(transcript_path or ""),
+            }
         ),
         capture_output=True,
         text=True,
@@ -172,7 +178,7 @@ def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
     first = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
     resent = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
     assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "marking that pull request ready" in first["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "marking that pull request ready" in first["hookSpecificOutput"]["additionalContext"]
     assert "permissionDecision" not in resent["hookSpecificOutput"]
 
 
@@ -182,6 +188,15 @@ def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
         ("mcp__hearthbot__request_decision", {"question": "Merge it now?"}, True),
         ("mcp__hearthbot__post_message", {"text": "PR 12 waits.", "update_type": "needs_you"}, True),
         ("mcp__hearthbot__post_message", {"text": "PR 12 merged.", "update_type": "result"}, False),
+        ("mcp__hearthbot__post_message", {"text": "PR 12 merged.", "update_type": ["ready"]}, False),
+        ("mcp__hearthbot__post_message", {"text": "Ready to merge? \ud800"}, True),
+        ("mcp__hearthbot__post_message", {"text": "Is it OK to push the fix?"}, True),
+        ("mcp__hearthbot__post_message", {"text": "Approve PR 240 and I will merge it."}, True),
+        ("mcp__hearthbot__post_message", {"text": "Reply ready and I will start."}, True),
+        ("mcp__hearthbot__post_message", {"text": "Let me know if you want more."}, True),
+        ("mcp__hearthbot__post_message", {"text": "Nothing for you to do."}, False),
+        ("mcp__hearthbot__post_message", {"text": "Nothing needs you right now."}, False),
+        ("mcp__hearthbot__post_message", {"text": "The label reads `needs you`."}, False),
     ],
 )
 def test_without_a_judge_only_a_message_that_asks_is_denied(
@@ -189,3 +204,25 @@ def test_without_a_judge_only_a_message_that_asks_is_denied(
 ) -> None:
     printed = _run_hook(tmp_path, PASS, PASS, "no", tool_name=tool_name, tool_input=tool_input, session_id="s1")
     assert ("permissionDecision" in json.loads(printed)["hookSpecificOutput"]) is is_denied
+
+
+def _prompt_record(prompt_uuid: str, prompt_text: str) -> str:
+    return json.dumps({"type": "user", "uuid": prompt_uuid, "message": {"role": "user", "content": prompt_text}}) + "\n"
+
+
+def test_without_a_judge_a_reworded_ask_posts_and_the_next_prompt_checks_again(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(_prompt_record("p1", "Fix it."), encoding="utf-8")
+
+    def is_denied(message_text: str) -> bool:
+        printed = _run_hook(
+            tmp_path, PASS, PASS, "no", tool_name="mcp__hearthbot__post_message",
+            tool_input={"text": message_text}, session_id="s1", transcript_path=transcript,
+        )
+        return "permissionDecision" in json.loads(printed)["hookSpecificOutput"]
+
+    assert is_denied("Merge it now?")
+    assert not is_denied("The ruleset requires your approval. Approve it?")
+    with transcript.open("a", encoding="utf-8") as transcript_file:
+        transcript_file.write(_prompt_record("p2", "<task-notification>done</task-notification>"))
+    assert is_denied("Merge it now?")

@@ -29,6 +29,23 @@ USER_STEP_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+ASK_PATTERN = re.compile(
+    WORD_START
+    + "(?=(?P<" + PHRASE_GROUP + ">"
+    + (
+        r"(?:please|for\s+you\s+to|want\s+me\s+to|let\s+me\s+know|tell\s+me|your\s+(?:yes|call|go-ahead|approval)"
+        r"|(?:can|could|may|should|shall)\s+(?:i|we)"
+        r"|(?:do|would|will|can|could)\s+you)"
+    ).replace(r"\s+", PHRASE_GAP)
+    + WORD_END
+    + "))",
+    re.IGNORECASE,
+)
+ASK_OPENER_PATTERN = re.compile(
+    r"(?:^|[.!?:;,]\s)[\s*_\-\d.)]*(?P<" + PHRASE_GROUP + r">(?:reply|approve|confirm|pick|choose|decide)\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+QUESTION_END_PATTERN = re.compile(r"\?(?=[*_)]*(?:\s|$))")
 OPERATOR_ROUTE_PATTERN = re.compile(
     WORD_START
     + "(?=(?P<" + PHRASE_GROUP + ">"
