@@ -21,6 +21,7 @@ from advisory.owned_pr_review_loop import name_digest
 from hooks_constants.merge_review_gate_constants import (
     ALL_RECEIPT_DIRECTORY_SEGMENTS,
     FILED_LINK_PATTERN,
+    FINDINGS_COMMENT_LINK_PATTERN,
     FULL_REVIEW_PASS_COUNT,
     OPEN_HEAD_PATTERN,
     OPEN_RECEIPT_DIRECTORY_NAME,
@@ -143,13 +144,17 @@ def is_past_full_passes(pass_number: int) -> bool:
 
 
 def is_filed_link_in(link: object, owner: str, repo: str, number: int) -> bool:
-    """Return whether a link names a follow-up pull request or an issue in one repository.
+    """Return whether a link names where the findings of one pull request went.
 
-    The reviewed pull request itself is neither::
+    That is a follow-up pull request. In a repository on the preset list it is
+    a comment on the reviewed pull request itself. An issue is neither::
 
-        pull request 12, link .../acme/tools/pull/40   -> a follow-up pull request
-        pull request 12, link .../acme/tools/issues/40 -> an issue
-        pull request 12, link .../acme/tools/pull/12   -> the pull request itself
+        pull request 12, link .../acme/tools/pull/40                -> a follow-up pull request
+        pull request 12, link .../acme/tools/pull/12                -> the pull request itself
+        pull request 12, link .../acme/tools/issues/40              -> an issue
+        preset, pull request 12, link .../pull/12#issuecomment-9    -> the findings comment
+        preset, pull request 12, link .../pull/12#discussion_r9     -> an inline comment
+        preset, pull request 12, link .../pull/40#issuecomment-9    -> on another pull request
 
     Args:
         link: The link a receipt or a command gives.
@@ -158,14 +163,16 @@ def is_filed_link_in(link: object, owner: str, repo: str, number: int) -> bool:
         number: Number of the pull request the findings come from.
 
     Returns:
-        True for a pull request or issue link in the repository under another number.
+        True for a link of the kind this repository uses.
     """
-    link_match = FILED_LINK_PATTERN.fullmatch(link) if isinstance(link, str) else None
+    is_follow_up_repository = is_round_capped(owner, repo)
+    link_pattern = FILED_LINK_PATTERN if is_follow_up_repository else FINDINGS_COMMENT_LINK_PATTERN
+    link_match = link_pattern.fullmatch(link) if isinstance(link, str) else None
     return (
         link_match is not None
         and link_match["owner"].casefold() == owner.casefold()
         and link_match["repo"].casefold() == repo.casefold()
-        and int(link_match["number"]) != number
+        and (int(link_match["number"]) != number) is is_follow_up_repository
     )
 
 
@@ -175,13 +182,14 @@ def is_filed_receipt(
     """Return whether a recorded pass sent its findings to a follow-up after three full passes.
 
     The loop runs three full passes with fixes. Findings a later pass still
-    reports go to a follow-up pull request in the same repository, or to one
-    issue in a repository on the preset list, and the merge goes on::
+    reports go to a follow-up pull request in the same repository, or are
+    listed in one comment on the pull request in a repository on the preset
+    list, and the merge goes on::
 
         findings 2, pass 4, filed .../acme/tools/pull/40   -> filed
-        findings 2, pass 4, filed .../acme/tools/issues/40 -> filed
-        findings 2, pass 3, filed .../acme/tools/issues/40 -> not filed, a full pass
-        findings 2, pass 4, filed .../acme/other/issues/40 -> not filed
+        findings 2, pass 4, filed .../acme/tools/issues/40 -> not filed, an issue
+        findings 2, pass 3, filed .../acme/tools/pull/40   -> not filed, a full pass
+        findings 2, pass 4, filed .../acme/other/pull/40   -> not filed
         findings 2, pass 4, filed .../acme/tools/pull/12 -> not filed for pull request 12
 
     Findings the pass rules out stay out of the follow-up, and need the same

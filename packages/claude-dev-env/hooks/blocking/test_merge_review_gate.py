@@ -3012,6 +3012,10 @@ def rounds(
             "body": "Follow-up to #12",
         },
         "repos/acme/tools/issues/41": {"html_url": "https://github.com/acme/tools/issues/41"},
+        "repos/acme/tools/issues/comments/9": {
+            "html_url": "https://github.com/acme/tools/pull/12#issuecomment-9",
+            "body": f"<!-- codex-pr-review-late-notes:v1 -->\nThe notes need no reply.\n\nReviewed commit: {all_heads[3]}\n\n- a note",
+        },
     }
     all_answers["repos/acme/tools/pulls/12/commits?per_page=100&page=1"] = [
         {"sha": each_head} for each_head in all_heads
@@ -3350,7 +3354,8 @@ def test_should_not_name_rounds_to_a_preset_repository(
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
     verdict = _record("12", rounds[3], 1)
-    assert "--filed <issue url>" in verdict
+    assert "--filed <link to that comment>" in verdict
+    assert "issue" not in verdict
     with pytest.raises(SystemExit):
         _record("open", rounds[4], 1, "--filed", FOLLOW_UP_LINK)
     assert "--rounds" not in verdict + capsys.readouterr().err.partition("error:")[2]
@@ -3765,20 +3770,26 @@ def test_should_take_only_an_open_or_merged_follow_up_that_names_its_parent(
     assert "Follow-up to #12" in capsys.readouterr().err
 
 
-def test_should_take_an_issue_only_in_a_preset_repository(
+def test_should_take_a_findings_comment_only_in_a_preset_repository(
     rounds: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     issue_link = "https://github.com/acme/tools/issues/41"
+    comment_link = "https://github.com/acme/tools/pull/12#issuecomment-9"
     for each_head in rounds[:3]:
         _record("12", each_head, 1)
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3], 1, "--filed", issue_link)
-    assert "needs the link of a follow-up pull request" in capsys.readouterr().err
+    for each_link in (issue_link, comment_link):
+        with pytest.raises(SystemExit):
+            _record("12", rounds[3], 1, "--filed", each_link)
+        assert "needs the link of a follow-up pull request" in capsys.readouterr().err
     monkeypatch.setattr(receipts, "ALL_PRESET_REPOSITORY_DIGESTS", {receipts.name_digest("acme/tools")})
-    assert "in one issue" in _record("12", rounds[3], 1)
-    with pytest.raises(SystemExit):
-        _record("12", rounds[3], 1, "--filed", FOLLOW_UP_LINK)
-    assert _record("12", rounds[3], 1, "--filed", issue_link).startswith("FILED")
+    assert "list every other finding in one conversation comment" in _record("12", rounds[3], 1)
+    for each_link in (issue_link, FOLLOW_UP_LINK, f"{FOLLOW_UP_LINK}#issuecomment-9"):
+        with pytest.raises(SystemExit):
+            _record("12", rounds[3], 1, "--filed", each_link)
+        assert "needs the link of a findings comment on acme/tools#12" in capsys.readouterr().err
+    assert "list every other finding in one conversation comment" in _deny_reason(_merge_tool(rounds[3]))
+    assert _record("12", rounds[3], 1, "--filed", comment_link).startswith("FILED")
+    assert _reason(_merge_tool(rounds[3])) is None
 
 
 def test_should_open_past_the_cap_but_ask_for_the_follow_up_at_the_merge(

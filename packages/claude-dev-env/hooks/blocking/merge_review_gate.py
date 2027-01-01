@@ -22,7 +22,8 @@ the pass saw or a fix commit on top of it::
     merge, open receipt clean at abc123, merge pinned to abc123      -> allow
     merge, receipt rules out all 3 findings with a link, pinned       -> allow
     merge, pass 4 names its follow-up pull request, pinned to its head -> allow
-    merge, pass 3 names an issue for its findings                    -> deny, fix them
+    merge, preset repository, pass 4 names its findings comment      -> allow
+    merge, any pass names an issue for its findings                  -> deny
     merge, receipt at abc123, merge pinned to def456                 -> deny, review again
     merge, receipt at abc123, merge names no head                    -> deny, pin it
     merge, no receipt or the receipt counts open findings            -> deny, run the loop
@@ -144,8 +145,8 @@ from hooks_constants.merge_review_gate_constants import (
     NAMED_BASE_TEMPLATE,
     NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE,
     NO_CLEAN_REVIEW_REASON_TEMPLATE,
+    COMMENT_STEP,
     FOLLOW_UP_STEP_TEMPLATE,
-    ISSUE_STEP,
     NUMBER_FIELD,
     OPTION_WITH_VALUE_PATTERN,
     OWNER_FIELD,
@@ -266,7 +267,7 @@ def open_deny_reason(request: OpenRequest) -> str | None:
 
 def _follow_up_step(owner: str, repo: str, number: int) -> str:
     if not is_round_capped(owner, repo):
-        return ISSUE_STEP
+        return COMMENT_STEP
     return FOLLOW_UP_STEP_TEMPLATE.format(number=number, target=f"under number {number}")
 
 
