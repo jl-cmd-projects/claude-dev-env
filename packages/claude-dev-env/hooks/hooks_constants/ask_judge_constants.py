@@ -28,9 +28,8 @@ ALL_VERDICT_SCHEMA_FLAGS = (
 REASON_PARAGRAPH_SEPARATOR = "\n\n"
 UPDATE_TYPE_KEY = "update_type"
 TITLE_KEY = "title"
-ALL_ASKING_UPDATE_TYPES = frozenset({"needs_you", "ready"})
+ALL_ASKING_UPDATE_TYPES = ("needs_you", "ready")
 UNJUDGED_ASK_MARKER_NAME = "unjudged_ask"
-TEXT_ENCODING = "utf-8"
 SELF_CHECK_REMINDER = (
     "No judge gave a verdict on this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "

@@ -47,8 +47,8 @@ The replay also notes what the current turn did::
     turn_key                 the ``uuid`` of the Claude Code prompt record that
                              started the turn, or None for a Codex turn or a
                              record with no ``uuid``
-    prompt_key               the ``uuid`` of the newest prompt record, a wake
-                             included, or None when it has none
+    prompt_count             how many prompt records the transcript holds, wakes
+                             included
     turn_origin              the ``turnOrigin`` of that prompt record, such as
                              ``human`` or ``sdk``, or None when it has none
     turn_stop_feedback_texts the text of each ``Stop hook feedback`` record
@@ -125,6 +125,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     TASK_UPDATE_ID_KEY,
     TOOL_RESULT_IS_ERROR_KEY,
     USER_DISMISSAL_TEXT,
+    CODEX_QUESTION_CALL_ID,
     TASK_UPDATE_TOOL_NAME,
     TEXT_KEY,
     TODOS_KEY,
@@ -290,22 +291,26 @@ class TranscriptReplay:
         self.plan_items: list[TaskItem] | None = None
         self.own_plan_count = 0
         self.turn_prompt_text = ""
+        self.prompt_count = 0
         self.last_typed_text = ""
         self.turn_tool_count = 0
         self.has_turn_tracker_write = False
         self.has_turn_work_tool = False
-        self.has_turn_question_tool = False
         self.turn_question_call_ids: set[str] = set()
         self.has_turn_read_tool = False
         self.turn_sent_file_paths: list[str] = []
         self.turn_recap_texts: list[str] = []
         self.turn_key: str | None = None
-        self.prompt_key: str | None = None
         self.turn_origin: str | None = None
         self.turn_stop_feedback_texts: list[str] = []
         self.is_codex_turn = False
         self.all_tool_listing_types: set[str] = set()
         self.has_tracker_tool = False
+
+    @property
+    def has_turn_question_tool(self) -> bool:
+        """Return True when the turn made a question call that no hook or error stopped."""
+        return bool(self.turn_question_call_ids)
 
     @property
     def lists_no_tracker_tool(self) -> bool:
@@ -320,18 +325,17 @@ class TranscriptReplay:
 
     def start_turn(self, prompt_text: str) -> None:
         self.turn_prompt_text = prompt_text
+        self.prompt_count += 1
         if not is_wake_prompt(prompt_text):
             self.last_typed_text = prompt_text
         self.turn_tool_count = 0
         self.has_turn_tracker_write = False
         self.has_turn_work_tool = False
-        self.has_turn_question_tool = False
         self.turn_question_call_ids = set()
         self.has_turn_read_tool = False
         self.turn_sent_file_paths = []
         self.turn_recap_texts = []
         self.turn_key = None
-        self.prompt_key = None
         self.turn_origin = None
         self.turn_stop_feedback_texts = []
         self.is_codex_turn = False
@@ -349,8 +353,7 @@ class TranscriptReplay:
             self.start_turn(prompt_text)
             prompt_uuid = all_record_fields.get(RECORD_UUID_KEY)
             prompt_origin = all_record_fields.get(TURN_ORIGIN_KEY)
-            self.prompt_key = prompt_uuid if isinstance(prompt_uuid, str) and prompt_uuid else None
-            self.turn_key = self.prompt_key
+            self.turn_key = prompt_uuid if isinstance(prompt_uuid, str) and prompt_uuid else None
             self.turn_origin = prompt_origin if isinstance(prompt_origin, str) else None
             if typed_turn_key is not None and is_wake_prompt(prompt_text):
                 self.turn_key = typed_turn_key
@@ -371,7 +374,7 @@ class TranscriptReplay:
             self.has_tracker_tool = True
             return
         if is_codex_question_call(all_record_fields):
-            self.has_turn_question_tool = True
+            self.turn_question_call_ids.add(CODEX_QUESTION_CALL_ID)
             return
         if is_codex_work_call(all_record_fields):
             self.has_turn_work_tool = True
@@ -441,8 +444,6 @@ class TranscriptReplay:
 
     def note_turn_tool(self, tool_name: str) -> None:
         self.turn_tool_count += 1
-        if tool_name in ALL_QUESTION_TOOL_NAMES:
-            self.has_turn_question_tool = True
         if is_read_tool_name(tool_name):
             self.has_turn_read_tool = True
         if tool_name in ALL_TRACKER_TOOL_NAMES:
@@ -477,16 +478,9 @@ class TranscriptReplay:
             all_input_fields.get(TASK_DESCRIPTION_KEY),
         )
 
-    def drop_refused_question(self, all_block_fields: dict[str, object]) -> None:
-        question_call_id = str(all_block_fields.get(TOOL_USE_ID_KEY))
-        is_dismissed_by_user = USER_DISMISSAL_TEXT in _result_text(all_block_fields)
-        is_refused = bool(all_block_fields.get(TOOL_RESULT_IS_ERROR_KEY)) and not is_dismissed_by_user
-        if is_refused and question_call_id in self.turn_question_call_ids:
-            self.turn_question_call_ids.remove(question_call_id)
-            self.has_turn_question_tool = bool(self.turn_question_call_ids)
-
     def apply_tool_result(self, all_block_fields: dict[str, object]) -> None:
-        self.drop_refused_question(all_block_fields)
+        if all_block_fields.get(TOOL_RESULT_IS_ERROR_KEY) and USER_DISMISSAL_TEXT not in _result_text(all_block_fields):
+            self.turn_question_call_ids.discard(str(all_block_fields.get(TOOL_USE_ID_KEY)))
         task_edit = self.task_edit_by_tool_use_id.pop(str(all_block_fields.get(TOOL_USE_ID_KEY)), None)
         if task_edit is not None and not all_block_fields.get(TOOL_RESULT_IS_ERROR_KEY):
             edited_id, new_subject, new_description = task_edit

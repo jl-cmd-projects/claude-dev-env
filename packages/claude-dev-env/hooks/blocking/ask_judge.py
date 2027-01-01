@@ -17,7 +17,6 @@ reaches the user.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -49,7 +48,6 @@ from hooks_constants.ask_judge_constants import (
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
-    TEXT_ENCODING,
     TITLE_KEY,
     UNJUDGED_ASK_CONTEXT,
     UNJUDGED_ASK_MARKER_NAME,
@@ -139,16 +137,6 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     }
 
 
-def _is_ask(tool_name: object, all_input_fields: dict[str, object]) -> bool:
-    update_type = all_input_fields.get(UPDATE_TYPE_KEY)
-    all_untitled_fields = {each_key: each_field for each_key, each_field in all_input_fields.items() if each_key != TITLE_KEY}
-    return (
-        tool_name in ALL_QUESTION_TOOL_NAMES
-        or (isinstance(update_type, str) and update_type in ALL_ASKING_UPDATE_TYPES)
-        or asks_the_user(user_facing_text(all_untitled_fields))
-    )
-
-
 def unjudged_ask_reason(hook_input: str) -> str | None:
     """Return the refusal for a message that asks the user for something and has no verdict, once for each prompt.
 
@@ -157,28 +145,22 @@ def unjudged_ask_reason(hook_input: str) -> str | None:
         "Reply ready and I'll start its checks."  first ask since the newest prompt -> UNJUDGED_ASK_REASON
         the same or a reworded ask after that     -> None, the agent checked it
         "The fix is merged."                      -> None, nothing is asked
-
-    A prompt record with no ``uuid`` is told apart by its text.
     """
     try:
         all_hook_fields = json.loads(hook_input)
-        tool_input = all_hook_fields["tool_input"]
-        is_ask = bool(user_facing_text(tool_input)) and _is_ask(all_hook_fields["tool_name"], tool_input)
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        all_untitled_fields = {**all_hook_fields["tool_input"], TITLE_KEY: None}
+        is_ask = (
+            all_hook_fields["tool_name"] in ALL_QUESTION_TOOL_NAMES
+            or all_untitled_fields.get(UPDATE_TYPE_KEY) in ALL_ASKING_UPDATE_TYPES
+            or asks_the_user(user_facing_text(all_untitled_fields))
+        )
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
     if not is_ask:
         return None
-    replay = replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
-    prompt_digest = hashlib.sha256(replay.turn_prompt_text.encode(TEXT_ENCODING, errors="replace")).hexdigest()
-    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, replay.prompt_key or prompt_digest)
+    prompt_key = str(replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY)).prompt_count)
+    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, prompt_key)
     return UNJUDGED_ASK_REASON if is_first_ask is True else None
-
-
-def _unjudged_answer(hook_input: str, claim_reason: str | None) -> dict[str, object] | None:
-    ask_reason = unjudged_ask_reason(hook_input)
-    if ask_reason is not None:
-        return hook_answer(ask_reason, REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, UNJUDGED_ASK_CONTEXT))))
-    return hook_answer(None, REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, SELF_CHECK_REMINDER))))
 
 
 def main() -> None:
@@ -189,12 +171,9 @@ def main() -> None:
         sys.stdout.write(json.dumps(routed_answer))
         return
     claude_path = judge_executable()
-    if claude_path is None:
-        sys.stdout.write(json.dumps(_unjudged_answer(hook_input, None)))
-        return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
-            lambda each_prompt, each_check: model_answer(
+            lambda each_prompt, each_check: None if claude_path is None else model_answer(
                 [*judge_command(claude_path), *ALL_VERDICT_SCHEMA_FLAGS],
                 each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
                 JUDGE_TIMEOUT_SECONDS,
@@ -207,9 +186,10 @@ def main() -> None:
     ask_reason = _judged_reason(ASK_CHECK_NAME, ask_answer)
     claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
     if ask_answer is None or _verdict(ask_answer) is None:
-        answer = _unjudged_answer(hook_input, claim_reason)
-    else:
-        answer = hook_answer(ask_reason, claim_reason)
+        ask_reason = unjudged_ask_reason(hook_input)
+        agent_note = SELF_CHECK_REMINDER if ask_reason is None else UNJUDGED_ASK_CONTEXT
+        claim_reason = REASON_PARAGRAPH_SEPARATOR.join(filter(None, (claim_reason, agent_note)))
+    answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))
 

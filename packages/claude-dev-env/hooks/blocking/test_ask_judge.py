@@ -4,9 +4,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ask_judge import unjudged_ask_reason
 
 HOOK_PATH = Path(__file__).resolve().parent / "ask_judge.py"
 PACKAGE_ROOT = HOOK_PATH.parent.parent.parent
@@ -170,11 +175,20 @@ RELAYED_ASK = "Can I take PR 15430 out of draft to start its full checks and rev
 @pytest.mark.parametrize(
     ("ask_verdict", "signed_in"), [(PASS, "no"), ("usage limit", "yes")], ids=["signed out", "no verdict"]
 )
-@pytest.mark.parametrize("message_text", [MERGE_ASK, READY_ASK, RELAYED_ASK], ids=["merge", "ready", "relayed"])
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input"),
+    [
+        ("mcp__hearthbot__post_message", {"text": MERGE_ASK, "update_type": "result"}),
+        ("mcp__hearthbot__post_message", {"text": READY_ASK, "update_type": "result"}),
+        ("mcp__hearthbot__post_message", {"text": RELAYED_ASK}),
+        ("mcp__hearthbot__request_decision", {"question": "Base branch"}),
+    ],
+    ids=["merge", "ready", "relayed", "card"],
+)
 def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
-    tmp_path: Path, message_text: str, ask_verdict: str, signed_in: str
+    tmp_path: Path, tool_name: str, tool_input: dict[str, object], ask_verdict: str, signed_in: str
 ) -> None:
-    message = {"tool_name": "mcp__hearthbot__post_message", "tool_input": {"text": message_text, "update_type": "result"}}
+    message = {"tool_name": tool_name, "tool_input": tool_input}
     first = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
     resent = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
     assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -183,47 +197,67 @@ def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "tool_input", "is_denied"),
+    ("tool_input", "is_denied"),
     [
-        ("mcp__hearthbot__request_decision", {"question": "Merge it now?"}, True),
-        ("mcp__hearthbot__post_message", {"text": "PR 12 waits.", "update_type": "needs_you"}, True),
-        ("mcp__hearthbot__post_message", {"text": "PR 12 merged.", "update_type": "result"}, False),
-        ("mcp__hearthbot__post_message", {"text": "PR 12 merged.", "update_type": ["ready"]}, False),
-        ("mcp__hearthbot__post_message", {"text": "Ready to merge? \ud800"}, True),
-        ("mcp__hearthbot__post_message", {"text": "Is it OK to push the fix?"}, True),
-        ("mcp__hearthbot__post_message", {"text": "Approve PR 240 and I will merge it."}, True),
-        ("mcp__hearthbot__post_message", {"text": "Reply ready and I will start."}, True),
-        ("mcp__hearthbot__post_message", {"text": "Let me know if you want more."}, True),
-        ("mcp__hearthbot__post_message", {"text": "[Approve the pull request](https://example.com/1) and I will merge it."}, True),
-        ("mcp__hearthbot__post_message", {"text": "- [ ] Approve PR 240"}, True),
-        ("mcp__hearthbot__post_message", {"text": "Say yes and I'll merge it."}, True),
-        ("mcp__hearthbot__post_message", {"text": "PR 240 is open — reply ready and I start."}, True),
-        ("mcp__hearthbot__post_message", {"text": "Review PR 240 and merge it."}, True),
-        ("mcp__hearthbot__post_message", {"text": "[Merge it now?](https://example.com)"}, True),
-        ("mcp__hearthbot__post_message", {"text": "Your pick: \"Merge it?\""}, True),
-        ("mcp__hearthbot__post_message", {"text": "Merge it now?!"}, True),
-        ("mcp__hearthbot__post_message", {"text": "Which branch is the base?"}, True),
-        ("mcp__hearthbot__post_message", {"text": "I merged it after your approval on Monday."}, False),
-        ("mcp__hearthbot__post_message", {"text": "The logs tell me the cache was stale."}, False),
-        ("mcp__hearthbot__post_message", {"text": "**What changed?** The cache is keyed by head."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Why did it fail? The cache was stale."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Review found two bugs, both fixed."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Merge queue is green."}, False),
-        ("mcp__hearthbot__post_message", {"text": "I'll fix the two findings, then merge it."}, False),
-        ("mcp__hearthbot__post_message", {"text": "I'll push the fix, confirm the checks pass, and report back."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Reply posted on the review thread."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Working through it now:\n- Review the diff\n- Push the fix"}, False),
-        ("mcp__hearthbot__this_task", {"title": "Review the cache key change"}, False),
-        ("mcp__hearthbot__post_message", {"text": "Nothing for you to do."}, False),
-        ("mcp__hearthbot__post_message", {"text": "Nothing needs you right now."}, False),
-        ("mcp__hearthbot__post_message", {"text": "The label reads `needs you`."}, False),
+        ({"text": "PR 12 waits.", "update_type": "needs_you"}, True),
+        ({"text": "PR 12 merged.", "update_type": "result"}, False),
+        ({"text": "PR 12 merged.", "update_type": ["ready"]}, False),
+        ({"title": "Review the cache key change"}, False),
+        *(
+            ({"text": each_ask}, True)
+            for each_ask in (
+                "Ready to merge? \ud800",
+                "Is it OK to push the fix?",
+                "Approve PR 240 and I will merge it.",
+                "Reply ready and I will start.",
+                "Let me know if you want more.",
+                "[Approve the pull request](https://example.com/1) and I will merge it.",
+                "- [ ] Approve PR 240",
+                "Say yes and I'll merge it.",
+                "PR 240 is open — reply ready and I start.",
+                "Review PR 240 and merge it.",
+                "The fix is in version 2. Merge it.",
+                "[Merge it now?](https://example.com)",
+                'Your pick: "Merge it?"',
+                "Merge it now?!",
+                "Which branch is the base?",
+                "Which branch is the base?\n\nBoth checks are green.",
+                "Two are open.\n\n**Which branch should be the base?**",
+                "Which base, main or dev? I lean to main.",
+                "Ready for your review.",
+                "Your approval is needed.",
+                "You can merge it now.",
+            )
+        ),
+        *(
+            ({"text": each_report}, False)
+            for each_report in (
+                "I merged it after your approval on Monday.",
+                "The logs tell me the cache was stale.",
+                "**What changed?** The cache is keyed by head.",
+                "**What changed?**\n\nThe cache is keyed by head.",
+                "Why did it fail? The cache was stale.",
+                "Review found two bugs, both fixed.",
+                "Merge queue is green.",
+                "I'll fix the two findings, then merge it.",
+                "I'll push the fix, confirm the checks pass, and report back.",
+                "Reply posted on the review thread.",
+                "Working through it now:\n- Review the diff\n- Push the fix",
+                "Plan:\n1. Review the diff\n2. Push the fix",
+                "Next: review the diff, then push.",
+                "Nothing for you to do.",
+                "Nothing needs you right now.",
+                "The label reads `needs you`.",
+            )
+        ),
     ],
 )
-def test_without_a_judge_only_a_message_that_asks_is_denied(
-    tmp_path: Path, tool_name: str, tool_input: dict[str, object], is_denied: bool
+def test_without_a_judge_only_a_message_that_asks_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool_input: dict[str, object], is_denied: bool
 ) -> None:
-    printed = _run_hook(tmp_path, PASS, PASS, "no", tool_name=tool_name, tool_input=tool_input, session_id="s1")
-    assert ("permissionDecision" in json.loads(printed)["hookSpecificOutput"]) is is_denied
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    hook_fields = {"tool_name": "mcp__hearthbot__post_message", "tool_input": tool_input, "session_id": "s1"}
+    assert (unjudged_ask_reason(json.dumps(hook_fields)) is not None) is is_denied
 
 
 def _prompt_record(prompt_uuid: str, prompt_text: str) -> str:
