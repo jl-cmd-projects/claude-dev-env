@@ -345,6 +345,24 @@ _SCRIPTS = {
         checkout feat/second
         merge --no-edit main =>
         high.py 300 high => adds 300 functional lines""",
+    "a backup of the pushed branch is no branch below": """
+        high.py 300 high -> No agent
+        pass 2 none ->
+        push origin HEAD:refs/heads/feat/work HEAD:refs/heads/feat/backup
+        high.py 390 high -> grown from 302 to 392 lines""",
+    "an older pass is measured against the lower branch it contains": """
+        low.py 900 low -> No agent
+        pass 2 none ->
+        push origin HEAD:refs/heads/feat/low
+        checkout -b feat/upper
+        high.py 310 high -> No agent
+        pass 10 none ->
+        checkout feat/work
+        low.py 700 low ->
+        push origin HEAD:refs/heads/feat/low
+        checkout feat/upper
+        merge --no-edit feat/work ->
+        high.py 390 high -> grown from 318 to 398 lines""",
     "a typed pass line needs an agent and three longer passes end": """
         commit --amend -m write -m "Lean-pass: GONE 800 none"
         push origin HEAD:refs/heads/claude/cloud-ci-x

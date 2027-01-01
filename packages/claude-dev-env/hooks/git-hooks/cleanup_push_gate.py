@@ -386,16 +386,22 @@ def _lean_branch_below(
 ) -> str:
     """Return the tip of the newest other remote branch this one is stacked on, or an empty string.
 
-    That branch has to meet the lean rule itself. Its lines count in full when it does not.
+    That branch has to meet the lean rule itself. Its lines count in full when it does not. Another name for the
+    pushed branch's own remote tip is a backup, so it is no branch below.
     """
     query = [*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--no-merged={base_tip}", "refs/remotes"]
     _, listed = _run_git(repo_dir, query, all_git_prefix)
     branch_by_tip: dict[str, str] = {}
+    own_tips = {commit_sha}
     for each_tip, each_ref in map(str.split, listed.splitlines()):
         branch = each_ref.split("/", 3)[-1]
         is_skipped = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{branch}".startswith(ALL_SKIP_REF_PREFIXES)
-        if each_tip != commit_sha and branch != pushed_branch and not is_skipped:
+        if branch == pushed_branch:
+            own_tips.add(each_tip)
+        elif not is_skipped:
             branch_by_tip[each_tip] = branch
+    for each_own in own_tips:
+        branch_by_tip.pop(each_own, None)
     if not branch_by_tip:
         return ""
     _, tip = _run_git(repo_dir, ["rev-list", "--topo-order", "--max-count=1", *branch_by_tip], all_git_prefix)
@@ -419,11 +425,13 @@ def _evaluate_against_base(
     def outstanding_lines(commit: str) -> list[tuple[str, str]]:
         """Return the lines that merging a commit adds to the base, or to the base with the branch below merged in.
 
+        An older commit is measured against the part of the branch below that it contains.
         A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so each
         of those files counts by the branch's own diff when it is shorter.
         """
         tree, *all_conflicts = merge_into_base(commit)
-        before = merge_into_base(branch_below)[0] if branch_below else base_tip
+        contained = ask_git(["merge-base", branch_below, commit], all_fine_codes=(0, 1)) if branch_below else ""
+        before = merge_into_base(contained)[0] if contained else base_tip
         all_added = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, before, tree]))
         if not all_conflicts:
             return all_added
