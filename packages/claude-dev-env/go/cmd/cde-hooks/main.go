@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,6 +163,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 				envMap[k] = v
 			}
 		}
+		envMap[daemon.CallerPIDEnvVar] = strconv.Itoa(os.Getpid())
 		req := daemon.Request{
 			Runtime:   rtName,
 			Event:     eventName,

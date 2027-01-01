@@ -17,6 +17,8 @@ import (
 	"time"
 )
 
+const CallerPIDEnvVar = "CDE_HOOKS_CALLER_PID"
+
 type Request struct {
 	Token     string            `json:"token,omitempty"`
 	Action    string            `json:"action,omitempty"`

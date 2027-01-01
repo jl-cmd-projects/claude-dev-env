@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import ctypes
 
+HOOK_DAEMON_PROGRAM_PREFIX: str = "cde-hooks"
+HOOK_DAEMON_SERVE_WORD: str = "serve"
+HOOK_DAEMON_CALL_WORD: str = "call"
+CALLER_PROCESS_VARIABLE: str = "CDE_HOOKS_CALLER_PID"
 PROCESS_LIST_CLASS: int = 5
 LIST_BUFFER_BYTES: int = 1_048_576
 MAXIMUM_LIST_BYTES: int = 67_108_864
