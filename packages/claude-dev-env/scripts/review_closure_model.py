@@ -38,7 +38,8 @@ has arrives as a review thread or a new comment, so its edit alone reopens
 nothing. A bot notice carries a skip note, a pointer to an updated summary, a
 verdict mirror, a description of the change, a placeholder posted while the bot
 reviews, a note that a trial ends soon, or a review that found nothing, and
-never a finding, so it waits on nobody. A restack note, posted when the
+never a finding, so it waits on nobody. The one comment that lists a review's
+late notes needs no reply, so it waits on nobody either. A restack note, posted when the
 automatic restack after a base merge failed, is a notice once the pull request
 targets the default branch. While the base is another branch, it waits on the
 driver.
