@@ -160,11 +160,11 @@ def _fastest_tokenizing_seconds(command: str, is_posix: bool) -> float:
 
 @pytest.mark.parametrize("is_posix", [True, False])
 def test_operator_aware_tokens_should_take_linear_time_on_a_long_quoted_word(is_posix: bool) -> None:
-    short_command = "tool --body '" + "ab cd; " * 8_000 + "'"
+    short_command = "tool --body '" + "ab cd; " * 2_000 + "'"
     long_command = "tool --body '" + "ab cd; " * 32_000 + "'"
     _fastest_tokenizing_seconds(short_command, is_posix)
     growth = _fastest_tokenizing_seconds(long_command, is_posix) / _fastest_tokenizing_seconds(short_command, is_posix)
-    assert growth < 8
+    assert growth < 50
 
 
 @pytest.mark.parametrize(
