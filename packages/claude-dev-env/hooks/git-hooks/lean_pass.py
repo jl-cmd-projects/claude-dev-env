@@ -75,8 +75,8 @@ def missing_pass_reason(all_passes: list[tuple[str, ...]], count_lines: Callable
 
 
 def due_speed_step(all_passes: list[tuple[str, ...]], current: int) -> dict[str, object]:
-    """Return the slow seconds and the lines a speed step may add, or nothing when it is fast or one ran."""
+    """Return the slow seconds and the lines a speed step may add, or nothing when it is fast, one ran, or all lines merged."""
     seconds = all_passes[-1][4] if all_passes else ""
-    if float(seconds or 0) <= lean.SLOW_COMMAND_SECONDS or any(each_pass[5] for each_pass in all_passes):
+    if not current or float(seconds or 0) <= lean.SLOW_COMMAND_SECONDS or any(each_pass[5] for each_pass in all_passes):
         return {}
     return {"seconds": seconds, "allowance": int(_growth_limit(current) - current)}

@@ -230,6 +230,14 @@ _SCRIPTS = {
         pass 590 3/3 ->
         feature.py 900 -> grown from 590 to 900
         pass 890 3/3 ->""",
+    "a slow command that already merged asks for no speed step": """
+        feature.py 300 -> No agent
+        pass 290 9/8 -> Speed step
+        checkout main
+        merge --squash feat/work
+        commit -m squashed
+        push --no-verify origin main
+        checkout feat/work ->""",
     "a finished attempt does not vouch for another from the same start": """
         feature.py 300 => Give it this prompt
         pass 290 none ->
