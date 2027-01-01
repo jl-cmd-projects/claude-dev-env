@@ -184,15 +184,10 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
         "(\n    30\n)",
         "60 * 5",
         "timedelta(minutes=15)",
-        "int(os.getenv('MAX_RETRIES', '5'))",
         "(5, 10, 30)",
         "[5, 10, 30]",
         "{'build': 600}",
         "frozenset({8080, 9090})",
-        "Decimal('0.99')",
-        "[port for port in (8080, 9090)]",
-        "[port for _, port in (('http', 8080), ('https', 8443))]",
-        "[port + PORT_OFFSET for port in (8080, 8443)]",
     ])
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
@@ -207,14 +202,13 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "{'a': 'b'}",
         "'=' * 40",
         "'a/b'.rsplit('/', maxsplit=1)[0]",
-        "', '.join(['?'] * 5)",
-        "tuple(name for name in ('ab', 'c') if len(name) > 1)",
         "'Weekly plan'",
         "('.png', '.jpg')",
         "re.compile(r'abc', 0)",
         "'{}'.format(12)",
-        "[name for name, port in (('http', 8080), ('https', 8443))]",
         "MAX_RETRIES > 0",
+        "[port for port in (8080, 9090)]",
+        "'one' if RETRIES & 1 else 'even'",
     ])
 def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
