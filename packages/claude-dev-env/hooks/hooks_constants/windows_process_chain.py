@@ -168,9 +168,10 @@ def read_programs_above() -> list[RunningProgram]:
     all_listed = _all_listed()
     caller_text = os.environ.get(CALLER_PROCESS_VARIABLE, "")
     caller_id = int(caller_text) if caller_text.isdecimal() else 0
-    current = all_listed.get(os.getpid())
+    gate = all_listed.get(os.getpid())
+    current = gate
     all_programs: list[RunningProgram] = []
-    while current is not None and current.parent_id:
+    while gate is not None and current is not None and current.parent_id:
         process_id = current.parent_id
         parent = all_listed.get(process_id)
         if parent is None or parent.started > current.started:
@@ -182,8 +183,12 @@ def read_programs_above() -> list[RunningProgram]:
         current = parent
         if caller_id and _is_hook_program(parent, all_arguments, ALL_DAEMON_WORDS):
             current = all_listed.get(caller_id)
-            if current is None or not _is_hook_program(
-                current, _path_and_arguments(caller_id)[1], ALL_CLAUDE_CALL_WORDS
+            if (
+                current is None
+                or current.started > gate.started
+                or not _is_hook_program(
+                    current, _path_and_arguments(caller_id)[1], ALL_CLAUDE_CALL_WORDS
+                )
             ):
                 break
             caller_id = 0
