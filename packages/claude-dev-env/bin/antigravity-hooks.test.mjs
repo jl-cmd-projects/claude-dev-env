@@ -37,7 +37,7 @@ test('buildAntigravityHookEntry emits daemon call commands when useDaemon is ena
     });
     assert.equal(entry.SessionStart[0].command, "'/managed/hooks/cde-hooks' call antigravity SessionStart --scope global --config-dir '/managed'");
     assert.equal(entry.PreInvocation[0].command, "'/managed/hooks/cde-hooks' call antigravity PreInvocation --scope global --config-dir '/managed'");
-    assert.equal(entry.PreToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PreToolUse --scope global --config-dir '/managed'");
+    assert.equal(entry.PreToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PreToolUse --scope all --config-dir '/managed'");
     assert.equal(entry.PostToolUse[0].hooks[0].command, "'/managed/hooks/cde-hooks' call antigravity PostToolUse --scope global --config-dir '/managed'");
     assert.equal(entry.Stop[0].command, "'/managed/hooks/cde-hooks' call antigravity Stop --scope global --config-dir '/managed'");
 
@@ -75,7 +75,7 @@ test('writeAntigravityHooks writes managed entry, preserves user entries, and re
         assert.equal(parsed['claude-dev-env'].Stop.length, 1);
         assert.match(
             parsed['claude-dev-env'].PreToolUse[0].hooks[0].command,
-            /antigravity_hook_bridge\.py['"]? --event PreToolUse --scope global/,
+            /antigravity_hook_bridge\.py['"]? --event PreToolUse --scope all/,
         );
 
         const secondPath = writeAntigravityHooks({
