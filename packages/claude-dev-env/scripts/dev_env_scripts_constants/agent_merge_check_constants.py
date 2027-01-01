@@ -62,7 +62,6 @@ CHECK_RUN_CONCLUSION_KEY = "conclusion"
 CHECK_RUN_COMPLETED_STATUS = "completed"
 ALL_PASSING_CHECK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 WORKFLOW_RUNS_KEY = "workflow_runs"
-ALL_UNSTARTED_RUN_CONCLUSIONS = frozenset({"action_required", "startup_failure"})
 STATUSES_KEY = "statuses"
 STATUS_STATE_KEY = "state"
 SUCCESS_STATUS_STATE = "success"
@@ -126,9 +125,8 @@ UNSTABLE_CHECKS_HOLD_TEMPLATE = (
     "and push."
 )
 WORKFLOW_RUNS_HOLD_TEMPLATE = (
-    "A workflow run on this head has not reported its checks: {runs}. Wait "
-    "for a run that is waiting or running, approve one that needs approval, "
-    "and repair the workflow file behind a startup failure."
+    "A workflow run on this head has not finished: {runs}. Wait for it, "
+    "then run this check again."
 )
 REQUIRED_CHECK_STATE_TEMPLATE = "{context} ({state})"
 REQUIRED_CHECK_SEPARATOR = ", "

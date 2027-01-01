@@ -40,7 +40,6 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     ALL_RESOLVED_KEYS,
     ALL_THREAD_NODE_KEYS,
     ALL_TOKEN_ENVIRONMENT_VARIABLES,
-    ALL_UNSTARTED_RUN_CONCLUSIONS,
     AUTHORIZATION_HEADER,
     BASE_KEY,
     BEARER_PREFIX,
@@ -709,10 +708,10 @@ def read_unstable_checks(
     return unmet_newest_checks(all_check_runs, all_statuses)
 
 
-def read_unreported_runs_hold(
+def read_waiting_runs_hold(
     slug: str, all_pull_request_fields: Mapping[str, object], token: str
 ) -> str | None:
-    """Return the hold for workflow runs that have yet to report their checks.
+    """Return the hold for workflow runs that have not finished.
 
     GitHub calls a head ``clean`` while a run waits in line, because the run
     posts its first check only once it starts.
@@ -723,9 +722,8 @@ def read_unreported_runs_hold(
         token: The GitHub token the requests authenticate with.
 
     Returns:
-        The reason naming each run on the head that is unfinished, or that
-        ended before any job started. None when every run has reported, so
-        the checks decide.
+        The reason naming each unfinished run on the head. None when every
+        run has finished, so the checks decide.
 
     Raises:
         MergeCheckError: A read failed, or answered with another shape.
@@ -734,21 +732,16 @@ def read_unreported_runs_hold(
     all_runs = _read_every_page(
         WORKFLOW_RUNS_ENDPOINT_TEMPLATE, slug, head_sha, token, WORKFLOW_RUNS_KEY
     )
-    all_unreported_runs = [
-        REQUIRED_CHECK_STATE_TEMPLATE.format(
-            context=each_run.get(CHECK_RUN_NAME_KEY), state=_check_run_state(each_run)
-        )
+    all_waiting_runs = [
+        str(each_run.get(CHECK_RUN_NAME_KEY))
         for each_run in all_runs
         if isinstance(each_run, Mapping)
-        and (
-            each_run.get(CHECK_RUN_STATUS_KEY) != CHECK_RUN_COMPLETED_STATUS
-            or each_run.get(CHECK_RUN_CONCLUSION_KEY) in ALL_UNSTARTED_RUN_CONCLUSIONS
-        )
+        and each_run.get(CHECK_RUN_STATUS_KEY) != CHECK_RUN_COMPLETED_STATUS
     ]
-    if not all_unreported_runs:
+    if not all_waiting_runs:
         return None
     return WORKFLOW_RUNS_HOLD_TEMPLATE.format(
-        runs=REQUIRED_CHECK_SEPARATOR.join(all_unreported_runs)
+        runs=REQUIRED_CHECK_SEPARATOR.join(all_waiting_runs)
     )
 
 
@@ -1149,6 +1142,9 @@ def main(all_arguments: Sequence[str]) -> int:
         all_pull_request_fields = read_settled_pull_request(
             parsed.slug, parsed.number, token, time.sleep
         )
+        waiting_runs_hold = read_waiting_runs_hold(
+            parsed.slug, all_pull_request_fields, token
+        )
         unresolved_thread_count = read_unresolved_thread_count(
             parsed.slug, parsed.number, token
         )
@@ -1185,13 +1181,7 @@ def main(all_arguments: Sequence[str]) -> int:
         is_ejected_from_merge_queue,
         all_unstable_checks,
     )
-    try:
-        reason = reason or read_unreported_runs_hold(
-            parsed.slug, all_pull_request_fields, token
-        )
-    except MergeCheckError as failure:
-        print(failure, file=sys.stderr)
-        return ERROR_EXIT_CODE
+    reason = reason or waiting_runs_hold
     print(verdict_line(parsed.slug, all_pull_request_fields, reason))
     return HOLD_EXIT_CODE if reason else MERGE_EXIT_CODE
 

@@ -282,7 +282,7 @@ def test_a_ready_pull_request_exits_zero(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(agent_merge_check.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(
         agent_merge_check,
-        "read_unreported_runs_hold",
+        "read_waiting_runs_hold",
         lambda slug, all_pull_request_fields, token: None,
     )
     monkeypatch.setattr(
@@ -309,6 +309,11 @@ def test_a_held_pull_request_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:
         agent_merge_check,
         "read_pull_request",
         lambda slug, number, token: _pull_request(mergeable_state="behind"),
+    )
+    monkeypatch.setattr(
+        agent_merge_check,
+        "read_waiting_runs_hold",
+        lambda slug, all_pull_request_fields, token: None,
     )
     monkeypatch.setattr(
         agent_merge_check,
@@ -1313,33 +1318,22 @@ def _run_clean_main(monkeypatch: pytest.MonkeyPatch, answer: object) -> int:
     return agent_merge_check.main(["jl-cmd/claude-dev-env", "1442"])
 
 
-@pytest.mark.parametrize(
-    ("status", "conclusion", "shown_state"),
-    [
-        ("pending", None, "pending"),
-        ("queued", None, "pending"),
-        ("in_progress", None, "pending"),
-        ("completed", "startup_failure", "startup_failure"),
-        ("completed", "action_required", "action_required"),
-    ],
-)
-def test_a_clean_head_holds_for_a_run_that_has_not_reported(
+@pytest.mark.parametrize("status", ["pending", "queued", "in_progress"])
+def test_a_clean_head_holds_for_a_run_that_has_not_finished(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     status: str,
-    conclusion: str | None,
-    shown_state: str,
 ) -> None:
     all_finished_runs = [_workflow_run("completed", "success")] * 100
-    all_runs = [*all_finished_runs, _workflow_run(status, conclusion)]
+    all_runs = [*all_finished_runs, _workflow_run(status, None)]
     exit_code = _run_clean_main(monkeypatch, _clean_answers_with_runs(all_runs))
     line = capsys.readouterr().out
     assert exit_code == 1
     assert line.startswith(HOLD_VERDICT_LABEL)
-    assert f"Tests ({shown_state})" in line
+    assert "has not finished: Tests." in line
 
 
-@pytest.mark.parametrize("conclusion", ["success", "skipped", "cancelled", "failure"])
+@pytest.mark.parametrize("conclusion", ["success", "cancelled", "startup_failure"])
 def test_a_finished_run_leaves_the_verdict_to_its_checks(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1358,7 +1352,7 @@ def test_a_head_with_no_workflow_run_has_nothing_to_wait_for(
         agent_merge_check, "_request_json", _clean_answers_with_runs([])
     )
     assert (
-        agent_merge_check.read_unreported_runs_hold(
+        agent_merge_check.read_waiting_runs_hold(
             "jl-cmd/claude-dev-env", QUEUED_PULL_REQUEST, "token"
         )
         is None
