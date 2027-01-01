@@ -393,16 +393,17 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 }
 
 func TestIsManagedAntigravityBridgeArgs(t *testing.T) {
-	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "global", "--claude-home", "/home/.claude"}) {
+	claudeHome := filepath.Join(t.TempDir(), ".claude")
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "global", "--claude-home", claudeHome}) {
 		t.Fatalf("expected --scope global to match")
 	}
-	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "all", "--claude-home", "/home/.claude"}) {
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "all", "--claude-home", claudeHome}) {
 		t.Fatalf("expected --scope all to match")
 	}
 	for _, rejected := range [][]string{
-		{"--event", "PreToolUse", "--scope", "workspace", "--claude-home", "/home/.claude"},
-		{"--event", "PostToolUse", "--scope", "all", "--claude-home", "/home/.claude"},
-		{"--event", "PreToolUse", "--scope", "all", "--other", "/home/.claude"},
+		{"--event", "PreToolUse", "--scope", "workspace", "--claude-home", claudeHome},
+		{"--event", "PostToolUse", "--scope", "all", "--claude-home", claudeHome},
+		{"--event", "PreToolUse", "--scope", "all", "--other", claudeHome},
 		{"--event", "PreToolUse", "--scope", "all", "--claude-home"},
 	} {
 		if isManagedAntigravityBridgeArgs(rejected) {
