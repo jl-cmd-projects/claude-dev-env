@@ -87,7 +87,7 @@ Test command: <the command that runs this change's tests here>
 2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
 3. Run the main command, compare its output with the saved one, and time it. Keep a change only when the output is the same and it is faster. Undo it otherwise. Profile again while there is time.
 4. In one message, run the test command, the formatter, the linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
-Add {allowance} functional lines or fewer, because more would call for another lean pass.
+Add {allowance} functional lines or fewer, counting ten words and symbols as a line where lines are long, because more would call for another lean pass.
 At {last_minute} minutes, stop: restore what is unfinished, and commit what passes.
 Suggested route: the four steps above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.

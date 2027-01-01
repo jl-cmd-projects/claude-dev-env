@@ -56,15 +56,15 @@ def missing_pass_reason(all_passes: list[tuple[str, ...]], count_lines: Callable
     after = count_lines(pass_commit)
     if is_large and current > growth_limit(after):
         return f"It has grown from {after} to {current} lines since the last lean pass."
-    recent_passes = all_passes[-lean.PASS_LIMIT :]
-    is_limit_reached = len(recent_passes) == lean.PASS_LIMIT and all(
+    lean_positions = [position for position, each_pass in enumerate(all_passes) if not each_pass[5]][-lean.PASS_LIMIT :]
+    is_limit_reached = len(lean_positions) == lean.PASS_LIMIT and all(
         following[0] == each[0] or count_lines(following[1], following[2]) <= growth_limit(count_lines(each[0]))
-        for each, following in itertools.pairwise(recent_passes)
+        for each, following in itertools.pairwise(all_passes[lean_positions[0] :])
     )
     before = count_lines(start_commit, typed_lines)
     if after > growth_limit(before) and (speed_word or not is_limit_reached):
         return f"The last lean pass made it longer, from {before} to {after} lines."
-    if is_limit_reached or after <= lean.GROWTH_ALLOWANCE_LINES:
+    if speed_word or is_limit_reached or after <= lean.GROWTH_ALLOWANCE_LINES:
         return ""
     if before - after >= before * lean.WORTHWHILE_SHARE:
         return f"The last lean pass took it from {before} to {after} lines, so there is more to cut."
