@@ -315,7 +315,13 @@ func TestDirectWindowsExeLaunchWithoutBash(t *testing.T) {
 	if v["decision"] != "deny" || !strings.Contains(strOrEmpty(v["reason"]), "denied") {
 		t.Fatalf("got %+v", v)
 	}
-	for cmd, want := range map[string]bool{`"` + py + `" "` + gate + `"`: 1 == 1, `"` + py + `" "$HOME/x"`: false, `"` + py + `" "a\"`: false} {
+	for cmd, want := range map[string]bool{
+		`"` + py + `" "` + gate + `"`:                            true,
+		`"` + py + `" "C:\Temp\SHORT~1\deny.py"`:                 true,
+		`"C:\Temp\SHORT~1\python.exe" "C:\Temp\SHORT~1\deny.py"`: true,
+		`"` + py + `" "$HOME/x"`:                                 false,
+		`"` + py + `" "a\"`:                                      false,
+	} {
 		if got := windowsDirectExePattern.MatchString(cmd); got != want {
 			t.Fatalf("match %q = %v, want %v", cmd, got, want)
 		}

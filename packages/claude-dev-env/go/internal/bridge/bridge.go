@@ -505,7 +505,7 @@ func isDaemonHookCommand(command string) bool {
 }
 
 var (
-	windowsDirectExePattern = regexp.MustCompile(`(?i)^(?:[A-Za-z]:[/\\][-\w./\\]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")(?:[ \t]+(?:[-\w./:=]+|"[-\w ./\\:=]*[-\w ./:=]"))*$`)
+	windowsDirectExePattern = regexp.MustCompile(`(?i)^(?:[A-Za-z]:[/\\][-\w.~/\\]+\.exe|"[A-Za-z]:[/\\][-\w.~ /\\]+\.exe")(?:[ \t]+(?:[-\w./:=]+|"[-\w.~ /\\:=]*[-\w.~ /:=]"))*$`)
 	windowsArgTokenPattern  = regexp.MustCompile(`"([^"]*)"|(\S+)`)
 )
 
