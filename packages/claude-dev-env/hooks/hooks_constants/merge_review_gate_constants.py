@@ -332,6 +332,9 @@ FINDINGS_COMMENT_LINK_PATTERN = re.compile(
 )
 FINDINGS_COMMENT_API_PATH_TEMPLATE = "repos/{owner}/{repo}/issues/comments/{comment}"
 FINDINGS_COMMENT_NOTICE = "need no reply"
+FINDINGS_COMMENT_HEAD_PATTERN = re.compile(
+    r"^Reviewed commit: `?(?P<head>[0-9a-f]{40})`?[ \t]*\r?$", re.IGNORECASE | re.MULTILINE
+)
 RULING_PATH_SEGMENT = r"(?!\.{1,2}(?![^\x00-\x1f:,/\\]))[^\x00-\x1f:,/\\]+"
 RULING_REFERENCE_PATTERN = re.compile(
     r"(?P<path>" + RULING_PATH_SEGMENT + r"(?:/" + RULING_PATH_SEGMENT + r")*):(?P<line>[1-9]\d*)"
@@ -518,7 +521,8 @@ FOLLOW_UP_STEP_TEMPLATE = (
 COMMENT_STEP = (
     "fix here a security finding and any finding the repository's own rules keep in the pull "
     "request, list every other finding in one conversation comment that "
-    "names this head in full and says the notes need no reply, push no fix for those, and "
+    "has the line `Reviewed commit: <this head in full>` and says the notes need no reply, "
+    "push no fix for those, and "
     "record this pass again with "
     "--filed <link to that comment>"
 )

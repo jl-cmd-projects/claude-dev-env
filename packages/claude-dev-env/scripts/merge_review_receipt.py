@@ -132,6 +132,7 @@ from hooks_constants.merge_review_gate_constants import (
     FILED_ISSUE_PAGE_KEY,
     FILED_ISSUE_PULL_REQUEST_KEY,
     FINDINGS_COMMENT_API_PATH_TEMPLATE,
+    FINDINGS_COMMENT_HEAD_PATTERN,
     FINDINGS_COMMENT_LINK_PATTERN,
     FINDINGS_COMMENT_NOTICE,
     FOLLOW_UP_STEP_TEMPLATE,
@@ -1486,7 +1487,8 @@ def _checked_filed_link(
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
-            else f" that names commit {parsed.head} in full and says the notes {FINDINGS_COMMENT_NOTICE}"
+            else f" that has the line `Reviewed commit: <full commit>` for {parsed.head} and says the "
+            f"notes {FINDINGS_COMMENT_NOTICE}"
         )
         parser.error(
             f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: "
@@ -1502,14 +1504,16 @@ def _is_served_filing(
 
     GitHub must give the same page in this same repository. A follow-up pull
     request must be open or merged, and its body must name the parent. A
-    findings comment must name the reviewed head and say it needs no reply::
+    findings comment must say it needs no reply, and its first ``Reviewed commit:``
+    line must give the reviewed head in full::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
-        comment names the head, "need no reply"           -> served
-        comment names the head, no such notice            -> not served
-        comment names an older commit                     -> not served
+        "Reviewed commit:" line, "need no reply"          -> served
+        same line, no such notice                         -> not served
+        line gives an older or a shortened commit         -> not served
+        head appears only in a finding's text             -> not served
         number 40 is an issue                             -> not served
         GitHub answers with acme/elsewhere, or not at all -> not served
 
@@ -1556,8 +1560,13 @@ def _is_served_filing(
 def _is_findings_comment_on_head(served_comment: object, head: str) -> bool:
     if not isinstance(served_comment, dict):
         return False
-    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "").casefold()
-    return head.casefold() in comment_body and FINDINGS_COMMENT_NOTICE in comment_body
+    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "")
+    head_match = FINDINGS_COMMENT_HEAD_PATTERN.search(comment_body)
+    return (
+        head_match is not None
+        and head_match["head"].casefold().startswith(head.casefold())
+        and FINDINGS_COMMENT_NOTICE in comment_body.casefold()
+    )
 
 
 def _is_page_of(served_page: object, link: str) -> bool:

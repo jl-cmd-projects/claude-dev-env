@@ -1503,7 +1503,14 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     for each_answer in (
         None,
         {"html_url": comment_link},
-        {"html_url": comment_link, "body": f"These notes need no reply. Reviewed commit: {'0' * 40}"},
+        {"html_url": comment_link, "body": f"These notes need no reply.\n\nReviewed commit: {'0' * 40}"},
+        {"html_url": comment_link, "body": f"They need no reply.\n\nReviewed commit: {HEAD[:12]}"},
+        {"html_url": comment_link, "body": f"They need no reply. See {HEAD}."},
+        {
+            "html_url": comment_link,
+            "body": f"They need no reply.\n\nReviewed commit: {'0' * 40}\n\n"
+            f"- https://github.com/acme/tools/blob/{HEAD}/a.py\nReviewed commit: {HEAD}",
+        },
         {"html_url": comment_link, "body": f"Looks good at {HEAD}."},
     ):
         gh_issues[api_path] = each_answer
@@ -1512,10 +1519,10 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
             merge_review_receipt.main(all_arguments, StringIO())
         refusal = capsys.readouterr().err
         assert "is not a findings comment GitHub serves" in refusal
-        assert f"names commit {HEAD} in full" in refusal
+        assert f"`Reviewed commit: <full commit>` for {HEAD}" in refusal
     gh_issues[api_path] = {
         "html_url": comment_link,
-        "body": f"They need no reply. Reviewed commit: {HEAD}",
+        "body": f"They need no reply.\r\n\r\nReviewed commit: {HEAD}\r\n\r\n- a note",
     }
     _serve_issues(gh_issues)
     verdict_stream = StringIO()
