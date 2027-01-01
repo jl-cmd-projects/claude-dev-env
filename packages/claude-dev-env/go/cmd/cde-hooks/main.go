@@ -231,7 +231,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		}
 		if args[1] == "antigravity-bridge" {
 			bridgeArgs := args[4:]
-			if len(bridgeArgs) == 6 && slices.Equal(bridgeArgs[:5], []string{"--event", "PreToolUse", "--scope", bridge.ScopeGlobal, "--claude-home"}) {
+			if isManagedAntigravityBridgeArgs(bridgeArgs) {
 				if verdict, dispatched := bridge.TryManagedPreToolUse(bridgeArgs[5], payload); dispatched {
 					_ = json.NewEncoder(stdout).Encode(verdict)
 					return 0
@@ -800,4 +800,11 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		}
 	}
 	return nil, false
+}
+
+func isManagedAntigravityBridgeArgs(bridgeArgs []string) bool {
+	return len(bridgeArgs) == 6 &&
+		slices.Equal(bridgeArgs[:3], []string{"--event", "PreToolUse", "--scope"}) &&
+		(bridgeArgs[3] == bridge.ScopeGlobal || bridgeArgs[3] == bridge.ScopeAll) &&
+		bridgeArgs[4] == "--claude-home"
 }
