@@ -387,14 +387,14 @@ def _lean_branch_below(
     """Return the tip of the newest other remote branch this one is stacked on, or an empty string.
 
     That branch has to meet the lean rule itself. Its lines count in full when it does not. Another name for the
-    pushed branch's own remote tip is a backup, so it is no branch below. Neither is a side branch merged in, which
-    lacks the first commit of this one.
+    pushed branch's own remote tip is a backup, so it is no branch below. A branch reached only through a merge can
+    be a side branch, so it also needs a lean pass of its own.
     """
     ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
-    first_commit = ask_git(["rev-list", "--first-parent", f"{base_tip}..{commit_sha}"]).rpartition("\n")[2]
-    if not first_commit:
+    all_own_commits = ask_git(["rev-list", "--first-parent", f"{base_tip}..{commit_sha}"]).split()
+    if not all_own_commits:
         return ""
-    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--contains={first_commit}", "refs/remotes"])
+    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--contains={all_own_commits[-1]}", "refs/remotes"])
     branch_by_tip: dict[str, str] = {}
     own_tips = {commit_sha}
     for each_tip, each_ref in map(str.split, listed.splitlines()):
@@ -402,7 +402,7 @@ def _lean_branch_below(
         is_skipped = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{branch}".startswith(ALL_SKIP_REF_PREFIXES)
         if branch == pushed_branch:
             own_tips.add(each_tip)
-        elif not is_skipped:
+        elif not is_skipped and (each_tip in all_own_commits or trusted_passes(ask_git, base_tip, each_tip)):
             branch_by_tip[each_tip] = branch
     for each_own in own_tips:
         branch_by_tip.pop(each_own, None)

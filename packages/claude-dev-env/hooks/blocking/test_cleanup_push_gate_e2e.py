@@ -369,7 +369,13 @@ _SCRIPTS = {
         side.py 95 side
         push origin HEAD:refs/heads/feat/side
         checkout feat/work
-        merge --no-edit feat/side => add 187 functional lines""",
+        merge --no-edit feat/side => add 187 functional lines
+        checkout -b feat/fork
+        fork.py 5 fork
+        push origin HEAD:refs/heads/feat/fork
+        checkout feat/work
+        late.py 3 late
+        merge --no-edit feat/fork => add 195 functional lines""",
     "a typed pass line needs an agent and three longer passes end": """
         commit --amend -m write -m "Lean-pass: GONE 800 none"
         push origin HEAD:refs/heads/claude/cloud-ci-x
