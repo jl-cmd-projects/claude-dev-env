@@ -184,6 +184,19 @@ def test_a_finished_attempt_does_not_vouch_for_another_from_the_same_start(repo_
     assert not _lean_refusal(repo_dir, tmp_path)
 
 
+def test_packing_lines_together_is_no_cut(repo_dir: Path, tmp_path: Path) -> None:
+    statements = [f"value_{each} = compute(first={each}, second={each})" for each in range(1200)]
+    refusal = ""
+    for each_width, expected in ((1, "adds 1440 functional lines"), (12, "")):
+        rows = ["; ".join(statements[each : each + each_width]) for each in range(0, 1200, each_width)]
+        (repo_dir / "feature.py").write_text("\n".join(rows), encoding="utf-8")
+        trailer = refusal.partition("\nLean-pass: ")[2].partition(" <seconds")[0]
+        _run_git(repo_dir, "commit", "--quiet", "-am", f"cut\n\nLean-pass: {trailer} none" if refusal else "write")
+        _run_git(repo_dir, "update-ref", "refs/remotes/origin/feat/work", "HEAD")
+        refusal = _lean_refusal(repo_dir, tmp_path)
+        assert expected in refusal and bool(expected) == bool(refusal), refusal
+
+
 def test_the_pass_prompt_comes_before_any_record(repo_dir: Path, tmp_path: Path) -> None:
     _commit_pass(repo_dir, tmp_path, 300, "", "")
     denied = _run_hook("git push", repo_dir, tmp_path)
@@ -288,6 +301,7 @@ def test_landed_lines_count_as_none_before_the_branch_takes_the_base_in(repo_dir
     _run_git(repo_dir, "push", "--quiet", "origin", "main")
     _run_git(repo_dir, "checkout", "--quiet", "feat/work")
     _add_lines(repo_dir, "fresh.py", 60)
+    assert _run_hook("git push", repo_dir, tmp_path / "other machine") is None
     assert not _lean_refusal(repo_dir, tmp_path)
     _add_lines(repo_dir, "more.py", 190)
     assert "grown from 0 to 250 lines" in _lean_refusal(repo_dir, tmp_path)

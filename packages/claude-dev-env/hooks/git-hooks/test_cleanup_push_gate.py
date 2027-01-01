@@ -257,7 +257,7 @@ def test_blank_comment_and_generated_lines_are_ignored() -> None:
             "+DESCRIPTOR = None",
         ]
     )
-    assert cleanup_push_gate.count_functional_added_lines(diff_text) == 5
+    assert cleanup_push_gate.functional_added_lines(diff_text).total() == 5
 
 
 def test_skips_deletion_cloud_ci_cleanup_record_and_env(
@@ -425,7 +425,7 @@ def test_next_dir_and_hunk_triple_plus_lines_are_counted_accurately() -> None:
             "+console.log(2);",
         ]
     )
-    assert cleanup_push_gate.count_functional_added_lines(diff_text) == 4
+    assert cleanup_push_gate.functional_added_lines(diff_text).total() == 4
 
 
 def test_cloud_ci_local_branch_pushed_to_main_is_not_skipped(tmp_path: Path) -> None:

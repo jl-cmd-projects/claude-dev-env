@@ -9,6 +9,7 @@ import datetime
 import functools
 import io
 import json
+import operator
 import os
 import subprocess
 import sys
@@ -135,7 +136,7 @@ def _step_diff_state(
     return all_state
 
 
-def _functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
+def functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
     """Count each functional line a unified zero-context git diff adds, by path and text."""
     count_by_line: Counter[tuple[str, str]] = Counter()
     all_state: tuple[str, bool, bool, bool, int] = ("", False, False, False, 0)
@@ -146,9 +147,16 @@ def _functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
     return count_by_line
 
 
-def count_functional_added_lines(diff_text: str) -> int:
-    """Count functional added lines across a unified zero-context git diff."""
-    return _functional_added_lines(diff_text).total()
+def _count_lean_lines(count_by_line: Counter[tuple[str, str]]) -> int:
+    """Count prose by line, and code by line or by its words and symbols at ten a line when that is more."""
+    prose_lines = code_lines = code_tokens = 0
+    for (each_path, each_line), each_count in count_by_line.items():
+        if Path(each_path).suffix.lower() in lean.ALL_PROSE_SUFFIXES:
+            prose_lines += each_count
+        else:
+            code_lines += each_count
+            code_tokens += each_count * len(lean.TOKEN_PATTERN.findall(each_line[1:]))
+    return prose_lines + max(code_lines, code_tokens // lean.TOKENS_PER_LINE)
 
 
 def required_tier_for_lines(functional_added_lines: int) -> str | None:
@@ -379,15 +387,34 @@ def _pushed_branch_or_skip(
 
 
 def _evaluate_against_base(
-    repo_dir: Path, commit_sha: str, merge_base: str, base_ref: str, record_directory: Path,
+    repo_dir: Path, commit_sha: str, merge_base: str, base_tip: str, record_directory: Path,
     all_git_prefix: tuple[str, ...] = (),
 ) -> GateEvaluation:
-    diff_code, diff_text = _run_git(repo_dir, [*ALL_GIT_DIFF_PREFIX, merge_base, commit_sha], all_git_prefix)
-    if diff_code != 0:
-        return GateEvaluation(False, 0, "", "", merge_base, "git diff failed while checking cleanup gate")
-    added_lines = count_functional_added_lines(diff_text)
+    ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
+
+    @functools.cache
+    def outstanding_lines(commit: str) -> Counter[tuple[str, str]]:
+        """Return the lines a commit added itself that the base still lacks."""
+        own_start = merge_base if commit == commit_sha else ask_git(["merge-base", base_tip, commit])
+        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, each_start, commit]) for each_start in {own_start, base_tip}]
+        return functools.reduce(operator.and_, map(functional_added_lines, all_diffs))
+
+    resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
+    try:
+        added_lines = outstanding_lines(commit_sha).total()
+        size = _count_lean_lines(outstanding_lines(commit_sha))
+        reason = missing_pass_reason(
+            ask_git, resolve_commit, lambda commit: _count_lean_lines(outstanding_lines(commit)),
+            merge_base, commit_sha, required_tier_for_lines(size) == MODE_FULL,
+        )
+    except OSError as git_error:
+        return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
+    if reason:
+        reason = lean.REFUSAL_MESSAGE.format(
+            current=size, reason=reason, script=Path(__file__).resolve(), target=int(size * lean.TARGET_SHARE),
+            repository=repo_dir.resolve(), base=merge_base, commit=commit_sha,
+        )
     required_tier = required_tier_for_lines(added_lines)
-    reason = _lean_refusal(repo_dir, merge_base, base_ref, commit_sha, required_tier == MODE_FULL, all_git_prefix)
     if reason or required_tier is None:
         return GateEvaluation(not reason, added_lines, required_tier or "", "", merge_base, reason)
     tree_code, tip_tree = _run_git(repo_dir, [*ALL_GIT_VERIFY_PREFIX, f"{commit_sha}^{{tree}}"], all_git_prefix)
@@ -398,33 +425,6 @@ def _evaluate_against_base(
         return GateEvaluation(True, added_lines, required_tier, tip_tree, merge_base, "")
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
-
-
-def _lean_refusal(
-    repo_dir: Path, base: str, base_ref: str, commit_sha: str, is_large: bool, all_git_prefix: tuple[str, ...]
-) -> str:
-    """Return the prompt for the lean pass this push needs, or an empty string."""
-    ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
-
-    @functools.cache
-    def count_lines(commit: str) -> int:
-        """Count the lines a commit added itself that the base still lacks."""
-        all_starts = (base_ref, ask_git(["merge-base", base_ref, commit]))
-        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, each_start, commit]) for each_start in all_starts]
-        added_to_base, added_by_commit = map(_functional_added_lines, all_diffs)
-        return (added_to_base & added_by_commit).total()
-
-    resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
-    try:
-        is_large = is_large and required_tier_for_lines(count_lines(commit_sha)) == MODE_FULL
-        reason = missing_pass_reason(ask_git, resolve_commit, count_lines, base, commit_sha, is_large)
-        current = count_lines(commit_sha) if reason else 0
-    except OSError as git_error:
-        return lean.GIT_FAILED_MESSAGE.format(detail=git_error)
-    return reason and lean.REFUSAL_MESSAGE.format(
-        current=current, reason=reason, script=Path(__file__).resolve(), target=int(current * lean.TARGET_SHARE),
-        repository=repo_dir.resolve(), base=base, commit=commit_sha,
-    )
 
 
 def _emit_if_denied(evaluation: GateEvaluation) -> int:
@@ -452,10 +452,11 @@ def _evaluate_target(
     base_ref = _resolve_base_reference(repo_dir, remote_name, explicit_base, pushed_branch, all_git_prefix)
     if base_ref is None:
         return GateEvaluation(True, 0, "", "", "")
+    base_tip = _resolve_commit_sha(repo_dir, base_ref, all_git_prefix)
     base_code, merge_base = _run_git(repo_dir, ["merge-base", base_ref, commit_sha], all_git_prefix)
-    if base_code != 0 or not merge_base:
+    if base_code != 0 or not merge_base or not base_tip:
         return GateEvaluation(True, 0, "", "", "")
-    return _evaluate_against_base(repo_dir, commit_sha, merge_base, base_ref, resolved_dir, all_git_prefix)
+    return _evaluate_against_base(repo_dir, commit_sha, merge_base, base_tip, resolved_dir, all_git_prefix)
 
 
 def evaluate_commit(

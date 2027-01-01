@@ -18,6 +18,9 @@ FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64
 SAVED_PASS_PATTERN: re.Pattern[str] = re.compile(r"^(\w+) (\w+)$", re.MULTILINE)
 PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
 TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
+TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+|[^\w\s]")
+TOKENS_PER_LINE: int = 10
+ALL_PROSE_SUFFIXES: frozenset[str] = frozenset({".md", ".mdx"})
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
 )
@@ -46,7 +49,7 @@ Every message costs time and writing costs most, so send about five:
 4. One message, all at the same time: the tests of this change, the formatter, the linter, and the main command again to compare its output and time. Leave the type check to the commit when a commit hook runs it.
 5. One message: fix everything reported, rerun only what failed, break one line of the main path to see a test fail, undo that, and commit. Fix what the commit reports.
 At 4 minutes, stop changing the design: restore any file that still fails from {commit}, and commit what passes.
-Keep every behavior and safety check a caller or user can notice, and everything the request names, even when nothing calls or turns it on yet. Do not pack statements onto one line or move code outside the diff. If nothing worthwhile is left, change no file.
+Keep every behavior and safety check a caller or user can notice, and everything the request names, even when nothing calls or turns it on yet. Long lines count by their words and symbols, so packing statements onto one line cuts nothing. Do not move code outside the diff. If nothing worthwhile is left, change no file.
 Suggested route: the five messages above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
