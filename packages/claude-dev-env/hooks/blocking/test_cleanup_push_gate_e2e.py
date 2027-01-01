@@ -238,7 +238,7 @@ _SCRIPTS = {
         push origin feat/work:claude/other ->
         checkout -b feat/upper
         feature.py 2520 ->
-        feature.py 2751 -> grown from 2500 to 2751 lines""",
+        feature.py 2751 -> adds 251 functional lines""",
     "squashed passes count and merged ones do not": """
         feature.py 5000 -> No agent
         pass 2600 none -> to 2600 lines
@@ -328,6 +328,54 @@ _SCRIPTS = {
         checkout feat/upper
         merge --no-edit origin/main
         high.py 300 high -> grown from 2550 to 2850 lines""",
+    "a stacked branch counts only its own lines once the branch below is lean": """
+        low.py 900 low -> No agent
+        push origin HEAD:refs/heads/feat/low
+        checkout -b feat/upper
+        high.py 150 high => adds 1051 functional lines
+        checkout feat/work
+        low.py 901 low => adds 902 functional lines
+        pass 1 none ->
+        push origin HEAD:refs/heads/feat/low HEAD:refs/heads/feat/copy
+        checkout -b feat/second
+        high.py 90 high =>
+        checkout main
+        later.py 300 later
+        push origin main
+        checkout feat/second
+        merge --no-edit main =>
+        high.py 300 high => adds 300 functional lines""",
+    "a backup of the pushed branch is no branch below": """
+        high.py 300 high -> No agent
+        pass 2 none ->
+        push origin HEAD:refs/heads/feat/work HEAD:refs/heads/feat/backup
+        high.py 390 high -> grown from 302 to 392 lines""",
+    "an older pass is measured against the lower branch it contains": """
+        low.py 900 low -> No agent
+        pass 2 none ->
+        push origin HEAD:refs/heads/feat/low
+        checkout -b feat/upper
+        high.py 310 high -> No agent
+        pass 10 none ->
+        checkout feat/work
+        low.py 700 low ->
+        push origin HEAD:refs/heads/feat/low
+        checkout feat/upper
+        merge --no-edit feat/work ->
+        high.py 390 high -> grown from 318 to 398 lines""",
+    "a merged side branch is no branch below": """
+        high.py 91 high =>
+        checkout -b feat/side origin/main
+        side.py 95 side
+        push origin HEAD:refs/heads/feat/side
+        checkout feat/work
+        merge --no-edit feat/side => add 187 functional lines
+        checkout -b feat/fork
+        fork.py 5 fork
+        push origin HEAD:refs/heads/feat/fork
+        checkout feat/work
+        late.py 3 late
+        merge --no-edit feat/fork => add 195 functional lines""",
     "a typed pass line needs an agent and three longer passes end": """
         commit --amend -m write -m "Lean-pass: GONE 800 none"
         push origin HEAD:refs/heads/claude/cloud-ci-x

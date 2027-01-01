@@ -423,6 +423,28 @@ def test_a_failed_git_command_refuses_the_push(tmp_path: Path) -> None:
     assert "a git command failed" in result.reason
 
 
+@pytest.mark.parametrize("failing", ["for-each-ref", "rev-list"])
+def test_a_failed_search_for_the_branch_below_refuses_the_push(
+    failing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_dir, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    _commit_python_lines(repo_dir, "low.py", 20)
+    git = ["git", "-C", str(repo_dir)]
+    subprocess.run([*git, "push", "-q", "origin", "HEAD:refs/heads/feat/low"], check=True)
+    _commit_python_lines(repo_dir, "high.py", 20)
+    run_git = cleanup_push_gate._run_git
+
+    def fail_one(repository: Path, all_arguments: list[str], all_git_prefix: tuple[str, ...] = ()) -> tuple[int, str]:
+        if all_arguments[0] == failing:
+            return 1, "git timed out after 30 seconds"
+        return run_git(repository, all_arguments, all_git_prefix)
+
+    monkeypatch.setattr(cleanup_push_gate, "_run_git", fail_one)
+    evaluation = cleanup_push_gate.evaluate_commit(repo_dir, record_directory=record_dir)
+    assert not evaluation.allowed
+    assert "a git command failed" in evaluation.reason
+
+
 def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
     empty_repo = tmp_path / "empty"
     empty_repo.mkdir()

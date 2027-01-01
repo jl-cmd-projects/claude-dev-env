@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -379,26 +380,66 @@ def _pushed_branch_or_skip(
     return current_branch
 
 
+def _lean_branch_below(
+    repo_dir: Path, commit_sha: str, base_tip: str, pushed_branch: str, evaluate_branch: Callable[[str, str], GateEvaluation],
+    all_git_prefix: tuple[str, ...],
+) -> str:
+    """Return the tip of the newest other remote branch this one is stacked on, or an empty string.
+
+    That branch has to meet the lean rule itself. Its lines count in full when it does not. Another name for the
+    pushed branch's own remote tip is a backup, so it is no branch below. A branch reached only through a merge can
+    be a side branch, so it also needs a lean pass of its own.
+    """
+    ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
+    all_own_commits = ask_git(["rev-list", "--first-parent", f"{base_tip}..{commit_sha}"]).split()
+    if not all_own_commits:
+        return ""
+    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--contains={all_own_commits[-1]}", "refs/remotes"])
+    branch_by_tip: dict[str, str] = {}
+    own_tips = {commit_sha}
+    for each_tip, each_ref in map(str.split, listed.splitlines()):
+        branch = each_ref.split("/", 3)[-1]
+        is_skipped = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{branch}".startswith(ALL_SKIP_REF_PREFIXES)
+        if branch == pushed_branch:
+            own_tips.add(each_tip)
+        elif not is_skipped and (each_tip in all_own_commits or trusted_passes(ask_git, base_tip, each_tip)):
+            branch_by_tip[each_tip] = branch
+    for each_own in own_tips:
+        branch_by_tip.pop(each_own, None)
+    if not branch_by_tip:
+        return ""
+    tip = ask_git(["rev-list", "--topo-order", "--max-count=1", *branch_by_tip])
+    below = evaluate_branch(tip, branch_by_tip[tip])
+    return tip if below.allowed or below.tree_sha else ""
+
+
 def _evaluate_against_base(
     repo_dir: Path, commit_sha: str, merge_base: str, base_tip: str, record_directory: Path,
-    all_git_prefix: tuple[str, ...] = (),
+    all_git_prefix: tuple[str, ...] = (), branch_below: str = "",
 ) -> GateEvaluation:
     ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
     resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
 
     @functools.cache
-    def outstanding_lines(commit: str) -> list[tuple[str, str]]:
-        """Return the lines that merging a commit adds to the base.
+    def merge_into_base(commit: str) -> list[str]:
+        merge_command = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base_tip, commit]
+        return ask_git(merge_command, all_fine_codes=(0, 1)).strip("\0").split("\0")
 
+    @functools.cache
+    def outstanding_lines(commit: str) -> list[tuple[str, str]]:
+        """Return the lines that merging a commit adds to the base, or to the base with the branch below merged in.
+
+        An older commit is measured against the part of the branch below that it contains.
         A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so each
         of those files counts by the branch's own diff when it is shorter.
         """
-        merge_command = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base_tip, commit]
-        tree, *all_conflicts = ask_git(merge_command, all_fine_codes=(0, 1)).strip("\0").split("\0")
-        all_added = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, tree]))
+        tree, *all_conflicts = merge_into_base(commit)
+        contained = ask_git(["merge-base", branch_below, commit], all_fine_codes=(0, 1)) if branch_below else ""
+        before = merge_into_base(contained)[0] if contained else base_tip
+        all_added = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, before, tree]))
         if not all_conflicts:
             return all_added
-        own_lines = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, f"{base_tip}...{commit}"]))
+        own_lines = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, f"{branch_below or base_tip}...{commit}"]))
         for each_path in all_conflicts:
             own = [each for each in own_lines if each[0] == each_path]
             merged = [each for each in all_added if each[0] == each_path]
@@ -466,7 +507,18 @@ def _evaluate_target(
     base_code, merge_base = _run_git(repo_dir, ["merge-base", base_ref, commit_sha], all_git_prefix)
     if base_code != 0 or not merge_base or not base_tip:
         return GateEvaluation(True, 0, "", "", "")
-    return _evaluate_against_base(repo_dir, commit_sha, merge_base, base_tip, resolved_dir, all_git_prefix)
+
+    def evaluate_branch(tip: str, branch: str) -> GateEvaluation:
+        ref = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{branch}"
+        return _evaluate_target(repo_dir, tip, remote_name, None, resolved_dir, ref, ref, all_git_prefix, all_environment)
+
+    below = ""
+    try:
+        if not explicit_base:
+            below = _lean_branch_below(repo_dir, commit_sha, base_tip, pushed_branch, evaluate_branch, all_git_prefix)
+    except OSError as git_error:
+        return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
+    return _evaluate_against_base(repo_dir, commit_sha, below or merge_base, base_tip, resolved_dir, all_git_prefix, below)
 
 
 def evaluate_commit(
