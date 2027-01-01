@@ -183,13 +183,14 @@ Qodo description of the change, a Qodo placeholder posted while it reviews, a
 Qodo review that found nothing, and a CodeRabbit skip note for a bot-authored
 pull request."""
 
-ALL_NOTICE_COMMENT_OPENINGS: tuple[str, ...] = (
-    "<!-- qodo:trial-expiring -->",
-    "<!-- codex-pr-review-late-notes:v1 -->",
-)
-"""Text a bot notice starts with: the Qodo note that its trial ends soon, and
-the one comment that lists a review's late notes, which needs no reply. A
+ALL_NOTICE_COMMENT_OPENINGS: tuple[str, ...] = ("<!-- qodo:trial-expiring -->",)
+"""Text a bot notice starts with: the Qodo note that its trial ends soon. A
 finding that quotes this text further down still waits on the driver."""
+
+LATE_NOTES_OPENING: str = "<!-- codex-pr-review-late-notes:v1 -->"
+"""Text that opens the one comment listing a review's late notes. The comment
+needs no reply and answers no other comment, whether the review bot or the
+merging agent posts it."""
 
 RESTACK_NOTICE_MARKER: str = "<!-- restack-after-merge:"
 """Text the note carries that the restack workflow posts on a stacked pull

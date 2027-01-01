@@ -135,6 +135,7 @@ from hooks_constants.merge_review_gate_constants import (
     FINDINGS_COMMENT_HEAD_PATTERN,
     FINDINGS_COMMENT_LINK_PATTERN,
     FINDINGS_COMMENT_NOTICE,
+    FINDINGS_COMMENT_OPENING,
     FOLLOW_UP_STEP_TEMPLATE,
     OPEN_PULL_REQUEST_STATE,
     PULL_REQUEST_BODY_KEY,
@@ -1487,8 +1488,9 @@ def _checked_filed_link(
         parent_step = (
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
-            else f" that has the line `Reviewed commit: <full commit>` for {parsed.head} and says the "
-            f"notes {FINDINGS_COMMENT_NOTICE}"
+            else f" that opens with `{FINDINGS_COMMENT_OPENING}`, has the line `Reviewed commit: "
+            f"<full commit>` for {parsed.head}, given here in full too, and says the notes "
+            f"{FINDINGS_COMMENT_NOTICE}"
         )
         parser.error(
             f"--filed {filed} is not {link_name} GitHub serves in {parsed.slug}{parent_step}: "
@@ -1504,14 +1506,14 @@ def _is_served_filing(
 
     GitHub must give the same page in this same repository. A follow-up pull
     request must be open or merged, and its body must name the parent. A
-    findings comment must say it needs no reply, and its first ``Reviewed commit:``
-    line must give the reviewed head in full::
+    findings comment must open with the late notes marker, say it needs no reply,
+    and give the reviewed head in full in its first ``Reviewed commit:`` line::
 
         pull 40, open, body "Follow-up to #12", parent 12 -> served
         pull 40, closed without a merge                   -> not served
         pull 40, body names no parent, or another one     -> not served
         "Reviewed commit:" line, "need no reply"          -> served
-        same line, no such notice                         -> not served
+        same line, no such notice or no opening marker    -> not served
         line gives an older or a shortened commit         -> not served
         head appears only in a finding's text             -> not served
         number 40 is an issue                             -> not served
@@ -1560,11 +1562,12 @@ def _is_served_filing(
 def _is_findings_comment_on_head(served_comment: object, head: str) -> bool:
     if not isinstance(served_comment, dict):
         return False
-    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "")
+    comment_body = str(served_comment.get(PULL_REQUEST_BODY_KEY) or "").lstrip()
     head_match = FINDINGS_COMMENT_HEAD_PATTERN.search(comment_body)
     return (
         head_match is not None
-        and head_match["head"].casefold().startswith(head.casefold())
+        and comment_body.startswith(FINDINGS_COMMENT_OPENING)
+        and head_match["head"].casefold() == head.casefold()
         and FINDINGS_COMMENT_NOTICE in comment_body.casefold()
     )
 

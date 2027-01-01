@@ -1051,3 +1051,15 @@ def should_read_rest_comment_details() -> None:
         "c" * 40,
         datetime.fromisoformat("2026-12-03T10:00:00Z"),
     )
+
+
+def should_take_a_drivers_late_notes_comment_as_no_answer_to_a_finding() -> None:
+    late_notes = model.parse_top_level_comment(
+        notice_record("<!-- codex-pr-review-late-notes:v1 -->\n\nThey need no reply.", "User")
+    )
+    quoting = model.parse_top_level_comment(
+        notice_record("Fixed. See `<!-- codex-pr-review-late-notes:v1 -->`.", "User")
+    )
+
+    assert late_notes.is_notice
+    assert not quoting.is_notice

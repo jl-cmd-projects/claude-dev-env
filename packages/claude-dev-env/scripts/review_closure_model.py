@@ -39,7 +39,8 @@ nothing. A bot notice carries a skip note, a pointer to an updated summary, a
 verdict mirror, a description of the change, a placeholder posted while the bot
 reviews, a note that a trial ends soon, or a review that found nothing, and
 never a finding, so it waits on nobody. The one comment that lists a review's
-late notes needs no reply, so it waits on nobody either. A restack note, posted when the
+late notes needs no reply, so it waits on nobody either, and it answers no
+other comment, whoever posts it. A restack note, posted when the
 automatic restack after a base merge failed, is a notice once the pull request
 targets the default branch. While the base is another branch, it waits on the
 driver.
@@ -70,6 +71,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     BASE_KEY,
     BOT_LOGIN_SUFFIX,
     BOT_USER_TYPE,
+    LATE_NOTES_OPENING,
     CHECK_RUN_CONCLUSION_KEY,
     CHECK_RUN_NAME_KEY,
     CLOSED_DETAIL,
@@ -730,6 +732,8 @@ def _is_notice_comment(
     is_command = body.strip().casefold() in ALL_REVIEW_REQUEST_COMMANDS
     if is_command:
         return is_command
+    if body.lstrip().startswith(LATE_NOTES_OPENING):
+        return True
     if not _is_bot_author(all_comment_fields):
         return False
     if body.lstrip().startswith(ALL_NOTICE_COMMENT_OPENINGS):

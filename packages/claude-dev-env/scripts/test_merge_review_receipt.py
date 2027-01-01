@@ -15,6 +15,7 @@ import merge_review_receipt
 import pytest
 
 from blocking.merge_review_gate_parts import receipts
+from hooks_constants.merge_review_gate_constants import FINDINGS_COMMENT_OPENING
 
 HEAD = "abc1234def5678abc1234def5678abc1234def56"
 RULINGS_LINK = "https://github.com/acme/tools/pull/12#issuecomment-1"
@@ -1503,12 +1504,13 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     for each_answer in (
         None,
         {"html_url": comment_link},
-        {"html_url": comment_link, "body": f"These notes need no reply.\n\nReviewed commit: {'0' * 40}"},
-        {"html_url": comment_link, "body": f"They need no reply.\n\nReviewed commit: {HEAD[:12]}"},
-        {"html_url": comment_link, "body": f"They need no reply. See {HEAD}."},
+        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThese notes need no reply.\n\nReviewed commit: {'0' * 40}"},
+        {"html_url": comment_link, "body": f"They need no reply.\n\nReviewed commit: {HEAD}"},
+        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply.\n\nReviewed commit: {HEAD[:12]}"},
+        {"html_url": comment_link, "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply. See {HEAD}."},
         {
             "html_url": comment_link,
-            "body": f"They need no reply.\n\nReviewed commit: {'0' * 40}\n\n"
+            "body": f"{FINDINGS_COMMENT_OPENING}\nThey need no reply.\n\nReviewed commit: {'0' * 40}\n\n"
             f"- https://github.com/acme/tools/blob/{HEAD}/a.py\nReviewed commit: {HEAD}",
         },
         {"html_url": comment_link, "body": f"Looks good at {HEAD}."},
@@ -1520,11 +1522,16 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
         refusal = capsys.readouterr().err
         assert "is not a findings comment GitHub serves" in refusal
         assert f"`Reviewed commit: <full commit>` for {HEAD}" in refusal
+        assert FINDINGS_COMMENT_OPENING in refusal
     gh_issues[api_path] = {
         "html_url": comment_link,
-        "body": f"They need no reply.\r\n\r\nReviewed commit: {HEAD}\r\n\r\n- a note",
+        "body": f"{FINDINGS_COMMENT_OPENING}\r\nThey need no reply.\r\n\r\n"
+        f"Reviewed commit: {HEAD}\r\n\r\n- a note",
     }
     _serve_issues(gh_issues)
+    with pytest.raises(SystemExit):
+        merge_review_receipt.main(["acme/tools", "12", HEAD[:7], *all_arguments[3:]], StringIO())
+    capsys.readouterr()
     verdict_stream = StringIO()
     assert merge_review_receipt.main(all_arguments, verdict_stream) == 0
     assert verdict_stream.getvalue().startswith("FILED acme/tools#12")
