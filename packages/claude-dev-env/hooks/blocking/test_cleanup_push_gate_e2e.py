@@ -219,6 +219,17 @@ _SCRIPTS = {
         pass 341 "8.0/2.0 speed" -> made it longer, from 290 to 341 lines
         pass 300 2.0/2.0 -> from 341 to 300 lines
         pass 250 2.0/2.0 ->""",
+    "the pass limit hides neither a speed step that adds too many lines nor a finished one": """
+        feature.py 500 -> No agent
+        pass 400 9.0/8.0 -> to 400 lines
+        pass 340 8.0/7.0 -> to 340 lines
+        pass 330 7.0/6.0 -> Speed step
+        pass 385 "6.0/3.0 speed" -> made it longer, from 330 to 385 lines
+        pass 330 3.0/3.0 ->
+        feature.py 600 -> grown from 330 to 600 lines
+        pass 590 3.0/3.0 ->
+        feature.py 900 -> grown from 590 to 900 lines
+        pass 890 3.0/3.0 ->""",
     "a finished attempt does not vouch for another from the same start": """
         feature.py 300 => Give it this prompt
         pass 290 none ->
