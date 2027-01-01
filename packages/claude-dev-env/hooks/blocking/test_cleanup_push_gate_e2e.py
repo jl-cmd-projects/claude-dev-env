@@ -245,6 +245,24 @@ def test_squashed_passes_count_and_merged_ones_do_not(repo_dir: Path, tmp_path: 
     _walk_lean_passes(repo_dir, tmp_path, ((2501, "", ""), (3040, "", "grown from 1 to 541 lines")))
 
 
+def test_a_landed_pass_does_not_cover_new_work_after_the_base_deletes_a_file(repo_dir: Path, tmp_path: Path) -> None:
+    _run_git(repo_dir, "checkout", "--quiet", "main")
+    _add_lines(repo_dir, "unrelated.py", 500)
+    _run_git(repo_dir, "push", "--quiet", "origin", "main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "main")
+    _walk_lean_passes(repo_dir, tmp_path, ((500, "", "No agent"), (480, "none", "")))
+    _run_git(repo_dir, "checkout", "--quiet", "main")
+    _run_git(repo_dir, "merge", "--quiet", "--squash", "feat/work")
+    _run_git(repo_dir, "rm", "--quiet", "unrelated.py")
+    _run_git(repo_dir, "commit", "--quiet", "-m", "squash merged")
+    _run_git(repo_dir, "push", "--quiet", "origin", "main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    _run_git(repo_dir, "merge", "--quiet", "--no-edit", "main")
+    _add_lines(repo_dir, "fresh.py", 250)
+    assert "grown from 0 to 250 lines" in _lean_refusal(repo_dir, tmp_path)
+
+
 def _add_lines(repo_dir: Path, name: str, line_count: int) -> None:
     (repo_dir / name).write_text("".join(f"{name[0]}_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "add", name)

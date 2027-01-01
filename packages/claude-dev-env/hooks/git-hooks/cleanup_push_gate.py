@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,12 +135,20 @@ def _step_diff_state(
     return all_state
 
 
-def count_functional_added_lines(diff_text: str) -> int:
-    """Count functional added lines across a unified zero-context git diff."""
+def _functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
+    """Count each functional line a unified zero-context git diff adds, by path and text."""
+    count_by_line: Counter[tuple[str, str]] = Counter()
     all_state: tuple[str, bool, bool, bool, int] = ("", False, False, False, 0)
     for each_line in diff_text.splitlines():
+        added_before = all_state[4]
         all_state = _step_diff_state(each_line, all_state)
-    return all_state[4]
+        count_by_line[all_state[0], each_line] += all_state[4] - added_before
+    return count_by_line
+
+
+def count_functional_added_lines(diff_text: str) -> int:
+    """Count functional added lines across a unified zero-context git diff."""
+    return _functional_added_lines(diff_text).total()
 
 
 def required_tier_for_lines(functional_added_lines: int) -> str | None:
@@ -397,12 +406,13 @@ def _lean_refusal(repo_dir: Path, base: str, commit_sha: str, added_lines: int, 
 
     @functools.cache
     def count_lines(commit: str) -> int:
-        """Count what a commit adds; one that already merged into the base adds nothing."""
+        """Count the lines a commit added itself that the base still lacks."""
         if commit == commit_sha:
             return added_lines
         all_starts = (base, ask_git(["merge-base", base, commit]))
         all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, each_start, commit]) for each_start in all_starts]
-        return min(map(count_functional_added_lines, all_diffs))
+        added_to_base, added_by_commit = map(_functional_added_lines, all_diffs)
+        return (added_to_base & added_by_commit).total()
 
     resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
     try:
