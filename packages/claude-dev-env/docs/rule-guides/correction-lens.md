@@ -89,6 +89,7 @@ Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessi
 |---|---|
 | No contrast framing | Staged policy lint and `scripts/durable_post_lint.py` on authored text |
 | Research mode | None |
+| Spend credits the user already has, with no ask | `hooks/blocking/ask_judge.py` denies the ask |
 | Verify before asking | None |
 | Verify runtime state | None |
 | Features start with an eval | None |

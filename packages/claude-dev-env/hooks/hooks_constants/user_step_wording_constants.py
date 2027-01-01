@@ -29,6 +29,35 @@ USER_STEP_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+ASK_PATTERN = re.compile(
+    WORD_START
+    + "(?=(?P<" + PHRASE_GROUP + ">"
+    + (
+        r"(?:please|for\s+you\s+to|want\s+me\s+to|let\s+me\s+know|(?:it['’]s|is)\s+your\s+call"
+        r"|(?:can|could|may|should|shall)\s+(?:i|we)"
+        r"|(?:do|would|will|can|could)\s+you"
+        r"|ready\s+for\s+your|your\s+(?:approval|review|answer|decision|go-ahead)\s+is\s+(?:needed|required)"
+        r"|you\s+(?:can|may)\s+(?:now\s+)?(?:merge|approve|review))"
+    ).replace(r"\s+", PHRASE_GAP)
+    + WORD_END
+    + "))",
+    re.IGNORECASE,
+)
+ASK_OPENER_PATTERN = re.compile(
+    r"(?:(?:^|[.!?:]\s|(?<=\S)[ \t]+[\u2013\u2014-]\s|\u2014)[\s*_\-\d.)\[\]\"\u201c]*"
+    r"(?=(?:approve|choose|decide|tell\s+me|say)\b"
+    r"|(?:reply|pick)\s+(?:[\"\u201c*\[\d]|(?:with|yes|ready|to|one|an?|the|which)\b))"
+    r"|(?:^|(?<!^\d)(?<!^\d\d)[.!?]\s|(?<=\S)[ \t]+[\u2013\u2014-]\s|\u2014)[\s*_\[\]\"\u201c]*"
+    r"(?=(?:merge|review|confirm)\s+(?:it|this|that|the|both|pr|pull|#|\[)))(?P<" + PHRASE_GROUP + r">\w+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+QUESTION_END_PATTERN = re.compile(r"\?[!\"\u201d'\u2019\]*_)]*(?:\([^\s)]*\)[*_)]*)?(?=\s|$)")
+ANSWERED_QUESTION_PATTERN = re.compile(
+    r"(?:^|(?<=[.!?:]\s))(?P<heading>#|\*\*)?[^\w\n]*(?:what|why|how|where|when|which|who)\b"
+    r"(?:(?!\bor\b|[.!?:]\s)[^\n])*?" + QUESTION_END_PATTERN.pattern
+    + r"(?(heading)(?=\s+\S)|(?=[ \t]*\n?[ \t]*\S))",
+    re.IGNORECASE | re.MULTILINE,
+)
 OPERATOR_ROUTE_PATTERN = re.compile(
     WORD_START
     + "(?=(?P<" + PHRASE_GROUP + ">"

@@ -192,6 +192,9 @@ from hooks_constants.user_step_wording_constants import (
     ALL_LATE_NEGATORS,
     ALL_SENT_TEXT_FILE_SUFFIXES,
     ALL_THERE_VERBS,
+    ANSWERED_QUESTION_PATTERN,
+    ASK_OPENER_PATTERN,
+    ASK_PATTERN,
     BARE_IMPERATIVE_PATTERN,
     BINARY_READ_MODE,
     CLAUSE_BREAK_PATTERN,
@@ -222,6 +225,7 @@ from hooks_constants.user_step_wording_constants import (
     PHRASE_GROUP,
     ALL_NO_LONGER_WORDS,
     THERE_WORD,
+    QUESTION_END_PATTERN,
     USER_STEP_PATTERN,
     WORD_RUN_PATTERN,
 )
@@ -338,6 +342,29 @@ def waiting_phrase(shown_text: str) -> str | None:
     """Return the first phrase in Markdown or plain text that says something waits on the user, or None."""
     line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
     return _first_waiting_phrase(prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN))
+
+
+def asks_the_user(shown_text: str) -> bool:
+    """Return True when Markdown or plain text asks the user for an answer or a step.
+
+    ::
+
+        >>> asks_the_user("Approve pull request 240, then I will merge it.")
+        True
+        >>> asks_the_user("Which base, main or dev? I lean to main.")
+        True
+        >>> asks_the_user("Why did it fail? The cache was stale.")
+        False
+
+    A what, why, how, where, when, which or who question that the text goes on
+    to answer is no ask, unless it offers a choice with "or".
+    """
+    line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
+    prose_text = HTML_BLOCK_SEPARATOR.join(prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN))
+    return QUESTION_END_PATTERN.search(ANSWERED_QUESTION_PATTERN.sub("", prose_text)) is not None or any(
+        step_phrase_in_prose(prose_text, each_pattern) is not None
+        for each_pattern in (USER_STEP_PATTERN, ASK_PATTERN, ASK_OPENER_PATTERN)
+    )
 
 
 def operator_route_phrase(shown_text: str) -> str | None:

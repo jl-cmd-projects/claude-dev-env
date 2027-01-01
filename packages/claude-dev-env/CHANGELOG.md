@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.7...claude-dev-env-v8.242.8) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** stop asking to spend credits the user already has ([#3488](https://github.com/jl-cmd-projects/claude-dev-env/issues/3488)) ([6c54a99](https://github.com/jl-cmd-projects/claude-dev-env/commit/6c54a99c56bc37a4eb7cd019106b47db989c0042))
+
 ## [8.242.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.6...claude-dev-env-v8.242.7) (2027-01-01)
 
 

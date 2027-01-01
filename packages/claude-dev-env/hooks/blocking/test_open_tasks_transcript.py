@@ -485,3 +485,28 @@ def test_should_give_a_codex_turn_no_turn_key(tmp_path: Path) -> None:
     assert replay.turn_prompt_text == "Export the APKs"
     assert replay.turn_key is None
     assert replay.is_codex_turn is True
+
+
+@pytest.mark.parametrize(
+    ("all_errors", "result_text", "is_asked"),
+    [
+        ([True], "Needless ask: x", False),
+        ([True, False], "x", True),
+        ([False], "x", True),
+        ([True], "The user doesn't want to proceed with this tool use.", True),
+    ],
+)
+def test_should_count_a_question_card_only_when_one_was_not_refused(
+    tmp_path: Path, all_errors: list[bool], result_text: str, is_asked: bool
+) -> None:
+    all_records: list[dict[str, object]] = []
+    for each_position, each_is_error in enumerate(all_errors):
+        call_id = f"q{each_position}"
+        card_block = {"type": "tool_use", "id": call_id, "name": "AskUserQuestion", "input": {"questions": []}}
+        result_block = {"type": "tool_result", "tool_use_id": call_id, "content": result_text, "is_error": each_is_error}
+        all_records += [
+            {"type": "assistant", "message": {"role": "assistant", "content": [card_block]}},
+            {"type": "user", "message": {"role": "user", "content": [result_block]}},
+        ]
+    replay = replayed_transcript(str(write_transcript(tmp_path / "t.jsonl", all_records)))
+    assert replay.has_turn_question_tool is is_asked
