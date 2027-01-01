@@ -414,6 +414,12 @@ def test_the_prompt_lists_the_files_and_gives_time_by_size(
     assert f"\n{lines}\t0\tfeature.py\n" in refusal
     assert f"commit within {minutes} minutes." in refusal
     assert f"\nAt {minutes - 1} minutes, stop" in refusal
+    check = shlex.split(refusal.partition("After each subagent, run ")[2].partition(". While")[0])
+    checked = subprocess.run(
+        [sys.executable, *check[1:]], capture_output=True, text=True, check=False,
+        env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
+    )
+    assert checked.returncode and "Lean gate: this branch adds" in checked.stdout + checked.stderr
 
 
 def test_the_count_is_what_the_merge_adds(repo_dir: Path, tmp_path: Path) -> None:
