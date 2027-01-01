@@ -228,7 +228,7 @@ def is_inventoried_production_file(file_path: str) -> bool:
     return not _is_under_exempt_directory(Path(file_path).resolve().parent)
 
 
-@lru_cache(maxsize=4)
+@lru_cache
 def _sibling_named_basenames(
     package_directory: Path, all_named_basenames: tuple[str, ...], modified_ns: int
 ) -> set[str]:

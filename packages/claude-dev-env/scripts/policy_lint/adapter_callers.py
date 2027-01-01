@@ -145,7 +145,8 @@ def uncalled_new_file_diagnostics(
 
     Returns:
         One diagnostic for each added script, hook or skill script whose name
-        appears only in tests, inventory files, and other uncalled new files.
+        appears only in tests, inventory files, a follow-up ledger, and other
+        uncalled new files.
     """
     if document_set.selection not in {SelectionKind.STAGED, SelectionKind.BASE}:
         return ()
