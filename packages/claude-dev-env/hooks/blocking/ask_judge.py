@@ -19,14 +19,10 @@ from __future__ import annotations
 
 import json
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from closing_reply_judge import judge_command, log_no_verdict, model_answer
-
-from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
@@ -36,7 +32,6 @@ from hooks_constants.ask_judge_constants import (
     CLAIM_SOURCE_PROMPT,
     CREDIT_ASK_PATTERN,
     CREDIT_DENY_TEMPLATE,
-    CREDIT_SPEND_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
@@ -84,6 +79,8 @@ def _verdict(answer_text: str) -> dict[str, object] | None:
 
 def failure_reason(answer_text: str, check_name: str) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
+    from closing_reply_judge import log_no_verdict
+
     verdict = _verdict(answer_text)
     if verdict is None:
         log_no_verdict(NO_VERDICT_LOG_MESSAGE, JUDGE_NAME_TEMPLATE.format(check=check_name))
@@ -138,7 +135,7 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
 def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     """Return the deny for an ask to spend credits the user already has, else None.
 
-    It calls no model, so it holds where no ``claude`` is signed in::
+    ::
 
         "Want me to run it? It costs 36 credits."            -> deny, quoting the question
         "Flow is out of credits. Should I buy 500 credits?"  -> None, a new charge
@@ -153,13 +150,13 @@ def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     message_text = QUOTED_PATTERN.sub("", user_facing_text(tool_input))
     if NEW_CHARGE_PATTERN.search(message_text):
         return None
-    all_sentences = [each_part.strip() for each_part in SENTENCE_END_PATTERN.split(message_text)]
+    all_sentences = ["", *SENTENCE_END_PATTERN.split(f"{message_text}\n"), ""]
     all_asks = [
-        each_sentence
-        for before, each_sentence, after in zip(["", *all_sentences], all_sentences, [*all_sentences[1:], ""], strict=False)
+        each_sentence.strip()
+        for before, each_sentence, after in zip(all_sentences, all_sentences[1:], all_sentences[2:], strict=False)
         if CREDIT_ASK_PATTERN.match(each_sentence)
         or (PERMISSION_PATTERN.match(each_sentence) and (PRICE_PATTERN.search(before) or PRICE_PATTERN.search(after)))
-    ] + list(filter(CREDIT_SPEND_PATTERN.match, all_labels))
+    ] + [each_label for each_label in all_labels if CREDIT_ASK_PATTERN.match(f"{each_label}?")]
     return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=all_asks[0]), None) if all_asks else None
 
 
@@ -170,6 +167,12 @@ def main() -> None:
     if settled_answer is not None:
         sys.stdout.write(json.dumps(settled_answer))
         return
+    from concurrent.futures import ThreadPoolExecutor
+
+    from closing_reply_judge import judge_command, model_answer
+
+    from harness.model_judge import judge_executable
+
     claude_path = judge_executable()
     if claude_path is None:
         sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))

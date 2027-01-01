@@ -33,23 +33,16 @@ SELF_CHECK_REMINDER = (
 )
 QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
 SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])[\"')*_]*\s+|\n+")
-QUESTION_END = r"\?[\"')*_]*$"
-CREDIT_WORD = r"\bcredits?\b(?!\s+cards?\b)"
-CREDIT_SPEND = (
-    rf"(?=.*{CREDIT_WORD})(?=.*(?:\b(?:spend(?:ing)?|us(?:e|ing)|burn(?:ing)?|cost(?:s|ing)?|budget|cap)\b"
-    r"|\b\d[\d,]*[\s-]+(?:more\s+)?(?:[\w-]+\s+)?credits?\b))"
-)
-CREDIT_SPEND_PATTERN = re.compile(CREDIT_SPEND, re.IGNORECASE | re.DOTALL)
 CREDIT_ASK_PATTERN = re.compile(
-    rf"{CREDIT_SPEND}(?!.*\b(?:did|why|was|were)\b).*{QUESTION_END}"
-    rf"|(?=.*{CREDIT_WORD})(?!.*(?:\b(?:spent|used|charged)\b|{QUESTION_END})).*(?:\blet me know\b"
-    r"|\b(?:waits?|waiting|needs?|needing)\b[^.?!]{0,40}\byour (?:yes|ok|okay|approval|go-ahead|word)\b"
-    r"|\bplease (?:approve|confirm)\b)",
+    r"(?=.*\bcredits?\b(?!\s+cards?\b))(?:(?!.*\b(?:did|why|was|were)\b)"
+    r"(?=.*(?:\b(?:spend(?:ing)?|us(?:e|ing)|burn(?:ing)?|cost(?:s|ing)?|budget|cap)\b"
+    r"|\b\d[\d,]*[\s-]+(?:more\s+)?(?:[\w-]+\s+)?credits?\b)).*\?$"
+    r"|(?!.*(?:\b(?:spent|used|charged)\b|\?$)).*(?:\blet me know\b|\bplease (?:approve|confirm)\b"
+    r"|\b(?:waits?|waiting|needs?|needing)\b[^.?!]{0,40}\byour (?:yes|ok|okay|approval|go-ahead|word)\b))",
     re.IGNORECASE,
 )
 PERMISSION_PATTERN = re.compile(
-    rf".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead|approve|proceed)\b.*{QUESTION_END}",
-    re.IGNORECASE,
+    r".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead|approve|proceed)\b.*\?$", re.IGNORECASE
 )
 PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]*\bcredits?\b", re.IGNORECASE)
 NEW_CHARGE_PATTERN = re.compile(

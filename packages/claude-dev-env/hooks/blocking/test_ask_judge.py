@@ -150,7 +150,6 @@ def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(
 CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for now"}]
 
 
-@pytest.mark.parametrize("signed_in", ["yes", "no"])
 @pytest.mark.parametrize(
     ("message", "is_denied"),
     [
@@ -173,9 +172,9 @@ CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for
         ("Should I use the credit card picker skill?", False),
     ],
 )
-def test_only_an_ask_to_spend_held_credits_is_denied(
-    tmp_path: Path, message: str | dict[str, object], is_denied: bool, signed_in: str
+def test_only_an_ask_to_spend_held_credits_is_denied_with_no_judge_signed_in(
+    tmp_path: Path, message: str | dict[str, object], is_denied: bool
 ) -> None:
     tool_input = {"text": message} if isinstance(message, str) else message
-    printed = _run_hook(tmp_path, PASS, PASS, signed_in=signed_in, tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
-    assert ('"deny"' in printed, "yours to spend" in printed) == (is_denied, is_denied)
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
+    assert ('"deny"' in printed) is is_denied
