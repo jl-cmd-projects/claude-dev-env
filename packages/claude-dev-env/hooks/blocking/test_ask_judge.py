@@ -145,3 +145,51 @@ def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(
     assert "permissionDecision" not in answer["hookSpecificOutput"]
     assert "check it yourself" in answer["hookSpecificOutput"]["additionalContext"]
     assert answer["suppressOutput"] is True
+
+
+CREDIT_CARD = {
+    "question": "Spend up to 290 Flow credits on testing the new prompt template?",
+    "options": [
+        {"label": "Yes, up to 290 credits", "consequence": "36 clips of 6 s at 360p, then 3 full 720p clips."},
+        {"label": "No credits for now", "consequence": "I improve the template from past clips only."},
+    ],
+    "recommended": 0,
+    "reason": "It leaves room to fix the template once.",
+}
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        CREDIT_CARD,
+        {"question": "How large should the test be?", "options": CREDIT_CARD["options"]},
+        {"questions": [{"question": "How large?", "options": CREDIT_CARD["options"]}]},
+        {"text": "Flow credits, merging and the full portfolio still wait for your yes."},
+        {"text": "The template is ready. Should I use 36 credits to test it?"},
+        {"text": "Is it OK to spend Flow credits on this?"},
+    ],
+)
+@pytest.mark.parametrize("signed_in", ["yes", "no"])
+def test_an_ask_to_spend_held_credits_is_denied_with_or_without_a_judge(
+    tmp_path: Path, tool_input: dict[str, object], signed_in: str
+) -> None:
+    answer = json.loads(
+        _run_hook(tmp_path, PASS, PASS, signed_in=signed_in, tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
+    )
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "yours to spend" in answer["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Flow is out of credits. Should I buy 500 credits for $10?",
+        "I used 36 credits. Should the sky be darker?",
+        "I used 36 credits, and the pull request needs your approval.",
+        "The test clips cost 36 credits and 254 are left.",
+        "Which name should the film credits show?",
+        "Should I use the credit card picker skill?",
+    ],
+)
+def test_a_new_charge_a_count_or_another_ask_posts(tmp_path: Path, text: str) -> None:
+    assert _run_hook(tmp_path, PASS, PASS, tool_name=CHAT_TOOL_NAME, tool_input={"text": text}) == ""

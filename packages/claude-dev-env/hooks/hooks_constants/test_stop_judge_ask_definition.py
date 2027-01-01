@@ -64,3 +64,10 @@ def test_definition_names_pull_request_housekeeping_asks_as_needless() -> None:
     assert "watching a pull request the agent opened or fixing its checks" in NEEDLESS_ASK_EXAMPLES
     assert "marking that pull request ready" in NEEDLESS_ASK_EXAMPLES
     assert "choosing a merge method the repository or the user already sets" in NEEDLESS_ASK_EXAMPLES
+
+
+def test_definition_lets_the_agent_spend_credits_the_user_already_has() -> None:
+    assert "a new charge beyond the plans, credits, and balances the user already has" in NEEDED_ASK_CRITERIA
+    assert "spending money" not in NEEDED_ASK_CRITERIA
+    assert "or cost" not in NEEDED_ASK_CRITERIA
+    assert "how much to spend, of credits" in NEEDLESS_ASK_EXAMPLES

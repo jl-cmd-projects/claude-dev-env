@@ -4,6 +4,7 @@
 A ``prompt`` hook that blocks prints its whole prompt into the chat. This
 command hook asks the same two questions of the ``claude`` judge and answers::
 
+    ask to spend held credits -> deny, before any judge runs
     needless ask         -> deny, with the judge's one-line reason
     claim with no source -> allow, the reason as additionalContext for the agent
     no ask verdict       -> allow, a self-check reminder as additionalContext for the agent
@@ -24,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
+from held_credit_ask import held_credit_ask
 
 from harness.model_judge import judge_executable
 from hooks_constants.ask_judge_constants import (
@@ -47,6 +49,7 @@ from hooks_constants.ask_judge_constants import (
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
+from hooks_constants.held_credit_ask_constants import DENY_REASON_TEMPLATE, TOOL_INPUT_KEY
 from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
 from started_session import question_route_note
 
@@ -125,12 +128,28 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
     }
 
 
+def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
+    """Return the deny for a message that asks about spending credits the user already has, else None."""
+    try:
+        all_hook_fields = json.loads(hook_input)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(all_hook_fields, dict):
+        return None
+    phrase = held_credit_ask(all_hook_fields.get(TOOL_INPUT_KEY))
+    return None if phrase is None else hook_answer(DENY_REASON_TEMPLATE.format(phrase=phrase), None)
+
+
 def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     routed_answer = started_session_answer(hook_input)
     if routed_answer is not None:
         sys.stdout.write(json.dumps(routed_answer))
+        return
+    credit_answer = credit_ask_answer(hook_input)
+    if credit_answer is not None:
+        sys.stdout.write(json.dumps(credit_answer))
         return
     claude_path = judge_executable()
     if claude_path is None:

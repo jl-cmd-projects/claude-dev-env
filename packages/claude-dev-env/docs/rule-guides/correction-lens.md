@@ -89,6 +89,7 @@ Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessi
 |---|---|
 | No contrast framing | Staged policy lint and `scripts/durable_post_lint.py` on authored text |
 | Research mode | None |
+| Spend credits the user already has, with no ask | `hooks/blocking/held_credit_ask.py`, run by `hooks/blocking/ask_judge.py`, denies the ask; `test_ask_judge.py` holds the card that got through on 2027-01-01 |
 | Verify before asking | None |
 | Verify runtime state | None |
 | Features start with an eval | None |
