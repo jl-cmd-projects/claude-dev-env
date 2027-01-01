@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.2...claude-dev-env-v8.242.3) (2027-01-01)
+
+
+### Performance
+
+* **checks:** cut the repository policy scan work ([#3476](https://github.com/jl-cmd-projects/claude-dev-env/issues/3476)) ([8c769be](https://github.com/jl-cmd-projects/claude-dev-env/commit/8c769beab44cbfd0bf801c908392468ffe625150))
+
 ## [8.242.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.1...claude-dev-env-v8.242.2) (2027-01-01)
 
 
