@@ -24,7 +24,7 @@ def record_pass(report: str) -> bool:
     return True
 
 
-def _trusted_passes(
+def trusted_passes(
     ask_git: Callable[[list[str]], str], base: str, commit: str
 ) -> list[tuple[str, str, str, str, str]]:
     """List the branch's last passes, oldest first: its commit, start commit, lines before, seconds before and after.
@@ -55,10 +55,9 @@ def _growth_limit(lines: int) -> float:
 
 
 def missing_pass_reason(
-    ask_git: Callable[[list[str]], str],
+    all_passes: list[tuple[str, str, str, str, str]],
     resolve_commit: Callable[[str], str],
     count_lines: Callable[[str], int],
-    base: str,
     commit: str,
     is_large: bool,
 ) -> str:
@@ -70,7 +69,6 @@ def missing_pass_reason(
     def count_before(start_commit: str, typed_lines: str) -> int:
         return count_lines(start_commit) if resolve_commit(start_commit) else int(typed_lines)
 
-    all_passes = _trusted_passes(ask_git, base, commit)
     if not all_passes:
         return lean.NO_PASS_REASON if is_large else ""
     current = count_lines(commit)

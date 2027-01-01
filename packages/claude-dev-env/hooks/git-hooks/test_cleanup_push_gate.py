@@ -260,6 +260,24 @@ def test_blank_comment_and_generated_lines_are_ignored() -> None:
     assert cleanup_push_gate.functional_added_lines(diff_text).total() == 5
 
 
+@pytest.mark.parametrize(
+    ("line", "statements"),
+    [
+        ("a = 1; b = 2; c = 3", 3),
+        ("return total;", 1),
+        (";", 1),
+        ("fields = 'a;b;c;d'", 1),
+        ('fields = "a;\\"b;c"; done = 1', 2),
+        ("for (let i = 0; i < size(x); i++) { add(i); }", 2),
+        ("x = 1  # first; second; third", 1),
+        ("it's = 1; b = 2", 2),
+    ],
+)
+def test_each_statement_on_a_line_counts(line: str, statements: int) -> None:
+    count_by_line = cleanup_push_gate.functional_added_lines(f"+++ b/app.js\n@@ -0,0 +1 @@\n+{line}")
+    assert cleanup_push_gate._count_lean_lines(count_by_line) == statements
+
+
 def test_skips_deletion_cloud_ci_cleanup_record_and_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

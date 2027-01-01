@@ -322,6 +322,30 @@ def test_spaces_after_the_last_line_do_not_hide_it_once_the_base_moves(repo_dir:
     assert denied and "add 101 functional lines" in denied["hookSpecificOutput"]["permissionDecisionReason"]
 
 
+def test_the_count_is_what_the_merge_adds(repo_dir: Path, tmp_path: Path) -> None:
+    block = "".join(f"item_{each} = {each}\n" for each in range(101))
+    for each_branch, each_base, each_feature in (
+        ("main", f"BASE = 1\n{block}", "ours = 1\n"), ("feat/work", f"{block}BASE = 1\n", "theirs = 1\n")
+    ):
+        _run_git(repo_dir, "checkout", "--quiet", each_branch)
+        (repo_dir / "base.py").write_text(each_base, encoding="utf-8")
+        (repo_dir / "feature.py").write_text(each_feature, encoding="utf-8")
+        _run_git(repo_dir, "add", "base.py", "feature.py")
+        _run_git(repo_dir, "commit", "--quiet", "-m", "same block")
+    _run_git(repo_dir, "push", "--quiet", "origin", "main")
+    denied = _run_hook("git push", repo_dir, tmp_path)
+    assert denied and "add 102 functional lines" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_a_later_commit_that_quotes_a_pass_keeps_the_record_of_that_pass(repo_dir: Path, tmp_path: Path) -> None:
+    _walk_lean_passes(repo_dir, tmp_path, ((300, "", "No agent"), (290, "none", "")))
+    quoted = _run_git(repo_dir, "log", "-1", "--format=%B")
+    (repo_dir / "small.py").write_text("SMALL = 1\n", encoding="utf-8")
+    _run_git(repo_dir, "add", "small.py")
+    _run_git(repo_dir, "commit", "--quiet", "-m", f"follow up on\n\n{quoted}")
+    assert _run_hook("git push", repo_dir, tmp_path) is None
+
+
 def _add_lines(repo_dir: Path, name: str, line_count: int) -> None:
     (repo_dir / name).write_text("".join(f"{name[0]}_{each} = {each}\n" for each in range(line_count)), encoding="utf-8")
     _run_git(repo_dir, "add", name)

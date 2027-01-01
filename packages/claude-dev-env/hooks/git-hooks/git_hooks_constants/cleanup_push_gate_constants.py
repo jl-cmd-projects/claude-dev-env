@@ -43,7 +43,7 @@ SUBCOMMAND_CHECK: str = "check"
 SUBCOMMAND_WRITE_RECORD: str = "write-record"
 ALL_COMMON_CLI_FLAGS: tuple[str, ...] = ("--repo", "--remote", "--base", "--commit", "--record-dir", "--git-dir", "--work-tree")
 ALL_DIFF_SKIP_HEADER_PREFIXES: tuple[str, ...] = (
-    "index ", "--- ", "@@ ", "new file ", "deleted file ", "rename "
+    "index ", "--- ", "@@ ", "new file ", "deleted file ", "rename ", "+<<<<<<< ", "+=======", "+>>>>>>> "
 )
 
 ALL_GENERATED_BASENAMES: frozenset[str] = frozenset(

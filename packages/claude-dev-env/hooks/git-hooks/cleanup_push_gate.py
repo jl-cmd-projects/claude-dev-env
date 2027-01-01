@@ -9,7 +9,6 @@ import datetime
 import functools
 import io
 import json
-import operator
 import os
 import subprocess
 import sys
@@ -37,7 +36,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
 )
 from git_hooks_constants import lean_pass_constants as lean
 from git_hooks_constants.push_review_constants import AGENT_SESSION_ENVIRONMENT_VARIABLE, AGENT_SESSION_VALUE
-from lean_pass import missing_pass_reason, record_pass
+from lean_pass import missing_pass_reason, record_pass, trusted_passes
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
 from push_review_gate import is_review_result, review_allows_push
 
@@ -143,7 +142,7 @@ def functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
     for each_line in diff_text.splitlines():
         added_before = all_state[4]
         all_state = _step_diff_state(each_line, all_state)
-        count_by_line[all_state[0], each_line.rstrip()] += all_state[4] - added_before
+        count_by_line[all_state[0], each_line] += all_state[4] - added_before
     return count_by_line
 
 
@@ -360,15 +359,12 @@ def _find_matching_record(
     tip_ok, first_error = _read_and_validate_tree_record(record_directory, tip_tree_sha, required_tier)
     if tip_ok:
         return True, ""
-    code, output = _run_git(repo_dir, ["log", "--first-parent", f"--max-count={MAX_ANCESTOR_COMMITS}", lean.TREE_LOG_FORMAT, f"{base_commit}..{target_commit}"], all_git_prefix)
-    all_candidates = [each_entry.partition("\n") for each_entry in output.split("\0")[1:]] if code == 0 else []
-    for each_tree, _, each_message in all_candidates:
+    code, output = _run_git(repo_dir, ["log", "--first-parent", f"--max-count={MAX_ANCESTOR_COMMITS}", "--format=%T", f"{base_commit}..{target_commit}"], all_git_prefix)
+    for each_tree in output.split() if code == 0 else []:
         ok, error_detail = _read_and_validate_tree_record(record_directory, each_tree, required_tier)
         if ok:
             return True, ""
         first_error = first_error or error_detail
-        if lean.PASS_PATTERN.search(each_message):
-            break
     return False, first_error
 
 
@@ -390,22 +386,25 @@ def _evaluate_against_base(
     repo_dir: Path, commit_sha: str, merge_base: str, base_tip: str, record_directory: Path,
     all_git_prefix: tuple[str, ...] = (),
 ) -> GateEvaluation:
+    run_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
     ask_git = functools.partial(_ask_git, repo_dir, all_git_prefix=all_git_prefix)
 
     @functools.cache
     def outstanding_lines(commit: str) -> Counter[tuple[str, str]]:
-        """Return the lines a commit added itself that the base still lacks."""
-        own_start = merge_base if commit == commit_sha else ask_git(["merge-base", base_tip, commit])
-        all_diffs = [ask_git([*ALL_GIT_DIFF_PREFIX, each_start, commit]) for each_start in {own_start, base_tip}]
-        return functools.reduce(operator.and_, map(functional_added_lines, all_diffs))
+        """Return the lines that merging a commit adds to the base. A conflict exits 1 and still prints the tree."""
+        code, printed = run_git(["merge-tree", "--write-tree", base_tip, commit])
+        if code not in (0, 1):
+            raise OSError(f"git merge-tree {printed}")
+        return functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, printed.partition("\n")[0]]))
 
     resolve_commit = functools.partial(_resolve_commit_sha, repo_dir, all_git_prefix=all_git_prefix)
     try:
         added_lines = outstanding_lines(commit_sha).total()
         size = _count_lean_lines(outstanding_lines(commit_sha))
+        all_passes = trusted_passes(ask_git, merge_base, commit_sha)
         reason = missing_pass_reason(
-            ask_git, resolve_commit, lambda commit: _count_lean_lines(outstanding_lines(commit)),
-            merge_base, commit_sha, required_tier_for_lines(size) == MODE_FULL,
+            all_passes, resolve_commit, lambda commit: _count_lean_lines(outstanding_lines(commit)),
+            commit_sha, required_tier_for_lines(size) == MODE_FULL,
         )
     except OSError as git_error:
         return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
@@ -420,7 +419,8 @@ def _evaluate_against_base(
     tree_code, tip_tree = _run_git(repo_dir, [*ALL_GIT_VERIFY_PREFIX, f"{commit_sha}^{{tree}}"], all_git_prefix)
     if tree_code != 0 or not tip_tree:
         return GateEvaluation(False, added_lines, required_tier, "", merge_base, "could not resolve commit tree SHA")
-    valid, record_error = _find_matching_record(repo_dir, merge_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
+    record_base = f"{all_passes[-1][0]}^" if all_passes else merge_base
+    valid, record_error = _find_matching_record(repo_dir, record_base, commit_sha, tip_tree, required_tier, record_directory, all_git_prefix)
     if valid:
         return GateEvaluation(True, added_lines, required_tier, tip_tree, merge_base, "")
     reason = _build_block_reason(added_lines, required_tier, tip_tree, merge_base, record_directory, record_error)

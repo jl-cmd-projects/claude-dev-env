@@ -17,10 +17,11 @@ ALL_FINISHED_PATH_PARTS: tuple[str, ...] = (*ALL_DEFAULT_RECORD_SUBPATH, "finish
 FINISHED_PATTERN: re.Pattern[str] = re.compile(r"[`* ]*LEAN-PASS ([0-9a-f]{40,64}) ([0-9a-f]{7,64})\b")
 SAVED_PASS_PATTERN: re.Pattern[str] = re.compile(r"^(\w+) (\w+)$", re.MULTILINE)
 PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
-TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
 TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+|[^\w\s]")
 TOKENS_PER_LINE: int = 10
-STATEMENT_PATTERN: re.Pattern[str] = re.compile(r"[^;\s][^;]*|^[;\s]*$")
+STATEMENT_PATTERN: re.Pattern[str] = re.compile(
+    r"""(?=[^;\s])(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\bfor\s*\((?:[^()]|\([^()]*\))*\)|\s(?:\#|//)\s.*|[^;])+|^[;\s]*$"""
+)
 ALL_PROSE_SUFFIXES: frozenset[str] = frozenset({".md", ".mdx"})
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
