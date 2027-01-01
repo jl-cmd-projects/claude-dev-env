@@ -20,7 +20,6 @@ from __future__ import annotations
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,8 +34,10 @@ from hooks_constants.ask_judge_constants import (
     ASK_CHECK_NAME,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
+    CREDIT_AMOUNT_PATTERN,
     CREDIT_ASK_PATTERN,
     CREDIT_DENY_TEMPLATE,
+    CREDIT_MARK,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_DECIDES_PATTERN,
     JUDGE_NAME_TEMPLATE,
@@ -44,16 +45,12 @@ from hooks_constants.ask_judge_constants import (
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
-    OTHER_GO_AHEAD_PATTERN,
-    PERMISSION_PATTERN,
-    PRICE_PATTERN,
     QUESTION_TEXT_KEY,
     QUESTIONS_KEY,
     QUOTED_PATTERN,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
-    SENTENCE_END_PATTERN,
     VERDICT_OPENING_PATTERN,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -149,17 +146,11 @@ def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
     message_text = QUOTED_PATTERN.sub("", user_facing_text(tool_input))
-    if JUDGE_DECIDES_PATTERN.search(message_text):
+    credit_ask = CREDIT_ASK_PATTERN.search(CREDIT_AMOUNT_PATTERN.sub(rf"{CREDIT_MARK}\g<0>", message_text))
+    if credit_ask is None or JUDGE_DECIDES_PATTERN.search(message_text):
         return None
-    all_sentences = ["", *SENTENCE_END_PATTERN.split(f"{message_text}\n"), ""]
-    for (each_before, each_sentence), (_, each_after) in pairwise(pairwise(all_sentences)):
-        nearby_text = f"{each_before}\n{each_after}"
-        is_priced_ask = PERMISSION_PATTERN.match(each_sentence) and PRICE_PATTERN.search(nearby_text)
-        if not (CREDIT_ASK_PATTERN.match(each_sentence) or is_priced_ask):
-            continue
-        if not OTHER_GO_AHEAD_PATTERN.search(f"{nearby_text}\n{each_sentence}"):
-            return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=each_sentence.strip()), None)
-    return None
+    phrase = credit_ask.group().replace(CREDIT_MARK, "").strip()
+    return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=phrase), None)
 
 
 def main() -> None:

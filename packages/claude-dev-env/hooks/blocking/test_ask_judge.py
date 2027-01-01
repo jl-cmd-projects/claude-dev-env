@@ -189,6 +189,16 @@ CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for
         ({"question": "Which pack do you want?", "options": [{"label": "500 credits"}]}, False),
         ({"question": "What should the button say?", "options": [{"label": '"Use 5 credits"'}]}, False),
         ("You told me to ask before using credits. Should I use 36 credits on the test?", False),
+        ("The film credits wait for your approval.", False),
+        ("Can I use the closing credits from the old theme?", False),
+        ("The render takes 36 credits. Should I rename the file?", False),
+        ("36 credits were used, and two pull requests wait for your approval.", False),
+        ("May I spend about 100 Flow credits on three more clips?", True),
+        ("OK to use 200 credits?", True),
+        ("How many Flow credits may I spend?", True),
+        ("Is it okay to spend credits on this?", True),
+        ("Use 36 Flow credits for the lantern test?", True),
+        ("It will cost 36 credits. OK to go ahead?", True),
     ],
 )
 def test_only_an_ask_to_spend_held_credits_is_denied_with_no_judge_signed_in(

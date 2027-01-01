@@ -32,26 +32,33 @@ SELF_CHECK_REMINDER = (
     "yourself and do not ask again.\n\n" + NEEDED_ASK_CRITERIA
 )
 QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
-SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])[\"')*_]*\s+|\n+")
-CREDIT_ASK_PATTERN = re.compile(
-    r"(?=.*\bcredits?\b(?!\s+(?:cards?|pages?|screens?|sections?|names?)\b))(?:"
-    r"(?:\W*(?:spend|use|burn)\b.*|.*\b(?:should|shall|can|may|want|ok(?:ay)?|let)\s+(?:i|we|me|to)\b.*\b(?:spend|use|burn)\b.*"
-    r"|.*\b(?:go ahead|proceed)\b.*\d[\s-]credits?\b.*)\?$"
-    r"|.*\blet me know\b.*\b(?:can|should|may) (?:spend|use|burn|i (?:spend|use|burn))\b"
-    r"|.*\bcredits\b.*\bwaits?(?:ing)? (?:for|on) your (?:yes|ok|okay|approval|go-ahead|word)\b"
-    r"|(?:yes\W+)?(?:(?:spend|use)\s+)?up to \d[\d,]* (?:[\w-]+ )?credits?$)",
+MAY_I = r"\b(?:(?:should|shall|can|may) (?:i|we)|want me to|ok(?:ay)? (?:to|if i))"
+CREDIT_MARK = "\x01"
+CREDIT_AMOUNT_PATTERN = re.compile(
+    r"\b(?:(?:about |up to )?\d[\d,]*(?: more| of (?:your|the) [\d,]+)?(?: (?!film|closing)[\w-]+)?[ -]credits?"
+    r"|(?:(?:your |flow )+|(?<=spend ))credits)\b(?! (?:cards?|pages?|screens?|sections?|names?)\b)",
     re.IGNORECASE,
 )
-PERMISSION_PATTERN = re.compile(r".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead)\b.*\?$", re.IGNORECASE)
-PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]{0,60}\bcredits?\b", re.IGNORECASE)
-OTHER_GO_AHEAD_PATTERN = re.compile(
-    r"\b(?:delet|remov|overwrit|force|push|publish|deploy|production|send|email|merge\b|rotat|revok|reset)", re.IGNORECASE
+GO_AHEAD = rf"(?:{MAY_I} (?:go ahead|proceed|start|run (?:it|the test))|\bok(?:ay)?)\?"
+CREDIT_PRICE = rf"\b(?:costs?|takes?|needs?|uses?) {CREDIT_MARK}[^.?!\n]*"
+SENTENCE_START = r"(?:^\W*|(?<=[.!?:] ))"
+CREDIT_ASK_PATTERN = re.compile(
+    rf"(?:{MAY_I} (?:go ahead and )?|{SENTENCE_START})(?:spend|use|burn) {CREDIT_MARK}[^.?!\n]*\?"
+    rf"|{MAY_I} (?:go ahead|proceed) with [^.?!\n]*{CREDIT_MARK}[^.?!\n]*\?"
+    rf"|let me know if i (?:can|should|may) (?:spend|use|burn) {CREDIT_MARK}[^.?!\n]*"
+    rf"|how many {CREDIT_MARK}?(?:flow )?credits {MAY_I} (?:spend|use|burn)\b"
+    rf"|{GO_AHEAD}\s+[^.?!\n]*{CREDIT_PRICE}|{CREDIT_PRICE}[.!]?\s+{GO_AHEAD}"
+    rf"|{SENTENCE_START}(?:the |spending )?{CREDIT_MARK}[^,.?!\n]*credits?(?:,[^.?!\n]+)? (?:still |are )*wait(?:s|ing)?"
+    r" (?:for|on) your (?:yes|ok|okay|approval|go-ahead|word)\b"
+    rf"|^(?:yes\W+(?:(?:spend|use) )?|(?:spend|use) ){CREDIT_MARK}up to .*credits?$",
+    re.IGNORECASE | re.MULTILINE,
 )
 JUDGE_DECIDES_PATTERN = re.compile(
-    r"\b(?:buy|buying|purchas\w+|pay|paying|paid|renew\w*|order (?:\d|more)|top(?:ping)?[ -]up|upgrad\w+|subscri\w+|refill"
-    r"|out of|ran out|run out|metered|billed|dollars?|(?:get|add|adding) (?:\d|more\b)|(?:extra|new) charge|overage"
-    r"|(?:zero|(?<![\d,])0|not enough) (?:[\w-]+ )?credits?|no (?:[\w-]+ )?credits? (?:left|remain)"
-    r"|balance is|you (?:told|asked|said|wanted)\b.{0,30}\b(?:ask|check|before))\b"
+    r"\b(?:delet|remov|overwrit|force|push|publish|deploy|production|send|email|merge\b|rotat|revok|reset|migrat"
+    r"|buy|purchas|pay|paid|renew|order (?:\d|more)|top(?:ping)?[ -]up|upgrad|subscri|refill|refund|out of|r[au]n out"
+    r"|metered|billed|dollar|(?:get|add|adding) (?:\d|more\b)|(?:extra|new) charge|overage|not enough"
+    r"|(?:zero|(?<![\d,])0) (?:[\w-]+ )?credits?|no (?:[\w-]+ )?credits? (?:left|remain)|balance is"
+    r"|ask(?:ing)? (?:you )?(?:before|first)|you (?:told|asked|said|wanted)\b.{0,30}\b(?:ask|check|before)\b)"
     r"|[$\u20ac\u00a3]\s?\d",
     re.IGNORECASE,
 )
