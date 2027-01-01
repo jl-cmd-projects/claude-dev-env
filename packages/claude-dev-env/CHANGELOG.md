@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.4...claude-dev-env-v8.242.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **antigravity:** run workspace PreToolUse hooks and normalize Windows drive letters ([#3479](https://github.com/jl-cmd-projects/claude-dev-env/issues/3479)) ([a91ffab](https://github.com/jl-cmd-projects/claude-dev-env/commit/a91ffab3ada3d1cfe8921cedcda996747f537185))
+
 ## [8.242.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.3...claude-dev-env-v8.242.4) (2027-01-01)
 
 
