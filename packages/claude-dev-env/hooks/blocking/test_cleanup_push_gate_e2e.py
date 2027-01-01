@@ -180,6 +180,8 @@ def test_a_finished_attempt_does_not_vouch_for_another_from_the_same_start(repo_
     (repo_dir / "feature.py").write_text("".join(f"other_{each} = {each}\n" for each in range(290)), encoding="utf-8")
     _run_git(repo_dir, "commit", "--quiet", "-am", pass_message)
     assert "No agent" in _lean_refusal(repo_dir, tmp_path)
+    _commit_pass(repo_dir, tmp_path, 285, refusal, "none")
+    assert not _lean_refusal(repo_dir, tmp_path)
 
 
 def test_the_pass_prompt_comes_before_any_record(repo_dir: Path, tmp_path: Path) -> None:
@@ -275,6 +277,19 @@ def test_a_landed_pass_does_not_cover_new_work_after_the_base_deletes_a_file(rep
     _run_git(repo_dir, "checkout", "--quiet", "feat/work")
     _run_git(repo_dir, "merge", "--quiet", "--no-edit", "main")
     _add_lines(repo_dir, "fresh.py", 250)
+    assert "grown from 0 to 250 lines" in _lean_refusal(repo_dir, tmp_path)
+
+
+def test_landed_lines_count_as_none_before_the_branch_takes_the_base_in(repo_dir: Path, tmp_path: Path) -> None:
+    _walk_lean_passes(repo_dir, tmp_path, ((500, "", "No agent"), (480, "none", "")))
+    _run_git(repo_dir, "checkout", "--quiet", "main")
+    _run_git(repo_dir, "merge", "--quiet", "--squash", "feat/work")
+    _run_git(repo_dir, "commit", "--quiet", "-m", "squash merged")
+    _run_git(repo_dir, "push", "--quiet", "origin", "main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    _add_lines(repo_dir, "fresh.py", 60)
+    assert not _lean_refusal(repo_dir, tmp_path)
+    _add_lines(repo_dir, "more.py", 190)
     assert "grown from 0 to 250 lines" in _lean_refusal(repo_dir, tmp_path)
 
 

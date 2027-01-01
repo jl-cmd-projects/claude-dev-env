@@ -34,23 +34,20 @@ def _trusted_passes(
     log = ask_git(["log", "--first-parent", "--reverse", lean.PASS_LOG_FORMAT, f"{base}..{commit}"])
     finished = _finished_path().read_text(encoding="utf-8", errors="replace") if _finished_path().is_file() else ""
     all_finished = lean.SAVED_PASS_PATTERN.findall(finished)
-    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
-    unfinished_starts: set[str] = set()
+    all_passes: list[tuple[bool, tuple[str, str, str, str, str]]] = []
     for each_names, _, each_message in (each_entry.partition("\n") for each_entry in log.split("\0")):
         each_commit, _, each_tree = each_names.partition(" ")
         for each_pass in lean.PASS_PATTERN.findall(each_message):
-            if each_pass[0] in pass_by_start:
-                continue
-            pass_by_start[each_pass[0]] = (each_commit, *each_pass)
-            if not any(start == each_pass[0] and each_tree.startswith(left) for start, left in all_finished):
-                unfinished_starts.add(each_pass[0])
-    all_passes = list(pass_by_start.values())
-    if unfinished_starts:
+            is_finished = any(start == each_pass[0] and each_tree.startswith(left) for start, left in all_finished)
+            all_passes.append((is_finished, (each_commit, *each_pass)))
+    unpushed = ""
+    if not all(is_finished for is_finished, _ in all_passes):
         unpushed = ask_git(["rev-list", commit, "--not", base, *lean.ALL_PUSHED_COMMITS_QUERY])
-        all_passes = [
-            each_pass for each_pass in all_passes if each_pass[1] not in unfinished_starts or each_pass[0] not in unpushed
-        ]
-    return all_passes[-lean.PASS_LIMIT :]
+    pass_by_start: dict[str, tuple[str, str, str, str, str]] = {}
+    for each_is_finished, each_found in all_passes:
+        if each_is_finished or each_found[0] not in unpushed:
+            pass_by_start.setdefault(each_found[1], each_found)
+    return list(pass_by_start.values())[-lean.PASS_LIMIT :]
 
 
 def _growth_limit(lines: int) -> float:
