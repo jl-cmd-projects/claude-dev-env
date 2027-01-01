@@ -19,10 +19,15 @@ from __future__ import annotations
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from closing_reply_judge import judge_command, log_no_verdict, model_answer
+
+from harness.model_judge import judge_executable
 from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
@@ -79,8 +84,6 @@ def _verdict(answer_text: str) -> dict[str, object] | None:
 
 def failure_reason(answer_text: str, check_name: str) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
-    from closing_reply_judge import log_no_verdict
-
     verdict = _verdict(answer_text)
     if verdict is None:
         log_no_verdict(NO_VERDICT_LOG_MESSAGE, JUDGE_NAME_TEMPLATE.format(check=check_name))
@@ -153,7 +156,7 @@ def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     all_sentences = ["", *SENTENCE_END_PATTERN.split(f"{message_text}\n"), ""]
     all_asks = [
         each_sentence.strip()
-        for before, each_sentence, after in zip(all_sentences, all_sentences[1:], all_sentences[2:], strict=False)
+        for (before, each_sentence), (_, after) in pairwise(pairwise(all_sentences))
         if CREDIT_ASK_PATTERN.match(each_sentence)
         or (PERMISSION_PATTERN.match(each_sentence) and (PRICE_PATTERN.search(before) or PRICE_PATTERN.search(after)))
     ] + [each_label for each_label in all_labels if CREDIT_ASK_PATTERN.match(f"{each_label}?")]
@@ -167,12 +170,6 @@ def main() -> None:
     if settled_answer is not None:
         sys.stdout.write(json.dumps(settled_answer))
         return
-    from concurrent.futures import ThreadPoolExecutor
-
-    from closing_reply_judge import judge_command, model_answer
-
-    from harness.model_judge import judge_executable
-
     claude_path = judge_executable()
     if claude_path is None:
         sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
