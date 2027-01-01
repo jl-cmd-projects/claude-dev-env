@@ -229,7 +229,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		}
 		if args[1] == "antigravity-bridge" {
 			bridgeArgs := args[4:]
-			if isManagedAntigravityBridgeArgs(bridgeArgs) {
+			if len(bridgeArgs) == 6 &&
+				slices.Equal(bridgeArgs[:3], []string{"--event", "PreToolUse", "--scope"}) &&
+				(bridgeArgs[3] == bridge.ScopeGlobal || bridgeArgs[3] == bridge.ScopeAll) &&
+				bridgeArgs[4] == "--claude-home" {
 				if verdict, dispatched := bridge.TryManagedPreToolUse(bridgeArgs[5], payload); dispatched {
 					_ = json.NewEncoder(stdout).Encode(verdict)
 					return 0
@@ -550,7 +553,10 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 			payload = map[string]any{}
 		}
 		if req.Event == "PreToolUse" {
-			if fastVerdict, handled := tryFastAntigravityPreToolUse(payload); handled {
+			if fastVerdict, handled := tryFastAntigravityPreToolUse(payload); handled &&
+				(fastVerdict["decision"] != "allow" ||
+					(scope != bridge.ScopeAll && scope != bridge.ScopeWorkspace) ||
+					!bridge.HasWorkspaceSettings(payload)) {
 				encoded, _ := json.Marshal(fastVerdict)
 				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 			}
@@ -798,11 +804,4 @@ func tryFastAntigravityPreToolUse(payload map[string]any) (map[string]any, bool)
 		}
 	}
 	return nil, false
-}
-
-func isManagedAntigravityBridgeArgs(bridgeArgs []string) bool {
-	return len(bridgeArgs) == 6 &&
-		slices.Equal(bridgeArgs[:3], []string{"--event", "PreToolUse", "--scope"}) &&
-		(bridgeArgs[3] == bridge.ScopeGlobal || bridgeArgs[3] == bridge.ScopeAll) &&
-		bridgeArgs[4] == "--claude-home"
 }

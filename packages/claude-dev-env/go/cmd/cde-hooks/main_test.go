@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"cdehooks/internal/bridge"
+	"cdehooks/internal/daemon"
 	"cdehooks/internal/dispatch"
 	"cdehooks/internal/githook"
 )
@@ -392,22 +395,40 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 	}
 }
 
-func TestIsManagedAntigravityBridgeArgs(t *testing.T) {
-	claudeHome := filepath.Join(t.TempDir(), ".claude")
-	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "global", "--claude-home", claudeHome}) {
-		t.Fatalf("expected --scope global to match")
-	}
-	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "all", "--claude-home", claudeHome}) {
-		t.Fatalf("expected --scope all to match")
-	}
-	for _, rejected := range [][]string{
-		{"--event", "PreToolUse", "--scope", "workspace", "--claude-home", claudeHome},
-		{"--event", "PostToolUse", "--scope", "all", "--claude-home", claudeHome},
-		{"--event", "PreToolUse", "--scope", "all", "--other", claudeHome},
-		{"--event", "PreToolUse", "--scope", "all", "--claude-home"},
-	} {
-		if isManagedAntigravityBridgeArgs(rejected) {
-			t.Fatalf("expected %v to be rejected", rejected)
+func TestManagedBridgeArgsAndDaemonWorkspace(t *testing.T) {
+	home, ws := t.TempDir(), t.TempDir()
+	gateCmd := "echo blocked by workspace >&2; exit 2"
+	if runtime.GOOS == "windows" {
+		pythonExe, err := exec.LookPath("python")
+		if err != nil {
+			t.Skip("python not on PATH")
 		}
+		gate := filepath.Join(home, "deny.py")
+		writeHookTestFile(t, gate, "import sys\nprint('blocked by workspace', file=sys.stderr)\nsys.exit(2)\n", 0o600)
+		gateCmd = `"` + pythonExe + `" "` + gate + `"`
+	}
+	settings := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":` + strconv.Quote(gateCmd) + `}]}]}}`
+	writeHookTestFile(t, filepath.Join(home, "settings.json"), settings, 0o600)
+	writeHookTestFile(t, filepath.Join(ws, ".claude", "settings.json"), settings, 0o600)
+	payload := `{"toolCall":{"name":"run_command","args":{"CommandLine":"echo hi"}}}`
+	for _, tc := range []struct {
+		event, scope string
+		want         bool
+	}{
+		{"PreToolUse", bridge.ScopeGlobal, 1 == 1},
+		{"PreToolUse", bridge.ScopeAll, 1 == 1},
+		{"PreToolUse", bridge.ScopeWorkspace, false},
+		{"PostToolUse", bridge.ScopeAll, false},
+	} {
+		var out, errBuf bytes.Buffer
+		rc := run([]string{"managed-hook", "antigravity-bridge", "missing-python", "missing-script", "--event", tc.event, "--scope", tc.scope, "--claude-home", home}, strings.NewReader(payload), &out, &errBuf)
+		if got := rc == 0 && strings.Contains(out.String(), `"decision":"deny"`); got != tc.want {
+			t.Fatalf("%s/%s: got=%v rc=%d out=%q", tc.event, tc.scope, got, rc, out.String())
+		}
+	}
+	flat := []byte(`{"conversationId":"conv-flat-ws","workspacePaths":[` + strconv.Quote(ws) + `],"tool_name":"Bash","tool_input":{"command":"echo hi"}}`)
+	resp := handleDaemonRequest(daemon.Request{Runtime: "antigravity", Event: "PreToolUse", Scope: bridge.ScopeAll, ConfigDir: t.TempDir(), Cwd: ws, Payload: flat})
+	if !strings.Contains(resp.Stdout, `"decision":"deny"`) {
+		t.Fatalf("expected workspace hook to deny flat payload, got stdout=%q", resp.Stdout)
 	}
 }
