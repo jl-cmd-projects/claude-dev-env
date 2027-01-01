@@ -25,31 +25,38 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from closing_reply_judge import judge_command, log_no_verdict, model_answer
-from held_credit_ask import held_credit_ask
 
 from harness.model_judge import judge_executable
+from harness.user_messages import user_facing_text
 from hooks_constants.ask_judge_constants import (
     ALL_VERDICT_SCHEMA_FLAGS,
     ANSWERS_KEY,
     ASK_CHECK_NAME,
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
+    CREDIT_ASK_PATTERN,
+    CREDIT_DENY_TEMPLATE,
+    CREDIT_SPEND_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
+    NEW_CHARGE_PATTERN,
     NO_VERDICT_LOG_MESSAGE,
+    PERMISSION_PATTERN,
+    PRICE_PATTERN,
     QUESTION_TEXT_KEY,
     QUESTIONS_KEY,
+    QUOTED_PATTERN,
     REASON_PARAGRAPH_SEPARATOR,
     REASON_WORD_SEPARATOR,
     SELF_CHECK_REMINDER,
+    SENTENCE_END_PATTERN,
     VERDICT_OPENING_PATTERN,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
-from hooks_constants.held_credit_ask_constants import DENY_REASON_TEMPLATE, TOOL_INPUT_KEY
 from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
 from started_session import question_route_note
 
@@ -129,27 +136,39 @@ def started_session_answer(hook_input: str) -> dict[str, object] | None:
 
 
 def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
-    """Return the deny for a message that asks about spending credits the user already has, else None."""
+    """Return the deny for an ask to spend credits the user already has, else None.
+
+    It calls no model, so it holds where no ``claude`` is signed in::
+
+        "Want me to run it? It costs 36 credits."            -> deny, quoting the question
+        "Flow is out of credits. Should I buy 500 credits?"  -> None, a new charge
+    """
     try:
-        all_hook_fields = json.loads(hook_input)
-    except (ValueError, RecursionError):
+        tool_input = json.loads(hook_input)["tool_input"]
+        all_cards = [tool_input, *(tool_input.get(QUESTIONS_KEY) or [])]
+        all_options = [each for card in all_cards if QUESTION_TEXT_KEY in card for each in card.get("options") or []]
+        all_labels = [str(each_option.get("label")) for each_option in all_options]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
-    if not isinstance(all_hook_fields, dict):
+    message_text = QUOTED_PATTERN.sub("", user_facing_text(tool_input))
+    if NEW_CHARGE_PATTERN.search(message_text):
         return None
-    phrase = held_credit_ask(all_hook_fields.get(TOOL_INPUT_KEY))
-    return None if phrase is None else hook_answer(DENY_REASON_TEMPLATE.format(phrase=phrase), None)
+    all_sentences = [each_part.strip() for each_part in SENTENCE_END_PATTERN.split(message_text)]
+    all_asks = [
+        each_sentence
+        for before, each_sentence, after in zip(["", *all_sentences], all_sentences, [*all_sentences[1:], ""], strict=False)
+        if CREDIT_ASK_PATTERN.match(each_sentence)
+        or (PERMISSION_PATTERN.match(each_sentence) and (PRICE_PATTERN.search(before) or PRICE_PATTERN.search(after)))
+    ] + list(filter(CREDIT_SPEND_PATTERN.match, all_labels))
+    return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=all_asks[0]), None) if all_asks else None
 
 
 def main() -> None:
     """Judge the hook input on stdin and print the answer, if there is one."""
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    routed_answer = started_session_answer(hook_input)
-    if routed_answer is not None:
-        sys.stdout.write(json.dumps(routed_answer))
-        return
-    credit_answer = credit_ask_answer(hook_input)
-    if credit_answer is not None:
-        sys.stdout.write(json.dumps(credit_answer))
+    settled_answer = started_session_answer(hook_input) or credit_ask_answer(hook_input)
+    if settled_answer is not None:
+        sys.stdout.write(json.dumps(settled_answer))
         return
     claude_path = judge_executable()
     if claude_path is None:

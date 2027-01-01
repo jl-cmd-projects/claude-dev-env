@@ -147,54 +147,35 @@ def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(
     assert answer["suppressOutput"] is True
 
 
-CREDIT_CARD = {
-    "question": "Spend up to 290 Flow credits on testing the new prompt template?",
-    "options": [
-        {"label": "Yes, up to 290 credits", "consequence": "36 clips of 6 s at 360p, then 3 full 720p clips."},
-        {"label": "No credits for now", "consequence": "I improve the template from past clips only."},
-    ],
-    "recommended": 0,
-    "reason": "It leaves room to fix the template once.",
-}
+CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for now"}]
 
 
-@pytest.mark.parametrize(
-    "tool_input",
-    [
-        CREDIT_CARD,
-        {"question": "How large should the test be?", "options": CREDIT_CARD["options"]},
-        {"questions": [{"question": "How large?", "options": CREDIT_CARD["options"]}]},
-        {"text": "Flow credits, merging and the full portfolio still wait for your yes."},
-        {"text": "The template is ready. Should I use 36 credits to test it?"},
-        {"text": "Is it OK to spend Flow credits on this?"},
-        {"text": "Want me to run it? It costs 36 credits."},
-        {"text": "The test takes 36 credits. Shall I go ahead?"},
-        {"text": "Shall I go ahead with the 36-credit test?"},
-    ],
-)
 @pytest.mark.parametrize("signed_in", ["yes", "no"])
-def test_an_ask_to_spend_held_credits_is_denied_with_or_without_a_judge(
-    tmp_path: Path, tool_input: dict[str, object], signed_in: str
-) -> None:
-    answer = json.loads(
-        _run_hook(tmp_path, PASS, PASS, signed_in=signed_in, tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
-    )
-    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "yours to spend" in answer["hookSpecificOutput"]["permissionDecisionReason"]
-
-
 @pytest.mark.parametrize(
-    "text",
+    ("message", "is_denied"),
     [
-        "Flow is out of credits. Should I buy 500 credits for $10?",
-        "I used 36 credits. Should the sky be darker?",
-        "I used 36 credits, and the pull request needs your approval.",
-        "The test clips cost 36 credits and 254 are left.",
-        "Which name should the film credits show?",
-        'The card that asked "Spend up to 290 Flow credits on testing?" is now refused.',
-        "Did the run use the credits of the wrong account? I am checking.",
-        "Should I use the credit card picker skill?",
+        ({"question": "Spend up to 290 Flow credits on testing the new prompt template?"}, True),
+        ({"question": "How large should the test be?", "options": CREDIT_OPTIONS}, True),
+        ({"questions": [{"question": "How large?", "options": CREDIT_OPTIONS}]}, True),
+        ("Flow credits, merging and the full portfolio still wait for your yes.", True),
+        ("The template is ready. Should I use 36 credits to test it?", True),
+        ("Is it OK to spend Flow credits on this?", True),
+        ("Want me to run it? It costs 36 credits.", True),
+        ("The test takes 36 credits. Shall I go ahead?", True),
+        ("Shall I go ahead with the 36-credit test?", True),
+        ("Flow is out of credits. Should I buy 500 credits for $10?", False),
+        ("I used 36 credits. Should the sky be darker?", False),
+        ("I used 36 credits, and the pull request needs your approval.", False),
+        ("The test clips cost 36 credits and 254 are left.", False),
+        ("Which name should the film credits show?", False),
+        ('The card that asked "Spend up to 290 Flow credits on testing?" is now refused.', False),
+        ("Did the run use the credits of the wrong account? I am checking.", False),
+        ("Should I use the credit card picker skill?", False),
     ],
 )
-def test_a_new_charge_a_count_or_another_ask_posts(tmp_path: Path, text: str) -> None:
-    assert _run_hook(tmp_path, PASS, PASS, tool_name=CHAT_TOOL_NAME, tool_input={"text": text}) == ""
+def test_only_an_ask_to_spend_held_credits_is_denied(
+    tmp_path: Path, message: str | dict[str, object], is_denied: bool, signed_in: str
+) -> None:
+    tool_input = {"text": message} if isinstance(message, str) else message
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in=signed_in, tool_name=CHAT_TOOL_NAME, tool_input=tool_input)
+    assert ('"deny"' in printed, "yours to spend" in printed) == (is_denied, is_denied)

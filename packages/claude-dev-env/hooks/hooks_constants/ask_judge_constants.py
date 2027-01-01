@@ -31,6 +31,39 @@ SELF_CHECK_REMINDER = (
     "source. If it asks the user for something that fits none of these, do that step "
     "yourself and do not ask again.\n\n" + NEEDED_ASK_CRITERIA
 )
+QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
+SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])[\"')*_]*\s+|\n+")
+QUESTION_END = r"\?[\"')*_]*$"
+CREDIT_WORD = r"\bcredits?\b(?!\s+cards?\b)"
+CREDIT_SPEND = (
+    rf"(?=.*{CREDIT_WORD})(?=.*(?:\b(?:spend(?:ing)?|us(?:e|ing)|burn(?:ing)?|cost(?:s|ing)?|budget|cap)\b"
+    r"|\b\d[\d,]*[\s-]+(?:more\s+)?(?:[\w-]+\s+)?credits?\b))"
+)
+CREDIT_SPEND_PATTERN = re.compile(CREDIT_SPEND, re.IGNORECASE | re.DOTALL)
+CREDIT_ASK_PATTERN = re.compile(
+    rf"{CREDIT_SPEND}(?!.*\b(?:did|why|was|were)\b).*{QUESTION_END}"
+    rf"|(?=.*{CREDIT_WORD})(?!.*(?:\b(?:spent|used|charged)\b|{QUESTION_END})).*(?:\blet me know\b"
+    r"|\b(?:waits?|waiting|needs?|needing)\b[^.?!]{0,40}\byour (?:yes|ok|okay|approval|go-ahead|word)\b"
+    r"|\bplease (?:approve|confirm)\b)",
+    re.IGNORECASE,
+)
+PERMISSION_PATTERN = re.compile(
+    rf".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead|approve|proceed)\b.*{QUESTION_END}",
+    re.IGNORECASE,
+)
+PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]*\bcredits?\b", re.IGNORECASE)
+NEW_CHARGE_PATTERN = re.compile(
+    r"\b(?:buy|buying|purchase|purchasing|top(?:ping)?[ -]up|upgrade|upgrading|subscribe|refill|out of|ran out|run out"
+    r"|add(?:ing)? (?:more )?(?:[\w-]+ )?credits?|new plan|paid plan|extra charge|new charge|overage)\b"
+    r"|[$\u20ac\u00a3]\s?\d",
+    re.IGNORECASE,
+)
+CREDIT_DENY_TEMPLATE = (
+    'This asks the user about spending credits: "{phrase}". It has not posted. Credits and plans the user already'
+    " has are yours to spend when the task they gave needs them. Spend what the task needs, keep a running count,"
+    " and report the count with the result. Ask only when the balance is empty or the step adds a new charge, and"
+    " name that charge in the message."
+)
 
 CLAIM_SOURCE_PROMPT = 'You check one chat message before it posts. The hook input JSON is: $ARGUMENTS\n\nRead the message prose in tool_input: the text, body, question, context, reason, and option fields. Find each claim the message states as fact about how code, a file, a tool, a service, a run, or a process behaves, what state it is in, or why something happened.\n\nA claim passes when the message carries evidence that shows it: inline code that quotes output, an exit code, a count, a log line, or a code line; a file:line reference; or a URL or markdown link to the run, file, pull request, or page. A pull request or commit link covers what that change does, what it blocks or lets through, and the state of its checks, also in the later sentences about that same change. The evidence may sit in another sentence of the same message when it covers that claim. A link to one thing does not cover a claim about something else.\n\nThese pass with no evidence: the author\'s own actions, done, in progress, or planned, with or without "I", including what the action is aimed at, such as "I\'m finding where the check failed"; a change the author made; a question; an instruction or request; a restatement of what the user said; and an option\'s consequence on a decision card.\n\nWhen every claim passes, return {"ok": true}. Otherwise return {"ok": false, "reason": "Facts with no source: 1. <first failing claim> 2. <second failing claim> ... For each, put the file:line, the quoted output, or the link that shows it in the message, run the check first, or leave the claim out. This check does not block: if the message posted, do not resend it, and apply this to what you write next."} List every failing claim, numbered in message order, never only the first.'
 
