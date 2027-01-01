@@ -292,27 +292,32 @@ func TestTryManagedPreToolUseFallsBackWhenWorkspaceHasSettings(t *testing.T) {
 
 func TestDirectWindowsExeLaunchWithoutBash(t *testing.T) {
 	if runtime.GOOS != "windows" {
-		t.Skip("windows-only direct executable test")
+		t.Skip("windows-only")
 	}
 	py, err := exec.LookPath("python")
 	if err != nil {
 		t.Skip("python not on PATH")
 	}
 	ws := t.TempDir()
+	gate := filepath.Join(ws, "deny.py")
 	if err := os.MkdirAll(filepath.Join(ws, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	gate := filepath.Join(ws, "deny_gate.py")
-	if err := os.WriteFile(gate, []byte("import sys\nprint('denied by workspace gate', file=sys.stderr)\nsys.exit(2)\n"), 0o600); err != nil {
+	if err := os.WriteFile(gate, []byte("import sys\nprint('denied', file=sys.stderr)\nsys.exit(2)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settings := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":` + strconv.Quote(`"`+py+`" "`+gate+`"`) + `}]}]}}`
-	if err := os.WriteFile(filepath.Join(ws, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
+	cfg := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":` + strconv.Quote(`"`+py+`" "`+gate+`"`) + `}]}]}}`
+	if err := os.WriteFile(filepath.Join(ws, ".claude", "settings.json"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	verdict := DispatchEvent("PreToolUse", ScopeAll, map[string]any{"conversationId": "conv-win-nobash", "workspacePaths": []any{ws}, "toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}}}, t.TempDir())
-	if verdict["decision"] != "deny" || !strings.Contains(strOrEmpty(verdict["reason"]), "denied by workspace gate") {
-		t.Fatalf("expected workspace denial without Bash on PATH, got %+v", verdict)
+	v := DispatchEvent("PreToolUse", ScopeAll, map[string]any{"workspacePaths": []any{ws}, "toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}}}, t.TempDir())
+	if v["decision"] != "deny" || !strings.Contains(strOrEmpty(v["reason"]), "denied") {
+		t.Fatalf("got %+v", v)
+	}
+	for cmd, want := range map[string]bool{`"` + py + `" "` + gate + `"`: 1 == 1, `"` + py + `" "$HOME/x"`: false, `"` + py + `" "a\"`: false} {
+		if got := windowsDirectExePattern.MatchString(cmd); got != want {
+			t.Fatalf("match %q = %v, want %v", cmd, got, want)
+		}
 	}
 }

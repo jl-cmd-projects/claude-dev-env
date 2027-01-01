@@ -302,28 +302,16 @@ func normalizeWindowsDrive(pathValue string) string {
 	return pathValue
 }
 
-func workspaceDirs(payload map[string]any) []string {
+func HasWorkspaceSettings(payload map[string]any) bool {
 	raw, _ := payload["workspacePaths"].([]any)
-	var dirs []string
 	for _, item := range raw {
-		if s, ok := item.(string); ok && s != "" {
-			dirs = append(dirs, normalizeWindowsDrive(s))
-		}
-	}
-	return dirs
-}
-
-func hasWorkspaceSettings(dirs []string) bool {
-	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.json")); err == nil {
-			return true
+		if dir, ok := item.(string); ok && dir != "" {
+			if _, err := os.Stat(filepath.Join(normalizeWindowsDrive(dir), ".claude", "settings.json")); err == nil {
+				return 1 == 1
+			}
 		}
 	}
 	return false
-}
-
-func HasWorkspaceSettings(payload map[string]any) bool {
-	return hasWorkspaceSettings(workspaceDirs(payload))
 }
 
 func toolDirectory(claudeName string, toolInput map[string]any, defaultCwd string) string {
@@ -517,7 +505,7 @@ func isDaemonHookCommand(command string) bool {
 }
 
 var (
-	windowsDirectExePattern = regexp.MustCompile(`(?i)^(?:[A-Za-z]:[/\\][-\w./\\]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")(?:[ \t]+(?:[-\w./:=]+|"[-\w ./\\:=]*[^"\\$\x60\r\n]"))*$`)
+	windowsDirectExePattern = regexp.MustCompile(`(?i)^(?:[A-Za-z]:[/\\][-\w./\\]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")(?:[ \t]+(?:[-\w./:=]+|"[-\w ./\\:=]*[-\w ./:=]"))*$`)
 	windowsArgTokenPattern  = regexp.MustCompile(`"([^"]*)"|(\S+)`)
 )
 
@@ -627,13 +615,19 @@ func DispatchEventWithProxy(event string, scope string, payload map[string]any, 
 
 func DispatchEventWithRunner(event string, scope string, payload map[string]any, claudeHome string, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	conversationID := strOrEmpty(payload["conversationId"])
-	workspacePaths := workspaceDirs(payload)
+	var workspacePaths []string
+	if rawWS, ok := payload["workspacePaths"].([]any); ok {
+		for _, item := range rawWS {
+			if s, ok := item.(string); ok && s != "" {
+				workspacePaths = append(workspacePaths, normalizeWindowsDrive(s))
+			}
+		}
+	}
 	defaultCwd, _ := os.Getwd()
 	if len(workspacePaths) > 0 {
 		defaultCwd = workspacePaths[0]
-	} else {
-		defaultCwd = normalizeWindowsDrive(defaultCwd)
 	}
+	defaultCwd = normalizeWindowsDrive(defaultCwd)
 	sources := settingsSources(scope, claudeHome, workspacePaths)
 
 	switch event {
@@ -759,8 +753,7 @@ func shouldSkipAntigravityPreToolUseHook(command string) bool {
 func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	toolCall, _ := payload["toolCall"].(map[string]any)
 	if toolCall == nil {
-		args, _ := payload["tool_input"].(map[string]any)
-		toolCall = map[string]any{"name": strOrEmpty(payload["tool_name"]), "args": args}
+		toolCall = map[string]any{"name": payload["tool_name"], "args": payload["tool_input"]}
 	}
 	rawName := strOrEmpty(toolCall["name"])
 	claudeName, toolInput := TranslateToolCall(toolCall)
