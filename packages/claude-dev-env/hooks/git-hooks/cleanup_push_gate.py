@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import datetime
 import functools
@@ -460,11 +461,12 @@ def _evaluate_against_base(
     except OSError as git_error:
         return GateEvaluation(False, 0, "", "", merge_base, lean.GIT_FAILED_MESSAGE.format(detail=git_error))
     if reason:
+        all_counts = collections.Counter(path for path, _ in outstanding_lines(commit_sha))
         minutes = lean.SHORT_PASS_MINUTES if size <= lean.SHORT_PASS_LINES else lean.LONG_PASS_MINUTES
         reason = lean.REFUSAL_MESSAGE.format(
             current=size, reason=reason, script=Path(__file__).resolve(), target=int(size * lean.TARGET_SHARE),
             repository=repo_dir.resolve(), base=merge_base, commit=commit_sha,
-            files=_run_git(repo_dir, ["diff", "--numstat", merge_base, commit_sha], all_git_prefix)[1],
+            files="\n".join(f"{count}\t{path}" for path, count in all_counts.most_common()),
             minutes=minutes, last_minute=minutes - 1,
         )
     required_tier = required_tier_for_lines(added_lines)

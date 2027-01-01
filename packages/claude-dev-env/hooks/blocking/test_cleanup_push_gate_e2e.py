@@ -411,7 +411,7 @@ def test_the_prompt_lists_the_files_and_gives_time_by_size(
 ) -> None:
     _commit_lines(repo_dir, "feature.py", lines)
     refusal = _refusal(repo_dir, tmp_path)
-    assert f"\n{lines}\t0\tfeature.py\n" in refusal
+    assert f"\n{lines}\tfeature.py\n" in refusal
     assert f"commit within {minutes} minutes." in refusal
     assert f"\nAt {minutes - 1} minutes, stop" in refusal
     command = refusal.partition("After each subagent, run ")[2].partition(". While")[0]

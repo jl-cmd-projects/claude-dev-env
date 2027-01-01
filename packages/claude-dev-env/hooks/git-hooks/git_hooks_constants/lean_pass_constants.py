@@ -39,7 +39,7 @@ GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refus
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."
 NOT_A_PASS_MESSAGE: str = "That is not a LEAN-PASS line."
 REFUSAL_MESSAGE: str = """Lean gate: this branch adds {current} functional lines. {reason}
-Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. When the last subagent ran out of time, start another from what it committed and give it 15 minutes. After each subagent, run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>. While it prints this lean gate message, start the next pass. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, before you push it, also when no record is due: run every test of this change and the repository's wider verification, compare its outputs with those of the commit before the first pass, and break one line of the main path to see a test fail. Write the record from that when one is due, then push. In a runtime without subagent hooks, record its last line with: python3 "{script}" record-pass "<line>"
+Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. When the last subagent ran out of time, start another from what it committed and give it 15 minutes. In a runtime without subagent hooks, first record each subagent's last line with python3 "{script}" record-pass "<line>". After each subagent, run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>. While it prints this lean gate message, start the next pass. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, before you push it, also when no record is due: run every test of this change and the repository's wider verification, compare its outputs with those of the commit before the first pass, and break one line of the main path to see a test fail. Write the record from that when one is due, then push.
 Fill in every <...> above the numbered steps, because the subagent would spend its minutes finding them. Name tests that finish in about 30 seconds and leave slower ones to your own proof. Have the main command's output and seconds at this commit saved before you start it: a run while it edits would mix old and new code. Give it this prompt, with the user's request pasted in word for word:
 
 Request: <paste every message in which the user asked for this change>
@@ -48,7 +48,7 @@ You did not write this branch. Trimming line by line has not reached that on pas
 Repository: {repository}
 Branch: the one that ends at {commit}. When another one is checked out there, work in a git worktree of this branch.
 Diff: git diff {base} {commit}
-Changed files, as lines added, lines removed and path:
+Files that add lines, as functional lines and path:
 {files}
 Test command: <the command that runs this change's tests here, its seconds, and any test that already fails>
 Main command: <the command this change is for, or none>. Its output and seconds at {commit} are in <file>.
