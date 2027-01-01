@@ -43,7 +43,7 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
     ::
 
         60 * 5, (5, 10), {"build": 600}, timedelta(minutes=15)  -> True
-        "=" * 40, MARK * 40, LIMIT > 0, [n for n in (1, 2)]     -> False
+        "=" * 40, ("=",) * 40, MARK * 40, not 1, [n for n in (1, 2)]     -> False
     """
     has_number = False
     for each_node in ast.walk(value):
@@ -53,13 +53,14 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
                 return False
         elif isinstance(each_node, ast.BinOp):
             if any(
-                isinstance(each_side, ast.Constant) and isinstance(each_side.value, str)
+                isinstance(each_side, (ast.Tuple, ast.List))
+                or (isinstance(each_side, ast.Constant) and isinstance(each_side.value, (str, bytes)))
                 for each_side in (each_node.left, each_node.right)
             ):
                 return False
         elif isinstance(each_node, ast.Constant):
             has_number |= isinstance(each_node.value, (int, float)) and not isinstance(each_node.value, bool)
-        elif isinstance(each_node, ast.expr) and not isinstance(
+        elif isinstance(each_node, (ast.expr, ast.Not)) and not isinstance(
             each_node, (ast.Call, ast.UnaryOp, ast.Tuple, ast.List, ast.Set, ast.Dict)
         ):
             return False
