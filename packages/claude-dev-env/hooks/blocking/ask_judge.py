@@ -38,12 +38,13 @@ from hooks_constants.ask_judge_constants import (
     CREDIT_ASK_PATTERN,
     CREDIT_DENY_TEMPLATE,
     HOOK_INPUT_PLACEHOLDER,
+    JUDGE_DECIDES_PATTERN,
     JUDGE_NAME_TEMPLATE,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
-    NEW_CHARGE_PATTERN,
     NO_VERDICT_LOG_MESSAGE,
+    OTHER_GO_AHEAD_PATTERN,
     PERMISSION_PATTERN,
     PRICE_PATTERN,
     QUESTION_TEXT_KEY,
@@ -145,22 +146,20 @@ def credit_ask_answer(hook_input: str) -> dict[str, object] | None:
     """
     try:
         tool_input = json.loads(hook_input)["tool_input"]
-        all_cards = [tool_input, *(tool_input.get(QUESTIONS_KEY) or [])]
-        all_options = [each for card in all_cards if QUESTION_TEXT_KEY in card for each in card.get("options") or []]
-        all_labels = [str(each_option.get("label")) for each_option in all_options]
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
     message_text = QUOTED_PATTERN.sub("", user_facing_text(tool_input))
-    if NEW_CHARGE_PATTERN.search(message_text):
+    if JUDGE_DECIDES_PATTERN.search(message_text):
         return None
     all_sentences = ["", *SENTENCE_END_PATTERN.split(f"{message_text}\n"), ""]
-    all_asks = [
-        each_sentence.strip()
-        for (before, each_sentence), (_, after) in pairwise(pairwise(all_sentences))
-        if CREDIT_ASK_PATTERN.match(each_sentence)
-        or (PERMISSION_PATTERN.match(each_sentence) and (PRICE_PATTERN.search(before) or PRICE_PATTERN.search(after)))
-    ] + [each_label for each_label in all_labels if CREDIT_ASK_PATTERN.match(f"{each_label}?")]
-    return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=all_asks[0]), None) if all_asks else None
+    for (each_before, each_sentence), (_, each_after) in pairwise(pairwise(all_sentences)):
+        nearby_text = f"{each_before}\n{each_after}"
+        is_priced_ask = PERMISSION_PATTERN.match(each_sentence) and PRICE_PATTERN.search(nearby_text)
+        if not (CREDIT_ASK_PATTERN.match(each_sentence) or is_priced_ask):
+            continue
+        if not OTHER_GO_AHEAD_PATTERN.search(f"{nearby_text}\n{each_sentence}"):
+            return hook_answer(CREDIT_DENY_TEMPLATE.format(phrase=each_sentence.strip()), None)
+    return None
 
 
 def main() -> None:

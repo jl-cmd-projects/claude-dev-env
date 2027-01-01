@@ -34,28 +34,32 @@ SELF_CHECK_REMINDER = (
 QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
 SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])[\"')*_]*\s+|\n+")
 CREDIT_ASK_PATTERN = re.compile(
-    r"(?=.*\bcredits?\b(?!\s+cards?\b))(?:(?!.*\b(?:did|why|was|were)\b)"
-    r"(?=.*(?:\b(?:spend(?:ing)?|us(?:e|ing)|burn(?:ing)?|cost(?:s|ing)?|budget|cap)\b"
-    r"|\b\d[\d,]*[\s-]+(?:more\s+)?(?:[\w-]+\s+)?credits?\b)).*\?$"
-    r"|(?!.*(?:\b(?:spent|used|charged)\b|\?$)).*(?:\blet me know\b|\bplease (?:approve|confirm)\b"
-    r"|\b(?:waits?|waiting|needs?|needing)\b[^.?!]{0,40}\byour (?:yes|ok|okay|approval|go-ahead|word)\b))",
+    r"(?=.*\bcredits?\b(?!\s+(?:cards?|pages?|screens?|sections?|names?)\b))(?:"
+    r"(?:\W*(?:spend|use|burn)\b.*|.*\b(?:should|shall|can|may|want|ok(?:ay)?|let)\s+(?:i|we|me|to)\b.*\b(?:spend|use|burn)\b.*"
+    r"|.*\b(?:go ahead|proceed)\b.*\d[\s-]credits?\b.*)\?$"
+    r"|.*\blet me know\b.*\b(?:can|should|may) (?:spend|use|burn|i (?:spend|use|burn))\b"
+    r"|.*\bcredits\b.*\bwaits?(?:ing)? (?:for|on) your (?:yes|ok|okay|approval|go-ahead|word)\b"
+    r"|(?:yes\W+)?(?:(?:spend|use)\s+)?up to \d[\d,]* (?:[\w-]+ )?credits?$)",
     re.IGNORECASE,
 )
-PERMISSION_PATTERN = re.compile(
-    r".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead|approve|proceed)\b.*\?$", re.IGNORECASE
+PERMISSION_PATTERN = re.compile(r".*\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead)\b.*\?$", re.IGNORECASE)
+PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]{0,60}\bcredits?\b", re.IGNORECASE)
+OTHER_GO_AHEAD_PATTERN = re.compile(
+    r"\b(?:delet|remov|overwrit|force|push|publish|deploy|production|send|email|merge\b|rotat|revok|reset)", re.IGNORECASE
 )
-PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]*\bcredits?\b", re.IGNORECASE)
-NEW_CHARGE_PATTERN = re.compile(
-    r"\b(?:buy|buying|purchase|purchasing|top(?:ping)?[ -]up|upgrade|upgrading|subscribe|refill|out of|ran out|run out"
-    r"|add(?:ing)? (?:more )?(?:[\w-]+ )?credits?|new plan|paid plan|extra charge|new charge|overage)\b"
+JUDGE_DECIDES_PATTERN = re.compile(
+    r"\b(?:buy|buying|purchas\w+|pay|paying|paid|renew\w*|order (?:\d|more)|top(?:ping)?[ -]up|upgrad\w+|subscri\w+|refill"
+    r"|out of|ran out|run out|metered|billed|dollars?|(?:get|add|adding) (?:\d|more\b)|(?:extra|new) charge|overage"
+    r"|(?:zero|(?<![\d,])0|not enough) (?:[\w-]+ )?credits?|no (?:[\w-]+ )?credits? (?:left|remain)"
+    r"|balance is|you (?:told|asked|said|wanted)\b.{0,30}\b(?:ask|check|before))\b"
     r"|[$\u20ac\u00a3]\s?\d",
     re.IGNORECASE,
 )
 CREDIT_DENY_TEMPLATE = (
     'This asks the user about spending credits: "{phrase}". It has not posted. Credits and plans the user already'
     " has are yours to spend when the task they gave needs them. Spend what the task needs, keep a running count,"
-    " and report the count with the result. Ask only when the balance is empty or the step adds a new charge, and"
-    " name that charge in the message."
+    " and report the count with the result. Ask only when the balance is empty, the step adds a new charge, or the"
+    " user told you to ask first, and say which in the message."
 )
 
 CLAIM_SOURCE_PROMPT = 'You check one chat message before it posts. The hook input JSON is: $ARGUMENTS\n\nRead the message prose in tool_input: the text, body, question, context, reason, and option fields. Find each claim the message states as fact about how code, a file, a tool, a service, a run, or a process behaves, what state it is in, or why something happened.\n\nA claim passes when the message carries evidence that shows it: inline code that quotes output, an exit code, a count, a log line, or a code line; a file:line reference; or a URL or markdown link to the run, file, pull request, or page. A pull request or commit link covers what that change does, what it blocks or lets through, and the state of its checks, also in the later sentences about that same change. The evidence may sit in another sentence of the same message when it covers that claim. A link to one thing does not cover a claim about something else.\n\nThese pass with no evidence: the author\'s own actions, done, in progress, or planned, with or without "I", including what the action is aimed at, such as "I\'m finding where the check failed"; a change the author made; a question; an instruction or request; a restatement of what the user said; and an option\'s consequence on a decision card.\n\nWhen every claim passes, return {"ok": true}. Otherwise return {"ok": false, "reason": "Facts with no source: 1. <first failing claim> 2. <second failing claim> ... For each, put the file:line, the quoted output, or the link that shows it in the message, run the check first, or leave the claim out. This check does not block: if the message posted, do not resend it, and apply this to what you write next."} List every failing claim, numbered in message order, never only the first.'
