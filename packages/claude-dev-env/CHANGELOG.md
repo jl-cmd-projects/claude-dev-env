@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.242.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.7...claude-dev-env-v8.242.0) (2027-01-01)
+
+
+### Features
+
+* **cleanup:** measure lean passes and repeat them until little is left ([0f8e6f5](https://github.com/jl-cmd-projects/claude-dev-env/commit/0f8e6f52cf44b8a3bbc8ebe8c0d39ac16027e5b1))
+
+
+### Bug Fixes
+
+* **cleanup:** match conflict files whose names git quotes ([b6714bd](https://github.com/jl-cmd-projects/claude-dev-env/commit/b6714bdf1b5474e7f8901ec3824c64115456b42f))
+
 ## [8.241.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.6...claude-dev-env-v8.241.7) (2027-01-01)
 
 
