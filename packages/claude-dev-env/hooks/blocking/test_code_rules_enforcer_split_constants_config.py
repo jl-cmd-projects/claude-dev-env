@@ -191,6 +191,7 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
         "('http',) + (8080,)",
         "{'a': (5,) * 3, 'b': 'c'}",
         "(5,) * 3",
+        "datetime.timedelta(minutes=15)",
     ])
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
     issues = code_rules_enforcer.check_constants_outside_config(
@@ -210,6 +211,8 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "not -1",
         "MARK * 40",
         "(5,) * COUNT",
+        "(int, 8080)",
+        "records.list(8080)",
         "{'a': (5,) * 3, 'b': COUNT}",
         "'a/b'.rsplit('/', maxsplit=1)[0]",
         "'Weekly plan'",

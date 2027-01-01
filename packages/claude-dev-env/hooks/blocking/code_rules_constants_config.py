@@ -46,25 +46,23 @@ def _holds_number(value: ast.AST) -> bool | None:
 
         60 * 5, (5, 10) + (20,), {"build": 600}, timedelta(minutes=15)  -> True
         "text", ("a", "b"), True                                        -> False
-        "=" * 40, ("=",) * 40, (5,) * COUNT, not 1, [n for n in (1, 2)] -> None
+        "=" * 40, ("=",) * 40, (5,) * COUNT, (int, 5), rows.list(5), not 1 -> None
     """
     if isinstance(value, ast.Constant):
         return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
-    if isinstance(value, (ast.Name, ast.Attribute)):
-        name = value.id if isinstance(value, ast.Name) else value.attr
-        is_number_builder = name in {
-            "int", "float", "Decimal", "datetime", "timedelta", "frozenset", "set", "tuple", "list", "dict"
-        }
-        return False if is_number_builder else None
+    is_other_call = isinstance(value, ast.Call) and ast.unparse(value.func) not in {
+        "int", "float", "Decimal", "decimal.Decimal", "timedelta", "datetime.timedelta",
+        "frozenset", "set", "tuple", "list", "dict",
+    }
     is_negation = isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.Not)
-    if is_negation or not isinstance(
+    if is_other_call or is_negation or not isinstance(
         value, (ast.BinOp, ast.UnaryOp, ast.Call, ast.keyword, ast.Tuple, ast.List, ast.Set, ast.Dict)
     ):
         return None
     all_parts = [
         _holds_number(each_child)
         for each_child in ast.iter_child_nodes(value)
-        if isinstance(each_child, (ast.expr, ast.keyword))
+        if isinstance(each_child, (ast.expr, ast.keyword)) and each_child is not getattr(value, "func", None)
     ]
     is_joined = isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Add, ast.BitOr))
     if None in all_parts or (isinstance(value, ast.BinOp) and not is_joined and not all(all_parts)):
