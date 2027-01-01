@@ -292,14 +292,14 @@ _SCRIPTS = {
         checkout feat/work => add 101 functional lines""",
     "editing a file the base deleted counts only the edit": """
         checkout main
-        old.py 250 old
+        café.py 250 old
         push origin main
         checkout feat/work
         merge --no-edit main
-        old.py 251 old
+        café.py 251 old
         landed.py 250 landed
         checkout main
-        rm old.py
+        rm café.py
         landed.py 250 landed
         push origin main
         checkout feat/work =>""",

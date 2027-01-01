@@ -393,12 +393,12 @@ def _evaluate_against_base(
         A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so each
         of those files counts by the branch's own diff when it is shorter.
         """
-        merge_command = ["merge-tree", "--write-tree", "--name-only", "--no-messages", base_tip, commit]
-        tree, *all_conflicts = ask_git(merge_command, all_fine_codes=(0, 1)).splitlines()
+        merge_command = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base_tip, commit]
+        tree, *all_conflicts = ask_git(merge_command, all_fine_codes=(0, 1)).strip("\0").split("\0")
         all_added = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, tree]))
         if not all_conflicts:
             return all_added
-        own_lines = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, f"{base_tip}...{commit}", "--", *all_conflicts]))
+        own_lines = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, f"{base_tip}...{commit}"]))
         for each_path in all_conflicts:
             own = [each for each in own_lines if each[0] == each_path]
             merged = [each for each in all_added if each[0] == each_path]
