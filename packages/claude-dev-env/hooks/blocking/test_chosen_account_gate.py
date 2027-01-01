@@ -203,6 +203,7 @@ ALL_DAEMON_ROWS = {
     9: (8, "claude.exe", ("--print",)),
     10: (9, "cde-hooks.exe", ("call", "claude", "UserPromptSubmit")),
     11: (7, "python.exe", ()),
+    12: (2, "cde-hooks.exe", ("call", "claude", "UserPromptSubmit")),
 }
 
 
@@ -214,6 +215,7 @@ ALL_DAEMON_ROWS = {
         pytest.param("", 0, [7], False, id="no-caller"),
         pytest.param("99", 0, [7], False, id="caller-gone"),
         pytest.param("2", 0, [7], False, id="number-reused"),
+        pytest.param("12", 0, [7], False, id="number-reused-by-a-later-call"),
         pytest.param("6", 6, [7], False, id="another-runtime-that-started-the-daemon"),
         pytest.param("10", 0, [7, 9, 8, 7], False, id="run-a-daemon-hook-started"),
     ],

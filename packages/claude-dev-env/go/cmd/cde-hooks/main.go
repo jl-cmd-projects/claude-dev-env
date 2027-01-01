@@ -552,7 +552,8 @@ func handleDaemonRequestWithProxy(req daemon.Request, ghProxyAddr string, ghProx
 			payload = map[string]any{}
 		}
 		if req.Event == "PreToolUse" {
-			if fastVerdict, handled := tryFastAntigravityPreToolUse(payload); handled {
+			if fastVerdict, handled := tryFastAntigravityPreToolUse(payload); handled &&
+				(fastVerdict["decision"] != "allow" || scope == bridge.ScopeGlobal || !bridge.HasWorkspaceSettings(payload)) {
 				encoded, _ := json.Marshal(fastVerdict)
 				return daemon.Response{ExitCode: 0, Stdout: string(encoded) + "\n"}
 			}

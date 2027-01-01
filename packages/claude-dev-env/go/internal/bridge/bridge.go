@@ -205,8 +205,8 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	}
 	switch rawName {
 	case "run_command":
-		out := map[string]any{"command": strOrEmpty(args["CommandLine"])}
-		if cwd := strOrEmpty(args["Cwd"]); cwd != "" {
+		out := map[string]any{"command": firstString(args, "CommandLine", "command")}
+		if cwd := firstString(args, "Cwd", "cwd"); cwd != "" {
 			out["cwd"] = cwd
 		}
 		return claudeName, out
@@ -241,7 +241,7 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 			"edits":     edits,
 		}
 	case "view_file":
-		return claudeName, map[string]any{"file_path": strOrEmpty(args["AbsolutePath"])}
+		return claudeName, map[string]any{"file_path": firstString(args, "AbsolutePath", "file_path")}
 	case "read_url_content":
 		return claudeName, map[string]any{"url": strOrEmpty(args["Url"])}
 	case "invoke_subagent":
@@ -286,11 +286,32 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	}
 }
 
+func firstString(fields map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value := strOrEmpty(fields[key]); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func normalizeWindowsDrive(pathValue string) string {
 	if runtime.GOOS == "windows" && len(pathValue) >= 2 && pathValue[1] == ':' && pathValue[0] >= 'a' && pathValue[0] <= 'z' {
 		return strings.ToUpper(pathValue[:1]) + pathValue[1:]
 	}
 	return pathValue
+}
+
+func HasWorkspaceSettings(payload map[string]any) bool {
+	raw, _ := payload["workspacePaths"].([]any)
+	for _, item := range raw {
+		if dir, ok := item.(string); ok && dir != "" {
+			if _, err := os.Stat(filepath.Join(normalizeWindowsDrive(dir), ".claude", "settings.json")); err == nil {
+				return 1 == 1
+			}
+		}
+	}
+	return false
 }
 
 func toolDirectory(claudeName string, toolInput map[string]any, defaultCwd string) string {
@@ -483,6 +504,11 @@ func isDaemonHookCommand(command string) bool {
 	return reDaemonCallCommand.MatchString(strings.TrimSpace(command))
 }
 
+var (
+	windowsDirectExePattern = regexp.MustCompile(`(?i)^(?:[A-Za-z]:[/\\][-\w.~/\\]+\.exe|"[A-Za-z]:[/\\][-\w.~ /\\]+\.exe")(?:[ \t]+(?:[-\w./:=]+|"[-\w.~ /\\:=]*[-\w.~ /:=]"))*$`)
+	windowsArgTokenPattern  = regexp.MustCompile(`"([^"]*)"|(\S+)`)
+)
+
 func runHookCommandWithProxy(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string, ghProxyAddr string, ghProxyToken string) verdict {
 	return runHookCommandWithRunner(command, timeoutSec, stdinFields, projectDir, cwd, ghProxyAddr, ghProxyToken, nil)
 }
@@ -505,7 +531,17 @@ func runHookCommandWithRunner(command string, timeoutSec int, stdinFields map[st
 	timeout := time.Duration(timeoutSec) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" && windowsDirectExePattern.MatchString(command) {
+		matches := windowsArgTokenPattern.FindAllStringSubmatch(command, -1)
+		argv := make([]string, len(matches))
+		for i, m := range matches {
+			argv[i] = m[1] + m[2]
+		}
+		cmd = exec.CommandContext(ctx, argv[0], argv[1:]...)
+	} else {
+		cmd = exec.CommandContext(ctx, "bash", "-c", command)
+	}
 	daemon.HideSubprocessWindow(cmd)
 	if projectDir != "" {
 		cmd.Dir = projectDir
@@ -717,7 +753,7 @@ func shouldSkipAntigravityPreToolUseHook(command string) bool {
 func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource, ghProxyAddr string, ghProxyToken string, daemonFn DaemonHookFunc) map[string]any {
 	toolCall, _ := payload["toolCall"].(map[string]any)
 	if toolCall == nil {
-		toolCall = map[string]any{}
+		toolCall = map[string]any{"name": payload["tool_name"], "args": payload["tool_input"]}
 	}
 	rawName := strOrEmpty(toolCall["name"])
 	claudeName, toolInput := TranslateToolCall(toolCall)

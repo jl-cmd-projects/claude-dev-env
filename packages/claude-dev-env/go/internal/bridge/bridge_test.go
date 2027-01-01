@@ -3,8 +3,11 @@ package bridge
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -284,5 +287,43 @@ func TestTryManagedPreToolUseFallsBackWhenWorkspaceHasSettings(t *testing.T) {
 	}
 	if _, handled := TryManagedPreToolUse(home, raw); handled {
 		t.Fatalf("expected TryManagedPreToolUse to fall back when workspace has .claude/settings.json")
+	}
+}
+
+func TestDirectWindowsExeLaunchWithoutBash(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows-only")
+	}
+	py, err := exec.LookPath("python")
+	if err != nil {
+		t.Skip("python not on PATH")
+	}
+	ws := t.TempDir()
+	gate := filepath.Join(ws, "deny.py")
+	if err := os.MkdirAll(filepath.Join(ws, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gate, []byte("import sys\nprint('denied', file=sys.stderr)\nsys.exit(2)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":` + strconv.Quote(`"`+py+`" "`+gate+`"`) + `}]}]}}`
+	if err := os.WriteFile(filepath.Join(ws, ".claude", "settings.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	v := DispatchEvent("PreToolUse", ScopeAll, map[string]any{"workspacePaths": []any{ws}, "toolCall": map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}}}, t.TempDir())
+	if v["decision"] != "deny" || !strings.Contains(strOrEmpty(v["reason"]), "denied") {
+		t.Fatalf("got %+v", v)
+	}
+	for cmd, want := range map[string]bool{
+		`"` + py + `" "` + gate + `"`:                            true,
+		`"` + py + `" "C:\Temp\SHORT~1\deny.py"`:                 true,
+		`"C:\Temp\SHORT~1\python.exe" "C:\Temp\SHORT~1\deny.py"`: true,
+		`"` + py + `" "$HOME/x"`:                                 false,
+		`"` + py + `" "a\"`:                                      false,
+	} {
+		if got := windowsDirectExePattern.MatchString(cmd); got != want {
+			t.Fatalf("match %q = %v, want %v", cmd, got, want)
+		}
 	}
 }
