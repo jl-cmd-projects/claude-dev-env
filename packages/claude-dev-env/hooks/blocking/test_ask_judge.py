@@ -167,6 +167,9 @@ CREDIT_CARD = {
         {"text": "Flow credits, merging and the full portfolio still wait for your yes."},
         {"text": "The template is ready. Should I use 36 credits to test it?"},
         {"text": "Is it OK to spend Flow credits on this?"},
+        {"text": "Want me to run it? It costs 36 credits."},
+        {"text": "The test takes 36 credits. Shall I go ahead?"},
+        {"text": "Shall I go ahead with the 36-credit test?"},
     ],
 )
 @pytest.mark.parametrize("signed_in", ["yes", "no"])
@@ -188,6 +191,8 @@ def test_an_ask_to_spend_held_credits_is_denied_with_or_without_a_judge(
         "I used 36 credits, and the pull request needs your approval.",
         "The test clips cost 36 credits and 254 are left.",
         "Which name should the film credits show?",
+        'The card that asked "Spend up to 290 Flow credits on testing?" is now refused.',
+        "Did the run use the credits of the wrong account? I am checking.",
         "Should I use the credit card picker skill?",
     ],
 )

@@ -11,13 +11,19 @@ OPTIONS_FIELD_NAME = "options"
 LABEL_FIELD_NAME = "label"
 QUESTION_MARK = "?"
 CLOSING_MARKS = "\"')*_"
+QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
 SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])[\"')*_]*\s+|\n+")
 CREDIT_PATTERN = re.compile(r"\bcredits?\b(?!\s+cards?\b)", re.IGNORECASE)
 SPEND_PATTERN = re.compile(
     r"\b(?:spend|spending|use|using|burn|burning|cost|costs|costing|budget|cap)\b"
-    r"|\b\d[\d,]*\s+(?:more\s+)?(?:[\w-]+\s+)?credits?\b",
+    r"|\b\d[\d,]*[\s-]+(?:more\s+)?(?:[\w-]+\s+)?credits?\b",
     re.IGNORECASE,
 )
+LOOK_BACK_PATTERN = re.compile(r"\b(?:did|why|was|were)\b", re.IGNORECASE)
+PERMISSION_PATTERN = re.compile(
+    r"\b(?:want me to|should i|shall i|can i|may i|ok(?:ay)? to|go ahead|approve|proceed)\b", re.IGNORECASE
+)
+PRICE_PATTERN = re.compile(r"\b(?:costs|takes|needs|uses|will|would)\b[^.?!]*\bcredits?\b", re.IGNORECASE)
 GO_AHEAD_PATTERN = re.compile(
     r"\b(?:waits?|waiting|needs?|needing)\b[^.?!]{0,40}\byour (?:yes|ok|okay|approval|go-ahead|word)\b"
     r"|\blet me know\b|\bplease (?:approve|confirm)\b",
