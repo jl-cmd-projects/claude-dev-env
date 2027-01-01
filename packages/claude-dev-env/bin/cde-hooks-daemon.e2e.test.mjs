@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -150,5 +150,44 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
                 }
             }
         }
+    }
+});
+
+test('the account gate behind the daemon judges the run that sent the prompt', { skip: process.platform !== 'win32' }, () => {
+    const sandboxDir = mkdtempSync(join(tmpdir(), 'cde-gate-e2e-'));
+    const binaryPath = join(sandboxDir, 'cde-hooks.exe');
+    const claudePath = join(sandboxDir, 'claude.exe');
+    const sessionPath = join(sandboxDir, 'session.cjs');
+    const stateDir = join(sandboxDir, 'state');
+    const environment = Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('CLAUDE')),
+    );
+    Object.assign(environment, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', USERPROFILE: sandboxDir });
+    try {
+        const build = spawnSync('go', ['build', '-buildvcs=false', '-o', binaryPath, './cmd/cde-hooks'], {
+            cwd: GO_MODULE_DIR,
+            encoding: 'utf8',
+        });
+        assert.equal(build.status, 0, build.stderr);
+        copyFileSync(process.execPath, claudePath);
+        const callArguments = ['call', 'claude', 'UserPromptSubmit', '--state-dir', stateDir, '--config-dir', sandboxDir, '--hooks-dir', join(PACKAGE_ROOT, 'hooks')];
+        const prompt = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'gate-e2e', prompt: 'hello', cwd: sandboxDir });
+        writeFileSync(sessionPath, `
+            process.exitCode = require('node:child_process').spawnSync(${JSON.stringify(binaryPath)}, ${JSON.stringify(callArguments)}, { stdio: 'inherit' }).status;
+        `);
+        for (const [flags, isBlocked] of [
+            [['--print'], true],
+            [['--print', '--sdk-url', 'https://example.invalid'], false],
+            [['--print'], true],
+        ]) {
+            const sent = spawnSync(claudePath, [sessionPath, ...flags], { env: environment, input: prompt, encoding: 'utf8' });
+            assert.equal(/names no account/.test(sent.stdout), isBlocked, `${flags}: ${sent.stderr}`);
+            if (!isBlocked) assert.equal(sent.status, 0, sent.stderr);
+            const ping = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
+            assert.equal(ping.stdout.trim(), 'pong', 'the daemon did not serve the prompt');
+        }
+    } finally {
+        spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
+        rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
 });

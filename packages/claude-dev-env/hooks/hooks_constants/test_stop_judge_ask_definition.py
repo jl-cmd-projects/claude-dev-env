@@ -1,7 +1,10 @@
 """Behavioral tests that every ask tool runs the needless-ask judge, and that both judges read one definition of a needed ask."""
 
 import json
+import re
 from pathlib import Path
+
+import pytest
 
 from hooks_constants.ask_judge_constants import HOOK_INPUT_PLACEHOLDER, NEEDED_ASK_PROMPT
 from hooks_constants.stop_judge_constants import (
@@ -58,9 +61,25 @@ def test_definition_names_the_past_needless_asks_as_needless() -> None:
     assert "already said yes to" in NEEDLESS_ASK_EXAMPLES
     assert "work the user paused or stopped" in NEEDLESS_ASK_EXAMPLES
     assert "which implementation approach, order, or fix round" in NEEDLESS_ASK_EXAMPLES
+    assert "how much to spend, of credits" in NEEDLESS_ASK_EXAMPLES
 
 
 def test_definition_names_pull_request_housekeeping_asks_as_needless() -> None:
     assert "watching a pull request the agent opened or fixing its checks" in NEEDLESS_ASK_EXAMPLES
     assert "marking that pull request ready" in NEEDLESS_ASK_EXAMPLES
     assert "choosing a merge method the repository or the user already sets" in NEEDLESS_ASK_EXAMPLES
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "AGENTS.md",
+        ".agents/skills/orchestrator/reference/oversee-delegated-work.md",
+        "hooks/hooks_constants/spawn_oversight_hook_constants.py",
+        "hooks/hooks_constants/stop_judge_constants.py",
+    ],
+)
+def test_every_list_of_reasons_to_ask_names_a_new_charge_and_no_plain_cost(file_name: str) -> None:
+    text = (HOOKS_CONFIG_PATH.parent.parent / file_name).read_text(encoding="utf-8")
+    assert "new charge" in text
+    assert re.search(r"\ba cost,|, cost,|or cost\b|spending money", text) is None

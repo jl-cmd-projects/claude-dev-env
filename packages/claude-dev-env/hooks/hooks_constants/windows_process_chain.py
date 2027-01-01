@@ -14,12 +14,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from hooks_constants.windows_process_chain_constants import (
+    ALL_CLAUDE_CALL_WORDS,
+    ALL_DAEMON_WORDS,
     ALL_PROCESS_ENTRY_FIELDS,
     BASIC_INFORMATION_CLASS,
     BASIC_INFORMATION_WORDS,
+    CALLER_PROCESS_VARIABLE,
     COMMAND_LINE_CLASS,
     ENVIRONMENT_OFFSET,
     ENVIRONMENT_SIZE_OFFSET,
+    HOOK_PROGRAM_PREFIX,
     LIMITED_ACCESS,
     LIST_BUFFER_BYTES,
     MAXIMUM_LIST_BYTES,
@@ -151,14 +155,23 @@ def _all_variable_names(process_id: int) -> frozenset[str]:
 def read_programs_above() -> list[RunningProgram]:
     """Return the programs above this process, nearest first.
 
+    The hook daemon serves every session, so its own parents say nothing about the one
+    that asked. At the daemon the chain goes on from the caller instead, once::
+
+        gate -> cde-hooks serve, caller alive -> claude.exe that ran cde-hooks call -> ...
+        gate -> cde-hooks serve, caller gone  -> ends at the daemon
+
     Returns:
         One entry for each program. The list ends where a parent has closed, even when
         Windows gave its number to a newer program.
     """
     all_listed = _all_listed()
-    current = all_listed.get(os.getpid())
+    caller_text = os.environ.get(CALLER_PROCESS_VARIABLE, "")
+    caller_id = int(caller_text) if caller_text.isdecimal() else 0
+    gate = all_listed.get(os.getpid())
+    current = gate
     all_programs: list[RunningProgram] = []
-    while current is not None and current.parent_id:
+    while gate is not None and current is not None and current.parent_id:
         process_id = current.parent_id
         parent = all_listed.get(process_id)
         if parent is None or parent.started > current.started:
@@ -168,4 +181,24 @@ def read_programs_above() -> list[RunningProgram]:
             RunningProgram(path or parent.name, all_arguments, _all_variable_names(process_id))
         )
         current = parent
+        if caller_id and _is_hook_program(parent, all_arguments, ALL_DAEMON_WORDS):
+            current = all_listed.get(caller_id)
+            if (
+                current is None
+                or current.started > gate.started
+                or not _is_hook_program(
+                    current, _path_and_arguments(caller_id)[1], ALL_CLAUDE_CALL_WORDS
+                )
+            ):
+                break
+            caller_id = 0
     return all_programs
+
+
+def _is_hook_program(
+    listed: _Listed, all_arguments: tuple[str, ...], all_first_words: tuple[str, ...]
+) -> bool:
+    return (
+        listed.name.casefold().startswith(HOOK_PROGRAM_PREFIX)
+        and all_arguments[: len(all_first_words)] == all_first_words
+    )

@@ -38,17 +38,18 @@ export function buildAntigravityHookEntry(options) {
     const bridgeScript = formatPath(join(options.scriptsDirectory, ANTIGRAVITY_HOOK_BRIDGE_SCRIPT_NAME));
     const claudeHomeArgument = formatPath(options.claudeHomeDirectory);
     const commandFor = eventName => {
+        const scope = eventName === 'PreToolUse' ? 'all' : 'global';
         if (options.useDaemon && options.nativeHookBinary?.path) {
             return daemonCallCommand({
                 binary: options.nativeHookBinary,
                 runtime: 'antigravity',
                 event: eventName,
-                scope: 'global',
+                scope,
                 configDir: options.claudeHomeDirectory,
                 formatPath,
             });
         }
-        const pythonBridge = `${pythonCommand} ${bridgeScript} --event ${eventName} --scope global --claude-home ${claudeHomeArgument}`;
+        const pythonBridge = `${pythonCommand} ${bridgeScript} --event ${eventName} --scope ${scope} --claude-home ${claudeHomeArgument}`;
         return eventName === 'PreToolUse'
             ? withNativeHookFallback(options.nativeHookBinary, 'antigravity-bridge', pythonBridge, formatPath)
             : pythonBridge;

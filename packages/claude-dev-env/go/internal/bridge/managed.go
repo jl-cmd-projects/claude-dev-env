@@ -19,14 +19,24 @@ func TryManagedPreToolUse(claudeHome string, rawPayload []byte) (map[string]any,
 	if err != nil {
 		return nil, false
 	}
+	var firstWorkspace string
 	if workspaces, ok := payload["workspacePaths"].([]any); ok {
 		for _, path := range workspaces {
 			if workspace, ok := path.(string); ok && workspace != "" {
-				defaultCwd = workspace
-				break
+				normalized := normalizeWindowsDrive(workspace)
+				if _, statErr := os.Stat(filepath.Join(normalized, ".claude", "settings.json")); statErr == nil {
+					return nil, false
+				}
+				if firstWorkspace == "" {
+					firstWorkspace = normalized
+				}
 			}
 		}
 	}
+	if firstWorkspace != "" {
+		defaultCwd = firstWorkspace
+	}
+	defaultCwd = normalizeWindowsDrive(defaultCwd)
 	groups, ok := readHookGroups(filepath.Join(claudeHome, "settings.json"), "PreToolUse")
 	if !ok || !managedPreToolGroups(groups) || !sharesPythonTempDirectory() {
 		return nil, false
