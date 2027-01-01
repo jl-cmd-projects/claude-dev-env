@@ -1370,3 +1370,15 @@ def test_pre_tool_use_skips_claude_agent_quota_throttle_and_sets_bridge_env(
 
     assert verdict == {"decision": "allow"}
     assert marker.read_text(encoding="utf-8") == "1"
+
+
+def test_normalize_windows_drive_uppercases_leading_drive_on_nt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bridge.os, "name", "nt")
+    assert bridge._normalize_windows_drive(r"c:\dev\repo") == r"C:\dev\repo"
+    assert bridge._normalize_windows_drive("d:/work/app") == "D:/work/app"
+    assert bridge._normalize_windows_drive("/usr/local/bin") == "/usr/local/bin"
+
+    monkeypatch.setattr(bridge.os, "name", "posix")
+    assert bridge._normalize_windows_drive("c:/dev/repo") == "c:/dev/repo"

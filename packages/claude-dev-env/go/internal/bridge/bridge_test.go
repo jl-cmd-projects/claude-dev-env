@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -258,5 +259,30 @@ func TestDispatchPreToolUseSkipsAntigravityExcludedHooksAndSetsBridgeEnv(t *test
 	advisories := drainAdvisories("conv-ag-skip-1")
 	if len(advisories) != 1 || advisories[0] != "<1>" {
 		t.Fatalf("expected ANTIGRAVITY_HOOK_BRIDGE=1 in child hook env, got %+v", advisories)
+	}
+}
+
+func TestTryManagedPreToolUseFallsBackWhenWorkspaceHasSettings(t *testing.T) {
+	home := t.TempDir()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"echo ok"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".claude", "settings.json"), []byte(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"exit 2"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"conversationId": "conv-managed-ws",
+		"workspacePaths": []any{workspace},
+		"toolCall":       map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": "git status"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, handled := TryManagedPreToolUse(home, raw); handled {
+		t.Fatalf("expected TryManagedPreToolUse to fall back when workspace has .claude/settings.json")
 	}
 }

@@ -387,13 +387,20 @@ def translate_tool_call(
     return claude_name, tool_input
 
 
+def _normalize_windows_drive(path_value: str) -> str:
+    """Uppercase a leading Windows drive letter so child hooks match os.Executable()."""
+    if os.name == "nt" and len(path_value) >= 2 and path_value[1] == ":" and path_value[0].isalpha():
+        return path_value[0].upper() + path_value[1:]
+    return path_value
+
+
 def _tool_cwd(
     claude_name: str, all_tool_input: dict[str, object], default_cwd: str
 ) -> str:
     """Return the call's folder; an MCP argument named cwd belongs to its server."""
     if claude_name.startswith(MCP_CLAUDE_TOOL_NAME_PREFIX):
-        return default_cwd
-    return str(all_tool_input.get("cwd") or default_cwd)
+        return _normalize_windows_drive(default_cwd)
+    return _normalize_windows_drive(str(all_tool_input.get("cwd") or default_cwd))
 
 
 def _conversation_key(conversation_id: str) -> str:
@@ -1340,14 +1347,16 @@ def dispatch_antigravity_event(
     raw_workspaces = all_payload_fields.get("workspacePaths")
     workspace_paths = (
         [
-            str(each_workspace_entry)
+            _normalize_windows_drive(str(each_workspace_entry))
             for each_workspace_entry in raw_workspaces
             if isinstance(each_workspace_entry, str) and each_workspace_entry
         ]
         if isinstance(raw_workspaces, list)
         else []
     )
-    default_cwd = workspace_paths[0] if workspace_paths else os.getcwd()
+    default_cwd = _normalize_windows_drive(
+        workspace_paths[0] if workspace_paths else os.getcwd()
+    )
     all_sources = _settings_sources(scope, claude_home, workspace_paths)
 
     if event == "SessionStart":

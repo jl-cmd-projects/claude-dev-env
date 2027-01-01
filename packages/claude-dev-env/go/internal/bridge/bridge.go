@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -285,11 +286,18 @@ func TranslateToolCall(toolCall map[string]any) (string, map[string]any) {
 	}
 }
 
+func normalizeWindowsDrive(pathValue string) string {
+	if runtime.GOOS == "windows" && len(pathValue) >= 2 && pathValue[1] == ':' && pathValue[0] >= 'a' && pathValue[0] <= 'z' {
+		return strings.ToUpper(pathValue[:1]) + pathValue[1:]
+	}
+	return pathValue
+}
+
 func toolDirectory(claudeName string, toolInput map[string]any, defaultCwd string) string {
 	if cwd := strOrEmpty(toolInput["cwd"]); cwd != "" && !strings.HasPrefix(claudeName, "mcp__") {
-		return cwd
+		return normalizeWindowsDrive(cwd)
 	}
-	return defaultCwd
+	return normalizeWindowsDrive(defaultCwd)
 }
 
 func strOrEmpty(v any) string {
@@ -575,7 +583,7 @@ func DispatchEventWithRunner(event string, scope string, payload map[string]any,
 	if rawWS, ok := payload["workspacePaths"].([]any); ok {
 		for _, item := range rawWS {
 			if s, ok := item.(string); ok && s != "" {
-				workspacePaths = append(workspacePaths, s)
+				workspacePaths = append(workspacePaths, normalizeWindowsDrive(s))
 			}
 		}
 	}
@@ -583,6 +591,7 @@ func DispatchEventWithRunner(event string, scope string, payload map[string]any,
 	if len(workspacePaths) > 0 {
 		defaultCwd = workspacePaths[0]
 	}
+	defaultCwd = normalizeWindowsDrive(defaultCwd)
 	sources := settingsSources(scope, claudeHome, workspacePaths)
 
 	switch event {
