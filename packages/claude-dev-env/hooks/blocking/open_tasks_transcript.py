@@ -34,8 +34,8 @@ The replay also notes what the current turn did::
                              AskUserQuestion, a hearthbot decision card, ToolSearch,
                              TaskList, TaskGet, and the Codex request_user_input card
     has_turn_question_tool   an AskUserQuestion, hearthbot decision card, or Codex
-                             request_user_input call ran, and no error or refusal
-                             took back every one
+                             request_user_input call ran, and no hook or error
+                             stopped every one; a card the user dismissed counts
     has_turn_read_tool       a call ran that can read state: a shell, a file or web
                              read, a subagent, or a tool whose name carries a read
                              word such as ``get``, ``list`` or ``read`` and no
@@ -123,6 +123,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     TASK_SUBJECT_KEY,
     TASK_UPDATE_ID_KEY,
     TOOL_RESULT_IS_ERROR_KEY,
+    USER_DISMISSAL_TEXT,
     TASK_UPDATE_TOOL_NAME,
     TEXT_KEY,
     TODOS_KEY,
@@ -477,7 +478,9 @@ class TranscriptReplay:
 
     def drop_refused_question(self, all_block_fields: dict[str, object]) -> None:
         question_call_id = str(all_block_fields.get(TOOL_USE_ID_KEY))
-        if all_block_fields.get(TOOL_RESULT_IS_ERROR_KEY) and question_call_id in self.turn_question_call_ids:
+        is_dismissed_by_user = USER_DISMISSAL_TEXT in _result_text(all_block_fields)
+        is_refused = bool(all_block_fields.get(TOOL_RESULT_IS_ERROR_KEY)) and not is_dismissed_by_user
+        if is_refused and question_call_id in self.turn_question_call_ids:
             self.turn_question_call_ids.remove(question_call_id)
             self.has_turn_question_tool = bool(self.turn_question_call_ids)
 

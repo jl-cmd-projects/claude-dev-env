@@ -156,7 +156,7 @@ def unjudged_ask_reason(hook_input: str) -> str | None:
         the same or a reworded ask after that     -> None, the agent checked it
         "The fix is merged."                      -> None, nothing is asked
 
-    A session with no transcript prompt to name counts once for each text.
+    A prompt record with no ``uuid`` is told apart by its text.
     """
     try:
         all_hook_fields = json.loads(hook_input)
@@ -167,9 +167,9 @@ def unjudged_ask_reason(hook_input: str) -> str | None:
         return None
     if not is_ask:
         return None
-    prompt_key = replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY)).prompt_key
-    text_key = hashlib.sha256(message_text.encode(TEXT_ENCODING, errors="replace")).hexdigest()
-    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, prompt_key or text_key)
+    replay = replayed_transcript(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
+    prompt_digest = hashlib.sha256(replay.turn_prompt_text.encode(TEXT_ENCODING, errors="replace")).hexdigest()
+    is_first_ask = claim_turn_showing(UNJUDGED_ASK_MARKER_NAME, all_hook_fields, replay.prompt_key or prompt_digest)
     return UNJUDGED_ASK_REASON if is_first_ask is True else None
 
 

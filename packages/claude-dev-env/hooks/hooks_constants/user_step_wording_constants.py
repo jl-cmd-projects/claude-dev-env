@@ -33,7 +33,7 @@ ASK_PATTERN = re.compile(
     WORD_START
     + "(?=(?P<" + PHRASE_GROUP + ">"
     + (
-        r"(?:please|for\s+you\s+to|want\s+me\s+to|let\s+me\s+know|tell\s+me|your\s+(?:yes|call|go-ahead|approval)"
+        r"(?:please|for\s+you\s+to|want\s+me\s+to|let\s+me\s+know|(?:it['’]s|is)\s+your\s+call"
         r"|(?:can|could|may|should|shall)\s+(?:i|we)"
         r"|(?:do|would|will|can|could)\s+you)"
     ).replace(r"\s+", PHRASE_GAP)
@@ -42,10 +42,15 @@ ASK_PATTERN = re.compile(
     re.IGNORECASE,
 )
 ASK_OPENER_PATTERN = re.compile(
-    r"(?:^|[.!?:;,]\s)[\s*_\-\d.)]*(?P<" + PHRASE_GROUP + r">(?:reply|approve|confirm|pick|choose|decide)\b)",
+    r"(?:^|[.!?:;,]\s|\s[\u2013\u2014-]\s?|\u2014|\bthen\s)[\s*_\-\d.)\[\]\"\u201c]*(?P<" + PHRASE_GROUP
+    + r">(?:reply|approve|confirm|pick|choose|decide|tell\s+me|say)\b"
+    r"|(?:merge|review)\s+(?:it|this|that|the|both|pr|pull|#|\[))",
     re.IGNORECASE | re.MULTILINE,
 )
-QUESTION_END_PATTERN = re.compile(r"\?(?=[*_)]*(?:\s|$))")
+QUESTION_END_PATTERN = re.compile(r"\?[!\"\u201d'\u2019\]*_)]*(?:\([^\s)]*\)[*_)]*)?(?=\s|$)")
+SENTENCE_BREAK_PATTERN = re.compile(r"[.!?:]\s|\n")
+OPEN_QUESTION_WORD_PATTERN = re.compile(r"\W*(?:what|why|how|where|when|which|who)\b", re.IGNORECASE)
+HEADING_MARKS = ("#", "**")
 OPERATOR_ROUTE_PATTERN = re.compile(
     WORD_START
     + "(?=(?P<" + PHRASE_GROUP + ">"

@@ -202,6 +202,7 @@ from hooks_constants.user_step_wording_constants import (
     CODE_SPAN_SPACE,
     CODE_SPAN_STAND_IN,
     EMPHASIS_MARKS,
+    HEADING_MARKS,
     HTML_BLOCK_SEPARATOR,
     HTML_CHECKBOX_INPUT_TYPE,
     HTML_INPUT_TAG,
@@ -220,11 +221,13 @@ from hooks_constants.user_step_wording_constants import (
     ODD_LINE_END_PATTERN,
     INABILITY_CLAIM_PATTERN,
     INABILITY_DOUBLE_NEGATIVE_WORDS,
+    OPEN_QUESTION_WORD_PATTERN,
     OPERATOR_ROUTE_PATTERN,
     PHRASE_GROUP,
     ALL_NO_LONGER_WORDS,
     THERE_WORD,
     QUESTION_END_PATTERN,
+    SENTENCE_BREAK_PATTERN,
     USER_STEP_PATTERN,
     WORD_RUN_PATTERN,
 )
@@ -343,6 +346,27 @@ def waiting_phrase(shown_text: str) -> str | None:
     return _first_waiting_phrase(prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN))
 
 
+def _puts_a_question(prose_block: str) -> bool:
+    """Return True when the block asks a question it does not answer itself.
+
+    ::
+
+        "Merge it now? Both checks are green."    -> True
+        "Which branch is the base?"               -> True
+        "Why did it fail? The cache was stale."   -> False, the block answers it
+        "**What changed?**"                       -> False, a heading
+    """
+    for each_mark in QUESTION_END_PATTERN.finditer(prose_block):
+        all_breaks = [each.end() for each in SENTENCE_BREAK_PATTERN.finditer(prose_block, 0, each_mark.start())]
+        sentence_start = all_breaks[-1] if all_breaks else 0
+        is_open_question = OPEN_QUESTION_WORD_PATTERN.match(prose_block, sentence_start) is not None
+        is_heading = prose_block.startswith(HEADING_MARKS, sentence_start)
+        is_last = each_mark.end() == len(prose_block)
+        if not is_open_question or (is_last and not is_heading):
+            return True
+    return False
+
+
 def asks_the_user(shown_text: str) -> bool:
     """Return True when Markdown or plain text asks the user for an answer or a step.
 
@@ -357,7 +381,7 @@ def asks_the_user(shown_text: str) -> bool:
     """
     line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
     return any(
-        QUESTION_END_PATTERN.search(each_block)
+        _puts_a_question(each_block)
         or any(
             step_phrase_in_prose(each_block, each_pattern) is not None
             for each_pattern in (USER_STEP_PATTERN, ASK_PATTERN, ASK_OPENER_PATTERN)
