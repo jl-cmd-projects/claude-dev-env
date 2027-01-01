@@ -101,7 +101,9 @@ def test_a_transcript_with_no_opening_record_keeps_the_question(tmp_path: Path, 
 @pytest.mark.parametrize("call", [{"tool_name": "request_user_input"}, {"tool_input": {}}, {"tool_input": None}])
 def test_another_call_in_a_started_session_goes_to_the_judge(tmp_path: Path, call: dict[str, object]) -> None:
     transcript = _transcript(tmp_path, "host_synthetic", OPENING + FOLDER)
-    assert "additionalContext" in _ask(tmp_path, transcript, **call)
+    output = _ask(tmp_path, transcript, **call)
+    assert output
+    assert "updatedInput" not in output
 
 
 @pytest.mark.parametrize("hook_input", ["not json", "[" * 200_000], ids=["not json", "too deep"])

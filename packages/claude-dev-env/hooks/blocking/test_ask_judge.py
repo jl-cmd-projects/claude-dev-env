@@ -51,6 +51,7 @@ def _run_hook(
     script_path: Path = HOOK_PATH,
     tool_name: str = "AskUserQuestion",
     tool_input: dict[str, object] | None = None,
+    session_id: str | None = None,
 ) -> str:
     stub = folder / "claude"
     stub.write_text(STUB_JUDGE, encoding="utf-8")
@@ -58,7 +59,9 @@ def _run_hook(
     (folder / "claude.cmd").write_text(f'@"{sys.executable}" "{stub}" %*\n', encoding="utf-8")
     completed = subprocess.run(
         [sys.executable, str(script_path)],
-        input=json.dumps({"tool_name": tool_name, "tool_input": tool_input or {"text": "Done."}}),
+        input=json.dumps(
+            {"tool_name": tool_name, "tool_input": tool_input or {"text": "Done."}, "session_id": session_id}
+        ),
         capture_output=True,
         text=True,
         check=True,
@@ -145,3 +148,44 @@ def test_without_a_verdict_a_question_posts_and_the_agent_is_told_to_check(
     assert "permissionDecision" not in answer["hookSpecificOutput"]
     assert "check it yourself" in answer["hookSpecificOutput"]["additionalContext"]
     assert answer["suppressOutput"] is True
+
+
+MERGE_ASK = (
+    "1. **Auto mode rule:** the change you approved is ready for you to merge in [the review receipt rule pull"
+    " request](https://github.com/acme/tools/pull/240). Both checks are green."
+)
+READY_ASK = (
+    "2. **Old issues:** [this draft](https://github.com/acme/app/pull/15430) closes nine"
+    ' of the 16 old review issues. Reply "ready" and I\'ll start its full checks and review.'
+)
+RELAYED_ASK = "Can I take PR 15430 out of draft to start its full checks and review?"
+
+
+@pytest.mark.parametrize(
+    ("ask_verdict", "signed_in"), [(PASS, "no"), ("usage limit", "yes")], ids=["signed out", "no verdict"]
+)
+@pytest.mark.parametrize("message_text", [MERGE_ASK, READY_ASK, RELAYED_ASK], ids=["merge", "ready", "relayed"])
+def test_a_past_needless_ask_is_denied_before_it_posts_when_no_judge_answers(
+    tmp_path: Path, message_text: str, ask_verdict: str, signed_in: str
+) -> None:
+    message = {"tool_name": "mcp__hearthbot__post_message", "tool_input": {"text": message_text, "update_type": "result"}}
+    first = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
+    resent = json.loads(_run_hook(tmp_path, ask_verdict, PASS, signed_in, session_id="s1", **message))
+    assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "marking that pull request ready" in first["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "permissionDecision" not in resent["hookSpecificOutput"]
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "is_denied"),
+    [
+        ("mcp__hearthbot__request_decision", {"question": "Merge it now?"}, True),
+        ("mcp__hearthbot__post_message", {"text": "PR 12 waits.", "update_type": "needs_you"}, True),
+        ("mcp__hearthbot__post_message", {"text": "PR 12 merged.", "update_type": "result"}, False),
+    ],
+)
+def test_without_a_judge_only_a_message_that_asks_is_denied(
+    tmp_path: Path, tool_name: str, tool_input: dict[str, object], is_denied: bool
+) -> None:
+    printed = _run_hook(tmp_path, PASS, PASS, "no", tool_name=tool_name, tool_input=tool_input, session_id="s1")
+    assert ("permissionDecision" in json.loads(printed)["hookSpecificOutput"]) is is_denied
