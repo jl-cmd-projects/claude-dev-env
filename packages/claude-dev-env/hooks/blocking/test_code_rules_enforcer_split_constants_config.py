@@ -189,12 +189,14 @@ def test_scan_function_body_constants_still_flags_real_function_body_constant() 
         "{'build': 600}",
         "frozenset({8080, 9090})",
         "('http',) + (8080,)",
+        "{'a': (5,) * 3, 'b': 'c'}",
         "(5,) * 3",
     ])
 def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
-    assert code_rules_enforcer.check_constants_outside_config(
+    issues = code_rules_enforcer.check_constants_outside_config(
         f"TUNED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
-    ) == ["Line 1: Constant TUNED_VALUE - move to config/"]
+    )
+    assert [each.split(" (")[0].split(" - ")[0] for each in issues] == ["Line 1: Constant TUNED_VALUE"]
 
 
 @pytest.mark.parametrize("assigned", [
@@ -207,6 +209,8 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "('=',) * 40",
         "not -1",
         "MARK * 40",
+        "(5,) * COUNT",
+        "{'a': (5,) * 3, 'b': COUNT}",
         "'a/b'.rsplit('/', maxsplit=1)[0]",
         "'Weekly plan'",
         "('.png', '.jpg')",
@@ -225,7 +229,7 @@ def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
 def test_only_constants_the_changed_lines_touch_are_reported(capsys: pytest.CaptureFixture[str]) -> None:
     source = "ALL_PORTS = (\n    8080,\n    9090,\n)\ndef wait():\n    TIMEOUT = 30\n"
     path = CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
-    flagged = ["Line 1: Constant ALL_PORTS - move to config/"]
+    flagged = ["Line 1: Constant ALL_PORTS (binding span at line 1, spanning 4 lines) - move to config/"]
     assert check_constants_outside_config(source, path, {3}) == flagged
     assert check_constants_outside_config(source, path, {5}) == []
     assert check_constants_outside_config(source, path, {5}, defer_scope_to_caller=True) == flagged

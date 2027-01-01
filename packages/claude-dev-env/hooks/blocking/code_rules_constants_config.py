@@ -35,36 +35,41 @@ from hooks_constants.blocking_check_limits import (  # noqa: E402
 )
 from hooks_constants.code_rules_enforcer_constants import (  # noqa: E402
     ALL_PYTHON_EXTENSIONS,
+    BANNED_NOUN_SPAN_FRAGMENT_TEMPLATE,
 )
 
 
-def _is_written_in_numbers(value: ast.expr) -> bool:
-    """Return whether a value is written out as numbers, such as a limit or a port table.
+def _holds_number(value: ast.AST) -> bool | None:
+    """Return whether a written-out value holds a number, or None for a value that is not written out.
 
     ::
 
         60 * 5, (5, 10) + (20,), {"build": 600}, timedelta(minutes=15)  -> True
-        "=" * 40, ("=",) * 40, MARK * 40, not 1, [n for n in (1, 2)]     -> False
+        "text", ("a", "b"), True                                        -> False
+        "=" * 40, ("=",) * 40, (5,) * COUNT, not 1, [n for n in (1, 2)] -> None
     """
-    has_number = False
-    for each_node in ast.walk(value):
-        if isinstance(each_node, (ast.Name, ast.Attribute)):
-            name = each_node.id if isinstance(each_node, ast.Name) else each_node.attr
-            if name not in {"int", "float", "Decimal", "datetime", "timedelta", "frozenset", "set", "tuple", "list", "dict"}:
-                return False
-        elif isinstance(each_node, ast.BinOp):
-            for each_side in (each_node.left, each_node.right):
-                if isinstance(each_side, ast.Constant) and isinstance(each_side.value, (str, bytes)):
-                    return False
-                if isinstance(each_side, (ast.Tuple, ast.List)) and isinstance(each_node.op, ast.Mult):
-                    return _is_written_in_numbers(each_side)
-        elif isinstance(each_node, ast.Constant):
-            has_number |= isinstance(each_node.value, (int, float)) and not isinstance(each_node.value, bool)
-        elif isinstance(each_node, (ast.expr, ast.Not)) and not isinstance(
-            each_node, (ast.Call, ast.UnaryOp, ast.Tuple, ast.List, ast.Set, ast.Dict)
-        ):
-            return False
-    return has_number
+    if isinstance(value, ast.Constant):
+        return isinstance(value.value, (int, float)) and not isinstance(value.value, bool)
+    if isinstance(value, (ast.Name, ast.Attribute)):
+        name = value.id if isinstance(value, ast.Name) else value.attr
+        is_number_builder = name in {
+            "int", "float", "Decimal", "datetime", "timedelta", "frozenset", "set", "tuple", "list", "dict"
+        }
+        return False if is_number_builder else None
+    is_negation = isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.Not)
+    if is_negation or not isinstance(
+        value, (ast.BinOp, ast.UnaryOp, ast.Call, ast.keyword, ast.Tuple, ast.List, ast.Set, ast.Dict)
+    ):
+        return None
+    all_parts = [
+        _holds_number(each_child)
+        for each_child in ast.iter_child_nodes(value)
+        if isinstance(each_child, (ast.expr, ast.keyword))
+    ]
+    is_joined = isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Add, ast.BitOr))
+    if None in all_parts or (isinstance(value, ast.BinOp) and not is_joined and not all(all_parts)):
+        return None
+    return any(all_parts)
 
 
 @lru_cache(maxsize=1)
@@ -87,7 +92,7 @@ def _number_constants(content: str) -> tuple[tuple[int, int, str, bool], ...]:
         elif isinstance(node, ast.ClassDef):
             scope = ast.ClassDef
         elif scope is not ast.ClassDef and isinstance(node, (ast.Assign, ast.AnnAssign)):
-            if node.value and _is_written_in_numbers(node.value):
+            if node.value and _holds_number(node.value):
                 found.extend(
                     (node.lineno, node.end_lineno or node.lineno, each_target.id, scope is ast.FunctionDef)
                     for each_target in (node.targets if isinstance(node, ast.Assign) else [node.target])
@@ -101,13 +106,21 @@ def _number_constants(content: str) -> tuple[tuple[int, int, str, bool], ...]:
     return tuple(sorted(found))
 
 
+def _span_note(first_line: int, last_line: int) -> str:
+    """Return the fragment that tells the commit gate which lines a multi-line value covers."""
+    if first_line == last_line:
+        return ""
+    line_span = last_line - first_line + 1
+    return " " + BANNED_NOUN_SPAN_FRAGMENT_TEMPLATE.format(definition_line=first_line, line_span=line_span)
+
+
 def _number_constant_issues(
     content: str, template: str, all_changed_lines: set[int] | None, *, is_local: bool
 ) -> list[str]:
     """Return one message per number constant in the asked scope that the changed lines touch."""
     return _scope_violations_to_changed_lines(
         [
-            (range(each_start, each_end + 1), template.format(each_start, each_name))
+            (range(each_start, each_end + 1), template.format(each_start, each_name + _span_note(each_start, each_end)))
             for each_start, each_end, each_name, is_in_function in _number_constants(content)
             if is_in_function is is_local
         ],
