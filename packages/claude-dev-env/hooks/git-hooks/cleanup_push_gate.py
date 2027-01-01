@@ -143,20 +143,20 @@ def functional_added_lines(diff_text: str) -> Counter[tuple[str, str]]:
     for each_line in diff_text.splitlines():
         added_before = all_state[4]
         all_state = _step_diff_state(each_line, all_state)
-        count_by_line[all_state[0], each_line] += all_state[4] - added_before
+        count_by_line[all_state[0], each_line.rstrip()] += all_state[4] - added_before
     return count_by_line
 
 
 def _count_lean_lines(count_by_line: Counter[tuple[str, str]]) -> int:
-    """Count prose by line, and code by line or by its words and symbols at ten a line when that is more."""
-    prose_lines = code_lines = code_tokens = 0
+    """Count prose by line, and code by statement or by its words and symbols at ten a line when that is more."""
+    prose_lines = code_statements = code_tokens = 0
     for (each_path, each_line), each_count in count_by_line.items():
         if Path(each_path).suffix.lower() in lean.ALL_PROSE_SUFFIXES:
             prose_lines += each_count
         else:
-            code_lines += each_count
+            code_statements += each_count * len(lean.STATEMENT_PATTERN.findall(each_line[1:]))
             code_tokens += each_count * len(lean.TOKEN_PATTERN.findall(each_line[1:]))
-    return prose_lines + max(code_lines, code_tokens // lean.TOKENS_PER_LINE)
+    return prose_lines + max(code_statements, code_tokens // lean.TOKENS_PER_LINE)
 
 
 def required_tier_for_lines(functional_added_lines: int) -> str | None:

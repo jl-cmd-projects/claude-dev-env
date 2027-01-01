@@ -184,10 +184,13 @@ def test_a_finished_attempt_does_not_vouch_for_another_from_the_same_start(repo_
     assert not _lean_refusal(repo_dir, tmp_path)
 
 
-def test_packing_lines_together_is_no_cut(repo_dir: Path, tmp_path: Path) -> None:
-    statements = [f"value_{each} = compute(first={each}, second={each})" for each in range(1200)]
+@pytest.mark.parametrize(
+    ("statement", "unpacked"), [("value_{0} = compute(first={0}, second={0})", 1440), ("v{0} = {0}", 1200)]
+)
+def test_packing_lines_together_is_no_cut(statement: str, unpacked: int, repo_dir: Path, tmp_path: Path) -> None:
+    statements = [statement.format(each) for each in range(1200)]
     refusal = ""
-    for each_width, expected in ((1, "adds 1440 functional lines"), (12, "")):
+    for each_width, expected in ((1, f"adds {unpacked} functional lines"), (12, "")):
         rows = ["; ".join(statements[each : each + each_width]) for each in range(0, 1200, each_width)]
         (repo_dir / "feature.py").write_text("\n".join(rows), encoding="utf-8")
         trailer = refusal.partition("\nLean-pass: ")[2].partition(" <seconds")[0]
@@ -305,6 +308,18 @@ def test_landed_lines_count_as_none_before_the_branch_takes_the_base_in(repo_dir
     assert not _lean_refusal(repo_dir, tmp_path)
     _add_lines(repo_dir, "more.py", 190)
     assert "grown from 0 to 250 lines" in _lean_refusal(repo_dir, tmp_path)
+
+
+def test_spaces_after_the_last_line_do_not_hide_it_once_the_base_moves(repo_dir: Path, tmp_path: Path) -> None:
+    rows = "".join(f"item_{each} = {each}\n" for each in range(100))
+    (repo_dir / "feature.py").write_text(f"{rows}last = 1  \n", encoding="utf-8")
+    _run_git(repo_dir, "commit", "--quiet", "-am", "write")
+    _run_git(repo_dir, "checkout", "--quiet", "main")
+    _add_lines(repo_dir, "later.py", 1)
+    _run_git(repo_dir, "push", "--quiet", "origin", "main")
+    _run_git(repo_dir, "checkout", "--quiet", "feat/work")
+    denied = _run_hook("git push", repo_dir, tmp_path)
+    assert denied and "add 101 functional lines" in denied["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def _add_lines(repo_dir: Path, name: str, line_count: int) -> None:

@@ -20,6 +20,7 @@ PASS_LOG_FORMAT: str = "--format=%x00%H %T%n%B"
 TREE_LOG_FORMAT: str = "--format=%x00%T%n%B"
 TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+|[^\w\s]")
 TOKENS_PER_LINE: int = 10
+STATEMENT_PATTERN: re.Pattern[str] = re.compile(r"[^;\s][^;]*|^[;\s]*$")
 ALL_PROSE_SUFFIXES: frozenset[str] = frozenset({".md", ".mdx"})
 PASS_PATTERN: re.Pattern[str] = re.compile(
     r"^Lean-pass: ([0-9a-f]{40,64}) (\d+)(?: (\d*\.?\d+)\s*s?\s*/\s*(\d*\.?\d+))?", re.MULTILINE
