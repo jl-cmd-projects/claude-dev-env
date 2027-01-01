@@ -297,9 +297,10 @@ _SCRIPTS = {
         checkout feat/work
         merge --no-edit main
         old.py 251 old
+        landed.py 250 landed
         checkout main
         rm old.py
-        commit -m delete
+        landed.py 250 landed
         push origin main
         checkout feat/work =>""",
     "a later commit that quotes a pass keeps the record of that pass": """

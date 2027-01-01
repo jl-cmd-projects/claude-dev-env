@@ -390,13 +390,20 @@ def _evaluate_against_base(
     def outstanding_lines(commit: str) -> list[tuple[str, str]]:
         """Return the lines that merging a commit adds to the base.
 
-        A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so the
-        branch's own diff is used when it is shorter.
+        A conflict exits 1 and lists its files after the tree. That tree keeps whole files the base deleted, so each
+        of those files counts by the branch's own diff when it is shorter.
         """
-        merged = ask_git(["merge-tree", "--write-tree", base_tip, commit], all_fine_codes=(0, 1))
-        tree, _, conflicts = merged.partition("\n")
-        all_ranges = [[base_tip, tree], [f"{base_tip}...{commit}"]] if conflicts else [[base_tip, tree]]
-        return min((functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, *each])) for each in all_ranges), key=len)
+        merge_command = ["merge-tree", "--write-tree", "--name-only", "--no-messages", base_tip, commit]
+        tree, *all_conflicts = ask_git(merge_command, all_fine_codes=(0, 1)).splitlines()
+        all_added = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, base_tip, tree]))
+        if not all_conflicts:
+            return all_added
+        own_lines = functional_added_lines(ask_git([*ALL_GIT_DIFF_PREFIX, f"{base_tip}...{commit}", "--", *all_conflicts]))
+        for each_path in all_conflicts:
+            own = [each for each in own_lines if each[0] == each_path]
+            merged = [each for each in all_added if each[0] == each_path]
+            all_added = [each for each in all_added if each[0] != each_path] + min(own, merged, key=len)
+        return all_added
 
     def count_lines(commit: str, typed_lines: str = "") -> int:
         """Count with git, or take the typed number when the commit is not on this machine."""
