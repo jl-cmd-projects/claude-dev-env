@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.0...claude-dev-env-v8.242.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **cleanup:** count only the lines a stacked branch adds ([#3472](https://github.com/jl-cmd-projects/claude-dev-env/issues/3472)) ([c0e2636](https://github.com/jl-cmd-projects/claude-dev-env/commit/c0e26369acc245f900cbdfc4393fd91912c99da3))
+
 ## [8.242.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.241.7...claude-dev-env-v8.242.0) (2027-01-01)
 
 
