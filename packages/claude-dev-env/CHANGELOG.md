@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.242.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.1...claude-dev-env-v8.242.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **hooks:** count a late finding whose text starts with a hyphen ([#3474](https://github.com/jl-cmd-projects/claude-dev-env/issues/3474)) ([cb085c7](https://github.com/jl-cmd-projects/claude-dev-env/commit/cb085c7055304ef85806085860fd4e03f08cedab))
+
 ## [8.242.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.242.0...claude-dev-env-v8.242.1) (2027-01-01)
 
 
