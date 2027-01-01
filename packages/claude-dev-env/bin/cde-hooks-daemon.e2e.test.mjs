@@ -183,6 +183,8 @@ test('the account gate behind the daemon judges the run that sent the prompt', {
             const sent = spawnSync(claudePath, [sessionPath, ...flags], { env: environment, input: prompt, encoding: 'utf8' });
             assert.equal(/names no account/.test(sent.stdout), isBlocked, `${flags}: ${sent.stderr}`);
             if (!isBlocked) assert.equal(sent.status, 0, sent.stderr);
+            const ping = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
+            assert.equal(ping.stdout.trim(), 'pong', 'the daemon did not serve the prompt');
         }
     } finally {
         spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
