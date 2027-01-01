@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ctypes
 
-HOOK_DAEMON_PROGRAM_PREFIX: str = "cde-hooks"
-ALL_HOOK_DAEMON_SERVE_WORDS: tuple[str, ...] = ("serve",)
+HOOK_PROGRAM_PREFIX: str = "cde-hooks"
+ALL_DAEMON_WORDS: tuple[str, ...] = ("serve",)
 ALL_CLAUDE_CALL_WORDS: tuple[str, ...] = ("call", "claude")
 CALLER_PROCESS_VARIABLE: str = "CDE_HOOKS_CALLER_PID"
 PROCESS_LIST_CLASS: int = 5

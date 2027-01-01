@@ -191,92 +191,54 @@ def test_a_window_a_session_opened_is_stopped_unless_explorer_carries_the_mark_t
     assert is_account_chosen(all_marks, [own, *all_above, Program(EXPLORER.path, (), True)])
 
 
-HOOK_ID, DAEMON_ID, CALLER_ID, RUN_ID, HOST_ID = 50, 40, 30, 20, 10
-DAEMON_PATH = "C:\\Users\\a\\.claude\\hooks\\cde-hooks.exe"
-CLAUDE_PATH = "C:\\Users\\a\\.local\\bin\\claude.exe"
-
-
-def _is_allowed_behind_the_daemon(
-    monkeypatch: pytest.MonkeyPatch,
-    all_run_arguments: tuple[str, ...],
-    caller_text: str,
-    runtime: str = "claude",
-) -> bool:
-    all_rows = {
-        HOOK_ID: (DAEMON_ID, 9, "C:\\Python313\\python.exe", ()),
-        DAEMON_ID: (7, 2, DAEMON_PATH, ("serve", "--state-dir", "s")),
-        CALLER_ID: (RUN_ID, 8, DAEMON_PATH, ("call", runtime, "UserPromptSubmit")),
-        RUN_ID: (HOST_ID, 6, CLAUDE_PATH, all_run_arguments),
-        HOST_ID: (3, 1, CLAUDE_PATH, ("rc", "--spawn=worktree")),
-    }
-    all_listed = {
-        each_id: process_chain.ListedProcess(parent, started, path)
-        for each_id, (parent, started, path, _) in all_rows.items()
-    }
-    monkeypatch.setattr(process_chain.os, "getpid", lambda: HOOK_ID)
-    monkeypatch.setattr(process_chain, "_all_listed", lambda: all_listed)
-    monkeypatch.setattr(process_chain, "_path_and_arguments", lambda each_id: all_rows[each_id][2:])
-    monkeypatch.setattr(process_chain, "_all_variable_names", lambda each_id: frozenset())
-    monkeypatch.setenv("CDE_HOOKS_CALLER_PID", caller_text)
-    return is_account_chosen(
-        {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, chosen_account_gate.read_chain()
-    )
+ALL_DAEMON_ROWS = {
+    1: (0, "claude.exe", ("rc", "--spawn=worktree")),
+    2: (1, "claude.exe", ("--print", "--sdk-url", "u")),
+    3: (2, "cde-hooks.exe", ("call", "claude", "UserPromptSubmit")),
+    4: (1, "claude.exe", ("--print",)),
+    5: (4, "cde-hooks.exe", ("call", "claude", "UserPromptSubmit")),
+    6: (2, "cde-hooks.exe", ("call", "cursor", "beforeSubmitPrompt")),
+    7: (0, "cde-hooks.exe", ("serve", "--state-dir", "s")),
+    8: (7, "python.exe", ()),
+    9: (8, "claude.exe", ("--print",)),
+    10: (9, "cde-hooks.exe", ("call", "claude", "UserPromptSubmit")),
+    11: (7, "python.exe", ()),
+}
 
 
 @pytest.mark.parametrize(
-    ("all_run_arguments", "caller_text", "is_allowed"),
+    ("caller", "daemon_parent", "all_expected", "is_allowed"),
     [
-        (("--print", "--sdk-url", "u"), str(CALLER_ID), True),
-        (("--print",), str(CALLER_ID), False),
-        (("--print", "--sdk-url", "u"), "", False),
-        (("--print", "--sdk-url", "u"), "99", False),
-        (("--print", "--sdk-url", "u"), str(RUN_ID), False),
+        pytest.param("3", 0, [7, 2, 1], True, id="remote-control"),
+        pytest.param("5", 0, [7, 4, 1], False, id="unattended"),
+        pytest.param("", 0, [7], False, id="no-caller"),
+        pytest.param("99", 0, [7], False, id="caller-gone"),
+        pytest.param("2", 0, [7], False, id="number-reused"),
+        pytest.param("6", 6, [7], False, id="another-runtime-that-started-the-daemon"),
+        pytest.param("10", 0, [7, 9, 8, 7], False, id="run-a-daemon-hook-started"),
     ],
-    ids=["remote-control", "unattended", "no-caller", "caller-gone", "number-reused"],
 )
 def test_the_daemon_judges_the_session_that_called_it(
     monkeypatch: pytest.MonkeyPatch,
-    all_run_arguments: tuple[str, ...],
-    caller_text: str,
+    caller: str,
+    daemon_parent: int,
+    all_expected: list[int],
     is_allowed: bool,
 ) -> None:
-    assert _is_allowed_behind_the_daemon(monkeypatch, all_run_arguments, caller_text) is is_allowed
-
-
-def test_another_runtime_is_never_judged_as_the_session_above_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _is_allowed_behind_the_daemon(monkeypatch, ("--print",), str(CALLER_ID), "cursor")
-    assert [each.path for each in process_chain.read_programs_above()][-1] == DAEMON_PATH
-
-
-def test_a_run_a_daemon_hook_started_is_still_judged_by_its_own_flags() -> None:
-    all_programs = {
-        1: ("claude.exe", ("--print", "--sdk-url", "u")),
-        2: ("cde-hooks.exe", ("call", "claude")),
-        3: ("cde-hooks.exe", ("serve",)),
-        4: ("python.exe", ()),
-        5: ("claude.exe", ("--print",)),
-        6: ("cde-hooks.exe", ("call", "claude")),
-        7: ("python.exe", ()),
-    }
-    all_parents = {1: 0, 2: 1, 3: 0, 4: 3, 5: 4, 6: 5, 7: 3}
+    all_rows = {**ALL_DAEMON_ROWS, 7: (daemon_parent, *ALL_DAEMON_ROWS[7][1:])}
     all_listed = {
-        each: process_chain.ListedProcess(parent, each, "") for each, parent in all_parents.items()
+        each: process_chain._Listed(parent, each, name)
+        for each, (parent, name, _) in all_rows.items()
     }
-
-    def read_program(
-        process_id: int, listed: process_chain.ListedProcess
-    ) -> process_chain.RunningProgram:
-        return process_chain.RunningProgram(*all_programs[process_id], frozenset())
-
-    chain = process_chain.programs_above(7, all_listed, 6, read_program)
-    assert [each.path for each in chain] == [
-        "cde-hooks.exe",
-        "cde-hooks.exe",
-        "claude.exe",
-        "python.exe",
-        "cde-hooks.exe",
-    ]
-    all_gate_programs = [Program(each.path, each.all_arguments) for each in chain]
-    assert not is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, all_gate_programs)
+    monkeypatch.setattr(process_chain.os, "getpid", lambda: 11)
+    monkeypatch.setattr(process_chain, "_all_listed", lambda: all_listed)
+    monkeypatch.setattr(
+        process_chain,
+        "_path_and_arguments",
+        lambda each: (f"C:\\{each}\\{all_rows[each][1]}", all_rows[each][2]),
+    )
+    monkeypatch.setattr(process_chain, "_all_variable_names", lambda each: frozenset())
+    monkeypatch.setenv("CDE_HOOKS_CALLER_PID", caller)
+    chain = chosen_account_gate.read_chain()
+    assert [int(each.path.split("/")[1]) for each in chain] == all_expected
+    assert is_account_chosen({"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, chain) is is_allowed

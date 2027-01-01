@@ -8,14 +8,14 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from hooks_constants.windows_process_chain_constants import (
     ALL_CLAUDE_CALL_WORDS,
-    ALL_HOOK_DAEMON_SERVE_WORDS,
+    ALL_DAEMON_WORDS,
     ALL_PROCESS_ENTRY_FIELDS,
     BASIC_INFORMATION_CLASS,
     BASIC_INFORMATION_WORDS,
@@ -23,7 +23,7 @@ from hooks_constants.windows_process_chain_constants import (
     COMMAND_LINE_CLASS,
     ENVIRONMENT_OFFSET,
     ENVIRONMENT_SIZE_OFFSET,
-    HOOK_DAEMON_PROGRAM_PREFIX,
+    HOOK_PROGRAM_PREFIX,
     LIMITED_ACCESS,
     LIST_BUFFER_BYTES,
     MAXIMUM_LIST_BYTES,
@@ -42,9 +42,7 @@ class _ProcessEntry(ctypes.Structure):
 
 
 @dataclass(frozen=True)
-class ListedProcess:
-    """One row of the process list: its parent, its start time and its file name."""
-
+class _Listed:
     parent_id: int
     started: int
     name: str
@@ -81,7 +79,7 @@ def _opened(process_id: int, access: int) -> Iterator[ctypes.c_void_p | None]:
             _KERNEL.CloseHandle(ctypes.c_void_p(handle))
 
 
-def _all_listed() -> dict[int, ListedProcess]:
+def _all_listed() -> dict[int, _Listed]:
     size = ctypes.c_ulong(LIST_BUFFER_BYTES)
     listing = ctypes.create_string_buffer(size.value)
     while _NATIVE.NtQuerySystemInformation(
@@ -95,7 +93,7 @@ def _all_listed() -> dict[int, ListedProcess]:
     while True:
         entry = _ProcessEntry.from_buffer(listing, offset)
         name = ctypes.wstring_at(entry.name, entry.name_bytes // 2) if entry.name else ""
-        all_listed[entry.process_id or 0] = ListedProcess(entry.parent_id or 0, entry.started, name)
+        all_listed[entry.process_id or 0] = _Listed(entry.parent_id or 0, entry.started, name)
         if not entry.next_offset:
             return all_listed
         offset += entry.next_offset
@@ -154,68 +152,48 @@ def _all_variable_names(process_id: int) -> frozenset[str]:
         return frozenset(each.partition("=")[0].upper() for each in all_lines if each)
 
 
-def _read_program(process_id: int, listed: ListedProcess) -> RunningProgram:
-    path, all_arguments = _path_and_arguments(process_id)
-    return RunningProgram(path or listed.name, all_arguments, _all_variable_names(process_id))
+def read_programs_above() -> list[RunningProgram]:
+    """Return the programs above this process, nearest first.
 
+    The hook daemon serves every session, so its own parents say nothing about the one
+    that asked. At the daemon the chain goes on from the caller instead, once::
 
-def _is_hook_daemon(program: RunningProgram, all_first_words: tuple[str, ...]) -> bool:
-    name = program.path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
-    return (
-        name.startswith(HOOK_DAEMON_PROGRAM_PREFIX)
-        and program.all_arguments[: len(all_first_words)] == all_first_words
-    )
-
-
-def programs_above(
-    process_id: int,
-    all_listed: Mapping[int, ListedProcess],
-    caller_id: int | None,
-    read_program: Callable[[int, ListedProcess], RunningProgram],
-) -> list[RunningProgram]:
-    """Return the programs above one process, nearest first.
-
-    The hook daemon starts hooks for every session, so the programs above the daemon say
-    nothing about the session that asked. The chain goes on from the caller instead, once::
-
-        gate -> cde-hooks serve, caller alive -> cde-hooks call -> claude.exe -> ...
+        gate -> cde-hooks serve, caller alive -> claude.exe that ran cde-hooks call -> ...
         gate -> cde-hooks serve, caller gone  -> ends at the daemon
-
-    Args:
-        process_id: The process to start from. It is left out of the answer.
-        all_listed: Every running process by its number.
-        caller_id: The ``cde-hooks call claude`` process that sent this hook to the daemon.
-        read_program: Reads one process.
 
     Returns:
         One entry for each program. The list ends where a parent has closed, even when
         Windows gave its number to a newer program.
     """
-    current = all_listed.get(process_id)
+    all_listed = _all_listed()
+    caller_text = os.environ.get(CALLER_PROCESS_VARIABLE, "")
+    caller_id = int(caller_text) if caller_text.isdecimal() else 0
+    current = all_listed.get(os.getpid())
     all_programs: list[RunningProgram] = []
     while current is not None and current.parent_id:
-        parent_id = current.parent_id
-        parent = all_listed.get(parent_id)
+        process_id = current.parent_id
+        parent = all_listed.get(process_id)
         if parent is None or parent.started > current.started:
             break
-        program = read_program(parent_id, parent)
-        all_programs.append(program)
+        path, all_arguments = _path_and_arguments(process_id)
+        all_programs.append(
+            RunningProgram(path or parent.name, all_arguments, _all_variable_names(process_id))
+        )
         current = parent
-        if caller_id is None or not _is_hook_daemon(program, ALL_HOOK_DAEMON_SERVE_WORDS):
-            continue
-        current = all_listed.get(caller_id)
-        if current is None:
-            break
-        caller = read_program(caller_id, current)
-        if not _is_hook_daemon(caller, ALL_CLAUDE_CALL_WORDS):
-            break
-        all_programs.append(caller)
-        caller_id = None
+        if caller_id and _is_hook_program(parent, all_arguments, ALL_DAEMON_WORDS):
+            current = all_listed.get(caller_id)
+            if current is None or not _is_hook_program(
+                current, _path_and_arguments(caller_id)[1], ALL_CLAUDE_CALL_WORDS
+            ):
+                break
+            caller_id = 0
     return all_programs
 
 
-def read_programs_above() -> list[RunningProgram]:
-    """Return the programs above this process, or above the session that called the daemon."""
-    caller_text = os.environ.get(CALLER_PROCESS_VARIABLE, "")
-    caller_id = int(caller_text) if caller_text.isdecimal() else None
-    return programs_above(os.getpid(), _all_listed(), caller_id, _read_program)
+def _is_hook_program(
+    listed: _Listed, all_arguments: tuple[str, ...], all_first_words: tuple[str, ...]
+) -> bool:
+    return (
+        listed.name.casefold().startswith(HOOK_PROGRAM_PREFIX)
+        and all_arguments[: len(all_first_words)] == all_first_words
+    )

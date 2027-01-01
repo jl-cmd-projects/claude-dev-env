@@ -163,7 +163,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 				envMap[k] = v
 			}
 		}
-		envMap[daemon.CallerPIDEnvVar] = strconv.Itoa(os.Getpid())
+		envMap["CDE_HOOKS_CALLER_PID"] = strconv.Itoa(os.Getpid())
 		req := daemon.Request{
 			Runtime:   rtName,
 			Event:     eventName,

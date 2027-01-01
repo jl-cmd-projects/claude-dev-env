@@ -173,21 +173,17 @@ test('the account gate behind the daemon judges the run that sent the prompt', {
         const callArguments = ['call', 'claude', 'UserPromptSubmit', '--state-dir', stateDir, '--config-dir', sandboxDir, '--hooks-dir', join(PACKAGE_ROOT, 'hooks')];
         const prompt = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'gate-e2e', prompt: 'hello', cwd: sandboxDir });
         writeFileSync(sessionPath, `
-            const done = require('node:child_process').spawnSync(${JSON.stringify(binaryPath)}, ${JSON.stringify(callArguments)}, { input: ${JSON.stringify(prompt)}, encoding: 'utf8' });
-            process.stdout.write(done.stdout);
-            process.stderr.write(done.stderr);
-            process.exitCode = done.status;
+            process.exitCode = require('node:child_process').spawnSync(${JSON.stringify(binaryPath)}, ${JSON.stringify(callArguments)}, { stdio: 'inherit' }).status;
         `);
-        const sendPrompt = (...flags) =>
-            spawnSync(claudePath, [sessionPath, ...flags], { env: environment, encoding: 'utf8' });
-
-        const unattended = sendPrompt('--print');
-        assert.match(unattended.stdout, /names no account/, unattended.stderr);
-        const remoteControl = sendPrompt('--print', '--sdk-url', 'https://example.invalid');
-        assert.equal(remoteControl.status, 0, remoteControl.stderr);
-        assert.doesNotMatch(remoteControl.stdout, /names no account/);
-        const unattendedAfterwards = sendPrompt('--print');
-        assert.match(unattendedAfterwards.stdout, /names no account/, unattendedAfterwards.stderr);
+        for (const [flags, isBlocked] of [
+            [['--print'], true],
+            [['--print', '--sdk-url', 'https://example.invalid'], false],
+            [['--print'], true],
+        ]) {
+            const sent = spawnSync(claudePath, [sessionPath, ...flags], { env: environment, input: prompt, encoding: 'utf8' });
+            assert.equal(/names no account/.test(sent.stdout), isBlocked, `${flags}: ${sent.stderr}`);
+            if (!isBlocked) assert.equal(sent.status, 0, sent.stderr);
+        }
     } finally {
         spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
         rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
