@@ -38,9 +38,8 @@ SELF_CHECK_REMINDER = (
 UNJUDGED_ASK_REASON = (
     "This message asks the user for something and did not post, because no judge could check it. Do each step that"
     " can be undone yourself, such as pushing, marking a pull request ready, or merging one the user asked for, and"
-    " post what you did. Ask only for something the user alone has, a step that a gate you have read bars, a"
-    " go-ahead right before a step that cannot be undone, a choice between outcomes the user would notice, or a"
-    " question the work cannot go on without, and say which one it is. The next message you send now goes through."
+    " post what you did. Ask only for something that fits the list of needed asks added beside this refusal, and say"
+    " which one it is. The next message you send now goes through."
 )
 UNJUDGED_ASK_CONTEXT = NEEDED_ASK_CRITERIA + "\n\n" + NEEDLESS_ASK_EXAMPLES
 QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
