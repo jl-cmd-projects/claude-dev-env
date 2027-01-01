@@ -196,6 +196,7 @@ CREDIT_OPTIONS = [{"label": "Yes, up to 290 credits"}, {"label": "No credits for
         ("May I spend about 100 Flow credits on three more clips?", True),
         ("OK to use 200 credits?", True),
         ("How many Flow credits may I spend?", True),
+        ("Can I spend more Flow credits tonight?", True),
         ("Is it okay to spend credits on this?", True),
         ("Use 36 Flow credits for the lantern test?", True),
         ("It will cost 36 credits. OK to go ahead?", True),

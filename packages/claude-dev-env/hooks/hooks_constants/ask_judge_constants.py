@@ -35,8 +35,8 @@ QUOTED_PATTERN = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`")
 MAY_I = r"\b(?:(?:should|shall|can|may) (?:i|we)|want me to|ok(?:ay)? (?:to|if i))"
 CREDIT_MARK = "\x01"
 CREDIT_AMOUNT_PATTERN = re.compile(
-    r"\b(?:(?:about |up to )?\d[\d,]*(?: more| of (?:your|the) [\d,]+)?(?: (?!film|closing)[\w-]+)?[ -]credits?"
-    r"|(?:(?:your |flow )+|(?<=spend ))credits)\b(?! (?:cards?|pages?|screens?|sections?|names?)\b)",
+    r"\b(?:(?:about |up to )?\d[\d,]{0,9}(?: more| of (?:your|the) [\d,]{1,9})?(?: (?!film|closing)[\w-]+)?[ -]credits?"
+    r"|(?:(?:your |more |flow )+|(?<=spend ))credits)\b(?! (?:cards?|pages?|screens?|sections?|names?)\b)",
     re.IGNORECASE,
 )
 GO_AHEAD = rf"(?:{MAY_I} (?:go ahead|proceed|start|run (?:it|the test))|\bok(?:ay)?)\?"
