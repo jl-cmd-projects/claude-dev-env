@@ -42,14 +42,14 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
 
     ::
 
-        60 * 5, (5, 10), {"build": 600}, timedelta(minutes=15) -> True
-        "=" * 40, parents[2], LIMIT > 0, [n for n in (1, 2)]   -> False
+        60 * 5, (5, 10), {"build": 600}, timedelta(minutes=15)  -> True
+        "=" * 40, MARK * 40, LIMIT > 0, [n for n in (1, 2)]     -> False
     """
     has_number = False
     for each_node in ast.walk(value):
-        if isinstance(each_node, ast.Call):
-            callee = getattr(each_node.func, "attr", getattr(each_node.func, "id", ""))
-            if callee not in {"int", "float", "Decimal", "timedelta", "frozenset", "set", "tuple", "list", "dict"}:
+        if isinstance(each_node, (ast.Name, ast.Attribute)):
+            name = each_node.id if isinstance(each_node, ast.Name) else each_node.attr
+            if name not in {"int", "float", "Decimal", "datetime", "timedelta", "frozenset", "set", "tuple", "list", "dict"}:
                 return False
         elif isinstance(each_node, ast.BinOp):
             if any(
@@ -60,7 +60,7 @@ def _is_written_in_numbers(value: ast.expr) -> bool:
         elif isinstance(each_node, ast.Constant):
             has_number |= isinstance(each_node.value, (int, float)) and not isinstance(each_node.value, bool)
         elif isinstance(each_node, ast.expr) and not isinstance(
-            each_node, (ast.Name, ast.Attribute, ast.UnaryOp, ast.Tuple, ast.List, ast.Set, ast.Dict)
+            each_node, (ast.Call, ast.UnaryOp, ast.Tuple, ast.List, ast.Set, ast.Dict)
         ):
             return False
     return has_number
@@ -78,22 +78,24 @@ def _number_constants(content: str) -> tuple[tuple[int, str, bool], ...]:
     except SyntaxError:
         return ()
     found: list[tuple[int, str, bool]] = []
-    pending: list[tuple[ast.AST, bool]] = [(tree, False)]
+    pending: list[tuple[ast.AST, type[ast.AST]]] = [(tree, ast.Module)]
     while pending:
-        node, is_in_function = pending.pop()
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value and _is_written_in_numbers(node.value):
-            found.extend(
-                (node.lineno, each_target.id, is_in_function)
-                for each_target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-                if isinstance(each_target, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", each_target.id)
-            )
-        is_class = isinstance(node, ast.ClassDef)
-        is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        node, scope = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = ast.FunctionDef
+        elif isinstance(node, ast.ClassDef):
+            scope = ast.ClassDef
+        elif scope is not ast.ClassDef and isinstance(node, (ast.Assign, ast.AnnAssign)):
+            if node.value and _is_written_in_numbers(node.value):
+                found.extend(
+                    (node.lineno, each_target.id, scope is ast.FunctionDef)
+                    for each_target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                    if isinstance(each_target, ast.Name) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", each_target.id)
+                )
         pending.extend(
-            (each_child, is_function or (is_in_function and not is_class))
+            (each_child, scope)
             for each_child in ast.iter_child_nodes(node)
             if isinstance(each_child, (ast.stmt, ast.excepthandler, ast.match_case))
-            and not (is_class and isinstance(each_child, (ast.Assign, ast.AnnAssign)))
         )
     return tuple(sorted(found))
 

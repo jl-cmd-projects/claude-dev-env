@@ -201,6 +201,7 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
         "Path(__file__).parents[2]",
         "{'a': 'b'}",
         "'=' * 40",
+        "MARK * 40",
         "'a/b'.rsplit('/', maxsplit=1)[0]",
         "'Weekly plan'",
         "('.png', '.jpg')",
@@ -213,6 +214,13 @@ def test_a_constant_built_from_numbers_belongs_in_config(assigned: str) -> None:
 def test_a_constant_with_no_tuned_number_may_stay(assigned: str) -> None:
     assert code_rules_enforcer.check_constants_outside_config(
         f"FIXED_VALUE = {assigned}\n", CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
+    ) == []
+
+
+def test_a_class_attribute_under_a_condition_may_stay() -> None:
+    source = "class Client:\n    if IS_SLOW:\n        TIMEOUT = 30\n"
+    assert code_rules_enforcer.check_constants_outside_config(
+        source, CONSTANTS_OUTSIDE_CONFIG_PRODUCTION_FILE_PATH
     ) == []
 
 

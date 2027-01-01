@@ -18,7 +18,7 @@ I search for shared code and configuration before adding a constant or repeating
 
 ## When it fires
 
-The code-rules enforcer runs constant, path, magic-value, and duplicate-format checks on changed *.py files. The indentation check inspects production function bodies in *.py files. The constant check covers UPPER_SNAKE names whose value is written out as numbers, such as `60 * 5`, `timedelta(minutes=15)` or a port list. Text, patterns and values computed by a loop, a condition, a comparison or any other call may stay in the one module that uses them.
+The code-rules enforcer runs constant, path, magic-value, and duplicate-format checks on changed *.py files. The indentation check inspects production function bodies in *.py files. The constant check covers UPPER_SNAKE names whose value is written out as numbers, such as `60 * 5`, `timedelta(minutes=15)` or a port list. Text, patterns and values that use another name, a loop, a condition, a comparison or any other call may stay in the one module that uses them.
 
 A value used once stays in its function under a local name, such as `retry_backoff_factor = 2.5`. A value moves to config when two modules share it or someone tunes it, such as a timeout, threshold, port, or selector. Search config for the exact value and a semantic match. Add timing to config/timing.py, ports and thresholds to config/constants.py, and selectors to config/selectors.py. Keep construction and formatting with the owner of the data. Constants outside config are exempt in migrations, workflow registries, and test files. Workflow registry matching uses path substrings /workflow/, _tab.py, /states.py, and /modules.py. The test-file patterns include test_, _test., .spec., conftest, and /tests/.
 
