@@ -30,6 +30,7 @@ ALL_PUSHED_COMMITS_QUERY: tuple[str, ...] = (
     *(f"--exclude=*/{each_prefix.removeprefix('refs/heads/')}*" for each_prefix in ALL_SKIP_REF_PREFIXES),
     "--remotes",
 )
+ALL_BRANCHES_BELOW_QUERY: tuple[str, ...] = ("for-each-ref", "--format=%(objectname) %(refname)")
 NO_PASS_REASON: str = "No agent other than the author has rewritten this branch to make it lean yet."
 GIT_FAILED_MESSAGE: str = "Lean gate: a git command failed, so the push is refused. Push again.\n{detail}"
 AGENT_ONLY_MESSAGE: str = "In a Claude session the lean pass is recorded when its subagent finishes. Start that subagent."

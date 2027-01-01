@@ -238,7 +238,7 @@ _SCRIPTS = {
         push origin feat/work:claude/other ->
         checkout -b feat/upper
         feature.py 2520 ->
-        feature.py 2751 -> grown from 2500 to 2751 lines""",
+        feature.py 2751 -> adds 251 functional lines""",
     "squashed passes count and merged ones do not": """
         feature.py 5000 -> No agent
         pass 2600 none -> to 2600 lines
@@ -328,6 +328,23 @@ _SCRIPTS = {
         checkout feat/upper
         merge --no-edit origin/main
         high.py 300 high -> grown from 2550 to 2850 lines""",
+    "a stacked branch counts only its own lines once the branch below is lean": """
+        low.py 900 low -> No agent
+        push origin HEAD:refs/heads/feat/low
+        checkout -b feat/upper
+        high.py 150 high => adds 1051 functional lines
+        checkout feat/work
+        low.py 901 low => adds 902 functional lines
+        pass 1 none ->
+        push origin HEAD:refs/heads/feat/low HEAD:refs/heads/feat/copy
+        checkout -b feat/second
+        high.py 90 high =>
+        checkout main
+        later.py 300 later
+        push origin main
+        checkout feat/second
+        merge --no-edit main =>
+        high.py 300 high => adds 300 functional lines""",
     "a typed pass line needs an agent and three longer passes end": """
         commit --amend -m write -m "Lean-pass: GONE 800 none"
         push origin HEAD:refs/heads/claude/cloud-ci-x
