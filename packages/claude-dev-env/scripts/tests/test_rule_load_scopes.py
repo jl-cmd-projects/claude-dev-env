@@ -12,6 +12,7 @@ ALWAYS_ON_RULE_NAMES = frozenset(
         "attended-sessions.md",
         "correction-lens.md",
         "index.md",
+        "prefer-existing-tools.md",
         "question-presentation.md",
     }
 )
