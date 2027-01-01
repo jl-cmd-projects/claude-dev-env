@@ -1,7 +1,10 @@
 """Behavioral tests that every ask tool runs the needless-ask judge, and that both judges read one definition of a needed ask."""
 
 import json
+import re
 from pathlib import Path
+
+import pytest
 
 from hooks_constants.ask_judge_constants import HOOK_INPUT_PLACEHOLDER, NEEDED_ASK_PROMPT
 from hooks_constants.stop_judge_constants import (
@@ -71,3 +74,18 @@ def test_definition_lets_the_agent_spend_credits_the_user_already_has() -> None:
     assert "spending money" not in NEEDED_ASK_CRITERIA
     assert "or cost" not in NEEDED_ASK_CRITERIA
     assert "how much to spend, of credits" in NEEDLESS_ASK_EXAMPLES
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "AGENTS.md",
+        ".agents/skills/orchestrator/reference/oversee-delegated-work.md",
+        "hooks/hooks_constants/spawn_oversight_hook_constants.py",
+        "hooks/hooks_constants/stop_judge_constants.py",
+    ],
+)
+def test_every_list_of_reasons_to_ask_names_a_new_charge_and_no_plain_cost(file_name: str) -> None:
+    text = (HOOKS_CONFIG_PATH.parent.parent / file_name).read_text(encoding="utf-8")
+    assert "new charge" in text
+    assert re.search(r"\ba cost,|, cost,|or cost\b|spending money", text) is None
