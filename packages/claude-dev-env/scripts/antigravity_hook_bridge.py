@@ -387,11 +387,11 @@ def translate_tool_call(
     return claude_name, tool_input
 
 
-def _normalize_windows_drive(path_value: str) -> str:
+def _normalize_windows_drive(filesystem_path: str) -> str:
     """Uppercase a leading Windows drive letter so child hooks match os.Executable()."""
-    if os.name == "nt" and len(path_value) >= 2 and path_value[1] == ":" and path_value[0].isalpha():
-        return path_value[0].upper() + path_value[1:]
-    return path_value
+    if os.name == "nt" and len(filesystem_path) >= 2 and filesystem_path[1] == ":" and filesystem_path[0].isalpha():
+        return filesystem_path[0].upper() + filesystem_path[1:]
+    return filesystem_path
 
 
 def _tool_cwd(

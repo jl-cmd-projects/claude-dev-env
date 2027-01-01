@@ -391,3 +391,22 @@ func TestTryFastAntigravityPreToolUseNativeToolCallShape(t *testing.T) {
 		t.Fatalf("expected flat legacy view_file file_path allowed, got handled=%v verdict=%v", handled, legacyReadVerdict)
 	}
 }
+
+func TestIsManagedAntigravityBridgeArgs(t *testing.T) {
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "global", "--claude-home", "/home/.claude"}) {
+		t.Fatalf("expected --scope global to match")
+	}
+	if !isManagedAntigravityBridgeArgs([]string{"--event", "PreToolUse", "--scope", "all", "--claude-home", "/home/.claude"}) {
+		t.Fatalf("expected --scope all to match")
+	}
+	for _, rejected := range [][]string{
+		{"--event", "PreToolUse", "--scope", "workspace", "--claude-home", "/home/.claude"},
+		{"--event", "PostToolUse", "--scope", "all", "--claude-home", "/home/.claude"},
+		{"--event", "PreToolUse", "--scope", "all", "--other", "/home/.claude"},
+		{"--event", "PreToolUse", "--scope", "all", "--claude-home"},
+	} {
+		if isManagedAntigravityBridgeArgs(rejected) {
+			t.Fatalf("expected %v to be rejected", rejected)
+		}
+	}
+}
