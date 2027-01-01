@@ -1490,7 +1490,7 @@ def _checked_filed_link(
             f", open or merged, whose body says `Follow-up to #{parsed.number}`"
             if is_follow_up_repository
             else f" that opens with `{FINDINGS_COMMENT_OPENING}`, has the line `Reviewed commit: "
-            f"<full commit>` for {parsed.head}, given here in full too, and says the notes "
+            f"<full commit>` for {parsed.head}, given here in full too, then a `- ` line for each finding, and says the notes "
             f"{FINDINGS_COMMENT_NOTICE}"
         )
         parser.error(

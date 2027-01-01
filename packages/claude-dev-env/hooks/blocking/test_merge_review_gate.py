@@ -3014,7 +3014,7 @@ def rounds(
         "repos/acme/tools/issues/41": {"html_url": "https://github.com/acme/tools/issues/41"},
         "repos/acme/tools/issues/comments/9": {
             "html_url": "https://github.com/acme/tools/pull/12#issuecomment-9",
-            "body": f"<!-- codex-pr-review-late-notes:v1 -->\nThe notes need no reply.\n\nReviewed commit: {all_heads[3]}",
+            "body": f"<!-- codex-pr-review-late-notes:v1 -->\nThe notes need no reply.\n\nReviewed commit: {all_heads[3]}\n\n- a note",
         },
     }
     all_answers["repos/acme/tools/pulls/12/commits?per_page=100&page=1"] = [

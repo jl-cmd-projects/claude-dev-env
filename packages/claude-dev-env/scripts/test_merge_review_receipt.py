@@ -1505,12 +1505,13 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     opening = f"{FINDINGS_COMMENT_OPENING}\nThese notes need no reply."
     for each_body in (
         None,
-        f"{opening}\n\nReviewed commit: {'0' * 40}",
-        f"They need no reply.\n\nReviewed commit: {HEAD}",
-        f"{FINDINGS_COMMENT_OPENING}\n\nReviewed commit: {HEAD}",
-        f"{opening}\n\nReviewed commit: {HEAD[:12]}",
-        f"{opening} See {HEAD}.",
-        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a note\nReviewed commit: {HEAD}",
+        f"{opening}\n\nReviewed commit: {HEAD}",
+        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a note",
+        f"They need no reply.\n\nReviewed commit: {HEAD}\n\n- a note",
+        f"{FINDINGS_COMMENT_OPENING}\n\nReviewed commit: {HEAD}\n\n- a note",
+        f"{opening}\n\nReviewed commit: {HEAD[:12]}\n\n- a note",
+        f"{opening} See {HEAD}.\n\n- a note",
+        f"{opening}\n\nReviewed commit: {'0' * 40}\n\n- a note\nReviewed commit: {HEAD}\n- b",
     ):
         gh_issues[api_path] = {"html_url": comment_link, "body": each_body}
         _serve_issues(gh_issues)
@@ -1525,7 +1526,6 @@ def test_should_file_only_a_findings_comment_for_the_reviewed_head_in_a_preset_r
     _serve_issues(gh_issues)
     with pytest.raises(SystemExit):
         merge_review_receipt.main(["acme/tools", "12", HEAD[:7], *all_arguments[3:]], StringIO())
-    capsys.readouterr()
     verdict_stream = StringIO()
     assert merge_review_receipt.main(all_arguments, verdict_stream) == 0
     assert verdict_stream.getvalue().startswith("FILED acme/tools#12")
