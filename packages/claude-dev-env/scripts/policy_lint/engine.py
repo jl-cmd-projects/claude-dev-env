@@ -28,7 +28,7 @@ from .model import (
 from .registry import default_registry, selected_rules
 from .selection import select_documents
 
-_all_forked_checks: list[tuple[DocumentRule, Document, Path]] = []
+_all_forked_checks: list[tuple[DocumentRule, Document, Path] | tuple[ChangeSetRule, DocumentSet, Path]] = []
 
 
 def lint(
@@ -114,9 +114,13 @@ def _run_rules_on_every_core(
         return _run_selected_rules(all_rules, document_set)
     root = document_set.repository_root.resolve()
     _all_forked_checks[:] = [
-        (each_rule, each_document, root)
-        for each_document in sorted(document_set.documents, key=lambda document: -len(document.text))
+        (each_rule, document_set, root)
         for each_rule in all_rules
+        if isinstance(each_rule, ChangeSetRule) and document_set.selection in each_rule.selections
+    ] + [
+        (each_rule, each_document, root)
+        for each_rule in all_rules
+        for each_document in sorted(document_set.documents, key=lambda document: -len(document.text))
         if isinstance(each_rule, DocumentRule)
     ]
     try:
@@ -125,21 +129,23 @@ def _run_rules_on_every_core(
         return _run_selected_rules(all_rules, document_set)
     with pool:
         future_by_check = {
-            (each_rule.rule_id, each_document): pool.submit(_check_in_worker, each_index)
-            for each_index, (each_rule, each_document, _) in enumerate(_all_forked_checks)
+            (each_rule.rule_id, id(each_source)): pool.submit(_check_in_worker, each_index)
+            for each_index, (each_rule, each_source, _) in enumerate(_all_forked_checks)
         }
 
         def with_forked_check(rule: Rule) -> Rule:
-            if not isinstance(rule, DocumentRule):
+            if isinstance(rule, RepositoryRule):
                 return rule
-            return replace(rule, check=lambda document, _: future_by_check[rule.rule_id, document].result())
+            return replace(rule, check=lambda source, *_: future_by_check[rule.rule_id, id(source)].result())
 
         return _run_selected_rules(tuple(map(with_forked_check, all_rules)), document_set)
 
 
 def _check_in_worker(check_index: int) -> tuple[Diagnostic, ...]:
-    rule, document, root = _all_forked_checks[check_index]
-    return tuple(rule.check(document, root)) if rule.accepts(document) else ()
+    rule, source, root = _all_forked_checks[check_index]
+    if isinstance(rule, ChangeSetRule):
+        return tuple(rule.check(source))
+    return tuple(rule.check(source, root)) if rule.accepts(source) else ()
 
 
 def _run_selected_rules(
