@@ -316,6 +316,38 @@ def test_should_adopt_copied_files_without_a_stash_while_auto_merge_is_locked(
     assert _git(mirror_path, "stash", "list") == ""
 
 
+def test_should_follow_the_copied_commit_while_the_remote_is_further_ahead(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    author_path = tmp_path / "author"
+    _git(mirror_path, "switch", "-q", "main")
+    (author_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+    (author_path / "added.txt").write_text("added\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "copied")
+    copied_tip = _git(author_path, "rev-parse", "HEAD")
+    (author_path / "later.txt").write_text("later\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "not copied yet")
+    _git(author_path, "push", "-q", "origin", "main")
+    (mirror_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+    (mirror_path / "added.txt").write_text("added\n", encoding="utf-8")
+    copied_at = (mirror_path / "tracked.txt").stat().st_mtime_ns
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == copied_tip
+    assert _git(mirror_path, "status", "--porcelain") == ""
+    assert (mirror_path / "tracked.txt").stat().st_mtime_ns == copied_at
+    assert "[STASH]" not in log_path.read_text(encoding="utf-8")
+
+
 def _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(
     root_path: Path,
 ) -> tuple[Path, str]:
@@ -356,6 +388,7 @@ def test_should_drop_its_stash_once_every_stashed_file_matches_the_new_head(
     mirror_path, remote_tip = (
         _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(tmp_path)
     )
+    _push_sync_stash(mirror_path, "new\n")
     log_path = tmp_path / "sync.log"
 
     assert (
@@ -363,7 +396,7 @@ def test_should_drop_its_stash_once_every_stashed_file_matches_the_new_head(
         == _SUCCESS_EXIT_CODE
     )
     assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
-    assert "[STASH]" in log_path.read_text(encoding="utf-8")
+    assert "dropped spent pre-sync stash entry" in log_path.read_text(encoding="utf-8")
     assert _git(mirror_path, "stash", "list") == ""
 
 

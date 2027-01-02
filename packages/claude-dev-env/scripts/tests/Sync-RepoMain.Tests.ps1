@@ -169,15 +169,15 @@ Describe 'Sync-RepoMain' {
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
     }
 
-    It 'keeps the old tip and the copied file when a copied file differs from the remote' {
+    It 'adopts the copied commit and keeps a file whose content matches no commit' {
         $fixture = New-MirrorBehindRemote -Name 'copied-differs'
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "local only`n"
 
         $exitCode = Invoke-SyncScript -Fixture $fixture
 
-        $exitCode | Should -Be 1
-        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.OldTip
+        $exitCode | Should -Be 0
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip
         [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'added.txt')) | Should -Be "local only`n"
         [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'tracked.txt')) | Should -Be "new`n"
     }
@@ -196,7 +196,7 @@ Describe 'Sync-RepoMain' {
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
     }
 
-    It 'takes the stash path when a local edit sits on a file the remote left alone' {
+    It 'adopts copied files and leaves a local edit on another file in place' {
         $fixture = New-MirrorBehindRemote -Name 'local-edit-untouched' -WithUntouched
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
@@ -205,11 +205,11 @@ Describe 'Sync-RepoMain' {
         $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
         $exitCode | Should -Be 0
-        (Get-Content -LiteralPath $fixture.LogPath -Raw) | Should -Match '\[STASH\]'
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
         [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'untouched.txt')) | Should -Be "local edit`n"
     }
 
-    It 'takes the stash path while a file the remote deleted is still on disk' {
+    It 'adopts copied files while a file the remote deleted is still on disk' {
         $fixture = New-MirrorBehindRemote -Name 'deleted-left-behind' -WithRemoved
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
@@ -217,7 +217,7 @@ Describe 'Sync-RepoMain' {
         $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
         $exitCode | Should -Be 0
-        (Get-Content -LiteralPath $fixture.LogPath -Raw) | Should -Match '\[STASH\]'
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip
     }
 
