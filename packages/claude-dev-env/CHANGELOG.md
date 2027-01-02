@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.245.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.245.1...claude-dev-env-v8.245.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **scripts:** clear a leftover git lock from a mirror ([#3512](https://github.com/jl-cmd-projects/claude-dev-env/issues/3512)) ([b756b10](https://github.com/jl-cmd-projects/claude-dev-env/commit/b756b10a19e44f5fcc208e90062de589183d7427))
+
 ## [8.245.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.245.0...claude-dev-env-v8.245.1) (2027-01-02)
 
 
