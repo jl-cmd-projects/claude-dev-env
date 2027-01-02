@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -173,6 +171,8 @@ def _fetched_json(url: str, timeout_seconds: float) -> list[object]:
         if active_proxy and url.startswith(active_proxy)
         else {"Accept": "application/vnd.github+json"}
     )
+    import urllib.request
+
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout_seconds) as reply:
         answer = json.loads(reply.read())
@@ -708,6 +708,8 @@ def _open_pull_requests_once(owner: str, repo: str, read_open: OpenPullRequestRe
 
 
 def _is_unanswered(error: Exception) -> bool:
+    import urllib.error
+
     if isinstance(error, urllib.error.HTTPError):
         return error.code >= HTTPStatus.INTERNAL_SERVER_ERROR
     return isinstance(error, TimeoutError) or (

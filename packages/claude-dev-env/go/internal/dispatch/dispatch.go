@@ -799,6 +799,8 @@ func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCir
 	hostArgs := []string{"run-all"}
 	if shortCircuitOnDeny {
 		hostArgs[0] = "stop-on-deny"
+	} else if event == "UserPromptSubmit" {
+		hostArgs[0] = "overlap-nested"
 	}
 	for _, call := range calls {
 		if call.exe == r.PythonExe {

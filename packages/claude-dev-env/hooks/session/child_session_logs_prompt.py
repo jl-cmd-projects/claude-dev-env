@@ -31,7 +31,6 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
-from background_silence_prompt import is_background_event
 from hooks_constants.child_session_logs_prompt_constants import (
     ADDITIONAL_CONTEXT_KEY,
     ALL_SESSION_TOOL_SUFFIXES,
@@ -143,7 +142,7 @@ def main() -> int:
     """Write the note for a typed prompt when a started session is still open."""
     hook_input = read_hook_input_dictionary_from_stdin() or {}
     prompt_value = hook_input.get(PROMPT_KEY)
-    if not isinstance(prompt_value, str) or is_event_wake(prompt_value) or is_background_event(prompt_value):
+    if not isinstance(prompt_value, str) or is_event_wake(prompt_value):
         return ALLOW_EXIT_CODE
     try:
         transcript_path = Path(str(hook_input.get(TRANSCRIPT_PATH_KEY)))
@@ -153,7 +152,11 @@ def main() -> int:
             all_open_ids = open_child_session_ids(transcript)
     except OSError:
         return ALLOW_EXIT_CODE
-    if all_open_ids:
+    if not all_open_ids:
+        return ALLOW_EXIT_CODE
+    from background_silence_prompt import is_background_event
+
+    if not is_background_event(prompt_value):
         note = CHILD_SESSION_LOGS_NOTE.format(session_ids=SESSION_ID_SEPARATOR.join(all_open_ids))
         hook_event_output = {
             HOOK_EVENT_NAME_KEY: PROMPT_SUBMIT_EVENT_NAME,
