@@ -25,7 +25,7 @@ import argparse
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pr_loop_shared_constants.terminology_sweep_constants import (
@@ -908,6 +908,34 @@ def strict_base_terminology_findings(
     )
 
 
+def _near_misses_absent_from_tree(
+    diff_text: str,
+    find_names_in_tree: Callable[[frozenset[str]], frozenset[str]],
+) -> list[str]:
+    """Return the near misses left once names the tree already holds are set aside.
+
+    A name the tree holds can only take findings away, so a diff with no near
+    miss needs no lookup, and each lookup reads every file of the tree.
+
+    Args:
+        diff_text: The unified-diff text to sweep.
+        find_names_in_tree: Returns the given names that the tree holds.
+
+    Returns:
+        One finding string per near-miss term on an added prose line.
+    """
+    if not sweep_diff(diff_text):
+        return []
+    all_added_names = _identifier_names_on_added_code_lines(diff_text)
+    return sweep_diff(
+        diff_text,
+        frozenset(
+            _identifier_token_tuple(each_name)
+            for each_name in find_names_in_tree(all_added_names)
+        ),
+    )
+
+
 def _strict_terminology_findings(
     repository_root: Path,
     all_diff_arguments: Sequence[str],
@@ -915,14 +943,12 @@ def _strict_terminology_findings(
 ) -> list[str]:
     diff_process = _run_strict_git(repository_root, all_diff_arguments)
     _raise_for_git_failure(diff_process, GIT_DIFF_OPERATION)
-    all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
-    preexisting_tuples = frozenset(
-        _identifier_token_tuple(each_name)
-        for each_name in _strict_base_tree_names(
-            repository_root, all_added_names, tree_revision
-        )
+    return _near_misses_absent_from_tree(
+        diff_process.stdout,
+        lambda all_names: _strict_base_tree_names(
+            repository_root, all_names, tree_revision
+        ),
     )
-    return _find_terminology_near_misses(diff_process.stdout, preexisting_tuples)
 
 
 def staged_terminology_findings(repository_root: Path) -> list[str]:
@@ -952,14 +978,12 @@ def staged_terminology_findings(repository_root: Path) -> list[str]:
     )
     if diff_process.returncode != 0:
         return []
-    all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
-    preexisting_tuples = frozenset(
-        _identifier_token_tuple(each_name)
-        for each_name in _base_tree_names(
-            repository_root, all_added_names, GIT_BASE_TREE_REVISION
-        )
+    return _near_misses_absent_from_tree(
+        diff_process.stdout,
+        lambda all_names: _base_tree_names(
+            repository_root, all_names, GIT_BASE_TREE_REVISION
+        ),
     )
-    return _find_terminology_near_misses(diff_process.stdout, preexisting_tuples)
 
 
 def _read_diff_text(diff_file_path: str | None) -> str:

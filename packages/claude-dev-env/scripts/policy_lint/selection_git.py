@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import io
 import os
 import subprocess
+from collections.abc import Collection
 from pathlib import Path
 
 from .config.constants import (
     ALL_GIT_BLOB_ARGUMENTS,
+    ALL_GIT_BLOB_BATCH_ARGUMENTS,
     ALL_GIT_HEAD_ARGUMENTS,
     ALL_MISSING_BLOB_ERROR_FRAGMENTS,
     ALL_UNBORN_HEAD_ERROR_FRAGMENTS,
+    GIT_BATCH_BLOB_HEADER_PATTERN,
+    GIT_BATCH_MISSING_SUFFIX,
     GIT_ENVIRONMENT_VARIABLE_PREFIX,
     GIT_INDEX_ENVIRONMENT_VARIABLE,
     GIT_EXECUTABLE,
@@ -112,6 +117,59 @@ def read_blob(repository_root: Path, revision: str, relative_path: str) -> str |
         return blob_bytes.decode(UTF8_ENCODING)
     except UnicodeDecodeError as error:
         raise GitBlobItemBlocked(f"Git blob is not UTF-8: {relative_path}") from error
+
+
+def read_blobs(
+    repository_root: Path, all_blob_names: Collection[str]
+) -> dict[str, bytes | None]:
+    """Read many Git blobs through one Git process.
+
+    Args:
+        repository_root: Repository root used as the process directory.
+        all_blob_names: Blob names such as ``HEAD:docs/notes.md``.
+
+    Returns:
+        The bytes of each named blob, or None where the blob is absent.
+
+    Raises:
+        GitSelectionError: If Git fails or a name is not one blob.
+    """
+    if not all_blob_names:
+        return {}
+    if any("\n" in each_name for each_name in all_blob_names):
+        raise GitSelectionError("A changed path holds a line break")
+    completed = subprocess.run(
+        [GIT_EXECUTABLE, *ALL_GIT_BLOB_BATCH_ARGUMENTS],
+        cwd=repository_root,
+        input="".join(f"{each_name}\n" for each_name in all_blob_names).encode(
+            UTF8_ENCODING
+        ),
+        capture_output=True,
+        check=False,
+        env=_git_subprocess_environment(),
+        creationflags=hidden_window_creation_flags(),
+    )
+    if completed.returncode != 0:
+        raise GitSelectionError(
+            completed.stderr.decode(UTF8_ENCODING, errors="replace").strip()
+        )
+    blob_stream = io.BytesIO(completed.stdout)
+    return {
+        each_name: _next_batch_blob(blob_stream, each_name)
+        for each_name in all_blob_names
+    }
+
+
+def _next_batch_blob(blob_stream: io.BytesIO, blob_name: str) -> bytes | None:
+    header = blob_stream.readline().rstrip(b"\n")
+    if header == f"{blob_name}{GIT_BATCH_MISSING_SUFFIX}".encode(UTF8_ENCODING):
+        return None
+    header_match = GIT_BATCH_BLOB_HEADER_PATTERN.fullmatch(header)
+    if header_match is None:
+        raise GitSelectionError(f"Git blob read failed: {blob_name}")
+    blob_bytes = blob_stream.read(int(header_match[1]))
+    blob_stream.readline()
+    return blob_bytes
 
 
 def _git_subprocess_environment() -> dict[str, str]:

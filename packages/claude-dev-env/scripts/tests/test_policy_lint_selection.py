@@ -212,16 +212,11 @@ def test_staged_missing_non_delete_blob_should_raise(
     _commit_text(repository_root, "file.py", "committed\n")
     _write_text(repository_root, "file.py", "staged\n")
     _run_git(repository_root, "add", "--", "file.py")
-    original_read_blob = selection_module.read_blob
-
-    def missing_index_blob(
-        git_repository_root: Path, revision: str, relative_path: str
-    ) -> str | None:
-        if revision == constants.GIT_INDEX_REFERENCE_PREFIX:
-            return None
-        return original_read_blob(git_repository_root, revision, relative_path)
-
-    monkeypatch.setattr(selection_module, "read_blob", missing_index_blob)
+    monkeypatch.setattr(
+        selection_module,
+        "read_blobs",
+        lambda _repository_root, all_names: dict.fromkeys(all_names),
+    )
     with pytest.raises(SelectionRunFatal, match="unavailable"):
         select_documents(LintRequest.staged(repository_root))
 

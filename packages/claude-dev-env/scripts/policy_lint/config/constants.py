@@ -18,6 +18,9 @@ GIT_INDEX_REFERENCE_PREFIX = ""
 GIT_ENVIRONMENT_VARIABLE_PREFIX = "GIT_"
 GIT_INDEX_ENVIRONMENT_VARIABLE = "GIT_INDEX_FILE"
 ALL_GIT_BLOB_ARGUMENTS = ("cat-file", "blob")
+ALL_GIT_BLOB_BATCH_ARGUMENTS = ("cat-file", "--batch")
+GIT_BATCH_BLOB_HEADER_PATTERN = re.compile(rb"[0-9a-f]+ blob (\d+)")
+GIT_BATCH_MISSING_SUFFIX = " missing"
 ALL_MISSING_BLOB_ERROR_FRAGMENTS = (
     "does not exist in",
     "does not exist (at stage",

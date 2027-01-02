@@ -22,7 +22,7 @@ from .selection_git import (
     GitSelectionError,
     git_bytes_for,
     head_revision,
-    read_blob,
+    read_blobs,
     split_nul_tokens,
 )
 
@@ -179,12 +179,17 @@ def _documents_from_changes(
     is_staged: bool,
     base_revision: str | None,
 ) -> DocumentSet:
+    prior_revision = head_revision(repository_root) if is_staged else base_revision
+    bytes_by_blob_name = read_blobs(
+        repository_root, _blob_names(all_records, is_staged, prior_revision)
+    )
     all_documents: list[Document] = []
     all_deleted_paths: list[PurePosixPath] = []
     all_renamed_paths: list[tuple[PurePosixPath, PurePosixPath]] = []
     for each_status, each_paths in all_records:
         _append_change(
-            repository_root, each_status, each_paths, is_staged, base_revision,
+            repository_root, each_status, each_paths, is_staged, prior_revision,
+            bytes_by_blob_name,
             all_documents, all_deleted_paths, all_renamed_paths,
         )
     selection_kind = SelectionKind.STAGED if is_staged else SelectionKind.BASE
@@ -194,12 +199,36 @@ def _documents_from_changes(
     )
 
 
+def _blob_names(
+    all_records: tuple[tuple[str, tuple[str, ...]], ...],
+    is_staged: bool,
+    prior_revision: str | None,
+) -> list[str]:
+    all_kept_records = [
+        (each_status, each_paths)
+        for each_status, each_paths in all_records
+        if each_status != "D"
+    ]
+    all_prior_names = [
+        f"{prior_revision}:{each_paths[0]}"
+        for each_status, each_paths in all_kept_records
+        if prior_revision is not None and each_status not in {"A", "C"}
+    ]
+    all_index_names = [
+        f"{constants.GIT_INDEX_REFERENCE_PREFIX}:{each_paths[-1]}"
+        for _each_status, each_paths in all_kept_records
+        if is_staged
+    ]
+    return [*all_prior_names, *all_index_names]
+
+
 def _append_change(
     repository_root: Path,
     status: str,
     all_paths: tuple[str, ...],
     is_staged: bool,
-    base_revision: str | None,
+    prior_revision: str | None,
+    bytes_by_blob_name: dict[str, bytes | None],
     all_documents: list[Document],
     all_deleted_paths: list[PurePosixPath],
     all_renamed_paths: list[tuple[PurePosixPath, PurePosixPath]],
@@ -215,7 +244,7 @@ def _append_change(
     try:
         document = _change_document(
             repository_root, old_path, new_path, normalized_old_path,
-            normalized_new_path, is_staged, base_revision, status,
+            normalized_new_path, is_staged, prior_revision, bytes_by_blob_name, status,
         )
     except (SelectionItemBlocked, GitBlobItemBlocked):
         return
@@ -231,15 +260,19 @@ def _change_document(
     normalized_old_path: PurePosixPath,
     normalized_new_path: PurePosixPath,
     is_staged: bool,
-    base_revision: str | None,
+    prior_revision: str | None,
+    bytes_by_blob_name: dict[str, bytes | None],
     status: str,
 ) -> Document:
-    is_copy = status[:1] == "C"
     is_rename = status[:1] == "R"
-    prior_text = _change_prior_text(
-        repository_root, old_path, is_staged, base_revision, is_copy
+    prior_text = _blob_text(bytes_by_blob_name, f"{prior_revision}:{old_path}")
+    current_text = (
+        _blob_text(
+            bytes_by_blob_name, f"{constants.GIT_INDEX_REFERENCE_PREFIX}:{new_path}"
+        )
+        if is_staged
+        else _optional_worktree_text(repository_root, new_path)
     )
-    current_text = _change_current_text(repository_root, new_path, is_staged)
     if current_text is None:
         raise SelectionRunFatal(f"Git blob is unavailable: {new_path}")
     prior_path = normalized_old_path if is_rename else None
@@ -251,25 +284,16 @@ def _change_document(
     )
 
 
-def _change_prior_text(
-    repository_root: Path,
-    old_path: str,
-    is_staged: bool,
-    base_revision: str | None,
-    is_copy: bool,
+def _blob_text(
+    bytes_by_blob_name: dict[str, bytes | None], blob_name: str
 ) -> str | None:
-    prior_revision = head_revision(repository_root) if is_staged else base_revision
-    if prior_revision is None or is_copy:
+    blob_bytes = bytes_by_blob_name.get(blob_name)
+    if blob_bytes is None:
         return None
-    return read_blob(repository_root, prior_revision, old_path)
-
-
-def _change_current_text(
-    repository_root: Path, new_path: str, is_staged: bool
-) -> str | None:
-    if is_staged:
-        return read_blob(repository_root, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
-    return _optional_worktree_text(repository_root, new_path)
+    try:
+        return blob_bytes.decode(constants.UTF8_ENCODING)
+    except UnicodeDecodeError as error:
+        raise GitBlobItemBlocked(f"Git blob is not UTF-8: {blob_name}") from error
 
 
 def _worktree_document(repository_root: Path, file_path: Path) -> Document:

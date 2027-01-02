@@ -346,6 +346,19 @@ def test_staged_terminology_findings_flags_staged_prose(tmp_path: Path) -> None:
     assert any("premium-request" in each_finding for each_finding in findings)
 
 
+def test_a_staged_diff_with_no_near_miss_looks_up_no_name(tmp_path: Path) -> None:
+    _init_git_repository(tmp_path)
+    (tmp_path / "quota.py").write_text("premium_request = 5\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "-A"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        env=_hermetic_git_environment(),
+    )
+    assert strict_staged_terminology_findings(tmp_path) == []
+
+
 def test_staged_terminology_findings_empty_when_clean(tmp_path: Path) -> None:
     _init_git_repository(tmp_path)
     (tmp_path / "README.md").write_text("Nothing notable here.\n", encoding="utf-8")
