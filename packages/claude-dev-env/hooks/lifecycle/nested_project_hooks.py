@@ -343,23 +343,20 @@ def _hook_outcomes(
 def _concurrent_hook_outcomes(
     all_nested_hooks: list[NestedHook], payload_text: str
 ) -> list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]]:
-    all_results: dict[int, subprocess.CompletedProcess[str] | None] = {}
+    all_outcomes = [(each_hook, None) for each_hook in all_nested_hooks]
 
-    def record_result(hook_index: int, nested_hook: NestedHook) -> None:
-        all_results[hook_index] = run_nested_hook(nested_hook, payload_text)
+    def record_outcome(hook_index: int, nested_hook: NestedHook) -> None:
+        all_outcomes[hook_index] = (nested_hook, run_nested_hook(nested_hook, payload_text))
 
     all_threads = [
-        threading.Thread(target=copy_context().run, args=(record_result, each_index, each_hook))
-        for each_index, each_hook in enumerate(all_nested_hooks)
+        threading.Thread(target=copy_context().run, args=(record_outcome, *each_numbered_hook))
+        for each_numbered_hook in enumerate(all_nested_hooks)
     ]
     for each_thread in all_threads:
         each_thread.start()
     for each_thread in all_threads:
         each_thread.join()
-    return [
-        (each_hook, all_results.get(each_index))
-        for each_index, each_hook in enumerate(all_nested_hooks)
-    ]
+    return all_outcomes
 
 
 def _startup_outcomes(

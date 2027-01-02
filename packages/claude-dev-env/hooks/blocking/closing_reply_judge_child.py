@@ -22,7 +22,9 @@ from hooks_constants.closing_reply_judge_constants import (
 )
 
 
-def _log(diagnostic_text: str) -> None:
+def log_no_verdict(reason: str, judge_name: str = CLOSING_REPLY_JUDGE_NAME) -> None:
+    """Write one line to the judge log that names why the judge gave no verdict."""
+    diagnostic_text = NO_VERDICT_LOG_TEMPLATE.format(judge=judge_name, reason=reason)
     timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
     try:
         log_path = Path.home().joinpath(*ALL_LOG_PATH_PARTS)
@@ -33,11 +35,6 @@ def _log(diagnostic_text: str) -> None:
             log_file.write(LOG_LINE_TEMPLATE.format(timestamp=timestamp, text=diagnostic_text))
     except (OSError, RuntimeError):
         return
-
-
-def log_no_verdict(reason: str, judge_name: str = CLOSING_REPLY_JUDGE_NAME) -> None:
-    """Write one line to the judge log that names why the judge gave no verdict."""
-    _log(NO_VERDICT_LOG_TEMPLATE.format(judge=judge_name, reason=reason))
 
 
 def judge_command(claude_path: str) -> list[str]:

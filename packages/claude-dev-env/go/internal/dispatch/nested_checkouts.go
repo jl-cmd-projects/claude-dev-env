@@ -10,13 +10,6 @@ import (
 
 var reNegativeLookahead = regexp.MustCompile(`\(\?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
 
-type projectSettings struct {
-	Hooks map[string][]struct {
-		Matcher json.RawMessage   `json:"matcher"`
-		Hooks   []json.RawMessage `json:"hooks"`
-	} `json:"hooks"`
-}
-
 func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 	if !r.needsNestedProjectHooks() {
 		return false
@@ -50,27 +43,17 @@ func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 
 func selectsTool(settingsPath, toolName string) bool {
 	raw, err := os.ReadFile(settingsPath)
-	if err != nil {
+	var settings struct {
+		Hooks struct{ PreToolUse []struct{ Matcher string } }
+	}
+	if err != nil || json.Unmarshal(raw, &settings) != nil {
 		return 1 == 1
 	}
-	var settings projectSettings
-	if json.Unmarshal(raw, &settings) != nil {
-		return 1 == 1
-	}
-	for _, group := range settings.Hooks["PreToolUse"] {
-		if len(group.Hooks) > 0 && matcherSelects(group.Matcher, toolName) {
+	for _, group := range settings.Hooks.PreToolUse {
+		pattern, err := regexp.Compile(`^(?:` + reNegativeLookahead.ReplaceAllString(group.Matcher, "") + `)$`)
+		if group.Matcher == "" || strings.Contains(group.Matcher, "{,") || err != nil || pattern.MatchString(toolName) {
 			return 1 == 1
 		}
 	}
 	return false
-}
-
-func matcherSelects(rawMatcher json.RawMessage, toolName string) bool {
-	var matcher string
-	if json.Unmarshal(rawMatcher, &matcher) != nil || matcher == "" || matcher == "*" || strings.Contains(matcher, "{,") {
-		return 1 == 1
-	}
-	widerMatcher := reNegativeLookahead.ReplaceAllString(matcher, "")
-	pattern, err := regexp.Compile(`^(?:` + widerMatcher + `)$`)
-	return err != nil || pattern.MatchString(toolName)
 }
