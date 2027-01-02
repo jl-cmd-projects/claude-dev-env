@@ -12,7 +12,7 @@ Rubric modeled on Lauren Tan's (`@poteto`) talk *All Code Is Slop (Except Mine)*
 
 ## Performance principles
 
-Follow `packages/claude-dev-env/AGENTS.md` (`#performance-principles`).
+Follow `~/.agents/AGENTS.md` (source: `packages/claude-dev-env/AGENTS.md`, section `#performance-principles`).
 
 ## Frozen P95 checklist
 
