@@ -89,6 +89,12 @@ def test_concurrency_group_keys_each_merge_group_apart(workflow_name: str) -> No
     assert "github.event.merge_group.head_sha" in concurrency_group, workflow_name
 
 
+def test_private_terms_keys_each_push_to_main_apart() -> None:
+    concurrency_group = load_workflow("private-terms.yml")["concurrency"]["group"]
+
+    assert concurrency_group.endswith("|| github.sha }}")
+
+
 def test_review_closure_should_run_every_event_for_one_pull_request_in_one_group() -> (
     None
 ):

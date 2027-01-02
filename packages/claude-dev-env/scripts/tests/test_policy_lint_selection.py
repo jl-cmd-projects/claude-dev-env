@@ -212,36 +212,28 @@ def test_staged_missing_non_delete_blob_should_raise(
     _commit_text(repository_root, "file.py", "committed\n")
     _write_text(repository_root, "file.py", "staged\n")
     _run_git(repository_root, "add", "--", "file.py")
-    original_read_blob = selection_module.read_blob
-
-    def missing_index_blob(
-        git_repository_root: Path, revision: str, relative_path: str
-    ) -> str | None:
-        if revision == constants.GIT_INDEX_REFERENCE_PREFIX:
-            return None
-        return original_read_blob(git_repository_root, revision, relative_path)
-
-    monkeypatch.setattr(selection_module, "read_blob", missing_index_blob)
+    monkeypatch.setattr(selection_module, "read_blob", lambda *_all_arguments: None)
     with pytest.raises(SelectionRunFatal, match="unavailable"):
         select_documents(LintRequest.staged(repository_root))
 
 
-def test_git_blob_unexpected_failure_should_raise(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def failed_git(
-        *_all_arguments: object, **_all_keywords: object
-    ) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(
-            args=[constants.GIT_EXECUTABLE],
-            returncode=1,
-            stdout=b"",
-            stderr=b"fatal: Not a valid object name HEAD:file.py",
-        )
+def test_git_blob_unexpected_failure_should_raise(tmp_path: Path) -> None:
+    with selection_git.open_blob_batch(tmp_path) as blob_batch:
+        with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
+            selection_git.read_blob(blob_batch, "HEAD", "file.py")
 
-    monkeypatch.setattr(selection_git.subprocess, "run", failed_git)
-    with pytest.raises(selection_git.GitSelectionError, match="Not a valid object"):
-        selection_git.read_blob(tmp_path, "HEAD", "file.py")
+
+@pytest.mark.parametrize("file_name", ["two\nlines.py", "return.py\r"])
+def test_git_blob_named_with_a_line_break_should_be_read(tmp_path: Path, file_name: str) -> None:
+    repository_root = _initialize_repository(tmp_path)
+    _commit_text(repository_root, "file.py", "committed\n")
+    blob = _git_stdout(repository_root, "rev-parse", "HEAD:file.py").strip()
+    tree = subprocess.run(
+        ("git", "mktree", "-z"), cwd=repository_root, env=_git_environment(),
+        input=f"100644 blob {blob}\t{file_name}\0".encode(), capture_output=True, check=True,
+    ).stdout.decode().strip()
+    with selection_git.open_blob_batch(repository_root) as blob_batch:
+        assert selection_git.read_blob(blob_batch, tree, file_name) == "committed\n"
 
 
 def test_unborn_repository_head_should_return_none(tmp_path: Path) -> None:
