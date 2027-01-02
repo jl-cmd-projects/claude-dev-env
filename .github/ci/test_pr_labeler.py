@@ -1299,9 +1299,9 @@ class TestCommittedTreeContinuousIntegration:
     ) -> None:
         _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
         committed_tree_job = _workflow_job(parsed_workflow, "committed-tree")
-        native_job = _workflow_job(parsed_workflow, "windows-native-hooks")
+        native_job = _workflow_job(parsed_workflow, "windows-semantics")
         first_step = committed_tree_job["steps"][0]
-        assert committed_tree_job["needs"] == ["changes", "desktop-app", "windows-native-hooks"]
+        assert committed_tree_job["needs"] == ["changes", "desktop-app", "windows-semantics"]
         assert first_step["if"] == (
             "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
         )

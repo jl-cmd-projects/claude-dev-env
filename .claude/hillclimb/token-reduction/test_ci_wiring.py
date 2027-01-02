@@ -22,10 +22,11 @@ REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
 UNREAD_PACKAGE_PATH = "scripts/repository_policy.py"
-ALL_IGNORE_FILES_ABOVE_THE_FIXTURES = (".gitignore", ".claude/.gitignore", ".claude/hillclimb/.gitignore")
-ALL_SETTINGS_FILES_THE_TESTS_OPEN = (
+ALL_SETTINGS_FILES_THE_SUITE_READS = (
     "pytest.ini",
-    *ALL_IGNORE_FILES_ABOVE_THE_FIXTURES,
+    ".gitignore",
+    ".claude/.gitignore",
+    ".claude/hillclimb/.gitignore",
     ".github/workflows/ci-tests.yml",
 )
 TABLE_STEP_NAME = "Token reduction results table"
@@ -74,32 +75,22 @@ def _asks_for_parallel_workers(all_words: list[str]) -> bool:
     return has_split_spelling or has_joined_spelling
 
 
-def _path_filter(filter_name: str) -> list[str]:
+def test_root_suite_and_table_step_filters_match_every_file_the_suite_reads() -> None:
     filter_step = next(
         each_step
         for each_step in _workflow()["jobs"]["changes"]["steps"]
         if each_step.get("id") == "filter"
     )
-    return yaml.safe_load(filter_step["with"]["filters"])[filter_name]
-
-
-def test_root_suite_filter_matches_a_records_only_change() -> None:
-    assert EVAL_ROOT_PATTERN in _path_filter("root_suite")
-
-
-def test_root_suite_filter_matches_every_ignore_file_above_the_fixtures() -> None:
-    assert set(ALL_IGNORE_FILES_ABOVE_THE_FIXTURES) <= set(_path_filter("root_suite"))
-
-
-def test_step_filter_matches_only_the_files_the_suite_reads() -> None:
+    all_filters = yaml.safe_load(filter_step["with"]["filters"])
+    assert all_filters["token_reduction"] in all_filters["root_suite"]
     all_package_paths = (*ALL_BROKER_DIGEST_PATHS, *ALL_REPOSITORY_ADAPTER_SOURCES, UNREAD_PACKAGE_PATH)
     all_paths = [f"packages/claude-dev-env/{each_path}" for each_path in all_package_paths]
     all_paths += [each_path.removeprefix(":(top)") + "/**" for each_path in ALL_GUARDED_REPOSITORY_PATHS]
-    all_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_TESTS_OPEN]
+    all_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_SUITE_READS]
     all_matched_paths = {
         each_path
         for each_path in all_paths
-        for each_pattern in _path_filter("token_reduction")
+        for each_pattern in all_filters["token_reduction"]
         if fnmatchcase(each_path, each_pattern)
         and (each_pattern.endswith("/**") or each_pattern.count("/") == each_path.count("/"))
     }

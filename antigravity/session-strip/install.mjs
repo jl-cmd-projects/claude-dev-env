@@ -61,6 +61,7 @@ function buildCore() {
         names.push(exported)
         return declaration
       })
+    if (!names.length) throw new Error(`${name}.ts exports nothing`)
     return `${needed}const $${name} = (() => {\n${body}\nreturn { ${names} }\n})()\n`
   }
   return `${CORE_MODULES.map(add).join('')}export { ${CORE_MODULES.map(name => `$${name} as ${name}`)} }\n`

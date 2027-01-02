@@ -60,23 +60,7 @@ jobs:
               - 'tests/**'
               - '.github/workflows/ci-tests.yml'
               - '.github/ci/**'
-            root_suite:
-              - '**/*.py'
-              - 'pytest.ini'
-              - 'pyproject.toml'
-              - 'packages/claude-dev-env/**'
-              - 'tests/**'
-              - '.github/workflows/ci-tests.yml'
-              - '.github/ci/**'
-              - 'docs/**'
-              - '.github/workflows/**'
-              - '.github/labels.yml'
-              - '.cursor/BUGBOT.md'
-              - '.gitignore'
-              - '.claude/.gitignore'
-              - '.claude/hillclimb/.gitignore'
-              - '.claude/hillclimb/token-reduction/**'
-            token_reduction:
+            token_reduction: &token_reduction
               - '.claude/hillclimb/token-reduction/**'
               - '.claude/hillclimb/features-start-with-an-eval/session_eval_support/**'
               - '.claude/hillclimb/rules-index/rules_eval_support/**'
@@ -94,6 +78,19 @@ jobs:
               - '.claude/.gitignore'
               - '.claude/hillclimb/.gitignore'
               - '.github/workflows/ci-tests.yml'
+            root_suite:
+              - *token_reduction
+              - '**/*.py'
+              - 'pytest.ini'
+              - 'pyproject.toml'
+              - 'packages/claude-dev-env/**'
+              - 'tests/**'
+              - '.github/workflows/ci-tests.yml'
+              - '.github/ci/**'
+              - 'docs/**'
+              - '.github/workflows/**'
+              - '.github/labels.yml'
+              - '.cursor/BUGBOT.md'
             javascript:
               - 'packages/claude-dev-env/**'
               - 'package.json'
@@ -463,7 +460,7 @@ jobs:
 
   committed-tree:
     name: Check the committed tree from the event merge base
-    needs: [changes, desktop-app, windows-native-hooks]
+    needs: [changes, desktop-app, windows-semantics]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -471,7 +468,7 @@ jobs:
       - name: Refuse a change that a needed job did not prove
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: |
-          echo "::error::The changes, desktop-app or windows-native-hooks job did not pass. Read the log of each. If the app ran, open the desktop-app-windows artifact."
+          echo "::error::The changes, desktop-app or windows-semantics job did not pass. Read the log of each. If the app ran, open the desktop-app-windows artifact."
           exit 1
 
       - uses: actions/checkout@v5
@@ -561,6 +558,24 @@ jobs:
             throw "windows-semantics pytest exited $LASTEXITCODE"
           }
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/claude-dev-env/go/go.mod
+          cache: false
+
+      - name: Verify native Git hooks and daemon tests on Windows
+        shell: bash
+        working-directory: packages/claude-dev-env
+        run: |
+          sh scripts/ci/build-native-hooks.sh --host
+          node --test bin/managed-native-hooks.test.mjs
+          node --test bin/cde-hooks-daemon.e2e.test.mjs
+          (cd go && go test -p 1 ./...)
+
   # P-21 / H: Node installer lifecycle on a clean Windows runner with isolated
   # HOME, USERPROFILE, and GIT_CONFIG_GLOBAL (the driver sandbox owns those).
   windows-installer-lifecycle:
@@ -612,36 +627,3 @@ jobs:
           path: ${{ runner.temp }}/windows-installer-lifecycle/**
           if-no-files-found: ignore
           retention-days: 7
-
-  windows-native-hooks:
-    name: Windows native hooks
-    needs: changes
-    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.javascript != 'false'
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: packages/claude-dev-env/go/go.mod
-          cache: false
-
-      - name: Verify native Git hooks and daemon tests on Windows
-        shell: bash
-        working-directory: packages/claude-dev-env
-        run: |
-          pip install -e .
-          sh scripts/ci/build-native-hooks.sh --host
-          node --test bin/managed-native-hooks.test.mjs
-          node --test bin/cde-hooks-daemon.e2e.test.mjs
-          (cd go && go test -p 1 ./...)

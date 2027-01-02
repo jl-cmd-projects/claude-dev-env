@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
-import { pathToFileURL } from 'node:url'
 import { loadSessionStripCore } from '../bin/core-loader.mjs'
 import { handleLifecycleEvent } from '../bin/lifecycle-hook.mjs'
 
@@ -163,46 +162,32 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
     const runInstaller = (...extra) => spawnSync(process.execPath, [installPath, `--target=${targetDir}`, '--no-live', ...extra], { encoding: 'utf8' })
     const coreState = () => [readdirSync(targetDir), readFileSync(join(targetDir, 'core.mjs'), 'utf8')]
     const installed = coreState()
-    const brokenRoot = `--repo-root=${join(pluginsRoot, 'broken-checkout')}`
-    const brokenHooks = join(pluginsRoot, 'broken-checkout', 'packages', 'session-strip', 'hooks')
-    const sourceHooks = join(pluginRoot, '..', '..', 'packages', 'session-strip', 'hooks')
-    mkdirSync(brokenHooks, { recursive: true })
-    const assertRefused = reason => {
-      assert.deepEqual([runInstaller(brokenRoot).status, runInstaller(brokenRoot, '--check').status], [1, 1], reason)
-      assert.deepEqual(coreState(), installed, `${reason} must leave the working core active`)
+    const brokenCheckout = join(pluginsRoot, 'broken-checkout')
+    const brokenHooks = join(brokenCheckout, 'packages', 'session-strip', 'hooks')
+    cpSync(join(pluginRoot, '..', '..', 'packages', 'session-strip', 'hooks'), brokenHooks, { recursive: true })
+    for (const journal of [null, '', 'enum Unstrippable { A }\n']) {
+      rmSync(join(brokenHooks, 'journal.ts'))
+      if (journal !== null) writeFileSync(join(brokenHooks, 'journal.ts'), journal)
+      const exits = [[], ['--check']].map(extra => runInstaller(`--repo-root=${brokenCheckout}`, ...extra).status)
+      assert.deepEqual(exits, [1, 1], `journal.ts as ${journal} must be refused`)
+      assert.deepEqual(coreState(), installed, `journal.ts as ${journal} must leave the working core active`)
+      writeFileSync(join(brokenHooks, 'journal.ts'), '')
     }
-    assertRefused('an empty source folder')
-    for (const name of readdirSync(sourceHooks).filter(name => name.endsWith('.ts') && name !== 'journal.ts')) {
-      writeFileSync(join(brokenHooks, name), readFileSync(join(sourceHooks, name)))
-    }
-    assertRefused('a missing module')
-    writeFileSync(join(brokenHooks, 'journal.ts'), 'enum Unstrippable { A }\n', 'utf8')
-    assertRefused('a module that cannot be built')
 
     writeFileSync(join(targetDir, 'core.mjs'), 'export {}\n', 'utf8')
     assert.match(runInstaller('--check').stderr, /^FAIL: core\.mjs .* does not match/m)
-    const installer = spawn(process.execPath, [installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' })
+    const slowRename = `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+      import { syncBuiltinESMExports } from 'node:module'
+      const rename = fs.renameSync
+      fs.renameSync = (...paths) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); rename(...paths) }
+      syncBuiltinESMExports()`)}`
+    const overlapping = Array.from({ length: 4 }, () => once(spawn(process.execPath, ['--import', slowRename, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }), 'close'))
     let active = 'export {}\n'
     for (const deadline = Date.now() + 10_000; active === 'export {}\n' && Date.now() < deadline;) active = readFileSync(join(targetDir, 'core.mjs'), 'utf8')
     assert.equal(active, installed[1], 'the core must go from the earlier build to the whole new one, and never be missing')
-    await once(installer, 'close')
-    assert.deepEqual([runInstaller().status, runInstaller('--check').status], [0, 0])
-    assert.deepEqual(coreState(), installed, 'a repeat install must restore the same core and leave nothing staged')
-
-    const slowRename = join(pluginsRoot, 'slow-rename.mjs')
-    writeFileSync(slowRename, `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const rename = fs.renameSync
-fs.renameSync = (...paths) => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30)
-  rename(...paths)
-}
-syncBuiltinESMExports()
-`, 'utf8')
-    const overlapping = Array.from({ length: 4 }, () => spawn(process.execPath, ['--import', pathToFileURL(slowRename).href, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }))
-    const exits = await Promise.all(overlapping.map(each => once(each, 'close')))
-    assert.deepEqual(exits.map(([code]) => code), overlapping.map(() => 0), 'installs that overlap must all finish')
+    assert.deepEqual((await Promise.all(overlapping)).map(([code]) => code), [0, 0, 0, 0], 'installs that overlap must all finish')
     assert.deepEqual(coreState(), installed, 'overlapping installs must leave one whole build and nothing staged')
+    assert.equal(runInstaller('--check').status, 0)
 
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)
