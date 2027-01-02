@@ -23,10 +23,9 @@ from __future__ import annotations
 
 import ast
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import PurePosixPath
-from typing import NamedTuple
 
 from .config import constants
 from .model import Diagnostic, DocumentSet, Location, Severity
@@ -34,34 +33,10 @@ from .model import Diagnostic, DocumentSet, Location, Severity
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Definition = Function | ast.ClassDef
 Scope = ast.Module | ast.ClassDef
-Assignment = ast.Assign | ast.AnnAssign
 Literal = ast.Constant | ast.JoinedStr | ast.Tuple | ast.List | ast.Dict | ast.Set
 Readable = Definition | Literal
 Break = tuple[int, str]
-
-
-class Shape(NamedTuple):
-    """How a function may be called, without the object it is called on."""
-
-    all_places: list[str]
-    all_names: set[str]
-    all_required: set[str]
-    takes_self: bool
-    has_more_places: bool
-    has_more_names: bool
-
-
-class Option(NamedTuple):
-    """One flag or subcommand, under every spelling it is registered with.
-
-    ``command`` is empty on the main parser, and None when the parser is a
-    parameter or a loop variable, so it could be any of them.
-    """
-
-    method: str
-    all_names: list[str]
-    command: str | None
-    is_required: bool
+Option = tuple[list[str], str | None, bool]
 
 
 def _markers(node: ast.AST) -> list[str]:
@@ -82,18 +57,17 @@ def _inherit_members(tree: ast.Module) -> None:
 def _bindings(scope: ast.AST) -> Iterator[tuple[str, ast.AST]]:
     """Yield each name a scope defines, assigns or imports, with its node.
 
-    The writing half of a property comes out as ``name setter``.
+    The writing half of a property comes out as ``name.setter``.
     """
     for each_node in ast.iter_child_nodes(scope):
         if isinstance(each_node, Definition):
             own_prefix = f"{each_node.name}."
-            all_halves = (
-                each for each in _markers(each_node) if each.startswith(own_prefix)
-            )
-            yield next(all_halves, each_node.name).replace(".", " "), each_node
+            all_markers = _markers(each_node)
+            all_halves = [each for each in all_markers if each.startswith(own_prefix)]
+            yield (all_halves or [each_node.name])[0], each_node
         elif isinstance(each_node, ast.alias):
             yield each_node.asname or each_node.name.partition(".")[0], each_node
-        elif isinstance(each_node, Assignment):
+        elif isinstance(each_node, ast.Assign | ast.AnnAssign):
             all_targets = getattr(each_node, "targets", None) or [each_node.target]
             for each_target in all_targets:
                 for each_name in ast.walk(each_target):
@@ -139,106 +113,99 @@ def _use(node: ast.AST) -> str:
     return "awaited call" if isinstance(node, ast.AsyncFunctionDef) else "plain call"
 
 
-def _shape(node: Function) -> Shape:
-    """Read how a function may be called. ``argument 1`` can be filled by place only."""
-    arguments = node.args
+def _shape(arguments: ast.arguments) -> tuple[list[str], list[str], set[str]]:
+    """Return the bound object, each place, and what a caller must pass.
+
+    A place that no name can fill is called ``argument 1``.
+    """
     all_places = [each.arg for each in (*arguments.posonlyargs, *arguments.args)]
-    all_defaults = [None] * (
-        len(all_places) - len(arguments.defaults)
-    ) + arguments.defaults
-    is_bound = not constants.ALL_BOUND_NAMES.isdisjoint(all_places[:1])
-    takes_self = all_places[:1] == ["self"]
-    for each_index in range(is_bound, len(arguments.posonlyargs)):
-        all_places[each_index] = f"argument {each_index + 1 - is_bound}"
-    default_by_name = dict(zip(all_places, all_defaults, strict=True))
-    for each_argument, each_default in zip(
+    all_bound = [each for each in all_places[:1] if each in constants.ALL_BOUND_NAMES]
+    required_count = len(all_places) - len(arguments.defaults)
+    for each_index in range(len(all_bound), len(arguments.posonlyargs)):
+        all_places[each_index] = f"argument {each_index + 1 - len(all_bound)}"
+    all_required = {*all_places[:required_count]}.difference(all_bound)
+    for each, each_default in zip(
         arguments.kwonlyargs, arguments.kw_defaults, strict=True
     ):
-        default_by_name[each_argument.arg] = each_default
-    all_passable = [*default_by_name][is_bound:]
-    return Shape(
-        all_places=all_places[is_bound:],
-        all_names={each for each in all_passable if each.isidentifier()},
-        all_required={each for each in all_passable if default_by_name[each] is None},
-        takes_self=takes_self,
-        has_more_places=arguments.vararg is not None,
-        has_more_names=arguments.kwarg is not None,
+        if each_default is None:
+            all_required.add(each.arg)
+    return all_bound, all_places[len(all_bound) :], all_required
+
+
+def _signature_breaks(before: ast.arguments, after: ast.arguments) -> Iterator[str]:
+    """Yield why Python refuses a call, or feeds it to another name, by places filled."""
+    all_old_bound, all_old_places, all_old_required = _shape(before)
+    all_bound, all_places, all_required = _shape(after)
+    all_old_names, all_names = (
+        {each.arg for each in (*each_side.args, *each_side.kwonlyargs)}
+        - constants.ALL_BOUND_NAMES
+        for each_side in (before, after)
     )
-
-
-def _refusals(
-    after: Shape, before: Shape, count: int, all_named: set[str]
-) -> list[str]:
-    """Say why a call is refused, or which place now feeds another name.
-
-    The call fills ``count`` places and passes ``all_named`` by name, where empty
-    text is a name that neither version has.
-    """
-    all_filled = after.all_places[:count]
-    all_lost = []
-    for each_index in range(count):
-        was, now = (
-            each.all_places[each_index]
-            if each_index < len(each.all_places)
-            else "*args"
-            for each in (before, after)
-        )
-        is_renamed = was != now and was in before.all_names and now in after.all_names
-        if is_renamed or (now == "*args" and not after.has_more_places):
-            place = "" if was == "*args" else f" at place {each_index + 1}"
-            all_lost.append(f"{was}{place} is gone")
-    if all_lost:
-        return all_lost
-    for each_name in sorted(all_named):
-        if each_name in after.all_names.intersection(all_filled):
-            place = all_filled.index(each_name) + 1
-            all_lost.append(f"{each_name} by name beside argument {place} is gone")
-        elif each_name not in after.all_names and not after.has_more_names:
-            all_lost.append(
-                f"{each_name} by name is gone" if each_name else "**kwargs is gone"
+    if all_bound == ["self"] != all_old_bound:
+        yield "self is now required"
+    all_passable = all_old_names | ({"", *all_names} if before.kwarg else set())
+    most_places = max(len(all_old_places), len(all_places)) + 1
+    is_moved = False
+    for each_count in range(
+        most_places + 1 if before.vararg else len(all_old_places) + 1
+    ):
+        if each_count:
+            was, now = (
+                [*each_side, *["*args"] * each_count][each_count - 1]
+                for each_side in (all_old_places, all_places)
             )
-    all_given = {*all_filled, *(all_named & after.all_names)}
-    all_missing = sorted(after.all_required - all_given)
-    return all_lost or [f"{each_name} is now required" for each_name in all_missing]
+            is_renamed = was != now and was in all_old_names and now in all_names
+            if is_renamed or (now == "*args" and not after.vararg):
+                is_moved = True
+                place = "" if was == "*args" else f" at place {each_count}"
+                yield f"{was}{place} is gone"
+        all_needed = all_old_required.difference(all_old_places[:each_count])
+        if is_moved or not all_needed <= all_old_names:
+            continue
+        all_filled = all_places[:each_count]
+        all_lost = set()
+        for each_name in sorted(all_passable.difference(all_old_places[:each_count])):
+            if each_name in all_filled:
+                place = f" beside argument {all_filled.index(each_name) + 1}"
+            elif each_name in all_names or after.kwarg:
+                continue
+            else:
+                place = ""
+            all_lost.add(each_name)
+            yield (
+                f"{each_name} by name{place} is gone"
+                if each_name
+                else "**kwargs is gone"
+            )
+        if all_needed.isdisjoint(all_lost):
+            for each_name in sorted(all_required.difference(all_filled, all_needed)):
+                yield f"{each_name} is now required"
 
 
 def _call_breaks(prior: ast.AST, node: ast.AST) -> Iterator[str]:
-    """Yield why Python refuses a call now that suits the prior version."""
     if _use(prior) != _use(node):
         yield f"{_use(prior)} is gone"
     if isinstance(prior, Function) and isinstance(node, Function):
-        before, after = _shape(prior), _shape(node)
-        if after.takes_self and not before.takes_self:
-            yield "self is now required"
-        most_places = max(len(before.all_places), len(after.all_places)) + 1
-        all_texts = []
-        for each_count in range(most_places + 1) if before != after else ():
-            all_needed = before.all_required.difference(before.all_places[:each_count])
-            for each_name in (None, "", *sorted(before.all_names | after.all_names)):
-                all_named = all_needed | ({each_name} - {None})
-                if not _refusals(before, before, each_count, all_named):
-                    all_texts += _refusals(after, before, each_count, all_named)
-        yield from dict.fromkeys(all_texts)
+        yield from dict.fromkeys(_signature_breaks(prior.args, node.args))
 
 
 def _scope_breaks(before: Scope, after: Scope, prefix: str) -> Iterator[Break]:
-    node_by_name = _node_by_name(after)
-    prior_by_name = _node_by_name(before)
-    all_own_names = {getattr(each, "id", None) for each in ast.walk(before)}
+    node_by_name, prior_by_name = _node_by_name(after), _node_by_name(before)
     all_exports = ast.walk(prior_by_name.get(constants.EXPORTS_NAME, ast.Module()))
+    all_own_names = {getattr(each, "id", None) for each in ast.walk(before)}
     all_own_names -= {getattr(each, "value", None) for each in all_exports}
     for each_name, each_prior in prior_by_name.items():
         node = node_by_name.get(each_name)
         is_reused = isinstance(each_prior, ast.alias) and each_name in all_own_names
         is_kept_constructor = node and each_name == constants.CONSTRUCTOR_NAME
-        is_private = each_name.startswith("_") and not is_kept_constructor
-        name, _, half = each_name.partition(" ")
-        is_kept_half = node or not isinstance(node_by_name.get(name), Function)
-        if is_reused or is_private or (half and is_kept_half):
+        if is_reused or (each_name.startswith("_") and not is_kept_constructor):
+            continue
+        name, _, half = each_name.partition(".")
+        if half and (node or not isinstance(node_by_name.get(name), Function)):
             continue
         line = getattr(node or after, "lineno", 1)
         if node is None and "*" not in node_by_name:
-            yield line, f"{prefix}{each_name} is gone"
+            yield line, f"{prefix}{each_name.replace('.', ' ')} is gone"
         elif isinstance(each_prior, ast.ClassDef) and isinstance(node, ast.ClassDef):
             yield from _scope_breaks(each_prior, node, f"{prefix}{each_name}.")
         elif isinstance(each_prior, Definition) and isinstance(node, Readable):
@@ -247,14 +214,18 @@ def _scope_breaks(before: Scope, after: Scope, prefix: str) -> Iterator[Break]:
 
 
 def _command(node: ast.AST | None, command_by_parser: dict[str, str]) -> str | None:
-    """Return the subcommand that a parser, or a group of its flags, belongs to."""
+    """Return the subcommand a parser belongs to, empty for the main parser.
+
+    None stands for a parameter or a loop variable, which could be any of them.
+    """
+    if isinstance(node, ast.Name | ast.Attribute):
+        return command_by_parser.get(ast.unparse(node))
     if not isinstance(node, ast.Call):
-        is_parser = isinstance(node, ast.Name | ast.Attribute)
-        return command_by_parser.get(ast.unparse(node)) if is_parser else None
-    method = getattr(node.func, "attr", None)
-    if (method or getattr(node.func, "id", "")).endswith(constants.PARSER_CLASS):
+        return None
+    method = getattr(node.func, "attr", getattr(node.func, "id", ""))
+    if method.endswith(constants.PARSER_CLASS):
         return ""
-    parent = _command(node.func.value, command_by_parser) if method else None
+    parent = _command(getattr(node.func, "value", None), command_by_parser)
     if method != constants.ADD_PARSER_METHOD:
         return parent
     name = ast.unparse(node.args[0]) if node.args else ""
@@ -263,63 +234,34 @@ def _command(node: ast.AST | None, command_by_parser: dict[str, str]) -> str | N
 
 
 def _options(node: ast.AST, command_by_parser: dict[str, str]) -> Iterator[Option]:
-    """Yield each flag and subcommand in source order. An unreadable name is empty."""
-    if isinstance(node, Function):
-        all_arguments = [
-            each for each in ast.walk(node.args) if isinstance(each, ast.arg)
-        ]
-        all_hidden = {each.arg for each in all_arguments}
-        command_by_parser = {
-            each_parser: each_command
-            for each_parser, each_command in command_by_parser.items()
-            if each_parser not in all_hidden
-        }
+    """Yield the spellings, subcommand and need of each flag, in source order.
+
+    A subcommand comes out too. An unreadable flag is ``-``, a subcommand empty.
+    """
+    if isinstance(node, Function | ast.Lambda):
+        command_by_parser = dict(command_by_parser)
+    elif isinstance(node, ast.arg):
+        command_by_parser.pop(node.arg, None)
     elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
         command_by_parser.pop(node.id, None)
     method = getattr(getattr(node, "func", None), "attr", None)
     if method in constants.ALL_COMMAND_LINE_METHODS:
-        all_names = [
-            str(each.value) if isinstance(each, ast.Constant) else ""
+        dash = "" if method == constants.ADD_PARSER_METHOD else "-"
+        all_texts = [
+            str(each.value) if isinstance(each, ast.Constant) else dash
             for each in node.args
         ]
-        if method != constants.ADD_PARSER_METHOD:
-            all_names = [each for each in all_names if each[:1] in {"", "-"}]
+        all_names = [each for each in all_texts if each.startswith(dash)]
         is_required = constants.REQUIRED_FLAG in map(ast.unparse, node.keywords)
         if all_names:
-            command = _command(node, command_by_parser)
-            yield Option(method, all_names, command, is_required)
-    made = getattr(node, "value", None) if isinstance(node, Assignment) else None
-    command = _command(made, command_by_parser)
+            yield all_names, _command(node, command_by_parser), is_required
+    is_assignment = isinstance(node, ast.Assign | ast.AnnAssign)
+    command = _command(node.value, command_by_parser) if is_assignment else None
     for each_child in ast.iter_child_nodes(node):
         yield from _options(each_child, command_by_parser)
     if command is not None:
         for each_target in getattr(node, "targets", None) or [node.target]:
             command_by_parser[ast.unparse(each_target)] = command
-
-
-def _commands_by_name(
-    all_options: list[Option],
-) -> defaultdict[tuple[str, str], Counter[str | None]]:
-    commands_by_name = defaultdict(Counter)
-    for each_option in all_options:
-        for each_name in each_option.all_names:
-            commands_by_name[each_option.method, each_name][each_option.command] += 1
-    return commands_by_name
-
-
-def _is_supplied(option: Option, all_prior: list[Option], all_gone: set[str]) -> bool:
-    """Tell whether every old call already passes a required flag in some spelling."""
-    for each_prior in all_prior:
-        all_kept = {*each_prior.all_names} - (all_gone - {*option.all_names})
-        is_same = each_prior.command in {option.command, None} or option.command is None
-        if (
-            each_prior.is_required
-            and is_same
-            and all_kept
-            and all_kept <= {*option.all_names}
-        ):
-            return True
-    return False
 
 
 def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[str]:
@@ -328,33 +270,37 @@ def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[str]:
     One found under an unknown command stands in for any that is lost.
     """
     all_prior, all_options = list(_options(before, {})), list(_options(after, {}))
-    prior_by_name, commands_by_name = map(_commands_by_name, (all_prior, all_options))
-    all_gone = {}
-    for (each_method, each_name), each_prior in prior_by_name.items():
-        unread = each_method, ""
-        found = commands_by_name[unread] - prior_by_name.get(unread, Counter())
-        found += commands_by_name[each_method, each_name] - each_prior
-        for each_command in each_prior - commands_by_name[each_method, each_name]:
-            all_places = {*found} if each_command is None else {each_command, None}
-            if each_name and all_places.isdisjoint(found):
-                all_gone[each_name] = f"{each_name} is gone"
-    yield from all_gone.values()
-    all_old_commands, all_commands = (
-        {
-            each.command
-            for each in each_side
-            if each.method == constants.ADD_PARSER_METHOD
-        }
+    prior_uses, uses = (
+        Counter((each_name, each[1]) for each in each_side for each_name in each[0])
         for each_side in (all_prior, all_options)
     )
-    all_new = all_commands - all_old_commands
-    for each_option in all_options:
-        command = each_option.command
-        is_new = bool(all_new) if command is None else command in all_new
-        is_tighter = each_option.is_required and not is_new
-        if is_tighter and not _is_supplied(each_option, all_prior, {*all_gone}):
-            name = "/".join(each_option.all_names) or constants.UNREAD_FLAG
-            yield f"{name} is now required"
+    all_added = uses - prior_uses
+    all_gone = {}
+    for each_name, each_command in prior_uses - uses:
+        unread = "-" if each_name.startswith("-") else ""
+        all_found = {each[1] for each in all_added if each[0] in {each_name, unread}}
+        if each_command is not None:
+            all_found &= {each_command, None}
+        if each_name != unread and not all_found:
+            all_gone[each_name] = f"{each_name} is gone"
+    yield from all_gone.values()
+    all_new = {
+        each_command
+        for each_name, each_command in uses.keys() - prior_uses.keys()
+        if not each_name.startswith("-")
+    }
+    for all_names, each_command, is_required in all_options:
+        is_new = all_new if each_command is None else each_command in all_new
+        is_supplied = any(
+            is_old_required
+            and (each_command is None or each_old in {each_command, None})
+            and {*all_old_names} - all_gone.keys() <= {*all_names}
+            and not {*all_old_names}.isdisjoint(all_names)
+            for all_old_names, each_old, is_old_required in all_prior
+        )
+        if is_required and not is_new and not is_supplied:
+            name = "/".join(all_names)
+            yield f"{constants.UNREAD_FLAG if name == '-' else name} is now required"
 
 
 def breaks_between(prior_text: str, text: str) -> Iterator[Break]:

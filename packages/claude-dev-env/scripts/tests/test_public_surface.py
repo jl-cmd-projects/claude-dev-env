@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 
 import pytest
+
 from policy_lint.public_surface import breaks_between
 
 _RECORD = "@dataclass(frozen=True)\nclass Row:\n x: int"
@@ -154,27 +156,22 @@ def test_should_report_only_changes_an_old_caller_cannot_survive(
     assert [each_text for _, each_text in all_breaks] == all_expected
 
 
-def _is_accepted(signature: str, place_count: int, all_names: tuple[str, ...]) -> bool:
-    try:
-        eval(f"lambda {signature}: 0")(*range(place_count), **dict.fromkeys(all_names))
-    except TypeError:
-        return False
-    return True
+def _accepted_calls(signature: str) -> set[tuple[int, tuple[str, ...]]]:
+    function = eval(f"lambda {signature}: 0")
+    all_calls = set()
+    for each_count, each_size in itertools.product(range(4), repeat=2):
+        for all_names in itertools.combinations("wxy", each_size):
+            with contextlib.suppress(TypeError):
+                function(*range(each_count), **dict.fromkeys(all_names))
+                all_calls.add((each_count, all_names))
+    return all_calls
 
 
 @pytest.mark.parametrize("prior", _ALL_SIGNATURES)
 def test_should_agree_with_python_on_which_calls_break(prior: str) -> None:
-    all_calls = [
-        (each_count, all_names)
-        for each_count in range(4)
-        for each_size in range(4)
-        for all_names in itertools.combinations("wxy", each_size)
-        if _is_accepted(prior, each_count, all_names)
-    ]
-
     for each_signature in _ALL_SIGNATURES:
-        all_breaks = [
-            *breaks_between(f"def a({prior}): ...", f"def a({each_signature}): ...")
-        ]
-        is_broken = not all(_is_accepted(each_signature, *each) for each in all_calls)
-        assert bool(all_breaks) == is_broken, each_signature
+        all_breaks = breaks_between(
+            f"def a({prior}): ...", f"def a({each_signature}): ..."
+        )
+        is_kept = _accepted_calls(prior) <= _accepted_calls(each_signature)
+        assert (not [*all_breaks]) == is_kept, each_signature
