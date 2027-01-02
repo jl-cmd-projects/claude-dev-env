@@ -46,10 +46,8 @@ function copyBundle() {
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
   for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
-  const coreDir = join(targetDir, 'core')
-  rmSync(coreDir, { recursive: true, force: true })
-  mkdirSync(coreDir)
-  for (const [name, script] of buildCoreFiles(repoRoot)) writeFileSync(join(coreDir, name), script, 'utf8')
+  mkdirSync(join(targetDir, 'core'), { recursive: true })
+  for (const [name, script] of buildCoreFiles(repoRoot)) writeFileSync(join(targetDir, 'core', name), script, 'utf8')
   const mcp = JSON.parse(readFileSync(join(srcDir, 'mcp_config.json'), 'utf8'))
   mcp.mcpServers.strip.args = [
     ...mcp.mcpServers.strip.args.filter(a => !a.startsWith('--repo-root=')),

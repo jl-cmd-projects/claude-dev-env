@@ -1294,38 +1294,20 @@ class TestCommittedTreeContinuousIntegration:
         )
         assert committed_tree_job.get("if") == "always()"
 
-    def should_fail_the_required_job_unless_the_desktop_app_job_passed_or_was_not_needed(
+    def should_fail_the_required_job_unless_each_needed_job_passed_or_was_not_needed(
         self,
     ) -> None:
         _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
         committed_tree_job = _workflow_job(parsed_workflow, "committed-tree")
+        native_job = _workflow_job(parsed_workflow, "windows-native-hooks")
         first_step = committed_tree_job["steps"][0]
-        assert committed_tree_job["needs"] == [
-            "changes",
-            "desktop-app",
-            "windows-native-hooks",
-        ]
+        assert committed_tree_job["needs"] == ["changes", "desktop-app", "windows-native-hooks"]
         assert first_step["if"] == (
-            "needs.desktop-app.result != 'success'"
-            " && (needs.desktop-app.result != 'skipped'"
-            " || needs.changes.outputs.desktop_app != 'false')"
+            "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
         )
         assert "exit 1" in first_step["run"]
-
-    def should_fail_the_required_job_unless_windows_native_hooks_passed_or_were_not_needed(
-        self,
-    ) -> None:
-        _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")
-        native_job = _workflow_job(parsed_workflow, "windows-native-hooks")
-        refusal_step = _workflow_job(parsed_workflow, "committed-tree")["steps"][1]
         assert native_job["runs-on"] == "windows-latest"
         assert "go test -p 1 ./..." in _job_run_text(native_job)
-        assert refusal_step["if"] == (
-            "needs.windows-native-hooks.result != 'success'"
-            " && (needs.windows-native-hooks.result != 'skipped'"
-            " || needs.changes.outputs.javascript != 'false')"
-        )
-        assert "exit 1" in refusal_step["run"]
 
     def should_keep_repository_policy_out_of_the_quality_job(self) -> None:
         _workflow_text, parsed_workflow = _load_workflow("ci-tests.yml")

@@ -154,10 +154,8 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
 
     const dataDir = join(pluginsRoot, 'data')
     const toolCall = { id: 'c-1', name: 'run_command', args: { CommandLine: 'ls src', toolSummary: 'List the sources' } }
-    execFileSync(process.execPath, [join(targetDir, 'bin', 'lifecycle-hook.mjs'), '--event', 'PreToolUse', `--data-dir=${dataDir}`], {
-      input: JSON.stringify({ conversationId: 'installed', toolCall }),
-      env: { ...process.env, SESSION_STRIP_REPO_ROOT: join(pluginsRoot, 'no-checkout-here') },
-    })
+    const input = JSON.stringify({ conversationId: 'installed', toolCall })
+    execFileSync(process.execPath, [join(targetDir, 'bin', 'lifecycle-hook.mjs'), '--event', 'PreToolUse', `--data-dir=${dataDir}`, `--repo-root=${join(pluginsRoot, 'no-checkout-here')}`], { input })
     const saved = JSON.parse(readFileSync(join(dataDir, 'sessions', 'installed.json'), 'utf8'))
     assert.equal(saved.journal.actions[0].label, 'List the sources', 'the installed hook must run on its built core, without the TypeScript source')
 

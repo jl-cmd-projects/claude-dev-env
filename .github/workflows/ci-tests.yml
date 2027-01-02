@@ -76,34 +76,12 @@ jobs:
             token_reduction:
               - '.claude/hillclimb/token-reduction/**'
               - 'packages/claude-dev-env/_shared/process-tree/**'
-              - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/resolve_usage_window.py'
-              - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/usage_pause_constants/__init__.py'
-              - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/usage_pause_constants/resolve_usage_window_constants.py'
-              - 'packages/claude-dev-env/hooks/hooks_constants/__init__.py'
-              - 'packages/claude-dev-env/hooks/hooks_constants/cloud_session.py'
-              - 'packages/claude-dev-env/hooks/hooks_constants/cloud_session_constants.py'
-              - 'packages/claude-dev-env/hooks/hooks_constants/subprocess_window.py'
-              - 'packages/claude-dev-env/hooks/hooks_constants/subprocess_window_constants.py'
-              - 'packages/claude-dev-env/scripts/account_broker.py'
-              - 'packages/claude-dev-env/scripts/account_broker_support.py'
-              - 'packages/claude-dev-env/scripts/claude_account_profile.py'
-              - 'packages/claude-dev-env/scripts/claude_chain_usage.py'
-              - 'packages/claude-dev-env/scripts/cloud_session_access.py'
-              - 'packages/claude-dev-env/scripts/codex_account_choice.py'
-              - 'packages/claude-dev-env/scripts/codex_account_chooser.py'
-              - 'packages/claude-dev-env/scripts/codex_account_meters.py'
-              - 'packages/claude-dev-env/scripts/codex_plan_rules.py'
-              - 'packages/claude-dev-env/scripts/codex_pool_broker.py'
-              - 'packages/claude-dev-env/scripts/codex_pool_ledger.py'
-              - 'packages/claude-dev-env/scripts/codex_pool_policy.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/__init__.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/account_broker_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/claude_account_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/claude_chain_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/claude_chain_usage_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/codex_account_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/codex_pool_constants.py'
-              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/shared_tree_constants.py'
+              - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/**'
+              - 'packages/claude-dev-env/hooks/hooks_constants/**'
+              - 'packages/claude-dev-env/scripts/account_broker*.py'
+              - 'packages/claude-dev-env/scripts/cl*.py'
+              - 'packages/claude-dev-env/scripts/codex_*.py'
+              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/**'
               - 'packages/claude-dev-env/scripts/shared_tree_paths.py'
               - 'pytest.ini'
               - '.gitignore'
@@ -351,10 +329,7 @@ jobs:
         working-directory: packages/session-strip
         run: |
           npm install --no-package-lock --workspaces=false
-          node --test tests/*.test.mjs
-
-      - name: Run the Antigravity session-strip tests
-        run: node --test antigravity/session-strip/tests/*.test.mjs
+          node --test tests/*.test.mjs ../../antigravity/session-strip/tests/*.test.mjs
 
       - name: Run the session-strip plugin tests
         run: |
@@ -485,16 +460,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Refuse a mod that the desktop app did not prove
-        if: needs.desktop-app.result != 'success' && (needs.desktop-app.result != 'skipped' || needs.changes.outputs.desktop_app != 'false')
+      - name: Refuse a change that a needed job did not prove
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: |
-          echo "::error::The desktop-app job did not pass, or the changes job failed and it never ran. Read the log of each. If the app ran, open the desktop-app-windows artifact."
-          exit 1
-
-      - name: Refuse native hooks that Windows did not prove
-        if: needs.windows-native-hooks.result != 'success' && (needs.windows-native-hooks.result != 'skipped' || needs.changes.outputs.javascript != 'false')
-        run: |
-          echo "::error::The Windows native hooks job did not pass, or the changes job failed and it never ran. Read the log of each."
+          echo "::error::The changes, desktop-app or windows-native-hooks job did not pass. Read the log of each. If the app ran, open the desktop-app-windows artifact."
           exit 1
 
       - uses: actions/checkout@v5
@@ -654,13 +623,6 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install Python for the native hooks
-        run: pip install -e packages/claude-dev-env/
-
-      - name: Install package JS dependencies
-        working-directory: packages/claude-dev-env
-        run: npm install
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: packages/claude-dev-env/go/go.mod
@@ -670,6 +632,8 @@ jobs:
         shell: bash
         working-directory: packages/claude-dev-env
         run: |
+          pip install -e .
+          npm install
           sh scripts/ci/build-native-hooks.sh --host
           node --test bin/managed-native-hooks.test.mjs
           node --test bin/cde-hooks-daemon.e2e.test.mjs

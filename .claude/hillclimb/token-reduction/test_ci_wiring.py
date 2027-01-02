@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from fnmatch import fnmatchcase
 from itertools import pairwise
 from pathlib import Path
 
@@ -78,11 +79,11 @@ def _path_filter(filter_name: str) -> list[str]:
     return yaml.safe_load(filter_step["with"]["filters"])[filter_name]
 
 
-def _is_matched(changed_path: str, all_patterns: list[str]) -> bool:
+def _runs_the_table_step(changed_path: str) -> bool:
     return any(
-        changed_path == each_pattern
-        or (each_pattern.endswith("/**") and changed_path.startswith(each_pattern.removesuffix("**")))
-        for each_pattern in all_patterns
+        fnmatchcase(changed_path, each_pattern)
+        and (each_pattern.endswith("/**") or each_pattern.count("/") == changed_path.count("/"))
+        for each_pattern in _path_filter("token_reduction")
     )
 
 
@@ -91,26 +92,16 @@ def test_job_and_step_filters_match_a_records_only_change(filter_name: str) -> N
     assert EVAL_ROOT_PATTERN in _path_filter(filter_name)
 
 
-@pytest.mark.parametrize(
-    "changed_path",
-    [
-        *(BROKER_PACKAGE_PREFIX + each_path for each_path in ALL_BROKER_DIGEST_PATHS),
-        *ALL_SETTINGS_FILES_THE_TESTS_OPEN,
-    ],
-)
-def test_step_filter_matches_every_outside_file_the_suite_reads(changed_path: str) -> None:
-    assert _is_matched(changed_path, _path_filter("token_reduction"))
-
-
-def test_step_filter_skips_python_the_suite_never_reads() -> None:
-    assert not _is_matched(
-        BROKER_PACKAGE_PREFIX + "scripts/repository_policy.py", _path_filter("token_reduction")
-    )
+def test_step_filter_matches_only_the_outside_files_the_suite_reads() -> None:
+    all_read_paths = [BROKER_PACKAGE_PREFIX + each_path for each_path in ALL_BROKER_DIGEST_PATHS]
+    all_read_paths += ALL_SETTINGS_FILES_THE_TESTS_OPEN
+    assert [each_path for each_path in all_read_paths if not _runs_the_table_step(each_path)] == []
+    assert not _runs_the_table_step(BROKER_PACKAGE_PREFIX + "scripts/repository_policy.py")
 
 
 def test_table_step_skips_only_when_its_own_filter_says_no() -> None:
-    all_jobs = _workflow()["jobs"]
-    assert all_jobs["changes"]["outputs"]["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
+    all_outputs = _workflow()["jobs"]["changes"]["outputs"]
+    assert all_outputs["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
     assert _table_step()["if"] == (
         "(github.event_name != 'pull_request' && github.event_name != 'merge_group')"
         " || needs.changes.outputs.token_reduction != 'false'"

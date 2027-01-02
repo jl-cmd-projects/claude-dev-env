@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -50,17 +50,11 @@ const LOCAL_IMPORT = /from '\.\/([\w-]+)(?:\.ts)?'/g
 const sourceDir = repoRoot => resolve(repoRoot, 'packages', 'session-strip', 'hooks')
 
 export function buildCoreFiles(repoRoot) {
-  const files = new Map()
-  const waiting = [...CORE_MODULES]
-  for (const name of waiting) {
-    const source = readFileSync(join(sourceDir(repoRoot), `${name}.ts`), 'utf8')
-    const script = stripTypeScriptTypes(source).replace(LOCAL_IMPORT, (_, imported) => {
-      if (!waiting.includes(imported)) waiting.push(imported)
-      return `from './${imported}.mjs'`
-    })
-    files.set(`${name}.mjs`, script)
-  }
-  return files
+  const dir = sourceDir(repoRoot)
+  return readdirSync(dir).filter(file => /^[\w-]+\.ts$/.test(file)).map(file => [
+    file.replace(/ts$/, 'mjs'),
+    stripTypeScriptTypes(readFileSync(join(dir, file), 'utf8')).replace(LOCAL_IMPORT, "from './$1.mjs'"),
+  ])
 }
 
 export async function loadSessionStripCore(explicitRoot) {
@@ -69,11 +63,8 @@ export async function loadSessionStripCore(explicitRoot) {
   const builtDir = resolve(import.meta.dirname, '..', 'core')
   const isBuilt = existsSync(builtDir)
   if (!isBuilt) ensureTsHooks()
-  const load = name => import(pathToFileURL(isBuilt ? join(builtDir, `${name}.mjs`) : join(sourceDir(repoRoot), `${name}.ts`)).href)
-  const promise = Promise.all(CORE_MODULES.map(load)).then(modules => ({
-    repoRoot,
-    ...Object.fromEntries(CORE_MODULES.map((name, index) => [name, modules[index]])),
-  }))
+  const load = async name => [name, await import(pathToFileURL(isBuilt ? join(builtDir, `${name}.mjs`) : join(sourceDir(repoRoot), `${name}.ts`)).href)]
+  const promise = Promise.all(CORE_MODULES.map(load)).then(modules => ({ repoRoot, ...Object.fromEntries(modules) }))
   cache.set(repoRoot, promise)
   return promise
 }
