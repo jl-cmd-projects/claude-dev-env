@@ -633,7 +633,6 @@ jobs:
         working-directory: packages/claude-dev-env
         run: |
           pip install -e .
-          npm install
           sh scripts/ci/build-native-hooks.sh --host
           node --test bin/managed-native-hooks.test.mjs
           node --test bin/cde-hooks-daemon.e2e.test.mjs
