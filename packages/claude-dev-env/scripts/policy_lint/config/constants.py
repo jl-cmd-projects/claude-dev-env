@@ -251,13 +251,19 @@ KEYWORD_ONLY = "kw_only=True"
 NOT_PASSED_PATTERN = re.compile(r"\bClassVar\b|\binit=False\b")
 REQUIRED_FIELD_PATTERN = re.compile(r"^[^=]*$|= (?:\w+\.)*field\((?!.*\bdefault)")
 PROPERTY_SUFFIX = "property"
-USE_BY_NODE_TYPE = {"FunctionDef": "a plain call", "AsyncFunctionDef": "an awaited call"}
+USE_BY_NODE_TYPE = {
+    "FunctionDef": "a plain call",
+    "ClassDef": "a plain call",
+    "AsyncFunctionDef": "an awaited call",
+}
 PLAIN_READ = "a plain read"
 EXTRA_POSITIONAL = "*args"
 EXTRA_KEYWORD = "**kwargs"
 ADD_PARSER_METHOD = "add_parser"
 ALL_COMMAND_LINE_METHODS = frozenset({"add_argument", ADD_PARSER_METHOD})
 REQUIRED_FLAG = "required=True"
+ROOT_PARSER_SUFFIX = "ArgumentParser"
+UNREAD_FLAG = "a flag named by a constant"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"
 CONTEXT_BUDGET_POLICY_RULE_ID = "context-budget-policy"

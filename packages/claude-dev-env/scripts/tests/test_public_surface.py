@@ -7,6 +7,8 @@ from policy_lint.public_surface import breaks_between
 
 _RECORD = "@dataclass(frozen=True)\nclass Row:\n x: int"
 _METHOD = "class A:\n def b(self, x): ..."
+_PARENT = _METHOD.replace("A:", "B:")
+_CHILD = "class A(B):\n pass"
 _STATIC = "class A:\n @staticmethod\n def b(x): ..."
 _BARE = "class A:\n pass"
 _BUILT = "class A:\n def __init__(self, x): ..."
@@ -15,6 +17,9 @@ _SETTER = f"{_GETTER}\n @b.setter\n def b(self, value): ..."
 _FLAG = 'p.add_argument("--x")'
 _REQUIRED_FLAG = 'p.add_argument("--x", required=True)'
 _COMMAND = 's.add_parser("go")'
+_ROOT = f"p = ArgumentParser()\n{_COMMAND}"
+_GO = f"p = {_COMMAND}"
+_NEW = f'{_COMMAND}\np = s.add_parser("new")'
 _ARGUMENT_GONE = [
     "A.b no longer takes x as argument 1",
     "A.b no longer takes x by name",
@@ -63,13 +68,36 @@ _ARGUMENT_GONE = [
             f"{_RECORD}\n y: int = field(repr=False)",
             ["Row.__init__ y is now required"],
         ),
+        ("def a(): ...", "a = None", ["a no longer takes a plain call"]),
+        (_BARE, "A: str = 'b'", ["A no longer takes a plain call"]),
+        (_METHOD, "class A(Base):\n pass", ["A.b is gone"]),
+        (_METHOD, f"class B: ...\n{_CHILD}", ["A.b is gone"]),
+        (f"{_PARENT}\n{_CHILD}", f"{_PARENT}\n{_BARE}", ["A.b is gone"]),
+        ("def a(x): ...", "def a(y, /): ...", ["a no longer takes x by name"]),
+        ("def a(x, /): ...", "def a(y, x, /): ...", ["a argument 2 is now required"]),
+        ("def a(x, y, /): ...", "def a(y, /): ...", ["a no longer takes argument 2"]),
+        (_ROOT, f"{_ROOT}\n{_REQUIRED_FLAG}", ["--x is now required"]),
+        (_GO, f"{_GO}\n{_REQUIRED_FLAG}", ["--x is now required"]),
+        (
+            "p.add_argument(X)",
+            "p.add_argument(X, required=True)",
+            ["a flag named by a constant is now required"],
+        ),
         ("def _a(x): ...", "", []),
         ("def a(x): ...", "def a(x, y=1, *z, k=2, **w): ...", []),
         ("def a(x): ...", "from elsewhere import a", []),
         ("def a(x): ...", "from elsewhere import *", []),
         ("def a(x): ...", "if X:\n def a(x): ...\nelse:\n a = None", []),
         ("def a(x): ...", "try:\n pass\nexcept E:\n def a(x): ...", []),
-        (_METHOD, "class A(Base):\n pass", []),
+        ("def a(): ...", "try:\n from b import a\nexcept E:\n a = None", []),
+        ("def a(): ...", "a = partial(b)", []),
+        (_GETTER, "class A:\n b = 1", []),
+        (_METHOD, f"{_PARENT}\n{_CHILD}", []),
+        ("def a(x, /): ...", "def a(y): ...", []),
+        ("class A:\n def b(self, x, /): ...", _METHOD.replace("x", "y"), []),
+        ('p.add_argument("path")', 'p.add_argument("source")', []),
+        (_COMMAND, f"{_NEW}\n{_REQUIRED_FLAG}", []),
+        (_GO, f"{_GO}\n{_NEW}\n{_REQUIRED_FLAG}", []),
         ("def a(x): ...", "for each in b:\n pass\nelse:\n def a(x): ...", []),
         ("def a(x): ...", "try:\n pass\nfinally:\n def a(x): ...", []),
         ("import os\nos.environ['A'] = b", "", []),
