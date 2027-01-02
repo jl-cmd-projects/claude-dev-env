@@ -66,8 +66,6 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _scope_violations_to_changed_lines,
     is_test_file,
 )
@@ -242,20 +240,18 @@ _BATCH_SIBLING_SIGNATURES: contextvars.ContextVar[
 ] = contextvars.ContextVar("batch_sibling_signatures", default=None)
 
 
-def _has_top_level_def(source: str) -> bool:
-    padded_source = "\n" + source
-    return (
-        "\ndef " in padded_source
-        or "\nasync def " in padded_source
-        or "\ndef\t" in padded_source
-        or "\nasync\t" in padded_source
-    )
+def _read_sibling_tree(sibling_path: Path) -> ast.Module | None:
+    try:
+        sibling_source = sibling_path.read_text(encoding="utf-8")
+        padded = "\n" + sibling_source
+        if not any(each_marker in padded for each_marker in ("\ndef ", "\nasync def ", "\ndef\t", "\nasync\t")):
+            return None
+        return ast.parse(sibling_source)
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return None
 
 
-def _directory_signature_entries(
-    directory: Path,
-    excluded_file_name: str = "",
-) -> _DirectorySignatureEntries:
+def _directory_signature_entries(directory: Path, excluded_file_name: str = "") -> _DirectorySignatureEntries:
     all_directory_entries: list[tuple[str, tuple[tuple[str, str], ...]]] = []
     try:
         all_entries = sorted(directory.iterdir())
@@ -264,13 +260,7 @@ def _directory_signature_entries(
     for each_entry in all_entries:
         if not _is_comparable_sibling(each_entry, excluded_file_name):
             continue
-        try:
-            sibling_source = each_entry.read_text(encoding="utf-8")
-            sibling_tree = (
-                ast.parse(sibling_source) if _has_top_level_def(sibling_source) else None
-            )
-        except (OSError, UnicodeDecodeError, SyntaxError):
-            continue
+        sibling_tree = _read_sibling_tree(each_entry)
         if sibling_tree is None:
             continue
         all_pairs = tuple(
@@ -283,25 +273,12 @@ def _directory_signature_entries(
 
 
 @contextlib.contextmanager
-def batch_sibling_signatures_scope(
-    all_directories: Iterable[Path] = (),
-) -> Iterator[None]:
-    """Share sibling module signatures across one batch of file checks.
-
-    Args:
-        all_directories: Optional sibling directories to scan up front. When
-            omitted, each directory is scanned once on first demand.
-
-    Yields:
-        None while ``_sibling_signatures`` reuses per-directory signatures.
-    """
-    entries_by_directory: dict[Path, _DirectorySignatureEntries] = {}
-    for each_directory in all_directories:
-        resolved_directory = each_directory.resolve()
-        if resolved_directory not in entries_by_directory:
-            entries_by_directory[resolved_directory] = _directory_signature_entries(
-                resolved_directory
-            )
+def batch_sibling_signatures_scope(all_directories: Iterable[Path] = ()) -> Iterator[None]:
+    """Share sibling module signatures across one batch of file checks."""
+    entries_by_directory: dict[Path, _DirectorySignatureEntries] = {
+        each_dir: _directory_signature_entries(each_dir)
+        for each_dir in dict.fromkeys(each_path.resolve() for each_path in all_directories)
+    }
     reset_token = _BATCH_SIBLING_SIGNATURES.set(entries_by_directory)
     try:
         yield
@@ -310,8 +287,7 @@ def batch_sibling_signatures_scope(
 
 
 def _signatures_from_entries(
-    all_directory_entries: _DirectorySignatureEntries,
-    written_file_name: str,
+    all_directory_entries: _DirectorySignatureEntries, written_file_name: str
 ) -> dict[str, list[str]]:
     source_names_by_signature: dict[str, list[str]] = {}
     for each_file_name, each_pairs in all_directory_entries:
@@ -409,7 +385,7 @@ def check_duplicate_function_body_across_files(
     if is_test_file(file_path):
         return []
     try:
-        written_tree = parse_python_source(content)
+        written_tree = ast.parse(content)
     except SyntaxError:
         return []
     written_signature_spans = _top_level_function_signature_spans(written_tree)
@@ -534,7 +510,7 @@ def _statement_blocks_in_function(
         A list of statement lists, one per reachable block in the function.
     """
     all_blocks: list[list[ast.stmt]] = []
-    for each_node in walk_python_tree(function_node):
+    for each_node in ast.walk(function_node):
         for each_field_name in ("body", "orelse", "finalbody"):
             block = getattr(each_node, each_field_name, None)
             if isinstance(block, list) and block and isinstance(block[0], ast.stmt):
@@ -568,7 +544,7 @@ def _total_reachable_statement_count(
         function_node.body
     )
     total_statement_count = sum(
-        1 for each_node in walk_python_tree(function_node) if isinstance(each_node, ast.stmt)
+        1 for each_node in ast.walk(function_node) if isinstance(each_node, ast.stmt)
     )
     if has_leading_docstring:
         return total_statement_count - 1
@@ -674,7 +650,7 @@ def check_same_file_inline_duplicate_body(
     if is_test_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     all_top_level_functions = [
@@ -1028,7 +1004,7 @@ def advise_cross_skill_duplicate_helper(content: str, file_path: str) -> None:
     if scripts_root is None:
         return
     try:
-        written_tree = parse_python_source(content)
+        written_tree = ast.parse(content)
     except SyntaxError:
         return
     written_signatures = _top_level_function_signatures(written_tree)

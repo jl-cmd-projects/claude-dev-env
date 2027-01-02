@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from contextlib import redirect_stderr, redirect_stdout
+import ast
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -9,6 +10,51 @@ from types import ModuleType
 from . import adapter_support
 from .config import constants
 from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, Severity
+
+
+def _make_cached_ast_parse(original_parse: Callable[..., ast.AST]) -> Callable[..., ast.AST]:
+    parse_cache: dict[str, ast.AST | SyntaxError] = {}
+
+    def _cached_parse(source: str | bytes | ast.AST, *all_args: object, **all_kwargs: object) -> ast.AST:
+        if not isinstance(source, str) or all_args or all_kwargs:
+            return original_parse(source, *all_args, **all_kwargs)
+        cached = parse_cache.get(source)
+        if cached is not None:
+            if isinstance(cached, SyntaxError):
+                raise cached
+            return cached
+        try:
+            parsed = original_parse(source)
+        except SyntaxError as error:
+            parse_cache[source] = error
+            raise
+        parse_cache[source] = parsed
+        return parsed
+
+    return _cached_parse
+
+
+@contextmanager
+def _python_ast_scope() -> Iterator[None]:
+    original_parse, original_walk = ast.parse, ast.walk
+    walk_cache: dict[int, tuple[ast.Module, tuple[ast.AST, ...]]] = {}
+
+    def _cached_walk(node: ast.AST) -> Iterator[ast.AST]:
+        if not isinstance(node, ast.Module):
+            return original_walk(node)
+        cached = walk_cache.get(id(node))
+        if cached is not None and cached[0] is node:
+            return iter(cached[1])
+        all_nodes = tuple(original_walk(node))
+        walk_cache[id(node)] = (node, all_nodes)
+        return iter(all_nodes)
+
+    ast.parse = _make_cached_ast_parse(original_parse)
+    ast.walk = _cached_walk
+    try:
+        yield
+    finally:
+        ast.parse, ast.walk = original_parse, original_walk
 
 
 def _terminology_diagnostic(finding: str) -> Diagnostic:
@@ -222,16 +268,17 @@ def validator_diagnostics(
     """
     absolute_path = adapter_support._document_path(repository_root, document)
     validator_module = load_module("validators.run_all_validators")
-    all_messages = _validator_messages_for_text(
-        document, absolute_path, document.text, validator_module
-    )
-    if all_messages and document.prior_text is not None:
-        all_prior_messages = _validator_messages_for_text(
-            document, absolute_path, document.prior_text, validator_module
+    with _python_ast_scope():
+        all_messages = _validator_messages_for_text(
+            document, absolute_path, document.text, validator_module
         )
-        all_messages = _messages_introduced_by_the_change(
-            all_messages, all_prior_messages
-        )
+        if all_messages and document.prior_text is not None:
+            all_prior_messages = _validator_messages_for_text(
+                document, absolute_path, document.prior_text, validator_module
+            )
+            all_messages = _messages_introduced_by_the_change(
+                all_messages, all_prior_messages
+            )
     return adapter_support._diagnostics_for_messages(document, "validators", all_messages)
 
 
@@ -294,7 +341,7 @@ def code_rule_diagnostics(
     legacy_module = load_module("blocking.code_rules_enforcer")
     legacy_stdout = StringIO()
     legacy_stderr = StringIO()
-    with redirect_stdout(legacy_stdout), redirect_stderr(legacy_stderr):
+    with redirect_stdout(legacy_stdout), redirect_stderr(legacy_stderr), _python_ast_scope():
         all_messages = legacy_module.validate_content_for_full_gate(
             document.text,
             absolute_path.as_posix(),

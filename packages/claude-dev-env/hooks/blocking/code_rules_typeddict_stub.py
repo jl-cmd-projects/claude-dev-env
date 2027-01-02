@@ -16,8 +16,6 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _statement_is_docstring,
     _walk_skipping_type_checking_blocks,
     is_hook_infrastructure,
@@ -112,7 +110,7 @@ def check_thin_wrapper_files(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
@@ -201,7 +199,7 @@ def _alias_target_name(call_node: ast.Call, all_sibling_function_names: set[str]
 
 def _module_string_literal_values(parsed_tree: ast.AST) -> set[str]:
     string_literal_values: set[str] = set()
-    for each_node in walk_python_tree(parsed_tree):
+    for each_node in ast.walk(parsed_tree):
         if isinstance(each_node, ast.Constant) and isinstance(each_node.value, str):
             string_literal_values.add(each_node.value)
     return string_literal_values
@@ -259,7 +257,7 @@ def check_zero_payload_function_alias(content: str, file_path: str) -> list[str]
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
@@ -310,7 +308,7 @@ def check_typed_dict_encode_decode(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
@@ -440,12 +438,12 @@ def check_stub_implementations(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
     abstract_class_function_ids: set[int] = set()
-    for each_node in walk_python_tree(parsed_tree):
+    for each_node in ast.walk(parsed_tree):
         if isinstance(each_node, ast.ClassDef) and _class_inherits_from_protocol_or_abc(each_node):
             is_protocol = _class_is_protocol(each_node)
             for each_class_member in each_node.body:

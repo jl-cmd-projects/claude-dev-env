@@ -14,8 +14,6 @@ if _hooks_directory not in sys.path:
 
 from code_rules_boolean_mustcheck import _called_terminal_name  # noqa: E402
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _collect_annotated_arguments,
     _collect_target_names,
     is_migration_file,
@@ -91,7 +89,7 @@ def check_collection_prefix(content: str, file_path: str) -> list[str]:
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -116,7 +114,7 @@ def check_collection_prefix(content: str, file_path: str) -> list[str]:
         issues.append(
             f"Line {target_line}: Collection constant {target_name} - prefix with ALL_ (CODE_RULES §5)"
         )
-    for each_walked_node in walk_python_tree(tree):
+    for each_walked_node in ast.walk(tree):
         if not isinstance(each_walked_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         for each_arg in _collect_annotated_arguments(each_walked_node):
@@ -157,7 +155,7 @@ def _collect_stuttering_name_bindings(tree: ast.Module) -> list[tuple[str, int]]
     aliases, import aliases, and class definitions.
     """
     bindings: list[tuple[str, int]] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if isinstance(each_node, ast.Assign):
             for each_target in each_node.targets:
                 for each_name in _walk_assignment_targets(each_target):
@@ -228,7 +226,7 @@ def check_stuttering_collection_prefix(content: str, file_path: str) -> list[str
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -248,11 +246,11 @@ def check_loop_variable_naming(content: str, file_path: str) -> list[str]:
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if not isinstance(each_node, (ast.For, ast.AsyncFor)):
             continue
         for each_name_node in _collect_target_names(each_node.target):
@@ -391,11 +389,11 @@ def check_referenced_underscore_loop_variable(content: str, file_path: str) -> l
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if not isinstance(each_node, (ast.For, ast.AsyncFor)):
             continue
         for each_name_node in _collect_target_names(each_node.target):
@@ -457,11 +455,11 @@ def check_polarity_name_contradiction(content: str, file_path: str) -> list[str]
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         target_name: str | None = None
         value_node: ast.expr | None = None
         target_line = 0

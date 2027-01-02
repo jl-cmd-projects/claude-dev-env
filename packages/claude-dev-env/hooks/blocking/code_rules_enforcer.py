@@ -126,7 +126,6 @@ from code_rules_shared import (
     is_hook_infrastructure,
     is_test_file,
     is_under_session_scratchpad,
-    python_parse_scope,
 )
 from code_rules_string_magic import (  # noqa: E402
     check_whitespace_indentation_magic,
@@ -635,8 +634,7 @@ def validate_content_for_phase(
     context = _ValidationContext(content, old_content, effective_content, file_path, all_changed_lines, defer_scope_to_caller, sibling_directory, validated_phase, include_comment_policy, include_advisories)
     all_issues: list[str] = []
     if extension in ALL_PYTHON_EXTENSIONS:
-        with python_parse_scope(context.content, context.effective_content):
-            all_issues = _python_extension_issues(context)
+        all_issues = _python_extension_issues(context)
     elif extension in ALL_JAVASCRIPT_EXTENSIONS:
         all_issues = _javascript_extension_issues(context)
     if include_advisories and extension in ALL_CODE_EXTENSIONS:

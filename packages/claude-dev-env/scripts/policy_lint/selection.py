@@ -392,54 +392,32 @@ def _normalize_document_set(repository_root: Path, document_set: DocumentSet) ->
     )
 
 
-def _trim_matching_edges(
-    all_prior_lines: list[str],
-    all_current_lines: list[str],
-) -> tuple[int, int, int]:
-    prefix_length = 0
-    shared_limit = min(len(all_prior_lines), len(all_current_lines))
-    while (
-        prefix_length < shared_limit
-        and all_prior_lines[prefix_length] == all_current_lines[prefix_length]
-    ):
-        prefix_length += 1
-    prior_end = len(all_prior_lines)
-    current_end = len(all_current_lines)
-    while (
-        prior_end > prefix_length
-        and current_end > prefix_length
-        and all_prior_lines[prior_end - 1] == all_current_lines[current_end - 1]
-    ):
+def _trim_matching_edges(all_prior: list[str], all_current: list[str]) -> tuple[int, int, int]:
+    prefix, limit = 0, min(len(all_prior), len(all_current))
+    while prefix < limit and all_prior[prefix] == all_current[prefix]:
+        prefix += 1
+    prior_end, current_end = len(all_prior), len(all_current)
+    while prior_end > prefix and current_end > prefix and all_prior[prior_end - 1] == all_current[current_end - 1]:
         prior_end -= 1
         current_end -= 1
-    return prefix_length, prior_end, current_end
+    return prefix, prior_end, current_end
 
 
 def _changed_lines(prior_text: str | None, current_text: str) -> frozenset[int] | None:
     if prior_text is None:
-        return frozenset(
-            range(constants.NEW_DOCUMENT_ORIGIN_LINE, len(current_text.splitlines()) + 1)
-        )
+        return frozenset(range(constants.NEW_DOCUMENT_ORIGIN_LINE, len(current_text.splitlines()) + 1))
     if prior_text == current_text:
         return frozenset()
-    all_prior_lines = prior_text.splitlines()
-    all_current_lines = current_text.splitlines()
-    prefix_length, prior_end, current_end = _trim_matching_edges(
-        all_prior_lines, all_current_lines
-    )
-    if prior_end == prefix_length:
-        return frozenset(range(prefix_length + 1, current_end + 1))
-    if current_end == prefix_length:
+    all_prior, all_current = prior_text.splitlines(), current_text.splitlines()
+    prefix, prior_end, current_end = _trim_matching_edges(all_prior, all_current)
+    if prior_end == prefix:
+        return frozenset(range(prefix + 1, current_end + 1))
+    if current_end == prefix:
         return frozenset()
-    matcher = difflib.SequenceMatcher(
-        a=all_prior_lines[prefix_length:prior_end],
-        b=all_current_lines[prefix_length:current_end],
-        autojunk=False,
+    matcher = difflib.SequenceMatcher(a=all_prior[prefix:prior_end], b=all_current[prefix:current_end], autojunk=False)
+    return frozenset(
+        each_line
+        for each_tag, _, _, each_start, each_end in matcher.get_opcodes()
+        if each_tag in constants.ALL_DIFF_CHANGED_TAGS
+        for each_line in range(prefix + each_start + 1, prefix + each_end + 1)
     )
-    all_changed_lines: set[int] = set()
-    for each_tag, _, _, each_start, each_end in matcher.get_opcodes():
-        if each_tag in constants.ALL_DIFF_CHANGED_TAGS:
-            all_changed_lines.update(
-                range(prefix_length + each_start + 1, prefix_length + each_end + 1)
-            )
-    return frozenset(all_changed_lines)

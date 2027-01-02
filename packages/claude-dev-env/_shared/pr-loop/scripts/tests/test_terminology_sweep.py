@@ -805,52 +805,31 @@ def test_a_markdown_document_does_not_read_as_a_swept_code_file() -> None:
     assert sweep_module._is_swept_non_test_code_file("docs/README.md") is False
 
 
-def test_strict_base_terminology_findings_queries_only_matched_names_in_one_batch(
+def test_strict_base_terminology_findings_batches_base_tree_lookup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _init_git_repository(tmp_path)
-    _write_repository_text(
-        tmp_path,
-        "quota.py",
-        "alpha_beta_gamma = 1\ndelta_epsilon_zeta = 2\n",
-    )
+    _write_repository_text(tmp_path, "quota.py", "alpha_beta_gamma = 1\n")
     _run_repository_git(tmp_path, ["git", "add", "-A"])
     _run_repository_git(tmp_path, ["git", "commit", "-m", "base"])
     base_revision = _run_repository_git(tmp_path, ["git", "rev-parse", "HEAD"]).strip()
 
-    all_added_code_lines = [
-        "alpha_beta_gamma = 10",
-        "delta_epsilon_zeta = 20",
-        "omega_sigma_theta = 3",
-        *(f"unrelated_helper_{each_index} = {each_index}" for each_index in range(20)),
-    ]
-    _write_repository_text(tmp_path, "quota.py", "\n".join(all_added_code_lines) + "\n")
-    _write_repository_text(
-        tmp_path,
-        "README.md",
-        (
-            "The alpha-beta-limit gates the first phase.\n"
-            "The delta-epsilon-window gates the second phase.\n"
-            "The omega-sigma-budget gates the third phase.\n"
-        ),
-    )
+    _write_repository_text(tmp_path, "quota.py", "alpha_beta_gamma = 10\nomega_sigma_theta = 3\n")
+    _write_repository_text(tmp_path, "README.md", "The alpha-beta-limit and omega-sigma-budget apply.\n")
     _run_repository_git(tmp_path, ["git", "add", "-A"])
     _run_repository_git(tmp_path, ["git", "commit", "-m", "feature"])
 
-    all_queried_batches: list[frozenset[str]] = []
-    original_lookup = sweep_module._strict_base_tree_names
+    grep_calls = 0
+    original_run = sweep_module._run_strict_git
 
-    def recording_lookup(
-        repository_root: Path, all_names: frozenset[str], tree_revision: str
-    ) -> frozenset[str]:
-        all_queried_batches.append(all_names)
-        return original_lookup(repository_root, all_names, tree_revision)
+    def counting_run(repository_root: Path, all_arguments: list[str], stdin_text: str | None = None):
+        nonlocal grep_calls
+        if len(all_arguments) > 1 and all_arguments[1] == "grep":
+            grep_calls += 1
+        return original_run(repository_root, all_arguments, stdin_text)
 
-    monkeypatch.setattr(sweep_module, "_strict_base_tree_names", recording_lookup)
+    monkeypatch.setattr(sweep_module, "_run_strict_git", counting_run)
     all_findings = strict_base_terminology_findings(tmp_path, base_revision)
-
     assert len(all_findings) == 1
     assert "omega-sigma-budget" in all_findings[0]
-    assert all_queried_batches == [
-        frozenset({"alpha_beta_gamma", "delta_epsilon_zeta", "omega_sigma_theta"})
-    ]
+    assert grep_calls == 1

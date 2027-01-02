@@ -462,11 +462,7 @@ def test_paired_test_stops_before_siblings_when_stem_test_covers_all_public_func
         "test_mod.py",
         "from pkg.mod import alpha, beta\n\ndef test_all():\n    assert alpha() + beta() == 3\n",
     )
-    _write_test_file(
-        neutral_package_directory,
-        "test_unrelated.py",
-        "def test_other():\n    assert 1 == 1\n",
-    )
+    _write_test_file(neutral_package_directory, "test_unrelated.py", "def test_other():\n    assert 1 == 1\n")
     all_parsed_sources: list[str] = []
     original_collect = code_rules_paired_test._collect_referenced_identifiers
 
@@ -474,54 +470,9 @@ def test_paired_test_stops_before_siblings_when_stem_test_covers_all_public_func
         all_parsed_sources.append(source)
         return original_collect(source)
 
-    monkeypatch.setattr(
-        code_rules_paired_test, "_collect_referenced_identifiers", recording_collect
-    )
+    monkeypatch.setattr(code_rules_paired_test, "_collect_referenced_identifiers", recording_collect)
     all_issues = check_public_function_missing_paired_test(
         _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
     )
-
     assert all_issues == []
     assert len(all_parsed_sources) == 1
-
-
-def test_batch_paired_test_scope_matches_unbatched_and_parses_each_test_once(
-    neutral_package_directory: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_test_file(
-        neutral_package_directory,
-        "test_mod.py",
-        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
-    )
-    _write_test_file(
-        neutral_package_directory,
-        "test_extra.py",
-        "def test_extra():\n    assert 1 == 1\n",
-    )
-    module_path = str(neutral_package_directory / "mod.py")
-    expected_issues = check_public_function_missing_paired_test(
-        _TWO_PUBLIC_FUNCTIONS, module_path
-    )
-
-    call_count = 0
-    original_collect = code_rules_paired_test._collect_referenced_identifiers
-
-    def counting_collect(source: str) -> set[str]:
-        nonlocal call_count
-        call_count += 1
-        return original_collect(source)
-
-    monkeypatch.setattr(
-        code_rules_paired_test, "_collect_referenced_identifiers", counting_collect
-    )
-    with code_rules_paired_test.batch_paired_test_scope():
-        first_issues = check_public_function_missing_paired_test(
-            _TWO_PUBLIC_FUNCTIONS, module_path
-        )
-        second_issues = check_public_function_missing_paired_test(
-            _TWO_PUBLIC_FUNCTIONS, module_path
-        )
-
-    assert first_issues == expected_issues
-    assert second_issues == expected_issues
-    assert call_count == 2

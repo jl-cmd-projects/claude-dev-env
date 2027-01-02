@@ -15,8 +15,6 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _extract_fstring_literal_parts,
     is_hook_infrastructure,
     is_migration_file,
@@ -170,7 +168,7 @@ def check_unused_optional_parameters(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        module_tree = parse_python_source(content)
+        module_tree = ast.parse(content)
     except SyntaxError:
         return []
 
@@ -181,7 +179,7 @@ def check_unused_optional_parameters(content: str, file_path: str) -> list[str]:
 
     all_call_nodes: list[ast.Call] = [
         each_node
-        for each_node in walk_python_tree(module_tree)
+        for each_node in ast.walk(module_tree)
         if isinstance(each_node, ast.Call)
     ]
 
@@ -259,7 +257,7 @@ def check_duplicated_format_patterns(content: str, file_path: str) -> None:
         return
 
     try:
-        module_tree = parse_python_source(content)
+        module_tree = ast.parse(content)
     except SyntaxError:
         return
 
@@ -268,7 +266,7 @@ def check_duplicated_format_patterns(content: str, file_path: str) -> None:
 
     skeleton_occurrences: dict[str, list[int]] = {}
     literal_length_by_skeleton: dict[str, int] = {}
-    for each_node in walk_python_tree(module_tree):
+    for each_node in ast.walk(module_tree):
         if not isinstance(each_node, ast.JoinedStr):
             continue
         skeleton = _build_fstring_skeleton(each_node)

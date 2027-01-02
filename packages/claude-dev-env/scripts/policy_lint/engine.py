@@ -40,35 +40,24 @@ _ALL_RULE_FAULTS = (
 )
 
 
-def _has_multiple_python_documents(document_set: DocumentSet) -> bool:
-    return (
-        sum(
-            1
-            for each_document in document_set.documents
-            if each_document.path.suffix.lower() == PYTHON_SUFFIX
-        )
-        > 1
-    )
-
-
 @contextmanager
 def _batch_rule_scope(
     all_rules: tuple[Rule, ...],
     document_set: DocumentSet,
 ) -> Iterator[None]:
-    if not _has_multiple_python_documents(document_set):
+    all_py_count = sum(1 for each_doc in document_set.documents if each_doc.path.suffix.lower() == PYTHON_SUFFIX)
+    if all_py_count <= 1:
         yield
         return
     all_rule_ids = {each_rule.rule_id for each_rule in all_rules}
+    if "validators" in all_rule_ids:
+        adapters._hooks_module("validators.run_all_validators")
+    if "code-rules" in all_rule_ids:
+        adapters._hooks_module("blocking.code_rules_enforcer")
+    duplicate_module = sys.modules.get("code_rules_duplicate_body") if "code-rules" in all_rule_ids else None
     with ExitStack() as scope_stack:
-        if "validators" in all_rule_ids:
-            adapters._hooks_module("validators.run_all_validators")
-        if "code-rules" in all_rule_ids:
-            adapters._hooks_module("blocking.code_rules_enforcer")
-            duplicate_module = adapters._hooks_module("blocking.code_rules_duplicate_body")
-            paired_module = adapters._hooks_module("blocking.code_rules_paired_test")
+        if duplicate_module is not None:
             scope_stack.enter_context(duplicate_module.batch_sibling_signatures_scope())
-            scope_stack.enter_context(paired_module.batch_paired_test_scope())
         yield
 
 
@@ -108,29 +97,6 @@ def lint(
     )
 
 
-def _changed_files_request(
-    repository_root: Path,
-    all_paths: Sequence[Path | str] | None,
-    base_revision: str | None,
-    is_staged: bool,
-    all_rule_sets: frozenset[str],
-) -> LintRequest:
-    if base_revision is not None and is_staged:
-        raise ValueError("Choose either base_revision or is_staged, not both")
-    all_resolved_paths = (
-        None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)
-    )
-    if base_revision is not None:
-        return LintRequest.base(
-            repository_root, base_revision, all_rule_sets, all_resolved_paths
-        )
-    if is_staged:
-        return LintRequest.staged(repository_root, all_rule_sets, all_resolved_paths)
-    if all_resolved_paths is not None:
-        return LintRequest.files(repository_root, all_resolved_paths, all_rule_sets)
-    raise ValueError("Provide all_paths, base_revision, or is_staged=True")
-
-
 def lint_changed_files(
     repository_root: Path,
     all_paths: Sequence[Path | str] | None = None,
@@ -140,22 +106,13 @@ def lint_changed_files(
     all_rule_sets: frozenset[str] = frozenset({"changed"}),
     all_registry: Sequence[Rule] | None = None,
 ) -> LintReport:
-    """Run the policy linter on one set of changed files.
-
-    ::
-
-        lint_changed_files(repo, base_revision="origin/main")
-        lint_changed_files(repo, ["src/a.py", "src/b.py"], base_revision="origin/main")
-        lint_changed_files(repo, is_staged=True)
-        lint_changed_files(repo, ["src/a.py"])
+    """Run policy lint on changed files from a base diff, staged index, or path list.
 
     Args:
         repository_root: Repository root containing the files.
-        all_paths: Optional file paths to check. With ``base_revision`` or
-            ``is_staged``, limits the diff to those paths. Without either,
-            checks those worktree files directly.
-        base_revision: Revision compared against the worktree through its
-            merge base with HEAD.
+        all_paths: Optional file paths to scope ``base_revision`` or ``is_staged``,
+            or to check directly when neither is set.
+        base_revision: Revision compared against the worktree via merge base.
         is_staged: Whether to lint staged index changes against HEAD.
         all_rule_sets: Rule sets requested by the caller.
         all_registry: Optional registry replacement.
@@ -164,13 +121,18 @@ def lint_changed_files(
         A report of diagnostics and rule execution state.
 
     Raises:
-        ValueError: If both ``base_revision`` and ``is_staged`` are set, or if
-            no source is named.
+        ValueError: Both ``base_revision`` and ``is_staged`` are set, or no source is named.
     """
-    request = _changed_files_request(
-        repository_root, all_paths, base_revision, is_staged, all_rule_sets
-    )
-    return lint(request, all_registry=all_registry)
+    if base_revision is not None and is_staged:
+        raise ValueError("Choose either base_revision or is_staged, not both")
+    all_resolved_paths = None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)
+    if base_revision is not None:
+        return lint(LintRequest.base(repository_root, base_revision, all_rule_sets, all_resolved_paths), all_registry=all_registry)
+    if is_staged:
+        return lint(LintRequest.staged(repository_root, all_rule_sets, all_resolved_paths), all_registry=all_registry)
+    if all_resolved_paths is not None:
+        return lint(LintRequest.files(repository_root, all_resolved_paths, all_rule_sets), all_registry=all_registry)
+    raise ValueError("Provide all_paths, base_revision, or is_staged=True")
 
 
 def _is_runtime_path(path: PurePosixPath) -> bool:

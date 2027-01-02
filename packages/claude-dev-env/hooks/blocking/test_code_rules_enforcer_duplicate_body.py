@@ -326,15 +326,9 @@ def test_batch_sibling_signatures_scope_matches_unbatched_and_scans_once(
     module_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(module_dir, "existing.py", SHARED_HELPER_SOURCE)
-    first_target = module_dir / "copy_one.py"
-    second_target = module_dir / "copy_two.py"
-    expected_first = check_duplicate_function_body_across_files(
-        SHARED_HELPER_SOURCE, str(first_target)
-    )
-    expected_second = check_duplicate_function_body_across_files(
-        SHARED_HELPER_SOURCE, str(second_target)
-    )
-
+    first_target, second_target = module_dir / "copy_one.py", module_dir / "copy_two.py"
+    expected_first = check_duplicate_function_body_across_files(SHARED_HELPER_SOURCE, str(first_target))
+    expected_second = check_duplicate_function_body_across_files(SHARED_HELPER_SOURCE, str(second_target))
     scan_count = 0
     original_scan = code_rules_duplicate_body._directory_signature_entries
 
@@ -343,17 +337,8 @@ def test_batch_sibling_signatures_scope_matches_unbatched_and_scans_once(
         scan_count += 1
         return original_scan(directory, excluded_file_name)
 
-    monkeypatch.setattr(
-        code_rules_duplicate_body, "_directory_signature_entries", counting_scan
-    )
+    monkeypatch.setattr(code_rules_duplicate_body, "_directory_signature_entries", counting_scan)
     with code_rules_duplicate_body.batch_sibling_signatures_scope():
-        batched_first = check_duplicate_function_body_across_files(
-            SHARED_HELPER_SOURCE, str(first_target)
-        )
-        batched_second = check_duplicate_function_body_across_files(
-            SHARED_HELPER_SOURCE, str(second_target)
-        )
-
-    assert batched_first == expected_first
-    assert batched_second == expected_second
-    assert scan_count == 1
+        batched_first = check_duplicate_function_body_across_files(SHARED_HELPER_SOURCE, str(first_target))
+        batched_second = check_duplicate_function_body_across_files(SHARED_HELPER_SOURCE, str(second_target))
+    assert batched_first == expected_first and batched_second == expected_second and scan_count == 1

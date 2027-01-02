@@ -49,12 +49,9 @@ Both checks stay conservative to keep false positives near zero:
 """
 
 import ast
-import contextlib
-import contextvars
 import os
 import re
 import sys
-from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 _blocking_directory = str(Path(__file__).resolve().parent)
@@ -68,8 +65,6 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _scope_violations_to_changed_lines,
     is_hook_infrastructure,
     is_migration_file,
@@ -211,11 +206,11 @@ def _collect_referenced_identifiers(source: str) -> set[str]:
         The set of identifiers the test module references.
     """
     try:
-        tree = parse_python_source(source)
+        tree = ast.parse(source)
     except SyntaxError:
         return set()
     all_referenced_identifiers: set[str] = set()
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if isinstance(each_node, ast.Name):
             all_referenced_identifiers.add(each_node.id)
         elif isinstance(each_node, ast.Attribute):
@@ -225,84 +220,6 @@ def _collect_referenced_identifiers(source: str) -> set[str]:
                 all_referenced_identifiers.add(each_alias.asname or each_alias.name)
                 all_referenced_identifiers.add(each_alias.name)
     return all_referenced_identifiers
-
-
-_BatchPairedTestData = tuple[
-    dict[Path, frozenset[str]],
-    dict[Path, tuple[str, ...]],
-]
-_BATCH_PAIRED_TEST_DATA: contextvars.ContextVar[_BatchPairedTestData | None] = (
-    contextvars.ContextVar("batch_paired_test_data", default=None)
-)
-
-
-def _read_test_identifiers(
-    test_file_path: Path,
-    identifiers_by_path: dict[Path, frozenset[str]] | None,
-) -> frozenset[str]:
-    resolved_key = test_file_path.resolve()
-    if identifiers_by_path is not None and resolved_key in identifiers_by_path:
-        return identifiers_by_path[resolved_key]
-    try:
-        test_source = test_file_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        all_identifiers: frozenset[str] = frozenset()
-    else:
-        all_identifiers = frozenset(_collect_referenced_identifiers(test_source))
-    if identifiers_by_path is not None:
-        identifiers_by_path[resolved_key] = all_identifiers
-    return all_identifiers
-
-
-def _read_suite_e2e_sources(
-    suite_directory: Path,
-    e2e_by_directory: dict[Path, tuple[str, ...]] | None,
-) -> tuple[str, ...]:
-    resolved_directory = suite_directory.resolve()
-    if e2e_by_directory is not None and resolved_directory in e2e_by_directory:
-        return e2e_by_directory[resolved_directory]
-    all_sources: list[str] = []
-    for each_test_path in _suite_end_to_end_tests(suite_directory):
-        try:
-            all_sources.append(each_test_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError):
-            continue
-    all_source_tuple = tuple(all_sources)
-    if e2e_by_directory is not None:
-        e2e_by_directory[resolved_directory] = all_source_tuple
-    return all_source_tuple
-
-
-@contextlib.contextmanager
-def batch_paired_test_scope(
-    all_suite_directories: Iterable[Path] = (),
-) -> Iterator[None]:
-    """Share test-suite referenced identifiers across one batch of file checks.
-
-    Args:
-        all_suite_directories: Optional test directories to scan up front. When
-            omitted, each test file is parsed once on first demand.
-
-    Yields:
-        None while paired-test checks reuse per-test-file identifiers.
-    """
-    identifiers_by_path: dict[Path, frozenset[str]] = {}
-    e2e_by_directory: dict[Path, tuple[str, ...]] = {}
-    for each_directory in all_suite_directories:
-        resolved_directory = each_directory.resolve()
-        if resolved_directory in e2e_by_directory or not resolved_directory.is_dir():
-            continue
-        _read_suite_e2e_sources(resolved_directory, e2e_by_directory)
-        all_test_files: list[Path] = []
-        for each_glob in ALL_TEST_FILENAME_GLOBS:
-            all_test_files.extend(sorted(resolved_directory.glob(each_glob)))
-        for each_test_file in all_test_files[: MAX_TEST_FILES_SCANNED + 1]:
-            _read_test_identifiers(each_test_file, identifiers_by_path)
-    reset_token = _BATCH_PAIRED_TEST_DATA.set((identifiers_by_path, e2e_by_directory))
-    try:
-        yield
-    finally:
-        _BATCH_PAIRED_TEST_DATA.reset(reset_token)
 
 
 def _sibling_test_paths(stem_test_path: Path) -> list[Path]:
@@ -323,32 +240,14 @@ def _suite_referenced_identifiers(
     stem_test_path: Path,
     all_required_names: frozenset[str] | None = None,
 ) -> set[str]:
-    """Return identifiers referenced across every test file beside the stem test.
-
-    Reads the stem-matched test file first, then scans every other ``test_*.py``
-    and ``*_test.py`` file in its directory, bounded by the scan cap, and unions
-    the identifiers each one references. The stem test always counts, so a
-    directory with more test files than the cap cannot hide it.
-
-    Args:
-        stem_test_path: The stem-matched test file whose directory is scanned.
-        all_required_names: Optional target names. When every target name is
-            already found, scanning stops without reading remaining siblings.
-
-    Returns:
-        The union of referenced identifiers across the scanned test files.
-    """
-    batch_data = _BATCH_PAIRED_TEST_DATA.get()
-    identifiers_by_path = None if batch_data is None else batch_data[0]
-    all_referenced_identifiers = set(
-        _read_test_identifiers(stem_test_path, identifiers_by_path)
-    )
-    if all_required_names is not None and all_required_names <= all_referenced_identifiers:
-        return all_referenced_identifiers
-    for each_test_file_path in _sibling_test_paths(stem_test_path):
-        all_referenced_identifiers |= _read_test_identifiers(
-            each_test_file_path, identifiers_by_path
-        )
+    """Return identifiers referenced across every test file beside the stem test."""
+    all_referenced_identifiers: set[str] = set()
+    for each_test_file_path in (stem_test_path, *_sibling_test_paths(stem_test_path)):
+        try:
+            test_source = each_test_file_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        all_referenced_identifiers |= _collect_referenced_identifiers(test_source)
         if all_required_names is not None and all_required_names <= all_referenced_identifiers:
             return all_referenced_identifiers
     return all_referenced_identifiers
@@ -415,15 +314,17 @@ def _end_to_end_test_reaches_module(suite_directory: Path, module_path: Path) ->
         True when an end-to-end test in the suite names the module or a path
         inside its package.
     """
-    batch_data = _BATCH_PAIRED_TEST_DATA.get()
-    e2e_by_directory = None if batch_data is None else batch_data[1]
     module_pattern = re.compile(
         rf"\b{re.escape(module_path.stem)}\b|\b{re.escape(module_path.parent.name)}\."
     )
-    return any(
-        module_pattern.search(each_source)
-        for each_source in _read_suite_e2e_sources(suite_directory, e2e_by_directory)
-    )
+    for each_test_path in _suite_end_to_end_tests(suite_directory):
+        try:
+            test_source = each_test_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if module_pattern.search(test_source):
+            return True
+    return False
 
 
 def _module_is_exempt(file_path: str) -> bool:
@@ -489,7 +390,7 @@ def check_public_function_missing_paired_test(
     if _module_is_exempt(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     all_public_definitions = _public_function_definitions(tree)
@@ -501,9 +402,7 @@ def check_public_function_missing_paired_test(
     if _end_to_end_test_reaches_module(stem_test_path.parent, Path(file_path).resolve()):
         return []
     all_public_names = frozenset(each_name for each_name, _ in all_public_definitions)
-    all_referenced_identifiers = _suite_referenced_identifiers(
-        stem_test_path, all_public_names
-    )
+    all_referenced_identifiers = _suite_referenced_identifiers(stem_test_path, all_public_names)
     if all_public_names <= all_referenced_identifiers:
         return []
     covered_function_count = sum(
@@ -593,28 +492,10 @@ def _post_edit_suite_referenced_identifiers(
     written_test_content: str,
     all_required_names: frozenset[str] | None = None,
 ) -> set[str]:
-    """Return suite identifiers, reading the written test's post-edit content.
-
-    Scans every ``test_*.py`` and ``*_test.py`` file in the suite directory,
-    bounded by the scan cap, and unions the identifiers each references. The
-    written test file contributes ``written_test_content`` rather than its stale
-    on-disk text, so the post-edit suite is judged.
-
-    Args:
-        suite_directory: The directory holding the suite's test files.
-        written_test_path: The resolved path of the test file being written.
-        written_test_content: The post-edit text of the written test file.
-        all_required_names: Optional target names. When every target name is
-            already found, scanning stops without reading remaining siblings.
-
-    Returns:
-        The union of referenced identifiers across the post-edit suite.
-    """
+    """Return suite identifiers, reading the written test's post-edit content."""
     all_referenced_identifiers = _collect_referenced_identifiers(written_test_content)
     if all_required_names is not None and all_required_names <= all_referenced_identifiers:
         return all_referenced_identifiers
-    batch_data = _BATCH_PAIRED_TEST_DATA.get()
-    identifiers_by_path = None if batch_data is None else batch_data[0]
     all_test_file_paths: list[Path] = []
     for each_glob in ALL_TEST_FILENAME_GLOBS:
         all_test_file_paths.extend(sorted(suite_directory.glob(each_glob)))
@@ -622,9 +503,11 @@ def _post_edit_suite_referenced_identifiers(
     for each_test_file_path in all_test_file_paths[:MAX_TEST_FILES_SCANNED]:
         if os.path.normcase(str(each_test_file_path.resolve())) == written_path_key:
             continue
-        all_referenced_identifiers |= _read_test_identifiers(
-            each_test_file_path, identifiers_by_path
-        )
+        try:
+            test_source = each_test_file_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        all_referenced_identifiers |= _collect_referenced_identifiers(test_source)
         if all_required_names is not None and all_required_names <= all_referenced_identifiers:
             return all_referenced_identifiers
     return all_referenced_identifiers

@@ -15,8 +15,6 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _walk_skipping_nested_function_defs,
     is_migration_file,
     is_test_file,
@@ -39,7 +37,7 @@ def _collect_docstring_node_ids(tree: ast.Module) -> set[int]:
         ast.AsyncFunctionDef,
         ast.ClassDef,
     )
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if not isinstance(each_node, docstring_owner_node_types):
             continue
         if not each_node.body:
@@ -91,12 +89,12 @@ def check_whitespace_indentation_magic(content: str, file_path: str) -> list[str
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
     flagged_node_ids: set[int] = set()
-    for each_function_node in walk_python_tree(tree):
+    for each_function_node in ast.walk(tree):
         if not isinstance(each_function_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         for each_body_statement in each_function_node.body:

@@ -12,7 +12,6 @@ if _HOOKS_DIRECTORY not in sys.path:
     sys.path.insert(0, _HOOKS_DIRECTORY)
 
 from code_rules_shared import (  # noqa: E402
-    parse_python_source,
     _walk_skipping_type_checking_blocks,
     is_hook_infrastructure,
     is_test_file,
@@ -99,7 +98,7 @@ def check_test_branching_in_production(content: str, file_path: str) -> list[str
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
@@ -162,7 +161,7 @@ def check_bare_except(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 

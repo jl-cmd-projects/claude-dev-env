@@ -3,6 +3,7 @@
 import ast
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 _blocking_directory = str(Path(__file__).resolve().parent)
@@ -16,8 +17,6 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
-    walk_python_tree,
-    parse_python_source,
     _scope_violations_to_changed_lines,
     get_file_extension,
     is_hook_infrastructure,
@@ -335,11 +334,11 @@ def check_logging_adjacent_string_literals(content: str, file_path: str) -> list
     if get_file_extension(file_path) not in ALL_PYTHON_EXTENSIONS:
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if not isinstance(each_node, ast.Call) or not _is_logging_call_node(each_node):
             continue
         call_source_segment = ast.get_source_segment(content, each_node)
@@ -540,12 +539,12 @@ def check_naive_datetime_construction(content: str, file_path: str) -> list[str]
     if is_test_file(file_path):
         return []
     try:
-        parsed_tree = parse_python_source(content)
+        parsed_tree = ast.parse(content)
     except SyntaxError:
         return []
 
     issues: list[str] = []
-    for each_node in walk_python_tree(parsed_tree):
+    for each_node in ast.walk(parsed_tree):
         if not isinstance(each_node, ast.Call):
             continue
         naive_constructor_name = _naive_datetime_constructor_name(each_node)
@@ -697,6 +696,7 @@ def _code_position_flags(source: str) -> list[bool]:
     ]
 
 
+@lru_cache()
 def _blank_non_code_regions(body_text: str) -> str:
     """Replace every non-code region in JavaScript source with spaces.
 
@@ -1618,11 +1618,11 @@ def check_library_print(content: str, file_path: str) -> list[str]:
     if get_file_extension(file_path) not in ALL_PYTHON_EXTENSIONS:
         return []
     try:
-        tree = parse_python_source(content)
+        tree = ast.parse(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in walk_python_tree(tree):
+    for each_node in ast.walk(tree):
         if not isinstance(each_node, ast.Call):
             continue
         function_reference = each_node.func

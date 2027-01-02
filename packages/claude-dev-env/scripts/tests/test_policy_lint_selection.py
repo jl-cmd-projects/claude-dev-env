@@ -339,24 +339,13 @@ def test_base_and_staged_selections_honor_scoped_paths(tmp_path: Path) -> None:
     _write_text(repository_root, "first.py", "one-updated\n")
     _write_text(repository_root, "second.py", "two-updated\n")
 
-    scoped_base = select_documents(
-        LintRequest.base(repository_root, "main", all_paths=[Path("first.py")])
-    )
-    assert _all_selected_paths(scoped_base) == {"first.py"}
-    assert scoped_base.scoped_paths == (PurePosixPath("first.py"),)
-
-    empty_base = select_documents(
-        LintRequest.base(repository_root, "main", all_paths=[])
-    )
-    assert empty_base.documents == ()
-    assert empty_base.scoped_paths == ()
-
+    scoped_base = select_documents(LintRequest.base(repository_root, "main", all_paths=[Path("first.py")]))
+    assert _all_selected_paths(scoped_base) == {"first.py"} and scoped_base.scoped_paths == (PurePosixPath("first.py"),)
+    empty_base = select_documents(LintRequest.base(repository_root, "main", all_paths=[]))
+    assert empty_base.documents == () and empty_base.scoped_paths == ()
     _run_git(repository_root, "add", "-A")
-    scoped_staged = select_documents(
-        LintRequest.staged(repository_root, all_paths=[Path("second.py")])
-    )
-    assert _all_selected_paths(scoped_staged) == {"second.py"}
-    assert scoped_staged.scoped_paths == (PurePosixPath("second.py"),)
+    scoped_staged = select_documents(LintRequest.staged(repository_root, all_paths=[Path("second.py")]))
+    assert _all_selected_paths(scoped_staged) == {"second.py"} and scoped_staged.scoped_paths == (PurePosixPath("second.py"),)
 
 
 def test_repository_source_should_read_tracked_worktree_files_only(

@@ -17,7 +17,7 @@ leaves them alone.
 import ast
 from typing import TypeGuard
 
-from code_rules_shared import _is_dedicated_constants_module, is_strict_test_file, parse_python_source, walk_python_tree
+from code_rules_shared import _is_dedicated_constants_module, is_strict_test_file
 from hooks_constants.test_layout_constants import (
     CLASS_METHOD_FIRST_PARAMETER_NAME,
     DEAD_TEST_CONSTANT_GUIDANCE,
@@ -36,7 +36,7 @@ _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 def _parse_module(content: str) -> ast.Module | None:
     """Return the parsed module, or None when the content does not parse."""
     try:
-        return parse_python_source(content)
+        return ast.parse(content)
     except SyntaxError:
         return None
 
@@ -119,7 +119,7 @@ def _referenced_names(tree: ast.Module) -> set[str]:
     String literals are unioned in so an ``__all__`` or ``getattr`` string name
     still counts.
     """
-    all_nodes = list(walk_python_tree(tree))
+    all_nodes = list(ast.walk(tree))
     load_names = {
         each_node.id
         for each_node in all_nodes
@@ -197,7 +197,7 @@ def _has_fixture_decorator(function_node: _FunctionNode) -> bool:
     """
     for each_decorator in function_node.decorator_list:
         if any(
-            _node_names_fixture(each_node) for each_node in walk_python_tree(each_decorator)
+            _node_names_fixture(each_node) for each_node in ast.walk(each_decorator)
         ):
             return True
     return False
@@ -222,7 +222,7 @@ def _read_parameter_names(function_node: _FunctionNode) -> set[str]:
     """Return every name read anywhere in a function body."""
     return {
         each_node.id
-        for each_node in walk_python_tree(function_node)
+        for each_node in ast.walk(function_node)
         if isinstance(each_node, ast.Name) and isinstance(each_node.ctx, ast.Load)
     }
 
