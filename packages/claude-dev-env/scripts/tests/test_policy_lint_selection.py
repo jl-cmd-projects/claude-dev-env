@@ -219,6 +219,7 @@ def test_staged_missing_non_delete_blob_should_raise(
 
 def test_git_blob_unexpected_failure_should_raise(tmp_path: Path) -> None:
     with selection_git.open_blob_batch(tmp_path) as blob_batch:
+        blob_batch.wait()
         with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
             selection_git.read_blob(blob_batch, "HEAD", "file.py")
 
