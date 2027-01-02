@@ -192,7 +192,7 @@ FAULT_NOTE = (
     " Use the open pull request that holds the code."
     " Steps: ~/.claude/docs/rule-guides/fault-reports.md. Any other question gets only an answer."
 )
-THREAD_MESSAGE_PATTERN = r"<message\b([^>]*)>(.*?)</message>"
+THREAD_MESSAGE_OPENING = "<message "
 TRIGGERING_MESSAGE_MARKER = 'trigger="true"'
 SMALLEST_CHANGE_NOTE = (
     "For code changes, make the smallest edit that does what was asked. Unless asked, do not add"
