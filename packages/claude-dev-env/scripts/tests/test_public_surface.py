@@ -55,6 +55,8 @@ _ALL_SIGNATURES = (
     *("z=0, /, *, x=0", "*, x", "*, x=0, y", "*a", "*a, x=0", "x=0, *a", "x, *a, y"),
     *("**k", "x, **k", "x, /, **k", "*a, **k", "x=0, *a, **k", "*a, y, **k"),
 )
+_ALL_NAME_SETS = ("", "w", "x", "y", "wx", "wy", "xy", "wxy")
+_ALL_CALLS = [*itertools.product(range(4), _ALL_NAME_SETS)]
 
 
 @pytest.mark.parametrize(
@@ -117,11 +119,7 @@ _ALL_SIGNATURES = (
         ("def a(y, x=0): ...", "def a(x=0, y=0): ...", _SWAPPED),
         (_EXPORT, "a()", ["a is gone"]),
         (_ADDED_EXPORT, "a()", ["a is gone"]),
-        (
-            _ONE_HELPER,
-            _ONE_HELPER.replace(f"b.{_FLAG[2:]}", f"b.{_REQUIRED_FLAG[2:]}"),
-            _NEEDED,
-        ),
+        (_ONE_HELPER, _ONE_HELPER.replace(_FLAG[2:], _REQUIRED_FLAG[2:]), _NEEDED),
         (f"{_REQUIRED_ON_GO}\nb.{_FLAG[2:]}", _HELPER_REQUIRED, _NEEDED),
         (f"{_FLAG}\n{_REQUIRED_FLAG}", f"{_REQUIRED_FLAG}\n{_REQUIRED_FLAG}", _NEEDED),
         (_SETTER, _GETTER, ["A.b setter is gone"]),
@@ -174,14 +172,13 @@ def test_should_report_only_changes_an_old_caller_cannot_survive(
     assert [each_text for _, each_text in all_breaks] == all_expected
 
 
-def _accepted_calls(signature: str) -> set[tuple[int, tuple[str, ...]]]:
+def _accepted_calls(signature: str) -> set[tuple[int, str]]:
     function = eval(f"lambda {signature}: 0")
     all_calls = set()
-    for each_count, each_size in itertools.product(range(4), repeat=2):
-        for all_names in itertools.combinations("wxy", each_size):
-            with contextlib.suppress(TypeError):
-                function(*range(each_count), **dict.fromkeys(all_names))
-                all_calls.add((each_count, all_names))
+    for each_call in _ALL_CALLS:
+        with contextlib.suppress(TypeError):
+            function(*range(each_call[0]), **dict.fromkeys(each_call[1]))
+            all_calls.add(each_call)
     return all_calls
 
 
