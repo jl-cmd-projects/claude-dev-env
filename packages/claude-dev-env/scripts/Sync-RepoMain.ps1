@@ -314,8 +314,8 @@ function Get-CopiedCommit {
       counts as copied when git reports it changed or untracked and its content
       equals the version one of those commits gave it. Files still waiting for
       their copy and files that match no commit never hold the answer back.
-      Commits on the first-parent line come first, and the other commits count
-      when none of those match, because a merge can move old tips off that line.
+      Only commits on the first-parent line count, so a draft commit of a merged
+      branch is never adopted.
     #>
     param(
         [Parameter(Mandatory)]
@@ -333,53 +333,51 @@ function Get-CopiedCommit {
         return
     }
 
-    foreach ($walkArguments in @('--first-parent'), @()) {
-        $historyOutput = Invoke-GitOrExit -Arguments (@('log') + $walkArguments + @('--topo-order', '--ancestry-path', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=commit %H', "$LocalTip..$RemoteRef")) `
-            -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
-        $allCommits = [System.Collections.Generic.List[string]]::new()
-        $firstCommitByVersion = [System.Collections.Generic.Dictionary[string, int]]::new()
-        $allCandidatePaths = [System.Collections.Generic.HashSet[string]]::new()
-        $newBlob = $null
-        foreach ($token in $historyOutput -split "`0") {
-            if ($newBlob) {
-                if ($allLocalPaths.Contains($token)) {
-                    [void]$allCandidatePaths.Add($token)
-                    [void]$firstCommitByVersion.TryAdd("$newBlob $token", $allCommits.Count - 1)
-                }
-                $newBlob = $null
+    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=commit %H', "$LocalTip..$RemoteRef") `
+        -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
+    $allCommits = [System.Collections.Generic.List[string]]::new()
+    $firstCommitByVersion = [System.Collections.Generic.Dictionary[string, int]]::new()
+    $allCandidatePaths = [System.Collections.Generic.HashSet[string]]::new()
+    $newBlob = $null
+    foreach ($token in $historyOutput -split "`0") {
+        if ($newBlob) {
+            if ($allLocalPaths.Contains($token)) {
+                [void]$allCandidatePaths.Add($token)
+                [void]$firstCommitByVersion.TryAdd("$newBlob $token", $allCommits.Count - 1)
             }
-            elseif ($token -match '^\s*commit ([0-9a-f]+)\s*$') {
-                $allCommits.Add($Matches[1])
-            }
-            elseif ($token -match '^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) \w+$') {
-                $newBlob = $Matches[1]
-            }
+            $newBlob = $null
         }
+        elseif ($token -match '^\s*commit ([0-9a-f]+)\s*$') {
+            $allCommits.Add($Matches[1])
+        }
+        elseif ($token -match '^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) \w+$') {
+            $newBlob = $Matches[1]
+        }
+    }
 
-        $allPresentPaths = @($allCandidatePaths | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
-        $diskBlobByPath = [System.Collections.Generic.Dictionary[string, string]]::new()
-        if ($allPresentPaths.Count -gt 0) {
-            $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
-            if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
-                Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
-                exit 1
-            }
-            for ($index = 0; $index -lt $allPresentPaths.Count; $index++) {
-                $diskBlobByPath[$allPresentPaths[$index]] = $allDiskBlobs[$index]
-            }
+    $allPresentPaths = @($allCandidatePaths | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
+    $diskBlobByPath = [System.Collections.Generic.Dictionary[string, string]]::new()
+    if ($allPresentPaths.Count -gt 0) {
+        $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
+            Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
+            exit 1
         }
+        for ($index = 0; $index -lt $allPresentPaths.Count; $index++) {
+            $diskBlobByPath[$allPresentPaths[$index]] = $allDiskBlobs[$index]
+        }
+    }
 
-        $newestCopied = -1
-        foreach ($path in $allCandidatePaths) {
-            $diskBlob = if ($diskBlobByPath.ContainsKey($path)) { $diskBlobByPath[$path] } else { '0' * $LocalTip.Length }
-            $commitIndex = 0
-            if ($firstCommitByVersion.TryGetValue("$diskBlob $path", [ref]$commitIndex)) {
-                $newestCopied = [Math]::Max($newestCopied, $commitIndex)
-            }
+    $newestCopied = -1
+    foreach ($path in $allCandidatePaths) {
+        $diskBlob = if ($diskBlobByPath.ContainsKey($path)) { $diskBlobByPath[$path] } else { '0' * $LocalTip.Length }
+        $commitIndex = 0
+        if ($firstCommitByVersion.TryGetValue("$diskBlob $path", [ref]$commitIndex)) {
+            $newestCopied = [Math]::Max($newestCopied, $commitIndex)
         }
-        if ($newestCopied -ge 0) {
-            return $allCommits[$newestCopied]
-        }
+    }
+    if ($newestCopied -ge 0) {
+        return $allCommits[$newestCopied]
     }
 }
 
