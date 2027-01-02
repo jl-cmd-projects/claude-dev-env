@@ -587,17 +587,8 @@ def test_head_revision_should_start_without_a_console_window(
 def test_changed_lines_handles_identical_insert_delete_and_middle_edits() -> None:
     base_lines = [f"line_{each_index}" for each_index in range(1, 21)]
     base_text = "\n".join(base_lines) + "\n"
-
+    edited_lines = [*base_lines[:4], "line_5_changed", *base_lines[5:14], "line_15_changed", *base_lines[15:]]
     assert selection_module._changed_lines(base_text, base_text) == frozenset()
-
-    prepended_text = "new_header_1\nnew_header_2\n" + base_text
-    assert selection_module._changed_lines(base_text, prepended_text) == frozenset({1, 2})
-
-    deleted_text = "\n".join(base_lines[:5] + base_lines[10:]) + "\n"
-    assert selection_module._changed_lines(base_text, deleted_text) == frozenset()
-
-    edited_lines = list(base_lines)
-    edited_lines[4] = "line_5_changed"
-    edited_lines[14] = "line_15_changed"
-    edited_text = "\n".join(edited_lines) + "\n"
-    assert selection_module._changed_lines(base_text, edited_text) == frozenset({5, 15})
+    assert selection_module._changed_lines(base_text, "h1\nh2\n" + base_text) == frozenset({1, 2})
+    assert selection_module._changed_lines(base_text, "\n".join(base_lines[:5] + base_lines[10:]) + "\n") == frozenset()
+    assert selection_module._changed_lines(base_text, "\n".join(edited_lines) + "\n") == frozenset({5, 15})

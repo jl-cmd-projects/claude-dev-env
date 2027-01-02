@@ -392,24 +392,17 @@ def _normalize_document_set(repository_root: Path, document_set: DocumentSet) ->
     )
 
 
-def _trim_matching_edges(all_prior: list[str], all_current: list[str]) -> tuple[int, int, int]:
-    prefix, limit = 0, min(len(all_prior), len(all_current))
-    while prefix < limit and all_prior[prefix] == all_current[prefix]:
-        prefix += 1
-    prior_end, current_end = len(all_prior), len(all_current)
-    while prior_end > prefix and current_end > prefix and all_prior[prior_end - 1] == all_current[current_end - 1]:
-        prior_end -= 1
-        current_end -= 1
-    return prefix, prior_end, current_end
-
-
 def _changed_lines(prior_text: str | None, current_text: str) -> frozenset[int] | None:
     if prior_text is None:
         return frozenset(range(constants.NEW_DOCUMENT_ORIGIN_LINE, len(current_text.splitlines()) + 1))
     if prior_text == current_text:
         return frozenset()
     all_prior, all_current = prior_text.splitlines(), current_text.splitlines()
-    prefix, prior_end, current_end = _trim_matching_edges(all_prior, all_current)
+    prefix, prior_end, current_end = 0, len(all_prior), len(all_current)
+    while prefix < prior_end and prefix < current_end and all_prior[prefix] == all_current[prefix]:
+        prefix += 1
+    while prior_end > prefix and current_end > prefix and all_prior[prior_end - 1] == all_current[current_end - 1]:
+        prior_end, current_end = prior_end - 1, current_end - 1
     if prior_end == prefix:
         return frozenset(range(prefix + 1, current_end + 1))
     if current_end == prefix:

@@ -502,6 +502,7 @@ def _post_edit_suite_referenced_identifiers(
     suite_directory: Path,
     written_test_path: Path,
     written_test_content: str,
+    all_required_names: frozenset[str] | None = None,
 ) -> set[str]:
     """Return suite identifiers, reading the written test's post-edit content.
 
@@ -514,15 +515,18 @@ def _post_edit_suite_referenced_identifiers(
         suite_directory: The directory holding the suite's test files.
         written_test_path: The resolved path of the test file being written.
         written_test_content: The post-edit text of the written test file.
+        all_required_names: Optional names that allow early exit once covered.
 
     Returns:
         The union of referenced identifiers across the post-edit suite.
     """
+    all_referenced_identifiers = _collect_referenced_identifiers(written_test_content)
+    if all_required_names and all_required_names <= all_referenced_identifiers:
+        return all_referenced_identifiers
     all_test_file_paths: list[Path] = []
     for each_glob in ALL_TEST_FILENAME_GLOBS:
         all_test_file_paths.extend(sorted(suite_directory.glob(each_glob)))
     written_path_key = os.path.normcase(str(written_test_path))
-    all_referenced_identifiers = _collect_referenced_identifiers(written_test_content)
     for each_test_file_path in all_test_file_paths[:MAX_TEST_FILES_SCANNED]:
         if os.path.normcase(str(each_test_file_path.resolve())) == written_path_key:
             continue
@@ -531,6 +535,8 @@ def _post_edit_suite_referenced_identifiers(
         except (OSError, UnicodeDecodeError):
             continue
         all_referenced_identifiers |= _collect_referenced_identifiers(test_source)
+        if all_required_names and all_required_names <= all_referenced_identifiers:
+            return all_referenced_identifiers
     return all_referenced_identifiers
 
 
@@ -595,9 +601,12 @@ def check_test_file_omits_module_public_function(
     all_public_definitions = _public_function_definitions(production_tree)
     if not all_public_definitions:
         return []
+    all_public_names = frozenset(each_name for each_name, _ in all_public_definitions)
     all_referenced_identifiers = _post_edit_suite_referenced_identifiers(
-        test_path.parent, test_path, content
+        test_path.parent, test_path, content, all_public_names
     )
+    if all_public_names <= all_referenced_identifiers:
+        return []
     covered_function_count = sum(
         1
         for each_name, _each_line in all_public_definitions

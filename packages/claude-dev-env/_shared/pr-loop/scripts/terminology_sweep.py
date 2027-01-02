@@ -762,22 +762,30 @@ def _identifier_names_on_added_code_lines(diff_text: str) -> frozenset[str]:
     return frozenset(all_names)
 
 
-def _base_tree_grep_command(
-    all_sorted_names: list[str], tree_revision: str
-) -> tuple[tuple[str, ...], str | None]:
-    if len(all_sorted_names) == 1:
-        return (*ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX, all_sorted_names[0], tree_revision), None
-    return (*ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX, tree_revision), "\n".join(all_sorted_names) + "\n"
-
-
-def _matched_base_tree_names(
-    grep_process: subprocess.CompletedProcess[str],
-    all_sorted_names: list[str],
-    all_names: frozenset[str],
+def _query_base_tree_names(
+    repository_root: Path, all_names: frozenset[str], tree_revision: str, *, is_strict: bool
 ) -> frozenset[str]:
-    if len(all_sorted_names) == 1:
-        return frozenset(all_sorted_names)
-    return frozenset(grep_process.stdout.splitlines()) & all_names
+    if not all_names:
+        return frozenset()
+    all_sorted_names = sorted(all_names)
+    is_single = len(all_sorted_names) == 1
+    all_arguments = (
+        (*ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX, all_sorted_names[0], tree_revision)
+        if is_single
+        else (*ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX, tree_revision)
+    )
+    stdin_text = None if is_single else "\n".join(all_sorted_names) + "\n"
+    try:
+        grep_process = _run_strict_git(repository_root, all_arguments, stdin_text)
+    except RuntimeError:
+        if is_strict:
+            raise
+        return frozenset()
+    if grep_process.returncode == 0:
+        return frozenset(all_sorted_names) if is_single else frozenset(grep_process.stdout.splitlines()) & all_names
+    if is_strict and grep_process.returncode != GIT_NO_MATCH_EXIT_CODE:
+        _raise_for_git_failure(grep_process, GIT_GREP_OPERATION_TEMPLATE.format(identifier=all_sorted_names[0]))
+    return frozenset()
 
 
 def _base_tree_names(
@@ -786,17 +794,7 @@ def _base_tree_names(
     tree_revision: str,
 ) -> frozenset[str]:
     """Return the names the comparison tree already contains."""
-    if not all_names:
-        return frozenset()
-    all_sorted_names = sorted(all_names)
-    all_arguments, stdin_text = _base_tree_grep_command(all_sorted_names, tree_revision)
-    try:
-        grep_process = _run_strict_git(repository_root, all_arguments, stdin_text)
-    except RuntimeError:
-        return frozenset()
-    if grep_process.returncode != 0:
-        return frozenset()
-    return _matched_base_tree_names(grep_process, all_sorted_names, all_names)
+    return _query_base_tree_names(repository_root, all_names, tree_revision, is_strict=False)
 
 
 def _run_strict_git(
@@ -841,19 +839,7 @@ def _strict_base_tree_names(
     all_names: frozenset[str],
     tree_revision: str,
 ) -> frozenset[str]:
-    if not all_names:
-        return frozenset()
-    all_sorted_names = sorted(all_names)
-    all_arguments, stdin_text = _base_tree_grep_command(all_sorted_names, tree_revision)
-    grep_process = _run_strict_git(repository_root, all_arguments, stdin_text)
-    if grep_process.returncode == 0:
-        return _matched_base_tree_names(grep_process, all_sorted_names, all_names)
-    if grep_process.returncode == GIT_NO_MATCH_EXIT_CODE:
-        return frozenset()
-    _raise_for_git_failure(
-        grep_process, GIT_GREP_OPERATION_TEMPLATE.format(identifier=all_sorted_names[0])
-    )
-    return frozenset()
+    return _query_base_tree_names(repository_root, all_names, tree_revision, is_strict=True)
 
 
 def _with_diff_pathspecs(

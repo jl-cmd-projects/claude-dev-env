@@ -18,7 +18,7 @@ if str(_SCRIPTS_DIRECTORY) not in sys.path:
 
 from policy_lint import ReportFormat, SelectionRunFatal, Severity, lint_changed_files, render_report
 
-_CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+_CLEAN_ENV = {each_key: each_val for each_key, each_val in os.environ.items() if not each_key.upper().startswith("GIT_")}
 
 
 def _run_git(repo: Path, *args: str) -> None:
@@ -50,17 +50,19 @@ def workspace_repo() -> Iterator[Path]:
         yield repo
 
 
-def test_public_entry_reports_all_finding_classes_on_base_changes(workspace_repo: Path) -> None:
+def test_public_entry_reports_all_finding_classes_scopes_and_validates(workspace_repo: Path) -> None:
     sum_body = "    total = 0\n    for each_value in all_values:\n        total += each_value\n    return total\n"
     _write_files(workspace_repo, {
-        "pkg/sibling.py": f'"""Sibling."""\n\n\ndef compute_total(all_values: list[int]) -> int:\n    """Sum."""\n{sum_body}',
-        "pkg/test_sibling.py": '"""Test."""\n\nfrom pkg.sibling import compute_total\n\n\ndef test_compute_total() -> None:\n    assert compute_total([1, 2]) == 3\n',
-        "pkg/worker.py": '"""Worker."""\n\n\ndef run_worker(count: int) -> int:\n    """Return count."""\n    return count\n',
-        "pkg/test_worker.py": '"""Test."""\n\nfrom pkg.worker import run_worker\n\n\ndef test_run_worker() -> None:\n    assert run_worker(1) == 1\n',
+        "pkg/sibling.py": f'"""Sibling."""\n\n\ndef compute_total(all_values: list[int]) -> int:\n{sum_body}',
+        "pkg/test_sibling.py": 'from pkg.sibling import compute_total\n\n\ndef test_compute_total() -> None:\n    assert compute_total([1, 2]) == 3\n',
+        "pkg/worker.py": '"""Worker."""\n\n\ndef run_worker(count: int) -> int:\n    return count\n',
+        "pkg/test_worker.py": 'from pkg.worker import run_worker\n\n\ndef test_run_worker() -> None:\n    assert run_worker(1) == 1\n',
+        "pkg/clean.py": '"""Clean."""\n\n\ndef keep() -> int:\n    return 1\n',
     }, "initial commit")
     _run_git(workspace_repo, "checkout", "--quiet", "-b", "feature")
     _write_files(workspace_repo, {
-        "pkg/worker.py": f'"""Worker."""\n\n\ndef run_worker(count: int) -> int:\n    """Return count."""\n    return count\n\n\ndef copied_total(all_values: list[int]) -> int:\n    """Copy."""\n{sum_body}\n\ndef premium_request_quota(limit: int) -> int:\n    """Uncovered."""\n    return limit\n',
+        "pkg/clean.py": '"""Clean."""\n\n\ndef keep() -> int:\n    return 2\n',
+        "pkg/worker.py": f'"""Worker."""\n\n\ndef run_worker(count: int) -> int:\n    return count\n\n\ndef copied_total(all_values: list[int]) -> int:\n{sum_body}\n\ndef premium_request_quota(limit: int) -> int:\n    return limit\n',
         "docs/notes.md": "The premium-request-budget setting limits calls.\n",
     }, "feature changes")
 
@@ -69,31 +71,22 @@ def test_public_entry_reports_all_finding_classes_on_base_changes(workspace_repo
     assert {"code-rules", "terminology-sweep"} <= {each.rule_id for each in report.diagnostics}
     assert "code-rules/paired-test-missing-function" in {each.check_id for each in report.diagnostics}
     assert any("duplicates sibling.py::compute_total" in each.message for each in report.diagnostics)
-    cli_result = _run_cli(workspace_repo, "--base", "main", "--format", "json")
-    assert cli_result.returncode == report.exit_code and json.loads(cli_result.stdout) == json.loads(render_report(report, ReportFormat.JSON))
+    cli_base = _run_cli(workspace_repo, "--base", "main", "--format", "json")
+    assert cli_base.returncode == report.exit_code and json.loads(cli_base.stdout) == json.loads(render_report(report, ReportFormat.JSON))
 
-
-def test_public_entry_scopes_paths_checks_files_and_validates_inputs(workspace_repo: Path) -> None:
-    _write_files(workspace_repo, {"pkg/clean.py": '"""Clean."""\n\n\ndef keep() -> int:\n    return 1\n', "pkg/other.py": '"""Other."""\n\n\ndef other() -> int:\n    return 1\n'}, "base")
-    _run_git(workspace_repo, "checkout", "--quiet", "-b", "feature")
-    _write_files(workspace_repo, {
-        "pkg/clean.py": '"""Clean."""\n\n\ndef keep() -> int:\n    return 2\n',
-        "pkg/other.py": '"""Other."""\n\n\ndef other() -> int:\n    try:\n        return 2\n    except:\n        return 0\n',
-        "docs/other.md": "The other-policy-budget value changed.\n",
-    })
     scoped = lint_changed_files(workspace_repo, ["pkg/clean.py"], base_revision="main")
-    assert scoped.failed_rules == () and [p.as_posix() for p in scoped.checked_documents] == ["pkg/clean.py"] and all(d.severity is not Severity.ERROR for d in scoped.diagnostics)
+    assert scoped.failed_rules == () and [each_path.as_posix() for each_path in scoped.checked_documents] == ["pkg/clean.py"] and all(each.severity is not Severity.ERROR for each in scoped.diagnostics)
     empty = lint_changed_files(workspace_repo, [], base_revision="main")
     assert empty.checked_documents == () and empty.diagnostics == () and empty.exit_code == 0
 
-    _run_git(workspace_repo, "add", "-A")
+    _write_files(workspace_repo, {"pkg/other.py": '"""Other."""\n\n\ndef other() -> int:\n    try:\n        return 2\n    except:\n        return 0\n'})
+    _run_git(workspace_repo, "add", "pkg/other.py")
     staged = lint_changed_files(workspace_repo, ["pkg/other.py"], is_staged=True)
-    assert staged.exit_code == 1 and [p.as_posix() for p in staged.checked_documents] == ["pkg/other.py"] and any(d.rule_id == "code-rules" and "except" in d.message.lower() for d in staged.diagnostics)
+    assert staged.exit_code == 1 and [each_path.as_posix() for each_path in staged.checked_documents] == ["pkg/other.py"] and any(each.rule_id == "code-rules" and "except" in each.message.lower() for each in staged.diagnostics)
     cli_staged = _run_cli(workspace_repo, "--staged", "--paths", "pkg/other.py", "--format", "json")
     assert cli_staged.returncode == 1 and json.loads(cli_staged.stdout) == json.loads(render_report(staged, ReportFormat.JSON))
+    assert lint_changed_files(workspace_repo, ["pkg/other.py"]).exit_code == 1
 
-    explicit = lint_changed_files(workspace_repo, ["pkg/other.py"])
-    assert explicit.exit_code == 1 and any(d.rule_id == "code-rules" for d in explicit.diagnostics)
     with pytest.raises(ValueError, match="not both"):
         lint_changed_files(workspace_repo, base_revision="main", is_staged=True)
     with pytest.raises(ValueError, match="Provide"):

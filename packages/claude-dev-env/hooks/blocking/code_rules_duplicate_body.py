@@ -51,8 +51,8 @@ folders; within one skill the blocking check above already covers the copy.
 """
 
 import ast
-import copy
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -232,9 +232,6 @@ def _is_comparable_sibling(sibling_path: Path, written_file_name: str) -> bool:
     return not is_test_file(sibling_path.name)
 
 
-from functools import lru_cache
-
-
 @lru_cache(maxsize=512)
 def _cached_sibling_file_signatures(
     sibling_path: Path, mtime_ns: int, size: int
@@ -373,52 +370,19 @@ def check_duplicate_function_body_across_files(
     )
 
 
-class _StringConstantCanonicalizer(ast.NodeTransformer):
-    """Rewrite every string-literal constant to one placeholder.
-
-    Two copied blocks most often differ only in a message string — a logging or
-    error suffix the author tweaked while leaving the call, selector, and control
-    structure identical. Canonicalizing string constants before dumping lets such
-    blocks collide while a different call target, selector, or numeric constant
-    still keeps two blocks distinct. Non-string constants (numbers, ``None``,
-    booleans) are left untouched so a genuine value difference stays visible.
-    """
-
-    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
-        """Replace a string-valued constant with a fixed placeholder string.
-
-        Args:
-            node: The constant node under transformation.
-
-        Returns:
-            A placeholder constant for a string value, or the node unchanged for
-            any non-string constant.
-        """
-        if isinstance(node.value, str):
-            return ast.copy_location(ast.Constant(value=""), node)
-        return node
-
-
-def _normalized_statement_dump(statement: ast.stmt) -> str:
-    """Return the normalized AST dump of one statement.
-
-    Canonicalizes every string-literal constant to one placeholder before
-    dumping, so two statements that differ only in a message string still produce
-    the same dump. The call structure, selectors, exception handlers, and numeric
-    constants are preserved, so a genuine logic difference still keeps two
-    statements distinct.
-
-    Args:
-        statement: The statement node to fingerprint.
-
-    Returns:
-        The annotate-fields-suppressed AST dump of the statement after string
-        constants are canonicalized.
-    """
-    canonical_statement = _StringConstantCanonicalizer().visit(
-        copy.deepcopy(statement)
-    )
-    return ast.dump(canonical_statement, annotate_fields=False)
+def _normalized_statement_dump(statement: object) -> str:
+    """Return the normalized AST dump of one statement with string constants canonicalized."""
+    if isinstance(statement, ast.Constant):
+        return "Constant('')" if isinstance(statement.value, str) else f"Constant({statement.value!r})"
+    if isinstance(statement, ast.AST):
+        all_fields = ",".join(
+            _normalized_statement_dump(getattr(statement, each_field, None))
+            for each_field in statement._fields
+        )
+        return f"{type(statement).__name__}({all_fields})"
+    if isinstance(statement, list):
+        return f"[{','.join(_normalized_statement_dump(each_item) for each_item in statement)}]"
+    return repr(statement)
 
 
 def _memoized_statement_dump(
