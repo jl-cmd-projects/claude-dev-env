@@ -1,8 +1,0 @@
-{
-  "rule_id": "test-pairing",
-  "file_path": "antigravity/session-strip/bin/core-loader.mjs",
-  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
-  "check_id": "test-pairing",
-  "severity": "smell",
-  "origin_commit": "15f9c9a09dd17ab83afbfb239baff3a10bc3e0e9"
-}
