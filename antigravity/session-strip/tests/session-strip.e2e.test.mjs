@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -151,6 +151,20 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
 
     const checked = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--check', '--no-live'], { encoding: 'utf8' }))
     assert.equal(checked.ok, true)
+
+    const dataDir = join(pluginsRoot, 'data')
+    const toolCall = { id: 'c-1', name: 'run_command', args: { CommandLine: 'ls src', toolSummary: 'List the sources' } }
+    execFileSync(process.execPath, [join(targetDir, 'bin', 'lifecycle-hook.mjs'), '--event', 'PreToolUse', `--data-dir=${dataDir}`], {
+      input: JSON.stringify({ conversationId: 'installed', toolCall }),
+      env: { ...process.env, SESSION_STRIP_REPO_ROOT: join(pluginsRoot, 'no-checkout-here') },
+    })
+    const saved = JSON.parse(readFileSync(join(dataDir, 'sessions', 'installed.json'), 'utf8'))
+    assert.equal(saved.journal.actions[0].label, 'List the sources', 'the installed hook must run on its built core, without the TypeScript source')
+
+    writeFileSync(join(targetDir, 'core', 'strip.mjs'), 'export {}\n', 'utf8')
+    const stale = spawnSync(process.execPath, [installPath, `--target=${targetDir}`, '--check', '--no-live'], { encoding: 'utf8' })
+    assert.equal(stale.status, 1)
+    assert.match(stale.stderr, /core\/strip\.mjs .* does not match/)
 
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)

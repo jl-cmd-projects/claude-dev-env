@@ -1,7 +1,8 @@
 """Check the eval root's CI wiring.
 
 The required Root suite job runs the eval suite on parallel workers, then both
-table checks, and a change under the eval root alone starts that job.
+table checks. That step runs only when a file the suite reads changes: the eval
+root, the account broker's files, or the settings files the tests open.
 """
 
 from __future__ import annotations
@@ -11,12 +12,17 @@ import shlex
 from itertools import pairwise
 from pathlib import Path
 
+import pytest
 import yaml
+
+from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
 
 EVAL_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
+BROKER_PACKAGE_PREFIX = "packages/claude-dev-env/"
+ALL_SETTINGS_FILES_THE_TESTS_OPEN = ("pytest.ini", ".gitignore", ".github/workflows/ci-tests.yml")
 TABLE_STEP_NAME = "Token reduction results table"
 REQUIRED_JOB_KEY = "python-root"
 REQUIRED_JOB_NAME = "Root suite (ubuntu)"
@@ -63,14 +69,52 @@ def _asks_for_parallel_workers(all_words: list[str]) -> bool:
     return has_split_spelling or has_joined_spelling
 
 
-def test_root_suite_filter_matches_a_records_only_change() -> None:
+def _path_filter(filter_name: str) -> list[str]:
     filter_step = next(
         each_step
         for each_step in _workflow()["jobs"]["changes"]["steps"]
         if each_step.get("id") == "filter"
     )
-    all_filters = yaml.safe_load(filter_step["with"]["filters"])
-    assert EVAL_ROOT_PATTERN in all_filters["root_suite"]
+    return yaml.safe_load(filter_step["with"]["filters"])[filter_name]
+
+
+def _is_matched(changed_path: str, all_patterns: list[str]) -> bool:
+    return any(
+        changed_path == each_pattern
+        or (each_pattern.endswith("/**") and changed_path.startswith(each_pattern.removesuffix("**")))
+        for each_pattern in all_patterns
+    )
+
+
+@pytest.mark.parametrize("filter_name", ["root_suite", "token_reduction"])
+def test_job_and_step_filters_match_a_records_only_change(filter_name: str) -> None:
+    assert EVAL_ROOT_PATTERN in _path_filter(filter_name)
+
+
+@pytest.mark.parametrize(
+    "changed_path",
+    [
+        *(BROKER_PACKAGE_PREFIX + each_path for each_path in ALL_BROKER_DIGEST_PATHS),
+        *ALL_SETTINGS_FILES_THE_TESTS_OPEN,
+    ],
+)
+def test_step_filter_matches_every_outside_file_the_suite_reads(changed_path: str) -> None:
+    assert _is_matched(changed_path, _path_filter("token_reduction"))
+
+
+def test_step_filter_skips_python_the_suite_never_reads() -> None:
+    assert not _is_matched(
+        BROKER_PACKAGE_PREFIX + "scripts/repository_policy.py", _path_filter("token_reduction")
+    )
+
+
+def test_table_step_skips_only_when_its_own_filter_says_no() -> None:
+    all_jobs = _workflow()["jobs"]
+    assert all_jobs["changes"]["outputs"]["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
+    assert _table_step()["if"] == (
+        "(github.event_name != 'pull_request' && github.event_name != 'merge_group')"
+        " || needs.changes.outputs.token_reduction != 'false'"
+    )
 
 
 def test_table_step_runs_compare_check_after_build_check() -> None:

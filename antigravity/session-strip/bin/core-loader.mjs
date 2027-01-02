@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -44,37 +44,35 @@ export function resolveRepoRoot(explicitRoot, startDir = import.meta.dirname) {
   return resolve(pluginRoot, '..', '..')
 }
 
+const CORE_MODULES = ['strip', 'journal', 'steps', 'moves', 'drill', 'ribbon', 'view', 'calls', 'redact', 'plain', 'text']
+const LOCAL_IMPORT = /from '\.\/([\w-]+)(?:\.ts)?'/g
+
+const sourceDir = repoRoot => resolve(repoRoot, 'packages', 'session-strip', 'hooks')
+
+export function buildCoreFiles(repoRoot) {
+  const files = new Map()
+  const waiting = [...CORE_MODULES]
+  for (const name of waiting) {
+    const source = readFileSync(join(sourceDir(repoRoot), `${name}.ts`), 'utf8')
+    const script = stripTypeScriptTypes(source).replace(LOCAL_IMPORT, (_, imported) => {
+      if (!waiting.includes(imported)) waiting.push(imported)
+      return `from './${imported}.mjs'`
+    })
+    files.set(`${name}.mjs`, script)
+  }
+  return files
+}
+
 export async function loadSessionStripCore(explicitRoot) {
   const repoRoot = resolveRepoRoot(explicitRoot)
   if (cache.has(repoRoot)) return cache.get(repoRoot)
-  ensureTsHooks()
-  const hooksDir = resolve(repoRoot, 'packages', 'session-strip', 'hooks')
-  const load = file => import(pathToFileURL(join(hooksDir, file)).href)
-  const promise = Promise.all([
-    load('strip.ts'),
-    load('journal.ts'),
-    load('steps.ts'),
-    load('moves.ts'),
-    load('drill.ts'),
-    load('ribbon.ts'),
-    load('view.ts'),
-    load('calls.ts'),
-    load('redact.ts'),
-    load('plain.ts'),
-    load('text.ts'),
-  ]).then(([strip, journal, steps, moves, drill, ribbon, view, calls, redact, plain, text]) => ({
+  const builtDir = resolve(import.meta.dirname, '..', 'core')
+  const isBuilt = existsSync(builtDir)
+  if (!isBuilt) ensureTsHooks()
+  const load = name => import(pathToFileURL(isBuilt ? join(builtDir, `${name}.mjs`) : join(sourceDir(repoRoot), `${name}.ts`)).href)
+  const promise = Promise.all(CORE_MODULES.map(load)).then(modules => ({
     repoRoot,
-    strip,
-    journal,
-    steps,
-    moves,
-    drill,
-    ribbon,
-    view,
-    calls,
-    redact,
-    plain,
-    text,
+    ...Object.fromEntries(CORE_MODULES.map((name, index) => [name, modules[index]])),
   }))
   cache.set(repoRoot, promise)
   return promise

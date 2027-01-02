@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { buildCoreFiles } from './bin/core-loader.mjs'
 
 const FILES = [
   'plugin.json',
@@ -45,6 +46,10 @@ function copyBundle() {
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
   for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
+  const coreDir = join(targetDir, 'core')
+  rmSync(coreDir, { recursive: true, force: true })
+  mkdirSync(coreDir)
+  for (const [name, script] of buildCoreFiles(repoRoot)) writeFileSync(join(coreDir, name), script, 'utf8')
   const mcp = JSON.parse(readFileSync(join(srcDir, 'mcp_config.json'), 'utf8'))
   mcp.mcpServers.strip.args = [
     ...mcp.mcpServers.strip.args.filter(a => !a.startsWith('--repo-root=')),
@@ -89,6 +94,10 @@ if (checkOnly) {
   if (initial.isSymbolicLink()) fail(`${targetDir} is a symlink. Re-run the plugin installer to copy a directory.`)
   for (const rel of [...FILES, 'mcp_config.json']) {
     if (!existsSync(join(targetDir, rel))) fail(`missing ${rel} in ${targetDir}`)
+  }
+  for (const [name, script] of buildCoreFiles(repoRoot)) {
+    const file = join(targetDir, 'core', name)
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== script) fail(`core/${name} in ${targetDir} does not match ${repoRoot}. Re-run the plugin installer.`)
   }
   const live = await checkLiveServer()
   if (live.checked && !live.loaded) fail(`Antigravity GetAllPlugins did not load session-strip (session-strip_strip). Saw: ${live.plugins.join(', ')}`)
