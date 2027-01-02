@@ -122,7 +122,14 @@ def _cut_sync_at_its_stash(mirror_path: Path, *switches: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "lock_name", ["index.lock", "refs/heads/main.lock", "refs/remotes/origin/main.lock"]
+    "lock_name",
+    [
+        "index.lock",
+        "refs/heads/main.lock",
+        "refs/remotes/origin/main.lock",
+        "refs/stash.lock",
+        "refs/mirror-move/unfinished.lock",
+    ],
 )
 def test_should_sync_past_an_old_lock_and_respect_a_fresh_one(
     tmp_path: Path, lock_name: str
@@ -130,7 +137,10 @@ def test_should_sync_past_an_old_lock_and_respect_a_fresh_one(
     mirror_path, author_path = _mirror_and_author(tmp_path)
     remote_tip = _commit_tree(author_path, {"kept.txt": "remote\n"})
     _git(author_path, "push", "-q", "origin", "main")
+    _git(mirror_path, "switch", "-q", "--detach")
+    (mirror_path / "kept.txt").write_text("edited here\n", encoding="utf-8")
     lock_path = mirror_path / ".git" / lock_name
+    lock_path.parent.mkdir(exist_ok=True)
     lock_path.write_text("", encoding="utf-8")
 
     assert _run_sync(mirror_path, "-StashDirty") == _FAILURE_EXIT_CODE

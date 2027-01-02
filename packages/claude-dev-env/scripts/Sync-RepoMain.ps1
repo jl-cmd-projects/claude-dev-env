@@ -566,7 +566,7 @@ function Move-LeftoverGitLock {
     #>
     $gitFolder = Invoke-GitOrExit -Arguments @('rev-parse', '--absolute-git-dir') `
         -FailureMessage 'cannot find the git folder' -FailureExitCode 2
-    $allRefLockPaths = @("refs/heads/$Branch.lock", "refs/remotes/$Remote/$Branch.lock") | ForEach-Object { Join-Path $gitFolder $_ }
+    $allRefLockPaths = @("refs/heads/$Branch.lock", "refs/remotes/$Remote/$Branch.lock", "refs/stash.lock", "$($script:unfinishedMoveRef).lock") | ForEach-Object { Join-Path $gitFolder $_ }
     $allLocks = @(Get-ChildItem -LiteralPath $gitFolder -Filter '*.lock' -File -Force) +
         @(Get-Item -LiteralPath $allRefLockPaths -Force -ErrorAction SilentlyContinue)
     foreach ($leftoverLock in $allLocks | Where-Object { $_.LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-1) }) {
