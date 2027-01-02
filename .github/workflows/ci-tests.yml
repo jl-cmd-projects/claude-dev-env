@@ -37,6 +37,7 @@ jobs:
     outputs:
       package_suite: ${{ steps.filter.outputs.package_suite }}
       root_suite: ${{ steps.filter.outputs.root_suite }}
+      token_reduction: ${{ steps.filter.outputs.token_reduction }}
       javascript: ${{ steps.filter.outputs.javascript }}
       visual_plan: ${{ steps.filter.outputs.visual_plan }}
       session_strip: ${{ steps.filter.outputs.session_strip }}
@@ -59,7 +60,26 @@ jobs:
               - 'tests/**'
               - '.github/workflows/ci-tests.yml'
               - '.github/ci/**'
+            token_reduction: &token_reduction
+              - '.claude/hillclimb/token-reduction/**'
+              - '.claude/hillclimb/features-start-with-an-eval/session_eval_support/**'
+              - '.claude/hillclimb/rules-index/rules_eval_support/**'
+              - 'packages/claude-dev-env/_shared/process-tree/**'
+              - 'packages/claude-dev-env/_shared/unattended-adapter/**'
+              - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/**'
+              - 'packages/claude-dev-env/hooks/hooks_constants/**'
+              - 'packages/claude-dev-env/scripts/account_broker*.py'
+              - 'packages/claude-dev-env/scripts/cl*.py'
+              - 'packages/claude-dev-env/scripts/codex_*.py'
+              - 'packages/claude-dev-env/scripts/dev_env_scripts_constants/**'
+              - 'packages/claude-dev-env/scripts/shared_tree_paths.py'
+              - 'pytest.ini'
+              - '.gitignore'
+              - '.claude/.gitignore'
+              - '.claude/hillclimb/.gitignore'
+              - '.github/workflows/ci-tests.yml'
             root_suite:
+              - *token_reduction
               - '**/*.py'
               - 'pytest.ini'
               - 'pyproject.toml'
@@ -71,7 +91,6 @@ jobs:
               - '.github/workflows/**'
               - '.github/labels.yml'
               - '.cursor/BUGBOT.md'
-              - '.claude/hillclimb/token-reduction/**'
             javascript:
               - 'packages/claude-dev-env/**'
               - 'package.json'
@@ -81,6 +100,7 @@ jobs:
               - '.github/workflows/ci-tests.yml'
             session_strip:
               - 'packages/session-strip/**'
+              - 'antigravity/session-strip/**'
               - 'packages/lean-compaction/**'
               - 'packages/lean-start/**'
               - '.claude-plugin/marketplace.json'
@@ -225,6 +245,7 @@ jobs:
             "${deselect_args[@]}"
 
       - name: Token reduction results table
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.token_reduction != 'false'
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
@@ -313,7 +334,7 @@ jobs:
         working-directory: packages/session-strip
         run: |
           npm install --no-package-lock --workspaces=false
-          node --test tests/*.test.mjs
+          node --test tests/*.test.mjs ../../antigravity/session-strip/tests/*.test.mjs
 
       - name: Run the session-strip plugin tests
         run: |
@@ -439,15 +460,15 @@ jobs:
 
   committed-tree:
     name: Check the committed tree from the event merge base
-    needs: [changes, desktop-app]
+    needs: [changes, desktop-app, windows-semantics]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Refuse a mod that the desktop app did not prove
-        if: needs.desktop-app.result != 'success' && (needs.desktop-app.result != 'skipped' || needs.changes.outputs.desktop_app != 'false')
+      - name: Refuse a change that a needed job did not prove
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: |
-          echo "::error::The desktop-app job did not pass, or the changes job failed and it never ran. Read the log of each. If the app ran, open the desktop-app-windows artifact."
+          echo "::error::The changes, desktop-app or windows-semantics job did not pass. Read the log of each. If the app ran, open the desktop-app-windows artifact."
           exit 1
 
       - uses: actions/checkout@v5
@@ -502,7 +523,7 @@ jobs:
   windows-semantics:
     name: Windows-semantics micro-suite
     needs: changes
-    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false' || needs.changes.outputs.session_strip != 'false'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -536,6 +557,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "windows-semantics pytest exited $LASTEXITCODE"
           }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/claude-dev-env/go/go.mod
+          cache: false
+
+      - name: Verify native Git hooks and daemon tests on Windows
+        shell: bash
+        working-directory: packages/claude-dev-env
+        run: |
+          sh scripts/ci/build-native-hooks.sh --host
+          node --test bin/managed-native-hooks.test.mjs
+          node --test bin/cde-hooks-daemon.e2e.test.mjs
+          (cd go && go test -p 1 ./...)
+
+      - name: Run the Antigravity strip tests on Windows
+        shell: bash
+        run: node --test antigravity/session-strip/tests/*.test.mjs
 
   # P-21 / H: Node installer lifecycle on a clean Windows runner with isolated
   # HOME, USERPROFILE, and GIT_CONFIG_GLOBAL (the driver sandbox owns those).
@@ -579,20 +622,6 @@ jobs:
           TMP: ${{ runner.temp }}
           CI_TESTS_DISABLED: ${{ vars.CI_TESTS_DISABLED }}
         run: npm test
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: packages/claude-dev-env/go/go.mod
-          cache: false
-
-      - name: Verify native Git hooks and daemon tests on Windows
-        shell: bash
-        working-directory: packages/claude-dev-env
-        run: |
-          sh scripts/ci/build-native-hooks.sh --host
-          node --test bin/managed-native-hooks.test.mjs
-          node --test bin/cde-hooks-daemon.e2e.test.mjs
-          (cd go && go test -p 1 ./...)
 
       - name: Upload Windows lifecycle failure evidence
         if: failure()

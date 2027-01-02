@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
+import { setTimeout } from 'node:timers/promises'
 import { loadSessionStripCore } from '../bin/core-loader.mjs'
 import { handleLifecycleEvent } from '../bin/lifecycle-hook.mjs'
 
@@ -134,7 +136,7 @@ test('MCP server exposes SEP-1865 UI resource, persists interactive drill state 
   }
 })
 
-test('installer copies a directory, passes --check, leaves sibling plugins untouched, and cleanly uninstalls', () => {
+test('installer copies a directory, passes --check, leaves sibling plugins untouched, and cleanly uninstalls', async () => {
   const pluginsRoot = mkdtempSync(join(tmpdir(), 'ss-plugins-'))
   try {
     const siblingDir = join(pluginsRoot, 'mod-deck')
@@ -151,6 +153,47 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
 
     const checked = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--check', '--no-live'], { encoding: 'utf8' }))
     assert.equal(checked.ok, true)
+
+    const dataDir = join(pluginsRoot, 'data')
+    const input = JSON.stringify({ conversationId: 'installed', toolCall: { id: 'c-1', name: 'run_command', args: { CommandLine: 'ls src', toolSummary: 'List the sources' } } })
+    execFileSync(process.execPath, [join(targetDir, 'bin', 'lifecycle-hook.mjs'), '--event', 'PreToolUse', `--data-dir=${dataDir}`, `--repo-root=${join(pluginsRoot, 'no-checkout-here')}`], { input })
+    const saved = JSON.parse(readFileSync(join(dataDir, 'sessions', 'installed.json'), 'utf8'))
+    assert.equal(saved.journal.actions[0].label, 'List the sources', 'the installed hook must run on its built core, without the TypeScript source')
+
+    const runInstaller = (...extra) => spawnSync(process.execPath, [installPath, `--target=${targetDir}`, '--no-live', ...extra], { encoding: 'utf8' })
+    const coreState = () => [readdirSync(targetDir), readFileSync(join(targetDir, 'core.mjs'), 'utf8')]
+    const installed = coreState()
+    const brokenCheckout = join(pluginsRoot, 'broken-checkout')
+    const brokenHooks = join(brokenCheckout, 'packages', 'session-strip', 'hooks')
+    cpSync(join(pluginRoot, '..', '..', 'packages', 'session-strip', 'hooks'), brokenHooks, { recursive: true })
+    for (const journal of [null, '', 'enum Unstrippable { A }\n']) {
+      rmSync(join(brokenHooks, 'journal.ts'))
+      if (journal !== null) writeFileSync(join(brokenHooks, 'journal.ts'), journal)
+      const exits = [[], ['--check']].map(extra => runInstaller(`--repo-root=${brokenCheckout}`, ...extra).status)
+      assert.deepEqual(exits, [1, 1], `journal.ts as ${journal} must be refused`)
+      assert.deepEqual(coreState(), installed, `journal.ts as ${journal} must leave the working core active`)
+      writeFileSync(join(brokenHooks, 'journal.ts'), '')
+    }
+
+    writeFileSync(join(targetDir, 'core.mjs'), 'export {}\n', 'utf8')
+    assert.match(runInstaller('--check').stderr, /^FAIL: core\.mjs .* does not match/m)
+    const contestedRename = `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+      import { syncBuiltinESMExports } from 'node:module'
+      const rename = fs.renameSync
+      let calls = 0
+      fs.renameSync = (...paths) => {
+        if (calls++ === 0) throw Object.assign(new Error('a reader holds the file'), { code: 'EPERM' })
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30)
+        rename(...paths)
+      }
+      syncBuiltinESMExports()`)}`
+    const overlapping = Array.from({ length: 4 }, () => once(spawn(process.execPath, ['--import', contestedRename, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }), 'close'))
+    let active = 'export {}\n'
+    for (const deadline = Date.now() + 10_000; active === 'export {}\n' && Date.now() < deadline; await setTimeout(1)) active = readFileSync(join(targetDir, 'core.mjs'), 'utf8')
+    assert.equal(active, installed[1], 'the core must go from the earlier build to the whole new one, and never be missing')
+    assert.deepEqual((await Promise.all(overlapping)).map(([code]) => code), [0, 0, 0, 0], 'installs that overlap must all finish')
+    assert.deepEqual(coreState(), installed, 'overlapping installs must leave one whole build and nothing staged')
+    assert.equal(runInstaller('--check').status, 0)
 
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)

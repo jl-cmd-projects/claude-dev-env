@@ -3725,6 +3725,8 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.antigravitySessionStrip = antigravitySessionStrip;
         if (antigravitySessionStrip.installed) {
             console.log(`  \u2713 ${antigravitySessionStrip.targetDirectory} (Antigravity session-strip plugin)`);
+        } else if (antigravitySessionStrip.repositoryRoot) {
+            console.warn(`  ! Antigravity session-strip plugin installer failed: ${antigravitySessionStrip.failure}`);
         }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
