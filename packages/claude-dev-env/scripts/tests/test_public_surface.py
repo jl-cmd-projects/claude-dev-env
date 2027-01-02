@@ -6,7 +6,6 @@ import contextlib
 import itertools
 
 import pytest
-
 from policy_lint.public_surface import breaks_between
 
 _RECORD = "@dataclass(frozen=True)\nclass Row:\n x: int"
@@ -43,6 +42,13 @@ _FIELD_ADDED = ["Row.__init__ y is now required"]
 _MAIN = "p = ArgumentParser()"
 _REQUIRED_ON_GO = f'{_TWO}\na.add_argument("--x", required=True)'
 _REQUIRED_ON_BOTH = f'{_REQUIRED_ON_GO}\nb.add_argument("--x", required=True)'
+_CONSTANT = _ON_GO.replace('"go"', "GO")
+_PARENT_FLAG = 'c = ArgumentParser(add_help=False)\nc.add_argument("--x")'
+_IN_PARENT = f'{_PARENT_FLAG}\na = s.add_parser("go", parents=[c])'
+_ONE_HELPER = f"def _c(p):\n {_REQUIRED_FLAG}\n{_TWO}\n_c(a)\nb.{_FLAG[2:]}"
+_NEW_CONSTANT = f"{_CONSTANT}\nc = s.add_parser(NEW)\nc.{_REQUIRED_FLAG[2:]}"
+_ADDED_EXPORT = _EXPORT.replace("= [", "= []\n__all__ += [")
+_NEEDED = ["--x is now required"]
 _FLAG_RENAMED = ["--x is gone", "--z is now required"]
 _ALL_SIGNATURES = (
     *("", "x", "x=0", "x, y", "x, y=0", "x=0, y=0", "x, /", "z, /, x=0"),
@@ -110,6 +116,14 @@ _ALL_SIGNATURES = (
         ("def a(x, /, **y): ...", "def a(x, **y): ...", [_CLASH]),
         ("def a(y, x=0): ...", "def a(x=0, y=0): ...", _SWAPPED),
         (_EXPORT, "a()", ["a is gone"]),
+        (_ADDED_EXPORT, "a()", ["a is gone"]),
+        (
+            _ONE_HELPER,
+            _ONE_HELPER.replace(f"b.{_FLAG[2:]}", f"b.{_REQUIRED_FLAG[2:]}"),
+            _NEEDED,
+        ),
+        (f"{_REQUIRED_ON_GO}\nb.{_FLAG[2:]}", _HELPER_REQUIRED, _NEEDED),
+        (f"{_FLAG}\n{_REQUIRED_FLAG}", f"{_REQUIRED_FLAG}\n{_REQUIRED_FLAG}", _NEEDED),
         (_SETTER, _GETTER, ["A.b setter is gone"]),
         (_SETTER, _BARE, ["A.b is gone"]),
         ("def _a(x): ...", "", []),
@@ -138,6 +152,10 @@ _ALL_SIGNATURES = (
         (_IN_HELPER, _ON_BOTH, []),
         (_ON_BOTH, _IN_LOOP, []),
         (_ON_GO, _IN_GROUP, []),
+        (_ON_GO, _CONSTANT, []),
+        (_CONSTANT, _NEW_CONSTANT, []),
+        (_ON_GO, f"{_TWO}\n{_IN_PARENT}", []),
+        (_HELPER_REQUIRED, _REQUIRED_ON_BOTH, []),
         (_REQUIRED_FLAG, _ALIAS, []),
         ("def a(y, x=0): ...", "def a(y, x=0, *z): ...", []),
         ("def a(x, **y): ...", "def a(x, z=0, **y): ...", []),

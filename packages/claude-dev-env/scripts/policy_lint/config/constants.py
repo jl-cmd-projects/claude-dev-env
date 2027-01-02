@@ -253,6 +253,7 @@ ADD_PARSER_METHOD = "add_parser"
 ALL_COMMAND_LINE_METHODS = frozenset({"add_argument", ADD_PARSER_METHOD})
 REQUIRED_FLAG = "required=True"
 PARSER_CLASS = "ArgumentParser"
+NO_HELP = "add_help=False"
 UNREAD_FLAG = "a flag named by a constant"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"
