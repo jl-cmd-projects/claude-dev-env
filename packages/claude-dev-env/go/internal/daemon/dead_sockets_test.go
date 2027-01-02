@@ -30,6 +30,10 @@ func TestStartRemovesDeadSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer live.Close()
+	filePath := filepath.Join(stateDir, "cde-hooks.backup.sock")
+	if err := os.WriteFile(filePath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	srv := &Server{StateDir: stateDir}
 	if _, err := srv.Start(); err != nil {
 		t.Fatal(err)
@@ -40,5 +44,8 @@ func TestStartRemovesDeadSockets(t *testing.T) {
 	}
 	if _, err := os.Stat(livePath); err != nil {
 		t.Fatalf("the socket of a live server is gone: %v", err)
+	}
+	if _, err := os.Stat(filePath); err != nil {
+		t.Fatalf("a file that is not a socket is gone: %v", err)
 	}
 }

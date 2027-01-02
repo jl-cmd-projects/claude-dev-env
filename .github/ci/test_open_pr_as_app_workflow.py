@@ -38,6 +38,8 @@ def sent_body(tmp_path: Path, body: str) -> str:
             "PR_DRAFT": "false",
         },
         check=True,
+        capture_output=True,
+        text=True,
     )
     return (tmp_path / "pr-body.md").read_text(encoding="utf-8")
 
@@ -58,5 +60,6 @@ def test_should_drop_only_an_opening_line_that_names_the_personal_login(
 
 
 def test_should_refuse_a_body_that_holds_only_the_login_line(tmp_path: Path) -> None:
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(subprocess.CalledProcessError) as refusal:
         sent_body(tmp_path, f"{MARKER}\n\n")
+    assert "needs a title and a body" in refusal.value.stderr
