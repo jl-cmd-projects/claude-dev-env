@@ -139,65 +139,38 @@ test('a Claude refresh error printed on standard output still triggers the rebui
     assert.ok(runner.calls.some(call => call.commandArguments.includes('uninstall')));
 });
 
-function claudeHomeHoldingPstack(context, { isEnabled = true, isInstalled = true } = {}) {
+function claudeHomeHoldingPstack(context, { isEnabled = true, installFolder = '', cloneFolder = '' } = {}) {
     const claudeRoot = mkdtempSync(join(tmpdir(), 'held-pstack-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
-    const cloneDirectory = join(claudeRoot, 'plugins', 'marketplaces', 'pstack-claude');
-    const installPath = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '1.0.0');
-    mkdirSync(cloneDirectory, { recursive: true });
-    mkdirSync(installPath, { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins'));
     const source = { source: 'github', repo: PSTACK_MARKETPLACE_REPOSITORY };
     writeFileSync(join(claudeRoot, 'plugins', 'known_marketplaces.json'), JSON.stringify({
-        'pstack-claude': { source, installLocation: cloneDirectory },
+        'pstack-claude': { source, installLocation: join(claudeRoot, cloneFolder) },
     }));
     writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
-        version: 2,
-        plugins: isInstalled
-            ? { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath, version: '1.0.0' }] }
-            : {},
+        plugins: { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath: join(claudeRoot, installFolder) }] },
     }));
     writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
         extraKnownMarketplaces: { 'pstack-claude': { source } },
-        enabledPlugins: isInstalled ? { [PSTACK_PLUGIN_IDENTIFIER]: isEnabled } : {},
+        enabledPlugins: { [PSTACK_PLUGIN_IDENTIFIER]: isEnabled },
     }));
     return claudeRoot;
 }
 
-function claudeCommandsFor(claudeRoot) {
-    const runner = recordingRunner();
-    installMarketplacePlugins([PSTACK_PLUGIN_SPEC], { ...ROOTS, claudeRoot, hosts: ['claude'] }, runner);
-    return runner.calls.map(call => call.commandArguments);
+for (const [situation, home, expectedCommands] of [
+    ['holds the plugin', {}, ['marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['turned the plugin off', { isEnabled: false },
+        ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`, `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['lacks the plugin', { installFolder: 'gone' }, ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['lost the marketplace clone', { cloneFolder: 'gone' }, ['marketplace add', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+]) {
+    test(`a Claude home that ${situation} runs only the commands it needs`, (context) => {
+        const runner = recordingRunner();
+        const claudeRoot = claudeHomeHoldingPstack(context, home);
+        installMarketplacePlugins([PSTACK_PLUGIN_SPEC], { ...ROOTS, claudeRoot, hosts: ['claude'] }, runner);
+        assert.deepEqual(runner.calls.map(call => call.commandArguments.slice(1, 3).join(' ')), expectedCommands);
+    });
 }
-
-const MARKETPLACE_UPDATE = ['plugin', 'marketplace', 'update', 'pstack-claude'];
-const PLUGIN_INSTALL = ['plugin', 'install', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'];
-const PLUGIN_UPDATE = ['plugin', 'update', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'];
-
-test('a Claude home that already holds the plugin runs only the two updates', (context) => {
-    assert.deepEqual(claudeCommandsFor(claudeHomeHoldingPstack(context)), [MARKETPLACE_UPDATE, PLUGIN_UPDATE]);
-});
-
-test('a plugin turned off in a Claude home is installed again, which turns it on, and updated', (context) => {
-    assert.deepEqual(
-        claudeCommandsFor(claudeHomeHoldingPstack(context, { isEnabled: false })),
-        [MARKETPLACE_UPDATE, PLUGIN_INSTALL, PLUGIN_UPDATE],
-    );
-});
-
-test('a plugin missing from a known marketplace is installed from the updated clone', (context) => {
-    assert.deepEqual(
-        claudeCommandsFor(claudeHomeHoldingPstack(context, { isInstalled: false })),
-        [MARKETPLACE_UPDATE, PLUGIN_INSTALL],
-    );
-});
-
-test('a marketplace whose clone is gone is added again', (context) => {
-    const claudeRoot = claudeHomeHoldingPstack(context);
-    rmSync(join(claudeRoot, 'plugins', 'marketplaces', 'pstack-claude'), { recursive: true });
-    assert.deepEqual(claudeCommandsFor(claudeRoot), [
-        ['plugin', 'marketplace', 'add', PSTACK_MARKETPLACE_REPOSITORY], PLUGIN_UPDATE,
-    ]);
-});
 
 test('a Claude refresh that fails on the network keeps the installed plugin and reports the failure', (context) => {
     const claudeRoot = claudeHomeHoldingPstack(context);

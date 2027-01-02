@@ -16,13 +16,11 @@
 
 import {
     chmodSync,
-    closeSync,
     copyFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
-    openSync,
     readFileSync,
     readdirSync,
     readlinkSync,
@@ -207,37 +205,6 @@ function classifyPath(absolutePath, io) {
     return { kind: ENTRY_KIND_MISSING };
 }
 
-/**
- * Append each prior file to one pack file, where the journal keeps them until the run ends.
- *
- * A file per journal entry costs a create and a delete each, and a home holds
- * over two thousand managed files.
- *
- * @param {string} packPath The pack file to write.
- * @param {ReadonlyArray<unknown>} allPriorPaths The managed paths to record.
- * @param {object} io Replacement filesystem calls.
- * @returns {Array<{ absolutePath: string, kind: string, offset?: number, byteLength?: number, mode?: number, linkTarget?: string, isDirectoryLink?: boolean }>}
- */
-function packPriorFiles(packPath, allPriorPaths, io) {
-    const packDescriptor = openSync(packPath, 'w');
-    let offset = 0;
-    try {
-        return allPriorPaths
-            .filter(eachPath => typeof eachPath === 'string' && eachPath.trim() !== '')
-            .map((absolutePath) => {
-                const entry = { absolutePath, ...classifyPath(absolutePath, io) };
-                if (entry.kind !== ENTRY_KIND_FILE) return entry;
-                const content = readFileSync(absolutePath);
-                writeFileSync(packDescriptor, content);
-                const packedEntry = { ...entry, offset, byteLength: content.length };
-                offset += content.length;
-                return packedEntry;
-            });
-    } finally {
-        closeSync(packDescriptor);
-    }
-}
-
 export function capturePriorInstallSnapshot(input) {
     const io = input.io || {};
     const exists = io.existsSync || existsSync;
@@ -276,11 +243,19 @@ export function capturePriorInstallSnapshot(input) {
         copyFile(input.manifestFilePath, join(journalRoot, MANIFEST_BLOB_NAME));
     }
     const priorHooksPath = readGlobalCoreHooksPath(io);
-    const allFileEntries = packPriorFiles(
-        join(journalRoot, FILES_PACK_NAME),
-        Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [],
-        io,
-    );
+    const allPackedContents = [];
+    let packedLength = 0;
+    const priorFiles = Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [];
+    const allFileEntries = priorFiles
+        .filter(eachPath => typeof eachPath === 'string' && eachPath.trim() !== '')
+        .map((absolutePath) => {
+            const entry = { absolutePath, ...classifyPath(absolutePath, io) };
+            if (entry.kind !== ENTRY_KIND_FILE) return entry;
+            const content = readFileSync(absolutePath);
+            allPackedContents.push(content);
+            return { ...entry, start: packedLength, end: packedLength += content.length };
+        });
+    writeFileSync(join(journalRoot, FILES_PACK_NAME), Buffer.concat(allPackedContents));
 
     const meta = {
         managedRoot: input.managedRoot,
@@ -479,10 +454,9 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         }
         if (eachEntry.kind === ENTRY_KIND_FILE) {
             if (!isBlockedBySymlink) {
-                const { absolutePath, offset, byteLength, mode } = eachEntry;
-                mkdir(dirname(absolutePath), { recursive: true });
-                writeFileSync(absolutePath, packedFiles.subarray(offset, offset + byteLength));
-                chmodSync(absolutePath, mode);
+                mkdir(dirname(eachEntry.absolutePath), { recursive: true });
+                writeFileSync(eachEntry.absolutePath, packedFiles.subarray(eachEntry.start, eachEntry.end));
+                chmodSync(eachEntry.absolutePath, eachEntry.mode);
             }
         } else if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {
             mkdir(dirname(eachEntry.absolutePath), { recursive: true });

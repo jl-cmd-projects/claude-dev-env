@@ -326,10 +326,10 @@ export function shouldInstallMarketplacePlugin(
     return environment[spec.optOutVariable] !== '0';
 }
 
-function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
+function knownMarketplace(settingsPath, marketplaceName) {
     const knownMarketplacesPath = join(dirname(settingsPath), 'plugins', 'known_marketplaces.json');
     try {
-        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName]?.autoUpdate;
+        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName];
     } catch {
         return undefined;
     }
@@ -350,7 +350,7 @@ function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
 export function isMarketplaceAutoUpdateOff(spec, settingsPath) {
     const { extraKnownMarketplaces } = loadClaudeSettingsObject(settingsPath);
     const settingsValue = extraKnownMarketplaces?.[spec.marketplaceName]?.autoUpdate;
-    return (settingsValue ?? pluginMenuAutoUpdate(settingsPath, spec.marketplaceName)) === false;
+    return (settingsValue ?? knownMarketplace(settingsPath, spec.marketplaceName)?.autoUpdate) === false;
 }
 
 /**
@@ -596,20 +596,6 @@ function failedCommandOutcome(allSpecs, host, homeDirectory, executable, command
     };
 }
 
-function isMarketplaceRecorded(claudeRoot, spec, settings) {
-    let allKnownMarketplaces;
-    try {
-        allKnownMarketplaces = JSON.parse(readFileSync(join(claudeRoot, 'plugins', 'known_marketplaces.json'), 'utf8'));
-    } catch {
-        return false;
-    }
-    const knownEntry = allKnownMarketplaces?.[spec.marketplaceName];
-    return knownEntry?.source?.repo === spec.marketplaceRepository
-        && settings.extraKnownMarketplaces?.[spec.marketplaceName]?.source?.repo === spec.marketplaceRepository
-        && typeof knownEntry.installLocation === 'string'
-        && existsSync(knownEntry.installLocation);
-}
-
 /**
  * Pick the refresh commands that change something in this Claude home.
  *
@@ -618,16 +604,16 @@ function isMarketplaceRecorded(claudeRoot, spec, settings) {
  *
  *     marketplace recorded -> update    marketplace missing -> add
  *     plugin enabled -> update    plugin disabled -> install, update    plugin missing -> install
- *
- * @param {ReadonlyArray<typeof PSTACK_PLUGIN_SPEC>} allSpecs The plugins to refresh, from one marketplace.
- * @param {ReadonlyArray<ReadonlyArray<string>>} allRefreshCommands The plan's refresh commands.
- * @param {string|undefined} claudeRoot The Claude home.
- * @returns {ReadonlyArray<ReadonlyArray<string>>} The commands to run, in plan order.
  */
-function neededRefreshCommands(allSpecs, allRefreshCommands, claudeRoot) {
+function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRefreshCommands, claudeRoot) {
     if (!claudeRoot) return allRefreshCommands;
-    const settings = loadClaudeSettingsObject(join(claudeRoot, SETTINGS_FILE_NAME));
-    const unneededMarketplaceVerb = isMarketplaceRecorded(claudeRoot, allSpecs[0], settings) ? 'add' : 'update';
+    const settingsPath = join(claudeRoot, SETTINGS_FILE_NAME);
+    const settings = loadClaudeSettingsObject(settingsPath);
+    const knownEntry = knownMarketplace(settingsPath, marketplaceName);
+    const isRecorded = [knownEntry, settings.extraKnownMarketplaces?.[marketplaceName]]
+        .every(eachEntry => eachEntry?.source?.repo === marketplaceRepository)
+        && existsSync(knownEntry.installLocation ?? '');
+    const unneededMarketplaceVerb = isRecorded ? 'add' : 'update';
     const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
     return allRefreshCommands.filter(([, verb, target]) => {
         if (verb === 'marketplace') return target !== unneededMarketplaceVerb;
@@ -636,8 +622,8 @@ function neededRefreshCommands(allSpecs, allRefreshCommands, claudeRoot) {
     });
 }
 
-function refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand) {
-    for (const commandArguments of allRefreshCommands) {
+function refreshInPlace(plan, executable, commandEnvironment, runCommand) {
+    for (const commandArguments of plan.refreshCommands) {
         const outcome = runCommand(executable, [...commandArguments], {
             environment: commandEnvironment,
         });
@@ -849,8 +835,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         removeStaleMarketplaceClone(staleCloneDirectory(homeDirectory, allSpecs[0]));
     }
     if (plan.refreshCommands.length > 0) {
-        const allRefreshCommands = neededRefreshCommands(allSpecs, plan.refreshCommands, homeDirectory);
-        const refreshOutcome = refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand);
+        const refreshCommands = neededRefreshCommands(allSpecs[0], plan.refreshCommands, homeDirectory);
+        const refreshOutcome = refreshInPlace({ refreshCommands }, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
             return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -860,8 +846,9 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const sourceMismatchOnAdd = refreshOutcome.commandArguments === plan.refreshCommands[0]
             && MARKETPLACE_SOURCE_MISMATCH_PATTERN.test(refreshOutput);
         if (marketplaceIsShared && sourceMismatchOnAdd) {
+            const knownMarketplacePlan = { ...plan, refreshCommands: plan.refreshCommands.slice(1) };
             const knownMarketplaceOutcome = refreshInPlace(
-                plan.refreshCommands.slice(1), executable, commandEnvironment, runCommand,
+                knownMarketplacePlan, executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
                 return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);

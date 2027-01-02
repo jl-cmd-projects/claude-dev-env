@@ -212,11 +212,7 @@ def test_staged_missing_non_delete_blob_should_raise(
     _commit_text(repository_root, "file.py", "committed\n")
     _write_text(repository_root, "file.py", "staged\n")
     _run_git(repository_root, "add", "--", "file.py")
-    monkeypatch.setattr(
-        selection_module,
-        "read_blobs",
-        lambda _repository_root, all_names: dict.fromkeys(all_names),
-    )
+    monkeypatch.setattr(selection_module, "read_batch_blob", lambda *_all_arguments: None)
     with pytest.raises(SelectionRunFatal, match="unavailable"):
         select_documents(LintRequest.staged(repository_root))
 

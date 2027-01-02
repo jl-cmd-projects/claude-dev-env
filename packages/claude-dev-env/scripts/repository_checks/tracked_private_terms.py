@@ -46,19 +46,11 @@ def _paths_main_has_not_checked(
 ) -> Sequence[str]:
     """Return the tracked paths this check has still to read.
 
-    A branch leaves a file it did not touch as main holds it, and the run on
-    main reads every file, so a branch reads only what it changed::
+    The run on main reads every file, so a branch reads only what it changed::
 
         branch that edits docs/notes.md             -> docs/notes.md
         branch that edits this check or its digests -> every path
         main itself, or no fetched origin/main      -> every path
-
-    Args:
-        repository_root: Git repository root.
-        all_tracked_paths: Repository-relative tracked paths.
-
-    Returns:
-        The paths to read, in the given order.
     """
     try:
         branch_point = git_bytes_for(
@@ -68,22 +60,14 @@ def _paths_main_has_not_checked(
         return all_tracked_paths
     if branch_point == head_revision(repository_root):
         return all_tracked_paths
-    all_changed_paths = frozenset(
-        split_nul_tokens(
-            git_bytes_for(
-                repository_root,
-                (*repository_constants.ALL_CHANGED_PATHS_ARGUMENTS, branch_point),
-            )
-        )
-    )
+    all_diff_arguments = (*repository_constants.ALL_CHANGED_PATHS_ARGUMENTS, branch_point)
+    all_changed_paths = split_nul_tokens(git_bytes_for(repository_root, all_diff_arguments))
     if any(
         each_path.endswith(repository_constants.ALL_PRIVATE_TERMS_CHECK_FILE_NAMES)
         for each_path in all_changed_paths
     ):
         return all_tracked_paths
-    return [
-        each_path for each_path in all_tracked_paths if each_path in all_changed_paths
-    ]
+    return sorted(set(all_changed_paths).intersection(all_tracked_paths))
 
 
 def collect_tracked_private_term_findings(

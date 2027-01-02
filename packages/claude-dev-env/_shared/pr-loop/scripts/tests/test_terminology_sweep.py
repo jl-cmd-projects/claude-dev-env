@@ -348,14 +348,8 @@ def test_staged_terminology_findings_flags_staged_prose(tmp_path: Path) -> None:
 
 def test_a_staged_diff_with_no_near_miss_looks_up_no_name(tmp_path: Path) -> None:
     _init_git_repository(tmp_path)
-    (tmp_path / "quota.py").write_text("premium_request = 5\n", encoding="utf-8")
-    subprocess.run(
-        ["git", "add", "-A"],
-        cwd=tmp_path,
-        check=True,
-        capture_output=True,
-        env=_hermetic_git_environment(),
-    )
+    _write_repository_text(tmp_path, "quota.py", "premium_request = 5\n")
+    _run_repository_git(tmp_path, ["git", "add", "-A"])
     assert strict_staged_terminology_findings(tmp_path) == []
 
 
