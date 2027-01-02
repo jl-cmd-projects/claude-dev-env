@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { writeFileAtomically } from './write-file-atomically.mjs';
 
 export const SKILL_LOAD_BLOCK_START = '<!-- claude-dev-env skill load: start -->';
 export const SKILL_LOAD_BLOCK_END = '<!-- claude-dev-env skill load: end -->';
@@ -129,7 +130,7 @@ function readGeminiSettingsObject(settingsPath, { allowMissing }) {
     if (!entry) return allowMissing ? {} : null;
     if (!entry.isFile()) return null;
     try {
-        const loaded = JSON.parse(readFileSync(settingsPath, 'utf8'));
+        const loaded = JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/u, ''));
         return loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : null;
     } catch {
         return null;
@@ -162,10 +163,9 @@ export function writeGeminiContextFileName(geminiHome) {
     }
     allNames.push(AGENTS_GUIDANCE_FILE_NAME);
     mkdirSync(geminiHome, { recursive: true });
-    writeFileSync(
+    writeFileAtomically(
         settingsPath,
         `${JSON.stringify({ ...parsed, context: { ...existingContext, fileName: allNames } }, null, 2)}\n`,
-        'utf8',
     );
     return settingsPath;
 }
@@ -203,7 +203,7 @@ export function removeGeminiContextFileName(geminiHome) {
         unlinkSync(settingsPath);
         return settingsPath;
     }
-    writeFileSync(settingsPath, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+    writeFileAtomically(settingsPath, `${JSON.stringify(updated, null, 2)}\n`);
     return settingsPath;
 }
 

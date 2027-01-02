@@ -480,3 +480,16 @@ test('Gemini context fileName skips malformed settings JSON without throwing', (
     assert.equal(removeGeminiContextFileName(geminiHome), null);
     assert.equal(readFileSync(settingsPath, 'utf8'), '{not valid json');
 });
+
+test('Gemini context fileName reads UTF-8 BOM settings cleanly on install and remove', (context) => {
+    const geminiHome = mkdtempSync(join(tmpdir(), 'cdev-gemini-bom-'));
+    context.after(() => rmSync(geminiHome, { recursive: true, force: true }));
+    const settingsPath = join(geminiHome, 'settings.json');
+    writeFileSync(settingsPath, `\uFEFF${JSON.stringify({ security: { auth: { selectedType: 'gemini-api-key' } } })}\n`);
+
+    assert.equal(writeGeminiContextFileName(geminiHome), settingsPath);
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')).context?.fileName, ['GEMINI.md', 'AGENTS.md']);
+
+    assert.equal(removeGeminiContextFileName(geminiHome), settingsPath);
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { security: { auth: { selectedType: 'gemini-api-key' } } });
+});
