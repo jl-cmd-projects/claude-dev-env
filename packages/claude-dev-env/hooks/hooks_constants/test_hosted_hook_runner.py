@@ -49,6 +49,7 @@ def test_compiles_an_unchanged_script_once_and_a_changed_script_again(
 ) -> None:
     """The second run reads saved bytecode, and an edited script compiles again."""
     monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    monkeypatch.setattr(sys, "pycache_prefix", None)
     probe_path = _write_probe(tmp_path, "print(__name__)\n")
     assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "__main__\n"
     (bytecode_path,) = (tmp_path / "__pycache__").iterdir()
