@@ -400,7 +400,8 @@ def _lean_branch_below(
     listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, "refs/remotes"])
     branch_by_tip: dict[str, str] = {}
     own_tips = {commit_sha}
-    for each_tip, each_ref in map(str.split, listed.splitlines()):
+    for each_line in listed.split("\n"):
+        each_tip, _, each_ref = each_line.partition(" ")
         if each_tip not in all_stack_commits:
             continue
         branch = each_ref.split("/", 3)[-1]
