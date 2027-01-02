@@ -27,7 +27,7 @@ func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, erro
 	}, nil
 }
 
-func ConfigureDetachedProcess(cmd *exec.Cmd) {
+func configureDetachedProcess(cmd *exec.Cmd) {
 	const createNoWindow = 0x08000000
 	const createNewProcessGroup = 0x00000200
 	cmd.SysProcAttr = &syscall.SysProcAttr{

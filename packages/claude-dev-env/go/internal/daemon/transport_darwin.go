@@ -45,7 +45,7 @@ func listenLoopbackTCP() (net.Listener, Endpoint, error) {
 	}, nil
 }
 
-func ConfigureDetachedProcess(cmd *exec.Cmd) {
+func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 

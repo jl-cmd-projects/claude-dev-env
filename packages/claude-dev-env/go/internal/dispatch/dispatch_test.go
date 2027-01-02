@@ -483,52 +483,36 @@ func TestIsAntigravityBridgePrefersRequestEnvOverProcessEnv(t *testing.T) {
 	}
 }
 
-func writeHooks(t *testing.T, sources map[string]string) *Runner {
-	t.Helper()
+func TestStopBatchesOrFallsBackWithoutWaitingForTheReview(t *testing.T) {
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "acme/widgets")
 	t.Setenv(pythonCallLogVariable, os.DevNull)
-	hooksDir := t.TempDir()
-	_ = os.Mkdir(filepath.Join(hooksDir, "blocking"), 0o700)
-	for rel, source := range sources {
-		if err := os.WriteFile(filepath.Join(hooksDir, rel), []byte(source), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: os.Args[0]}
-}
-
-func TestStopRunsOneHostAndFallsBackToEachScript(t *testing.T) {
-	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
 	for hostSource, want := range map[string]string{
 		`import json, sys; print(json.dumps([{"exitCode": 0}, {"stdout": json.dumps({"decision": "block", "reason": " ".join(sys.argv[1:3])})}]))`: "stop-on-deny blocking/final_reply_gate.py",
 		`raise SystemExit(1)`: "from its own process",
 	} {
-		runner := writeHooks(t, map[string]string{
-			"blocking/final_reply_gate.py": `print('{"decision": "block", "reason": "from its own process"}')`,
+		hooksDir := t.TempDir()
+		_ = os.Mkdir(filepath.Join(hooksDir, "blocking"), 0o700)
+		for rel, source := range map[string]string{
 			"hook_batch_host.py":           hostSource,
-		})
-		if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, want) {
+			"blocking/final_reply_gate.py": `print('{"decision": "block", "reason": "from its own process"}')`,
+			"blocking/turn_review_gate.py": `import os, sys, time
+os.chdir(os.path.dirname(__file__))
+while not os.path.exists("release"): time.sleep(0.01)
+open("reviewed", "w").write(sys.stdin.read())`,
+		} {
+			_ = os.WriteFile(filepath.Join(hooksDir, rel), []byte(source), 0o600)
+		}
+		runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: os.Args[0]}
+		if got := runner.Dispatch("Stop", []byte(`{"a":1}`)).Stdout; !strings.Contains(got, want) {
 			t.Errorf("want a block with %q, got %q", want, got)
 		}
-	}
-}
-
-func TestStopDoesNotWaitForTheTurnReview(t *testing.T) {
-	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "acme/widgets")
-	runner := writeHooks(t, map[string]string{
-		"blocking/turn_review_gate.py": `import pathlib, sys, time
-root = pathlib.Path(__file__).parent
-payload = sys.stdin.read()
-while not (root / "release").exists(): time.sleep(0.01)
-(root / "reviewed").write_text(payload)`,
-	})
-	runner.Dispatch("Stop", []byte(`{"session_id":"s"}`))
-	reviewDir := filepath.Join(runner.HooksDir, "blocking")
-	_ = os.WriteFile(filepath.Join(reviewDir, "release"), nil, 0o600)
-	var payload []byte
-	for deadline := time.Now().Add(10 * time.Second); string(payload) != `{"session_id":"s"}`; time.Sleep(10 * time.Millisecond) {
-		payload, _ = os.ReadFile(filepath.Join(reviewDir, "reviewed"))
-		if time.Now().After(deadline) {
-			t.Fatalf("the detached review read %q", payload)
+		_ = os.WriteFile(filepath.Join(hooksDir, "blocking", "release"), nil, 0o600)
+		var reviewed []byte
+		for deadline := time.Now().Add(10 * time.Second); string(reviewed) != `{"a":1}`; time.Sleep(10 * time.Millisecond) {
+			reviewed, _ = os.ReadFile(filepath.Join(hooksDir, "blocking", "reviewed"))
+			if time.Now().After(deadline) {
+				t.Fatalf("the detached review read %q", reviewed)
+			}
 		}
 	}
 }

@@ -10,25 +10,23 @@ from pathlib import Path
 import pytest
 
 SAY_PAYLOAD = "import sys; sys.stdout.write(sys.stdin.buffer.read().decode('utf-8'))"
-DENY_TEXT = '{"hookSpecificOutput": {"permissionDecision": "deny"}}'
-DENY = f"print('{DENY_TEXT}', end='')"
+DENY = '{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "café"}}'
 
 
 @pytest.mark.parametrize(
     ("stop_mode", "all_sources", "all_expected"),
     [
-        ("run-all", [SAY_PAYLOAD, "raise ValueError", SAY_PAYLOAD], [(0, "café"), (1, ""), (0, "café")]),
-        ("stop-on-deny", [DENY, SAY_PAYLOAD], [(0, DENY_TEXT)]),
-        ("run-all", [DENY, SAY_PAYLOAD], [(0, DENY_TEXT), (0, "café")]),
-        ("run-all", ["raise SystemExit(2)", SAY_PAYLOAD], [(2, "")]),
+        ("run-all", [SAY_PAYLOAD, "raise ValueError", SAY_PAYLOAD], [[0, DENY], [1, ""], [0, DENY]]),
+        ("stop-on-deny", [SAY_PAYLOAD, SAY_PAYLOAD], [[0, DENY]]),
+        ("run-all", ["raise SystemExit(2)", SAY_PAYLOAD], [[2, ""]]),
     ],
 )
 def test_a_batch_runs_until_a_script_ends_it(
-    tmp_path: Path, stop_mode: str, all_sources: list[str], all_expected: list[tuple[int, str]]
+    tmp_path: Path, stop_mode: str, all_sources: list[str], all_expected: list[list[object]]
 ) -> None:
-    all_paths = [tmp_path / f"probe_{each_index}.py" for each_index in range(len(all_sources))]
-    for each_path, each_source in zip(all_paths, all_sources, strict=True):
-        each_path.write_text(each_source, encoding="utf-8")
-    command = [sys.executable, Path(__file__).with_name("hook_batch_host.py"), stop_mode, *all_paths]
-    printed = subprocess.check_output(command, input="café".encode())
-    assert [(each["exitCode"], each["stdout"]) for each in json.loads(printed)] == all_expected
+    command = [sys.executable, Path(__file__).with_name("hook_batch_host.py"), stop_mode]
+    for each_index, each_source in enumerate(all_sources):
+        command.append(tmp_path / f"probe_{each_index}.py")
+        command[-1].write_text(each_source, encoding="utf-8")
+    printed = subprocess.check_output(command, input=DENY.encode())
+    assert [list(each.values()) for each in json.loads(printed)] == all_expected

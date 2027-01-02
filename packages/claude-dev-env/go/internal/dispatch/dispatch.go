@@ -226,35 +226,6 @@ func (r *Runner) scriptCommand(exe string, scriptRel string, extraArgs []string)
 	return cmd
 }
 
-func (r *Runner) startDetached(call scriptCall, payload []byte) {
-	cmd := r.scriptCommand(call.exe, call.rel, call.extra)
-	if cmd == nil {
-		return
-	}
-	daemon.ConfigureDetachedProcess(cmd)
-	stdin, err := cmd.StdinPipe()
-	if err != nil || cmd.Start() != nil {
-		return
-	}
-	_, _ = stdin.Write(payload)
-	_ = stdin.Close()
-	go cmd.Wait()
-}
-
-func (r *Runner) runBatch(batch []scriptCall, payload []byte, stopMode string) []HookResult {
-	rels := []string{stopMode}
-	for _, call := range batch {
-		rels = append(rels, call.rel)
-	}
-	host := r.runScript(batch[0].exe, "hook_batch_host.py", rels, payload)
-	var results []HookResult
-	if json.Unmarshal([]byte(host.Stdout), &results) != nil || len(results) == 0 {
-		return nil
-	}
-	results[len(results)-1].Stderr = host.Stderr
-	return results
-}
-
 func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
 	cmd := r.scriptCommand(exe, scriptRel, extraArgs)
 	if cmd == nil {
@@ -705,8 +676,9 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
 			r.py("blocking/agent_status_refresh_stop_gate.py"),
 		)
-		if strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
-			r.startDetached(r.py("blocking/turn_review_gate.py"), raw)
+		review := r.scriptCommand(r.PythonExe, "blocking/turn_review_gate.py", nil)
+		if review != nil && strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+			daemon.StartWithInput(review, raw)
 		}
 		return r.runCalls(event, calls, raw, 1 == 1)
 
@@ -829,27 +801,28 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 }
 
 func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCircuitOnDeny bool) HookResult {
-	stopMode := "run-all"
+	hostArgs := []string{"run-all"}
 	if shortCircuitOnDeny {
-		stopMode = "stop-on-deny"
+		hostArgs[0] = "stop-on-deny"
 	}
-	hostFailed := false
 	var results []HookResult
 	for len(calls) > 0 {
-		end := 1
-		for !hostFailed && end < len(calls) && calls[end].exe == calls[0].exe {
-			end++
-		}
 		var ran []HookResult
-		if end > 1 {
-			ran = r.runBatch(calls[:end], raw, stopMode)
-			hostFailed = ran == nil
+		if hostArgs != nil && len(calls) > 1 && calls[0].exe == r.PythonExe {
+			for _, call := range calls {
+				hostArgs = append(hostArgs, call.rel)
+			}
+			host := r.runScript(r.PythonExe, "hook_batch_host.py", hostArgs, raw)
+			hostArgs = nil
+			if json.Unmarshal([]byte(host.Stdout), &ran) == nil && len(ran) > 0 {
+				ran[len(ran)-1].Stderr = host.Stderr
+			}
 		}
-		if ran == nil {
+		if len(ran) == 0 {
 			ran = []HookResult{r.runScript(calls[0].exe, calls[0].rel, calls[0].extra, raw)}
 		}
 		results = append(results, ran...)
-		calls = calls[min(len(ran), end):]
+		calls = calls[len(ran):]
 		last := ran[len(ran)-1]
 		decision, _, _, _, _, _ := parseHookDecision(last.Stdout)
 		if last.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {

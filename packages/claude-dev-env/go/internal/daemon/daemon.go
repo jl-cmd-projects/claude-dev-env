@@ -424,6 +424,17 @@ func startDetached(binaryPath string, stateDir string) error {
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
-	ConfigureDetachedProcess(cmd)
+	configureDetachedProcess(cmd)
 	return cmd.Start()
+}
+
+func StartWithInput(cmd *exec.Cmd, input []byte) {
+	configureDetachedProcess(cmd)
+	stdin, err := cmd.StdinPipe()
+	if err != nil || cmd.Start() != nil {
+		return
+	}
+	_, _ = stdin.Write(input)
+	_ = stdin.Close()
+	go cmd.Wait()
 }

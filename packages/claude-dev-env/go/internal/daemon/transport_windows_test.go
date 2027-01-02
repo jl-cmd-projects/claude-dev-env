@@ -10,7 +10,7 @@ func TestWindowsProcessHelpersHideConsole(t *testing.T) {
 	const detachedProcess = 0x00000008
 
 	detached := exec.Command("cmd.exe")
-	ConfigureDetachedProcess(detached)
+	configureDetachedProcess(detached)
 	if detached.SysProcAttr == nil || !detached.SysProcAttr.HideWindow {
 		t.Fatalf("expected HideWindow=true on daemon launch, got %+v", detached.SysProcAttr)
 	}
