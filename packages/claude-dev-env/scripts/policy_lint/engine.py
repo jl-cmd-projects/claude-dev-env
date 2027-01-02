@@ -130,10 +130,11 @@ def _run_rules_on_every_core(
         with ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method)) as pool:
             all_outcomes = list(pool.map(_run_forked_check, all_indexes))
     except (OSError, RuntimeError):
+        all_outcomes = list(map(_run_forked_check, all_indexes))
+    finally:
         for each_worker in {*multiprocessing.active_children()} - all_other_children:
             each_worker.terminate()
             each_worker.join()
-        all_outcomes = list(map(_run_forked_check, all_indexes))
     all_found = [(each_rule.rule_id, each) for (each_rule, *_), each in zip(_all_forked_checks, all_outcomes)]
     all_failed = {*failed, *(each_id for each_id, each in all_found if each is None)}
     return (

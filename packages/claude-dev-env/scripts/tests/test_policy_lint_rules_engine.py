@@ -403,7 +403,7 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_fork: object, is_worker_killed: bool
 ) -> None:
     lint_process = os.getpid()
-    fork = Mock(wraps=os.fork, side_effect=[DEFAULT, second_fork])
+    fork = Mock(wraps=os.fork, side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
     accepts = Mock(side_effect=[True, False, True])
 
     def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
