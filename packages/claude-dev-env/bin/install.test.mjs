@@ -1330,6 +1330,9 @@ test('retired hook registrations stay managed so reinstall removes them', () => 
         'session/issue_tracker_session_starter.py',
         'session/deepen_first_prompt.py',
         'workflow/investigation_tracker_reset.py',
+        'observability/instructions_loaded_logger.py',
+        'observability/session_file_edit_tracker.py',
+        'session/session_edit_tracker_cleanup.py',
     ]);
     const shippedHooks = JSON.parse(
         readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')
@@ -3380,9 +3383,7 @@ test('a full install adds the pstack marketplace and plugin on both hosts', t =>
 
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/pstack-claude',
-        'claude plugin marketplace update pstack-claude',
         'claude plugin install pstack@pstack-claude --scope user',
-        'claude plugin update pstack@pstack-claude --scope user',
         'codex plugin remove pstack@pstack-claude',
         'codex plugin marketplace remove pstack-claude',
         'codex plugin marketplace add jl-cmd-projects/pstack-claude',
@@ -3422,9 +3423,7 @@ test('a full install adds DeepStack for Claude, Codex, and Cursor', t => {
 
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/DeepStack',
-        'claude plugin marketplace update DeepStack',
         'claude plugin install deepstack@DeepStack --scope user',
-        'claude plugin update deepstack@DeepStack --scope user',
         'codex plugin remove deepstack@DeepStack',
         'codex plugin marketplace remove DeepStack',
         'codex plugin marketplace add jl-cmd-projects/DeepStack',
@@ -3639,11 +3638,8 @@ test('a pstack install after a --no-pstack install seeds the Codex model sheet',
 
 const USAGE_WRAPUP_CLAUDE_COMMANDS = Object.freeze([
     'claude plugin marketplace add jl-cmd-projects/mod-deck',
-    'claude plugin marketplace update mod-deck',
     'claude plugin install drawer-core@mod-deck --scope user',
     'claude plugin install usage-wrapup@mod-deck --scope user',
-    'claude plugin update drawer-core@mod-deck --scope user',
-    'claude plugin update usage-wrapup@mod-deck --scope user',
 ]);
 
 function usageWrapupCommands(allRecordedCommands) {
@@ -3720,13 +3716,9 @@ test('the help output names the usage-wrapup opt-out beside the pstack one', () 
 
 const MODS_FRAMEWORK_PLUGIN_CLAUDE_COMMANDS = Object.freeze([
     'claude plugin marketplace add jl-cmd-projects/mod-deck',
-    'claude plugin marketplace update mod-deck',
     'claude plugin install drawer-core@mod-deck --scope user',
     'claude plugin install usage-wrapup@mod-deck --scope user',
     'claude plugin install subagent-models@mod-deck --scope user',
-    'claude plugin update drawer-core@mod-deck --scope user',
-    'claude plugin update usage-wrapup@mod-deck --scope user',
-    'claude plugin update subagent-models@mod-deck --scope user',
 ]);
 
 test('should install drawer-core and subagent-models beside usage-wrapup with one marketplace add on a full install', t => {
@@ -3776,9 +3768,7 @@ test('a full install adds the session strip from this repository marketplace', t
 
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
-        'claude plugin marketplace update claude-dev-env',
         'claude plugin install session-strip@claude-dev-env --scope user',
-        'claude plugin update session-strip@claude-dev-env --scope user',
     ]);
     assert.match(installerOutput, /Session-strip \(claude\): installed/);
 });
@@ -3793,9 +3783,7 @@ test('should install security-guidance from the official marketplace on a full i
 
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add anthropics/claude-plugins-official',
-        'claude plugin marketplace update claude-plugins-official',
         'claude plugin install security-guidance@claude-plugins-official --scope user',
-        'claude plugin update security-guidance@claude-plugins-official --scope user',
     ]);
     assert.match(installerOutput, /Security-guidance \(claude\): installed/);
 });
@@ -3841,9 +3829,7 @@ test('should install ibelick-skills for Claude and Codex on a full install', t =
 
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/ibelick-skills',
-        'claude plugin marketplace update ibelick-skills',
         'claude plugin install ibelick-skills@ibelick-skills --scope user',
-        'claude plugin update ibelick-skills@ibelick-skills --scope user',
         'codex plugin remove ibelick-skills@ibelick-skills',
         'codex plugin marketplace remove ibelick-skills',
         'codex plugin marketplace add jl-cmd-projects/ibelick-skills',

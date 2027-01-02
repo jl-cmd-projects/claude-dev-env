@@ -7,6 +7,15 @@
 - **Keep work moving.** Ask or plan approval stops only for user-held access, a [new charge](docs/agents-guidance/asks.md#credits), new scope, unauthorized irreversible or outward steps, or choices evidence leaves open. Spend credits the user already has without asking.
 - **Deliver ready to use.** Write plainly, once. Start a requested prompt or document with one clean copy. Add setup talk or variants only when asked.
 
+## Performance principles
+
+- **Find the hot path.** List all the work on it and who consumes each result.
+- **Cut first.** Remove work no one consumes, move once-only work out of the loop, and defer work no one waits for. Then optimize what remains.
+- **Fix root causes.** Do the hard, right thing and reject workarounds. Caching, timeouts, limits and caps are a crutch until the code is fast.
+- **Push to the limits of physics.** On hot paths and at scale, never accept the first working result.
+- **Compute the limit.** Use bandwidth, cycles, cores or frame time. Iterate hard until near it, and keep only measured gains.
+- **Keep cold bugfixes simple.** Keep pacing and caps that protect an account or a person.
+
 ## Working rules
 
 **Asks**. For hosts with a ledger see `~/.claude/docs/agents-guidance/asks.md`.

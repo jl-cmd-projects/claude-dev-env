@@ -100,11 +100,15 @@ jobs:
           PR_DRAFT: ${{ inputs.draft }}
         run: |
           set -euo pipefail
-          if [ -z "$PR_TITLE" ] || [ -z "$PR_BODY" ]; then
+          login_line='^[[:space:]]*<!-- claude-projects-attribution: [^'$'\n'']*-->[[:space:]]*('$'\n''|$)'
+          if [[ $PR_BODY =~ $login_line ]]; then
+            PR_BODY=${PR_BODY:${#BASH_REMATCH[0]}}
+          fi
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          if [[ -z $PR_TITLE || ! $PR_BODY =~ [^[:space:]] ]]; then
             echo "A pull request needs a title and a body" >&2
             exit 1
           fi
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
           draft_flag=()
           if [ "$PR_DRAFT" = "true" ]; then
             draft_flag=(--draft)

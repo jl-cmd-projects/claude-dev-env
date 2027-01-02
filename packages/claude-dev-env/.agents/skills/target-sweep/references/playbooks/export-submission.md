@@ -20,7 +20,7 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 
 - Replace REST N+1 loops with batched GraphQL/bulk endpoints; bound parallel read-only fetches within headroom.
 - Route callers through one sanctioned client and schema contract per integration.
-- Cache run-scoped read-only lookups (auth metadata, catalog IDs, portal rules, remote lists); invalidate on write.
+- Read each run-scoped lookup once, before the loop (auth metadata, catalog IDs, portal rules, remote lists).
 - Dedupe writes via journals/immutable names (`CDP Automations/discount_automation/src/set/journal.py`, `gh_artifact_upload.py`, `stp_version_promoter/atomic_write.py`).
 - Skip no-op packaging/uploads when local hash and remote receipt match.
 

@@ -24,7 +24,7 @@ for each_directory in (hooks_directory, str(Path(__file__).resolve().parent)):
     if each_directory not in sys.path:
         sys.path.insert(0, each_directory)
 
-from blocking.closing_reply_judge import child_environment, judge_command, log_no_verdict
+from blocking.closing_reply_judge_child import child_environment, judge_command, log_no_verdict
 from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.pr_lifecycle_skill_gate import deny_decision
 from blocking.pull_request_openings import all_openings, diff_against_base

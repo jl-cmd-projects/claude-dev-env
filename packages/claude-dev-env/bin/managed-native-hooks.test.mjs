@@ -294,6 +294,9 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
                 { matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.claude/hooks/blocking/b.py' }] },
                 { matcher: 'Read', hooks: [{ type: 'command', command: 'python3 C:/Users/dev/.claude/hooks/blocking/c.py' }] },
             ],
+            InstructionsLoaded: [
+                { hooks: [{ type: 'command', command: daemonCallCommand({ binary, runtime: 'claude', event: 'InstructionsLoaded', configDir: 'C:/Users/dev/.claude', hooksDir: 'C:/Users/dev/.claude/hooks', timeout: 60, formatPath }) }] },
+            ],
             Notification: [
                 { matcher: 'permission_prompt', hooks: [{ type: 'command', command: 'node waiting_hook.mjs' }] },
             ],
@@ -327,6 +330,7 @@ test('daemon wiring helpers collapse owned entries and preserve foreign hooks', 
         }),
     );
     assert.equal(config.hooks.Notification[0].hooks[0].command, 'node waiting_hook.mjs');
+    assert.equal('InstructionsLoaded' in config.hooks, false);
 
     const cursor = cursorDaemonHooks({
         binary,

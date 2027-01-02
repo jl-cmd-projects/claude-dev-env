@@ -7,6 +7,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,8 @@ _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "Sync-RepoMain.ps1"
 _PWSH = shutil.which("pwsh") or "pwsh"
 _GIT = shutil.which("git") or "git"
 _SUCCESS_EXIT_CODE = 0
+_FAILURE_EXIT_CODE = 1
+_TWO_HOURS_IN_SECONDS = 7200
 
 pytestmark = pytest.mark.skipif(
     os.name == "nt", reason="the cut needs a shell script named git on the PATH"
@@ -116,6 +119,40 @@ def _cut_sync_at_its_stash(mirror_path: Path, *switches: str) -> None:
     git_stand_in.chmod(0o755)
     exit_code = _run_sync(mirror_path, *switches, command_directory=command_directory)
     assert exit_code == -signal.SIGKILL
+
+
+@pytest.mark.parametrize(
+    "lock_name",
+    [
+        "index.lock",
+        "refs/heads/main.lock",
+        "refs/remotes/origin/main.lock",
+        "refs/stash.lock",
+        "refs/mirror-move/unfinished.lock",
+    ],
+)
+def test_should_sync_past_an_old_lock_and_respect_a_fresh_one(
+    tmp_path: Path, lock_name: str
+) -> None:
+    mirror_path, author_path = _mirror_and_author(tmp_path)
+    remote_tip = _commit_tree(author_path, {"kept.txt": "remote\n"})
+    _git(author_path, "push", "-q", "origin", "main")
+    _git(mirror_path, "switch", "-q", "--detach")
+    (mirror_path / "kept.txt").write_text("edited here\n", encoding="utf-8")
+    lock_path = mirror_path / ".git" / lock_name
+    lock_path.parent.mkdir(exist_ok=True)
+    lock_path.write_text("", encoding="utf-8")
+
+    assert _run_sync(mirror_path, "-StashDirty") == _FAILURE_EXIT_CODE
+    assert lock_path.exists()
+
+    died_at = time.time() - _TWO_HOURS_IN_SECONDS
+    os.utime(lock_path, (died_at, died_at))
+
+    assert _run_sync(mirror_path, "-StashDirty") == _SUCCESS_EXIT_CODE
+    assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
+    assert not lock_path.exists()
+    assert (mirror_path / ".git" / f"{lock_path.name}.stale").exists()
 
 
 @pytest.mark.parametrize("switches", [("-StashDirty",), ()])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import subprocess
 from pathlib import Path, PurePosixPath
 
 from .config import constants
@@ -22,6 +23,7 @@ from .selection_git import (
     GitSelectionError,
     git_bytes_for,
     head_revision,
+    open_blob_batch,
     read_blob,
     split_nul_tokens,
 )
@@ -179,14 +181,16 @@ def _documents_from_changes(
     is_staged: bool,
     base_revision: str | None,
 ) -> DocumentSet:
+    prior_revision = head_revision(repository_root) if is_staged else base_revision
     all_documents: list[Document] = []
     all_deleted_paths: list[PurePosixPath] = []
     all_renamed_paths: list[tuple[PurePosixPath, PurePosixPath]] = []
-    for each_status, each_paths in all_records:
-        _append_change(
-            repository_root, each_status, each_paths, is_staged, base_revision,
-            all_documents, all_deleted_paths, all_renamed_paths,
-        )
+    with open_blob_batch(repository_root) as blob_batch:
+        for each_status, each_paths in all_records:
+            _append_change(
+                repository_root, each_status, each_paths, is_staged, prior_revision, blob_batch,
+                all_documents, all_deleted_paths, all_renamed_paths,
+            )
     selection_kind = SelectionKind.STAGED if is_staged else SelectionKind.BASE
     return DocumentSet(
         tuple(all_documents), selection_kind, repository_root,
@@ -200,6 +204,7 @@ def _append_change(
     all_paths: tuple[str, ...],
     is_staged: bool,
     base_revision: str | None,
+    blob_batch: subprocess.Popen[bytes],
     all_documents: list[Document],
     all_deleted_paths: list[PurePosixPath],
     all_renamed_paths: list[tuple[PurePosixPath, PurePosixPath]],
@@ -215,7 +220,7 @@ def _append_change(
     try:
         document = _change_document(
             repository_root, old_path, new_path, normalized_old_path,
-            normalized_new_path, is_staged, base_revision, status,
+            normalized_new_path, is_staged, base_revision, blob_batch, status,
         )
     except (SelectionItemBlocked, GitBlobItemBlocked):
         return
@@ -232,14 +237,17 @@ def _change_document(
     normalized_new_path: PurePosixPath,
     is_staged: bool,
     base_revision: str | None,
+    blob_batch: subprocess.Popen[bytes],
     status: str,
 ) -> Document:
-    is_copy = status[:1] == "C"
     is_rename = status[:1] == "R"
-    prior_text = _change_prior_text(
-        repository_root, old_path, is_staged, base_revision, is_copy
-    )
-    current_text = _change_current_text(repository_root, new_path, is_staged)
+    prior_text = None
+    if base_revision is not None and status not in {"A", "C"}:
+        prior_text = read_blob(blob_batch, base_revision, old_path)
+    if is_staged:
+        current_text = read_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
+    else:
+        current_text = _optional_worktree_text(repository_root, new_path)
     if current_text is None:
         raise SelectionRunFatal(f"Git blob is unavailable: {new_path}")
     prior_path = normalized_old_path if is_rename else None
@@ -249,27 +257,6 @@ def _change_document(
         ContentOrigin.INDEX if is_staged else ContentOrigin.REVISION_DIFF,
         prior_path,
     )
-
-
-def _change_prior_text(
-    repository_root: Path,
-    old_path: str,
-    is_staged: bool,
-    base_revision: str | None,
-    is_copy: bool,
-) -> str | None:
-    prior_revision = head_revision(repository_root) if is_staged else base_revision
-    if prior_revision is None or is_copy:
-        return None
-    return read_blob(repository_root, prior_revision, old_path)
-
-
-def _change_current_text(
-    repository_root: Path, new_path: str, is_staged: bool
-) -> str | None:
-    if is_staged:
-        return read_blob(repository_root, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
-    return _optional_worktree_text(repository_root, new_path)
 
 
 def _worktree_document(repository_root: Path, file_path: Path) -> Document:

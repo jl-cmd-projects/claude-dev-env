@@ -41,7 +41,7 @@ from dev_env_scripts_constants.context_budget_check_constants import (
 )
 from policy_lint import adapters
 from policy_lint.model import ContentOrigin, Diagnostic, Document
-from policy_lint.selection_git import git_bytes_for, read_blob, split_nul_tokens
+from policy_lint.selection_git import git_bytes_for, open_blob_batch, read_blob, split_nul_tokens
 
 _hooks_directory = str(Path(__file__).resolve().parents[1] / "hooks")
 if _hooks_directory not in sys.path:
@@ -80,10 +80,12 @@ def _repository_root(starting_directory: Path) -> Path:
 
 def _document_for(repository_root: Path, file_path: Path) -> Document:
     relative_path = file_path.resolve().relative_to(repository_root).as_posix()
+    with open_blob_batch(repository_root) as blob_batch:
+        prior_text = read_blob(blob_batch, HEAD_REVISION, relative_path)
     return Document(
         PurePosixPath(relative_path),
         file_path.read_text(encoding=UTF8_ENCODING),
-        read_blob(repository_root, HEAD_REVISION, relative_path),
+        prior_text,
         None,
         ContentOrigin.WORKTREE,
     )

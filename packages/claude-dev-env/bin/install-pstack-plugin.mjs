@@ -326,10 +326,10 @@ export function shouldInstallMarketplacePlugin(
     return environment[spec.optOutVariable] !== '0';
 }
 
-function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
+function knownMarketplace(settingsPath, marketplaceName) {
     const knownMarketplacesPath = join(dirname(settingsPath), 'plugins', 'known_marketplaces.json');
     try {
-        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName]?.autoUpdate;
+        return JSON.parse(readFileSync(knownMarketplacesPath, 'utf8'))?.[marketplaceName];
     } catch {
         return undefined;
     }
@@ -350,7 +350,7 @@ function pluginMenuAutoUpdate(settingsPath, marketplaceName) {
 export function isMarketplaceAutoUpdateOff(spec, settingsPath) {
     const { extraKnownMarketplaces } = loadClaudeSettingsObject(settingsPath);
     const settingsValue = extraKnownMarketplaces?.[spec.marketplaceName]?.autoUpdate;
-    return (settingsValue ?? pluginMenuAutoUpdate(settingsPath, spec.marketplaceName)) === false;
+    return (settingsValue ?? knownMarketplace(settingsPath, spec.marketplaceName)?.autoUpdate) === false;
 }
 
 /**
@@ -596,6 +596,31 @@ function failedCommandOutcome(allSpecs, host, homeDirectory, executable, command
     };
 }
 
+/**
+ * Pick the refresh commands that change something in this Claude home.
+ *
+ * A marketplace clone or plugin copy the run has just fetched is already the
+ * newest, and one already recorded gains nothing from an add::
+ *
+ *     marketplace recorded -> update    marketplace missing -> add    half recorded -> add, update
+ *     plugin enabled -> update    plugin disabled -> install, update    plugin missing -> install
+ */
+function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRefreshCommands, claudeRoot) {
+    if (!claudeRoot) return allRefreshCommands;
+    const settingsPath = join(claudeRoot, SETTINGS_FILE_NAME);
+    const settings = loadClaudeSettingsObject(settingsPath);
+    const knownEntry = knownMarketplace(settingsPath, marketplaceName);
+    const isRecorded = [knownEntry, settings.extraKnownMarketplaces?.[marketplaceName]]
+        .every(eachEntry => eachEntry?.source?.repo === marketplaceRepository)
+        && existsSync(knownEntry.installLocation ?? '');
+    const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
+    return allRefreshCommands.filter(([, verb, target]) => {
+        if (verb === 'marketplace') return target === 'add' ? !isRecorded : Boolean(knownEntry);
+        if (verb === 'install') return !isInstalled(target) || settings.enabledPlugins?.[target] !== true;
+        return isInstalled(target);
+    });
+}
+
 function refreshInPlace(plan, executable, commandEnvironment, runCommand) {
     for (const commandArguments of plan.refreshCommands) {
         const outcome = runCommand(executable, [...commandArguments], {
@@ -809,7 +834,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         removeStaleMarketplaceClone(staleCloneDirectory(homeDirectory, allSpecs[0]));
     }
     if (plan.refreshCommands.length > 0) {
-        const refreshOutcome = refreshInPlace(plan, executable, commandEnvironment, runCommand);
+        const neededPlan = { refreshCommands: neededRefreshCommands(allSpecs[0], plan.refreshCommands, homeDirectory) };
+        const refreshOutcome = refreshInPlace(neededPlan, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
             return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -883,9 +909,8 @@ export function restartNotice(allSpecs, allInstalledHosts) {
 /**
  * Install a set of plugins from one marketplace into each host's own home.
  *
- * Claude Code refreshes in place: it adds the marketplace and installs each
- * plugin, both of which leave an existing entry alone, then updates the
- * marketplace and each plugin. An installed plugin stays installed and enabled
+ * Claude Code refreshes in place: it updates a marketplace and plugin the home
+ * already holds, and adds or installs one it lacks. An installed plugin stays installed and enabled
  * through the run, so a session that starts mid-run still loads it, and a
  * failed refresh command reports the host failed and leaves the prior version
  * in place. Two refresh errors need a rebuild: a source that no longer

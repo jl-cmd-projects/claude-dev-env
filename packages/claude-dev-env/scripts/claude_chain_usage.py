@@ -6,6 +6,7 @@ import http.client
 import importlib.util
 import json
 import sys
+import threading
 import urllib.error
 from dataclasses import dataclass
 from datetime import datetime
@@ -73,7 +74,15 @@ def _discard_sys_path_entry(path_text: str) -> None:
         sys.path.remove(path_text)
 
 
+_resolver_load_lock = threading.Lock()
+
+
 def _load_resolve_usage_window_module() -> ModuleType:
+    with _resolver_load_lock:
+        return _loaded_resolver()
+
+
+def _loaded_resolver() -> ModuleType:
     already_loaded = sys.modules.get(RESOLVE_USAGE_WINDOW_MODULE_NAME)
     if already_loaded is not None:
         return already_loaded

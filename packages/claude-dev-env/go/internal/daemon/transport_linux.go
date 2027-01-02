@@ -14,6 +14,7 @@ func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, erro
 	if useTCP {
 		return listenLoopbackTCP()
 	}
+	removeDeadSockets(stateDir)
 	sockPath := socketFilePath(stateDir)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {

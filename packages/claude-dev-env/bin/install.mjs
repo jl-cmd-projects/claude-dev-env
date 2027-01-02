@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync, unlinkSync, rmSync, rmdirSync, renameSync, realpathSync, lstatSync, constants as filesystemConstants } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync, unlinkSync, rmSync, rmdirSync, renameSync, realpathSync, lstatSync, statSync, constants as filesystemConstants } from 'node:fs';
 import { join, dirname, resolve, relative, basename, isAbsolute, extname, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { execSync, execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -1470,6 +1470,25 @@ function renameCaseOnlyMatchToShippedName(destinationFilePath, entryNamesByDirec
     existingEntryNames[existingEntryNames.indexOf(caseOnlyMatchName)] = shippedFileName;
 }
 
+/**
+ * Copy a file unless the destination already holds the same bytes and mode.
+ *
+ * An untouched file keeps its time stamp, so Python keeps the compiled copy
+ * of each installed module.
+ *
+ * @param {string} sourceFile The file to copy.
+ * @param {string} destFile Where it goes.
+ * @returns {void}
+ */
+function copyFileWhenDifferent(sourceFile, destFile) {
+    const sourceStats = statSync(sourceFile);
+    const destStats = statSync(destFile, { throwIfNoEntry: false });
+    const isSame = destStats?.size === sourceStats.size
+        && destStats.mode === sourceStats.mode
+        && readFileSync(sourceFile).equals(readFileSync(destFile));
+    if (!isSame) copyFileSync(sourceFile, destFile);
+}
+
 export function copyTree(sourceBase, destBase, options = {}) {
     const excludedFileNames = new Set(options.excludeFileNames ?? []);
     const preservedFileNames = new Set(options.preserveExistingFileNames ?? []);
@@ -1488,7 +1507,7 @@ export function copyTree(sourceBase, destBase, options = {}) {
         }
         const existed = existsSync(destFile);
         renameCaseOnlyMatchToShippedName(destFile, entryNamesByDirectory, options);
-        copyFileSync(sourceFile, destFile);
+        copyFileWhenDifferent(sourceFile, destFile);
         stats.paths.push(destFile);
         if (existed) {
             stats.updated++;
@@ -1606,6 +1625,9 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'session/issue_tracker_session_starter.py',
     'session/deepen_first_prompt.py',
     'workflow/investigation_tracker_reset.py',
+    'observability/instructions_loaded_logger.py',
+    'observability/session_file_edit_tracker.py',
+    'session/session_edit_tracker_cleanup.py',
 ]);
 
 export const MOVED_HOOK_RELATIVE_PATHS = new Set([
@@ -3426,7 +3448,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                     const destPath = join(destDir, ruleFile);
                     mkdirSync(dirname(destPath), { recursive: true });
                     const existed = existsSync(destPath);
-                    copyFileSync(sourcePath, destPath);
+                    copyFileWhenDifferent(sourcePath, destPath);
                     allInstalledFiles.push(destPath);
                     if (existed) { rulesUpdated++; } else { rulesCreated++; }
                     console.log(`  ${existed ? '\u21bb' : '\u2713'} ${join(directory, ruleFile)} (${existed ? 'updated' : 'new'})`);
@@ -3703,6 +3725,8 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.antigravitySessionStrip = antigravitySessionStrip;
         if (antigravitySessionStrip.installed) {
             console.log(`  \u2713 ${antigravitySessionStrip.targetDirectory} (Antigravity session-strip plugin)`);
+        } else if (antigravitySessionStrip.repositoryRoot) {
+            console.warn(`  ! Antigravity session-strip plugin installer failed: ${antigravitySessionStrip.failure}`);
         }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
@@ -3804,7 +3828,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 const destFile = join(hooksDestination, relativePath);
                 mkdirSync(dirname(destFile), { recursive: true });
                 const existed = existsSync(destFile);
-                copyFileSync(sourceFile, destFile);
+                copyFileWhenDifferent(sourceFile, destFile);
                 allInstalledFiles.push(destFile);
                 if (existed) { totalHooksUpdated++; } else { totalHooksCreated++; }
             }
