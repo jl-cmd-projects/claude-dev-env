@@ -75,6 +75,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     MAX_SPENT_DURATION,
     METER_CACHE_SECONDS,
     METER_READ_ATTEMPTS,
+    READ_THREAD_JOIN_SECONDS,
     METER_RATE_LIMIT_COOLDOWN_SECONDS,
     METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS,
     MeterRead,
@@ -1282,7 +1283,8 @@ def _read_at_the_same_time(
     """Read each account in its own daemon thread, and return the reads in account order.
 
     Python joins executor threads when it exits and leaves daemon threads, so
-    Ctrl-C ends the command while a read still waits for its server. An error
+    Ctrl-C ends the command while a read still waits for its server. The joins
+    are short because Windows delivers Ctrl-C only between two waits. An error
     no reader handles is printed by its thread, and the missing read stops the
     command.
     """
@@ -1297,7 +1299,8 @@ def _read_at_the_same_time(
     for each_thread in all_threads:
         each_thread.start()
     for each_thread in all_threads:
-        each_thread.join()
+        while each_thread.is_alive():
+            each_thread.join(READ_THREAD_JOIN_SECONDS)
     return [read_by_account[each_account] for each_account in all_accounts]
 
 
