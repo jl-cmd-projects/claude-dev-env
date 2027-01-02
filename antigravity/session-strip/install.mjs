@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { renameSyncRetryingWhileBusy, uniqueTemporaryPath } from '../../packages/claude-dev-env/bin/git_hooks_installer.mjs'
+import { CORE_MODULES } from './bin/core-loader.mjs'
 
 const FILES = [
   'plugin.json',
@@ -41,16 +44,54 @@ function removeTarget(dir) {
   return true
 }
 
-function copyBundle() {
+function buildCore() {
+  const exportsOf = {}
+  const add = name => {
+    if (exportsOf[name]) return ''
+    const names = exportsOf[name] = []
+    let needed = ''
+    const source = readFileSync(join(repoRoot, 'packages', 'session-strip', 'hooks', `${name}.ts`), 'utf8')
+    const body = stripTypeScriptTypes(source)
+      .replace(/^import \{([^}]*)\} from '\.\/(\w+)(?:\.ts)?'/gm, (_, wanted, from) => {
+        needed += add(from)
+        const unknown = wanted.match(/\w+/g).find(word => !exportsOf[from].includes(word))
+        if (unknown) throw new Error(`${name}.ts imports ${unknown}, which ${from}.ts does not export`)
+        return `const {${wanted}} = $${from};`
+      })
+      .replace(/^export ((?:const|function|async function|class) (\w+))/gm, (_, declaration, exported) => {
+        names.push(exported)
+        return declaration
+      })
+    if (!names.length) throw new Error(`${name}.ts exports nothing`)
+    return `${needed}const $${name} = (() => {\n${body}\nreturn { ${names} }\n})()\n`
+  }
+  return `${CORE_MODULES.map(add).join('')}export { ${CORE_MODULES.map(name => `$${name} as ${name}`)} }\n`
+}
+
+function swapIn(rel, content) {
+  const target = join(targetDir, rel)
+  const staged = uniqueTemporaryPath(target)
+  try {
+    writeFileSync(staged, content)
+    renameSyncRetryingWhileBusy(staged, target)
+  } finally {
+    rmSync(staged, { force: true })
+  }
+}
+
+async function copyBundle() {
+  const core = buildCore()
+  await import(`data:text/javascript;base64,${Buffer.from(core).toString('base64')}`)
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
-  for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
+  swapIn('core.mjs', core)
+  for (const rel of FILES) swapIn(rel, readFileSync(join(srcDir, rel)))
   const mcp = JSON.parse(readFileSync(join(srcDir, 'mcp_config.json'), 'utf8'))
   mcp.mcpServers.strip.args = [
     ...mcp.mcpServers.strip.args.filter(a => !a.startsWith('--repo-root=')),
     `--repo-root=${repoRoot.replaceAll('\\', '/')}`,
   ]
-  writeFileSync(join(targetDir, 'mcp_config.json'), `${JSON.stringify(mcp, null, 2)}\n`, 'utf8')
+  swapIn('mcp_config.json', `${JSON.stringify(mcp, null, 2)}\n`)
 }
 
 async function checkLiveServer() {
@@ -87,16 +128,17 @@ if (checkOnly) {
   const fail = msg => { console.error(`FAIL: ${msg}`); process.exit(1) }
   if (!initial) fail(`${targetDir} does not exist. Run the plugin installer first.`)
   if (initial.isSymbolicLink()) fail(`${targetDir} is a symlink. Re-run the plugin installer to copy a directory.`)
-  for (const rel of [...FILES, 'mcp_config.json']) {
+  for (const rel of [...FILES, 'mcp_config.json', 'core.mjs']) {
     if (!existsSync(join(targetDir, rel))) fail(`missing ${rel} in ${targetDir}`)
   }
+  if (readFileSync(join(targetDir, 'core.mjs'), 'utf8') !== buildCore()) fail(`core.mjs in ${targetDir} does not match ${repoRoot}. Re-run the plugin installer.`)
   const live = await checkLiveServer()
   if (live.checked && !live.loaded) fail(`Antigravity GetAllPlugins did not load session-strip (session-strip_strip). Saw: ${live.plugins.join(', ')}`)
   console.log(JSON.stringify({ ok: true, targetDir, liveChecked: live.checked, liveLoaded: live.loaded }))
   process.exit(0)
 }
 
-copyBundle()
+await copyBundle()
 const agy = process.platform === 'win32'
   ? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.EXE') : join(homedir(), 'AppData', 'Local', 'agy', 'bin', 'agy.EXE'))
   : 'agy'

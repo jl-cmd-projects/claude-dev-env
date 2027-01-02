@@ -1,22 +1,34 @@
 """Check the eval root's CI wiring.
 
 The required Root suite job runs the eval suite on parallel workers, then both
-table checks, and a change under the eval root alone starts that job.
+table checks. That step runs only when a file the suite reads changes.
 """
 
 from __future__ import annotations
 
 import re
 import shlex
+from fnmatch import fnmatchcase
 from itertools import pairwise
 from pathlib import Path
 
 import yaml
+from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
+from trial_support.config.run_guard_constants import ALL_GUARDED_REPOSITORY_PATHS
+from trial_support.config.user_config_constants import ALL_REPOSITORY_ADAPTER_SOURCES
 
 EVAL_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
+UNREAD_PACKAGE_PATH = "scripts/repository_policy.py"
+ALL_SETTINGS_FILES_THE_SUITE_READS = (
+    "pytest.ini",
+    ".gitignore",
+    ".claude/.gitignore",
+    ".claude/hillclimb/.gitignore",
+    ".github/workflows/ci-tests.yml",
+)
 TABLE_STEP_NAME = "Token reduction results table"
 REQUIRED_JOB_KEY = "python-root"
 REQUIRED_JOB_NAME = "Root suite (ubuntu)"
@@ -63,14 +75,32 @@ def _asks_for_parallel_workers(all_words: list[str]) -> bool:
     return has_split_spelling or has_joined_spelling
 
 
-def test_root_suite_filter_matches_a_records_only_change() -> None:
+def test_root_suite_and_table_step_filters_match_every_file_the_suite_reads() -> None:
     filter_step = next(
         each_step
         for each_step in _workflow()["jobs"]["changes"]["steps"]
         if each_step.get("id") == "filter"
     )
     all_filters = yaml.safe_load(filter_step["with"]["filters"])
-    assert EVAL_ROOT_PATTERN in all_filters["root_suite"]
+    assert all_filters["token_reduction"] in all_filters["root_suite"]
+    all_package_paths = (*ALL_BROKER_DIGEST_PATHS, *ALL_REPOSITORY_ADAPTER_SOURCES, UNREAD_PACKAGE_PATH)
+    all_paths = [f"packages/claude-dev-env/{each_path}" for each_path in all_package_paths]
+    all_paths += [each_path.removeprefix(":(top)") + "/**" for each_path in ALL_GUARDED_REPOSITORY_PATHS]
+    all_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_SUITE_READS]
+    all_matched_paths = {
+        each_path
+        for each_path in all_paths
+        for each_pattern in all_filters["token_reduction"]
+        if fnmatchcase(each_path, each_pattern)
+        and (each_pattern.endswith("/**") or each_pattern.count("/") == each_path.count("/"))
+    }
+    assert set(all_paths) - all_matched_paths == {f"packages/claude-dev-env/{UNREAD_PACKAGE_PATH}"}
+
+
+def test_table_step_skips_only_when_its_own_filter_says_no() -> None:
+    all_jobs = _workflow()["jobs"]
+    assert all_jobs["changes"]["outputs"]["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
+    assert _table_step()["if"] == all_jobs[REQUIRED_JOB_KEY]["if"].replace("root_suite", "token_reduction")
 
 
 def test_table_step_runs_compare_check_after_build_check() -> None:

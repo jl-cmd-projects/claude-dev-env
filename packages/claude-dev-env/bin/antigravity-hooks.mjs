@@ -1,5 +1,5 @@
+import { spawnSync } from 'node:child_process';
 import {
-    copyFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -170,17 +170,6 @@ export function removeAntigravityHooks(antigravityConfigDirectory) {
     return hooksPath;
 }
 
-const ANTIGRAVITY_SESSION_STRIP_FILES = Object.freeze([
-    'plugin.json',
-    'hooks.json',
-    'strip.html',
-    'bin/core-loader.mjs',
-    'bin/store.mjs',
-    'bin/lifecycle-hook.mjs',
-    'bin/project.mjs',
-    'bin/server.mjs',
-]);
-
 function isSessionStripRepositoryRoot(candidateDirectory) {
     if (!candidateDirectory) return false;
     return existsSync(join(candidateDirectory, 'antigravity', 'session-strip', 'plugin.json'))
@@ -220,10 +209,10 @@ function removeDirectoryOrSymlink(targetDirectory) {
 
 /**
  * Install the Antigravity session-strip plugin directory into ~/.gemini/config/plugins/session-strip
- * wired to the shared packages/session-strip core.
+ * with the plugin's own installer, which also builds its JavaScript core.
  *
  * @param {{antigravityConfigDirectory: string, claudeHomeDirectory?: string, packageRoot?: string, explicitRepositoryRoot?: string}} options Install locations.
- * @returns {{installed: boolean, targetDirectory: string, repositoryRoot: string}} Outcome metadata.
+ * @returns {{installed: boolean, targetDirectory: string, repositoryRoot: string, failure?: string}} Outcome metadata.
  */
 export function installAntigravitySessionStripPlugin(options) {
     const targetDirectory = join(options.antigravityConfigDirectory, 'plugins', 'session-strip');
@@ -231,21 +220,13 @@ export function installAntigravitySessionStripPlugin(options) {
     if (!repositoryRoot) {
         return { installed: false, targetDirectory, repositoryRoot: '' };
     }
-    const sourceDirectory = join(repositoryRoot, 'antigravity', 'session-strip');
-    if (lstatSync(targetDirectory, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        removeDirectoryOrSymlink(targetDirectory);
-    }
-    mkdirSync(join(targetDirectory, 'bin'), { recursive: true });
-    for (const eachRelativePath of ANTIGRAVITY_SESSION_STRIP_FILES) {
-        copyFileSync(join(sourceDirectory, eachRelativePath), join(targetDirectory, eachRelativePath));
-    }
-    const mcpConfig = JSON.parse(readFileSync(join(sourceDirectory, 'mcp_config.json'), 'utf8'));
-    mcpConfig.mcpServers.strip.args = [
-        ...mcpConfig.mcpServers.strip.args.filter(eachArg => !eachArg.startsWith('--repo-root=')),
-        `--repo-root=${repositoryRoot.replaceAll('\\', '/')}`,
-    ];
-    writeFileSync(join(targetDirectory, 'mcp_config.json'), `${JSON.stringify(mcpConfig, null, 2)}\n`, 'utf8');
-    return { installed: true, targetDirectory, repositoryRoot };
+    const installerRun = spawnSync(process.execPath, [
+        join(repositoryRoot, 'antigravity', 'session-strip', 'install.mjs'),
+        `--target=${targetDirectory}`,
+        `--repo-root=${repositoryRoot}`,
+        '--no-live',
+    ], { encoding: 'utf8' });
+    return { installed: installerRun.status === 0, targetDirectory, repositoryRoot, failure: installerRun.stderr };
 }
 
 /**

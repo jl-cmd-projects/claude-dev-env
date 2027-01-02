@@ -251,7 +251,8 @@ const FIRST_TO_WIDEN: readonly Tone[] = ['ask', 'told', 'headline', 'step', 'act
 const WIDE = /[\u2e80-\ud7ff\uf900-\uffef\u{20000}-\u{3fffd}]|\p{Extended_Pictographic}|\p{Regional_Indicator}{2}/u
 const ZERO = /^[\p{Mn}\ufe0f\u200d]+$/u
 const ASCII = /^[\x00-\x7f]*$/
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+let graphemes: Intl.Segmenter | undefined
+const graphemesOf = (token: string) => (graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(token)
 
 const graphemeWidth = (cluster: string): number => (cluster.length === 1 && cluster.charCodeAt(0) < 0x300 ? 1 : WIDE.test(cluster) ? 2 : ZERO.test(cluster) ? 0 : 1)
 
@@ -268,7 +269,7 @@ function wrappedRows(line: string, columns: number): number {
       continue
     }
     const isAscii = ASCII.test(token)
-    const clusters = isAscii ? null : Array.from(GRAPHEMES.segment(token), ({ segment }) => segment)
+    const clusters = isAscii ? null : Array.from(graphemesOf(token), ({ segment }) => segment)
     const wordWidth = clusters ? clusters.reduce((sum, cluster) => sum + graphemeWidth(cluster), 0) : token.length
     if (col === 0 && space > 0) {
       rows += Math.floor(space / width)
