@@ -243,16 +243,6 @@ test('a full install writes skills and agents under .agents and points .claude a
     }
 });
 
-/**
- * @param {string} hubPath
- * @returns {string}
- */
-function resolveHubImportTarget(hubPath) {
-    const hubText = readFileSync(hubPath, 'utf8').trim();
-    assert.match(hubText, /^@\S+$/, 'the Claude hub holds one import line');
-    return resolve(dirname(hubPath), hubText.slice(1));
-}
-
 for (const eachLayout of [
     { label: 'default home', extraArguments: [], claudeHomeName: '.claude', agentsHomeName: '.agents' },
     {
@@ -262,7 +252,7 @@ for (const eachLayout of [
         agentsHomeName: '.claude-profile-a.agents',
     },
 ]) {
-    test(`a ${eachLayout.label} install loads the package guidance from the agents home through the Claude hub`, () => {
+    test(`a ${eachLayout.label} install holds the package guidance in the Claude hub, with no import that leaves the Claude home`, () => {
         const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-hub-'));
         const claudeHome = join(homeDirectory, eachLayout.claudeHomeName);
         const sharedGuidancePath = join(homeDirectory, eachLayout.agentsHomeName, 'AGENTS.md');
@@ -271,16 +261,11 @@ for (const eachLayout of [
                 (eachArgument) => (eachArgument.startsWith('.') ? join(homeDirectory, eachArgument) : eachArgument),
             ));
 
-            assert.equal(
-                readFileSync(sharedGuidancePath, 'utf8'),
-                readFileSync(join(PACKAGE_DIRECTORY, 'AGENTS.md'), 'utf8'),
-                'the package guidance lives once in the agents home',
-            );
-            assert.equal(
-                resolveHubImportTarget(join(claudeHome, 'CLAUDE.md')),
-                sharedGuidancePath,
-                'the Claude hub import resolves to the shared guidance file',
-            );
+            const packageGuidance = readFileSync(join(PACKAGE_DIRECTORY, 'AGENTS.md'), 'utf8');
+            assert.equal(readFileSync(sharedGuidancePath, 'utf8'), packageGuidance);
+            const hubText = readFileSync(join(claudeHome, 'CLAUDE.md'), 'utf8');
+            assert.ok(hubText.startsWith(packageGuidance.trimEnd()), 'the Claude hub opens with the package guidance');
+            assert.doesNotMatch(hubText, /^@(?:\.\.|~|\/|[A-Za-z]:)/m, 'a cloud thread skips an import outside the Claude home');
             assert.equal(
                 existsSync(join(claudeHome, 'AGENTS.md')),
                 false,
