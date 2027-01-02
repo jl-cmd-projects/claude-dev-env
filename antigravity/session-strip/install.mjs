@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { CORE_MODULES } from './bin/core-loader.mjs'
 
 const FILES = [
   'plugin.json',
@@ -50,24 +52,48 @@ function buildCoreFiles() {
   ])
 }
 
-function copyBundle() {
+const activeCore = () => {
+  const entry = join(targetDir, 'core.mjs')
+  return existsSync(entry) ? readFileSync(entry, 'utf8').match(/core-\w+/)?.[0] : undefined
+}
+
+async function publishCore(coreFiles) {
+  const previous = activeCore()
+  const buildDir = mkdtempSync(join(targetDir, 'core-'))
+  const build = basename(buildDir)
+  const entry = `${buildDir}.mjs`
+  try {
+    for (const [name, script] of coreFiles) writeFileSync(join(buildDir, name), script, 'utf8')
+    writeFileSync(entry, CORE_MODULES.map(name => `export * as ${name} from './${build}/${name}.mjs'\n`).join(''), 'utf8')
+    await import(pathToFileURL(entry).href)
+    renameSync(entry, join(targetDir, 'core.mjs'))
+  } catch (error) {
+    for (const path of [entry, buildDir]) rmSync(path, { recursive: true, force: true })
+    throw error
+  }
+  for (const name of readdirSync(targetDir)) {
+    if (/^core-/.test(name) && name !== build && name !== previous) rmSync(join(targetDir, name), { recursive: true, force: true })
+  }
+}
+
+function swapIn(rel, content) {
+  const staged = join(targetDir, `${rel}.staged`)
+  writeFileSync(staged, content)
+  renameSync(staged, join(targetDir, rel))
+}
+
+async function copyBundle() {
   const coreFiles = buildCoreFiles()
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
-  for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
-  const coreDir = join(targetDir, 'core')
-  const stagedDir = join(targetDir, 'core.staged')
-  rmSync(stagedDir, { recursive: true, force: true })
-  mkdirSync(stagedDir)
-  for (const [name, script] of coreFiles) writeFileSync(join(stagedDir, name), script, 'utf8')
-  rmSync(coreDir, { recursive: true, force: true })
-  renameSync(stagedDir, coreDir)
+  await publishCore(coreFiles)
+  for (const rel of FILES) swapIn(rel, readFileSync(join(srcDir, rel)))
   const mcp = JSON.parse(readFileSync(join(srcDir, 'mcp_config.json'), 'utf8'))
   mcp.mcpServers.strip.args = [
     ...mcp.mcpServers.strip.args.filter(a => !a.startsWith('--repo-root=')),
     `--repo-root=${repoRoot.replaceAll('\\', '/')}`,
   ]
-  writeFileSync(join(targetDir, 'mcp_config.json'), `${JSON.stringify(mcp, null, 2)}\n`, 'utf8')
+  swapIn('mcp_config.json', `${JSON.stringify(mcp, null, 2)}\n`)
 }
 
 async function checkLiveServer() {
@@ -107,9 +133,11 @@ if (checkOnly) {
   for (const rel of [...FILES, 'mcp_config.json']) {
     if (!existsSync(join(targetDir, rel))) fail(`missing ${rel} in ${targetDir}`)
   }
-  for (const [name, script] of buildCoreFiles()) {
-    const file = join(targetDir, 'core', name)
-    if (!existsSync(file) || readFileSync(file, 'utf8') !== script) fail(`core/${name} in ${targetDir} does not match ${repoRoot}. Re-run the plugin installer.`)
+  const coreDir = join(targetDir, activeCore() ?? 'core.mjs')
+  const coreFiles = new Map(buildCoreFiles())
+  for (const name of new Set([...CORE_MODULES.map(module => `${module}.mjs`), ...coreFiles.keys()])) {
+    const file = join(coreDir, name)
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== coreFiles.get(name)) fail(`core ${name} in ${targetDir} does not match ${repoRoot}. Re-run the plugin installer.`)
   }
   const live = await checkLiveServer()
   if (live.checked && !live.loaded) fail(`Antigravity GetAllPlugins did not load session-strip (session-strip_strip). Saw: ${live.plugins.join(', ')}`)
@@ -117,7 +145,7 @@ if (checkOnly) {
   process.exit(0)
 }
 
-copyBundle()
+await copyBundle()
 const agy = process.platform === 'win32'
   ? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.EXE') : join(homedir(), 'AppData', 'Local', 'agy', 'bin', 'agy.EXE'))
   : 'agy'

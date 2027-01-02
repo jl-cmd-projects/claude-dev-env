@@ -44,17 +44,19 @@ export function resolveRepoRoot(explicitRoot, startDir = import.meta.dirname) {
   return resolve(pluginRoot, '..', '..')
 }
 
-const CORE_MODULES = ['strip', 'journal', 'steps', 'moves', 'drill', 'ribbon', 'view', 'calls', 'redact', 'plain', 'text']
+export const CORE_MODULES = ['strip', 'journal', 'steps', 'moves', 'drill', 'ribbon', 'view', 'calls', 'redact', 'plain', 'text']
 
 export async function loadSessionStripCore(explicitRoot) {
   const repoRoot = resolveRepoRoot(explicitRoot)
   if (cache.has(repoRoot)) return cache.get(repoRoot)
-  const builtDir = resolve(import.meta.dirname, '..', 'core')
-  const isBuilt = existsSync(builtDir)
-  if (!isBuilt) ensureTsHooks()
-  const [dir, extension] = isBuilt ? [builtDir, 'mjs'] : [resolve(repoRoot, 'packages', 'session-strip', 'hooks'), 'ts']
-  const load = async name => [name, await import(pathToFileURL(join(dir, `${name}.${extension}`)).href)]
-  const promise = Promise.all(CORE_MODULES.map(load)).then(modules => ({ repoRoot, ...Object.fromEntries(modules) }))
+  const builtCore = resolve(import.meta.dirname, '..', 'core.mjs')
+  const promise = (existsSync(builtCore) ? import(pathToFileURL(builtCore).href) : loadSource(repoRoot)).then(modules => ({ repoRoot, ...modules }))
   cache.set(repoRoot, promise)
   return promise
+}
+
+async function loadSource(repoRoot) {
+  ensureTsHooks()
+  const load = async name => [name, await import(pathToFileURL(resolve(repoRoot, 'packages', 'session-strip', 'hooks', `${name}.ts`)).href)]
+  return Object.fromEntries(await Promise.all(CORE_MODULES.map(load)))
 }
