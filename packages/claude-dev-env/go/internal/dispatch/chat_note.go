@@ -11,19 +11,13 @@ import (
 const transcriptTailBytes = 1_000_000
 
 func isSilentCall(transcriptPath, toolUseID string) bool {
-	if toolUseID == "" {
-		return false
-	}
 	file, err := os.Open(transcriptPath)
 	if err != nil {
 		return false
 	}
 	defer file.Close()
 	_, _ = file.Seek(-transcriptTailBytes, io.SeekEnd)
-	tail, err := io.ReadAll(file)
-	if err != nil {
-		return false
-	}
+	tail, _ := io.ReadAll(file)
 	lines := bytes.Split(tail, []byte("\n"))
 	messageID := ""
 	for index := len(lines) - 1; index >= 0; index-- {
