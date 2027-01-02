@@ -560,14 +560,14 @@ def _run_one_hosted_hook(
     payload_text: str,
     payload_by_key: dict[str, object],
 ) -> HostedHookResult:
-    """Run one hosted hook either natively or via runpy and return its outcome.
+    """Run one hosted hook either natively or as a script and return its outcome.
 
     Calls the hook's native evaluator in-process when the entry names a native
-    module, otherwise runs the hook script via runpy under __main__.
+    module, otherwise runs the hook script under __main__.
 
     Args:
         each_entry: The hosted hook entry to run.
-        payload_text: The raw JSON payload text to replay to a runpy hook.
+        payload_text: The raw JSON payload text to replay to a script hook.
         payload_by_key: The parsed payload dict to pass to a native evaluator.
 
     Returns:
@@ -588,7 +588,7 @@ def dispatch(
     """Run all applicable hosted hooks and emit one aggregated decision.
 
     Selects the applicable hosted hooks for tool_name, runs each one in-process
-    (natively when the entry names a native module, otherwise via runpy),
+    (natively when the entry names a native module, otherwise as a script),
     aggregates the results, and emits one of four outcomes::
 
         any hook denied                                -> deny JSON object
@@ -597,7 +597,7 @@ def dispatch(
         no hook decided or spoke                       -> no output
 
     Args:
-        payload_text: The raw JSON payload text to replay to each runpy hook.
+        payload_text: The raw JSON payload text to replay to each script hook.
         tool_name: The tool name from the PreToolUse payload.
         payload_by_key: The parsed payload dict to pass to native evaluators.
     """

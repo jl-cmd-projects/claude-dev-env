@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var reNegativeLookahead = regexp.MustCompile(`\(\?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
@@ -24,7 +25,7 @@ func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 	if err != nil || sessionID == "" {
 		return 1 == 1
 	}
-	projectDir := r.callerVariable("CLAUDE_PROJECT_DIR")
+	projectDir := filepath.Clean(r.callerVariable("CLAUDE_PROJECT_DIR"))
 	parentDir := projectDir
 	if fileExists(filepath.Join(projectDir, ".git")) {
 		parentDir = filepath.Dir(projectDir)
@@ -37,7 +38,7 @@ func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 	for _, entry := range entries {
 		checkout := filepath.Join(parentDir, entry.Name())
 		settingsPath := filepath.Join(checkout, ".claude", "settings.json")
-		if checkout == filepath.Clean(projectDir) || !fileExists(filepath.Join(checkout, ".git")) || !fileExists(settingsPath) {
+		if checkout == projectDir || !fileExists(filepath.Join(checkout, ".git")) || !fileExists(settingsPath) {
 			continue
 		}
 		if !fileExists(filepath.Join(stateDir, entry.Name()+".reported")) || selectsTool(settingsPath, toolName) {
@@ -66,7 +67,7 @@ func selectsTool(settingsPath, toolName string) bool {
 
 func matcherSelects(rawMatcher json.RawMessage, toolName string) bool {
 	var matcher string
-	if json.Unmarshal(rawMatcher, &matcher) != nil || matcher == "" || matcher == "*" {
+	if json.Unmarshal(rawMatcher, &matcher) != nil || matcher == "" || matcher == "*" || strings.Contains(matcher, "{,") {
 		return 1 == 1
 	}
 	widerMatcher := reNegativeLookahead.ReplaceAllString(matcher, "")

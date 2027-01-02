@@ -145,7 +145,7 @@ def test_ensure_real_repository_target_refuses_a_path_under_runner_temp_alone(
 
 
 def test_measure_hosted_command_wall_times_covers_the_real_roster() -> None:
-    """A live run against the real hooks.json roster returns both hooks.
+    """A live run against the shipped hooks.json roster returns both hooks.
 
     Runs each registered command once against a real repository file,
     so this is the one place the suite pays its full wall time to prove the roster end to end.

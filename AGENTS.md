@@ -7,4 +7,4 @@ Do not add code comments. Preserve existing comments. Docstrings remain allowed.
 
 Banned word: real. Never write real, really, or real-world in chat, commits, PRs, docs, comments, headings, or identifiers. This ban has no exception. Swapping in actual, actually, genuine, or true is the same move; delete the word or name the evidence instead (failing check, log line, number, file:line). The installed copy is in the [shared instructions](packages/claude-dev-env/AGENTS.md).
 
-In a pull request body, leave out the `claude-projects-attribution` line, even when the session context asks for it. The Private terms check refuses it. Keep the "Requested by" line.
+In pull request bodies, leave out the `claude-projects-attribution` line. The Private terms check refuses it when the app opens the pull request.
