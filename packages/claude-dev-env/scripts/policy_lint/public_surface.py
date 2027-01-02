@@ -20,50 +20,16 @@ from __future__ import annotations
 
 import ast
 import json
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import PurePosixPath
-from typing import NamedTuple
 
 from .config import constants
 from .model import Diagnostic, DocumentSet, Location, Severity
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Definition = Function | ast.ClassDef
-Import = ast.Import | ast.ImportFrom
-Assignment = ast.Assign | ast.AnnAssign
-
-
-class Break(NamedTuple):
-    """One change that stops an old caller."""
-
-    line: int
-    text: str
-
-
-class Signature(NamedTuple):
-    """What a caller must pass, and each way a caller may pass it.
-
-    Each way maps to the wider one that also covers it, or to itself.
-    """
-
-    all_required: set[str]
-    wider_by_way: dict[str, str]
-
-
-class Option(NamedTuple):
-    """A command argument or subcommand, with no name when it is not text."""
-
-    method: str
-    name: str
-
-
-def _statements(scope: ast.AST) -> Iterator[ast.AST]:
-    for each_node in ast.iter_child_nodes(scope):
-        if isinstance(each_node, ast.stmt | ast.excepthandler | ast.match_case):
-            yield each_node
-            if not isinstance(each_node, Definition):
-                yield from _statements(each_node)
+Scope = ast.Module | ast.ClassDef
 
 
 def _bases(scope: ast.AST) -> set[str]:
@@ -74,94 +40,92 @@ def _markers(scope: ast.AST) -> set[str]:
     return _bases(scope) | {*map(ast.unparse, getattr(scope, "decorator_list", ()))}
 
 
-def _names(statement: ast.AST) -> list[str]:
-    if isinstance(statement, Import):
-        if getattr(statement, "module", None) == constants.FUTURE_MODULE:
-            return []
-        return [
-            each_alias.asname or each_alias.name.partition(".")[0]
-            for each_alias in statement.names
-        ]
-    if isinstance(statement, Definition):
-        is_setter = any(map(constants.SETTER_PATTERN.search, _markers(statement)))
-        return [] if is_setter else [statement.name]
-    if not isinstance(statement, Assignment):
-        return []
-    return [
-        each_node.id
-        for each_target in getattr(statement, "targets", None) or [statement.target]
-        for each_node in ast.walk(each_target)
-        if isinstance(each_node, ast.Name) and isinstance(each_node.ctx, ast.Store)
-    ]
+def _bindings(scope: ast.AST) -> Iterator[tuple[str, ast.AST]]:
+    """Yield each name a scope defines, assigns or imports, with its node."""
+    for each_node in ast.iter_child_nodes(scope):
+        if isinstance(each_node, Definition):
+            if not any(map(constants.SETTER_PATTERN.search, _markers(each_node))):
+                yield each_node.name, each_node
+        elif isinstance(each_node, ast.alias):
+            yield each_node.asname or each_node.name.partition(".")[0], each_node
+        elif isinstance(each_node, ast.Assign | ast.AnnAssign):
+            for each_target in getattr(each_node, "targets", None) or [
+                each_node.target
+            ]:
+                for each_name in ast.walk(each_target):
+                    if isinstance(getattr(each_name, "ctx", None), ast.Store):
+                        yield getattr(each_name, "id", "_"), each_name
+        elif (
+            not isinstance(each_node, ast.expr)
+            and getattr(each_node, "module", None) != constants.FUTURE_MODULE
+        ):
+            yield from _bindings(each_node)
 
 
 def _constructor(record: ast.ClassDef) -> ast.stmt:
     """Write out the constructor a class gets when it defines none."""
     all_markers = _markers(record)
-    all_texts = [
+    all_fields = [
         ast.unparse(each_node)
         for each_node in record.body
         if isinstance(each_node, ast.AnnAssign) and all_markers
     ]
     all_parameters = [
-        each_text.partition(":")[0]
-        + ("" if constants.REQUIRED_FIELD_PATTERN.search(each_text) else "=None")
-        for each_text in all_texts
-        if not constants.NOT_PASSED_PATTERN.search(each_text)
+        each_field.partition(":")[0]
+        + ("" if constants.REQUIRED_FIELD_PATTERN.search(each_field) else "=None")
+        for each_field in all_fields
+        if not constants.NOT_PASSED_PATTERN.search(each_field)
     ]
     if all_parameters and constants.KEYWORD_ONLY in "".join(all_markers):
         all_parameters.insert(0, "*")
     text = f"def __init__({', '.join(['self', *all_parameters])}): ..."
-    (constructor,) = ast.parse(text).body
-    constructor.lineno = record.lineno
-    return constructor
+    return ast.parse("\n" * (record.lineno - 1) + text).body[0]
 
 
-def _node_by_name(scope: ast.Module | ast.ClassDef) -> dict[str, ast.AST]:
+def _node_by_name(scope: Scope) -> dict[str, ast.AST]:
     """Map each name to what binds it: a definition, else an assignment or import."""
-    node_by_name: dict[str, ast.AST] = {}
-    for each_statement in sorted(
-        _statements(scope),
-        key=lambda each: (isinstance(each, Definition), isinstance(each, Assignment)),
-    ):
-        node_by_name |= dict.fromkeys(_names(each_statement), each_statement)
+    node_by_name = dict(
+        sorted(
+            _bindings(scope),
+            key=lambda each: (
+                isinstance(each[1], Definition),
+                not isinstance(each[1], ast.alias),
+            ),
+        )
+    )
     is_record = any(map(constants.RECORD_MARKER_PATTERN.match, _markers(scope)))
     if isinstance(scope, ast.ClassDef) and (is_record or not _markers(scope)):
         node_by_name.setdefault(constants.CONSTRUCTOR_NAME, _constructor(scope))
     return node_by_name
 
 
-def _signature(node: Function) -> Signature:
+def _signature(node: Function) -> tuple[set[str], dict[str, str]]:
+    """Return what a caller must pass, and each way to call with its wider way."""
     arguments = node.args
-    all_positional = [*arguments.posonlyargs, *arguments.args]
-    is_bound = {each.arg for each in all_positional[:1]} & constants.ALL_BOUND_NAMES
-    all_defaults = [None] * (len(all_positional) - len(arguments.defaults))
-    all_defaults += [*arguments.defaults, *arguments.kw_defaults]
-    use = constants.PLAIN_CALL
-    if isinstance(node, ast.AsyncFunctionDef):
-        use = constants.AWAITED_CALL
-    if _markers(node) & constants.ALL_PROPERTY_MARKERS:
-        use = constants.PLAIN_READ
-    all_ways = (
-        use,
-        arguments.vararg and constants.EXTRA_POSITIONAL,
-        arguments.kwarg and constants.EXTRA_KEYWORD,
-    )
-    wider_by_way = {each_way: each_way for each_way in all_ways if each_way}
-    all_required = set()
-    for each_number, (each_parameter, each_default) in enumerate(
-        zip([*all_positional, *arguments.kwonlyargs], all_defaults, strict=True),
-        0 if is_bound else 1,
+    all_positional = [each.arg for each in (*arguments.posonlyargs, *arguments.args)]
+    all_required = {*all_positional[: len(all_positional) - len(arguments.defaults)]}
+    for each_parameter, each_default in zip(
+        arguments.kwonlyargs, arguments.kw_defaults, strict=True
     ):
-        name = each_parameter.arg
-        if each_default is None and name != constants.CLASS_PARAMETER:
-            all_required.add(name)
-        if each_number and each_parameter not in arguments.kwonlyargs:
-            way = f"{name} as argument {each_number}"
-            wider_by_way[way] = constants.EXTRA_POSITIONAL
-        if each_number and each_parameter not in arguments.posonlyargs:
-            wider_by_way[f"{name} by name"] = constants.EXTRA_KEYWORD
-    return Signature(all_required, wider_by_way)
+        if each_default is None:
+            all_required.add(each_parameter.arg)
+    use = constants.USE_BY_NODE_TYPE[type(node).__name__]
+    if any(each.endswith(constants.PROPERTY_SUFFIX) for each in _markers(node)):
+        use = constants.PLAIN_READ
+    wider_by_way = {use: use}
+    if arguments.vararg:
+        wider_by_way[constants.EXTRA_POSITIONAL] = constants.EXTRA_POSITIONAL
+    if arguments.kwarg:
+        wider_by_way[constants.EXTRA_KEYWORD] = constants.EXTRA_KEYWORD
+    is_bound = not constants.ALL_BOUND_NAMES.isdisjoint(all_positional[:1])
+    for each_number, each_name in enumerate(all_positional[is_bound:], 1):
+        wider_by_way[f"{each_name} as argument {each_number}"] = (
+            constants.EXTRA_POSITIONAL
+        )
+    for each_parameter in (*arguments.args, *arguments.kwonlyargs):
+        if each_parameter.arg not in constants.ALL_BOUND_NAMES:
+            wider_by_way[f"{each_parameter.arg} by name"] = constants.EXTRA_KEYWORD
+    return all_required - {constants.CLASS_PARAMETER}, wider_by_way
 
 
 def _call_breaks(prior: Function, current: Function) -> Iterator[str]:
@@ -175,71 +139,63 @@ def _call_breaks(prior: Function, current: Function) -> Iterator[str]:
 
 
 def _scope_breaks(
-    before: ast.Module | ast.ClassDef, after: ast.Module | ast.ClassDef, prefix: str
-) -> Iterator[Break]:
+    before: Scope, after: Scope, prefix: str
+) -> Iterator[tuple[int, str]]:
     node_by_name = _node_by_name(after)
     is_open = "*" in node_by_name or _bases(after) - _bases(before)
-    all_read_names = {
-        each.id for each in ast.walk(before) if isinstance(each, ast.Name)
-    }
+    all_read_names = {getattr(each, "id", None) for each in ast.walk(before)}
     for each_name, each_prior in _node_by_name(before).items():
-        is_constructor = each_name == constants.CONSTRUCTOR_NAME
-        is_private = each_name.startswith("_") and not is_constructor
-        if is_private or (
-            isinstance(each_prior, Import) and each_name in all_read_names
-        ):
+        is_private = (
+            each_name.startswith("_") and each_name != constants.CONSTRUCTOR_NAME
+        )
+        is_import = isinstance(each_prior, ast.alias)
+        if is_private or (is_import and each_name in all_read_names):
             continue
         node = node_by_name.get(each_name)
         line = getattr(node or after, "lineno", 1)
         full_name = f"{prefix}{each_name}"
         if node is None and not is_open:
-            yield Break(line, f"{full_name} is gone")
+            yield line, f"{full_name} is gone"
         elif isinstance(each_prior, Function) and isinstance(node, Function):
             for each_text in _call_breaks(each_prior, node):
-                yield Break(line, f"{full_name} {each_text}")
+                yield line, f"{full_name} {each_text}"
         elif isinstance(each_prior, ast.ClassDef) and isinstance(node, ast.ClassDef):
             yield from _scope_breaks(each_prior, node, f"{full_name}.")
 
 
-def _option_counts(tree: ast.Module) -> tuple[Counter[Option], Counter[Option]]:
-    """Count where each option is added, and where a call may leave it out."""
-    all_options: Counter[Option] = Counter()
-    all_optional: Counter[Option] = Counter()
+def _optional_uses(tree: ast.Module) -> defaultdict[tuple[str, str], list[bool]]:
+    """Map each method and name (empty when not text) to whether each use is optional."""
+    uses_by_option: defaultdict[tuple[str, str], list[bool]] = defaultdict(list)
     for each_node in ast.walk(tree):
         method = getattr(getattr(each_node, "func", None), "attr", None)
-        if method not in constants.ALL_COMMAND_LINE_METHODS:
-            continue
-        all_added = [
-            Option(
-                method,
-                str(each_name.value) if isinstance(each_name, ast.Constant) else "",
-            )
-            for each_name in each_node.args
-        ]
-        all_options.update(all_added)
-        if constants.REQUIRED_FLAG not in map(ast.unparse, each_node.keywords):
-            all_optional.update(all_added)
-    return all_options, all_optional
+        if method in constants.ALL_COMMAND_LINE_METHODS:
+            all_keywords = [*map(ast.unparse, each_node.keywords)]
+            is_optional = constants.REQUIRED_FLAG not in all_keywords
+            for each_name in each_node.args:
+                is_text = isinstance(each_name, ast.Constant)
+                name = str(each_name.value) if is_text else ""
+                uses_by_option[method, name].append(is_optional)
+    return uses_by_option
 
 
-def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[Break]:
-    all_prior, all_prior_optional = _option_counts(before)
-    all_options, all_optional = _option_counts(after)
-    all_fewer = all_prior - all_options
-    for each_option in all_fewer:
-        unread = each_option._replace(name="")
-        if each_option.name and all_options[unread] <= all_prior[unread]:
-            yield Break(1, f"{each_option.name} is gone")
-    all_required = {*(all_prior_optional - all_optional)} - {*all_fewer}
-    if constants.ADD_PARSER_METHOD not in {
-        each_option.method for each_option in all_options
-    }:
-        all_required |= all_options.keys() - all_prior.keys() - all_optional.keys()
-    for each_option in sorted(all_required):
-        yield Break(1, f"{each_option.name} is now required")
+def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[tuple[int, str]]:
+    prior_by_option, uses_by_option = _optional_uses(before), _optional_uses(after)
+    has_commands = constants.ADD_PARSER_METHOD in {each for each, _ in uses_by_option}
+    for each_method, each_name in prior_by_option | uses_by_option:
+        all_prior = prior_by_option[each_method, each_name]
+        all_uses = uses_by_option[each_method, each_name]
+        unread = (each_method, "")
+        if len(all_prior) > len(all_uses):
+            unread_growth = len(uses_by_option[unread]) - len(prior_by_option[unread])
+            if each_name and unread_growth <= 0:
+                yield 1, f"{each_name} is gone"
+        elif sum(all_prior) > sum(all_uses) or (
+            not (all_prior or any(all_uses) or has_commands)
+        ):
+            yield 1, f"{each_name} is now required"
 
 
-def breaks_between(prior_text: str, text: str) -> Iterator[Break]:
+def breaks_between(prior_text: str, text: str) -> Iterator[tuple[int, str]]:
     """Yield each change that stops a caller of the prior version.
 
     Args:
@@ -247,7 +203,7 @@ def breaks_between(prior_text: str, text: str) -> Iterator[Break]:
         text: The file after the change.
 
     Yields:
-        One entry for each removed or incompatible name and flag.
+        The line and text of each removed or incompatible name and flag.
     """
     before, after = ast.parse(prior_text), ast.parse(text)
     yield from _scope_breaks(before, after, "")
@@ -257,35 +213,17 @@ def breaks_between(prior_text: str, text: str) -> Iterator[Break]:
 def _retired_by_path(document_set: DocumentSet) -> dict[PurePosixPath, list[str]]:
     list_path = PurePosixPath(constants.OUTSIDE_CALLERS_LIST_PATH)
     list_file = document_set.repository_root / list_path
-    all_prior = [
-        each.prior_text for each in document_set.documents if each.path == list_path
-    ]
-    if not all_prior and list_file.is_file():
-        all_prior = [list_file.read_text(constants.UTF8_ENCODING)]
-    if not any(all_prior):
-        return {}
-    retired_by_file = json.loads(all_prior[0])[constants.OUTSIDE_CALLERS_FILES_KEY]
-    return {
+    prior_by_path = {each.path: each.prior_text for each in document_set.documents}
+    list_text = prior_by_path.get(list_path)
+    if list_path not in prior_by_path and list_file.is_file():
+        list_text = list_file.read_text(constants.UTF8_ENCODING)
+    all_listed = json.loads(list_text or "{}").get(
+        constants.OUTSIDE_CALLERS_FILES_KEY, {}
+    )
+    return {list_path: []} | {
         PurePosixPath(constants.OUTSIDE_CALLERS_PACKAGE_PATH, each_file): each_texts
-        for each_file, each_texts in retired_by_file.items()
+        for each_file, each_texts in all_listed.items()
     }
-
-
-def _listed_breaks(document_set: DocumentSet) -> Iterator[tuple[PurePosixPath, Break]]:
-    retired_by_path = _retired_by_path(document_set)
-    all_watched = {*retired_by_path, PurePosixPath(constants.OUTSIDE_CALLERS_LIST_PATH)}
-    all_moved = {each_old_path for each_old_path, _ in document_set.renamed_paths}
-    for each_path in sorted(all_watched & {*document_set.deleted_paths, *all_moved}):
-        yield each_path, Break(1, f"{each_path.name} is deleted or moved")
-    for each_document in document_set.documents:
-        path, prior_text = each_document.path, each_document.prior_text
-        is_python = path.suffix == constants.PYTHON_SUFFIX
-        if is_python and path in retired_by_path and prior_text is not None:
-            yield from (
-                (path, each_break)
-                for each_break in breaks_between(prior_text, each_document.text)
-                if each_break.text not in retired_by_path[path]
-            )
 
 
 def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic]:
@@ -298,10 +236,22 @@ def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic
         An error for the list or a listed file that is deleted or moved, and
         for each public name or flag an old caller loses.
     """
-    for each_path, each_break in _listed_breaks(document_set):
-        yield Diagnostic(
-            constants.OUTSIDE_CALLERS_RULE_ID,
-            Severity.ERROR,
-            constants.OUTSIDE_CALLERS_MESSAGE.format(text=each_break.text),
-            Location(each_path, each_break.line, 1),
-        )
+    retired_by_path = _retired_by_path(document_set)
+    all_gone = {*document_set.deleted_paths, *dict(document_set.renamed_paths)}
+    all_breaks = [
+        (each_path, 1, f"{each_path.name} is deleted or moved")
+        for each_path in sorted(all_gone & retired_by_path.keys())
+    ]
+    for each in document_set.documents:
+        is_listed = each.path in retired_by_path and each.prior_text is not None
+        if is_listed and each.path.suffix == constants.PYTHON_SUFFIX:
+            for each_line, each_text in breaks_between(each.prior_text, each.text):
+                all_breaks.append((each.path, each_line, each_text))
+    for each_path, each_line, each_text in all_breaks:
+        if each_text not in retired_by_path[each_path]:
+            yield Diagnostic(
+                constants.OUTSIDE_CALLERS_RULE_ID,
+                Severity.ERROR,
+                constants.OUTSIDE_CALLERS_MESSAGE.format(text=each_text),
+                Location(each_path, each_line, 1),
+            )

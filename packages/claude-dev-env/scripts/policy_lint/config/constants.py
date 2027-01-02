@@ -250,15 +250,13 @@ RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)"
 KEYWORD_ONLY = "kw_only=True"
 NOT_PASSED_PATTERN = re.compile(r"\bClassVar\b|\binit=False\b")
 REQUIRED_FIELD_PATTERN = re.compile(r"^[^=]*$|= (?:\w+\.)*field\((?!.*\bdefault)")
-ALL_PROPERTY_MARKERS = frozenset({"property", "cached_property", "functools.cached_property"})
-PLAIN_CALL = "a plain call"
-AWAITED_CALL = "an awaited call"
-PLAIN_READ = "a read without a call"
-EXTRA_POSITIONAL = "extra positional arguments"
-EXTRA_KEYWORD = "extra named arguments"
-ADD_ARGUMENT_METHOD = "add_argument"
+PROPERTY_SUFFIX = "property"
+USE_BY_NODE_TYPE = {"FunctionDef": "a plain call", "AsyncFunctionDef": "an awaited call"}
+PLAIN_READ = "a plain read"
+EXTRA_POSITIONAL = "*args"
+EXTRA_KEYWORD = "**kwargs"
 ADD_PARSER_METHOD = "add_parser"
-ALL_COMMAND_LINE_METHODS = frozenset({ADD_ARGUMENT_METHOD, ADD_PARSER_METHOD})
+ALL_COMMAND_LINE_METHODS = frozenset({"add_argument", ADD_PARSER_METHOD})
 REQUIRED_FLAG = "required=True"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"

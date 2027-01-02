@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from policy_lint import registry
 from policy_lint.config import constants
 from policy_lint.engine import lint
@@ -24,11 +23,15 @@ _SETTER = f"{_GETTER}\n @b.setter\n def b(self, value): ..."
 _FLAG = 'p.add_argument("--x")'
 _REQUIRED_FLAG = 'p.add_argument("--x", required=True)'
 _COMMAND = 's.add_parser("go")'
+_ARGUMENT_GONE = [
+    "A.b no longer takes x as argument 1",
+    "A.b no longer takes x by name",
+]
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _LIST = "scripts/outside-callers.json"
 _LISTED = "scripts/listed.py"
-_TEXT = 'def read(path, limit=1): ...\n\n\nparser.add_argument("--base")\n'
+_TEXT = '\n\ndef read(path, limit=1): ...\n\n\nparser.add_argument("--base")\n'
 _NEW_FLAG = _TEXT.replace("--base", "--from")
 _RETIRED = json.dumps({"files": {_LISTED: ["--base is gone"]}})
 _BASE = {
@@ -54,16 +57,8 @@ _FILE_GONE = ("listed.py is deleted or moved", 1)
             ["a no longer takes y as argument 2", "a no longer takes y by name"],
         ),
         ("def a(x): ...", "def a(*, x): ...", ["a no longer takes x as argument 1"]),
-        (
-            "def a(*x): ...",
-            "def a(): ...",
-            ["a no longer takes extra positional arguments"],
-        ),
-        (
-            "def a(**x): ...",
-            "def a(): ...",
-            ["a no longer takes extra named arguments"],
-        ),
+        ("def a(*x): ...", "def a(): ...", ["a no longer takes *args"]),
+        ("def a(**x): ...", "def a(): ...", ["a no longer takes **kwargs"]),
         ("def a(): ...", "async def a(): ...", ["a no longer takes a plain call"]),
         ("def a(x): ...", "def a(**x): ...", ["a no longer takes x as argument 1"]),
         ("def a(x): ...", "def a(x, /): ...", ["a no longer takes x by name"]),
@@ -71,21 +66,13 @@ _FILE_GONE = ("listed.py is deleted or moved", 1)
         (
             _GETTER,
             _METHOD,
-            ["A.b x is now required", "A.b no longer takes a read without a call"],
+            ["A.b x is now required", "A.b no longer takes a plain read"],
         ),
         (_BARE, _BUILT, ["A.__init__ x is now required"]),
         (_METHOD.replace("A:", "A(B):"), _BARE, ["A.b is gone"]),
         ("from elsewhere import a", "", ["a is gone"]),
-        (
-            _METHOD,
-            _METHOD.replace(", x", ""),
-            ["A.b no longer takes x as argument 1", "A.b no longer takes x by name"],
-        ),
-        (
-            _STATIC,
-            _STATIC.replace("(x)", "()"),
-            ["A.b no longer takes x as argument 1", "A.b no longer takes x by name"],
-        ),
+        (_METHOD, _METHOD.replace(", x", ""), _ARGUMENT_GONE),
+        (_STATIC, _STATIC.replace("(x)", "()"), _ARGUMENT_GONE),
         (_RECORD, f"{_RECORD}\n y: int", ["Row.__init__ y is now required"]),
         (_FLAG, "", ["--x is gone"]),
         (_FLAG, _REQUIRED_FLAG, ["--x is now required"]),
@@ -122,13 +109,7 @@ def test_should_report_only_changes_an_old_caller_cannot_survive(
 ) -> None:
     all_breaks = breaks_between(prior_text, text)
 
-    assert [each.text for each in all_breaks] == all_expected
-
-
-def test_should_point_at_the_changed_line() -> None:
-    (only_break,) = breaks_between("def a(): ...", "\n\ndef a(x): ...")
-
-    assert only_break.line == 3
+    assert [each_text for _, each_text in all_breaks] == all_expected
 
 
 def _git(repository_root: Path, *all_arguments: str) -> None:
@@ -151,7 +132,7 @@ def _stage(repository_root: Path, text_by_path: dict[str, str | None]) -> None:
         (
             {},
             {_LISTED: _NEW_FLAG.replace("limit=1", "limit")},
-            [_FLAG_GONE, ("read limit is now required", 1)],
+            [_FLAG_GONE, ("read limit is now required", 3)],
         ),
         ({}, {"scripts/free.py": ""}, []),
         ({}, {_LISTED: _TEXT.replace("limit=1", "limit=1, *, is_deep=False")}, []),
