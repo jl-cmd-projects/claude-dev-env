@@ -38,14 +38,10 @@ def main() -> None:
                 [sys.executable, script_path],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 creationflags=hidden_window_creation_flags(),
             )
-            nested_run.stdin.write(payload_text)
+            nested_run.stdin.write(payload_text.encode())
             nested_run.stdin.close()
-            nested_run.stdin = None
             nested_index = len(all_results)
             continue
         sys.path.insert(0, str(Path(script_path).parent))
@@ -56,11 +52,10 @@ def main() -> None:
         if is_refusal or exit_code == BLOCKING_EXIT_CODE:
             break
     if nested_run is not None:
-        nested_stdout, _ = nested_run.communicate()
-        nested_outcome = {"exitCode": nested_run.returncode, "stdout": nested_stdout}
-        if nested_run.returncode == BLOCKING_EXIT_CODE:
+        nested_stdout = nested_run.stdout.read().decode("utf-8", errors="replace")
+        if nested_run.wait() == BLOCKING_EXIT_CODE:
             del all_results[nested_index:]
-        all_results.insert(nested_index, nested_outcome)
+        all_results.insert(nested_index, {"exitCode": nested_run.returncode, "stdout": nested_stdout})
     sys.stdout.write(json.dumps(all_results))
 
 

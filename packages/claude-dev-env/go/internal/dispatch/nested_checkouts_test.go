@@ -26,12 +26,11 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 	writeTestFile(t, filepath.Join(alphaDir, ".git", "HEAD"), "")
 	writeTestFile(t, filepath.Join(parentDir, "root", ".git", "HEAD"), "")
 	writeTestFile(t, filepath.Join(homeDir, ".claude", "state", "nested-project-hooks", "started", "alpha.reported"), "")
-	bashOnly := `{"hooks":{"PreToolUse":[{"matcher":"Bash|Edit","hooks":[{"type":"command","command":"x"}]}]}}`
-	everyTool := `{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"x"}]}]}}`
-	openRepeat := `{"hooks":{"PreToolUse":[{"matcher":"mcp__.{,40}__send","hooks":[{"type":"command","command":"x"}]}]}}`
-	lookbehind := `{"hooks":{"PreToolUse":[{"matcher":"(?<=x)Bash","hooks":[{"type":"command","command":"x"}]}]}}`
-
-	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"mcp__(?!a__(?:b|c)$).*__(b|c)","hooks":[{"type":"command","command":"x"}]}]}}`
+	bashOnly := `{"hooks":{"PreToolUse":[{"matcher":"Bash|Edit"}]}}`
+	everyTool := `{"hooks":{"PreToolUse":[{}]}}`
+	openRepeat := `{"hooks":{"PreToolUse":[{"matcher":"mcp__.{,40}__send"}]}}`
+	lookbehind := `{"hooks":{"PreToolUse":[{"matcher":"(?<=x)Bash"}]}}`
+	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"mcp__(?!a__(?:b|c)$).*__(b|c)"}]}}`
 
 	for _, each := range []struct {
 		name, settings, session, tool, project string

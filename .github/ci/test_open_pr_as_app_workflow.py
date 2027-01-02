@@ -39,14 +39,15 @@ def sent_body(tmp_path: Path, body: str) -> str:
     return (tmp_path / "pr-body.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("opening", [f"{MARKER}\n", f"\n{MARKER}\n\n"])
-def test_should_drop_the_line_that_names_the_personal_login(tmp_path: Path, opening: str) -> None:
-    body = f"_Requested by **Pat**_\n\n$(words) here.\n\n{MARKER}"
-
+@pytest.mark.parametrize(
+    ("opening", "body"),
+    [
+        (f"{MARKER}\n", f"_Requested by **Pat**_\n\n$(words) here.\n\n{MARKER}"),
+        (f"\n{MARKER}\n\n", f"_Requested by **Pat**_\n\n$(words) here.\n\n{MARKER}"),
+        ("", "\nSome `words` here.\n"),
+    ],
+)
+def test_should_drop_only_an_opening_line_that_names_the_personal_login(
+    tmp_path: Path, opening: str, body: str
+) -> None:
     assert sent_body(tmp_path, opening + body) == body
-
-
-def test_should_send_any_other_body_unchanged(tmp_path: Path) -> None:
-    body = "\nSome `words` here.\n"
-
-    assert sent_body(tmp_path, body) == body

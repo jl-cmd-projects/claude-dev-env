@@ -23,10 +23,7 @@ func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 	if fileExists(filepath.Join(projectDir, ".git")) {
 		parentDir = filepath.Dir(projectDir)
 	}
-	entries, err := os.ReadDir(parentDir)
-	if err != nil {
-		return 1 == 1
-	}
+	entries, _ := os.ReadDir(parentDir)
 	stateDir := filepath.Join(homeDir, ".claude", "state", "nested-project-hooks", sessionID)
 	for _, entry := range entries {
 		checkout := filepath.Join(parentDir, entry.Name())
