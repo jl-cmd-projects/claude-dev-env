@@ -11,7 +11,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Iterator
+import threading
+from collections.abc import Callable, Iterable, Iterator
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
@@ -679,6 +680,53 @@ def _run_hook_command(
     return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
 
 
+def _run_event_hooks(
+    event: str,
+    all_tool_names: tuple[str, ...],
+    all_sources: list[tuple[Path, Path | None]],
+    all_stdin_fields: dict[str, object],
+    cwd: str,
+    is_wanted: Callable[[str], bool] = bool,
+) -> list[dict[str, str]]:
+    """Run an event's hooks side by side, as Claude Code does.
+
+    Args:
+        event: Claude hook event name.
+        all_tool_names: Tool names a matcher may name, empty for other events.
+        all_sources: Settings files, each with its project folder.
+        all_stdin_fields: The payload each hook reads.
+        cwd: Folder a hook with no project folder runs in.
+        is_wanted: Answers whether to run a command.
+
+    Returns:
+        One outcome for each hook, in the order the settings list them.
+    """
+    all_calls = [
+        (each_command, each_timeout, all_stdin_fields, each_project_dir, cwd)
+        for each_settings_path, each_project_dir in all_sources
+        for each_command, each_timeout in _collect_commands(
+            each_settings_path, event, all_tool_names
+        )
+        if is_wanted(each_command)
+    ]
+    all_outcomes: list[dict[str, str]] = [{} for _ in all_calls]
+
+    def run_call(call_index: int) -> None:
+        all_outcomes[call_index] = _run_hook_command(*all_calls[call_index])
+
+    all_threads = [
+        threading.Thread(target=run_call, args=(each_index,))
+        for each_index in range(1, len(all_calls))
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
+    if all_calls:
+        run_call(0)
+    for each_thread in all_threads:
+        each_thread.join()
+    return all_outcomes
+
+
 def _base_claude_payload(
     all_payload_fields: dict[str, object],
     claude_event: str,
@@ -834,26 +882,23 @@ def _dispatch_session_start(
     all_sources: list[tuple[Path, Path | None]],
     default_cwd: str,
 ) -> dict[str, object]:
-    contexts: list[str] = []
     claude_payload = _base_claude_payload(
         all_payload_fields, "SessionStart", default_cwd
     )
     claude_payload["source"] = "startup"
-    for each_settings_path, each_project_dir in all_sources:
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, "SessionStart", ()
-        ):
-            if "session-start.sh" in each_command:
-                continue
-            outcome = _run_hook_command(
-                each_command,
-                each_timeout,
-                claude_payload,
-                each_project_dir,
-                default_cwd,
-            )
-            if outcome["context"]:
-                contexts.append(outcome["context"])
+    all_outcomes = _run_event_hooks(
+        "SessionStart",
+        (),
+        all_sources,
+        claude_payload,
+        default_cwd,
+        lambda each_command: "session-start.sh" not in each_command,
+    )
+    contexts = [
+        each_outcome["context"]
+        for each_outcome in all_outcomes
+        if each_outcome["context"]
+    ]
     return _inject_system_message(contexts)
 
 
@@ -1159,36 +1204,31 @@ def _dispatch_pre_invocation(
         claude_payload["prompt"] = (
             ANTIGRAVITY_SYSTEM_TAG if source == ANTIGRAVITY_SYSTEM_TYPE else last_user_input
         )
-        for each_settings_path, each_project_dir in all_sources:
-            for each_command, each_timeout in _collect_commands(
-                each_settings_path, "UserPromptSubmit", ()
-            ):
-                is_silence_hook = "background_silence_prompt.py" in each_command
-                if source == ANTIGRAVITY_SYSTEM_TYPE and not is_silence_hook:
-                    continue
-                if source == ANTIGRAVITY_USER_SOURCE and is_silence_hook:
-                    continue
-                outcome = _run_hook_command(
-                    each_command,
-                    each_timeout,
-                    claude_payload,
-                    each_project_dir,
-                    default_cwd,
-                )
-                if outcome["decision"] == "deny":
-                    return {
-                        "injectSteps": [
-                            {
-                                "errorMessage": {
-                                    "userMessage": outcome["reason"]
-                                    or "Prompt blocked by hook."
-                                }
+        is_from_system = source == ANTIGRAVITY_SYSTEM_TYPE
+        is_from_either = is_from_system or source == ANTIGRAVITY_USER_SOURCE
+        for each_outcome in _run_event_hooks(
+            "UserPromptSubmit",
+            (),
+            all_sources,
+            claude_payload,
+            default_cwd,
+            lambda each_command: not is_from_either
+            or ("background_silence_prompt.py" in each_command) is is_from_system,
+        ):
+            if each_outcome["decision"] == "deny":
+                return {
+                    "injectSteps": [
+                        {
+                            "errorMessage": {
+                                "userMessage": each_outcome["reason"]
+                                or "Prompt blocked by hook."
                             }
-                        ],
-                        "terminationBehavior": "terminate",
-                    }
-                if outcome["context"]:
-                    contexts.append(outcome["context"])
+                        }
+                    ],
+                    "terminationBehavior": "terminate",
+                }
+            if each_outcome["context"]:
+                contexts.append(each_outcome["context"])
     return _inject_system_message(contexts)
 
 
@@ -1222,31 +1262,26 @@ def _dispatch_pre_tool_use(
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     ask_reason = ""
-    for each_settings_path, each_project_dir in all_sources:
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, "PreToolUse", candidates
-        ):
-            if any(
-                each_skipped in each_command
-                for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
-            ):
-                continue
-            outcome = _run_hook_command(
-                each_command,
-                each_timeout,
-                claude_payload,
-                each_project_dir,
-                tool_cwd,
-            )
-            if outcome["decision"] == "deny":
-                return {
-                    "decision": "deny",
-                    "reason": outcome["reason"] or "Blocked by hook.",
-                }
-            if outcome["decision"] == "ask" and not ask_reason:
-                ask_reason = outcome["reason"] or "Confirmation required by hook."
-            if outcome["context"]:
-                _append_advisory(conversation_id, outcome["context"])
+    for each_outcome in _run_event_hooks(
+        "PreToolUse",
+        candidates,
+        all_sources,
+        claude_payload,
+        tool_cwd,
+        lambda each_command: not any(
+            each_skipped in each_command
+            for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
+        ),
+    ):
+        if each_outcome["decision"] == "deny":
+            return {
+                "decision": "deny",
+                "reason": each_outcome["reason"] or "Blocked by hook.",
+            }
+        if each_outcome["decision"] == "ask" and not ask_reason:
+            ask_reason = each_outcome["reason"] or "Confirmation required by hook."
+        if each_outcome["context"]:
+            _append_advisory(conversation_id, each_outcome["context"])
     if ask_reason:
         return {"decision": "ask", "reason": ask_reason}
     return {"decision": "allow"}
@@ -1273,21 +1308,13 @@ def _dispatch_post_tool_use(
     if error_text:
         claude_payload["error"] = error_text
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
-    for each_settings_path, each_project_dir in all_sources:
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, claude_event, candidates
-        ):
-            outcome = _run_hook_command(
-                each_command,
-                each_timeout,
-                claude_payload,
-                each_project_dir,
-                tool_cwd,
-            )
-            if outcome["context"]:
-                _append_advisory(conversation_id, outcome["context"])
-            if outcome["decision"] == "deny" and outcome["reason"]:
-                _append_advisory(conversation_id, outcome["reason"])
+    for each_outcome in _run_event_hooks(
+        claude_event, candidates, all_sources, claude_payload, tool_cwd
+    ):
+        if each_outcome["context"]:
+            _append_advisory(conversation_id, each_outcome["context"])
+        if each_outcome["decision"] == "deny" and each_outcome["reason"]:
+            _append_advisory(conversation_id, each_outcome["reason"])
     return {}
 
 
@@ -1307,22 +1334,14 @@ def _dispatch_stop(
     claude_payload["stop_hook_active"] = bool(
         isinstance(execution_num, int) and execution_num > 1
     )
-    for each_settings_path, each_project_dir in all_sources:
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, "Stop", ()
-        ):
-            outcome = _run_hook_command(
-                each_command,
-                each_timeout,
-                claude_payload,
-                each_project_dir,
-                default_cwd,
-            )
-            if outcome["decision"] == "deny":
-                return {
-                    "decision": "continue",
-                    "reason": outcome["reason"] or "Stop blocked by hook.",
-                }
+    for each_outcome in _run_event_hooks(
+        "Stop", (), all_sources, claude_payload, default_cwd
+    ):
+        if each_outcome["decision"] == "deny":
+            return {
+                "decision": "continue",
+                "reason": each_outcome["reason"] or "Stop blocked by hook.",
+            }
     return {"decision": "allow"}
 
 
