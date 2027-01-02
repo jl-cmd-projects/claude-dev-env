@@ -32,179 +32,152 @@ Function = ast.FunctionDef | ast.AsyncFunctionDef
 Definition = Function | ast.ClassDef
 Scope = ast.Module | ast.ClassDef
 Literal = ast.Constant | ast.JoinedStr | ast.Tuple | ast.List | ast.Dict | ast.Set
-Options = defaultdict[tuple[str, str], list[str]]
+Readable = Definition | Literal
+Break = tuple[int, str]
 
 
-def _markers(scope: ast.AST) -> set[str]:
-    all_markers = (*getattr(scope, "bases", ()), *getattr(scope, "decorator_list", ()))
-    return {*map(ast.unparse, all_markers)}
+def _markers(node: ast.AST) -> list[str]:
+    all_markers = (*getattr(node, "bases", ()), *getattr(node, "decorator_list", ()))
+    return [ast.unparse(each) for each in all_markers]
 
 
-def _with_inherited_members(tree: ast.Module) -> ast.Module:
+def _inherit_members(tree: ast.Module) -> None:
     """Put what each class inherits from this file ahead of its own members."""
     body_by_name: dict[str, list[ast.stmt]] = {}
     for each_class in tree.body:
         if isinstance(each_class, ast.ClassDef):
-            for each_base in each_class.bases:
-                all_inherited = body_by_name.get(ast.unparse(each_base), [])
-                each_class.body = [*all_inherited, *each_class.body]
+            for each_base in map(ast.unparse, each_class.bases):
+                each_class.body = body_by_name.get(each_base, []) + each_class.body
             body_by_name[each_class.name] = each_class.body
-    return tree
 
 
 def _bindings(scope: ast.AST) -> Iterator[tuple[str, ast.AST]]:
     """Yield each name a scope defines, assigns or imports, with its node."""
     for each_node in ast.iter_child_nodes(scope):
         if isinstance(each_node, Definition):
-            if not any(map(constants.SETTER_PATTERN.search, _markers(each_node))):
+            own_prefix = f"{each_node.name}."
+            if not any(each.startswith(own_prefix) for each in _markers(each_node)):
                 yield each_node.name, each_node
         elif isinstance(each_node, ast.alias):
             yield each_node.asname or each_node.name.partition(".")[0], each_node
         elif isinstance(each_node, ast.Assign | ast.AnnAssign):
-            for each_target in getattr(each_node, "targets", None) or [
-                each_node.target
-            ]:
+            all_targets = getattr(each_node, "targets", None) or [each_node.target]
+            for each_target in all_targets:
                 for each_name in ast.walk(each_target):
                     if isinstance(getattr(each_name, "ctx", None), ast.Store):
                         assigned = each_node.value if each_name is each_target else None
                         yield getattr(each_name, "id", "_"), assigned or each_name
-        elif (
-            not isinstance(each_node, ast.expr)
-            and getattr(each_node, "module", None) != constants.FUTURE_MODULE
-        ):
-            yield from _bindings(each_node)
-
-
-def _constructor(record: ast.ClassDef) -> ast.stmt:
-    """Write out the constructor a class gets when it defines none."""
-    all_markers = "".join(_markers(record))
-    all_parameters = ["self"]
-    for each_node in record.body if all_markers else ():
-        field = ast.unparse(each_node)
-        if isinstance(
-            each_node, ast.AnnAssign
-        ) and not constants.NOT_PASSED_PATTERN.search(field):
-            is_required = constants.REQUIRED_FIELD_PATTERN.search(field)
-            default = "" if is_required else "=None"
-            all_parameters.append(field.partition(":")[0] + default)
-    if all_parameters[1:] and constants.KEYWORD_ONLY in all_markers:
-        all_parameters.insert(1, "*")
-    text = f"def __init__({', '.join(all_parameters)}): ..."
-    return ast.parse("\n" * (record.lineno - 1) + text).body[0]
+        elif not isinstance(each_node, ast.expr):
+            if getattr(each_node, "module", None) != "__future__":
+                yield from _bindings(each_node)
 
 
 def _node_by_name(scope: Scope) -> dict[str, ast.AST]:
-    """Map each name to its definition, else its value, its import or its literal."""
-    all_bindings = sorted(
-        _bindings(scope),
-        key=lambda each: (
-            isinstance(each[1], Definition),
-            not isinstance(each[1], Literal),
-            not isinstance(each[1], ast.alias),
-        ),
+    """Map each name to its definition, else to its last import or value.
+
+    A class that defines no constructor gets the one Python writes for it.
+    """
+    all_bindings = list(_bindings(scope))
+    all_bindings.sort(
+        key=lambda each: isinstance(each[1], Definition) - isinstance(each[1], Literal)
     )
     node_by_name = dict(all_bindings)
     all_markers = _markers(scope)
     is_record = any(map(constants.RECORD_MARKER_PATTERN.match, all_markers))
     if isinstance(scope, ast.ClassDef) and (is_record or not all_markers):
-        node_by_name.setdefault(constants.CONSTRUCTOR_NAME, _constructor(scope))
+        all_members = map(ast.unparse, scope.body if is_record else ())
+        all_parameters = [
+            f"{each_field[1]}=None" if each_field[2] else each_field[1]
+            for each_field in map(constants.FIELD_PATTERN.match, all_members)
+            if each_field
+        ]
+        if all_parameters and constants.KEYWORD_ONLY in "".join(all_markers):
+            all_parameters.insert(0, "*")
+        text = f"def __init__(self, {', '.join(all_parameters)}): ..."
+        constructor = ast.parse("\n" * (scope.lineno - 1) + text).body[0]
+        node_by_name.setdefault(constants.CONSTRUCTOR_NAME, constructor)
     return node_by_name
 
 
-def _use(node: Definition) -> str:
-    if any(each.endswith(constants.PROPERTY_SUFFIX) for each in _markers(node)):
-        return constants.PLAIN_READ
-    is_awaited = isinstance(node, ast.AsyncFunctionDef)
-    return constants.AWAITED_CALL if is_awaited else constants.PLAIN_CALL
+def _use(node: ast.AST) -> str:
+    is_property = any(each.endswith("property") for each in _markers(node))
+    if is_property or isinstance(node, Literal):
+        return "plain read"
+    return "awaited call" if isinstance(node, ast.AsyncFunctionDef) else "plain call"
 
 
-def _signature(node: Function, place_count: int) -> tuple[set[str], dict[str, str]]:
-    """Return what a caller must pass, and each way to call with its wider way.
+def _ways(node: Function, unnamed_count: int) -> tuple[set[str], dict[str, str]]:
+    """Return what a caller must pass, and each way to pass it with its wider way.
 
-    The first ``place_count`` parameters are known by place, because one version
-    takes them without a name.
+    One version takes the first ``unnamed_count`` by place only, so number those.
     """
     arguments = node.args
-    all_positional = [each.arg for each in (*arguments.posonlyargs, *arguments.args)]
-    is_bound = not constants.ALL_BOUND_NAMES.isdisjoint(all_positional[:1])
-    required_count = len(all_positional) - len(arguments.defaults)
-    all_required = {
-        each_parameter.arg
-        for each_parameter, each_default in zip(
-            arguments.kwonlyargs, arguments.kw_defaults, strict=True
-        )
-        if each_default is None
-    }
-    all_open_ways = (
-        _use(node),
-        arguments.vararg and constants.EXTRA_POSITIONAL,
-        arguments.kwarg and constants.EXTRA_KEYWORD,
-    )
-    wider_by_way = {each: each for each in all_open_ways if each}
-    for each_index, each_name in enumerate(all_positional):
-        number = each_index + 1 - is_bound
-        place = f"argument {number}"
-        is_placed = number > 0 and each_index < place_count
-        if each_index < required_count:
-            all_required.add(place if is_placed else each_name)
-        if number > 0:
-            way = place if is_placed else f"{each_name} as {place}"
-            wider_by_way[way] = constants.EXTRA_POSITIONAL
+    all_names = [each.arg for each in (*arguments.posonlyargs, *arguments.args)]
+    is_bound = not constants.ALL_BOUND_NAMES.isdisjoint(all_names[:1])
+    all_required = {"self"}.intersection(all_names[:1])
+    for each_parameter, each_default in zip(
+        arguments.kwonlyargs, arguments.kw_defaults, strict=True
+    ):
+        if each_default is None:
+            all_required.add(each_parameter.arg)
+    all_extras = {"*args": arguments.vararg, "**kwargs": arguments.kwarg}
+    wider_by_way = {each: each for each in all_extras if all_extras[each]}
+    for each_index, each_name in enumerate(all_names[is_bound:], is_bound):
+        place = each_index + 1 - is_bound
+        name = f"argument {place}" if each_index < unnamed_count else each_name
+        wider_by_way[f"{name} at place {place}"] = "*args"
+        if each_index < len(all_names) - len(arguments.defaults):
+            all_required.add(name)
     for each_parameter in (*arguments.args, *arguments.kwonlyargs):
         if each_parameter.arg not in constants.ALL_BOUND_NAMES:
-            wider_by_way[f"{each_parameter.arg} by name"] = constants.EXTRA_KEYWORD
-    return all_required - {constants.CLASS_PARAMETER}, wider_by_way
+            wider_by_way[f"{each_parameter.arg} by name"] = "**kwargs"
+    return all_required, wider_by_way
 
 
-def _call_breaks(prior: Function, current: Function) -> Iterator[str]:
-    place_count = max(len(prior.args.posonlyargs), len(current.args.posonlyargs))
-    all_prior_required, wider_by_way = _signature(prior, place_count)
-    all_required, all_ways = _signature(current, place_count)
-    for each_name in sorted(all_required - all_prior_required):
-        yield f"{each_name} is now required"
-    for each_way, each_wider_way in wider_by_way.items():
-        if each_way not in all_ways and each_wider_way not in all_ways:
-            yield f"no longer takes {each_way}"
+def _call_breaks(prior: ast.AST, node: ast.AST) -> Iterator[str]:
+    if _use(prior) != _use(node):
+        yield f"{_use(prior)} is gone"
+    if isinstance(prior, Function) and isinstance(node, Function):
+        unnamed_count = max(len(each.args.posonlyargs) for each in (prior, node))
+        all_prior_required, wider_by_way = _ways(prior, unnamed_count)
+        all_required, all_ways = _ways(node, unnamed_count)
+        for each_name in sorted(all_required - all_prior_required):
+            yield f"{each_name} is now required"
+        for each_way in wider_by_way.items():
+            if all_ways.keys().isdisjoint(each_way):
+                yield f"{each_way[0]} is gone"
 
 
-def _scope_breaks(
-    before: Scope, after: Scope, prefix: str
-) -> Iterator[tuple[int, str]]:
+def _scope_breaks(before: Scope, after: Scope, prefix: str) -> Iterator[Break]:
     node_by_name = _node_by_name(after)
     all_read_names = {getattr(each, "id", None) for each in ast.walk(before)}
     for each_name, each_prior in _node_by_name(before).items():
         node = node_by_name.get(each_name)
         is_reused = isinstance(each_prior, ast.alias) and each_name in all_read_names
-        is_constructor = each_name == constants.CONSTRUCTOR_NAME
-        is_private = node is None if is_constructor else each_name.startswith("_")
-        if is_private or is_reused:
+        is_kept_constructor = node and each_name == constants.CONSTRUCTOR_NAME
+        if is_reused or (each_name.startswith("_") and not is_kept_constructor):
             continue
         line = getattr(node or after, "lineno", 1)
-        full_name = f"{prefix}{each_name}"
         if node is None and "*" not in node_by_name:
-            yield line, f"{full_name} is gone"
-        elif isinstance(each_prior, Definition) and isinstance(node, Literal):
-            if _use(each_prior) != constants.PLAIN_READ:
-                yield line, f"{full_name} no longer takes {_use(each_prior)}"
-        elif isinstance(each_prior, Function) and isinstance(node, Function):
-            for each_text in _call_breaks(each_prior, node):
-                yield line, f"{full_name} {each_text}"
+            yield line, f"{prefix}{each_name} is gone"
         elif isinstance(each_prior, ast.ClassDef) and isinstance(node, ast.ClassDef):
-            yield from _scope_breaks(each_prior, node, f"{full_name}.")
+            yield from _scope_breaks(each_prior, node, f"{prefix}{each_name}.")
+        elif isinstance(each_prior, Definition) and isinstance(node, Readable):
+            for each_text in _call_breaks(each_prior, node):
+                yield line, f"{prefix}{each_name} {each_text}"
 
 
-def _options(tree: ast.AST) -> Options:
+def _options(tree: ast.Module) -> defaultdict[tuple[str, str], list[str]]:
     """Map each method and flag or subcommand to the parser of each required use.
 
     An optional use maps to empty text, and so does a name that is not text.
     """
-    parsers_by_option: Options = defaultdict(list)
+    parsers_by_option = defaultdict(list)
     for each_node in ast.walk(tree):
         method = getattr(getattr(each_node, "func", None), "attr", None)
         if method in constants.ALL_COMMAND_LINE_METHODS:
-            is_required = constants.REQUIRED_FLAG in map(
-                ast.unparse, each_node.keywords
-            )
+            all_keywords = map(ast.unparse, each_node.keywords)
+            is_required = constants.REQUIRED_FLAG in all_keywords
             parser = ast.unparse(each_node.func.value) if is_required else ""
             for each_name in each_node.args:
                 is_text = isinstance(each_name, ast.Constant)
@@ -214,44 +187,36 @@ def _options(tree: ast.AST) -> Options:
     return parsers_by_option
 
 
-def _known_by_parser(tree: ast.Module, prior_by_option: Options) -> dict[str, bool]:
-    """Tell for each variable if it only holds a parser old callers already reach."""
-    known_by_parser: dict[str, bool] = {}
-    for each_node in ast.walk(tree):
-        call = getattr(each_node, "value", None)
-        if isinstance(each_node, ast.Assign) and isinstance(call, ast.Call):
-            is_known = ast.unparse(call.func).endswith(constants.ROOT_PARSER_SUFFIX)
-            for each_option in _options(call):
-                is_known |= each_option[1] != "" and each_option in prior_by_option
-            for each_parser in map(ast.unparse, each_node.targets):
-                known_by_parser[each_parser] = is_known and known_by_parser.get(
-                    each_parser, True
-                )
-    return known_by_parser
-
-
 def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[str]:
     prior_by_option, parsers_by_option = _options(before), _options(after)
     has_commands = constants.ADD_PARSER_METHOD in dict(parsers_by_option.keys())
-    known_by_parser = _known_by_parser(after, prior_by_option)
+    all_old_parsers = (
+        set() if has_commands else set().union(*parsers_by_option.values())
+    )
+    all_new_parsers = {""}
+    for each_node in ast.walk(after) if has_commands else ():
+        if isinstance(each_node, ast.Assign) and isinstance(each_node.value, ast.Call):
+            made = constants.PARSER_PATTERN.match(ast.unparse(each_node.value))
+            command = (constants.ADD_PARSER_METHOD, made and made[1])
+            is_known = made and (made[1] is None or command in prior_by_option)
+            all_made = all_old_parsers if is_known else all_new_parsers
+            all_made.update(map(ast.unparse, each_node.targets))
+    all_old_parsers -= all_new_parsers
     for each_option in prior_by_option | parsers_by_option:
         method, name = each_option
-        all_prior, all_uses = (
-            prior_by_option[each_option],
-            parsers_by_option[each_option],
-        )
+        all_prior = prior_by_option[each_option]
+        all_uses = parsers_by_option[each_option]
         all_unread = parsers_by_option[method, ""]
-        is_new = not all_prior and (
-            not has_commands or any(map(known_by_parser.get, all_uses))
-        )
         if len(all_prior) > len(all_uses):
             if name and len(all_unread) <= len(prior_by_option[method, ""]):
                 yield f"{name} is gone"
-        elif all_prior.count("") > all_uses.count("") or (is_new and any(all_uses)):
+            continue
+        is_new = not all_prior and not all_old_parsers.isdisjoint(all_uses)
+        if is_new or all_prior.count("") > all_uses.count(""):
             yield f"{name or constants.UNREAD_FLAG} is now required"
 
 
-def breaks_between(prior_text: str, text: str) -> Iterator[tuple[int, str]]:
+def breaks_between(prior_text: str, text: str) -> Iterator[Break]:
     """Yield each change that stops a caller of the prior version.
 
     Args:
@@ -264,9 +229,9 @@ def breaks_between(prior_text: str, text: str) -> Iterator[tuple[int, str]]:
     before, after = ast.parse(prior_text), ast.parse(text)
     for each_text in _option_breaks(before, after):
         yield 1, each_text
-    yield from _scope_breaks(
-        _with_inherited_members(before), _with_inherited_members(after), ""
-    )
+    _inherit_members(before)
+    _inherit_members(after)
+    yield from _scope_breaks(before, after, "")
 
 
 def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic]:
@@ -285,9 +250,7 @@ def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic
     list_text = prior_by_path.get(list_path)
     if list_path not in prior_by_path and list_file.is_file():
         list_text = list_file.read_text(constants.UTF8_ENCODING)
-    all_listed = json.loads(list_text or "{}").get(
-        constants.OUTSIDE_CALLERS_FILES_KEY, {}
-    )
+    all_listed = json.loads(list_text or '{"files": {}}')["files"]
     retired_by_path = {list_path: []} | {
         PurePosixPath(constants.OUTSIDE_CALLERS_PACKAGE_PATH, each_file): each_texts
         for each_file, each_texts in all_listed.items()
@@ -301,8 +264,8 @@ def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic
         path, prior_text = each_document.path, each_document.prior_text
         is_python = path.suffix == constants.PYTHON_SUFFIX
         if is_python and path in retired_by_path and prior_text is not None:
-            for each_line, each_text in breaks_between(prior_text, each_document.text):
-                all_breaks.append((path, each_line, each_text))
+            all_found = breaks_between(prior_text, each_document.text)
+            all_breaks.extend((path, *each_break) for each_break in all_found)
     for each_path, each_line, each_text in all_breaks:
         if each_text not in retired_by_path[each_path]:
             yield Diagnostic(

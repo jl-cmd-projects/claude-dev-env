@@ -89,6 +89,6 @@ def test_should_report_only_what_breaks_outside_callers(
 
 def test_should_list_only_files_that_exist() -> None:
     list_text = (_PACKAGE_ROOT / _LIST).read_text("utf-8")
-    all_files = json.loads(list_text)[constants.OUTSIDE_CALLERS_FILES_KEY]
 
-    assert [each for each in all_files if not (_PACKAGE_ROOT / each).is_file()] == []
+    for each_file in json.loads(list_text)["files"]:
+        assert (_PACKAGE_ROOT / each_file).is_file(), each_file
