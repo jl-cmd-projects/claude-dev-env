@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/scripts/claude_chain_usage.py",
+  "message": "packages/claude-dev-env/scripts/claude_chain_usage.py:85: Function '_loaded_resolver' is 34 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "3e415fbc37d4f79d8d7f952317e708d54e163852"
+}

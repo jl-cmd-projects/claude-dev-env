@@ -75,6 +75,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     MAX_SPENT_DURATION,
     METER_CACHE_SECONDS,
     METER_READ_ATTEMPTS,
+    READ_THREAD_JOIN_SECONDS,
     METER_RATE_LIMIT_COOLDOWN_SECONDS,
     METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS,
     MeterRead,
@@ -1276,6 +1277,33 @@ def _accounts_to_read(product: Product, adapter: ProductAdapter, home: Path | No
     return all_roster
 
 
+def _read_at_the_same_time(
+    read_account: Callable[[Account], tuple[Reading, bool]], all_accounts: Sequence[Account]
+) -> list[tuple[Reading, bool]]:
+    """Read each account in its own daemon thread, and return the reads in account order.
+
+    Python joins executor threads when it exits and leaves daemon threads, so
+    Ctrl-C ends the command while a read still waits for its server. The joins
+    are short because Windows delivers Ctrl-C only between two waits. An error
+    no reader handles is printed by its thread, and the missing read stops the
+    command.
+    """
+    read_by_account: dict[Account, tuple[Reading, bool]] = {}
+
+    def _keep_read(account: Account) -> None:
+        read_by_account[account] = read_account(account)
+
+    all_threads = [
+        threading.Thread(target=_keep_read, args=(each_account,), daemon=True) for each_account in all_accounts
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
+    for each_thread in all_threads:
+        while each_thread.is_alive():
+            each_thread.join(READ_THREAD_JOIN_SECONDS)
+    return [read_by_account[each_account] for each_account in all_accounts]
+
+
 def read_accounts(
     product: Product,
     adapter: ProductAdapter | None = None,
@@ -1285,7 +1313,7 @@ def read_accounts(
     home: Path | None = None,
     pinned_account_digest: str | None = None,
 ) -> tuple[Reading, ...]:
-    """Read account meters with a 60-second cache.
+    """Read every account's meter at the same time, with a 60-second cache.
 
     Args:
         product: Product whose accounts are read.
@@ -1311,20 +1339,15 @@ def read_accounts(
     if product is Product.CLAUDE and is_cloud_session():
         return (cloud_session_reading(current),)
     all_cache = all_state.get("meters", {}) if all_state is not None else {}
-    all_readings: list[Reading] = []
-    is_updated = False
     all_accounts = _accounts_to_read(product, active, home)
     if pinned_account_digest is not None:
         all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
         if len(all_accounts) > 1:
             return tuple(Reading(each_account, None, AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON) for each_account in all_accounts)
-    for each_account in all_accounts:
-        reading, did_read = _read_one_account(each_account, active, all_cache, current)
-        all_readings.append(reading)
-        is_updated = is_updated or did_read
-    if is_updated and all_state is not None:
+    all_reads = _read_at_the_same_time(lambda each_account: _read_one_account(each_account, active, all_cache, current), all_accounts)
+    if any(did_read for _reading, did_read in all_reads) and all_state is not None:
         _save_state(broker_state_path(), all_state)
-    return tuple(all_readings)
+    return tuple(reading for reading, _did_read in all_reads)
 
 
 def _session_id_from_json(value: str) -> str | None:
