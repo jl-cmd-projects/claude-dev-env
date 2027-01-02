@@ -230,6 +230,30 @@ ALL_UNCALLED_EXEMPT_FILE_NAMES = frozenset({"__init__.py", "conftest.py"})
 ALL_PAIRING_EXEMPT_FILE_NAMES = frozenset({"conftest.py"})
 CALLER_NAME_PATTERN_TEMPLATE = r"(?<![\w-]){name}(?![\w-])"
 
+OUTSIDE_CALLERS_RULE_ID = "outside-callers"
+OUTSIDE_CALLERS_PACKAGE_PATH = "packages/claude-dev-env"
+OUTSIDE_CALLERS_LIST_PATH = f"{OUTSIDE_CALLERS_PACKAGE_PATH}/scripts/outside-callers.json"
+OUTSIDE_CALLERS_MESSAGE = (
+    "{text}, and code outside this repository uses this file. Keep the old form"
+    " working beside the new one. To retire it, move its callers first. Then, in"
+    ' a change of its own that merges before this one, add "{text}" to this'
+    f" file's list in {OUTSIDE_CALLERS_LIST_PATH}, or drop the file there to"
+    " retire all of it."
+)
+CONSTRUCTOR_NAME = "__init__"
+ALL_BOUND_NAMES = frozenset({"self", "cls"})
+RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)")
+KEYWORD_ONLY = "kw_only=True"
+FIELD_PATTERN = re.compile(
+    r"(\w+): (?!.*\b(?:ClassVar|init=False)\b)"
+    r"(.* = (?!(?:\w+\.)*field\((?!.*\bdefault)))?"
+)
+ADD_PARSER_METHOD = "add_parser"
+ALL_COMMAND_LINE_METHODS = frozenset({"add_argument", ADD_PARSER_METHOD})
+REQUIRED_FLAG = "required=True"
+PARSER_PATTERN = re.compile(r".*\.add_parser\('(.*?)'|[\w.]*ArgumentParser\(")
+UNREAD_FLAG = "a flag named by a constant"
+
 CONTEXT_BUDGET_RULE_ID = "context-budget"
 CONTEXT_BUDGET_POLICY_RULE_ID = "context-budget-policy"
 CONTEXT_BUDGET_POLICY_REMOVAL_RULE_ID = "context-budget-policy-removal"
