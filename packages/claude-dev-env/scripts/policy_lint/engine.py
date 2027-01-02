@@ -82,7 +82,22 @@ def lint_changed_files(
     all_rule_sets: frozenset[str] = frozenset({"changed"}),
     all_registry: Sequence[Rule] | None = None,
 ) -> LintReport:
-    """Run policy lint on changed files from a base diff, staged index, or path list."""
+    """Run policy lint on changed files from a base diff, staged index, or path list.
+
+    Args:
+        repository_root: Repository root directory.
+        all_paths: Optional paths to lint or scope the diff to.
+        base_revision: Optional base git revision for a diff selection.
+        is_staged: When True, lint the staged git index.
+        all_rule_sets: Rule sets to select.
+        all_registry: Optional replacement rule registry.
+
+    Returns:
+        A report of diagnostics and rule execution state.
+
+    Raises:
+        ValueError: When both base_revision and is_staged are set, or no selection is given.
+    """
     if base_revision is not None and is_staged:
         raise ValueError("Choose either base_revision or is_staged, not both")
     all_resolved_paths = None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)

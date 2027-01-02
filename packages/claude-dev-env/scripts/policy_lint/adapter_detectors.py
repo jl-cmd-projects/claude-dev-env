@@ -16,8 +16,8 @@ from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, S
 @contextmanager
 def _python_ast_scope() -> Iterator[None]:
     orig_parse, orig_walk = ast.parse, ast.walk
-    cached_parse = lru_cache(maxsize=16)(orig_parse)
-    cached_walk = lru_cache(maxsize=16)(lambda node: tuple(orig_walk(node)))
+    cached_parse = lru_cache(maxsize=None)(orig_parse)
+    cached_walk = lru_cache(maxsize=None)(lambda node: tuple(orig_walk(node)))
     ast.parse = lambda src, *a, **kw: cached_parse(src) if isinstance(src, str) and not a and not kw else orig_parse(src, *a, **kw)
     ast.walk = lambda node: iter(cached_walk(node)) if isinstance(node, ast.Module) else orig_walk(node)
     try:
@@ -68,7 +68,7 @@ def terminology_diagnostics(
     if document_set.scoped_paths == ():
         return ()
     terminology_module = load_module(constants.TERMINOLOGY_SWEEP_MODULE_NAME)
-    all_keywords = {} if document_set.scoped_paths is None else {"all_paths": tuple(p.as_posix() for p in document_set.scoped_paths)}
+    all_keywords = {} if document_set.scoped_paths is None else {"all_paths": tuple(each_path.as_posix() for each_path in document_set.scoped_paths)}
     with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
         all_findings = getattr(terminology_module, checker_name)(*all_arguments, **all_keywords)
     return tuple(_terminology_diagnostic(each_finding) for each_finding in all_findings)

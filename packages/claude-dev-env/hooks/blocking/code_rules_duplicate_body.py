@@ -232,7 +232,7 @@ def _is_comparable_sibling(sibling_path: Path, written_file_name: str) -> bool:
     return not is_test_file(sibling_path.name)
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=None)
 def _cached_sibling_file_signatures(
     sibling_path: Path, mtime_ns: int, size: int
 ) -> tuple[tuple[str, str], ...]:
