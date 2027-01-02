@@ -75,7 +75,10 @@ jobs:
               - '.claude/hillclimb/token-reduction/**'
             token_reduction:
               - '.claude/hillclimb/token-reduction/**'
+              - '.claude/hillclimb/features-start-with-an-eval/session_eval_support/**'
+              - '.claude/hillclimb/rules-index/rules_eval_support/**'
               - 'packages/claude-dev-env/_shared/process-tree/**'
+              - 'packages/claude-dev-env/_shared/unattended-adapter/**'
               - 'packages/claude-dev-env/.agents/skills/usage-pause/scripts/**'
               - 'packages/claude-dev-env/hooks/hooks_constants/**'
               - 'packages/claude-dev-env/scripts/account_broker*.py'

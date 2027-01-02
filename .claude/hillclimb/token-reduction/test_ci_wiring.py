@@ -2,7 +2,8 @@
 
 The required Root suite job runs the eval suite on parallel workers, then both
 table checks. That step runs only when a file the suite reads changes: the eval
-root, the account broker's files, or the settings files the tests open.
+root, the two sibling eval packages it imports, the account broker's files, or
+the settings files the tests open.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from pathlib import Path
 import yaml
 
 from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
+from trial_support.config.run_guard_constants import ALL_GUARDED_REPOSITORY_PATHS
+from trial_support.config.user_config_constants import ALL_REPOSITORY_ADAPTER_SOURCES
 
 EVAL_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = EVAL_ROOT.parents[2]
@@ -91,7 +94,11 @@ def test_root_suite_filter_matches_a_records_only_change() -> None:
 
 
 def test_step_filter_matches_only_the_files_the_suite_reads() -> None:
-    all_read_paths = [BROKER_PACKAGE_PREFIX + each_path for each_path in ALL_BROKER_DIGEST_PATHS]
+    all_package_paths = (*ALL_BROKER_DIGEST_PATHS, *ALL_REPOSITORY_ADAPTER_SOURCES)
+    all_read_paths = [BROKER_PACKAGE_PREFIX + each_path for each_path in all_package_paths]
+    all_read_paths += [
+        each_path.removeprefix(":(top)") + "/**" for each_path in ALL_GUARDED_REPOSITORY_PATHS
+    ]
     all_read_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_TESTS_OPEN]
     assert [each_path for each_path in all_read_paths if not _runs_the_table_step(each_path)] == []
     assert not _runs_the_table_step(BROKER_PACKAGE_PREFIX + "scripts/repository_policy.py")
