@@ -242,11 +242,12 @@ def outside_caller_diagnostics(document_set: DocumentSet) -> Iterator[Diagnostic
         (each_path, 1, f"{each_path.name} is deleted or moved")
         for each_path in sorted(all_gone & retired_by_path.keys())
     ]
-    for each in document_set.documents:
-        is_listed = each.path in retired_by_path and each.prior_text is not None
-        if is_listed and each.path.suffix == constants.PYTHON_SUFFIX:
-            for each_line, each_text in breaks_between(each.prior_text, each.text):
-                all_breaks.append((each.path, each_line, each_text))
+    for each_document in document_set.documents:
+        path, prior_text = each_document.path, each_document.prior_text
+        is_python = path.suffix == constants.PYTHON_SUFFIX
+        if is_python and path in retired_by_path and prior_text is not None:
+            for each_line, each_text in breaks_between(prior_text, each_document.text):
+                all_breaks.append((path, each_line, each_text))
     for each_path, each_line, each_text in all_breaks:
         if each_text not in retired_by_path[each_path]:
             yield Diagnostic(
