@@ -193,10 +193,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			_, _ = io.WriteString(stderr, resp.Stderr)
 		}
 		return resp.ExitCode
-	case "hold":
-		daemon.HoldRetiredServerOpen(strings.Join(args[1:], " "), time.Minute)
-		return 0
-	case "ping", "stop", "retire":
+	case "ping", "stop", "retire", "hold":
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
@@ -211,10 +208,12 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		case "stop":
 			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
 		case "retire":
-			var retiredPath string
-			if retiredPath, err = daemon.Retire(*stateDir); err == nil && retiredPath != "" {
-				err = daemon.StartDetached("", "hold", retiredPath)
+			if err = daemon.Retire(*stateDir); err == nil {
+				executable, _ := os.Executable()
+				err = daemon.StartDetached(executable, "hold", "--state-dir", *stateDir)
 			}
+		case "hold":
+			daemon.HoldRetiredServerOpen(*stateDir, time.Minute)
 		default:
 			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
 		}

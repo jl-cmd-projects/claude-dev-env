@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,99 +78,71 @@ func TestServerRoundTripUnixAndTCP(t *testing.T) {
 	}
 }
 
-func TestRetireLetsTheOldServerFinishWhileANewOneAnswers(t *testing.T) {
+func TestANewServerTakesOverWhileTheRetiredOneFinishes(t *testing.T) {
 	stateDir := t.TempDir()
-	idleTimeout := 600 * time.Millisecond
-	entered := make(chan struct{})
-	serve := func(name string) (*Server, chan error) {
-		srv := &Server{StateDir: stateDir, IdleTimeout: idleTimeout, Handler: func(req Request) Response {
-			if req.Event == "slow" {
-				close(entered)
-				time.Sleep(3 * idleTimeout)
-			}
-			return Response{Stdout: name}
-		}}
-		if _, err := srv.Start(); err != nil {
-			t.Fatalf("Start failed: %v", err)
+	idleTimeout := 300 * time.Millisecond
+	entered, slow := make(chan struct{}), make(chan Response, 1)
+	oldDone, newDone := make(chan error, 1), make(chan error, 1)
+	oldServer := &Server{StateDir: stateDir, IdleTimeout: idleTimeout, Handler: func(Request) Response {
+		close(entered)
+		time.Sleep(3 * idleTimeout)
+		return Response{Stdout: "old"}
+	}}
+	newServer := &Server{StateDir: stateDir, Handler: func(Request) Response {
+		unlock, ok := acquireStartLock(stateDir)
+		if ok {
+			unlock()
 		}
-		done := make(chan error, 1)
+		return Response{Stdout: fmt.Sprint("new, start lock free: ", ok)}
+	}}
+	serve := func(srv *Server, done chan error) {
+		if _, err := srv.Start(); err != nil {
+			t.Errorf("Start failed: %v", err)
+		}
 		go func() { done <- srv.Serve() }()
-		return srv, done
 	}
-	oldServer, oldDone := serve("old")
-	slow := make(chan Response, 1)
+	expectNewServer := func() {
+		t.Helper()
+		resp, err := EnsureAndCall(stateDir, "go", Request{}, 5*time.Second)
+		if err != nil || resp.Stdout != "new, start lock free: true" {
+			t.Fatalf("unexpected answer: resp=%+v err=%v", resp, err)
+		}
+	}
+	serve(oldServer, oldDone)
 	go func() {
-		resp, _ := Call(stateDir, Request{Event: "slow"}, 10*time.Second)
+		resp, _ := Call(stateDir, Request{}, 10*time.Second)
 		slow <- resp
 	}()
 	<-entered
-	retiredPath, err := Retire(stateDir)
-	if err != nil {
-		t.Fatalf("Retire failed: %v", err)
+	for _, state := range []string{"running", "missing"} {
+		if err := Retire(stateDir); err != nil {
+			t.Fatalf("Retire with a %s server: %v", state, err)
+		}
 	}
-	if path, err := Retire(stateDir); path != "" || err != nil {
-		t.Fatalf("Retire without a server: path=%q err=%v", path, err)
-	}
-	go HoldRetiredServerOpen(retiredPath, idleTimeout/10)
+	go HoldRetiredServerOpen(stateDir, idleTimeout/10)
+	go func() {
+		for _, err := os.Stat(startLockPath(stateDir)); err != nil; _, err = os.Stat(startLockPath(stateDir)) {
+			time.Sleep(time.Millisecond)
+		}
+		serve(newServer, newDone)
+	}()
+	expectNewServer()
 	if resp := <-slow; resp.Stdout != "old" || len(oldDone) > 0 {
 		t.Fatalf("the retired server closed during its running call: %+v", resp)
 	}
-	newServer, newDone := serve("new")
 	oldServer.Stop()
 	<-oldDone
-	if resp, err := Call(stateDir, Request{}, time.Second); err != nil || resp.Stdout != "new" {
-		t.Fatalf("the new server did not answer: resp=%+v err=%v", resp, err)
-	}
+	expectNewServer()
+	unlock, _ := acquireStartLock(stateDir)
 	newServer.Stop()
 	<-newDone
-	if _, err := ReadEndpoint(stateDir); err == nil {
-		t.Fatal("a closed server left its endpoint file behind")
-	}
-}
-
-func TestStartLockIsFreeWhileTheFirstCallRuns(t *testing.T) {
-	stateDir := t.TempDir()
-	srv := &Server{StateDir: stateDir, Handler: func(Request) Response {
-		if unlock, ok := acquireStartLock(stateDir); ok {
-			unlock()
-			return Response{Stdout: "free"}
-		}
-		return Response{Stdout: "held"}
-	}}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			if _, err := os.Stat(startLockPath(stateDir)); err == nil {
-				break
-			}
-			time.Sleep(time.Millisecond)
-		}
-		time.Sleep(50 * time.Millisecond)
-		if _, err := srv.Start(); err == nil {
-			_ = srv.Serve()
-		}
-	}()
-	resp, err := EnsureAndCall(stateDir, "go", Request{}, 5*time.Second)
-	if err != nil || resp.Stdout != "free" {
-		t.Fatalf("the first call kept the start lock: resp=%+v err=%v", resp, err)
-	}
-	srv.Stop()
-	<-done
-}
-
-func TestCleanupLeavesTheEndpointWhileAnotherServerStarts(t *testing.T) {
-	stateDir := t.TempDir()
-	srv := &Server{StateDir: stateDir}
-	if _, err := srv.Start(); err != nil {
-		t.Fatalf("Start failed: %v", err)
-	}
-	if _, ok := acquireStartLock(stateDir); !ok {
-		t.Fatal("the start lock was taken")
-	}
-	srv.cleanup()
 	if _, err := ReadEndpoint(stateDir); err != nil {
 		t.Fatalf("cleanup removed an endpoint file while the start lock was held: %v", err)
+	}
+	unlock()
+	newServer.cleanup()
+	if _, err := ReadEndpoint(stateDir); err == nil {
+		t.Fatal("a closed server left its endpoint file behind")
 	}
 }
 

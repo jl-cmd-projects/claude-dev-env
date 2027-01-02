@@ -35,19 +35,16 @@ export function installNativeHookBinary(packageRoot, hooksDirectory) {
             : readFileSync(join(packageRoot, 'hooks', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER), 'utf8');
         const path = nativeHookBinaryPath(hooksDirectory);
         renameSyncRetryingWhileBusy(stagedBinary, path);
+        const retirement = spawnSync(path, ['retire'], { encoding: 'utf8', timeout: 15_000 });
+        if (retirement.status !== 0) {
+            console.warn(`  The running hook program was not handed over cleanly (${retirement.stderr || retirement.error}).`);
+        }
         return { path, digest, launcher, nodeExecutable: process.execPath };
     } catch (error) {
         console.warn(`  Native hook executable unavailable (${error.message}). Installing Python hook commands.`);
         return null;
     } finally {
         if (stagingDirectory) rmSync(stagingDirectory, { recursive: true, force: true, maxRetries: 3 });
-    }
-}
-
-export function handOverToNativeHookBinary(binaryPath) {
-    const retirement = spawnSync(binaryPath, ['retire'], { encoding: 'utf8', timeout: 15_000 });
-    if (retirement.status !== 0) {
-        console.warn(`  The running hook program was not handed over cleanly (${retirement.stderr || retirement.error}).`);
     }
 }
 

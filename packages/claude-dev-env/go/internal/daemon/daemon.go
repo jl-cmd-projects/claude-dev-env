@@ -45,8 +45,6 @@ type Endpoint struct {
 	GHProxyToken string `json:"gh_proxy_token,omitempty"`
 }
 
-const maxCallDuration = 30 * time.Minute
-
 type Handler func(Request) Response
 
 type Server struct {
@@ -88,7 +86,7 @@ func endpointFilePath(stateDir string) string {
 	return filepath.Join(stateDir, "endpoint.json")
 }
 
-func newSocketFilePath(stateDir string) string {
+func socketFilePath(stateDir string) string {
 	return filepath.Join(stateDir, fmt.Sprintf("cde-hooks.%d.sock", time.Now().UnixNano()))
 }
 
@@ -224,7 +222,7 @@ func WasRequestSent(err error) bool {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(maxCallDuration))
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Minute))
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
@@ -266,11 +264,7 @@ func writeResponse(conn net.Conn, resp Response) {
 }
 
 func ReadEndpoint(stateDir string) (Endpoint, error) {
-	return readEndpointFile(endpointFilePath(stateDir))
-}
-
-func readEndpointFile(path string) (Endpoint, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(endpointFilePath(stateDir))
 	if err != nil {
 		return Endpoint{}, err
 	}
@@ -356,27 +350,24 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 	return resp, nil
 }
 
-func Retire(stateDir string) (string, error) {
-	retiredPath := filepath.Join(stateDir, fmt.Sprintf("retired.%d.json", time.Now().UnixNano()))
-	err := os.Rename(endpointFilePath(stateDir), retiredPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+func Retire(stateDir string) error {
+	retiredDir := filepath.Join(stateDir, "retired")
+	if err := os.MkdirAll(retiredDir, 0o700); err != nil {
+		return err
 	}
-	return retiredPath, err
+	err := os.Rename(endpointFilePath(stateDir), endpointFilePath(retiredDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
-func HoldRetiredServerOpen(retiredPath string, interval time.Duration) {
-	ep, err := readEndpointFile(retiredPath)
-	_ = os.Remove(retiredPath)
-	if err != nil {
-		return
-	}
-	failures := 0
-	for deadline := time.Now().Add(maxCallDuration); failures < 3 && time.Now().Before(deadline); {
-		failures++
-		if _, err := CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second); err == nil {
-			failures = 0
-		}
+func HoldRetiredServerOpen(stateDir string, interval time.Duration) {
+	retiredDir := filepath.Join(stateDir, "retired")
+	ep, err := ReadEndpoint(retiredDir)
+	_ = os.Remove(endpointFilePath(retiredDir))
+	for pings := 0; pings < 30 && (err == nil || WasRequestSent(err)); pings++ {
+		_, err = CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second)
 		time.Sleep(interval)
 	}
 }
@@ -419,6 +410,13 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 	if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
 		return resp, err
 	}
+	if binaryPath == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return Response{}, err
+		}
+		binaryPath = exe
+	}
 	var release func()
 	defer func() {
 		if release != nil {
@@ -426,25 +424,17 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 	}()
 	started := false
-	var previous Endpoint
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if cur, err := ReadEndpoint(stateDir); err == nil {
-			if started && cur != previous {
-				release()
-			}
-			if resp, err := CallEndpoint(cur, req, timeout); err == nil || WasRequestSent(err) {
-				return resp, err
-			}
+		if _, err := Call(stateDir, Request{Action: "ping"}, time.Second); err == nil || WasRequestSent(err) {
+			break
 		}
 		if !started {
 			if unlock, ok := acquireStartLock(stateDir); ok {
 				release = unlock
-				if _, err := Call(stateDir, Request{Action: "ping"}, timeout); err == nil {
-					release()
-					continue
+				if _, err := Call(stateDir, Request{Action: "ping"}, time.Second); err == nil || WasRequestSent(err) {
+					break
 				}
-				previous, _ = ReadEndpoint(stateDir)
 				if err := StartDetached(binaryPath, "serve", "--state-dir", stateDir); err != nil {
 					return Response{}, err
 				}
@@ -453,17 +443,13 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	if release != nil {
+		release()
+	}
 	return Call(stateDir, req, timeout)
 }
 
 func StartDetached(binaryPath string, args ...string) error {
-	if binaryPath == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		binaryPath = exe
-	}
 	cmd := exec.Command(binaryPath, args...)
 	cmd.Stdin = nil
 	cmd.Stdout = nil
