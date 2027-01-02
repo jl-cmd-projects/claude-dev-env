@@ -83,16 +83,14 @@ test('each host installs into the managed root this run wrote', () => {
     assert.equal(outcome.status, 'installed');
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', PSTACK_MARKETPLACE_REPOSITORY],
-        ['claude', 'plugin', 'marketplace', 'update', 'pstack-claude'],
         ['claude', 'plugin', 'install', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'],
-        ['claude', 'plugin', 'update', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'],
         ['codex', 'plugin', 'remove', PSTACK_PLUGIN_IDENTIFIER],
         ['codex', 'plugin', 'marketplace', 'remove', 'pstack-claude'],
         ['codex', 'plugin', 'marketplace', 'add', PSTACK_MARKETPLACE_REPOSITORY],
         ['codex', 'plugin', 'add', PSTACK_PLUGIN_IDENTIFIER],
     ]);
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, ROOTS.claudeRoot);
-    assert.equal(runner.calls[4].environment.CODEX_HOME, ROOTS.codexHome);
+    assert.equal(runner.calls[2].environment.CODEX_HOME, ROOTS.codexHome);
 });
 
 test('the Claude plan refreshes in place and Codex has no refresh commands', () => {
@@ -141,12 +139,73 @@ test('a Claude refresh error printed on standard output still triggers the rebui
     assert.ok(runner.calls.some(call => call.commandArguments.includes('uninstall')));
 });
 
-test('a Claude refresh that fails on the network keeps the installed plugin and reports the failure', () => {
+function claudeHomeHoldingPstack(context, { isEnabled = true, isInstalled = true } = {}) {
+    const claudeRoot = mkdtempSync(join(tmpdir(), 'held-pstack-'));
+    context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
+    const cloneDirectory = join(claudeRoot, 'plugins', 'marketplaces', 'pstack-claude');
+    const installPath = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack', '1.0.0');
+    mkdirSync(cloneDirectory, { recursive: true });
+    mkdirSync(installPath, { recursive: true });
+    const source = { source: 'github', repo: PSTACK_MARKETPLACE_REPOSITORY };
+    writeFileSync(join(claudeRoot, 'plugins', 'known_marketplaces.json'), JSON.stringify({
+        'pstack-claude': { source, installLocation: cloneDirectory },
+    }));
+    writeFileSync(join(claudeRoot, 'plugins', 'installed_plugins.json'), JSON.stringify({
+        version: 2,
+        plugins: isInstalled
+            ? { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath, version: '1.0.0' }] }
+            : {},
+    }));
+    writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
+        extraKnownMarketplaces: { 'pstack-claude': { source } },
+        enabledPlugins: isInstalled ? { [PSTACK_PLUGIN_IDENTIFIER]: isEnabled } : {},
+    }));
+    return claudeRoot;
+}
+
+function claudeCommandsFor(claudeRoot) {
+    const runner = recordingRunner();
+    installMarketplacePlugins([PSTACK_PLUGIN_SPEC], { ...ROOTS, claudeRoot, hosts: ['claude'] }, runner);
+    return runner.calls.map(call => call.commandArguments);
+}
+
+const MARKETPLACE_UPDATE = ['plugin', 'marketplace', 'update', 'pstack-claude'];
+const PLUGIN_INSTALL = ['plugin', 'install', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'];
+const PLUGIN_UPDATE = ['plugin', 'update', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'];
+
+test('a Claude home that already holds the plugin runs only the two updates', (context) => {
+    assert.deepEqual(claudeCommandsFor(claudeHomeHoldingPstack(context)), [MARKETPLACE_UPDATE, PLUGIN_UPDATE]);
+});
+
+test('a plugin turned off in a Claude home is installed again, which turns it on, and updated', (context) => {
+    assert.deepEqual(
+        claudeCommandsFor(claudeHomeHoldingPstack(context, { isEnabled: false })),
+        [MARKETPLACE_UPDATE, PLUGIN_INSTALL, PLUGIN_UPDATE],
+    );
+});
+
+test('a plugin missing from a known marketplace is installed from the updated clone', (context) => {
+    assert.deepEqual(
+        claudeCommandsFor(claudeHomeHoldingPstack(context, { isInstalled: false })),
+        [MARKETPLACE_UPDATE, PLUGIN_INSTALL],
+    );
+});
+
+test('a marketplace whose clone is gone is added again', (context) => {
+    const claudeRoot = claudeHomeHoldingPstack(context);
+    rmSync(join(claudeRoot, 'plugins', 'marketplaces', 'pstack-claude'), { recursive: true });
+    assert.deepEqual(claudeCommandsFor(claudeRoot), [
+        ['plugin', 'marketplace', 'add', PSTACK_MARKETPLACE_REPOSITORY], PLUGIN_UPDATE,
+    ]);
+});
+
+test('a Claude refresh that fails on the network keeps the installed plugin and reports the failure', (context) => {
+    const claudeRoot = claudeHomeHoldingPstack(context);
     const runner = recordingRunner((executable, commandArguments) => (
         commandArguments[1] === 'update'
             ? { status: 1, stderr: 'Failed to update plugin: getaddrinfo ENOTFOUND github.com' }
             : { status: 0, stderr: '' }));
-    const outcome = installMarketplacePlugins([PSTACK_PLUGIN_SPEC], { ...ROOTS, hosts: ['claude'] }, runner);
+    const outcome = installMarketplacePlugins([PSTACK_PLUGIN_SPEC], { ...ROOTS, claudeRoot, hosts: ['claude'] }, runner);
     assert.equal(outcome.status, 'failed');
     assert.match(outcome.hosts[0].warning, /claude plugin update pstack@pstack-claude --scope user failed: .*ENOTFOUND/);
     const allRemovalCalls = runner.calls.filter(call => (
@@ -370,9 +429,7 @@ test('installing usage-wrapup runs only the Claude commands, inside the managed 
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
-        ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
         ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
     for (const call of runner.calls) {
         assert.deepEqual(call.environment, { CLAUDE_CONFIG_DIR: ROOTS.claudeRoot });
@@ -411,7 +468,7 @@ for (const spec of [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC, SUBAGENT_
     });
 }
 
-test('should add and update the mods framework marketplace once for drawer-core, usage-wrapup and subagent-models', () => {
+test('should add the mods framework marketplace once for drawer-core, usage-wrapup and subagent-models', () => {
     const runner = recordingRunner();
     const outcome = installMarketplacePlugins(
         [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC], ROOTS, runner,
@@ -420,13 +477,9 @@ test('should add and update the mods framework marketplace once for drawer-core,
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
-        ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
         ['claude', 'plugin', 'install', 'drawer-core@mod-deck', '--scope', 'user'],
         ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
         ['claude', 'plugin', 'install', 'subagent-models@mod-deck', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'drawer-core@mod-deck', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'usage-wrapup@mod-deck', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'subagent-models@mod-deck', '--scope', 'user'],
     ]);
 });
 
@@ -918,9 +971,7 @@ test('should install security-guidance from the official marketplace on Claude o
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', 'anthropics/claude-plugins-official'],
-        ['claude', 'plugin', 'marketplace', 'update', 'claude-plugins-official'],
         ['claude', 'plugin', 'install', 'security-guidance@claude-plugins-official', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'security-guidance@claude-plugins-official', '--scope', 'user'],
     ]);
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, ROOTS.claudeRoot);
 });
@@ -975,16 +1026,14 @@ test('should install ibelick-skills from jl-cmd-projects/ibelick-skills on Claud
     assert.deepEqual(IBELICK_SKILLS_PLUGIN_HOSTS, ['claude', 'codex']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', IBELICK_SKILLS_MARKETPLACE_REPOSITORY],
-        ['claude', 'plugin', 'marketplace', 'update', 'ibelick-skills'],
         ['claude', 'plugin', 'install', IBELICK_SKILLS_PLUGIN_IDENTIFIER, '--scope', 'user'],
-        ['claude', 'plugin', 'update', IBELICK_SKILLS_PLUGIN_IDENTIFIER, '--scope', 'user'],
         ['codex', 'plugin', 'remove', IBELICK_SKILLS_PLUGIN_IDENTIFIER],
         ['codex', 'plugin', 'marketplace', 'remove', 'ibelick-skills'],
         ['codex', 'plugin', 'marketplace', 'add', IBELICK_SKILLS_MARKETPLACE_REPOSITORY],
         ['codex', 'plugin', 'add', IBELICK_SKILLS_PLUGIN_IDENTIFIER],
     ]);
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, ROOTS.claudeRoot);
-    assert.equal(runner.calls[4].environment.CODEX_HOME, ROOTS.codexHome);
+    assert.equal(runner.calls[2].environment.CODEX_HOME, ROOTS.codexHome);
     assert.throws(() => marketplacePluginsPlan([IBELICK_SKILLS_PLUGIN_SPEC], 'cursor'), /ibelick-skills plugin host cursor/);
 });
 

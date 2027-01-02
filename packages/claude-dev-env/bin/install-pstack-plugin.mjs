@@ -596,8 +596,48 @@ function failedCommandOutcome(allSpecs, host, homeDirectory, executable, command
     };
 }
 
-function refreshInPlace(plan, executable, commandEnvironment, runCommand) {
-    for (const commandArguments of plan.refreshCommands) {
+function isMarketplaceRecorded(claudeRoot, spec, settings) {
+    let allKnownMarketplaces;
+    try {
+        allKnownMarketplaces = JSON.parse(readFileSync(join(claudeRoot, 'plugins', 'known_marketplaces.json'), 'utf8'));
+    } catch {
+        return false;
+    }
+    const knownEntry = allKnownMarketplaces?.[spec.marketplaceName];
+    return knownEntry?.source?.repo === spec.marketplaceRepository
+        && settings.extraKnownMarketplaces?.[spec.marketplaceName]?.source?.repo === spec.marketplaceRepository
+        && typeof knownEntry.installLocation === 'string'
+        && existsSync(knownEntry.installLocation);
+}
+
+/**
+ * Pick the refresh commands that change something in this Claude home.
+ *
+ * A marketplace clone or plugin copy the run has just fetched is already the
+ * newest, and one already recorded gains nothing from an add::
+ *
+ *     marketplace recorded -> update    marketplace missing -> add
+ *     plugin enabled -> update    plugin disabled -> install, update    plugin missing -> install
+ *
+ * @param {ReadonlyArray<typeof PSTACK_PLUGIN_SPEC>} allSpecs The plugins to refresh, from one marketplace.
+ * @param {ReadonlyArray<ReadonlyArray<string>>} allRefreshCommands The plan's refresh commands.
+ * @param {string|undefined} claudeRoot The Claude home.
+ * @returns {ReadonlyArray<ReadonlyArray<string>>} The commands to run, in plan order.
+ */
+function neededRefreshCommands(allSpecs, allRefreshCommands, claudeRoot) {
+    if (!claudeRoot) return allRefreshCommands;
+    const settings = loadClaudeSettingsObject(join(claudeRoot, SETTINGS_FILE_NAME));
+    const unneededMarketplaceVerb = isMarketplaceRecorded(claudeRoot, allSpecs[0], settings) ? 'add' : 'update';
+    const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
+    return allRefreshCommands.filter(([, verb, target]) => {
+        if (verb === 'marketplace') return target !== unneededMarketplaceVerb;
+        if (verb === 'install') return !isInstalled(target) || settings.enabledPlugins?.[target] !== true;
+        return isInstalled(target);
+    });
+}
+
+function refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand) {
+    for (const commandArguments of allRefreshCommands) {
         const outcome = runCommand(executable, [...commandArguments], {
             environment: commandEnvironment,
         });
@@ -809,7 +849,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         removeStaleMarketplaceClone(staleCloneDirectory(homeDirectory, allSpecs[0]));
     }
     if (plan.refreshCommands.length > 0) {
-        const refreshOutcome = refreshInPlace(plan, executable, commandEnvironment, runCommand);
+        const allRefreshCommands = neededRefreshCommands(allSpecs, plan.refreshCommands, homeDirectory);
+        const refreshOutcome = refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
             return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -819,9 +860,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const sourceMismatchOnAdd = refreshOutcome.commandArguments === plan.refreshCommands[0]
             && MARKETPLACE_SOURCE_MISMATCH_PATTERN.test(refreshOutput);
         if (marketplaceIsShared && sourceMismatchOnAdd) {
-            const knownMarketplacePlan = { ...plan, refreshCommands: plan.refreshCommands.slice(1) };
             const knownMarketplaceOutcome = refreshInPlace(
-                knownMarketplacePlan, executable, commandEnvironment, runCommand,
+                plan.refreshCommands.slice(1), executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
                 return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -883,9 +923,8 @@ export function restartNotice(allSpecs, allInstalledHosts) {
 /**
  * Install a set of plugins from one marketplace into each host's own home.
  *
- * Claude Code refreshes in place: it adds the marketplace and installs each
- * plugin, both of which leave an existing entry alone, then updates the
- * marketplace and each plugin. An installed plugin stays installed and enabled
+ * Claude Code refreshes in place: it updates a marketplace and plugin the home
+ * already holds, and adds or installs one it lacks. An installed plugin stays installed and enabled
  * through the run, so a session that starts mid-run still loads it, and a
  * failed refresh command reports the host failed and leaves the prior version
  * in place. Two refresh errors need a rebuild: a source that no longer
