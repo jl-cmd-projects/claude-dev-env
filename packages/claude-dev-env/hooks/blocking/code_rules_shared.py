@@ -5,6 +5,7 @@ import difflib
 import os
 import tempfile
 from collections.abc import Collection, Iterator
+from functools import lru_cache
 from pathlib import Path
 
 from hooks_constants.code_rules_enforcer_constants import (
@@ -139,12 +140,21 @@ def _is_type_checking_guard(if_node: ast.If) -> bool:
     return isinstance(test_node, ast.Attribute) and test_node.attr == TYPE_CHECKING_IDENTIFIER
 
 
-def _walk_skipping_type_checking_blocks(node: ast.AST) -> "Iterator[ast.AST]":
-    for each_child in ast.iter_child_nodes(node):
+@lru_cache()
+def _cached_nodes_skipping_type_checking(node: ast.AST) -> tuple[ast.AST, ...]:
+    all_nodes: list[ast.AST] = []
+    all_pending: list[ast.AST] = list(reversed(list(ast.iter_child_nodes(node))))
+    while all_pending:
+        each_child = all_pending.pop()
         if isinstance(each_child, ast.If) and _is_type_checking_guard(each_child):
             continue
-        yield each_child
-        yield from _walk_skipping_type_checking_blocks(each_child)
+        all_nodes.append(each_child)
+        all_pending.extend(reversed(list(ast.iter_child_nodes(each_child))))
+    return tuple(all_nodes)
+
+
+def _walk_skipping_type_checking_blocks(node: ast.AST) -> "Iterator[ast.AST]":
+    return iter(_cached_nodes_skipping_type_checking(node))
 
 
 def _walk_skipping_nested_functions(node: ast.AST) -> "Iterator[ast.AST]":

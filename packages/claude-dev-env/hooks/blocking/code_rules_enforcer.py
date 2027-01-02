@@ -229,6 +229,7 @@ class _ValidationContext(NamedTuple):
     sibling_directory: Path | None
     phase: str
     include_comment_policy: bool = False
+    include_advisories: bool = True
 
 
 def _validated_phase(phase: str) -> str:
@@ -349,7 +350,8 @@ def _python_magic_value_and_constant_issues(context: _ValidationContext) -> list
     all_issues.extend(check_fstring_structural_literals(content, file_path))
     effective_content, changed = context.effective_content, context.all_changed_lines
     all_issues.extend(check_constants_outside_config(effective_content, file_path, changed, defer))
-    check_constants_outside_config_advisory(effective_content, file_path, changed)
+    if context.include_advisories:
+        check_constants_outside_config_advisory(effective_content, file_path, changed)
     return all_issues
 
 
@@ -455,7 +457,8 @@ def _python_boolean_and_test_assertion_issues(context: _ValidationContext) -> li
     all_issues.extend(check_constant_equality_tests(content, file_path))
     all_issues.extend(check_vacuous_cleanup_assertion_tests(content, file_path))
     all_issues.extend(check_stale_test_name_target(content, file_path))
-    check_flag_gated_scenario_test_naming(content, file_path)
+    if context.include_advisories:
+        check_flag_gated_scenario_test_naming(content, file_path)
     return all_issues
 
 
@@ -522,7 +525,8 @@ def _python_full_gate_only_issues(context: _ValidationContext) -> list[str]:
         check_test_file_omits_module_public_function(effective_content, file_path)
     )
     all_issues.extend(check_orphan_css_classes(effective_content, file_path))
-    advise_cross_skill_duplicate_helper(effective_content, file_path)
+    if context.include_advisories:
+        advise_cross_skill_duplicate_helper(effective_content, file_path)
     return all_issues
 
 
@@ -538,7 +542,8 @@ def _python_extension_issues(context: _ValidationContext) -> list[str]:
     all_issues.extend(_python_naming_and_annotation_issues(context))
     all_issues.extend(_python_function_length_and_naming_issues(context))
     all_issues.extend(check_whitespace_indentation_magic(context.content, context.file_path))
-    check_duplicated_format_patterns(context.content, context.file_path)
+    if context.include_advisories:
+        check_duplicated_format_patterns(context.content, context.file_path)
     all_issues.extend(_python_full_gate_only_issues(context))
     return all_issues
 
@@ -618,6 +623,7 @@ def validate_content_for_phase(
     *,
     phase: str,
     include_comment_policy: bool = False,
+    include_advisories: bool = True,
 ) -> list[str]:
     """Run all applicable validators on content for one named validation phase."""
     validated_phase = _validated_phase(phase)
@@ -625,13 +631,13 @@ def validate_content_for_phase(
     effective_content, all_changed_lines = _effective_content_and_changed_lines(
         content, full_file_content, prior_full_file_content
     )
-    context = _ValidationContext(content, old_content, effective_content, file_path, all_changed_lines, defer_scope_to_caller, sibling_directory, validated_phase, include_comment_policy)
+    context = _ValidationContext(content, old_content, effective_content, file_path, all_changed_lines, defer_scope_to_caller, sibling_directory, validated_phase, include_comment_policy, include_advisories)
     all_issues: list[str] = []
     if extension in ALL_PYTHON_EXTENSIONS:
         all_issues = _python_extension_issues(context)
     elif extension in ALL_JAVASCRIPT_EXTENSIONS:
         all_issues = _javascript_extension_issues(context)
-    if extension in ALL_CODE_EXTENSIONS:
+    if include_advisories and extension in ALL_CODE_EXTENSIONS:
         advise_file_line_count(content, file_path)
     return all_issues
 
@@ -668,6 +674,7 @@ def validate_content_for_full_gate(
     sibling_directory: Path | None = None,
     *,
     include_comment_policy: bool = False,
+    include_advisories: bool = True,
 ) -> list[str]:
     """Run the full-gate phase, including the six checks that read sibling files."""
     return validate_content_for_phase(
@@ -680,6 +687,7 @@ def validate_content_for_full_gate(
         sibling_directory,
         phase=FULL_GATE_PHASE,
         include_comment_policy=include_comment_policy,
+        include_advisories=include_advisories,
     )
 
 

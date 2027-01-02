@@ -25,6 +25,7 @@ export function createHelpText() {
         "  --files PATH [PATH ...]  Current worktree files",
         "  --staged                 Staged index content",
         "  --base REVISION          Changes from a base revision",
+        "  --paths PATH [PATH ...]  Limit --base or --staged to specific changed paths",
         "  --repository             Tracked worktree files",
         "  --text-as PATH           One editor buffer from standard input",
         "",

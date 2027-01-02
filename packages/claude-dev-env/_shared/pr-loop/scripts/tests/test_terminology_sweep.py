@@ -379,6 +379,27 @@ def test_strict_base_terminology_findings_reports_committed_near_miss(
     assert "premium-request-budget" in all_findings[0]
 
 
+def test_strict_base_terminology_findings_respects_scoped_paths(
+    tmp_path: Path,
+) -> None:
+    comparison_revision = _committed_near_miss_repository(tmp_path)
+    assert (
+        strict_base_terminology_findings(
+            tmp_path, comparison_revision, all_paths=["quota.py"]
+        )
+        == []
+    )
+    assert (
+        strict_base_terminology_findings(tmp_path, comparison_revision, all_paths=[])
+        == []
+    )
+    all_findings = strict_base_terminology_findings(
+        tmp_path, comparison_revision, all_paths=["quota.py", "README.md"]
+    )
+    assert len(all_findings) == 1
+    assert "premium-request-budget" in all_findings[0]
+
+
 def test_parse_added_lines_counts_pre_increment_content_as_added_line() -> None:
     diff_with_pre_increment = (
         "diff --git a/app.mjs b/app.mjs\n"
@@ -782,3 +803,33 @@ def test_a_test_module_does_not_read_as_a_swept_code_file() -> None:
 
 def test_a_markdown_document_does_not_read_as_a_swept_code_file() -> None:
     assert sweep_module._is_swept_non_test_code_file("docs/README.md") is False
+
+
+def test_strict_base_terminology_findings_batches_base_tree_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _init_git_repository(tmp_path)
+    _write_repository_text(tmp_path, "quota.py", "alpha_beta_gamma = 1\n")
+    _run_repository_git(tmp_path, ["git", "add", "-A"])
+    _run_repository_git(tmp_path, ["git", "commit", "-m", "base"])
+    base_revision = _run_repository_git(tmp_path, ["git", "rev-parse", "HEAD"]).strip()
+
+    _write_repository_text(tmp_path, "quota.py", "alpha_beta_gamma = 10\nomega_sigma_theta = 3\n")
+    _write_repository_text(tmp_path, "README.md", "The alpha-beta-limit and omega-sigma-budget apply.\n")
+    _run_repository_git(tmp_path, ["git", "add", "-A"])
+    _run_repository_git(tmp_path, ["git", "commit", "-m", "feature"])
+
+    grep_calls = 0
+    original_run = sweep_module._run_strict_git
+
+    def counting_run(repository_root: Path, all_arguments: list[str], stdin_text: str | None = None):
+        nonlocal grep_calls
+        if len(all_arguments) > 1 and all_arguments[1] == "grep":
+            grep_calls += 1
+        return original_run(repository_root, all_arguments, stdin_text)
+
+    monkeypatch.setattr(sweep_module, "_run_strict_git", counting_run)
+    all_findings = strict_base_terminology_findings(tmp_path, base_revision)
+    assert len(all_findings) == 1
+    assert "omega-sigma-budget" in all_findings[0]
+    assert grep_calls == 1

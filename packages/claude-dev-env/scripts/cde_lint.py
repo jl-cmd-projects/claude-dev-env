@@ -77,7 +77,7 @@ def _resolve_shell_file_arguments(
     all_resolved_arguments: list[str] = []
     is_reading_file_paths = False
     for each_argument in all_arguments:
-        if each_argument in ("--files", "--text-as"):
+        if each_argument in ("--files", "--paths", "--text-as"):
             is_reading_file_paths = True
             all_resolved_arguments.append(each_argument)
             continue
@@ -149,6 +149,14 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_file_sources(source_group)
     _add_repository_sources(source_group)
     parser.add_argument(
+        "--paths",
+        nargs="+",
+        dest="all_scoped_paths",
+        metavar="PATH",
+        default=None,
+        help="Limit --base or --staged to specific changed paths.",
+    )
+    parser.add_argument(
         "--format",
         dest="report_format",
         choices=tuple(each_format.value for each_format in ReportFormat),
@@ -164,20 +172,29 @@ def _request_from_namespace(
     stdin: TextIO,
     repository_root: Path,
 ) -> LintRequest:
+    all_scoped_paths = (
+        None
+        if namespace.all_scoped_paths is None
+        else [Path(each_path) for each_path in namespace.all_scoped_paths]
+    )
+    if namespace.base_revision is not None:
+        return LintRequest.base(
+            repository_root, namespace.base_revision, all_paths=all_scoped_paths
+        )
+    if namespace.selection_kind is SelectionKind.STAGED:
+        return LintRequest.staged(repository_root, all_paths=all_scoped_paths)
+    if all_scoped_paths is not None:
+        raise _LintUsageError("--paths requires --base or --staged")
     if namespace.all_file_paths is not None:
         return LintRequest.files(
             repository_root,
             [Path(each_path) for each_path in namespace.all_file_paths],
         )
-    if namespace.base_revision is not None:
-        return LintRequest.base(repository_root, namespace.base_revision)
     if namespace.text_path is not None:
         return LintRequest(
             repository_root,
             TextDocument(Path(namespace.text_path), stdin.read()),
         )
-    if namespace.selection_kind is SelectionKind.STAGED:
-        return LintRequest.staged(repository_root)
     if namespace.selection_kind is SelectionKind.REPOSITORY:
         return LintRequest.repository(repository_root)
     raise _LintUsageError("A source selection is required")

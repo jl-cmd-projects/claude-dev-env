@@ -33,6 +33,7 @@ from pr_loop_shared_constants.terminology_sweep_constants import (
     ALL_DIFF_FILE_PATH_STRIP_PREFIXES,
     ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND,
     ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND,
+    ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX,
     ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
     ALL_PROSE_STOPWORD_TOKENS,
     ALL_STRING_ESCAPE_SEQUENCES,
@@ -761,56 +762,51 @@ def _identifier_names_on_added_code_lines(diff_text: str) -> frozenset[str]:
     return frozenset(all_names)
 
 
+def _query_base_tree_names(
+    repository_root: Path, all_names: frozenset[str], tree_revision: str, *, is_strict: bool
+) -> frozenset[str]:
+    if not all_names:
+        return frozenset()
+    all_sorted_names = sorted(all_names)
+    is_single = len(all_sorted_names) == 1
+    all_arguments = (
+        (*ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX, all_sorted_names[0], tree_revision)
+        if is_single
+        else (*ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX, tree_revision)
+    )
+    stdin_text = None if is_single else "\n".join(all_sorted_names) + "\n"
+    try:
+        grep_process = _run_strict_git(repository_root, all_arguments, stdin_text)
+    except RuntimeError:
+        if is_strict:
+            raise
+        return frozenset()
+    if grep_process.returncode == 0:
+        return frozenset(all_sorted_names) if is_single else frozenset(grep_process.stdout.splitlines()) & all_names
+    if is_strict and grep_process.returncode != GIT_NO_MATCH_EXIT_CODE:
+        _raise_for_git_failure(grep_process, GIT_GREP_OPERATION_TEMPLATE.format(identifier=all_sorted_names[0]))
+    return frozenset()
+
+
 def _base_tree_names(
     repository_root: Path,
     all_names: frozenset[str],
     tree_revision: str,
 ) -> frozenset[str]:
-    """Return the names the comparison tree already contains.
-
-    Each name is looked up as a whole word in ``tree_revision``. A repository
-    with no commits yet, or a lookup that git cannot run, reports the name as
-    absent, so the sweep treats it as newly introduced.
-
-    Args:
-        repository_root: The repository root the lookups run in.
-        all_names: The identifier names to look up.
-        tree_revision: The revision whose tree is searched.
-
-    Returns:
-        The subset of names present in that tree.
-    """
-    all_present_names: set[str] = set()
-    for each_name in sorted(all_names):
-        try:
-            grep_process = subprocess.run(
-                [
-                    *ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
-                    each_name,
-                    tree_revision,
-                ],
-                cwd=str(repository_root),
-                capture_output=True,
-                text=True,
-                timeout=GIT_DIFF_SUBPROCESS_TIMEOUT_SECONDS,
-                check=False,
-                env=repository_environment(),
-                creationflags=hidden_window_creation_flags(),
-            )
-        except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-            continue
-        if grep_process.returncode == 0:
-            all_present_names.add(each_name)
-    return frozenset(all_present_names)
+    """Return the names the comparison tree already contains."""
+    return _query_base_tree_names(repository_root, all_names, tree_revision, is_strict=False)
 
 
 def _run_strict_git(
-    repository_root: Path, all_arguments: Sequence[str]
+    repository_root: Path,
+    all_arguments: Sequence[str],
+    stdin_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             list(all_arguments),
             cwd=str(repository_root),
+            input=stdin_text,
             capture_output=True,
             text=True,
             encoding=GIT_TEXT_ENCODING,
@@ -843,67 +839,64 @@ def _strict_base_tree_names(
     all_names: frozenset[str],
     tree_revision: str,
 ) -> frozenset[str]:
-    all_present_names: set[str] = set()
-    for each_name in sorted(all_names):
-        all_arguments = (
-            *ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
-            each_name,
-            tree_revision,
-        )
-        grep_process = _run_strict_git(repository_root, all_arguments)
-        if grep_process.returncode == 0:
-            all_present_names.add(each_name)
-            continue
-        if grep_process.returncode == GIT_NO_MATCH_EXIT_CODE:
-            continue
-        operation = GIT_GREP_OPERATION_TEMPLATE.format(identifier=each_name)
-        _raise_for_git_failure(grep_process, operation)
-    return frozenset(all_present_names)
+    return _query_base_tree_names(repository_root, all_names, tree_revision, is_strict=True)
 
 
-def strict_staged_terminology_findings(repository_root: Path) -> list[str]:
+def _with_diff_pathspecs(
+    all_diff_arguments: Sequence[str],
+    all_paths: Sequence[str] | None,
+) -> tuple[str, ...]:
+    return (*all_diff_arguments, "--", *all_paths) if all_paths else tuple(all_diff_arguments)
+
+
+def strict_staged_terminology_findings(
+    repository_root: Path,
+    all_paths: Sequence[str] | None = None,
+) -> list[str]:
     """Return near-miss findings for the staged diff.
 
     Args:
-        repository_root: The repository root the staged diff is read from.
+        repository_root: Repository root the staged diff is read from.
+        all_paths: Optional repository-relative paths limiting the diff.
 
     Returns:
         One finding string per near-miss term on a staged prose line.
 
     Raises:
-        RuntimeError: Git could not read the staged diff or look up an
-            identifier in HEAD.
+        RuntimeError: Git could not read the diff or query HEAD.
     """
+    if all_paths is not None and not all_paths:
+        return []
     return _strict_terminology_findings(
         repository_root,
-        ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND,
+        _with_diff_pathspecs(ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND, all_paths),
         GIT_BASE_TREE_REVISION,
     )
 
 
 def strict_base_terminology_findings(
-    repository_root: Path, base_revision: str
+    repository_root: Path,
+    base_revision: str,
+    all_paths: Sequence[str] | None = None,
 ) -> list[str]:
     """Return near-miss findings for worktree changes against a base revision.
 
     Args:
-        repository_root: The repository root the worktree diff is read from.
-        base_revision: The tree that worktree changes are compared against.
+        repository_root: Repository root the worktree diff is read from.
+        base_revision: Tree revision compared against worktree changes.
+        all_paths: Optional repository-relative paths limiting the diff.
 
     Returns:
         One finding string per near-miss term on an added prose line.
 
     Raises:
-        RuntimeError: Git could not read the committed diff or look up an
-            identifier in the comparison tree.
+        RuntimeError: Git could not read the diff or query the base tree.
     """
-    all_arguments = (
-        *ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND,
-        base_revision,
-    )
+    if all_paths is not None and not all_paths:
+        return []
     return _strict_terminology_findings(
         repository_root,
-        all_arguments,
+        _with_diff_pathspecs((*ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND, base_revision), all_paths),
         base_revision,
     )
 

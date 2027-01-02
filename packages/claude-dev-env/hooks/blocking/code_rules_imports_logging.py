@@ -3,6 +3,7 @@
 import ast
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 _blocking_directory = str(Path(__file__).resolve().parent)
@@ -695,6 +696,7 @@ def _code_position_flags(source: str) -> list[bool]:
     ]
 
 
+@lru_cache()
 def _blank_non_code_regions(body_text: str) -> str:
     """Replace every non-code region in JavaScript source with spaces.
 

@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 
+from . import adapters
 from .config.constants import (
     ALL_FORK_START_METHODS_BY_PLATFORM,
     ARCHIVED_AUDIT_RUBRICS_DIRECTORY_NAME,
@@ -72,6 +73,43 @@ def lint(
     )
 
 
+def lint_changed_files(
+    repository_root: Path,
+    all_paths: Sequence[Path | str] | None = None,
+    *,
+    base_revision: str | None = None,
+    is_staged: bool = False,
+    all_rule_sets: frozenset[str] = frozenset({"changed"}),
+    all_registry: Sequence[Rule] | None = None,
+) -> LintReport:
+    """Run policy lint on changed files from a base diff, staged index, or path list.
+
+    Args:
+        repository_root: Repository root directory.
+        all_paths: Optional paths to lint or scope the diff to.
+        base_revision: Optional base git revision for a diff selection.
+        is_staged: When True, lint the staged git index.
+        all_rule_sets: Rule sets to select.
+        all_registry: Optional replacement rule registry.
+
+    Returns:
+        A report of diagnostics and rule execution state.
+
+    Raises:
+        ValueError: When both base_revision and is_staged are set, or no selection is given.
+    """
+    if base_revision is not None and is_staged:
+        raise ValueError("Choose either base_revision or is_staged, not both")
+    all_resolved_paths = None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)
+    if base_revision is not None:
+        return lint(LintRequest.base(repository_root, base_revision, all_rule_sets, all_resolved_paths), all_registry=all_registry)
+    if is_staged:
+        return lint(LintRequest.staged(repository_root, all_rule_sets, all_resolved_paths), all_registry=all_registry)
+    if all_resolved_paths is not None:
+        return lint(LintRequest.files(repository_root, all_resolved_paths, all_rule_sets), all_registry=all_registry)
+    raise ValueError("Provide all_paths, base_revision, or is_staged=True")
+
+
 def _is_runtime_path(path: PurePosixPath) -> bool:
     return (
         path.parts[0] != ARCHIVED_SKILLS_DIRECTORY_NAME
@@ -102,6 +140,7 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         for each_pair in document_set.renamed_paths
         if _is_runtime_path(each_pair[1])
     )
+    all_scoped_paths = None if document_set.scoped_paths is None else tuple(each_path for each_path in document_set.scoped_paths if _is_runtime_path(each_path))
     return DocumentSet(
         all_documents,
         document_set.selection,
@@ -109,6 +148,7 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         all_deleted_paths,
         all_renamed_paths,
         document_set.base_revision,
+        all_scoped_paths,
     )
 
 
@@ -118,6 +158,9 @@ def _run_rules_on_every_core(
     start_method = ALL_FORK_START_METHODS_BY_PLATFORM.get(sys.platform)
     if len(document_set.documents) <= 1 or start_method is None:
         return _run_selected_rules(all_rules, document_set)
+    for each_rule_id, each_module in (("validators", "validators.run_all_validators"), ("code-rules", "blocking.code_rules_enforcer")):
+        if any(each_rule.rule_id == each_rule_id for each_rule in all_rules):
+            adapters._hooks_module(each_module)
     _all_forked_checks.clear()
     all_planned_rules = tuple(
         replace(each_rule, check=partial(_plan_check, each_rule.rule_id, each_rule.check)) for each_rule in all_rules

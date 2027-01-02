@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
-from contextlib import redirect_stderr, redirect_stdout
+import ast
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from functools import lru_cache
 from io import StringIO
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -9,6 +11,19 @@ from types import ModuleType
 from . import adapter_support
 from .config import constants
 from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, Severity
+
+
+@contextmanager
+def _python_ast_scope() -> Iterator[None]:
+    orig_parse, orig_walk = ast.parse, ast.walk
+    cached_parse = lru_cache(maxsize=None)(orig_parse)
+    cached_walk = lru_cache(maxsize=None)(lambda node: tuple(orig_walk(node)))
+    ast.parse = lambda src, *a, **kw: cached_parse(src) if isinstance(src, str) and not a and not kw else orig_parse(src, *a, **kw)
+    ast.walk = lambda node: iter(cached_walk(node)) if isinstance(node, ast.Module) else orig_walk(node)
+    try:
+        yield
+    finally:
+        ast.parse, ast.walk = orig_parse, orig_walk
 
 
 def _terminology_diagnostic(finding: str) -> Diagnostic:
@@ -50,11 +65,12 @@ def terminology_diagnostics(
         all_arguments = (document_set.repository_root,)
     else:
         return ()
+    if document_set.scoped_paths == ():
+        return ()
     terminology_module = load_module(constants.TERMINOLOGY_SWEEP_MODULE_NAME)
-    helper_stdout = StringIO()
-    helper_stderr = StringIO()
-    with redirect_stdout(helper_stdout), redirect_stderr(helper_stderr):
-        all_findings = getattr(terminology_module, checker_name)(*all_arguments)
+    all_keywords = {} if document_set.scoped_paths is None else {"all_paths": tuple(each_path.as_posix() for each_path in document_set.scoped_paths)}
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        all_findings = getattr(terminology_module, checker_name)(*all_arguments, **all_keywords)
     return tuple(_terminology_diagnostic(each_finding) for each_finding in all_findings)
 
 
@@ -212,16 +228,17 @@ def validator_diagnostics(
     """
     absolute_path = adapter_support._document_path(repository_root, document)
     validator_module = load_module("validators.run_all_validators")
-    all_messages = _validator_messages_for_text(
-        document, absolute_path, document.text, validator_module
-    )
-    if document.prior_text is not None:
-        all_prior_messages = _validator_messages_for_text(
-            document, absolute_path, document.prior_text, validator_module
+    with _python_ast_scope():
+        all_messages = _validator_messages_for_text(
+            document, absolute_path, document.text, validator_module
         )
-        all_messages = _messages_introduced_by_the_change(
-            all_messages, all_prior_messages
-        )
+        if all_messages and document.prior_text is not None:
+            all_prior_messages = _validator_messages_for_text(
+                document, absolute_path, document.prior_text, validator_module
+            )
+            all_messages = _messages_introduced_by_the_change(
+                all_messages, all_prior_messages
+            )
     return adapter_support._diagnostics_for_messages(document, "validators", all_messages)
 
 
@@ -284,7 +301,7 @@ def code_rule_diagnostics(
     legacy_module = load_module("blocking.code_rules_enforcer")
     legacy_stdout = StringIO()
     legacy_stderr = StringIO()
-    with redirect_stdout(legacy_stdout), redirect_stderr(legacy_stderr):
+    with redirect_stdout(legacy_stdout), redirect_stderr(legacy_stderr), _python_ast_scope():
         all_messages = legacy_module.validate_content_for_full_gate(
             document.text,
             absolute_path.as_posix(),
@@ -292,6 +309,7 @@ def code_rule_diagnostics(
             defer_scope_to_caller=True,
             sibling_directory=absolute_path.parent,
             include_comment_policy=True,
+            include_advisories=False,
         )
     all_scoped_messages = _change_scoped_messages(
         all_messages, document, load_pr_loop_module

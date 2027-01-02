@@ -1,4 +1,4 @@
-from .engine import lint
+from .engine import lint, lint_changed_files
 from .model import (
     BaseChanges,
     ChangeSetRule,
@@ -18,6 +18,9 @@ from .model import (
     StagedChanges,
     TextDocument,
 )
+from .render import ReportFormat
+from .render import render as render_report
+from .selection import SelectionRunFatal
 
 __all__ = [
     "BaseChanges",
@@ -31,11 +34,15 @@ __all__ = [
     "LintReport",
     "LintRequest",
     "Location",
+    "ReportFormat",
     "RepositoryRule",
     "RepositoryTree",
     "SelectionKind",
+    "SelectionRunFatal",
     "Severity",
     "StagedChanges",
     "TextDocument",
     "lint",
+    "lint_changed_files",
+    "render_report",
 ]
