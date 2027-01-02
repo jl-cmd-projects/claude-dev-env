@@ -124,11 +124,11 @@ def _shape(arguments: ast.arguments) -> tuple[list[str], list[str], set[str]]:
     for each_index in range(len(all_bound), len(arguments.posonlyargs)):
         all_places[each_index] = f"argument {each_index + 1 - len(all_bound)}"
     all_required = {*all_places[:required_count]}.difference(all_bound)
-    for each, each_default in zip(
+    for each_argument, each_default in zip(
         arguments.kwonlyargs, arguments.kw_defaults, strict=True
     ):
         if each_default is None:
-            all_required.add(each.arg)
+            all_required.add(each_argument.arg)
     return all_bound, all_places[len(all_bound) :], all_required
 
 
@@ -289,11 +289,12 @@ def _option_breaks(before: ast.Module, after: ast.Module) -> Iterator[str]:
         for each_name, each_command in uses.keys() - prior_uses.keys()
         if not each_name.startswith("-")
     }
-    for all_names, each_command, is_required in all_options:
-        is_new = all_new if each_command is None else each_command in all_new
+    for each_option in all_options:
+        all_names, command, is_required = each_option
+        is_new = all_new if command is None else command in all_new
         is_supplied = any(
             is_old_required
-            and (each_command is None or each_old in {each_command, None})
+            and (command is None or each_old in {command, None})
             and {*all_old_names} - all_gone.keys() <= {*all_names}
             and not {*all_old_names}.isdisjoint(all_names)
             for all_old_names, each_old, is_old_required in all_prior
