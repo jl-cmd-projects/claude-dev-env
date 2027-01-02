@@ -454,18 +454,20 @@ def test_a_branch_below_with_a_unicode_space_in_its_name_is_found(separator: str
     assert cleanup_push_gate.evaluate_commit(repo_dir, record_directory=record_dir).allowed
 
 
-@pytest.mark.parametrize("separator", ["\u00a0", "\u2028"])
-def test_a_pushed_branch_that_ends_in_a_unicode_space_is_not_its_own_branch_below(separator: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("pushed_branch", ["zz\u00a0", "zz\u2028", "z\u00a0z", "z\u2028z"])
+def test_a_pushed_branch_with_a_unicode_space_counts_all_its_lines(
+    pushed_branch: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo_dir, record_dir, _ = _create_repo_with_origin_main(tmp_path)
-    pushed_branch = f"zz{separator}"
     run_git(repo_dir, "checkout", "-q", "-b", pushed_branch)
-    _commit_python_lines(repo_dir, "first.py", 60)
+    old_sha, _ = _commit_python_lines(repo_dir, "first.py", 60)
     run_git(repo_dir, "push", "-q", "origin", f"HEAD:refs/heads/{pushed_branch}")
-    _commit_python_lines(repo_dir, "second.py", 60)
-    evaluation = cleanup_push_gate.evaluate_commit(
-        repo_dir, remote_ref=f"refs/heads/{pushed_branch}", record_directory=record_dir
-    )
-    assert "120 functional lines" in evaluation.reason
+    new_sha, _ = _commit_python_lines(repo_dir, "second.py", 60)
+    pushed_ref = f"refs/heads/{pushed_branch}"
+    stdin_bytes = f"{pushed_ref} {new_sha} {pushed_ref} {old_sha}\n".encode()
+    assert cleanup_push_gate.run_pre_push_gate(stdin_bytes, ["origin"], repo_dir, record_dir) == 1
+    assert "120 functional lines" in capsys.readouterr().err
+    assert cleanup_push_gate.main(["check", "--repo", str(repo_dir), "--all-branches"]) == 1
 
 
 def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
