@@ -25,7 +25,7 @@ import argparse
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pr_loop_shared_constants.terminology_sweep_constants import (
@@ -33,6 +33,7 @@ from pr_loop_shared_constants.terminology_sweep_constants import (
     ALL_DIFF_FILE_PATH_STRIP_PREFIXES,
     ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND,
     ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND,
+    ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX,
     ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
     ALL_PROSE_STOPWORD_TOKENS,
     ALL_STRING_ESCAPE_SEQUENCES,
@@ -571,23 +572,8 @@ def _findings_for_line(
     identifiers_by_first_token: dict[str, list[IdentifierTuple]],
     all_identifier_tokens: frozenset[str],
     all_known_identifier_tuples: frozenset[IdentifierTuple],
+    all_matched_tuples: set[IdentifierTuple] | None = None,
 ) -> list[str]:
-    """Return the near-miss findings for one added line.
-
-    Args:
-        file_path: The path the added line belongs to.
-        line_number: The added line's 1-indexed number in the new file.
-        line_text: The added line's text without its diff marker.
-        all_identifier_tuples: Every introduced identifier tuple.
-        identifiers_by_first_token: Identifier tuples grouped by leading token.
-        all_identifier_tokens: Every token of every identifier on added code
-            lines, used to spare prose built from real code vocabulary.
-        all_known_identifier_tuples: Every identifier tuple the sweep knows
-            about, passed through to :func:`_near_miss_identifier`.
-
-    Returns:
-        One finding string per distinct near-miss term on the line.
-    """
     all_findings: list[str] = []
     reported_tuples: set[IdentifierTuple] = set()
     for each_fragment in _prose_fragments(file_path, line_text):
@@ -604,6 +590,8 @@ def _findings_for_line(
             if matched_identifier is None or each_tuple in reported_tuples:
                 continue
             reported_tuples.add(each_tuple)
+            if all_matched_tuples is not None:
+                all_matched_tuples.add(matched_identifier)
             all_findings.append(
                 TERMINOLOGY_FINDING_TEMPLATE.format(
                     file_path=file_path,
@@ -657,8 +645,35 @@ def _file_stem_identifier_tuples(
     )
 
 
+def _find_terminology_near_misses_with_tuples(
+    all_added_lines: list[tuple[str, int, str]],
+    all_identifier_tuples: frozenset[IdentifierTuple],
+    all_identifier_tokens: frozenset[str],
+    all_known_identifier_tuples: frozenset[IdentifierTuple],
+    all_preexisting_identifier_tuples: frozenset[IdentifierTuple],
+) -> tuple[list[str], frozenset[IdentifierTuple]]:
+    introduced_tuples = all_identifier_tuples - all_preexisting_identifier_tuples
+    if not introduced_tuples:
+        return [], frozenset()
+    introduced_by_first_token: dict[str, list[IdentifierTuple]] = {}
+    for each_tuple in introduced_tuples:
+        introduced_by_first_token.setdefault(each_tuple[0], []).append(each_tuple)
+    all_findings: list[str] = []
+    all_matched_tuples: set[IdentifierTuple] = set()
+    for each_file_path, each_line_number, each_text in all_added_lines:
+        all_findings.extend(
+            _findings_for_line(
+                each_file_path, each_line_number, each_text,
+                introduced_tuples, introduced_by_first_token,
+                all_identifier_tokens, all_known_identifier_tuples, all_matched_tuples,
+            )
+        )
+    return all_findings, frozenset(all_matched_tuples)
+
+
 def _find_terminology_near_misses(
-    diff_text: str, all_preexisting_identifier_tuples: frozenset[IdentifierTuple]) -> list[str]:
+    diff_text: str, all_preexisting_identifier_tuples: frozenset[IdentifierTuple]
+) -> list[str]:
     all_added_lines = _parse_added_lines(diff_text)
     all_identifier_tuples = _collect_introduced_identifiers(all_added_lines)
     all_identifier_tokens = frozenset(
@@ -667,29 +682,13 @@ def _find_terminology_near_misses(
     all_known_identifier_tuples = all_identifier_tuples | _file_stem_identifier_tuples(
         all_added_lines
     )
-    introduced_tuples = frozenset(
-        each_tuple
-        for each_tuple in all_identifier_tuples
-        if each_tuple not in all_preexisting_identifier_tuples
+    all_findings, _ = _find_terminology_near_misses_with_tuples(
+        all_added_lines,
+        all_identifier_tuples,
+        all_identifier_tokens,
+        all_known_identifier_tuples,
+        all_preexisting_identifier_tuples,
     )
-    if not introduced_tuples:
-        return []
-    introduced_by_first_token: dict[str, list[IdentifierTuple]] = {}
-    for each_tuple in introduced_tuples:
-        introduced_by_first_token.setdefault(each_tuple[0], []).append(each_tuple)
-    all_findings: list[str] = []
-    for each_file_path, each_line_number, each_text in all_added_lines:
-        all_findings.extend(
-            _findings_for_line(
-                each_file_path,
-                each_line_number,
-                each_text,
-                introduced_tuples,
-                introduced_by_first_token,
-                all_identifier_tokens,
-                all_known_identifier_tuples,
-            )
-        )
     return all_findings
 
 
@@ -761,6 +760,14 @@ def _identifier_names_on_added_code_lines(diff_text: str) -> frozenset[str]:
     return frozenset(all_names)
 
 
+def _base_tree_grep_command(
+    all_sorted_names: list[str], tree_revision: str
+) -> tuple[tuple[str, ...], str | None]:
+    if len(all_sorted_names) == 1:
+        return (*ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX, all_sorted_names[0], tree_revision), None
+    return (*ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX, tree_revision), "\n".join(all_sorted_names) + "\n"
+
+
 def _base_tree_names(
     repository_root: Path,
     all_names: frozenset[str],
@@ -780,37 +787,49 @@ def _base_tree_names(
     Returns:
         The subset of names present in that tree.
     """
-    all_present_names: set[str] = set()
-    for each_name in sorted(all_names):
-        try:
-            grep_process = subprocess.run(
-                [
-                    *ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
-                    each_name,
-                    tree_revision,
-                ],
-                cwd=str(repository_root),
-                capture_output=True,
-                text=True,
-                timeout=GIT_DIFF_SUBPROCESS_TIMEOUT_SECONDS,
-                check=False,
-                env=repository_environment(),
-                creationflags=hidden_window_creation_flags(),
-            )
-        except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-            continue
-        if grep_process.returncode == 0:
-            all_present_names.add(each_name)
-    return frozenset(all_present_names)
+    if not all_names:
+        return frozenset()
+    all_sorted_names = sorted(all_names)
+    all_arguments, stdin_text = _base_tree_grep_command(all_sorted_names, tree_revision)
+    try:
+        grep_process = subprocess.run(
+            list(all_arguments),
+            cwd=str(repository_root),
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            encoding=GIT_TEXT_ENCODING,
+            errors=GIT_DECODE_ERRORS,
+            timeout=GIT_DIFF_SUBPROCESS_TIMEOUT_SECONDS,
+            check=False,
+            env=repository_environment(),
+            creationflags=hidden_window_creation_flags(),
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        return frozenset()
+    if grep_process.returncode != 0:
+        return frozenset()
+    if len(all_sorted_names) == 1:
+        return frozenset(all_sorted_names)
+    return frozenset(grep_process.stdout.splitlines()) & all_names
 
 
 def _run_strict_git(
     repository_root: Path, all_arguments: Sequence[str]
 ) -> subprocess.CompletedProcess[str]:
+    return _run_strict_git_command(repository_root, all_arguments, None)
+
+
+def _run_strict_git_command(
+    repository_root: Path,
+    all_arguments: Sequence[str],
+    stdin_text: str | None,
+) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             list(all_arguments),
             cwd=str(repository_root),
+            input=stdin_text,
             capture_output=True,
             text=True,
             encoding=GIT_TEXT_ENCODING,
@@ -843,22 +862,21 @@ def _strict_base_tree_names(
     all_names: frozenset[str],
     tree_revision: str,
 ) -> frozenset[str]:
-    all_present_names: set[str] = set()
-    for each_name in sorted(all_names):
-        all_arguments = (
-            *ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX,
-            each_name,
-            tree_revision,
-        )
-        grep_process = _run_strict_git(repository_root, all_arguments)
-        if grep_process.returncode == 0:
-            all_present_names.add(each_name)
-            continue
-        if grep_process.returncode == GIT_NO_MATCH_EXIT_CODE:
-            continue
-        operation = GIT_GREP_OPERATION_TEMPLATE.format(identifier=each_name)
-        _raise_for_git_failure(grep_process, operation)
-    return frozenset(all_present_names)
+    if not all_names:
+        return frozenset()
+    all_sorted_names = sorted(all_names)
+    all_arguments, stdin_text = _base_tree_grep_command(all_sorted_names, tree_revision)
+    grep_process = _run_strict_git_command(repository_root, all_arguments, stdin_text)
+    if grep_process.returncode == 0:
+        if len(all_sorted_names) == 1:
+            return frozenset(all_sorted_names)
+        return frozenset(grep_process.stdout.splitlines()) & all_names
+    if grep_process.returncode == GIT_NO_MATCH_EXIT_CODE:
+        return frozenset()
+    _raise_for_git_failure(
+        grep_process, GIT_GREP_OPERATION_TEMPLATE.format(identifier=all_sorted_names[0])
+    )
+    return frozenset()
 
 
 def _with_diff_pathspecs(
@@ -928,6 +946,88 @@ def strict_base_terminology_findings(
     )
 
 
+def _names_by_identifier_tuple(
+    all_added_names: frozenset[str],
+) -> dict[IdentifierTuple, set[str]]:
+    all_names_by_tuple: dict[IdentifierTuple, set[str]] = {}
+    for each_name in all_added_names:
+        all_names_by_tuple.setdefault(_identifier_token_tuple(each_name), set()).add(
+            each_name
+        )
+    return all_names_by_tuple
+
+
+def _unchecked_matched_names(
+    all_matched_tuples: frozenset[IdentifierTuple],
+    all_names_by_tuple: dict[IdentifierTuple, set[str]],
+    all_checked_names: set[str],
+) -> frozenset[str]:
+    return frozenset(
+        each_name
+        for each_tuple in all_matched_tuples
+        for each_name in all_names_by_tuple.get(each_tuple, ())
+        if each_name not in all_checked_names
+    )
+
+
+def _resolve_preexisting_findings(
+    all_added_lines: list[tuple[str, int, str]],
+    all_identifier_tuples: frozenset[IdentifierTuple],
+    all_identifier_tokens: frozenset[str],
+    all_known_identifier_tuples: frozenset[IdentifierTuple],
+    all_names_by_tuple: dict[IdentifierTuple, set[str]],
+    all_findings: list[str],
+    all_matched_tuples: frozenset[IdentifierTuple],
+    repository_root: Path, tree_revision: str,
+    lookup_base_tree_names: Callable[[Path, frozenset[str], str], frozenset[str]],
+) -> list[str]:
+    all_preexisting_tuples: set[IdentifierTuple] = set()
+    all_checked_names: set[str] = set()
+    while all_findings:
+        all_needed_names = _unchecked_matched_names(
+            all_matched_tuples, all_names_by_tuple, all_checked_names
+        )
+        if not all_needed_names:
+            return all_findings
+        all_checked_names |= all_needed_names
+        all_present = lookup_base_tree_names(repository_root, all_needed_names, tree_revision)
+        if not all_present:
+            return all_findings
+        all_preexisting_tuples.update(_identifier_token_tuple(each) for each in all_present)
+        all_findings, all_matched_tuples = _find_terminology_near_misses_with_tuples(
+            all_added_lines, all_identifier_tuples, all_identifier_tokens,
+            all_known_identifier_tuples, frozenset(all_preexisting_tuples),
+        )
+    return all_findings
+
+
+def _demand_driven_terminology_findings(
+    diff_text: str,
+    repository_root: Path,
+    tree_revision: str,
+    lookup_base_tree_names: Callable[[Path, frozenset[str], str], frozenset[str]],
+) -> list[str]:
+    all_added_lines = _parse_added_lines(diff_text)
+    all_identifier_tuples = _collect_introduced_identifiers(all_added_lines)
+    if not all_identifier_tuples:
+        return []
+    all_identifier_tokens = frozenset(
+        each_token for each_tuple in all_identifier_tuples for each_token in each_tuple
+    )
+    all_known_tuples = all_identifier_tuples | _file_stem_identifier_tuples(all_added_lines)
+    all_findings, all_matched_tuples = _find_terminology_near_misses_with_tuples(
+        all_added_lines, all_identifier_tuples, all_identifier_tokens, all_known_tuples, frozenset()
+    )
+    if not all_findings:
+        return []
+    all_names_by_tuple = _names_by_identifier_tuple(_identifier_names_on_added_code_lines(diff_text))
+    return _resolve_preexisting_findings(
+        all_added_lines, all_identifier_tuples, all_identifier_tokens, all_known_tuples,
+        all_names_by_tuple, all_findings, all_matched_tuples,
+        repository_root, tree_revision, lookup_base_tree_names,
+    )
+
+
 def _strict_terminology_findings(
     repository_root: Path,
     all_diff_arguments: Sequence[str],
@@ -935,16 +1035,12 @@ def _strict_terminology_findings(
 ) -> list[str]:
     diff_process = _run_strict_git(repository_root, all_diff_arguments)
     _raise_for_git_failure(diff_process, GIT_DIFF_OPERATION)
-    if not sweep_diff(diff_process.stdout):
-        return []
-    all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
-    preexisting_tuples = frozenset(
-        _identifier_token_tuple(each_name)
-        for each_name in _strict_base_tree_names(
-            repository_root, all_added_names, tree_revision
-        )
+    return _demand_driven_terminology_findings(
+        diff_process.stdout,
+        repository_root,
+        tree_revision,
+        _strict_base_tree_names,
     )
-    return _find_terminology_near_misses(diff_process.stdout, preexisting_tuples)
 
 
 def staged_terminology_findings(repository_root: Path) -> list[str]:
@@ -972,16 +1068,14 @@ def staged_terminology_findings(repository_root: Path) -> list[str]:
         env=repository_environment(),
         creationflags=hidden_window_creation_flags(),
     )
-    if diff_process.returncode != 0 or not sweep_diff(diff_process.stdout):
+    if diff_process.returncode != 0:
         return []
-    all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
-    preexisting_tuples = frozenset(
-        _identifier_token_tuple(each_name)
-        for each_name in _base_tree_names(
-            repository_root, all_added_names, GIT_BASE_TREE_REVISION
-        )
+    return _demand_driven_terminology_findings(
+        diff_process.stdout,
+        repository_root,
+        GIT_BASE_TREE_REVISION,
+        _base_tree_names,
     )
-    return _find_terminology_near_misses(diff_process.stdout, preexisting_tuples)
 
 
 def _read_diff_text(diff_file_path: str | None) -> str:

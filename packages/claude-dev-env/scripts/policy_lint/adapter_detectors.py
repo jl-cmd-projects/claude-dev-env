@@ -225,7 +225,7 @@ def validator_diagnostics(
     all_messages = _validator_messages_for_text(
         document, absolute_path, document.text, validator_module
     )
-    if document.prior_text is not None:
+    if all_messages and document.prior_text is not None:
         all_prior_messages = _validator_messages_for_text(
             document, absolute_path, document.prior_text, validator_module
         )
@@ -302,6 +302,7 @@ def code_rule_diagnostics(
             defer_scope_to_caller=True,
             sibling_directory=absolute_path.parent,
             include_comment_policy=True,
+            include_advisories=False,
         )
     all_scoped_messages = _change_scoped_messages(
         all_messages, document, load_pr_loop_module

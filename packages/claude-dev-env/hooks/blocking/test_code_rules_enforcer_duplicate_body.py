@@ -40,6 +40,7 @@ assert _hook_spec.loader is not None
 _hook_module = importlib.util.module_from_spec(_hook_spec)
 _hook_spec.loader.exec_module(_hook_module)
 check_duplicate_function_body_across_files = _hook_module.check_duplicate_function_body_across_files
+import code_rules_duplicate_body
 
 
 @pytest.fixture
@@ -319,3 +320,40 @@ def test_should_carry_a_parseable_span_for_the_commit_gate_scoper(
         "The commit gate's scope splitter parses the copied function's span from "
         f"the message, so the message must carry it, got: {matching_issues[0]}"
     )
+
+
+def test_batch_sibling_signatures_scope_matches_unbatched_and_scans_once(
+    module_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(module_dir, "existing.py", SHARED_HELPER_SOURCE)
+    first_target = module_dir / "copy_one.py"
+    second_target = module_dir / "copy_two.py"
+    expected_first = check_duplicate_function_body_across_files(
+        SHARED_HELPER_SOURCE, str(first_target)
+    )
+    expected_second = check_duplicate_function_body_across_files(
+        SHARED_HELPER_SOURCE, str(second_target)
+    )
+
+    scan_count = 0
+    original_scan = code_rules_duplicate_body._directory_signature_entries
+
+    def counting_scan(directory: pathlib.Path, excluded_file_name: str = ""):
+        nonlocal scan_count
+        scan_count += 1
+        return original_scan(directory, excluded_file_name)
+
+    monkeypatch.setattr(
+        code_rules_duplicate_body, "_directory_signature_entries", counting_scan
+    )
+    with code_rules_duplicate_body.batch_sibling_signatures_scope():
+        batched_first = check_duplicate_function_body_across_files(
+            SHARED_HELPER_SOURCE, str(first_target)
+        )
+        batched_second = check_duplicate_function_body_across_files(
+            SHARED_HELPER_SOURCE, str(second_target)
+        )
+
+    assert batched_first == expected_first
+    assert batched_second == expected_second
+    assert scan_count == 1

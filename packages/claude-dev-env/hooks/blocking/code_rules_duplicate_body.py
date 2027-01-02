@@ -51,8 +51,11 @@ folders; within one skill the blocking check above already covers the copy.
 """
 
 import ast
+import contextlib
+import contextvars
 import copy
 import sys
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -232,6 +235,78 @@ def _is_comparable_sibling(sibling_path: Path, written_file_name: str) -> bool:
     return not is_test_file(sibling_path.name)
 
 
+_DirectorySignatureEntries = tuple[tuple[str, tuple[tuple[str, str], ...]], ...]
+_BATCH_SIBLING_SIGNATURES: contextvars.ContextVar[
+    dict[Path, _DirectorySignatureEntries] | None
+] = contextvars.ContextVar("batch_sibling_signatures", default=None)
+
+
+def _directory_signature_entries(
+    directory: Path,
+    excluded_file_name: str = "",
+) -> _DirectorySignatureEntries:
+    all_directory_entries: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+    try:
+        all_entries = sorted(directory.iterdir())
+    except OSError:
+        return ()
+    for each_entry in all_entries:
+        if not _is_comparable_sibling(each_entry, excluded_file_name):
+            continue
+        try:
+            sibling_source = each_entry.read_text(encoding="utf-8")
+            sibling_tree = ast.parse(sibling_source)
+        except (OSError, UnicodeDecodeError, SyntaxError):
+            continue
+        all_pairs = tuple(
+            (each_signature, f"{each_entry.name}::{each_name}")
+            for each_name, each_signature in _top_level_function_signatures(sibling_tree).items()
+        )
+        if all_pairs:
+            all_directory_entries.append((each_entry.name, all_pairs))
+    return tuple(all_directory_entries)
+
+
+@contextlib.contextmanager
+def batch_sibling_signatures_scope(
+    all_directories: Iterable[Path] = (),
+) -> Iterator[None]:
+    """Share sibling module signatures across one batch of file checks.
+
+    Args:
+        all_directories: Optional sibling directories to scan up front. When
+            omitted, each directory is scanned once on first demand.
+
+    Yields:
+        None while ``_sibling_signatures`` reuses per-directory signatures.
+    """
+    entries_by_directory: dict[Path, _DirectorySignatureEntries] = {}
+    for each_directory in all_directories:
+        resolved_directory = each_directory.resolve()
+        if resolved_directory not in entries_by_directory:
+            entries_by_directory[resolved_directory] = _directory_signature_entries(
+                resolved_directory
+            )
+    reset_token = _BATCH_SIBLING_SIGNATURES.set(entries_by_directory)
+    try:
+        yield
+    finally:
+        _BATCH_SIBLING_SIGNATURES.reset(reset_token)
+
+
+def _signatures_from_entries(
+    all_directory_entries: _DirectorySignatureEntries,
+    written_file_name: str,
+) -> dict[str, list[str]]:
+    source_names_by_signature: dict[str, list[str]] = {}
+    for each_file_name, each_pairs in all_directory_entries:
+        if each_file_name == written_file_name:
+            continue
+        for each_signature, each_location in each_pairs:
+            source_names_by_signature.setdefault(each_signature, []).append(each_location)
+    return source_names_by_signature
+
+
 def _sibling_signatures(
     file_path: str,
     sibling_directory: Path | None = None,
@@ -253,23 +328,17 @@ def _sibling_signatures(
     """
     written_path = Path(file_path)
     directory = written_path.parent if sibling_directory is None else sibling_directory
-    source_names_by_signature: dict[str, list[str]] = {}
-    try:
-        all_entries = sorted(directory.iterdir())
-    except OSError:
-        return {}
-    for each_entry in all_entries:
-        if not _is_comparable_sibling(each_entry, written_path.name):
-            continue
-        try:
-            sibling_source = each_entry.read_text(encoding="utf-8")
-            sibling_tree = ast.parse(sibling_source)
-        except (OSError, UnicodeDecodeError, SyntaxError):
-            continue
-        for each_name, each_signature in _top_level_function_signatures(sibling_tree).items():
-            location = f"{each_entry.name}::{each_name}"
-            source_names_by_signature.setdefault(each_signature, []).append(location)
-    return source_names_by_signature
+    batch_entries = _BATCH_SIBLING_SIGNATURES.get()
+    if batch_entries is not None:
+        resolved_directory = directory.resolve()
+        directory_entries = batch_entries.get(resolved_directory)
+        if directory_entries is None:
+            directory_entries = _directory_signature_entries(resolved_directory)
+            batch_entries[resolved_directory] = directory_entries
+        return _signatures_from_entries(directory_entries, written_path.name)
+    return _signatures_from_entries(
+        _directory_signature_entries(directory, written_path.name), written_path.name
+    )
 
 
 def check_duplicate_function_body_across_files(

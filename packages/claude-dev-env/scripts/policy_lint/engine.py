@@ -3,17 +3,20 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 
+from . import adapters
 from .config.constants import (
     ALL_FORK_START_METHODS_BY_PLATFORM,
     ARCHIVED_AUDIT_RUBRICS_DIRECTORY_NAME,
     ARCHIVED_HOOKS_DIRECTORY_NAME,
     ARCHIVED_SKILLS_DIRECTORY_NAME,
+    PYTHON_SUFFIX,
 )
 from .model import (
     ChangeSetRule,
@@ -35,6 +38,38 @@ _ALL_RULE_FAULTS = (
     AttributeError, ImportError, KeyError, OSError, RuntimeError,
     SyntaxError, TypeError, UnicodeError, ValueError,
 )
+
+
+def _has_multiple_python_documents(document_set: DocumentSet) -> bool:
+    return (
+        sum(
+            1
+            for each_document in document_set.documents
+            if each_document.path.suffix.lower() == PYTHON_SUFFIX
+        )
+        > 1
+    )
+
+
+@contextmanager
+def _batch_rule_scope(
+    all_rules: tuple[Rule, ...],
+    document_set: DocumentSet,
+) -> Iterator[None]:
+    if not _has_multiple_python_documents(document_set):
+        yield
+        return
+    all_rule_ids = {each_rule.rule_id for each_rule in all_rules}
+    with ExitStack() as scope_stack:
+        if "validators" in all_rule_ids:
+            adapters._hooks_module("validators.run_all_validators")
+        if "code-rules" in all_rule_ids:
+            adapters._hooks_module("blocking.code_rules_enforcer")
+            duplicate_module = adapters._hooks_module("blocking.code_rules_duplicate_body")
+            paired_module = adapters._hooks_module("blocking.code_rules_paired_test")
+            scope_stack.enter_context(duplicate_module.batch_sibling_signatures_scope())
+            scope_stack.enter_context(paired_module.batch_paired_test_scope())
+        yield
 
 
 def lint(
@@ -59,9 +94,10 @@ def lint(
         tuple(all_registry) if all_registry is not None else default_registry()
     )
     selected = selected_rules(candidate_rules, request.rule_sets)
-    all_diagnostics, executed, failed, skipped = _run_rules_on_every_core(
-        selected, document_set
-    )
+    with _batch_rule_scope(selected, document_set):
+        all_diagnostics, executed, failed, skipped = _run_rules_on_every_core(
+            selected, document_set
+        )
     return LintReport(
         1,
         tuple(sorted(all_diagnostics, key=_diagnostic_sort_key)),
