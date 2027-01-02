@@ -339,34 +339,30 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
 
-    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=tree %T commit %H', "$LocalTip..$RemoteRef") `
+    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--reverse', '--first-parent', '--ancestry-path', '-m', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=tree %T commit %H', "$LocalTip..$RemoteRef") `
         -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
-    $commitByBlobByPath = [hashtable]::new([System.StringComparer]::Ordinal)
-    foreach ($path in $allLocalPaths) { $commitByBlobByPath[$path] = @{} }
-    foreach ($record in [regex]::Matches($historyOutput, 'commit (\w+)|:\d+ \d+ \w+ (\w+) \w+\0([^\0]+)')) {
-        $path = $record.Groups[3].Value
-        if (-not $path) {
-            $commit = $record
-        }
-        elseif ($commitByBlobByPath.ContainsKey($path)) {
-            $commitByBlobByPath[$path][$record.Groups[2].Value] = $commit
-        }
-    }
-
-    $allPresentPaths, $allAbsentPaths = @($commitByBlobByPath.Keys).Where({ $commitByBlobByPath[$_].Count }).Where({ Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf }, 'Split')
+    $allPresentPaths, $allAbsentPaths = $allLocalPaths.Where({ $historyOutput.Contains("`0$_`0") }).Where({ Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf }, 'Split')
     $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
     if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
         Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
         exit 1
     }
-    $allDiskBlobs += @('0' * $LocalTip.Length) * $allAbsentPaths.Count
-    $blobIndex = 0
-    $newestCopied = @($allPresentPaths) + @($allAbsentPaths) | ForEach-Object { $commitByBlobByPath[$_][$allDiskBlobs[$blobIndex++]] } |
-        Where-Object { $_ } | Sort-Object -Property Index | Select-Object -First 1
-    if (-not $newestCopied) {
+    $allDiskVersions = [System.Collections.Generic.HashSet[string]]::new()
+    for ($index = 0; $index -lt $allDiskBlobs.Count; $index++) { $null = $allDiskVersions.Add("$($allDiskBlobs[$index])`0$($allPresentPaths[$index])") }
+    foreach ($path in $allAbsentPaths) { $null = $allDiskVersions.Add("$('0' * $LocalTip.Length)`0$path") }
+
+    $copiedCommit = $null
+    foreach ($record in [regex]::Matches($historyOutput, 'commit (\w+)|:\d+ \d+ \w+ (\w+) \w+(\0[^\0]+)')) {
+        if ($record.Groups[1].Success) {
+            $commit = $record.Groups[1].Value
+        }
+        elseif ($allDiskVersions.Remove($record.Groups[2].Value + $record.Groups[3].Value)) {
+            $copiedCommit = $commit
+        }
+    }
+    if (-not $copiedCommit) {
         return $false
     }
-    $copiedCommit = $newestCopied.Groups[1].Value
     $stagedResult = Invoke-Git -Arguments @('diff', '--cached', '--quiet')
     if ($stagedResult.ExitCode -ne 0 -and -not $historyOutput.Contains("tree $((Invoke-Git -Arguments @('write-tree')).Output) commit")) {
         Write-SyncLog -Level 'SKIP' -Message 'adopt refused: the index holds staged changes'
