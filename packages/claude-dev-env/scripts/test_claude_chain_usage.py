@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import urllib.error
 from datetime import datetime, timezone
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from pathlib import Path
 
@@ -187,6 +189,19 @@ def test_loader_reuses_cached_probe_module() -> None:
     assert callable(first.read_oauth_access_token)
     assert callable(first.extract_usage_windows)
     assert usage._load_resolve_usage_window_module() is first
+
+
+def test_should_give_every_thread_the_whole_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
+    thread_count = 8
+    all_threads_ready = threading.Barrier(thread_count, timeout=10)
+
+    def load(_number: int) -> bool:
+        all_threads_ready.wait()
+        return hasattr(usage._load_resolve_usage_window_module(), "read_oauth_access_token")
+
+    monkeypatch.delitem(sys.modules, RESOLVE_USAGE_WINDOW_MODULE_NAME, raising=False)
+    with ThreadPoolExecutor(max_workers=thread_count) as executor:
+        assert all(executor.map(load, range(thread_count)))
 
 
 def test_usage_module_imports_without_picker() -> None:

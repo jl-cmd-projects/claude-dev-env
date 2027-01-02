@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.246.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.0...claude-dev-env-v8.246.1) (2027-01-02)
+
+
+### Performance
+
+* **scripts:** read every account's meter at the same time ([#3518](https://github.com/jl-cmd-projects/claude-dev-env/issues/3518)) ([3e9ec22](https://github.com/jl-cmd-projects/claude-dev-env/commit/3e9ec229585a70e3b9c4ca830ca715c68ba29240))
+
+## [8.246.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.245.2...claude-dev-env-v8.246.0) (2027-01-02)
+
+
+### Features
+
+* load the performance principles in every session and run hooks in one process ([#3517](https://github.com/jl-cmd-projects/claude-dev-env/issues/3517)) ([5dadc36](https://github.com/jl-cmd-projects/claude-dev-env/commit/5dadc3600b2b1df3882930b9cb613e8e86a48367))
+
 ## [8.245.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.245.1...claude-dev-env-v8.245.2) (2027-01-02)
 
 
