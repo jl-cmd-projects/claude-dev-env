@@ -168,6 +168,11 @@ def _relative_teamwork_reads() -> _Mutation:
         ),
         (
             "worker",
+            _drop_lines_starting("- **Hot paths:**"),
+            "prompt: missing current Working principles block from _shared/prompt-principles/principles.md",
+        ),
+        (
+            "worker",
             _set("use_worktree", False),
             "use_worktree: must be true for the worker role",
         ),

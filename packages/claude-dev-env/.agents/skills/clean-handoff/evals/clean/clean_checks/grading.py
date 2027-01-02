@@ -1,6 +1,7 @@
 """Grade one handoff against the facts and specifics of its case."""
 
 import re
+from pathlib import Path
 
 from clean_checks.config.constants import (
     ALL_OPEN_PIECE_PATTERNS,
@@ -13,6 +14,19 @@ from clean_checks.config.constants import (
     PAUSE_PATTERN,
     SPECIFIC_TEMPLATE,
 )
+
+_CANONICAL_PRINCIPLES_PATH = (
+    Path(__file__).resolve().parents[6] / "_shared" / "prompt-principles" / "principles.md"
+)
+
+
+def _without_canonical_principles(handoff_text: str) -> str:
+    if not _CANONICAL_PRINCIPLES_PATH.is_file():
+        return handoff_text
+    canonical = _CANONICAL_PRINCIPLES_PATH.read_text(encoding="utf-8").strip()
+    if canonical and canonical in handoff_text:
+        return handoff_text.replace(canonical, "")
+    return handoff_text
 
 
 def _opening_and_body(handoff_text: str) -> tuple[str, str]:
@@ -51,7 +65,7 @@ def grade(case: dict, handoff_text: str) -> dict[str, bool]:
             for each_specific in case["specifics"]
         ),
         "no_instructions": not INSTRUCTION_PATTERN.search(
-            FENCE_PATTERN.sub("", handoff_text)
+            FENCE_PATTERN.sub("", _without_canonical_principles(handoff_text))
         ),
         "facts": all(
             re.search(each_fact, handoff_text, re.IGNORECASE)

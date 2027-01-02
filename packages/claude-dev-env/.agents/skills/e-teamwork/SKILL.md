@@ -52,6 +52,7 @@ Auditor before it reports. The team does all of the execution.
 2. **Build the call:** Write the part files that
    [Starting seats](reference/team-workflow.md#starting-seats) lists, then run
    `python "${CLAUDE_SKILL_DIR}/scripts/session_spawn.py" build --role orchestrator ...`.
+   It injects `## Working principles` from `~/.claude/_shared/prompt-principles/principles.md`, and `session_spawn.py check` refuses calls that omit it.
    Pass `--worker-md` with the absolute path of the pstack plugin's
    `skills/poteto-mode/worker.md` when that plugin is installed, and leave it
    out otherwise. It prints the session-start JSON, or one line per defect and

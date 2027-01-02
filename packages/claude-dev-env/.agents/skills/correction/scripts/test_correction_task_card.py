@@ -64,6 +64,10 @@ def test_should_carry_the_brief_files_and_playbook_steps_in_the_prompt() -> None
     for each_step_number in range(2, 9):
         assert f"\n{each_step_number}. " in prompt
     assert "**Reply:**" in prompt
+    principles_text = (
+        SCRIPTS_DIRECTORY.parents[3] / "_shared" / "prompt-principles" / "principles.md"
+    ).read_text(encoding="utf-8").strip()
+    assert principles_text in prompt
 
 
 def test_should_leave_out_step_one_and_relative_links() -> None:

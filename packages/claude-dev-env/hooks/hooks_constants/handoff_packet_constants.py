@@ -59,6 +59,7 @@ ALL_INSTALLED_TOOL_RELATIVE_ROOTS = (
     Path(".claude/rules"),
     Path(".claude/commands"),
     Path(".claude/plugins"),
+    Path(".claude/_shared"),
     Path(".agents/skills"),
     Path(".codex/skills"),
 )
@@ -74,6 +75,8 @@ IN_CHECKOUT_KIND = "in_checkout"
 TOO_LARGE_KIND = "too_large"
 BINARY_KIND = "binary"
 TOO_MANY_FILES_KIND = "too_many_files"
+MISSING_PRINCIPLES_KIND = "missing_principles"
+PRINCIPLES_PATH_LABEL = "(working principles)"
 
 FINDING_LINE_TEMPLATE = "- {path}: {explanation}"
 EXPLANATION_BY_KIND = {
@@ -94,6 +97,10 @@ EXPLANATION_BY_KIND = {
     TOO_MANY_FILES_KIND: (
         "the folder holds more files than a handoff can carry; push them to a branch"
         " and name the repository, branch and path instead"
+    ),
+    MISSING_PRINCIPLES_KIND: (
+        "the handoff lacks the current Working principles block; run handoff_packet.py build"
+        " to inject it from _shared/prompt-principles/principles.md"
     ),
 }
 

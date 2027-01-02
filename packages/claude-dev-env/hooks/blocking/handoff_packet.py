@@ -31,10 +31,15 @@ from pathlib import Path
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
+principles_directory = str(Path(__file__).resolve().parents[2] / "_shared" / "prompt-principles")
+if principles_directory not in sys.path:
+    sys.path.insert(0, principles_directory)
 
 from handoff_packet_appendix import appendix_entry, insert_appendix, split_appendix
+from prompt_principles import has_principles, load_principles, strip_principles
 from hooks_constants.handoff_packet_constants import (
     ABSOLUTE_PATH_PATTERN,
+    ALL_HOME_PREFIXES,
     ALL_INSTALLED_TOOL_RELATIVE_ROOTS,
     ALL_LOCAL_ROOT_TEXTS,
     APPENDIX_HEADING,
@@ -46,20 +51,21 @@ from hooks_constants.handoff_packet_constants import (
     EXPLANATION_BY_KIND,
     FAILURE_EXIT_CODE,
     FINDING_LINE_TEMPLATE,
-    ALL_HOME_PREFIXES,
     GIT_DIRECTORY_NAME,
     IN_CHECKOUT_KIND,
     MAXIMUM_DIRECTORY_FILES,
     MAXIMUM_FILE_BYTES,
     MAXIMUM_PACKET_BYTES,
+    MISSING_PRINCIPLES_KIND,
     NEWLINE,
     NOT_INLINED_KIND,
     NUL_CHARACTER,
     OUTPUT_LONG_OPTION,
     OUTPUT_OPTION,
-    PARAGRAPH_BREAK,
     PACKET_TOO_LARGE_MESSAGE,
     PACKET_TOO_LARGE_PATH,
+    PARAGRAPH_BREAK,
+    PRINCIPLES_PATH_LABEL,
     RELATIVE_PATH_PATTERN,
     STALE_KIND,
     SUCCESS_EXIT_CODE,
@@ -243,7 +249,10 @@ def _local_files(
 
 
 def _same_contents(carried_text: str, file_text: str) -> bool:
-    return carried_text.rstrip(NEWLINE) == file_text.rstrip(NEWLINE)
+    return (
+        carried_text.replace("\r\n", NEWLINE).rstrip("\r\n")
+        == file_text.replace("\r\n", NEWLINE).rstrip("\r\n")
+    )
 
 
 def _file_finding(local_file: LocalFile, carried_text: str | None) -> Finding | None:
@@ -288,7 +297,17 @@ def findings(
         _file_finding(each_file, body_by_reference.get(each_file.reference))
         for each_file in all_local_files
     )
-    return all_findings + [each for each in all_file_findings if each is not None]
+    all_reported = all_findings + [each for each in all_file_findings if each is not None]
+    if not has_principles(body_text):
+        all_reported.append(Finding(PRINCIPLES_PATH_LABEL, MISSING_PRINCIPLES_KIND))
+    return all_reported
+
+
+def _with_principles(body_text: str) -> str:
+    if has_principles(body_text):
+        return body_text
+    cleaned_body = strip_principles(body_text)
+    return insert_appendix(cleaned_body, load_principles())
 
 
 def build_packet(
@@ -296,11 +315,12 @@ def build_packet(
     all_local_roots: Sequence[Path],
     home: Path,
 ) -> str:
-    """Return the handoff with every local file it names carried in full.
+    """Return the handoff carrying current working principles and every named local file.
 
     Any earlier ``Full contents of files referred to`` section is dropped and
-    written again from the files as they are now. The section goes just before the
-    ``Full detail`` fold closes, or at the end when the text has no fold.
+    written again from the files as they are now. The working principles block
+    and any carried-file section go just before the ``Full detail`` fold closes,
+    or at the end when the text has no fold.
 
     Args:
         handoff_text: The drafted handoff.
@@ -320,11 +340,12 @@ def build_packet(
     all_entries = _entries(all_local_files, all_refusals)
     if all_refusals:
         raise PacketRefusal(all_refusals)
+    body_with_principles = _with_principles(body_text)
     if not all_entries:
-        return body_text
+        return body_with_principles
     appendix_text = NEWLINE.join((APPENDIX_HEADING, "", PARAGRAPH_BREAK.join(all_entries)))
     _require_packet_size(appendix_text)
-    return insert_appendix(body_text, appendix_text)
+    return insert_appendix(body_with_principles, appendix_text)
 
 
 def _entries(all_local_files: Sequence[LocalFile], all_refusals: list[Finding]) -> list[str]:

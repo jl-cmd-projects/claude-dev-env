@@ -95,6 +95,9 @@ DEFECT_GOAL = "prompt: no `Goal:` line"
 DEFECT_DEEPSTACK = "prompt: no `{label}` line"
 DEFECT_LIMITS = "prompt: no hard-limits part (`" + LIMITS_HEADING + "`)"
 DEFECT_DONE = "prompt: no done-for-first-turn part (`" + DONE_HEADING + "`)"
+DEFECT_WORKING_PRINCIPLES = (
+    "prompt: missing current Working principles block from _shared/prompt-principles/principles.md"
+)
 DEFECT_WORKTREE = "use_worktree: must be {expected} for the {role} role"
 DEFECT_FIXED_FIELD = "{key}: must be {expected!r}"
 DEFECT_KEYS = "keys: missing {missing}, unexpected {unexpected}"

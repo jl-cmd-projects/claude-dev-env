@@ -19,7 +19,7 @@ node <this-skill>/scripts/classify_target.mjs <target-or-paths...>
 
 Validate this skill after editing: `node <this-skill>/scripts/check_target_sweep.mjs`.
 
-3. Open every matched playbook (one fresh worker per playbook when `fan_out: true`):
+3. Open every matched playbook (one fresh worker per playbook when `fan_out: true`; include `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` in each worker brief):
 
 | Category | Playbook | Use when |
 | --- | --- | --- |

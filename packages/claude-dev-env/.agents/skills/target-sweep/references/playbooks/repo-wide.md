@@ -15,6 +15,7 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 2. Run `node <this-skill>/scripts/classify_target.mjs <subtrees...>` to map each subtree to one playbook.
 3. Assign shared files (`.github/workflows`, `AGENTS.md`, lockfiles, registries, `verify` router) to one owner wave.
 4. Spawn one worker per category in an isolated worktree (`separate-before-serializing-shared-state`).
+   Carry `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md`.
 5. Serialize shared-file edits through the coordinator.
 
 ## Baseline & P95 matrix

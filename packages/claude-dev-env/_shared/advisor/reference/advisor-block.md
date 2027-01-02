@@ -1,6 +1,6 @@
 # Advisor block parts
 
-Paste these at the **top** of an executor's spawn prompt, ahead of any other sentence that mentions the advisor. That position is the one with measured effect on a Sonnet executor.
+Paste these at the **top** of an executor's spawn prompt, ahead of any other sentence that mentions the advisor, and include `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` in the same spawn prompt. That position is the one with measured effect on a Sonnet executor.
 The executor receives this text alone, so it restates the packet that [`consult-format.md`](consult-format.md) owns, and every path in it is absolute. Edit that file first and carry the change here.
 
 | Executor's host | Paste, in order |

@@ -35,7 +35,9 @@ Put every remaining section inside `<details><summary>Full detail</summary>`, in
      - Proof in practice across every relevant surface: passing automated checks plus live end-to-end verification across every affected surface. Whenever user-facing interfaces or interactive flows are involved, require live UI flows verified with screenshots showing the working result.
      - The requested repository finish line, such as an open or merged pull request on the target branch with every check green.
    - **Non-repository work must leave out** all git, branch, commit, repository hygiene, and pull request mentions. State finish lines for the task deliverable alone.
-6. **`## Full contents of files referred to`.**
+6. **`## Working principles`.**
+   - Include verbatim from `~/.claude/_shared/prompt-principles/principles.md` (injected automatically by `handoff_packet.py build` just before `## Full contents of files referred to` or `</details>`).
+7. **`## Full contents of files referred to`.**
    - Written automatically by `handoff_packet.py build` just before `</details>` whenever the handoff names a local file that exists only on this machine. Leave it out when the handoff names no local file.
 
 ## Plain language and brevity
@@ -43,5 +45,5 @@ Put every remaining section inside `<details><summary>Full detail</summary>`, in
 - Write every section in plain everyday language with short, direct sentences.
 - Leave out jargon, `Discipline:` headers, practitioner buzzwords, filler, and repetition across sections.
 - Keep exact identifiers (paths, commands, error strings, commit hashes, measurements) only inside the fold and only where needed to locate or verify the work.
-- Target 150 to 350 words inside the fold, staying under 500 words (excluding any `Full contents of files referred to` appendix added by `handoff_packet.py build`).
+- Target 150 to 350 words inside the fold, staying under 500 words (excluding the `## Working principles` block and any `Full contents of files referred to` appendix added by `handoff_packet.py build`).
 - Never use fallback or hedging wording (`if possible`, `where possible`, `best effort`, `optional`, `optionally`, `fallback`, `stretch goal`, `nice to have`, `if time permits`, `or report why`).

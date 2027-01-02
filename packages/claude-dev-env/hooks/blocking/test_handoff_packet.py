@@ -22,37 +22,39 @@ from hooks_constants.handoff_packet_constants import (
     IN_CHECKOUT_KIND,
     MAXIMUM_DIRECTORY_FILES,
     MAXIMUM_FILE_BYTES,
+    MISSING_PRINCIPLES_KIND,
     NOT_INLINED_KIND,
     STALE_KIND,
     TOO_LARGE_KIND,
     TOO_MANY_FILES_KIND,
 )
+from prompt_principles import load_principles
 
 FOLD_OPEN = "<details><summary>Full detail</summary>"
 FOLD_CLOSE = "</details>"
 
 
-def handoff(fold_body: str) -> str:
-    return "\n".join(
-        (
-            "## What this does",
-            "",
-            "The checks run ten times faster.",
-            "",
-            FOLD_OPEN,
-            "",
-            "## The goal",
-            "",
-            fold_body,
-            "",
-            "## Done when",
-            "",
-            "- The final report is posted.",
-            "",
-            FOLD_CLOSE,
-            "",
-        )
-    )
+def handoff(fold_body: str, *, include_principles: bool = True) -> str:
+    all_lines = [
+        "## What this does",
+        "",
+        "The checks run ten times faster.",
+        "",
+        FOLD_OPEN,
+        "",
+        "## The goal",
+        "",
+        fold_body,
+        "",
+        "## Done when",
+        "",
+        "- The final report is posted.",
+        "",
+    ]
+    if include_principles:
+        all_lines.extend([load_principles(), ""])
+    all_lines.extend([FOLD_CLOSE, ""])
+    return "\n".join(all_lines)
 
 
 @pytest.fixture
@@ -252,6 +254,23 @@ def test_should_refuse_binary_large_and_crowded_files(project_files: Path) -> No
 def test_should_leave_a_handoff_with_no_local_files_unchanged(project_files: Path) -> None:
     text = handoff("Branch `fix/export-pagination` at `abc1234` on GitHub.")
     assert handoff_packet.packet_on_this_machine(text) == text
+
+
+def test_should_flag_and_inject_missing_working_principles(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], project_files: Path
+) -> None:
+    draft = handoff("Branch `fix/export-pagination` at `abc1234` on GitHub.", include_principles=False)
+    assert [each.kind for each in handoff_packet.findings_on_this_machine(draft)] == [
+        MISSING_PRINCIPLES_KIND
+    ]
+    assert "Working principles" in (
+        denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": draft})) or ""
+    )
+    built = handoff_packet.packet_on_this_machine(draft)
+    assert handoff_packet.findings_on_this_machine(built) == []
+    assert load_principles() in built
+    assert built.index(FOLD_OPEN) < built.index("## Working principles") < built.rindex(FOLD_CLOSE)
+    assert denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": built})) is None
 
 
 def run_gate(

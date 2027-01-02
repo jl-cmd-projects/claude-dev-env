@@ -36,4 +36,4 @@ Sources: <files, commands, the old state and the new state>
 On a blocker: <the other routes to the same evidence>
 ```
 
-The brief gives the issue and the sources. It leaves out the worker's conclusion.
+Include `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` in the brief. The brief gives the issue and the sources. It leaves out the worker's conclusion.

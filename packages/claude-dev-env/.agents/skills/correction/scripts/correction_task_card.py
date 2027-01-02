@@ -20,9 +20,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+_PRINCIPLES_DIR = next(
+    (
+        str(each_root / "_shared" / "prompt-principles")
+        for each_root in (
+            *(Path(os.environ[each_key]) for each_key in ("CLAUDE_DEV_ENV_ROOT", "CLAUDE_CONFIG_DIR") if os.environ.get(each_key)),
+            *Path(__file__).resolve().parents,
+            Path.home() / ".claude",
+        )
+        if (each_root / "_shared" / "prompt-principles" / "prompt_principles.py").is_file()
+    ),
+    str(Path.home() / ".claude" / "_shared" / "prompt-principles"),
+)
+if _PRINCIPLES_DIR not in sys.path:
+    sys.path.insert(0, _PRINCIPLES_DIR)
+
+from prompt_principles import ensure_principles
 
 from correction_task_card_constants.config.constants import (
     ABSOLUTE_PATH_PATTERN,
@@ -135,11 +153,12 @@ def build_task_card(
         CardInputRunFatal: a field is empty, spans lines, runs long, or names
             an absolute file path.
     """
-    prompt = PROMPT_TEMPLATE.format(
+    raw_prompt = PROMPT_TEMPLATE.format(
         brief=_required_text(all_card_fields, BRIEF_KEY),
         file_lines=_file_lines(all_card_fields),
         playbook_steps=handed_off_playbook_steps(playbook_text),
     )
+    prompt = ensure_principles(raw_prompt)
     all_card_texts = (
         _card_title(all_card_fields),
         _one_line_text(all_card_fields, TLDR_KEY),

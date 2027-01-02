@@ -1,6 +1,6 @@
 # Review criteria
 
-Apply these to the diff. Report a finding only after checking it against the code.
+Apply these to the diff alongside `## Working principles` from `~/.claude/_shared/prompt-principles/principles.md`. Report a finding only after checking it against the code.
 
 - Review supported behavior and the changed repository contract. Current instructions override a stale copy. A contract change is not a defect because an older rule differs.
 - Name a reachable caller, a supported input, and an observable failure for each defect.

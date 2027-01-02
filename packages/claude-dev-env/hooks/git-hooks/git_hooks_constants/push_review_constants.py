@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from git_hooks_constants import WORKING_PRINCIPLES_BLOCK
+
 ALL_STATE_DIRECTORY_SUBPATH: tuple[str, ...] = (".claude", "push-review")
 AGENT_SESSION_ENVIRONMENT_VARIABLE: str = "CLAUDECODE"
 AGENT_SESSION_VALUE: str = "1"
@@ -46,6 +48,8 @@ REFUSAL_MESSAGE: str = (
     "a security hole, or a broken repository rule. End your reply with this line, with the number of "
     "blocking findings in place of <count>:\n"
     "REVIEW-VERDICT {branch_key} {commit} blocking=<count>\n\n"
+    + WORKING_PRINCIPLES_BLOCK
+    + "\n\n"
     "Two ways through without a review: run the same push again, unless the remote has several "
     "push addresses, or set {bypass_variable} to the pushed "
     "commit for that one push, such as `{bypass_variable}={commit} git push`. Each is logged in {log_path}.\n"

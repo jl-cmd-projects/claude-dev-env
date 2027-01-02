@@ -23,6 +23,7 @@ Plain `/cleanup` defaults to **`full-mode`** on the first shot so large diffs re
 
 ## Fix findings
 
+- Include `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` in every Pass 2 or cleanup worker prompt.
 - Deletion commits keep behavior the same, so a fix never goes in one.
 - Collect each defect you meet on the target's own lines. When the target is a pull request, also collect each open review thread and each failed check on it, wherever the cause sits. Judge each one against the current code.
 - Fix every valid finding, at any severity, in its own commit with a test that fails before the fix and passes after it. Push it in the same run, before the final report. A note, an issue, or a follow-up does not close a valid finding.

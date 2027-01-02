@@ -11,30 +11,41 @@ import spawn_oversight_hook
 from hooks_constants.spawn_oversight_hook_constants import (
     MISSING_BLOCKER_CLAUSE_REASON,
     MISSING_OUTCOME_REASON,
+    MISSING_PRINCIPLES_REASON,
     SPAWN_OVERSIGHT_DIRECTIVE,
 )
+from prompt_principles import load_principles
 
 HOOK_SCRIPT = Path(__file__).resolve().parent / "spawn_oversight_hook.py"
+PRINCIPLES_BLOCK = load_principles()
 
 ROUTE_ONLY_BRIEF = "Run X on the PC via RC and send me the output."
 GOOD_BRIEF = (
     "Outcome: the user has X's output in this thread. Suggested route: RC on the PC. "
     "On a blocker: try the bridge, a cloud run, or another route that reaches the "
     "outcome; ask the user nothing. Send me a question only I can settle, with your "
-    "recommended answer. Keep working on the rest."
+    "recommended answer. Keep working on the rest.\n\n"
+    + PRINCIPLES_BLOCK
 )
 OUTCOME_ONLY_BRIEF = (
-    "Outcome: the user has X's output in this thread. Suggested route: RC on the PC."
+    "Outcome: the user has X's output in this thread. Suggested route: RC on the PC.\n\n"
+    + PRINCIPLES_BLOCK
 )
 BLOCKER_ONLY_BRIEF = (
     "Run X on the PC via RC. On a blocker: try the bridge or a cloud run; hand the "
-    "user a step only when it needs their hands."
+    "user a step only when it needs their hands.\n\n"
+    + PRINCIPLES_BLOCK
+)
+NO_PRINCIPLES_BRIEF = (
+    "Outcome: the user has X's output in this thread. Suggested route: RC on the PC. "
+    "On a blocker: try another route that reaches the outcome; ask the user nothing."
 )
 MARKDOWN_BRIEF = (
     "Fix the parser.\n\n"
     "- **Outcome:** the parser test passes on main.\n"
     "- **On a blocker:** try another route; hand the user a step only when it needs "
-    "their hands.\n"
+    "their hands.\n\n"
+    + PRINCIPLES_BLOCK
 )
 EMPTY_MARKERS_BRIEF = "Do X.\nOutcome:\nOn a blocker:"
 
@@ -117,6 +128,16 @@ def test_a_blocker_clause_without_an_outcome_is_refused(tool_name: str) -> None:
         spawn_oversight_hook.decide_hook_output(_spawn_payload(tool_name, BLOCKER_ONLY_BRIEF))
     )
     assert MISSING_OUTCOME_REASON in reason
+    assert MISSING_BLOCKER_CLAUSE_REASON not in reason
+
+
+@pytest.mark.parametrize("tool_name", ALL_SPAWN_TOOL_NAMES)
+def test_a_brief_without_working_principles_is_refused(tool_name: str) -> None:
+    reason = _deny_reason(
+        spawn_oversight_hook.decide_hook_output(_spawn_payload(tool_name, NO_PRINCIPLES_BRIEF))
+    )
+    assert MISSING_PRINCIPLES_REASON in reason
+    assert MISSING_OUTCOME_REASON not in reason
     assert MISSING_BLOCKER_CLAUSE_REASON not in reason
 
 
@@ -316,6 +337,7 @@ def test_brief_gaps_should_name_each_missing_clause() -> None:
     assert spawn_oversight_hook.brief_gaps(ROUTE_ONLY_BRIEF) == [
         MISSING_OUTCOME_REASON,
         MISSING_BLOCKER_CLAUSE_REASON,
+        MISSING_PRINCIPLES_REASON,
     ]
 
 

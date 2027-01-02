@@ -32,9 +32,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+_PRINCIPLES_DIR = next(
+    (
+        str(each_root / "_shared" / "prompt-principles")
+        for each_root in (
+            *(Path(os.environ[each_key]) for each_key in ("CLAUDE_DEV_ENV_ROOT", "CLAUDE_CONFIG_DIR") if os.environ.get(each_key)),
+            *Path(__file__).resolve().parents,
+            Path.home() / ".claude",
+        )
+        if (each_root / "_shared" / "prompt-principles" / "prompt_principles.py").is_file()
+    ),
+    str(Path.home() / ".claude" / "_shared" / "prompt-principles"),
+)
+if _PRINCIPLES_DIR not in sys.path:
+    sys.path.insert(0, _PRINCIPLES_DIR)
+
+from prompt_principles import has_principles, load_principles
 
 from session_spawn_constants.config.constants import (
     ALL_CALL_KEYS,
@@ -68,6 +86,7 @@ from session_spawn_constants.config.constants import (
     DEFECT_TYPE,
     DEFECT_WORKER_LINE,
     DEFECT_WORKER_MISSING,
+    DEFECT_WORKING_PRINCIPLES,
     DEFECT_WORKTREE,
     DONE_HEADING,
     GOAL_LABEL,
@@ -158,6 +177,7 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
         f"{CARRY_HEADING}\n{carry_lines}",
         f"{LIMITS_HEADING}\n{NO_QUESTION_LINE}\n{_read_part(arguments.limits_file)}",
         f"{DONE_HEADING}\n{done_lines}",
+        load_principles(),
     ]
     return BRIEF_SEPARATOR.join(all_parts)
 
@@ -229,6 +249,8 @@ def _prompt_defects(prompt: str) -> list[str]:
         all_defects.append(DEFECT_NO_QUESTION)
     if DONE_HEADING not in all_lines:
         all_defects.append(DEFECT_DONE)
+    if not has_principles(prompt):
+        all_defects.append(DEFECT_WORKING_PRINCIPLES)
     return all_defects
 
 

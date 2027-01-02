@@ -10,8 +10,12 @@ from pathlib import Path
 hooks_routing_directory = str(Path(__file__).resolve().parent.parent / "hooks" / "routing")
 if hooks_routing_directory not in sys.path:
     sys.path.insert(0, hooks_routing_directory)
+principles_directory = str(Path(__file__).resolve().parent.parent / "_shared" / "prompt-principles")
+if principles_directory not in sys.path:
+    sys.path.insert(0, principles_directory)
 
 from account_broker import run_job
+from prompt_principles import ensure_principles
 from claude_account_worker_process import invoke_worker
 from claude_account_worker_report import finalize_report, make_report, pre_launch_failure_report, wait_report
 from dev_env_scripts_constants.account_broker_constants import BrokerConfigurationError, JobOutcome
@@ -136,7 +140,7 @@ def run_worker(
     The worker runs at the effort ``worker_effort`` returns for ``model``.
     """
     try:
-        prompt_text = prompt_file.read_text(encoding=UTF8_ENCODING)
+        prompt_text = ensure_principles(prompt_file.read_text(encoding=UTF8_ENCODING))
     except (OSError, UnicodeError):
         report = pre_launch_failure_report("none", "prompt file is unreadable", LAUNCH_FAILURE_EXIT_CODE)
         return finalize_report(report_file, report)

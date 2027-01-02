@@ -1,6 +1,6 @@
 # Shared sweep rules
 
-Every playbook follows these rules plus [inverse-trust-pyramid.md](inverse-trust-pyramid.md).
+Every playbook follows these rules, `## Working principles` from `~/.claude/_shared/prompt-principles/principles.md` (included verbatim in every spawned worker brief), and [inverse-trust-pyramid.md](inverse-trust-pyramid.md).
 
 ## Execution sequence
 

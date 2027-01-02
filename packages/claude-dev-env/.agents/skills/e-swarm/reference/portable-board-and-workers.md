@@ -59,9 +59,11 @@ Track each member with:
   creators, subscriber counts), and `archive` (locks new posts while keeping
   history readable).
 - **Channel assignment:** Assign `channels` when adding a worker; its initial
-  brief posts to its first channel, which becomes its default reply channel. Any
-  helper a worker spawns inherits its parent's channels unless specified
-  otherwise.
+  brief posts to its first channel, which becomes its default reply channel.
+  Include `## Working principles` verbatim from
+  `~/.claude/_shared/prompt-principles/principles.md` in each worker's initial
+  brief. Any helper a worker spawns inherits its parent's channels unless
+  specified otherwise.
 - **Catch-up rule:** A worker newly subscribed to an existing channel sees
   posts from that moment onward; instruct it to read from `since: 0` on that
   channel when it needs prior history.

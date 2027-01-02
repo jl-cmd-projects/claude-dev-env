@@ -180,6 +180,11 @@ def test_assemble_worker_prompt_joins_parts_with_profile_header(
     assert "Never commit, push, or call gh." in build_prompt
     assert readonly_prompt.startswith(READONLY_PROFILE_PROMPT_HEADER)
     assert "Do not write, edit, or run shell commands." in readonly_prompt
+    principles_text = (
+        _SCRIPTS_DIR.parent / "_shared" / "prompt-principles" / "principles.md"
+    ).read_text(encoding="utf-8").strip()
+    assert principles_text in build_prompt
+    assert principles_text in readonly_prompt
 
 
 def test_tool_profile_arguments_differ_for_readonly_and_build(

@@ -19,6 +19,7 @@ from repository_checks.mod_screen_proof import collect_mod_screen_proof_findings
 from repository_checks.mod_version import collect_mod_version_findings
 from repository_checks.models import RepositoryCheckReport, RepositoryFinding
 from repository_checks.package_inventory import collect_package_inventory_findings
+from repository_checks.prompt_principles import collect_prompt_principles_findings
 from repository_checks.pytest_testpaths import collect_pytest_testpath_findings
 from repository_checks.tracked_private_terms import (
     collect_tracked_private_term_findings,
@@ -106,6 +107,10 @@ def _all_collectors() -> tuple[tuple[str, RepositoryCollector], ...]:
         (
             repository_constants.CHECK_ID_PACKAGE_INVENTORY,
             collect_package_inventory_findings,
+        ),
+        (
+            repository_constants.CHECK_ID_PROMPT_PRINCIPLES,
+            collect_prompt_principles_findings,
         ),
         (
             repository_constants.CHECK_ID_PYTEST_TESTPATHS,

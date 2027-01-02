@@ -41,6 +41,9 @@ if hooks_root_directory not in sys.path:
 routing_directory = str(Path(__file__).resolve().parent)
 if routing_directory not in sys.path:
     sys.path.insert(0, routing_directory)
+principles_directory = str(Path(__file__).resolve().parents[2] / "_shared" / "prompt-principles")
+if principles_directory not in sys.path:
+    sys.path.insert(0, principles_directory)
 
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
@@ -56,6 +59,7 @@ from hooks_constants.spawn_oversight_hook_constants import (
     MARKER_DECORATION_CHARACTERS,
     MISSING_BLOCKER_CLAUSE_REASON,
     MISSING_OUTCOME_REASON,
+    MISSING_PRINCIPLES_REASON,
     PERMISSION_DECISION_REASON_KEY,
     PRE_TOOL_USE_EVENT_NAME,
     REASON_SEPARATOR,
@@ -68,6 +72,7 @@ from hooks_constants.spawn_oversight_hook_constants import (
     WORKFLOW_TOOL_NAME,
 )
 from once_per_session import claim_first_showing
+from prompt_principles import has_principles
 from spawn_brief_text import spawn_brief_text
 
 
@@ -115,6 +120,8 @@ def brief_gaps(brief: str) -> list[str]:
         all_gaps.append(MISSING_OUTCOME_REASON)
     if not has_marked_clause(brief, ALL_BLOCKER_CLAUSE_MARKERS):
         all_gaps.append(MISSING_BLOCKER_CLAUSE_REASON)
+    if not has_principles(brief):
+        all_gaps.append(MISSING_PRINCIPLES_REASON)
     return all_gaps
 
 

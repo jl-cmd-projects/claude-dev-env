@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from git_hooks_constants import WORKING_PRINCIPLES_BLOCK
 from git_hooks_constants.cleanup_push_gate_constants import ALL_DEFAULT_RECORD_SUBPATH, ALL_SKIP_REF_PREFIXES
 
 RECORD_PASS_SUBCOMMAND: str = "record-pass"
@@ -67,6 +68,7 @@ At {last_minute} minutes, stop changing the design: restore any file that still 
 Keep every behavior and safety check a caller or user can notice, and everything the request names, even when nothing calls or turns it on yet. Long lines count by their words and symbols, so packing statements onto one line cuts nothing. Do not move code outside the diff. If nothing worthwhile is left, change no file.
 Suggested route: the six messages above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
+""" + WORKING_PRINCIPLES_BLOCK + """
 End the last commit message with this line, with the measured seconds, or none when nothing runs. When you changed no file, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after>
 When refused tools or the clock stopped you before you cut a tenth of the lines, commit what passes, leave out both lines that name the pass, and say what stopped you. Otherwise keep both lines: the next pass takes what is left.
@@ -85,7 +87,7 @@ Diff: git diff {base} {commit}
 Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
 Test command: <the command that runs this change's tests here>
 1. Time one run yourself, because those seconds may come from a busier machine. When it takes 30 seconds or less, every time you compare, before and after a change, is the middle of three runs. When it takes longer, every one is a single run, and you profile a smaller input. Then profile before you read much, and find the few lines that take most of the time.
-Work out the floor: the seconds this data needs at this machine's bandwidth and cores. List what reads each result on that path. Delete work nothing reads, move once-only work out of the loop, and defer work nothing waits for. Fix the cause: add no cache, timeout or cap in place of fast code.
+""" + WORKING_PRINCIPLES_BLOCK + """
 2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
 3. Run the main command, time it the same way and compare its output with the saved one. Undo a change unless the output is the same and the time drops by a tenth or more. Profile again while there is time.
 4. In one message, run the test command, formatter, linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.

@@ -4,7 +4,7 @@ description: Hand off a correction as a task, apply it in-session with fix, or l
 argument-hint: "[fix] <what the agent got wrong, in the user's words>"
 ---
 
-By default build a suggested task without filing an issue. Pipe JSON to the [card script](scripts/correction_task_card.py).
+By default build a suggested task without filing an issue. Pipe JSON to the [card script](scripts/correction_task_card.py), which appends `## Working principles` from `~/.claude/_shared/prompt-principles/principles.md`.
 
 ```bash
 python "${CLAUDE_SKILL_DIR}/scripts/correction_task_card.py" <<'CARD'

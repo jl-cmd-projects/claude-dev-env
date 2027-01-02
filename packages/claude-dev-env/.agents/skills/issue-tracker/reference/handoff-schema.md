@@ -32,7 +32,7 @@ An orchestrator hands the tracker one **issue-candidate** JSON record per obstac
 
 1. Search open and closed issues on the target repository for a twin, as the skill's Dedup section says.
 2. Find the epic by its label, or open one.
-3. Create the sub-issue from [the sub-issue body](body-sections.md#sub-issue-blueprint-bug-task-enhancement-or-roadblock) and apply its label, creating a missing one.
+3. Create the sub-issue from [the sub-issue body](body-sections.md#sub-issue-blueprint-bug-task-enhancement-or-roadblock), include `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` when an executing agent will pick it up, and apply its label, creating a missing one.
 4. Attach the child to the epic by its REST database `.id`, per [the operation matrix](operation-matrix.md).
 5. [Refresh the epic checklist](epic-and-sub-issue-model.md#refresh-the-epic-checklist).
 

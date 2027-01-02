@@ -46,6 +46,7 @@ The tool returns the session id (`local_...`) that links and follow-ups use.
 | 7 | How to start Workers with the same script, and the absolute path of the progress log | `build` |
 | 8 | The user's hard limits, word for word, then a line that bans question and title rename tools and says to make any choice it can undo and report it | `limits` file, and `build` |
 | 9 | What exists when the first turn ends, then the 40-line report (`Verdict`, `Changed files`, `Commands run / Receipt SHA`, `Open risks`), and a line to act on each completion note without polling | `done` file, and `build` |
+| 10 | `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md` | `build` (enforced by `check`) |
 
 The Orchestrator's first report names each Worker as a linked session with its handle and branch, for example `[<Project>: <track>](#local_...)` (`<handle>`) owning `<branch>`.
 

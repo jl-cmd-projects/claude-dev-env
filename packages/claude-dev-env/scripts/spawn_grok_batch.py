@@ -26,6 +26,12 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+_PRINCIPLES_DIR = str(Path(__file__).resolve().parent.parent / "_shared" / "prompt-principles")
+if _PRINCIPLES_DIR not in sys.path:
+    sys.path.insert(0, _PRINCIPLES_DIR)
+
+from prompt_principles import ensure_principles
+
 from dev_env_scripts_constants.grok_worker_constants import (
     ALL_KNOWN_TOOL_PROFILES,
     ALL_KNOWN_WORKER_SPEC_KEYS,
@@ -547,7 +553,7 @@ def assemble_worker_prompt(
         for each_path in all_prompt_part_paths
     ]
     joined_parts = PROMPT_PART_JOIN_SEPARATOR.join(all_part_bodies)
-    return f"{_profile_prompt_header(tool_profile)}{joined_parts}"
+    return ensure_principles(f"{_profile_prompt_header(tool_profile)}{joined_parts}")
 
 
 def build_tool_profile_arguments(

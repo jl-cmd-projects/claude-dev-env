@@ -18,7 +18,7 @@ Stop at the first successful bind. That try's tier is `selected_tier`; the warm 
 
 ## Charter (the spawn prompt)
 
-The charter states the agent's role, the repo path, and the session's current goal in two or three sentences. The agent is a standing reviewer. It answers only via SendMessage. File edits and commands are out of its scope.
+The charter states the agent's role, the repo path, and the session's current goal in two or three sentences, and includes `## Working principles` verbatim from `~/.claude/_shared/prompt-principles/principles.md`. The agent is a standing reviewer. It answers only via SendMessage. File edits and commands are out of its scope.
 State plainly:
 
 - Every consult carries: who is asking (name and assignment), what changed since their last consult, the live decision or question, and any load-bearing paths or excerpts.
