@@ -617,12 +617,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 	case "PostToolUse":
 		switch toolName {
 		case "Write", "Edit", "MultiEdit":
-			calls = append(calls,
-				r.py("validation/post_tool_use_dispatcher.py"),
-				r.py("observability/session_file_edit_tracker.py"),
-			)
-		case "apply_patch":
-			calls = append(calls, r.py("observability/session_file_edit_tracker.py"))
+			calls = append(calls, r.py("validation/post_tool_use_dispatcher.py"))
 		case "Artifact":
 			calls = append(calls, r.py("session/artifact_link_record.py"))
 		case "Bash", "PowerShell":
@@ -701,7 +696,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			calls = append(calls,
 				r.py("session/plugin_data_dir_cleanup.py"),
 				r.py("session/session_env_cleanup.py"),
-				r.py("session/session_edit_tracker_cleanup.py"),
 				r.py("session/working_style_prompt.py"),
 				r.py("session/advisor_rules_prompt.py"),
 				r.py("session/orchestrator_auto_starter.py"),
@@ -714,10 +708,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		return r.runCalls(event, calls, raw, false)
 
 	case "SessionEnd":
-		calls = append(calls,
-			r.py("lifecycle/session_end_cleanup.py"),
-			r.py("session/session_edit_tracker_cleanup.py"),
-		)
+		calls = append(calls, r.py("lifecycle/session_end_cleanup.py"))
 		return r.runCalls(event, calls, raw, false)
 
 	case "SubagentStart":

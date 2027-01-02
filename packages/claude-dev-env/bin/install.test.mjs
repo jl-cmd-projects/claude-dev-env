@@ -1331,6 +1331,8 @@ test('retired hook registrations stay managed so reinstall removes them', () => 
         'session/deepen_first_prompt.py',
         'workflow/investigation_tracker_reset.py',
         'observability/instructions_loaded_logger.py',
+        'observability/session_file_edit_tracker.py',
+        'session/session_edit_tracker_cleanup.py',
     ]);
     const shippedHooks = JSON.parse(
         readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')
