@@ -54,6 +54,7 @@ jobs:
           filters: |
             package_suite:
               - '**/*.py'
+              - 'packages/standing-rules/**'
               - 'pytest.ini'
               - 'pyproject.toml'
               - 'packages/claude-dev-env/**'
@@ -103,6 +104,7 @@ jobs:
               - 'antigravity/session-strip/**'
               - 'packages/lean-compaction/**'
               - 'packages/lean-start/**'
+              - 'packages/standing-rules/**'
               - '.claude-plugin/marketplace.json'
               - '.github/workflows/ci-tests.yml'
             desktop_app:
@@ -345,6 +347,7 @@ jobs:
           claude plugin test packages/lean-compaction
           claude plugin validate packages/lean-start
           claude plugin test packages/lean-start
+          claude plugin validate packages/standing-rules
 
   desktop-app:
     name: Mods in the desktop app (ubuntu)

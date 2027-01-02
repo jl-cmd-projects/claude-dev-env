@@ -67,6 +67,7 @@ import {
     SKILL_LOAD_BLOCK_END,
     SKILL_LOAD_BLOCK_START,
 } from './codex-skill-load-block.mjs';
+import '../tests/standing-rules-off.mjs';
 
 
 test('installer reports the authoritative Git hook names', () => {
@@ -3323,6 +3324,7 @@ function runPstackInstaller(homeDirectory, extraArguments, environmentOverrides 
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
+            CDE_INSTALL_STANDING_RULES: '0',
             ...environmentOverrides,
         },
     });
@@ -3758,20 +3760,24 @@ for (const [caseName, extraArguments, environmentOverrides] of [
     });
 }
 
-test('a full install adds the session strip from this repository marketplace', t => {
-    const sandbox = pstackPluginSandbox(t);
+for (const [allFlags, allPlugins] of [[[], ['session-strip', 'standing-rules']], [['--no-session-strip'], ['standing-rules']]]) {
+    test(`a full install adds ${allPlugins.join(' and ')} beside the session strip switch`, t => {
+        const sandbox = pstackPluginSandbox(t);
 
-    const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack'], {
-        ...sandbox.environment,
-        CDE_INSTALL_SESSION_STRIP: '1',
+        const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack', ...allFlags], {
+            ...sandbox.environment,
+            CDE_INSTALL_SESSION_STRIP: '1',
+            CDE_INSTALL_STANDING_RULES: '1',
+        });
+
+        assert.deepEqual(sandbox.recordedCommands(), [
+            'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
+            ...allPlugins.map(eachName => `claude plugin install ${eachName}@claude-dev-env --scope user`),
+        ]);
+        assert.equal(/Session-strip \(claude\): installed/.test(installerOutput), allFlags.length === 0);
+        assert.match(installerOutput, /Standing-rules \(claude\): installed/);
     });
-
-    assert.deepEqual(sandbox.recordedCommands(), [
-        'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
-        'claude plugin install session-strip@claude-dev-env --scope user',
-    ]);
-    assert.match(installerOutput, /Session-strip \(claude\): installed/);
-});
+}
 
 test('should install security-guidance from the official marketplace on a full install', t => {
     const sandbox = pstackPluginSandbox(t);

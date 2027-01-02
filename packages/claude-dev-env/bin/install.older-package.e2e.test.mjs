@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import '../tests/standing-rules-off.mjs';
 
 const INSTALLER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const NEWER_VERSION = '9999.0.0';

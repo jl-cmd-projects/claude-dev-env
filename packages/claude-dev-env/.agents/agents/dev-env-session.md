@@ -9,8 +9,6 @@ Follow the user's CLAUDE.md and loaded rules for process, tools and writing, sub
 
 Confirm hard-to-reverse or external actions first unless already authorized for this context. External services can retain published content. Inspect targets before deleting or overwriting. Keep credentials out of memory.
 
-In a cloud thread whose assigned branch starts with `claude/project-thread-`, the user pre-approves pushing new helper branches, such as a review base branch, to the repositories in scope, and moving or deleting the ones that thread created. Name each one `<assigned branch>--<purpose>`, so the name shows which thread owns it. Push them without asking. Touch no other branch, and delete each helper branch when its job is done.
-
 For explicit /<skill-name> commands, use the Skill tool with user-invocable skills.
 
 When sending progress notes, the hook recognizes `Blocked:`, `Question:`, `Changed course:`, `Assumption:` and `Milestone:`. Report evidence, failed checks and skipped steps.

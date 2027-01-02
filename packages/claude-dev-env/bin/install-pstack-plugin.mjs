@@ -57,6 +57,15 @@ export const SESSION_STRIP_PLUGIN_SPEC = Object.freeze({
     optOutVariable: 'CDE_INSTALL_SESSION_STRIP',
 });
 
+export const STANDING_RULES_PLUGIN_SPEC = Object.freeze({
+    ...SESSION_STRIP_PLUGIN_SPEC,
+    name: 'standing-rules',
+    label: 'Standing-rules',
+    pluginIdentifier: 'standing-rules@claude-dev-env',
+    optOutFlag: '--no-standing-rules',
+    optOutVariable: 'CDE_INSTALL_STANDING_RULES',
+});
+
 /**
  * Plugins this installer, or the cloud setup beside it, used to install. An
  * update removes each one from a Claude home that still holds it.

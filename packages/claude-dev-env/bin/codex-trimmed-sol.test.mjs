@@ -12,6 +12,7 @@ import {
     solSettingLines,
     writeCodexSolSetting,
 } from './codex-trimmed-sol.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const packageDirectory = fileURLToPath(new URL('..', import.meta.url));
 const installerPath = join(packageDirectory, 'bin', 'install.mjs');

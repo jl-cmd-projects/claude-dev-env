@@ -27,6 +27,7 @@ import {
     settingsDefaultsFromPackageSettings,
 } from './merge_settings_defaults.mjs';
 import { DECLARED_PROFILE_SETTINGS } from './merge_profile_settings.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_SETTINGS_PATH = join(PACKAGE_ROOT, 'settings.json');
