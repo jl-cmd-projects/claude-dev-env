@@ -168,6 +168,7 @@ def run_nested_hook(
             input=payload_text,
             capture_output=True,
             text=True,
+            errors="replace",
             cwd=nested_hook.project_directory,
             env=_hook_environment(nested_hook.project_directory, all_extra_variables),
             timeout=timeout_seconds,

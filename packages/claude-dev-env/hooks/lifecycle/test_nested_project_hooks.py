@@ -1213,6 +1213,18 @@ def test_should_read_nested_hook_output_in_the_system_encoding(tmp_path: pathlib
     assert completed_process.stdout == "caf\u00e9"
 
 
+def test_should_keep_a_refusal_whose_message_ends_in_half_a_character(
+    tmp_path: pathlib.Path,
+) -> None:
+    nested_hook = nested_project_hooks.NestedHook(
+        tmp_path, "printf 'refused: caf\\303' >&2; exit 2", 30
+    )
+    completed_process = nested_project_hooks.run_nested_hook(nested_hook, "{}")
+    assert completed_process is not None
+    assert completed_process.returncode == 2
+    assert completed_process.stderr.startswith("refused: caf")
+
+
 def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(
     tmp_path: pathlib.Path,
 ) -> None:
