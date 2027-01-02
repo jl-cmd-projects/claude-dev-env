@@ -22,11 +22,6 @@ from handoff_checks.config.constants import (
 )
 from handoff_checks.short_top import sections, unwrapped
 
-_WORKING_PRINCIPLES_SECTION_PATTERN = re.compile(
-    r"(?:^|\n)#{1,6}[ \t]+working principles[ \t]*\n(?:(?!^#{1,6}[ \t]+\S|^[ \t]*</details>).)*(?:\n|$)",
-    re.IGNORECASE | re.MULTILINE | re.DOTALL,
-)
-
 
 def names_any(all_forms: list[str], text: str) -> bool:
     """Tell whether a text holds one of the accepted forms as a whole term.
@@ -59,7 +54,7 @@ def _section_text(detail_text: str, title: str) -> str:
 def _without_appendix(detail_text: str) -> str:
     appendix_match = APPENDIX_HEADING_PATTERN.search(detail_text)
     trimmed = detail_text[: appendix_match.start()] if appendix_match else detail_text
-    return _WORKING_PRINCIPLES_SECTION_PATTERN.sub("\n", trimmed)
+    return re.sub(r"(?ims)(?:^|\n)#{1,6}[ \t]+working principles[ \t]*\n(?:(?!^#{1,6}[ \t]+\S|^[ \t]*</details>).)*(?:\n|$)", "\n", trimmed)
 
 
 def _word_count(text: str) -> int:

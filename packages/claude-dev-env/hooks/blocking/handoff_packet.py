@@ -31,15 +31,12 @@ from pathlib import Path
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
-principles_directory = str(Path(__file__).resolve().parents[2] / "_shared" / "prompt-principles")
-if principles_directory not in sys.path:
-    sys.path.insert(0, principles_directory)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared/prompt-principles"))
 
 from handoff_packet_appendix import appendix_entry, insert_appendix, split_appendix
 from prompt_principles import has_principles, load_principles, strip_principles
 from hooks_constants.handoff_packet_constants import (
     ABSOLUTE_PATH_PATTERN,
-    ALL_HOME_PREFIXES,
     ALL_INSTALLED_TOOL_RELATIVE_ROOTS,
     ALL_LOCAL_ROOT_TEXTS,
     APPENDIX_HEADING,
@@ -51,6 +48,7 @@ from hooks_constants.handoff_packet_constants import (
     EXPLANATION_BY_KIND,
     FAILURE_EXIT_CODE,
     FINDING_LINE_TEMPLATE,
+    ALL_HOME_PREFIXES,
     GIT_DIRECTORY_NAME,
     IN_CHECKOUT_KIND,
     MAXIMUM_DIRECTORY_FILES,
@@ -62,9 +60,9 @@ from hooks_constants.handoff_packet_constants import (
     NUL_CHARACTER,
     OUTPUT_LONG_OPTION,
     OUTPUT_OPTION,
+    PARAGRAPH_BREAK,
     PACKET_TOO_LARGE_MESSAGE,
     PACKET_TOO_LARGE_PATH,
-    PARAGRAPH_BREAK,
     PRINCIPLES_PATH_LABEL,
     RELATIVE_PATH_PATTERN,
     STALE_KIND,
@@ -249,10 +247,7 @@ def _local_files(
 
 
 def _same_contents(carried_text: str, file_text: str) -> bool:
-    return (
-        carried_text.replace("\r\n", NEWLINE).rstrip("\r\n")
-        == file_text.replace("\r\n", NEWLINE).rstrip("\r\n")
-    )
+    return carried_text.replace("\r\n", NEWLINE).rstrip("\r\n") == file_text.replace("\r\n", NEWLINE).rstrip("\r\n")
 
 
 def _file_finding(local_file: LocalFile, carried_text: str | None) -> Finding | None:

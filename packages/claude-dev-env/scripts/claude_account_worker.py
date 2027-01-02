@@ -10,7 +10,7 @@ from pathlib import Path
 hooks_routing_directory = str(Path(__file__).resolve().parent.parent / "hooks" / "routing")
 if hooks_routing_directory not in sys.path:
     sys.path.insert(0, hooks_routing_directory)
-principles_directory = str(Path(__file__).resolve().parent.parent / "_shared" / "prompt-principles")
+principles_directory = str(Path(__file__).resolve().parent.parent / "_shared/prompt-principles")
 if principles_directory not in sys.path:
     sys.path.insert(0, principles_directory)
 

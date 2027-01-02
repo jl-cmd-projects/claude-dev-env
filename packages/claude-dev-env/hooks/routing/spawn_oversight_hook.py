@@ -41,9 +41,7 @@ if hooks_root_directory not in sys.path:
 routing_directory = str(Path(__file__).resolve().parent)
 if routing_directory not in sys.path:
     sys.path.insert(0, routing_directory)
-principles_directory = str(Path(__file__).resolve().parents[2] / "_shared" / "prompt-principles")
-if principles_directory not in sys.path:
-    sys.path.insert(0, principles_directory)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared/prompt-principles"))
 
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,

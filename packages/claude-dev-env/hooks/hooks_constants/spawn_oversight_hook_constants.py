@@ -32,9 +32,8 @@ MISSING_BLOCKER_CLAUSE_REASON = (
     "Name any route as `Suggested route: <route>`, a default the worker may leave."
 )
 MISSING_PRINCIPLES_REASON = (
-    "The brief has no working principles block. Include the `## Working principles` "
-    "section from `~/.claude/_shared/prompt-principles/principles.md` "
-    "(run `python3 ~/.claude/_shared/prompt-principles/prompt_principles.py print`)."
+    "The brief has no working principles block. Include `## Working principles` from "
+    "`~/.claude/_shared/prompt-principles/principles.md` (`prompt_principles.py print`)."
 )
 REFUSAL_PREFIX = "Spawn refused before the worker starts."
 REFUSAL_SUFFIX = (

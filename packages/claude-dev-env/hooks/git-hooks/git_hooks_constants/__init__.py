@@ -9,15 +9,9 @@ import ...`` resolve against this file both inside the repo and under
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-_PRINCIPLES_DIR = str(Path(__file__).resolve().parents[3] / "_shared" / "prompt-principles")
-if _PRINCIPLES_DIR not in sys.path:
-    sys.path.insert(0, _PRINCIPLES_DIR)
-from prompt_principles import load_principles
-
-WORKING_PRINCIPLES_BLOCK: str = load_principles()
+WORKING_PRINCIPLES_BLOCK: str = (Path(__file__).resolve().parents[3] / "_shared/prompt-principles/principles.md").read_text(encoding="utf-8").strip()
 
 STAGED_SCOPE_ARGUMENT: str = "--staged"
 IMMEDIATE_SCOPE_ARGUMENT: str = "--immediate"

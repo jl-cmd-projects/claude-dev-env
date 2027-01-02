@@ -26,10 +26,9 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-_PRINCIPLES_DIR = str(Path(__file__).resolve().parent.parent / "_shared" / "prompt-principles")
+_PRINCIPLES_DIR = str(Path(__file__).resolve().parent.parent / "_shared/prompt-principles")
 if _PRINCIPLES_DIR not in sys.path:
     sys.path.insert(0, _PRINCIPLES_DIR)
-
 from prompt_principles import ensure_principles
 
 from dev_env_scripts_constants.grok_worker_constants import (

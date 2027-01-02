@@ -24,17 +24,10 @@ import re
 import sys
 from pathlib import Path
 
-_PRINCIPLES_DIR = next(
-    (
-        str(each_root / "_shared" / "prompt-principles")
-        for each_root in (*Path(__file__).resolve().parents, Path.home() / ".claude")
-        if (each_root / "_shared" / "prompt-principles" / "prompt_principles.py").is_file()
-    ),
-    str(Path.home() / ".claude" / "_shared" / "prompt-principles"),
-)
+_PRINCIPLES_PATH = Path(__file__).resolve().parents[4] / "_shared/prompt-principles"
+_PRINCIPLES_DIR = str(_PRINCIPLES_PATH if _PRINCIPLES_PATH.is_dir() else Path.home() / ".claude/_shared/prompt-principles")
 if _PRINCIPLES_DIR not in sys.path:
     sys.path.insert(0, _PRINCIPLES_DIR)
-
 from prompt_principles import ensure_principles
 
 from correction_task_card_constants.config.constants import (

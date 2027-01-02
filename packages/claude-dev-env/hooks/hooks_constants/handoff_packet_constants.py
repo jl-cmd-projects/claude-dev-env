@@ -98,10 +98,7 @@ EXPLANATION_BY_KIND = {
         "the folder holds more files than a handoff can carry; push them to a branch"
         " and name the repository, branch and path instead"
     ),
-    MISSING_PRINCIPLES_KIND: (
-        "the handoff lacks the current Working principles block; run handoff_packet.py build"
-        " to inject it from _shared/prompt-principles/principles.md"
-    ),
+    MISSING_PRINCIPLES_KIND: "the handoff lacks the current Working principles block; run handoff_packet.py build",
 }
 
 BUILD_COMMAND = (
