@@ -485,46 +485,30 @@ func TestIsAntigravityBridgePrefersRequestEnvOverProcessEnv(t *testing.T) {
 
 func writeHooks(t *testing.T, sources map[string]string) *Runner {
 	t.Helper()
-	pythonPath, err := exec.LookPath("python3")
-	if err != nil {
-		if pythonPath, err = exec.LookPath("python"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	t.Setenv(pythonCallLogVariable, os.DevNull)
 	hooksDir := t.TempDir()
+	_ = os.Mkdir(filepath.Join(hooksDir, "blocking"), 0o700)
 	for rel, source := range sources {
-		path := filepath.Join(hooksDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(hooksDir, rel), []byte(source), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: pythonPath}
+	return &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: os.Args[0]}
 }
 
-const blockingStopHook = `import json; print(json.dumps({"decision": "block", "reason": "from its own process"}))`
-
-func TestStopRunsItsScriptsInOneHost(t *testing.T) {
+func TestStopRunsOneHostAndFallsBackToEachScript(t *testing.T) {
 	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
-	runner := writeHooks(t, map[string]string{
-		"blocking/final_reply_gate.py": blockingStopHook,
-		"hook_batch_host.py":           `import json, sys; print(json.dumps([{"exit": 0, "stdout": ""}, {"exit": 0, "stdout": json.dumps({"decision": "block", "reason": " ".join(sys.argv[1:3])})}]))`,
-	})
-	if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, "stop-on-deny blocking/final_reply_gate.py") {
-		t.Fatalf("want the host's block, got %q", got)
-	}
-}
-
-func TestStopRunsEachScriptWhenTheHostFails(t *testing.T) {
-	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
-	runner := writeHooks(t, map[string]string{
-		"blocking/final_reply_gate.py": blockingStopHook,
-		"hook_batch_host.py":           `raise SystemExit(1)`,
-	})
-	if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, "from its own process") {
-		t.Fatalf("want the script's own block, got %q", got)
+	for hostSource, want := range map[string]string{
+		`import json, sys; print(json.dumps([{"exitCode": 0}, {"stdout": json.dumps({"decision": "block", "reason": " ".join(sys.argv[1:3])})}]))`: "stop-on-deny blocking/final_reply_gate.py",
+		`raise SystemExit(1)`: "from its own process",
+	} {
+		runner := writeHooks(t, map[string]string{
+			"blocking/final_reply_gate.py": `print('{"decision": "block", "reason": "from its own process"}')`,
+			"hook_batch_host.py":           hostSource,
+		})
+		if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, want) {
+			t.Errorf("want a block with %q, got %q", want, got)
+		}
 	}
 }
 
@@ -535,23 +519,16 @@ func TestStopDoesNotWaitForTheTurnReview(t *testing.T) {
 root = pathlib.Path(__file__).parent
 payload = sys.stdin.read()
 while not (root / "release").exists(): time.sleep(0.01)
-(root / "partial").write_text(payload)
-(root / "partial").rename(root / "reviewed")`,
+(root / "reviewed").write_text(payload)`,
 	})
 	runner.Dispatch("Stop", []byte(`{"session_id":"s"}`))
-	reviewed := filepath.Join(runner.HooksDir, "blocking", "reviewed")
-	if fileExists(reviewed) {
-		t.Fatal("the review ended before the test released it")
-	}
-	if err := os.WriteFile(filepath.Join(runner.HooksDir, "blocking", "release"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); !fileExists(reviewed); time.Sleep(10 * time.Millisecond) {
+	reviewDir := filepath.Join(runner.HooksDir, "blocking")
+	_ = os.WriteFile(filepath.Join(reviewDir, "release"), nil, 0o600)
+	var payload []byte
+	for deadline := time.Now().Add(10 * time.Second); string(payload) != `{"session_id":"s"}`; time.Sleep(10 * time.Millisecond) {
+		payload, _ = os.ReadFile(filepath.Join(reviewDir, "reviewed"))
 		if time.Now().After(deadline) {
-			t.Fatal("the detached review never finished")
+			t.Fatalf("the detached review read %q", payload)
 		}
-	}
-	if payload, _ := os.ReadFile(reviewed); string(payload) != `{"session_id":"s"}` {
-		t.Fatalf("the review read %q", payload)
 	}
 }

@@ -198,12 +198,16 @@ func promptStartsWithBackgroundEnvelope(prompt string) bool {
 	return false
 }
 
-func (r *Runner) scriptPath(scriptRel string) string {
-	return filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
-}
-
 func (r *Runner) scriptCommand(exe string, scriptRel string, extraArgs []string) *exec.Cmd {
-	cmd := exec.Command(exe, append([]string{r.scriptPath(scriptRel)}, extraArgs...)...)
+	scriptPath := filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
+	if !fileExists(scriptPath) {
+		return nil
+	}
+	args := make([]string, 0, 1+len(extraArgs))
+	args = append(args, scriptPath)
+	args = append(args, extraArgs...)
+	cmd := exec.Command(exe, args...)
+	daemon.HideSubprocessWindow(cmd)
 	if r.Cwd != "" {
 		cmd.Dir = r.Cwd
 	}
@@ -223,10 +227,10 @@ func (r *Runner) scriptCommand(exe string, scriptRel string, extraArgs []string)
 }
 
 func (r *Runner) startDetached(call scriptCall, payload []byte) {
-	if !fileExists(r.scriptPath(call.rel)) {
+	cmd := r.scriptCommand(call.exe, call.rel, call.extra)
+	if cmd == nil {
 		return
 	}
-	cmd := r.scriptCommand(call.exe, call.rel, call.extra)
 	daemon.ConfigureDetachedProcess(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil || cmd.Start() != nil {
@@ -234,7 +238,7 @@ func (r *Runner) startDetached(call scriptCall, payload []byte) {
 	}
 	_, _ = stdin.Write(payload)
 	_ = stdin.Close()
-	go func() { _ = cmd.Wait() }()
+	go cmd.Wait()
 }
 
 func (r *Runner) runBatch(batch []scriptCall, payload []byte, stopMode string) []HookResult {
@@ -242,28 +246,20 @@ func (r *Runner) runBatch(batch []scriptCall, payload []byte, stopMode string) [
 	for _, call := range batch {
 		rels = append(rels, call.rel)
 	}
-	res := r.runScript(batch[0].exe, batchHostScript, rels, payload)
-	var entries []struct {
-		Exit   int    `json:"exit"`
-		Stdout string `json:"stdout"`
-	}
-	if json.Unmarshal([]byte(res.Stdout), &entries) != nil || len(entries) == 0 {
+	host := r.runScript(batch[0].exe, "hook_batch_host.py", rels, payload)
+	var results []HookResult
+	if json.Unmarshal([]byte(host.Stdout), &results) != nil || len(results) == 0 {
 		return nil
 	}
-	results := make([]HookResult, len(entries))
-	for i, entry := range entries {
-		results[i] = HookResult{ExitCode: entry.Exit, Stdout: entry.Stdout}
-	}
-	results[len(results)-1].Stderr = res.Stderr
+	results[len(results)-1].Stderr = host.Stderr
 	return results
 }
 
 func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
-	if !fileExists(r.scriptPath(scriptRel)) {
+	cmd := r.scriptCommand(exe, scriptRel, extraArgs)
+	if cmd == nil {
 		return HookResult{}
 	}
-	cmd := r.scriptCommand(exe, scriptRel, extraArgs)
-	daemon.HideSubprocessWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
@@ -455,17 +451,10 @@ func (r *Runner) Dispatch(event string, payloadBytes []byte) HookResult {
 	return r.dispatchClaude(event, payload, payloadBytes)
 }
 
-const batchHostScript = "hook_batch_host.py"
-
 type scriptCall struct {
 	exe   string
 	rel   string
 	extra []string
-}
-
-func (c scriptCall) batchesWith(next scriptCall) bool {
-	return c.exe == next.exe && strings.HasSuffix(c.rel, ".py") && strings.HasSuffix(next.rel, ".py") &&
-		len(c.extra) == 0 && len(next.extra) == 0
 }
 
 func (r *Runner) py(rel string, extra ...string) scriptCall {
@@ -844,24 +833,23 @@ func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCir
 	if shortCircuitOnDeny {
 		stopMode = "stop-on-deny"
 	}
-	canBatch := fileExists(r.scriptPath(batchHostScript))
+	hostFailed := false
 	var results []HookResult
-	for start := 0; start < len(calls); {
-		end := start + 1
-		for canBatch && end < len(calls) && calls[start].batchesWith(calls[end]) {
+	for len(calls) > 0 {
+		end := 1
+		for !hostFailed && end < len(calls) && calls[end].exe == calls[0].exe {
 			end++
 		}
 		var ran []HookResult
-		if end-start > 1 {
-			ran = r.runBatch(calls[start:end], raw, stopMode)
-			canBatch = ran != nil
+		if end > 1 {
+			ran = r.runBatch(calls[:end], raw, stopMode)
+			hostFailed = ran == nil
 		}
 		if ran == nil {
-			end = start + 1
-			ran = []HookResult{r.runScript(calls[start].exe, calls[start].rel, calls[start].extra, raw)}
+			ran = []HookResult{r.runScript(calls[0].exe, calls[0].rel, calls[0].extra, raw)}
 		}
 		results = append(results, ran...)
-		start = end
+		calls = calls[min(len(ran), end):]
 		last := ran[len(ran)-1]
 		decision, _, _, _, _, _ := parseHookDecision(last.Stdout)
 		if last.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {
