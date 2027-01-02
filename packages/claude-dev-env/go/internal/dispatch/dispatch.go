@@ -606,7 +606,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if rePlainLanguagePost.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/plain_language_post_gate.py"))
 		}
-		if r.needsNestedProjectHooks() {
+		if r.needsNestedToolHooks(toolName, stringField(payload, "session_id")) {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if stepNotesEnabled(r.ConfigDir) {

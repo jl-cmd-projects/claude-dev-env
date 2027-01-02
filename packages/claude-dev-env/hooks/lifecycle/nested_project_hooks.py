@@ -21,7 +21,9 @@ every child, at SessionStart, UserPromptSubmit, and PreToolUse, joins into one
 
 All children of one event share a run budget 2 seconds under that event's
 registration: 118 seconds at PreToolUse and UserPromptSubmit, 1798 at
-SessionStart. A child gets the smaller of its own timeout and the time left,
+SessionStart. Tool and prompt children run at the same time, as Claude Code
+runs a project's own hooks, and start hooks run in turn.
+A child gets the smaller of its own timeout and the time left,
 and a child with no time left does not start. Each child that does not start
 or is stopped writes one line to stderr and adds nothing, so a spent budget
 never denies a call by itself.
@@ -43,8 +45,10 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,14 +81,13 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.cloud_session import is_cloud_session
-from hooks_constants.hook_time_budget import call_timeout, remaining_seconds, time_budget
+from hooks_constants.hook_time_budget import call_timeout, time_budget
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.nested_project_hooks_constants import (
     CATCH_UP_ARGUMENT_COUNT,
     CATCH_UP_FLAG,
     CATCH_UP_SESSION_START_SOURCE,
     CHECKOUT_NAME_SEPARATOR,
-    GATE_START_HEADROOM_SECONDS,
     LATE_GATE_BUDGET_SHARE,
     DEFERRED_CALL_TEMPLATE,
     GATE_CUT_OFF_CALL_TEMPLATE,
@@ -337,26 +340,26 @@ def _hook_outcomes(
     return [(each_hook, run_nested_hook(each_hook, payload_text)) for each_hook in all_nested_hooks]
 
 
-def _late_attached_first_outcomes(
-    all_nested_hooks: list[NestedHook],
-    payload_text: str,
-    all_payload_fields: dict[str, object],
+def _concurrent_hook_outcomes(
+    all_nested_hooks: list[NestedHook], payload_text: str
 ) -> list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]]:
-    all_late_attached_hooks = [
-        each
-        for each in all_nested_hooks
-        if is_late_attached(all_payload_fields, each.project_directory)
+    all_results: dict[int, subprocess.CompletedProcess[str] | None] = {}
+
+    def record_result(hook_index: int, nested_hook: NestedHook) -> None:
+        all_results[hook_index] = run_nested_hook(nested_hook, payload_text)
+
+    all_threads = [
+        threading.Thread(target=copy_context().run, args=(record_result, each_index, each_hook))
+        for each_index, each_hook in enumerate(all_nested_hooks)
     ]
-    all_other_hooks = [each for each in all_nested_hooks if each not in all_late_attached_hooks]
-    seconds_left = remaining_seconds()
-    late_gate_seconds = max(
-        seconds_left * LATE_GATE_BUDGET_SHARE,
-        seconds_left
-        - sum(each.timeout_seconds + GATE_START_HEADROOM_SECONDS for each in all_other_hooks),
-    )
-    with time_budget(late_gate_seconds):
-        all_late_outcomes = _hook_outcomes(all_late_attached_hooks, payload_text)
-    return all_late_outcomes + _hook_outcomes(all_other_hooks, payload_text)
+    for each_thread in all_threads:
+        each_thread.start()
+    for each_thread in all_threads:
+        each_thread.join()
+    return [
+        (each_hook, all_results.get(each_index))
+        for each_index, each_hook in enumerate(all_nested_hooks)
+    ]
 
 
 def _startup_outcomes(
@@ -512,10 +515,10 @@ def forward_nested_hooks(
     with time_budget(run_budget - (time.monotonic() - started_at)):
         if is_startup:
             all_outcomes = _startup_outcomes(all_nested_hooks, payload_text, payload, all_checkouts)
-        elif event_name == PRE_TOOL_USE_EVENT:
-            all_outcomes = _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
-        else:
+        elif is_session_start:
             all_outcomes = _hook_outcomes(all_nested_hooks, payload_text)
+        else:
+            all_outcomes = _concurrent_hook_outcomes(all_nested_hooks, payload_text)
     all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
     if event_name == PRE_TOOL_USE_EVENT and all_cut_off_late_checkouts:
         return _deferred_call_verdict(
