@@ -10,6 +10,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -388,6 +389,13 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert allowed == {"decision": "allow"}
+
+
+def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_settings(tmp_path, {"PreToolUse": [{"hooks": [{"type": "command", "command": "gate"}]}]})
+    monkeypatch.setattr(bridge.subprocess, "run", Mock(side_effect=MemoryError))
+    with pytest.raises(KeyError, match="context"):
+        bridge.dispatch_antigravity_event("PreToolUse", "global", {}, tmp_path)
 
 
 def test_a_refusal_ends_the_bridge_while_a_later_hook_still_runs(tmp_path: Path) -> None:

@@ -6,7 +6,6 @@ import sys
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from itertools import chain
 from pathlib import Path, PurePosixPath
 
 from .config.constants import (
@@ -30,7 +29,6 @@ from .model import (
 from .registry import default_registry, selected_rules
 from .selection import select_documents
 
-_RunOutcome = tuple[list[Diagnostic], tuple[str, ...], tuple[str, ...], tuple[str, ...]]
 _all_forked_checks: list[tuple[Rule, DocumentSet]] = []
 _ALL_RULE_FAULTS = (
     AttributeError, ImportError, KeyError, OSError, RuntimeError,
@@ -127,7 +125,9 @@ def _forked_checks(rule: Rule, document_set: DocumentSet) -> list[tuple[Rule, Do
     ]
 
 
-def _run_rules_on_every_core(all_rules: tuple[Rule, ...], document_set: DocumentSet) -> _RunOutcome:
+def _run_rules_on_every_core(
+    all_rules: tuple[Rule, ...], document_set: DocumentSet
+) -> tuple[list[Diagnostic], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     start_method = ALL_FORK_START_METHODS_BY_PLATFORM.get(sys.platform)
     if len(document_set.documents) <= 1 or start_method is None:
         return _run_selected_rules(all_rules, document_set)
@@ -136,7 +136,7 @@ def _run_rules_on_every_core(all_rules: tuple[Rule, ...], document_set: Document
         for each_rule in sorted(all_rules, key=lambda rule: isinstance(rule, DocumentRule))
         for each_check in _forked_checks(each_rule, document_set)
     ]
-    worker_count = min(len(_all_forked_checks), os.cpu_count() or 1)
+    worker_count = min(len(_all_forked_checks), len(os.sched_getaffinity(0)))
     if worker_count <= 1:
         return _run_selected_rules(all_rules, document_set)
     all_other_children = {*multiprocessing.active_children()}
@@ -149,7 +149,8 @@ def _run_rules_on_every_core(all_rules: tuple[Rule, ...], document_set: Document
             each_worker.join()
         return _run_selected_rules(all_rules, document_set)
     all_rule_ids = [each_rule.rule_id for each_rule in all_rules]
-    _, all_run, all_failed, _ = ({*chain.from_iterable(each_slot)} for each_slot in zip(*all_outcomes))
+    all_run = {each_id for _, each_run, _, _ in all_outcomes for each_id in each_run}
+    all_failed = {each_id for _, _, each_failed, _ in all_outcomes for each_id in each_failed}
     return (
         [
             each_diagnostic
@@ -163,7 +164,9 @@ def _run_rules_on_every_core(all_rules: tuple[Rule, ...], document_set: Document
     )
 
 
-def _run_forked_check(check_index: int) -> _RunOutcome:
+def _run_forked_check(
+    check_index: int
+) -> tuple[list[Diagnostic], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     rule, document_set = _all_forked_checks[check_index]
     return _run_selected_rules((rule,), document_set)
 

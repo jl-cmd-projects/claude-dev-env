@@ -399,7 +399,7 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
         return _stable_diagnostics(document)
 
     monkeypatch.setattr(os, "fork", limited_fork, raising=False)
-    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8), raising=False)
     all_documents = tuple(map(_source_document, ("first.py", "notes.md", "second.py")))
     rule = DocumentRule(
         "stable", _CHANGED_RULE_SETS,

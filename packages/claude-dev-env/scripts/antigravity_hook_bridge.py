@@ -27,7 +27,6 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
-    ALL_NO_VERDICT_FIELDS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -679,7 +678,7 @@ def _run_hook_command(
         )
         return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-        return ALL_NO_VERDICT_FIELDS
+        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
 
 
 def _run_event_hooks(
@@ -688,10 +687,13 @@ def _run_event_hooks(
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
 ) -> Iterator[dict[str, str]]:
-    """Run hooks side by side, yield outcomes in settings order, and let an exit leave the rest."""
-    event = str(all_stdin_fields["hook_event_name"])
+    """Run hooks side by side, yield outcomes in settings order, and let an exit leave the rest.
+
+    A hook that could not be run yields an empty outcome, which fails the caller that reads it.
+    """
+    event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
     all_calls = [
-        (dict(ALL_NO_VERDICT_FIELDS), *each_hook, all_stdin_fields, each_project_dir, str(all_stdin_fields["cwd"]))
+        ({}, *each_hook, all_stdin_fields, each_project_dir, cwd)
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
         if is_wanted(each_hook[0])
@@ -704,9 +706,9 @@ def _run_event_hooks(
     ]
     for each_thread in all_threads:
         each_thread.start()
-    for each_thread, each_call in zip(all_threads, all_calls):
+    for each_thread, (each_outcome, *_) in zip(all_threads, all_calls):
         each_thread.join()
-        yield each_call[0]
+        yield each_outcome
 
 
 def _base_claude_payload(
@@ -850,8 +852,13 @@ def _claude_transcript_path(transcript_path: str) -> str:
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
-    message = CONTEXT_SEPARATOR.join(filter(None, all_contexts))
-    return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]} if message else {}
+    if not all_contexts:
+        return {}
+    return {
+        "injectSteps": [
+            {"systemMessage": {"systemMessage": CONTEXT_SEPARATOR.join(all_contexts)}}
+        ]
+    }
 
 
 def _dispatch_session_start(
@@ -868,7 +875,9 @@ def _dispatch_session_start(
         claude_payload,
         is_wanted=lambda each_command: "session-start.sh" not in each_command,
     )
-    return _inject_system_message([each_outcome["context"] for each_outcome in all_outcomes])
+    return _inject_system_message(
+        [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
+    )
 
 
 def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
@@ -1173,11 +1182,12 @@ def _dispatch_pre_invocation(
         claude_payload["prompt"] = (
             ANTIGRAVITY_SYSTEM_TAG if source == ANTIGRAVITY_SYSTEM_TYPE else last_user_input
         )
+        is_silence_turn = {ANTIGRAVITY_SYSTEM_TYPE: True, ANTIGRAVITY_USER_SOURCE: False}.get(source)
         for each_outcome in _run_event_hooks(
             all_sources,
             claude_payload,
-            is_wanted=lambda each_command: not source
-            or (source == ANTIGRAVITY_SYSTEM_TYPE) == ("background_silence_prompt.py" in each_command),
+            is_wanted=lambda each_command: is_silence_turn is None
+            or is_silence_turn == ("background_silence_prompt.py" in each_command),
         ):
             if each_outcome["decision"] == "deny":
                 message = {"userMessage": each_outcome["reason"] or "Prompt blocked by hook."}
@@ -1185,7 +1195,8 @@ def _dispatch_pre_invocation(
                     "injectSteps": [{"errorMessage": message}],
                     "terminationBehavior": "terminate",
                 }
-            contexts.append(each_outcome["context"])
+            if each_outcome["context"]:
+                contexts.append(each_outcome["context"])
     return _inject_system_message(contexts)
 
 

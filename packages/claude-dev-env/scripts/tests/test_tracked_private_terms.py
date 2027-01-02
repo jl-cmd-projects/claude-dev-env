@@ -136,6 +136,8 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     branch_file: str, is_scanned_on_main: bool, is_old_file_read: bool,
 ) -> None:
     repository_root = tmp_path / "repo"
+    (own_repository,) = tracked_private_terms._ALL_REPOSITORIES_SCANNED_ON_MAIN
+    assert (own_repository / ".github" / "workflows" / "private-terms.yml").is_file()
     if is_scanned_on_main:
         monkeypatch.setattr(
             tracked_private_terms,
