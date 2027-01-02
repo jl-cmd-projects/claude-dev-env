@@ -9,11 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hooks_constants.open_tasks_stop_gate_constants import (
-    FAULT_NOTE,
-    SMALLEST_CHANGE_NOTE,
-    TASK_LIST_NUDGE,
-)
+from hooks_constants.open_tasks_stop_gate_constants import FAULT_NOTE, TASK_LIST_NUDGE
 
 _SESSION_DIR = Path(__file__).resolve().parent
 if str(_SESSION_DIR) not in sys.path:
@@ -82,7 +78,7 @@ def test_should_remind_a_work_prompt_to_use_the_task_list(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     context_text = run_nudge(monkeypatch, capsys, tmp_path, "Export the APKs", TITLED_ENTRIES)
-    assert context_text == f"{TASK_LIST_NUDGE} {FAULT_NOTE} {SMALLEST_CHANGE_NOTE}"
+    assert context_text == f"{TASK_LIST_NUDGE} {FAULT_NOTE}"
     assert "the session's task list tool" in context_text
     assert "TaskCreate" not in context_text
 
@@ -101,9 +97,9 @@ def test_should_add_the_task_list_note_once_per_session_and_again_after_a_compac
 
     assert nudge("thanks!", entries) == ""
     assert TASK_LIST_NUDGE in nudge("Export the APKs", entries)
-    assert nudge("Now sign the APKs", entries) == SMALLEST_CHANGE_NOTE
+    assert nudge("Now sign the APKs", entries) == ""
     assert TASK_LIST_NUDGE in nudge("Upload the APKs", [*entries, COMPACTION_ENTRY])
-    assert nudge("Tag the release", [*entries, COMPACTION_ENTRY]) == SMALLEST_CHANGE_NOTE
+    assert nudge("Tag the release", [*entries, COMPACTION_ENTRY]) == ""
 
 
 def test_should_give_a_question_the_fault_note_once_and_keep_the_task_note_for_the_first_ask(
@@ -116,28 +112,7 @@ def test_should_give_a_question_the_fault_note_once_and_keep_the_task_note_for_t
 
     assert nudge("why are the badge numbers black?") == FAULT_NOTE
     assert nudge("why is the icon cut off?") == ""
-    assert nudge("Export the APKs") == f"{TASK_LIST_NUDGE} {SMALLEST_CHANGE_NOTE}"
-
-
-@pytest.mark.parametrize(
-    ("message_tag", "expected_context"),
-    [
-        ('<message trigger="true" from="human" id="m1">Export the APKs</message>', SMALLEST_CHANGE_NOTE),
-        ('<message from="human">thanks!</message>', ""),
-        ('<message from="human">did the export fail?</message>', ""),
-        ('<message from="bot">Export the APKs</message>', ""),
-    ],
-)
-def test_should_give_a_request_sent_through_a_thread_the_smallest_change_note(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-    message_tag: str,
-    expected_context: str,
-) -> None:
-    prompt_text = f'<wake reason="mention">\n{message_tag}\n</wake>'
-    context_text = run_nudge(monkeypatch, capsys, tmp_path, prompt_text, TITLED_ENTRIES)
-    assert context_text == expected_context
+    assert nudge("Export the APKs") == TASK_LIST_NUDGE
 
 
 @pytest.mark.parametrize("prompt_text", ["", "thanks!"])
@@ -322,12 +297,7 @@ def test_should_tell_an_event_wake_from_a_prompt_no_event_sent(
 
 
 @pytest.mark.parametrize(
-    "prompt_text",
-    [
-        *ALL_RECORDED_WAKES,
-        TURN_REVIEW_WAKE,
-        *[each_prompt for each_prompt in ALL_PROMPTS_NO_EVENT_SENT if not each_prompt.startswith("<wake")],
-    ],
+    "prompt_text", [*ALL_RECORDED_WAKES, TURN_REVIEW_WAKE, *ALL_PROMPTS_NO_EVENT_SENT]
 )
 def test_should_print_nothing_on_an_event_turn_under_a_flagged_title(
     tmp_path: Path, prompt_text: str
@@ -344,7 +314,7 @@ def test_should_keep_the_task_list_note_for_words_typed_after_an_event_reminder(
         "Export the APKs"
     )
     completed_process = run_nudge_script(tmp_path, prompt_text, TITLED_ENTRIES)
-    assert script_context(completed_process) == f"{TASK_LIST_NUDGE} {FAULT_NOTE} {SMALLEST_CHANGE_NOTE}"
+    assert script_context(completed_process) == f"{TASK_LIST_NUDGE} {FAULT_NOTE}"
 
 
 @pytest.mark.parametrize(
@@ -393,9 +363,7 @@ def test_replay_of_two_asks_and_a_compaction_through_the_script(tmp_path: Path) 
         transcript.write(json.dumps(COMPACTION_ENTRY) + "\n")
     after_compaction_stdout = replay_ask("Upload the APKs")
     assert TASK_LIST_NUDGE in json.loads(first_stdout)["hookSpecificOutput"]["additionalContext"]
-    assert (
-        json.loads(second_stdout)["hookSpecificOutput"]["additionalContext"] == SMALLEST_CHANGE_NOTE
-    )
+    assert second_stdout == ""
     assert (
         TASK_LIST_NUDGE
         in json.loads(after_compaction_stdout)["hookSpecificOutput"]["additionalContext"]

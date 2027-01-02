@@ -194,6 +194,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'session/session_edit_tracker_cleanup.py',
     'session/session_env_cleanup.py',
     'session/skill_loaded_reminder.py',
+    'session/smallest_change_note.py',
     'session/style_reminder_prompt.py',
     'session/task_list_loop_starter.py',
     'session/task_tool_prompt.py',

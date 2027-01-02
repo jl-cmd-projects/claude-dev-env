@@ -442,6 +442,11 @@
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/child_session_logs_prompt.py",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session/smallest_change_note.py",
+            "timeout": 10
           }
         ]
       }

@@ -127,6 +127,18 @@
       "char_limit": 600
     },
     {
+      "name": "smallest change note",
+      "command": [
+        "python3",
+        "packages/claude-dev-env/hooks/session/smallest_change_note.py"
+      ],
+      "stdin": {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Export the APKs"
+      },
+      "char_limit": 600
+    },
+    {
       "name": "background silence prompt",
       "command": [
         "python3",

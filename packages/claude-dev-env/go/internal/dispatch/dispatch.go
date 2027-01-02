@@ -677,6 +677,9 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			calls = append(calls, r.py("session/closing_question_gate_bypass.py"))
 		}
 		calls = append(calls, r.py("session/child_session_logs_prompt.py"))
+		if prompt != "" {
+			calls = append(calls, r.py("session/smallest_change_note.py"))
+		}
 		return r.runCalls(event, calls, raw, false)
 
 	case "Stop":
@@ -787,6 +790,9 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 		}
 		if strings.Contains(strings.ToLower(prompt), "nocards") {
 			calls = append(calls, r.py("session/closing_question_gate_bypass.py"))
+		}
+		if prompt != "" {
+			calls = append(calls, r.py("session/smallest_change_note.py"))
 		}
 		return r.runCalls(event, calls, raw, false)
 
