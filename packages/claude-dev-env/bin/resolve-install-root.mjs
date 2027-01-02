@@ -53,6 +53,7 @@ export const MANIFEST_FILE_NAME = '.claude-dev-env-manifest.json';
  *   cursorRulesInstallDirectory: string,
  *   antigravityConfigDirectory: string,
  *   antigravitySkillsInstallDirectory: string,
+ *   grokHomeDirectory: string,
  *   agentsHome: string,
  *   skillsInstallDirectory: string,
  *   agentsInstallDirectory: string,
@@ -157,6 +158,9 @@ export function resolveInstallRoot(options = {}) {
     const antigravitySkillsInstallDirectory = resolve(
         join(antigravityConfigDirectory, MANAGED_SKILLS_DIRECTORY_NAME),
     );
+    const grokHomeDirectory = resolve(
+        join(homeDirectory, '.grok'),
+    );
     const agentsHome = resolveAgentsHome(managedRoot);
     const skillsInstallDirectory = join(agentsHome, MANAGED_SKILLS_DIRECTORY_NAME);
     const agentsInstallDirectory = join(agentsHome, MANAGED_AGENTS_DIRECTORY_NAME);
@@ -188,6 +192,7 @@ export function resolveInstallRoot(options = {}) {
         cursorRulesInstallDirectory,
         antigravityConfigDirectory,
         antigravitySkillsInstallDirectory,
+        grokHomeDirectory,
         agentsHome,
         skillsInstallDirectory,
         agentsInstallDirectory,

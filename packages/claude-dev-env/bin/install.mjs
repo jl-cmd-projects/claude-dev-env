@@ -137,10 +137,12 @@ import {
     removeCodexDeepenGuidance,
     removeCodexPackageGuidance,
     removeCodexQuestionGuidance,
+    removeGeminiContextFileName,
     renderCodexRuleGuidance,
     writeCodexAgentsGuidance,
     writeCodexPackageGuidance,
     writeCodexQuestionGuidance,
+    writeGeminiContextFileName,
 } from './codex-skill-load-block.mjs';
 import {
     continuityHostConfigurationPaths,
@@ -3323,6 +3325,8 @@ function executeInstallPlan(plan) {
             ...(plan.priorManifest.files || []),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
             join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'AGENTS.md'),
+            join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'settings.json'),
+            join(INSTALL_ROOT_RESOLUTION.grokHomeDirectory, 'AGENTS.md'),
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),
@@ -3762,6 +3766,22 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (antigravityGuidancePath) {
             allCodexGuidancePaths.push(antigravityGuidancePath);
             console.log(`  \u2713 ${antigravityGuidancePath} (Antigravity package guidance)`);
+        }
+        const geminiSettingsPath = writeGeminiContextFileName(
+            dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory),
+        );
+        if (geminiSettingsPath) {
+            allCodexGuidancePaths.push(geminiSettingsPath);
+            console.log(`  \u2713 ${geminiSettingsPath} (Gemini CLI AGENTS.md loader)`);
+        }
+        const grokGuidancePath = writeCodexPackageGuidance(
+            INSTALL_ROOT_RESOLUTION.grokHomeDirectory,
+            packageGuidanceText,
+            allPackageGuidancePaths,
+        );
+        if (grokGuidancePath) {
+            allCodexGuidancePaths.push(grokGuidancePath);
+            console.log(`  \u2713 ${grokGuidancePath} (Grok package guidance)`);
         }
     }
     if (!selectedGroups) {
@@ -4411,6 +4431,8 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeAntigravityHooks(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
     removeAntigravitySessionStripPlugin(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
     removeCodexPackageGuidance(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory));
+    removeGeminiContextFileName(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory));
+    removeCodexPackageGuidance(INSTALL_ROOT_RESOLUTION.grokHomeDirectory);
     if (activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION).antigravitySkillsInstallDirectory) {
         removeAntigravitySkillsManifestEntry({
             antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
@@ -4491,6 +4513,8 @@ function uninstall() {
             ...plan.removableFiles,
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
             join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'AGENTS.md'),
+            join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'settings.json'),
+            join(INSTALL_ROOT_RESOLUTION.grokHomeDirectory, 'AGENTS.md'),
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),

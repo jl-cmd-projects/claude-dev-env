@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { writeFileAtomically } from './write-file-atomically.mjs';
 
 export const SKILL_LOAD_BLOCK_START = '<!-- claude-dev-env skill load: start -->';
 export const SKILL_LOAD_BLOCK_END = '<!-- claude-dev-env skill load: end -->';
@@ -11,6 +12,9 @@ export const DEEPEN_GUIDANCE_BLOCK_START = '<!-- claude-dev-env deepen: start --
 export const DEEPEN_GUIDANCE_BLOCK_END = '<!-- claude-dev-env deepen: end -->';
 
 const WINDOWS_LONG_PATH_PREFIX = '\\\\?\\';
+const GEMINI_SETTINGS_FILE_NAME = 'settings.json';
+const GEMINI_DEFAULT_CONTEXT_FILE_NAME = 'GEMINI.md';
+const AGENTS_GUIDANCE_FILE_NAME = 'AGENTS.md';
 const UNATTENDED_SOURCE_URL = new URL('../_shared/unattended-adapter/unattended.json', import.meta.url);
 const ATTENDED_RULES_HEADING = '## Rules for attended sessions';
 const ATTENDED_RULES_SCOPE = 'A run nobody watches, such as `codex exec` or a headless Antigravity run, skips this section and the question presentation block.';
@@ -104,7 +108,7 @@ export function writeCodexAgentsGuidance(codexHome, packageGuidanceText, allPack
 /**
  * Keep AGENTS.md in one agent home carrying the package guidance, with no skill-load block.
  *
- * The home is CODEX_HOME for Codex and ~/.gemini for Antigravity.
+ * The home is CODEX_HOME for Codex, ~/.gemini for Antigravity/Gemini CLI, and ~/.grok for Grok.
  *
  * An existing skill-load block is removed. A symbolic link that points at the
  * package guidance, the shared agents-home copy or the retired copy under the
@@ -119,6 +123,88 @@ export function writeCodexPackageGuidance(codexHome, packageGuidanceText, allPac
         allPackageGuidancePaths,
         currentText => withPackageGuidanceBlock(currentText, packageGuidanceText),
     );
+}
+
+function readGeminiSettingsObject(settingsPath, { allowMissing }) {
+    const entry = lstatSync(settingsPath, { throwIfNoEntry: false });
+    if (!entry) return allowMissing ? {} : null;
+    if (!entry.isFile()) return null;
+    try {
+        const loaded = JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/u, ''));
+        return loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Configure Gemini CLI's settings.json to load AGENTS.md alongside GEMINI.md.
+ *
+ * Preserves existing settings keys and user-defined context file names.
+ * Returns the settings file path when changed, and null otherwise.
+ */
+export function writeGeminiContextFileName(geminiHome) {
+    if (!geminiHome) return null;
+    const settingsPath = join(geminiHome, GEMINI_SETTINGS_FILE_NAME);
+    const parsed = readGeminiSettingsObject(settingsPath, { allowMissing: true });
+    if (!parsed) return null;
+    const existingContext = parsed.context && typeof parsed.context === 'object' && !Array.isArray(parsed.context)
+        ? { ...parsed.context }
+        : {};
+    const rawFileName = existingContext.fileName;
+    const allNames = Array.isArray(rawFileName)
+        ? rawFileName.filter(name => typeof name === 'string' && name.trim() !== '')
+        : typeof rawFileName === 'string' && rawFileName.trim() !== ''
+            ? [rawFileName]
+            : [GEMINI_DEFAULT_CONTEXT_FILE_NAME];
+    if (allNames.includes(AGENTS_GUIDANCE_FILE_NAME)) return null;
+    if (!allNames.includes(GEMINI_DEFAULT_CONTEXT_FILE_NAME)) {
+        allNames.unshift(GEMINI_DEFAULT_CONTEXT_FILE_NAME);
+    }
+    allNames.push(AGENTS_GUIDANCE_FILE_NAME);
+    mkdirSync(geminiHome, { recursive: true });
+    writeFileAtomically(
+        settingsPath,
+        `${JSON.stringify({ ...parsed, context: { ...existingContext, fileName: allNames } }, null, 2)}\n`,
+    );
+    return settingsPath;
+}
+
+/**
+ * Remove AGENTS.md from Gemini CLI's settings.json context.fileName while preserving other keys.
+ *
+ * Returns the settings file path when changed, and null otherwise.
+ */
+export function removeGeminiContextFileName(geminiHome) {
+    if (!geminiHome) return null;
+    const settingsPath = join(geminiHome, GEMINI_SETTINGS_FILE_NAME);
+    const parsed = readGeminiSettingsObject(settingsPath, { allowMissing: false });
+    const existingContext = parsed?.context;
+    if (!existingContext || typeof existingContext !== 'object' || Array.isArray(existingContext)) return null;
+    const rawFileName = existingContext.fileName;
+    if (!Array.isArray(rawFileName) || !rawFileName.includes(AGENTS_GUIDANCE_FILE_NAME)) return null;
+    const remainingNames = rawFileName.filter(name => name !== AGENTS_GUIDANCE_FILE_NAME);
+    const nextContext = { ...existingContext };
+    if (
+        remainingNames.length === 0
+        || (remainingNames.length === 1 && remainingNames[0] === GEMINI_DEFAULT_CONTEXT_FILE_NAME)
+    ) {
+        delete nextContext.fileName;
+    } else {
+        nextContext.fileName = remainingNames;
+    }
+    const updated = { ...parsed };
+    if (Object.keys(nextContext).length === 0) {
+        delete updated.context;
+    } else {
+        updated.context = nextContext;
+    }
+    if (Object.keys(updated).length === 0) {
+        unlinkSync(settingsPath);
+        return settingsPath;
+    }
+    writeFileAtomically(settingsPath, `${JSON.stringify(updated, null, 2)}\n`);
+    return settingsPath;
 }
 
 function hasCurrentQuestionBlock(codexHome, policyText) {
