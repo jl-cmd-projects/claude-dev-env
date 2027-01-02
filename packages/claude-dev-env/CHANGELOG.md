@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.245.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.244.1...claude-dev-env-v8.245.0) (2027-01-02)
+
+
+### Features
+
+* **hooks:** ask for the smallest edit beside each work request ([#3502](https://github.com/jl-cmd-projects/claude-dev-env/issues/3502)) ([334dcf7](https://github.com/jl-cmd-projects/claude-dev-env/commit/334dcf74c5b85e01bd7b67ec1caee534b9a5a97a))
+
 ## [8.244.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.244.0...claude-dev-env-v8.244.1) (2027-01-02)
 
 
