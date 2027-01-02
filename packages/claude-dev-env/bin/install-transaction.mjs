@@ -15,11 +15,14 @@
  */
 
 import {
+    chmodSync,
+    closeSync,
     copyFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
+    openSync,
     readFileSync,
     readdirSync,
     readlinkSync,
@@ -58,7 +61,7 @@ const ALL_FAULT_PHASE_VALUES = Object.freeze(Object.values(FAULT_PHASES));
 const META_FILE_NAME = 'meta.json';
 const SETTINGS_BLOB_NAME = 'settings.json';
 const MANIFEST_BLOB_NAME = 'manifest.json';
-const FILES_DIRECTORY_NAME = 'files';
+const FILES_PACK_NAME = 'files.pack';
 const ENTRY_KIND_FILE = 'file';
 const ENTRY_KIND_SYMLINK = 'symlink';
 const ENTRY_KIND_MISSING = 'missing';
@@ -181,7 +184,7 @@ function lstatOrNull(targetPath, lstat) {
 /**
  * @param {string} absolutePath
  * @param {{ lstatSync?: typeof lstatSync, readlinkSync?: typeof readlinkSync, statSync?: typeof statSync }} io
- * @returns {{ kind: string, linkTarget?: string, isDirectoryLink?: boolean }}
+ * @returns {{ kind: string, mode?: number, linkTarget?: string, isDirectoryLink?: boolean }}
  */
 function classifyPath(absolutePath, io) {
     const lstat = io.lstatSync || lstatSync;
@@ -199,9 +202,40 @@ function classifyPath(absolutePath, io) {
         return { kind: ENTRY_KIND_SYMLINK, linkTarget: readlink(absolutePath), isDirectoryLink };
     }
     if (stats.isFile()) {
-        return { kind: ENTRY_KIND_FILE };
+        return { kind: ENTRY_KIND_FILE, mode: stats.mode };
     }
     return { kind: ENTRY_KIND_MISSING };
+}
+
+/**
+ * Append each prior file to one pack file, where the journal keeps them until the run ends.
+ *
+ * A file per journal entry costs a create and a delete each, and a home holds
+ * over two thousand managed files.
+ *
+ * @param {string} packPath The pack file to write.
+ * @param {ReadonlyArray<unknown>} allPriorPaths The managed paths to record.
+ * @param {object} io Replacement filesystem calls.
+ * @returns {Array<{ absolutePath: string, kind: string, offset?: number, byteLength?: number, mode?: number, linkTarget?: string, isDirectoryLink?: boolean }>}
+ */
+function packPriorFiles(packPath, allPriorPaths, io) {
+    const packDescriptor = openSync(packPath, 'w');
+    let offset = 0;
+    try {
+        return allPriorPaths
+            .filter(eachPath => typeof eachPath === 'string' && eachPath.trim() !== '')
+            .map((absolutePath) => {
+                const entry = { absolutePath, ...classifyPath(absolutePath, io) };
+                if (entry.kind !== ENTRY_KIND_FILE) return entry;
+                const content = readFileSync(absolutePath);
+                writeFileSync(packDescriptor, content);
+                const packedEntry = { ...entry, offset, byteLength: content.length };
+                offset += content.length;
+                return packedEntry;
+            });
+    } finally {
+        closeSync(packDescriptor);
+    }
 }
 
 export function capturePriorInstallSnapshot(input) {
@@ -216,8 +250,6 @@ export function capturePriorInstallSnapshot(input) {
         || join(input.managedRoot, TRANSACTION_JOURNAL_DIRECTORY_NAME);
     mkdir(journalParent, { recursive: true });
     const journalRoot = mkdtemp(join(journalParent, 'run-'));
-    const filesDirectory = join(journalRoot, FILES_DIRECTORY_NAME);
-    mkdir(filesDirectory, { recursive: true });
 
     const allSettingsPaths = [
         input.settingsPath,
@@ -244,38 +276,11 @@ export function capturePriorInstallSnapshot(input) {
         copyFile(input.manifestFilePath, join(journalRoot, MANIFEST_BLOB_NAME));
     }
     const priorHooksPath = readGlobalCoreHooksPath(io);
-    /** @type {Array<{ absolutePath: string, kind: string, blobName?: string, linkTarget?: string, isDirectoryLink?: boolean }>} */
-    const allFileEntries = [];
-    const priorFiles = Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [];
-    let entryIndex = 0;
-    for (const eachPath of priorFiles) {
-        if (typeof eachPath !== 'string' || eachPath.trim() === '') {
-            continue;
-        }
-        const classification = classifyPath(eachPath, io);
-        if (classification.kind === ENTRY_KIND_FILE) {
-            const blobName = String(entryIndex);
-            copyFile(eachPath, join(filesDirectory, blobName));
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_FILE,
-                blobName,
-            });
-            entryIndex += 1;
-        } else if (classification.kind === ENTRY_KIND_SYMLINK) {
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_SYMLINK,
-                linkTarget: classification.linkTarget,
-                isDirectoryLink: classification.isDirectoryLink,
-            });
-        } else {
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_MISSING,
-            });
-        }
-    }
+    const allFileEntries = packPriorFiles(
+        join(journalRoot, FILES_PACK_NAME),
+        Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [],
+        io,
+    );
 
     const meta = {
         managedRoot: input.managedRoot,
@@ -443,7 +448,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const stat = io.statSync || statSync;
     const resolvePhysicalPath = io.realpathSync || realpathSync.native;
 
-    const filesDirectory = join(snapshot.journalRoot, FILES_DIRECTORY_NAME);
+    const packedFiles = readFileSync(join(snapshot.journalRoot, FILES_PACK_NAME));
     const settingsSnapshots = snapshot.settingsSnapshots?.length > 0
         ? snapshot.settingsSnapshots
         : [{
@@ -472,10 +477,12 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
                 isBlockedBySymlink = existingStats.isSymbolicLink();
             }
         }
-        if (eachEntry.kind === ENTRY_KIND_FILE && eachEntry.blobName) {
+        if (eachEntry.kind === ENTRY_KIND_FILE) {
             if (!isBlockedBySymlink) {
-                mkdir(dirname(eachEntry.absolutePath), { recursive: true });
-                copyFile(join(filesDirectory, eachEntry.blobName), eachEntry.absolutePath);
+                const { absolutePath, offset, byteLength, mode } = eachEntry;
+                mkdir(dirname(absolutePath), { recursive: true });
+                writeFileSync(absolutePath, packedFiles.subarray(offset, offset + byteLength));
+                chmodSync(absolutePath, mode);
             }
         } else if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {
             mkdir(dirname(eachEntry.absolutePath), { recursive: true });
