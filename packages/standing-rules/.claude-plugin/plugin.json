@@ -1,9 +1,4 @@
 {
   "name": "standing-rules",
-  "description": "Refuses a project message that asks the user for a step the agent can take itself, and gives the standing principles to sessions the claude-dev-env setup does not reach",
-  "version": "0.1.0",
-  "license": "MIT",
-  "author": {
-    "name": "jl-cmd"
-  }
+  "version": "0.1.0"
 }

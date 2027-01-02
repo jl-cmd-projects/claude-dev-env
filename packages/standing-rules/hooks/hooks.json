@@ -5,8 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -e \"$HOME/.agents/AGENTS.md\" ] || cat \"${CLAUDE_PLUGIN_ROOT}/principles.md\"",
-            "timeout": 5
+            "command": "[ -e \"$HOME/.agents/AGENTS.md\" ] || cat \"${CLAUDE_PLUGIN_ROOT}/principles.md\""
           }
         ]
       }
@@ -18,7 +17,6 @@
           {
             "type": "prompt",
             "prompt": "An agent is about to send this to its user: $ARGUMENTS\n\nBlock it when it does one of these:\nA. Asks for a yes, a choice or a step that is not a needed ask, such as pushing, merging its own pull request, running a test, or a step the repository's own process requires and the agent can take and undo itself. A limit such as one branch is no reason to ask.\nB. Offers to waive, skip or override a check, or to work around a fault, when the cause is known and can be fixed.\nC. Answers a correction with an apology or a promise to do better, without naming what it fixed or is fixing in the system.\n\nAn ask is needed only when it fits one of these:\n1. The user alone has the thing: a password, key, code, sign-in, payment detail, or a file or device only they can reach.\n2. A tool, rule, platform, permission, or required check refused the step or bars the agent from it, and the message names that refusal or gate. Examples: auto mode blocked it; the repository requires the user's own review on a pull request; an admin or account setting only the user can change.\n3. A go-ahead right before a step that cannot be undone or that reaches past the user's own work: deleting data or history, force-pushing a shared branch, deploying or publishing to production, sending a message to other people, a new charge beyond the plans, credits, and balances the user already has, or changing a secret, permission, or account setting.\n4. A choice between outcomes the user would notice, such as scope or what a product shows, that no instruction, default, rule, or test settles.\n5. A question about what the user wants that the work cannot go on without, and that their messages do not already answer.\n\nLet everything else through: a report, and every needed ask.\n\nWhen you block, give one sentence that names the ask and says to do the step or the fix now and post what was done, or to drop an offer of extra work.",
-            "timeout": 30,
             "continueOnBlock": true,
             "statusMessage": "standing-rules: checking the message needs the user"
           }
