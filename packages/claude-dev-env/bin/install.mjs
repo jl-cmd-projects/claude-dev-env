@@ -1606,6 +1606,7 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'session/issue_tracker_session_starter.py',
     'session/deepen_first_prompt.py',
     'workflow/investigation_tracker_reset.py',
+    'observability/instructions_loaded_logger.py',
 ]);
 
 export const MOVED_HOOK_RELATIVE_PATHS = new Set([

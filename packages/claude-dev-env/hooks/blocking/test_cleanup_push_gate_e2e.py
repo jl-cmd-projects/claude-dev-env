@@ -196,11 +196,12 @@ _SCRIPTS = {
         pass 430 3.0/1.0 ->
         feature.py 900 -> grown from 430 to 900 lines
         pass 890 0.04/0.09 ->""",
-    "a main command over a second gets one speed step": """
+    "a main command over a second gets speed steps until one saves under a tenth": """
         feature.py 5000 -> No agent
         pass 2600 4/2 -> to 2600 lines
         pass 2500 2/1.1 => Speed step: the last lean pass left the main command at 1.1 s.
-        pass 2520 "1.1/1.05 speed" => Run full-mode
+        pass 2510 "2/1.5 speed" => Speed step: the last lean pass left the main command at 1.5 s.
+        pass 2520 "1.5/1.45 speed" => Run full-mode
         reset --soft origin/main
         commit -m ALL ->
         feature.py 2800 -> grown from 2520 to 2800 lines
@@ -213,19 +214,21 @@ _SCRIPTS = {
         pass 2000 "6/6 speed" ->
         push origin feat/work:claude/other
         home new ->""",
-    "a speed step that adds too many lines needs a lean pass and no second speed step": """
+    "a speed step that adds too many lines needs a lean pass before the next speed step": """
         feature.py 300 -> No agent
         pass 290 9/8 -> Add 50 functional lines or fewer, counting ten words and symbols as a line
         pass 341 "8/2 speed" -> longer, from 290 to 341
         pass 300 2/2 -> from 341 to 300
-        pass 250 2/2 ->""",
+        pass 250 2/2 -> Speed step
+        pass 250 "2/1.9 speed" ->""",
     "the pass limit hides neither a speed step that adds too many lines nor a finished one": """
         feature.py 500 -> No agent
         pass 400 9/8 -> to 400
         pass 340 8/7 -> to 340
         pass 330 7/6 -> Speed step
         pass 385 "6/3 speed" -> longer, from 330 to 385
-        pass 330 3/3 ->
+        pass 330 3/3 -> Speed step
+        pass 330 "3/3 speed" ->
         feature.py 600 -> grown from 330 to 600
         pass 590 3/3 ->
         feature.py 900 -> grown from 590 to 900

@@ -85,6 +85,8 @@ export function daemonCallCommand({ binary, runtime, event, configDir, hooksDir,
     return parts.join(' ');
 }
 
+const ALL_RETIRED_DAEMON_EVENTS = ['InstructionsLoaded'];
+
 export function wireDaemonHooks(configuration, {
     binary,
     runtime,
@@ -116,6 +118,12 @@ export function wireDaemonHooks(configuration, {
             if (keptHooks.length > 0) keptGroups.push({ ...group, hooks: keptHooks });
         }
         if (!didSeeOwned) continue;
+        if (ALL_RETIRED_DAEMON_EVENTS.includes(event)) {
+            if (keptGroups.length > 0) hooks[event] = keptGroups;
+            else delete hooks[event];
+            didChange = true;
+            continue;
+        }
         const timeout = timeoutsByEvent[event] ?? 60;
         const command = daemonCallCommand({ binary, runtime, event, configDir, hooksDir, timeout, formatPath });
         const entry = { hooks: [{ type: 'command', command, timeout }] };
