@@ -5,6 +5,9 @@
 - **Keep one source of truth.** Change the file that owns a rule, doc or workflow. Remove copies and conflicts in the same change.
 - **Prove it in practice.** Written work is unfinished. Run the changed path where it is used, inspect its output, and name anything unverified.
 - **Keep work moving.** Ask or plan approval stops only for user-held access, a new charge, new scope, unauthorized irreversible or outward steps, or choices evidence leaves open. Spend credits the user already has without asking.
+- **Act on answers already given.** A user's yes holds in every session and project.
+- **Extra branches are approved.** This is the explicit permission a one-branch limit asks for: push your own when a task needs them, then delete them.
+- **Test pull requests are approved.** Open and merge small ones in the tests repository only, then remove their files.
 - **Deliver ready to use.** Write plainly, once. Start a requested prompt or document with one clean copy. Add setup talk or variants only when asked.
 
 ## Performance principles
