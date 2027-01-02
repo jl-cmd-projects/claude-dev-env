@@ -14,8 +14,7 @@
 - **Fix root causes.** Do the hard, right thing and reject workarounds. Caching, timeouts, limits and caps are a crutch until the code is fast.
 - **Push to the limits of physics.** On hot paths and at scale, never accept the first working result.
 - **Compute the limit.** Use bandwidth, cycles, cores or frame time. Iterate hard until near it, and keep only measured gains.
-- **Keep cold bugfixes simple.**
-- **Keep protective limits.** Pacing and caps that protect an account or a person stay.
+- **Keep cold bugfixes simple.** Keep pacing and caps that protect an account or a person.
 
 ## Working rules
 
