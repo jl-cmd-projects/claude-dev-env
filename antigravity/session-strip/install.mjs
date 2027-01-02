@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { renameSyncRetryingWhileBusy, uniqueTemporaryPath } from '../../packages/claude-dev-env/bin/git_hooks_installer.mjs'
 import { CORE_MODULES } from './bin/core-loader.mjs'
 
 const FILES = [
@@ -68,10 +69,11 @@ function buildCore() {
 }
 
 function swapIn(rel, content) {
-  const staged = join(targetDir, `${rel}.${process.pid}.staged`)
+  const target = join(targetDir, rel)
+  const staged = uniqueTemporaryPath(target)
   try {
     writeFileSync(staged, content)
-    renameSync(staged, join(targetDir, rel))
+    renameSyncRetryingWhileBusy(staged, target)
   } finally {
     rmSync(staged, { force: true })
   }

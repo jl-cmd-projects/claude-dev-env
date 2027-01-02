@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
+import { setTimeout } from 'node:timers/promises'
 import { loadSessionStripCore } from '../bin/core-loader.mjs'
 import { handleLifecycleEvent } from '../bin/lifecycle-hook.mjs'
 
@@ -176,14 +177,19 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
 
     writeFileSync(join(targetDir, 'core.mjs'), 'export {}\n', 'utf8')
     assert.match(runInstaller('--check').stderr, /^FAIL: core\.mjs .* does not match/m)
-    const slowRename = `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+    const contestedRename = `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
       import { syncBuiltinESMExports } from 'node:module'
       const rename = fs.renameSync
-      fs.renameSync = (...paths) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); rename(...paths) }
+      let calls = 0
+      fs.renameSync = (...paths) => {
+        if (calls++ === 0) throw Object.assign(new Error('a reader holds the file'), { code: 'EPERM' })
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30)
+        rename(...paths)
+      }
       syncBuiltinESMExports()`)}`
-    const overlapping = Array.from({ length: 4 }, () => once(spawn(process.execPath, ['--import', slowRename, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }), 'close'))
+    const overlapping = Array.from({ length: 4 }, () => once(spawn(process.execPath, ['--import', contestedRename, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }), 'close'))
     let active = 'export {}\n'
-    for (const deadline = Date.now() + 10_000; active === 'export {}\n' && Date.now() < deadline;) active = readFileSync(join(targetDir, 'core.mjs'), 'utf8')
+    for (const deadline = Date.now() + 10_000; active === 'export {}\n' && Date.now() < deadline; await setTimeout(1)) active = readFileSync(join(targetDir, 'core.mjs'), 'utf8')
     assert.equal(active, installed[1], 'the core must go from the earlier build to the whole new one, and never be missing')
     assert.deepEqual((await Promise.all(overlapping)).map(([code]) => code), [0, 0, 0, 0], 'installs that overlap must all finish')
     assert.deepEqual(coreState(), installed, 'overlapping installs must leave one whole build and nothing staged')

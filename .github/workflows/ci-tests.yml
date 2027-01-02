@@ -523,7 +523,7 @@ jobs:
   windows-semantics:
     name: Windows-semantics micro-suite
     needs: changes
-    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false' || needs.changes.outputs.session_strip != 'false'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -575,6 +575,10 @@ jobs:
           node --test bin/managed-native-hooks.test.mjs
           node --test bin/cde-hooks-daemon.e2e.test.mjs
           (cd go && go test -p 1 ./...)
+
+      - name: Run the Antigravity strip tests on Windows
+        shell: bash
+        run: node --test antigravity/session-strip/tests/*.test.mjs
 
   # P-21 / H: Node installer lifecycle on a clean Windows runner with isolated
   # HOME, USERPROFILE, and GIT_CONFIG_GLOBAL (the driver sandbox owns those).
