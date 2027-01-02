@@ -104,7 +104,8 @@ jobs:
             echo "A pull request needs a title and a body" >&2
             exit 1
           fi
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          jq -nj 'env.PR_BODY | sub("\\A\\s*<!-- claude-projects-attribution: [^\n]*-->\\s*"; "")' \
+            > "$RUNNER_TEMP/pr-body.md"
           draft_flag=()
           if [ "$PR_DRAFT" = "true" ]; then
             draft_flag=(--draft)
