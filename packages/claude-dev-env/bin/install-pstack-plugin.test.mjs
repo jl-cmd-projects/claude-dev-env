@@ -139,11 +139,11 @@ test('a Claude refresh error printed on standard output still triggers the rebui
     assert.ok(runner.calls.some(call => call.commandArguments.includes('uninstall')));
 });
 
-function claudeHomeHoldingPstack(context, { isEnabled = true, isDeclared = true, installFolder = '', cloneFolder = '' } = {}) {
+function claudeHomeHoldingPstack(context, { isEnabled = true, isDeclared = true, pin = {}, installFolder = '', cloneFolder = '' } = {}) {
     const claudeRoot = mkdtempSync(join(tmpdir(), 'held-pstack-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins'));
-    const source = { source: 'github', repo: PSTACK_MARKETPLACE_REPOSITORY };
+    const source = { source: 'github', repo: PSTACK_MARKETPLACE_REPOSITORY, ...pin };
     writeFileSync(join(claudeRoot, 'plugins', 'known_marketplaces.json'), JSON.stringify({
         'pstack-claude': { source, installLocation: join(claudeRoot, cloneFolder) },
     }));
@@ -163,6 +163,8 @@ for (const [situation, home, expectedCommands] of [
         ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`, `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
     ['lacks the plugin', { installFolder: 'gone' }, ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`]],
     ['does not declare the marketplace in its settings', { isDeclared: false },
+        ['marketplace add', 'marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['pinned the marketplace to a branch', { pin: { ref: 'try-branch' } },
         ['marketplace add', 'marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
     ['lost the marketplace clone', { cloneFolder: 'gone' },
         ['marketplace add', 'marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],

@@ -122,18 +122,26 @@ def test_should_flag_a_repository_another_owner_holds(
 
 
 @pytest.mark.parametrize(
-    ("branch_file", "is_old_file_read"),
+    ("branch_file", "is_scanned_on_main", "is_old_file_read"),
     [
-        ("docs/new.md", False),
-        ("scripts/private_terms.py", True),
-        ("scripts/repository_checks/tracked_private_terms.py", True),
-        ("scripts/repository_checks/config/constants.py", True),
+        ("docs/new.md", True, False),
+        ("docs/new.md", False, True),
+        ("scripts/private_terms.py", True, True),
+        ("scripts/repository_checks/tracked_private_terms.py", True, True),
+        ("scripts/repository_checks/config/constants.py", True, True),
     ],
 )
 def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
-    tmp_path: Path, branch_file: str, is_old_file_read: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    branch_file: str, is_scanned_on_main: bool, is_old_file_read: bool,
 ) -> None:
     repository_root = tmp_path / "repo"
+    if is_scanned_on_main:
+        monkeypatch.setattr(
+            tracked_private_terms,
+            "_ALL_REPOSITORIES_SCANNED_ON_MAIN",
+            (repository_root.resolve(),),
+        )
     initialize_repository(repository_root)
     write_text(repository_root / "docs" / "old.md", "Built by Acme Widgets.\n")
     commit_tracked_files(repository_root)

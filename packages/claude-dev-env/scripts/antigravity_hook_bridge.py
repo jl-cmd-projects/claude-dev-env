@@ -11,8 +11,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
+    ALL_NO_VERDICT_FIELDS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -678,7 +679,7 @@ def _run_hook_command(
         )
         return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+        return ALL_NO_VERDICT_FIELDS
 
 
 def _run_event_hooks(
@@ -686,17 +687,26 @@ def _run_event_hooks(
     all_stdin_fields: dict[str, object],
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
-) -> list[dict[str, str]]:
-    """Run an event's hooks side by side and return their outcomes in settings order."""
-    event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
+) -> Iterator[dict[str, str]]:
+    """Run hooks side by side, yield outcomes in settings order, and let an exit leave the rest."""
+    event = str(all_stdin_fields["hook_event_name"])
     all_calls = [
-        (*each_hook, all_stdin_fields, each_project_dir, cwd)
+        (dict(ALL_NO_VERDICT_FIELDS), *each_hook, all_stdin_fields, each_project_dir, str(all_stdin_fields["cwd"]))
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
         if is_wanted(each_hook[0])
     ]
-    with ThreadPoolExecutor(len(all_calls) or 1) as pool:
-        return list(pool.map(lambda each_call: _run_hook_command(*each_call), all_calls))
+    all_threads = [
+        threading.Thread(
+            target=lambda outcome, *call: outcome.update(_run_hook_command(*call)), args=each_call, daemon=True
+        )
+        for each_call in all_calls
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
+    for each_thread, each_call in zip(all_threads, all_calls):
+        each_thread.join()
+        yield each_call[0]
 
 
 def _base_claude_payload(
@@ -840,13 +850,8 @@ def _claude_transcript_path(transcript_path: str) -> str:
 
 
 def _inject_system_message(all_contexts: list[str]) -> dict[str, object]:
-    if not all_contexts:
-        return {}
-    return {
-        "injectSteps": [
-            {"systemMessage": {"systemMessage": CONTEXT_SEPARATOR.join(all_contexts)}}
-        ]
-    }
+    message = CONTEXT_SEPARATOR.join(filter(None, all_contexts))
+    return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]} if message else {}
 
 
 def _dispatch_session_start(
@@ -863,9 +868,7 @@ def _dispatch_session_start(
         claude_payload,
         is_wanted=lambda each_command: "session-start.sh" not in each_command,
     )
-    return _inject_system_message(
-        [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
-    )
+    return _inject_system_message([each_outcome["context"] for each_outcome in all_outcomes])
 
 
 def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
@@ -1170,12 +1173,11 @@ def _dispatch_pre_invocation(
         claude_payload["prompt"] = (
             ANTIGRAVITY_SYSTEM_TAG if source == ANTIGRAVITY_SYSTEM_TYPE else last_user_input
         )
-        is_silence_turn = {ANTIGRAVITY_SYSTEM_TYPE: True, ANTIGRAVITY_USER_SOURCE: False}.get(source)
         for each_outcome in _run_event_hooks(
             all_sources,
             claude_payload,
-            is_wanted=lambda each_command: is_silence_turn is None
-            or is_silence_turn == ("background_silence_prompt.py" in each_command),
+            is_wanted=lambda each_command: not source
+            or (source == ANTIGRAVITY_SYSTEM_TYPE) == ("background_silence_prompt.py" in each_command),
         ):
             if each_outcome["decision"] == "deny":
                 message = {"userMessage": each_outcome["reason"] or "Prompt blocked by hook."}
@@ -1183,8 +1185,7 @@ def _dispatch_pre_invocation(
                     "injectSteps": [{"errorMessage": message}],
                     "terminationBehavior": "terminate",
                 }
-            if each_outcome["context"]:
-                contexts.append(each_outcome["context"])
+            contexts.append(each_outcome["context"])
     return _inject_system_message(contexts)
 
 
@@ -1217,7 +1218,8 @@ def _dispatch_pre_tool_use(
             str(claude_payload["transcript_path"])
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
-    all_outcomes = _run_event_hooks(
+    ask_reason = ""
+    for each_outcome in _run_event_hooks(
         all_sources,
         claude_payload,
         candidates,
@@ -1225,15 +1227,14 @@ def _dispatch_pre_tool_use(
             each_skipped in each_command
             for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
         ),
-    )
-    for each_outcome in all_outcomes:
-        _append_advisory(conversation_id, each_outcome["context"])
-    for each_decision, each_fallback in (
-        ("deny", "Blocked by hook."), ("ask", "Confirmation required by hook."),
     ):
-        for each_outcome in all_outcomes:
-            if each_outcome["decision"] == each_decision:
-                return {"decision": each_decision, "reason": each_outcome["reason"] or each_fallback}
+        _append_advisory(conversation_id, each_outcome["context"])
+        if each_outcome["decision"] == "deny":
+            return {"decision": "deny", "reason": each_outcome["reason"] or "Blocked by hook."}
+        if each_outcome["decision"] == "ask" and not ask_reason:
+            ask_reason = each_outcome["reason"] or "Confirmation required by hook."
+    if ask_reason:
+        return {"decision": "ask", "reason": ask_reason}
     return {"decision": "allow"}
 
 

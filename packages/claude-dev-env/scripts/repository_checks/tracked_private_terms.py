@@ -17,6 +17,8 @@ from repository_checks.config import constants as repository_constants
 from repository_checks.hook_modules import load_hooks_module
 from repository_checks.models import RepositoryFinding
 
+_ALL_REPOSITORIES_SCANNED_ON_MAIN = Path(__file__).resolve().parents[4:5]
+
 
 def _read_text_or_none(absolute_path: Path) -> str | None:
     if not absolute_path.is_file():
@@ -41,12 +43,15 @@ def _paths_main_has_not_checked(
 ) -> Sequence[str]:
     """Return the tracked paths this check has still to read.
 
-    The run on main reads every file, so a branch reads only what it changed::
+    Only this check's own repository scans every push to main, so a branch there
+    reads what it changed, and any other repository reads every path::
 
         branch that edits docs/notes.md             -> docs/notes.md
         branch that edits this check or its digests -> every path
         only deleted files, no change since main, or no origin/main -> every path
     """
+    if repository_root.resolve() not in _ALL_REPOSITORIES_SCANNED_ON_MAIN:
+        return all_tracked_paths
     all_arguments = repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
     try:
         all_changed_paths = split_nul_tokens(git_bytes_for(repository_root, all_arguments))

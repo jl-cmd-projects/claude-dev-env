@@ -346,12 +346,12 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
                 {
                     "matcher": "Bash",
                     "hooks": [
+                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
+                        {"type": "command", "command": "cannot start\0"},
                         {
                             "type": "command",
                             "command": f'"{sys.executable}" "{hook_script}"',
                         },
-                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
-                        {"type": "command", "command": "cannot start\0"},
                     ],
                 }
             ]
@@ -388,6 +388,21 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert allowed == {"decision": "allow"}
+
+
+def test_a_refusal_ends_the_bridge_while_a_later_hook_still_runs(tmp_path: Path) -> None:
+    refusal = _write_script(tmp_path / "refuse.py", "raise SystemExit(2)\n")
+    held = _write_script(tmp_path / "held.py", "import time\ntime.sleep(25)\n")
+    all_hooks = [
+        {"type": "command", "command": f'"{sys.executable}" "{each_script}"'}
+        for each_script in (refusal, held)
+    ]
+    _write_settings(tmp_path, {"PreToolUse": [{"hooks": all_hooks}]})
+    completed = subprocess.run(
+        [sys.executable, bridge.__file__, "--event", "PreToolUse", "--claude-home", str(tmp_path)],
+        input="{}", capture_output=True, text=True, timeout=20, check=True,
+    )
+    assert json.loads(completed.stdout)["decision"] == "deny"
 
 
 def test_native_gate_denies_without_a_bash_installation(
