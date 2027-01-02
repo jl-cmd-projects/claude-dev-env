@@ -688,25 +688,21 @@ def _run_event_hooks(
 ) -> list[dict[str, str]]:
     """Run an event's hooks side by side and return their outcomes in settings order."""
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
-    all_calls = [
-        (each_command, each_timeout, all_stdin_fields, each_project_dir, cwd)
-        for each_settings_path, each_project_dir in all_sources
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, event, all_tool_names
+    all_threads: list[threading.Thread] = []
+    all_outcomes: list[dict[str, str]] = []
+
+    def run_hook(index: int, command: str, timeout: int, project_dir: Path | None) -> None:
+        all_outcomes[index] = _run_hook_command(
+            command, timeout, all_stdin_fields, project_dir, cwd
         )
-        if is_wanted(each_command)
-    ]
-    all_outcomes: list[dict[str, str]] = [{} for _ in all_calls]
 
-    def run_call(call_index: int) -> None:
-        all_outcomes[call_index] = _run_hook_command(*all_calls[call_index])
-
-    all_threads = [
-        threading.Thread(target=run_call, args=(each_index,))
-        for each_index in range(len(all_calls))
-    ]
-    for each_thread in all_threads:
-        each_thread.start()
+    for each_path, each_project_dir in all_sources:
+        for each_hook in _collect_commands(each_path, event, all_tool_names):
+            if is_wanted(each_hook[0]):
+                hook_call = (len(all_outcomes), *each_hook, each_project_dir)
+                all_outcomes.append({})
+                all_threads.append(threading.Thread(target=run_hook, args=hook_call))
+                all_threads[-1].start()
     for each_thread in all_threads:
         each_thread.join()
     return all_outcomes
@@ -876,8 +872,9 @@ def _dispatch_session_start(
         claude_payload,
         is_wanted=lambda each_command: "session-start.sh" not in each_command,
     )
-    all_contexts = [each_outcome["context"] for each_outcome in all_outcomes]
-    return _inject_system_message(list(filter(None, all_contexts)))
+    return _inject_system_message(
+        [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
+    )
 
 
 def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
@@ -1182,13 +1179,12 @@ def _dispatch_pre_invocation(
         claude_payload["prompt"] = (
             ANTIGRAVITY_SYSTEM_TAG if source == ANTIGRAVITY_SYSTEM_TYPE else last_user_input
         )
-        is_from_system = source == ANTIGRAVITY_SYSTEM_TYPE
-        is_from_either = is_from_system or source == ANTIGRAVITY_USER_SOURCE
+        is_silence_turn = {ANTIGRAVITY_SYSTEM_TYPE: True, ANTIGRAVITY_USER_SOURCE: False}.get(source)
         for each_outcome in _run_event_hooks(
             all_sources,
             claude_payload,
-            is_wanted=lambda each_command: not is_from_either
-            or ("background_silence_prompt.py" in each_command) is is_from_system,
+            is_wanted=lambda each_command: is_silence_turn
+            in (None, "background_silence_prompt.py" in each_command),
         ):
             if each_outcome["decision"] == "deny":
                 return {

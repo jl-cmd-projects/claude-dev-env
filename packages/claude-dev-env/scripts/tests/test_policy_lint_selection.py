@@ -212,27 +212,15 @@ def test_staged_missing_non_delete_blob_should_raise(
     _commit_text(repository_root, "file.py", "committed\n")
     _write_text(repository_root, "file.py", "staged\n")
     _run_git(repository_root, "add", "--", "file.py")
-    monkeypatch.setattr(selection_module, "read_batch_blob", lambda *_all_arguments: None)
+    monkeypatch.setattr(selection_module, "read_blob", lambda *_all_arguments: None)
     with pytest.raises(SelectionRunFatal, match="unavailable"):
         select_documents(LintRequest.staged(repository_root))
 
 
-def test_git_blob_unexpected_failure_should_raise(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def failed_git(
-        *_all_arguments: object, **_all_keywords: object
-    ) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(
-            args=[constants.GIT_EXECUTABLE],
-            returncode=1,
-            stdout=b"",
-            stderr=b"fatal: Not a valid object name HEAD:file.py",
-        )
-
-    monkeypatch.setattr(selection_git.subprocess, "run", failed_git)
-    with pytest.raises(selection_git.GitSelectionError, match="Not a valid object"):
-        selection_git.read_blob(tmp_path, "HEAD", "file.py")
+def test_git_blob_unexpected_failure_should_raise(tmp_path: Path) -> None:
+    with selection_git.open_blob_batch(tmp_path) as blob_batch:
+        with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
+            selection_git.read_blob(blob_batch, "HEAD", "file.py")
 
 
 def test_unborn_repository_head_should_return_none(tmp_path: Path) -> None:

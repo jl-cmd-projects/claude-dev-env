@@ -24,7 +24,7 @@ from .selection_git import (
     git_bytes_for,
     head_revision,
     open_blob_batch,
-    read_batch_blob,
+    read_blob,
     split_nul_tokens,
 )
 
@@ -247,10 +247,10 @@ def _change_document(
     prior_text = (
         None
         if prior_revision is None or status in {"A", "C"}
-        else read_batch_blob(blob_batch, prior_revision, old_path)
+        else read_blob(blob_batch, prior_revision, old_path)
     )
     current_text = (
-        read_batch_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
+        read_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
         if is_staged
         else _optional_worktree_text(repository_root, new_path)
     )

@@ -10,12 +10,7 @@ from dev_env_scripts_constants.private_term_constants import (
     PRIVATE_TERM_MESSAGE_TEMPLATE,
 )
 from policy_lint.config import constants as policy_constants
-from policy_lint.selection_git import (
-    GitSelectionError,
-    git_bytes_for,
-    head_revision,
-    split_nul_tokens,
-)
+from policy_lint.selection_git import GitSelectionError, git_bytes_for, split_nul_tokens
 from private_terms import private_term_line_numbers
 
 from repository_checks.config import constants as repository_constants
@@ -50,24 +45,21 @@ def _paths_main_has_not_checked(
 
         branch that edits docs/notes.md             -> docs/notes.md
         branch that edits this check or its digests -> every path
-        main itself, or no fetched origin/main      -> every path
+        no change since main, or no origin/main     -> every path
     """
     try:
-        branch_point = git_bytes_for(
-            repository_root, repository_constants.ALL_MAIN_BRANCH_POINT_ARGUMENTS
-        ).decode(policy_constants.UTF8_ENCODING).strip()
+        raw_changed_paths = git_bytes_for(
+            repository_root, repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
+        )
     except GitSelectionError:
         return all_tracked_paths
-    if branch_point == head_revision(repository_root):
-        return all_tracked_paths
-    all_diff_arguments = (*repository_constants.ALL_CHANGED_PATHS_ARGUMENTS, branch_point)
-    all_changed_paths = split_nul_tokens(git_bytes_for(repository_root, all_diff_arguments))
-    if any(
+    all_changed_paths = set(split_nul_tokens(raw_changed_paths))
+    if not all_changed_paths or any(
         each_path.endswith(repository_constants.ALL_PRIVATE_TERMS_CHECK_FILE_NAMES)
         for each_path in all_changed_paths
     ):
         return all_tracked_paths
-    return sorted(set(all_changed_paths).intersection(all_tracked_paths))
+    return sorted(all_changed_paths.intersection(all_tracked_paths))
 
 
 def collect_tracked_private_term_findings(
