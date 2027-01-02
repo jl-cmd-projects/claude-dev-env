@@ -251,11 +251,8 @@ KEYWORD_ONLY = "kw_only=True"
 NOT_PASSED_PATTERN = re.compile(r"\bClassVar\b|\binit=False\b")
 REQUIRED_FIELD_PATTERN = re.compile(r"^[^=]*$|= (?:\w+\.)*field\((?!.*\bdefault)")
 PROPERTY_SUFFIX = "property"
-USE_BY_NODE_TYPE = {
-    "FunctionDef": "a plain call",
-    "ClassDef": "a plain call",
-    "AsyncFunctionDef": "an awaited call",
-}
+PLAIN_CALL = "a plain call"
+AWAITED_CALL = "an awaited call"
 PLAIN_READ = "a plain read"
 EXTRA_POSITIONAL = "*args"
 EXTRA_KEYWORD = "**kwargs"

@@ -1,5 +1,5 @@
 {
-  "about": "Files that code outside this repository runs or imports. The outside-callers check refuses a change that breaks them. To retire a file, or a public name or flag in one, first move its callers, then drop the file or add the text the check reports to its list here, in a change of its own.",
+  "about": "Files that code outside this repository runs or imports, each with the breaks the outside-callers check lets through. Its message says how to retire one.",
   "files": {
     ".agents/skills/agent-status-page/status_core.js": [],
     ".agents/skills/codex-cleanse/scripts/cleanse.mjs": [],
