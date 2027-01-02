@@ -3,10 +3,9 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from functools import partial
 from pathlib import Path, PurePosixPath
 
 from .config.constants import (
@@ -30,11 +29,7 @@ from .model import (
 from .registry import default_registry, selected_rules
 from .selection import select_documents
 
-_all_forked_checks: list[tuple[str, Document | None, Callable[[], Iterable[Diagnostic]]]] = []
-_ALL_RULE_FAULTS = (
-    AttributeError, ImportError, KeyError, OSError, RuntimeError,
-    SyntaxError, TypeError, UnicodeError, ValueError,
-)
+_all_forked_checks: list[tuple[Rule, DocumentSet]] = []
 
 
 def lint(
@@ -118,49 +113,43 @@ def _run_rules_on_every_core(
     start_method = ALL_FORK_START_METHODS_BY_PLATFORM.get(sys.platform)
     if len(document_set.documents) <= 1 or start_method is None:
         return _run_selected_rules(all_rules, document_set)
-    _all_forked_checks.clear()
-    all_planned_rules = tuple(
-        replace(each_rule, check=partial(_plan_check, each_rule.rule_id, each_rule.check)) for each_rule in all_rules
-    )
-    _, executed, failed, skipped = _run_selected_rules(all_planned_rules, document_set)
-    _all_forked_checks.sort(key=lambda check: -len(check[1].text) if check[1] else -sys.maxsize)
-    all_indexes = range(len(_all_forked_checks))
-    worker_count = min(len(all_indexes), len(os.sched_getaffinity(0))) or 1
+    all_documents = sorted(document_set.documents, key=lambda document: -len(document.text))
+    worker_count = min(len(all_documents), len(os.sched_getaffinity(0)))
+    all_shares = [
+        replace(document_set, documents=tuple(all_documents[each_start::worker_count]))
+        for each_start in range(worker_count)
+    ]
+    _all_forked_checks[:] = [
+        (each_rule, each_share)
+        for each_rule in sorted(all_rules, key=lambda rule: isinstance(rule, DocumentRule))
+        for each_share in (all_shares if isinstance(each_rule, DocumentRule) else [document_set])
+    ]
     all_other_children = {*multiprocessing.active_children()}
     try:
         with ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method)) as pool:
-            all_outcomes = list(pool.map(_run_forked_check, all_indexes))
+            all_outcomes = list(pool.map(_check_in_worker, range(len(_all_forked_checks))))
     except (OSError, RuntimeError):
-        all_outcomes = list(map(_run_forked_check, all_indexes))
+        return _run_selected_rules(all_rules, document_set)
     finally:
         for each_worker in {*multiprocessing.active_children()} - all_other_children:
             each_worker.terminate()
             each_worker.join()
-    all_ids = [each_id for each_id, *_ in _all_forked_checks]
-    all_failed = {*failed, *(each_id for each_id, found in zip(all_ids, all_outcomes) if found is None)}
+    all_failed = {each_id for _, _, failed, _ in all_outcomes for each_id in failed}
+    all_run = {each_id for _, executed, _, _ in all_outcomes for each_id in executed} | all_failed
+    all_ids = [each_rule.rule_id for each_rule in all_rules]
     return (
-        [each for each_id, found in zip(all_ids, all_outcomes) if each_id not in all_failed for each in found or ()],
-        tuple(each_id for each_id in executed if each_id not in all_failed),
-        tuple(each_rule.rule_id for each_rule in all_rules if each_rule.rule_id in all_failed),
-        skipped,
+        [each for found, executed, _, _ in all_outcomes if all_failed.isdisjoint(executed) for each in found],
+        tuple(each_id for each_id in all_ids if each_id in all_run - all_failed),
+        tuple(each_id for each_id in all_ids if each_id in all_failed),
+        tuple(each_id for each_id in all_ids if each_id not in all_run),
     )
 
 
-def _plan_check(
-    rule_id: str, check: Callable[..., Iterable[Diagnostic]], source: object, *all_roots: Path
-) -> tuple[Diagnostic, ...]:
-    document = source if isinstance(source, Document) else None
-    _all_forked_checks.append((rule_id, document, partial(check, source, *all_roots)))
-    return ()
-
-
-def _run_forked_check(check_index: int) -> tuple[Diagnostic, ...] | None:
-    _, document, run_check = _all_forked_checks[check_index]
-    try:
-        all_diagnostics = tuple(run_check())
-        return _scoped_diagnostics(all_diagnostics, document) if document else all_diagnostics
-    except _ALL_RULE_FAULTS:
-        return None
+def _check_in_worker(
+    check_index: int,
+) -> tuple[list[Diagnostic], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    rule, share = _all_forked_checks[check_index]
+    return _run_selected_rules((rule,), share)
 
 
 def _run_selected_rules(
@@ -230,7 +219,17 @@ def _rule_execution_failed(
             all_diagnostics,
             all_skipped_rules,
         )
-    except _ALL_RULE_FAULTS:
+    except (
+        AttributeError,
+        ImportError,
+        KeyError,
+        OSError,
+        RuntimeError,
+        SyntaxError,
+        TypeError,
+        UnicodeError,
+        ValueError,
+    ):
         return True
     return False
 

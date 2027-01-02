@@ -135,10 +135,11 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     tmp_path: Path, branch_file: str, is_old_file_read: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository_root = tmp_path / "repo"
-    (own_repository,) = tracked_private_terms._ALL_REPOSITORIES_SCANNED_ON_MAIN
+    check_file = Path(tracked_private_terms.__file__).resolve()
+    own_repository = check_file.parents[4]
     assert (own_repository / ".github" / "workflows" / "private-terms.yml").is_file()
-    all_scanned = [repository_root.resolve()]
-    monkeypatch.setattr(tracked_private_terms, "_ALL_REPOSITORIES_SCANNED_ON_MAIN", all_scanned)
+    copied_check = repository_root / check_file.relative_to(own_repository)
+    monkeypatch.setattr(tracked_private_terms, "__file__", str(copied_check))
     initialize_repository(repository_root)
     upstream_url = "https://github.com/jl-cmd-projects/claude-dev-env.git"
     run_git(repository_root, ("remote", "add", "origin", upstream_url))
@@ -161,5 +162,5 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     run_git(repository_root, ("remote", "set-url", "origin", fork_url))
     assert "docs/old.md:" in run_policy(repository_root)[1]
     run_git(repository_root, ("remote", "set-url", "origin", upstream_url))
-    all_scanned.clear()
+    monkeypatch.setattr(tracked_private_terms, "__file__", str(check_file))
     assert "docs/old.md:" in run_policy(repository_root)[1]

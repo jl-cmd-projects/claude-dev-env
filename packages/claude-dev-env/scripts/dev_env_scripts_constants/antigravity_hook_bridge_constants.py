@@ -101,6 +101,4 @@ SUBAGENT_CREATED_PATTERN = re.compile(
 SUBAGENT_MESSAGE_HEADER_PATTERN = re.compile(
     r"(?:^|\n)\[Message\]\s+timestamp=\S+\s+sender=([^\s/]+)\s+priority=\S+\s+content=",
 )
-ALL_WINDOWS_TREE_KILL_WORDS = ("taskkill", "/T", "/F")
-WINDOWS_PROCESS_ID_FLAG = "/PID"
 WINDOWS_TREE_KILL_SECONDS = 2

@@ -17,8 +17,6 @@ from repository_checks.config import constants as repository_constants
 from repository_checks.hook_modules import load_hooks_module
 from repository_checks.models import RepositoryFinding
 
-_ALL_REPOSITORIES_SCANNED_ON_MAIN = Path(__file__).resolve().parents[4:5]
-
 
 def _read_text_or_none(absolute_path: Path) -> str | None:
     if not absolute_path.is_file():
@@ -50,7 +48,7 @@ def _paths_main_has_not_checked(
     """
     if (
         origin_slug != repository_constants.PRIVATE_TERMS_REPOSITORY_SLUG
-        or repository_root.resolve() not in _ALL_REPOSITORIES_SCANNED_ON_MAIN
+        or repository_root.resolve() not in Path(__file__).resolve().parents
     ):
         return all_tracked_paths
     all_arguments = repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS

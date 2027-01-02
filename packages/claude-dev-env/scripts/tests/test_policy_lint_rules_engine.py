@@ -403,7 +403,6 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
 ) -> None:
     lint_process = os.getpid()
     fork = Mock(wraps=getattr(os, "fork", None), side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
-    accepts = Mock(side_effect=[True, False, True])
 
     def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
         if is_worker_killed and os.getpid() != lint_process:
@@ -411,9 +410,9 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
         return _stable_diagnostics(document)
 
     monkeypatch.setattr(os, "fork", fork, raising=False)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8), raising=False)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(2), raising=False)
     all_documents = tuple(map(_source_document, ("first.py", "notes.md", "second.py")))
-    rule = DocumentRule("stable", _CHANGED_RULE_SETS, accepts, check)
+    rule = DocumentRule("stable", _CHANGED_RULE_SETS, lambda document: document.path.suffix == ".py", check)
     report = _lint_documents(tmp_path, all_documents, (rule,))
     assert (len(report.diagnostics), report.failed_rules, fork.call_count) == (
         2, (), 2 if sys.platform == "linux" else 0
