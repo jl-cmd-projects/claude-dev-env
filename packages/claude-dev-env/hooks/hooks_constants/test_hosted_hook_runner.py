@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sys
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,8 @@ def test_compiles_an_unchanged_script_once_and_a_changed_script_again(tmp_path: 
     assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "__main__\n"
     (bytecode_path,) = (tmp_path / "__pycache__").iterdir()
     saved_at = bytecode_path.stat().st_mtime_ns
+    run_hook_capturing_output(probe_path, "{}")
+    SourceFileLoader("probe", probe_path).get_code("probe")
     run_hook_capturing_output(probe_path, "{}")
     assert bytecode_path.stat().st_mtime_ns == saved_at
     source_times = (Path(probe_path).stat().st_atime_ns, Path(probe_path).stat().st_mtime_ns)

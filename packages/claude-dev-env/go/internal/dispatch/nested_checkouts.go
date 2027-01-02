@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var reNegativeLookahead = regexp.MustCompile(`\(\?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
@@ -49,7 +50,7 @@ func selectsTool(settingsPath, toolName string) bool {
 	for _, group := range settings.Hooks.PreToolUse {
 		matcher := reNegativeLookahead.ReplaceAllString(group.Matcher, "")
 		pattern, err := regexp.Compile(`^(?:` + matcher + `)$`)
-		if err != nil || !reSharedSyntax.MatchString(matcher) || pattern.MatchString(toolName) {
+		if err != nil || strings.ContainsAny(group.Matcher, `\[`) || !reSharedSyntax.MatchString(matcher) || pattern.MatchString(toolName) {
 			return 1 == 1
 		}
 	}

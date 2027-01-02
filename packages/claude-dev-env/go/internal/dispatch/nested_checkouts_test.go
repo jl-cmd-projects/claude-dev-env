@@ -31,6 +31,7 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 	openRepeat := `{"hooks":{"PreToolUse":[{"matcher":"mcp__.{,40}__send"}]}}`
 	lookbehind := `{"hooks":{"PreToolUse":[{"matcher":"(?<=x)Bash"}]}}`
 	foldedCase := `{"hooks":{"PreToolUse":[{"matcher":"(?i)ed\u0131t"}]}}`
+	escapedParenthesis := `{"hooks":{"PreToolUse":[{"matcher":"((?!\\(a)Read|\\))"}]}}`
 	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"mcp__(?!a__(?:b|c)$).*__(b|c)"}]}}`
 
 	for _, each := range []struct {
@@ -44,6 +45,7 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 		{"absent matcher selects every tool", everyTool, "started", "Read", parentDir, true},
 		{"pattern only Python reads", lookbehind, "started", "Read", parentDir, true},
 		{"letter case Python folds differently", foldedCase, "started", "Edit", parentDir, true},
+		{"escaped parenthesis beside a lookahead", escapedParenthesis, "started", "Read", parentDir, true},
 		{"lookahead that cannot select the tool", lookahead, "started", "Read", parentDir, false},
 		{"lookahead that can select the tool", lookahead, "started", "mcp__d__b", parentDir, true},
 		{"unreadable settings", "{", "started", "Read", parentDir, true},

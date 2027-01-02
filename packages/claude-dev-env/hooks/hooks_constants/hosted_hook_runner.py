@@ -72,7 +72,18 @@ class _ContentCheckedLoader(SourceFileLoader):
 
     The loader compares a 32-bit number and the size. A file time would miss a
     same-size edit within one second, so the number comes from the content.
+    The bytecode has its own file, because an import of the same script stores
+    the file time.
     """
+
+    def get_data(self, path: str) -> bytes:
+        return super().get_data(self._own_path(path))
+
+    def set_data(self, path: str, data: bytes, *, _mode: int = 0o666) -> None:
+        super().set_data(self._own_path(path), data, _mode=_mode)
+
+    def _own_path(self, path: str) -> str:
+        return f"{path[:-4]}.hook.pyc" if path.endswith(".pyc") else path
 
     def path_stats(self, path: str) -> dict[str, int]:
         source = self.get_data(path)
