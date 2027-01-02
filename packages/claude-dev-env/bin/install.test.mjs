@@ -3258,7 +3258,6 @@ test('a failed update preserves an existing skills lookup folder of links', () =
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
         };
         const argumentsForCoreInstall = [PSTACK_TEST_INSTALLER_PATH, '--only', 'core'];
         const firstRun = spawnSync(process.execPath, argumentsForCoreInstall, {
@@ -3760,37 +3759,24 @@ for (const [caseName, extraArguments, environmentOverrides] of [
     });
 }
 
-test('a full install adds the session strip and the standing rules from this repository marketplace', t => {
-    const sandbox = pstackPluginSandbox(t);
+for (const [allFlags, allPlugins] of [[[], ['session-strip', 'standing-rules']], [['--no-session-strip'], ['standing-rules']]]) {
+    test(`a full install adds ${allPlugins.join(' and ')} beside the session strip switch`, t => {
+        const sandbox = pstackPluginSandbox(t);
 
-    const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack'], {
-        ...sandbox.environment,
-        CDE_INSTALL_SESSION_STRIP: '1',
-        CDE_INSTALL_STANDING_RULES: '1',
+        const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack', ...allFlags], {
+            ...sandbox.environment,
+            CDE_INSTALL_SESSION_STRIP: '1',
+            CDE_INSTALL_STANDING_RULES: '1',
+        });
+
+        assert.deepEqual(sandbox.recordedCommands(), [
+            'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
+            ...allPlugins.map(eachName => `claude plugin install ${eachName}@claude-dev-env --scope user`),
+        ]);
+        assert.equal(/Session-strip \(claude\): installed/.test(installerOutput), allFlags.length === 0);
+        assert.match(installerOutput, /Standing-rules \(claude\): installed/);
     });
-
-    assert.deepEqual(sandbox.recordedCommands(), [
-        'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
-        'claude plugin install session-strip@claude-dev-env --scope user',
-        'claude plugin install standing-rules@claude-dev-env --scope user',
-    ]);
-    assert.match(installerOutput, /Session-strip \(claude\): installed/);
-    assert.match(installerOutput, /Standing-rules \(claude\): installed/);
-});
-
-test('an install without the session strip still adds the standing rules', t => {
-    const sandbox = pstackPluginSandbox(t);
-
-    runPstackInstaller(sandbox.homeDirectory, ['--no-pstack', '--no-session-strip'], {
-        ...sandbox.environment,
-        CDE_INSTALL_STANDING_RULES: '1',
-    });
-
-    assert.deepEqual(sandbox.recordedCommands(), [
-        'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
-        'claude plugin install standing-rules@claude-dev-env --scope user',
-    ]);
-});
+}
 
 test('should install security-guidance from the official marketplace on a full install', t => {
     const sandbox = pstackPluginSandbox(t);
@@ -4052,7 +4038,6 @@ function installWithGlobalPrefix(context, globalPrefix) {
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             APPDATA: join(homeDirectory, 'AppData', 'Roaming'),
@@ -4122,7 +4107,6 @@ test('install adds the open tasks Stop gate to every profile with its own settin
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4178,7 +4162,6 @@ test('a profile settings.json that is not valid JSON is left alone and named und
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4228,7 +4211,6 @@ test('uninstall stops before changing anything while a profile settings.json tha
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4284,7 +4266,6 @@ test('install reports that global git hook shims chain an opted-in repository .g
                 CDE_INSTALL_SECURITY_GUIDANCE: '0',
                 CDE_INSTALL_IBELICK_SKILLS: '0',
                 CDE_INSTALL_SESSION_STRIP: '0',
-                CDE_INSTALL_STANDING_RULES: '0',
                 HOME: homeDirectory,
                 USERPROFILE: homeDirectory,
                 CODEX_HOME: join(homeDirectory, '.codex'),

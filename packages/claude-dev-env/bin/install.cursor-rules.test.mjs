@@ -40,7 +40,6 @@ function runInstaller(homeDirectory, extraArguments, environmentOverrides = {}) 
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
             CDE_INSTALL_IBELICK_SKILLS: '0',
             CDE_INSTALL_SESSION_STRIP: '0',
-            CDE_INSTALL_STANDING_RULES: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
