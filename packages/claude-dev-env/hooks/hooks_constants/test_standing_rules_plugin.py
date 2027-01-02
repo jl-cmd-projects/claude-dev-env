@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA
 from hooks_constants.tool_names import ALL_CHAT_MESSAGE_TOOL_NAMES, ALL_DECISION_CARD_TOOL_NAMES
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,7 @@ def test_the_check_runs_on_project_messages_and_on_no_terminal_tool() -> None:
     assert hook["type"] == "prompt"
     assert hook["continueOnBlock"] is True
     assert "$ARGUMENTS" in str(hook["prompt"])
+    assert NEEDED_ASK_CRITERIA in str(hook["prompt"])
 
 
 def test_the_principles_match_the_shared_instructions_and_the_correction_rule() -> None:

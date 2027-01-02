@@ -54,6 +54,7 @@ jobs:
           filters: |
             package_suite:
               - '**/*.py'
+              - 'packages/standing-rules/**'
               - 'pytest.ini'
               - 'pyproject.toml'
               - 'packages/claude-dev-env/**'

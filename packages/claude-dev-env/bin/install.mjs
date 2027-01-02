@@ -3703,12 +3703,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
         const isAutoUpdateOff = isMarketplaceAutoUpdateOff(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
         const allOwnPluginSpecs = [SESSION_STRIP_PLUGIN_SPEC, STANDING_RULES_PLUGIN_SPEC];
-        const sessionStripPlugin = installMarketplacePlugins(allOwnPluginSpecs, {
+        const ownMarketplacePlugins = installMarketplacePlugins(allOwnPluginSpecs, {
             claudeRoot: CLAUDE_HOME,
         });
-        summary.sessionStripPlugin = sessionStripPlugin;
-        printPluginHostOutcomes(allOwnPluginSpecs, sessionStripPlugin);
-        if (isAutoUpdateOff || sessionStripPlugin.status === 'installed') {
+        summary.ownMarketplacePlugins = ownMarketplacePlugins;
+        printPluginHostOutcomes(allOwnPluginSpecs, ownMarketplacePlugins);
+        if (isAutoUpdateOff || ownMarketplacePlugins.status === 'installed') {
             const { addedKeys } = writeMarketplaceAutoUpdate(
                 SESSION_STRIP_PLUGIN_SPEC,
                 settingsPath,

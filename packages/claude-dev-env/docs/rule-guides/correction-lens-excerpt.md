@@ -10,8 +10,8 @@ contract.
 ```
 Correction handling for this run, from rules/correction-lens.md.
 
-The fault behind a correction is in the system all sessions share. Find why
-earlier fixes failed, and reply with the fix and no apology or promise.
+The fault is in the system all sessions share. Find why earlier fixes failed,
+fix it there now, and reply with the fix and no apology or promise.
 
 Every correction the user gives becomes a control. Run it through five layers
 and land it at the highest one that can hold it:
