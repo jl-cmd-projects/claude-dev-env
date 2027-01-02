@@ -21,6 +21,9 @@
   - When a -Mirror tree diverged from the remote, keeps the old tip under
     refs/mirror-backup/, moves HEAD with a mixed reset, and stashes every
     tracked file that still differs from the remote
+  - Moves a git lock file of a -Mirror tree aside once it is over an hour old.
+    A git that dies mid-write, as when a network drive drops, leaves one, and
+    it would fail every later run
   - After a run that synced or adopted copied files, drops each
     pre-sync stash entry whose files all match HEAD, and exits 5 when more
     than 5 pre-sync entries still differ from HEAD
@@ -555,6 +558,28 @@ function Exit-SyncedRun {
     exit 0
 }
 
+function Move-LeftoverGitLock {
+    <#
+      Moves lock files that a dead git left behind to <name>.stale in the git
+      folder. An hour is four times the 15 minutes the scheduled task may run,
+      and no person commits in a mirror, so no live git holds a lock that old.
+    #>
+    $gitFolder = Invoke-GitOrExit -Arguments @('rev-parse', '--absolute-git-dir') `
+        -FailureMessage 'cannot find the git folder' -FailureExitCode 2
+    $allRefLockPaths = @("refs/heads/$Branch.lock", "refs/remotes/$Remote/$Branch.lock") | ForEach-Object { Join-Path $gitFolder $_ }
+    $allLocks = @(Get-ChildItem -LiteralPath $gitFolder -Filter '*.lock' -File -Force) +
+        @(Get-Item -LiteralPath $allRefLockPaths -Force -ErrorAction SilentlyContinue)
+    foreach ($leftoverLock in $allLocks | Where-Object { $_.LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-1) }) {
+        try {
+            Move-Item -LiteralPath $leftoverLock.FullName -Destination (Join-Path $gitFolder "$($leftoverLock.Name).stale") -Force -ErrorAction Stop
+            Write-SyncLog -Level 'WARN' -Message "moved aside $($leftoverLock.FullName), left by a git that died; last written $($leftoverLock.LastWriteTimeUtc.ToString('u'))"
+        }
+        catch {
+            Write-SyncLog -Level 'ERROR' -Message "cannot move aside $($leftoverLock.FullName): $($_.Exception.Message)"
+        }
+    }
+}
+
 function Get-RunLockName {
     $lockPath = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($RepoPath))
     $resolveLinkTarget = [System.IO.Directory].GetMethod('ResolveLinkTarget', [type[]]([string], [bool]))
@@ -597,6 +622,9 @@ try {
     }
 
     $script:gitPath = Get-GitExecutable
+    if ($Mirror) {
+        Move-LeftoverGitLock
+    }
 
     $currentBranch = Invoke-GitOrExit -Arguments @('branch', '--show-current') `
         -FailureMessage 'cannot read current branch' -FailureExitCode 2
